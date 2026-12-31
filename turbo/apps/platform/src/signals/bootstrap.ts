@@ -1,3 +1,5 @@
+import { beforePanelChange$ } from "./chat-page/panel-tabs.ts";
+import { setupActionPage$ } from "./chat-page/action-page.ts";
 import { nodePanel } from "./remote-node.ts";
 import { setupDesktopComputer$ } from "./desktop-computer.ts";
 import { setupAttachmentNavigation$ } from "./attachment-navigation.ts";
@@ -24,7 +26,10 @@ import { initTheme$, syncThemePreferences$ } from "./theme.ts";
 import { initializeUserPreferences$ } from "./okou-page/settings/user-preferences.ts";
 import { initLocale$, syncLocalePreference$ } from "./locale.ts";
 import { recordLastVisitedChatPage$ } from "./okou-page/nav.ts";
-import { setupWorkspaceSidebar$ } from "./okou-page/workspace-directory.ts";
+import {
+  revealHomeDirectory$,
+  setupWorkspaceSidebar$,
+} from "./okou-page/workspace-directory.ts";
 import { setupComposerWorkflows$ } from "./okou-page/composer-workflows.ts";
 import { setupChatThreadIndicators$ } from "./chat-page/chat-thread-indicators.ts";
 import { setupAcquisitionEvents$ } from "./acquisition/events.ts";
@@ -94,18 +99,12 @@ import {
   setupConnectorsPage$,
 } from "./connectors-page/connectors-page-setup.ts";
 import { setupForYouPage$ } from "./okou-page/for-you-page-setup.ts";
-import { setupBrowserAuthorizationPage$ } from "./browser-authorization/browser-authorization-page-setup.ts";
 import { setupBrowserSessionPage$ } from "./browser-session/browser-session-page-setup.ts";
-import { setupMailDraftPage$ } from "./mail-draft/mail-draft-page-setup.ts";
-import { setupMailDraftBatchPage$ } from "./mail-draft/mail-draft-batch-page-setup.ts";
 import { panelSession$ } from "./chat-page/panel-location.ts";
 import { syncPanel$, stopPanel$ } from "./chat-page/setup-panel.ts";
-import { setupSubscriptionResetPage$ } from "./subscription-reset/subscription-reset-page-setup.ts";
 import { setupBrowserUserActionPage$ } from "./browser-user-action/browser-user-action-page-setup.ts";
-import { setupDirectedConnectPage$ } from "./connectors-page/directed-connect-page-setup.ts";
 import { setupConnectorRedirectingPage$ } from "./connectors-page/connector-redirecting-page-setup.ts";
 import { captureConnectorOAuth$ } from "./connectors-page/connector-oauth-continuation.ts";
-import { setupConnectorAuthorizationPage$ } from "./connectors-page/connector-authorization-page-setup.ts";
 import {
   setupConnectorCallbackPage$,
   setupConnectorOAuthReturnPage$,
@@ -121,8 +120,6 @@ import { setupOAuthConsentPage$ } from "./oauth-consent-page-setup.ts";
 import { setupHostedSiteAuthorizationPage$ } from "./hosted-site-authorization-page-setup.ts";
 import { setupHostedSiteAccessPage$ } from "./hosted-site-access-page-setup.ts";
 import { setupStandaloneChatApprovalPage$ } from "./standalone-chat-approval-page-setup.ts";
-import { setupPermissionAllowPage$ } from "./permission-allow/permission-allow-page-setup.ts";
-import { setupPermissionBatchPage$ } from "./permission-allow/permission-batch-page-setup.ts";
 import { setupLabPage$ } from "./lab-page/lab-page-setup.ts";
 import { setupExportPage$ } from "./export-page/export-page-setup.ts";
 import { initSlackOrg$ as handleSlackRedirect$ } from "./okou-page/slack.ts";
@@ -137,7 +134,7 @@ import { NotFoundPage } from "../views/not-found-page.tsx";
 import { setupSharedArtifact$ } from "./shared-artifact.ts";
 import { setupSharedThreadPage$ } from "./shared-thread-page/shared-thread-page-setup.ts";
 
-import { setupThreadNumberShortcuts$ } from "./okou-page/thread-number-shortcuts.ts";
+import { setupShortcutDisplayMode$ } from "./okou-page/shortcut-display-mode.ts";
 import { setupKeyboardShortcutHints$ } from "./keyboard-shortcut-hints.ts";
 import { setupChatThreadFilterShortcut$ } from "./okou-page/chat-thread-filter-selection.ts";
 import { setupChatThreadPinShortcuts$ } from "./chat-page/chat-thread-pin-shortcuts.ts";
@@ -156,10 +153,7 @@ import {
 } from "./okou-page/settings/settings-dialog.ts";
 import { captureInvitationRedirect$ } from "./invitation-redirect.ts";
 import { captureDiscordApprovalFragment$ } from "./okou-page/discord-oauth-approval.ts";
-import {
-  mobileChatViewport$,
-  setupPwaNavigation$,
-} from "./okou-page/pwa-navigation.ts";
+import { setupPwaNavigation$ } from "./okou-page/pwa-navigation.ts";
 import { setupPwaMePage$ } from "./okou-page/pwa-me-page-setup.ts";
 import {
   initBootstrapPhaseTiming$,
@@ -213,22 +207,8 @@ function setupAuthSidebarPageWrapper(
   return setupAuthPageWrapper(setupSettingsParamAfterStableRoute(setupPage));
 }
 
-const setupAuthenticatedPwaMePage$ =
-  setupAuthSidebarPageWrapper(setupPwaMePage$);
-
-const setupPwaMeRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!get(mobileChatViewport$)) {
-    set(stopPanel$);
-  }
-  await set(
-    get(mobileChatViewport$)
-      ? setupAuthenticatedPwaMePage$
-      : setupNotFoundPage$,
-    signal,
-  );
-});
-
 const workspacePanelRoute = {
+  beforePanelChange$,
   setupSidebar$: setupWorkspaceSidebar$,
   syncPanel$,
   stopPanel$,
@@ -310,16 +290,8 @@ const ROUTE_CONFIG = [
     setup: setupAuthPageWrapper(setupBrowserSessionPage$),
   },
   {
-    path: ROUTES.mailDraftBatch,
-    setup: setupAuthPageWrapper(setupMailDraftBatchPage$),
-  },
-  {
-    path: ROUTES.mailDraft,
-    setup: setupAuthPageWrapper(setupMailDraftPage$),
-  },
-  {
-    path: ROUTES.subscriptionReset,
-    setup: setupAuthPageWrapper(setupSubscriptionResetPage$),
+    path: ROUTES.action,
+    setup: setupAuthPageWrapper(setupActionPage$),
   },
   {
     path: ROUTES.browserUserAction,
@@ -335,19 +307,7 @@ const ROUTE_CONFIG = [
     setup: setupAuthSidebarPageWrapper(setupIdeationPage$),
   },
   {
-    path: ROUTES.browserAuthorize,
-    setup: setupAuthPageWrapper(setupBrowserAuthorizationPage$),
-  },
-  {
-    path: ROUTES.bankingAccess,
-    setup: setupAuthPageWrapper(setupStandaloneChatApprovalPage$),
-  },
-  {
     path: ROUTES.elicitation,
-    setup: setupAuthPageWrapper(setupStandaloneChatApprovalPage$),
-  },
-  {
-    path: ROUTES.connectorAccountMemberApproval,
     setup: setupAuthPageWrapper(setupStandaloneChatApprovalPage$),
   },
   {
@@ -361,11 +321,6 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.connectorOAuthReturn,
     setup: setupConnectorOAuthReturnPage$,
-    analytics: false,
-  },
-  {
-    path: ROUTES.connectorOAuthConfirm,
-    setup: setupConnectorAuthorizationPage$,
     analytics: false,
   },
   {
@@ -396,18 +351,6 @@ const ROUTE_CONFIG = [
     setup: setupEmailUnsubscribePage$,
   },
   {
-    path: ROUTES.directedAuthorize,
-    setup: setupAuthPageWrapper(setupDirectedConnectPage$),
-  },
-  {
-    path: ROUTES.directedReconnect,
-    setup: setupAuthPageWrapper(setupDirectedConnectPage$),
-  },
-  {
-    path: ROUTES.directedConnect,
-    setup: setupAuthPageWrapper(setupDirectedConnectPage$),
-  },
-  {
     path: ROUTES.computers,
     ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupComputersPage$),
@@ -426,19 +369,7 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.me,
     ...workspacePanelRoute,
-    setup: setupPwaMeRoute$,
-  },
-  {
-    path: ROUTES.connectorPermissions,
-    setup: setupAuthPageWrapper(setupPermissionAllowPage$),
-  },
-  {
-    path: ROUTES.remoteBatch,
-    setup: setupAuthPageWrapper(setupPermissionBatchPage$),
-  },
-  {
-    path: ROUTES.connectorPermissionsBatch,
-    setup: setupAuthPageWrapper(setupPermissionBatchPage$),
+    setup: setupAuthSidebarPageWrapper(setupPwaMePage$),
   },
   {
     path: ROUTES.workflowDetail,
@@ -628,6 +559,7 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.home,
     ...workspacePanelRoute,
+    onNavigate$: revealHomeDirectory$,
     setup: setupAuthPageWrapper(setupHomeChatPage$),
   },
 
@@ -761,10 +693,6 @@ export const startup$ = computed((get) => {
   return get(initialLoad$);
 });
 
-export const retryStartup$ = command(() => {
-  location.reload();
-});
-
 const completeBootstrap$ = command(
   async (
     { set },
@@ -777,6 +705,7 @@ const completeBootstrap$ = command(
     set(markBootstrapLocaleInitCompleted$);
     set(initTheme$, signal);
     set(setupPwaNavigation$, signal);
+    set(setupShortcutDisplayMode$, signal);
 
     // The entry point must replace the startup screen even when loading
     // switches fails. Leave the rejection intact for the entrance handler.
@@ -809,7 +738,6 @@ const completeBootstrap$ = command(
       set(registerServiceWorker$, signal),
       set(setupNotificationListener$, signal),
 
-      set(setupThreadNumberShortcuts$, signal),
       set(setupKeyboardShortcutHints$, signal),
       set(setupChatThreadFilterShortcut$, signal),
       set(setupChatThreadPinShortcuts$, signal),

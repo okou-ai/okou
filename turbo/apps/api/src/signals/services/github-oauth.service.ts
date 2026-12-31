@@ -40,7 +40,7 @@ import {
   delegatedConnectorBinding$,
   setConnectorProofCookie$,
 } from "./connector-oauth-binding.service";
-import { connectorStartUrl } from "./connector-native-return";
+import { connectorStartUrl$ } from "./connector-native-return";
 import { githubAppUrl } from "../../lib/github-official-app";
 
 const INSTALLATION_ID_RE = /^\d+$/;
@@ -549,7 +549,7 @@ export const startGithubUserOAuth$ = command(
       signal,
     );
     set(setConnectorProofCookie$, id, proof.cookie);
-    return connectorStartUrl(id, authorization.url, proof.binding);
+    return await set(connectorStartUrl$, id, authorization.url, proof.binding);
   },
 );
 

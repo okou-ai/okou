@@ -26,6 +26,7 @@ internal class ConnectorPermissionService(
     private val transport: ApiTransport,
     private val service: ApiTransport.Service<ConnectorsApi>,
     private val reverify: suspend () -> Unit,
+    val directory: ConnectorDirectory,
 ) {
     suspend fun catalog(slug: String): ConnectorPermissionCatalog {
         val result = transport.read(service) { connectorPermissions(it, slug) }.permissions
@@ -68,17 +69,18 @@ internal class ConnectorPermissionService(
     }
 
     suspend fun grants(slug: String): Map<String, ConnectorPermissionGrant> =
-        transport
-            .read(service) {
-                connectorPermissionGrants(
-                    it,
-                    ConnectorPermissionGrantsQueryVariant1(
-                        ConnectorPermissionGrantsQueryVariant1Kind.BUILTIN,
-                        slug,
-                    ),
-                )
-            }
-            .activeGrants(slug)
+        directory.grants(slug)
+            ?: transport
+                .read(service) {
+                    connectorPermissionGrants(
+                        it,
+                        ConnectorPermissionGrantsQueryVariant1(
+                            ConnectorPermissionGrantsQueryVariant1Kind.BUILTIN,
+                            slug,
+                        ),
+                    )
+                }
+                .activeGrants(slug)
 
     suspend fun save(
         slug: String,
@@ -118,6 +120,7 @@ internal class ConnectorPermissionService(
                     ),
                 )
             }
+            .also { directory.invalidate() }
             .activeGrants(slug)
     }
 

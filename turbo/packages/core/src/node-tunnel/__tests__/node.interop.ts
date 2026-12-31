@@ -242,6 +242,12 @@ it("reuses a Guest QUIC network session for a later Sandbox publication", async 
   await startGuest(source);
   const host = await startGuest(runId);
   await expect
+    .poll(() => {
+      return host.epoch;
+    })
+    .toBeDefined();
+  host.requestRelay();
+  await expect
     .poll(
       () => {
         return host.state?.directAddrs.length;

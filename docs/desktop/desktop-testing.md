@@ -41,6 +41,9 @@ Use the actual packaged app for these cases:
   border of the workspace sheet (8 pt below the window top at default zoom).
   The window should move without resizing. Double-click the conversation
   title and verify that the rename dialog opens.
+- With Workspace Mode on, pin a computer in the right panel and open Artifacts
+  so both appear as panel tabs. Switch between them and close one by clicking.
+  Drag the empty space beside the tabs and verify that the window moves.
 - Choose **Sign in or sign up** with a new account and an invited account.
   Verify that Clerk completes workspace setup before Desktop opens Status or
   chat for that workspace. With chat enabled, check that developer onboarding
@@ -111,7 +114,7 @@ isolated bundle/profile, and an HTTPS appcast using an already trusted
 certificate. Pinned Sparkle's code-signing-only validation rejects HTTP feeds.
 With a higher optional release and automatic checks previously enabled, verify
 that chat shows the release in the sidebar without opening a window or downloading
-the package. Check at startup, after six hours, and once on wake after a missed
+the package. Check at startup, after 24 hours, and once on wake after a missed
 interval. Open the reminder, verify that deferring keeps it and skipping the
 release clears it. Verify that a current install has no reminder.
 Exercise a local check and a remote request separately. Verify the remote

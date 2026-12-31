@@ -1,5 +1,72 @@
 # Changelog
 
+## [1.70.7](https://github.com/okou-ai/okou/compare/desktop-v1.70.6...desktop-v1.70.7) (2026-12-31)
+
+### Release Dependencies
+
+* Release of `turbo/apps/desktop-browser-extension`
+
+## [1.70.6](https://github.com/okou-ai/okou/compare/desktop-v1.70.5...desktop-v1.70.6) (2026-12-31)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.70.5](https://github.com/okou-ai/okou/compare/desktop-v1.70.4...desktop-v1.70.5) (2026-12-30)
+
+
+### Refactoring
+
+* **desktop:** run okou in a single electron application ([#61524](https://github.com/okou-ai/okou/issues/61524)) ([e3bc7a9](https://github.com/okou-ai/okou/commit/e3bc7a9619c6726d42ce0ed64fa5c7222effec24))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+* Release of `turbo/apps/desktop-browser-extension`
+
+## [1.70.4](https://github.com/okou-ai/okou/compare/desktop-v1.70.3...desktop-v1.70.4) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.70.3](https://github.com/okou-ai/okou/compare/desktop-v1.70.2...desktop-v1.70.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* **desktop:** remove the extra frame and tighten the mac workspace title bar ([#61509](https://github.com/okou-ai/okou/issues/61509)) ([c88e1f4](https://github.com/okou-ai/okou/commit/c88e1f433d5b8fdeb80ca1ce3c0a0f55050b5751))
+
+## [1.70.2](https://github.com/okou-ai/okou/compare/desktop-v1.70.1...desktop-v1.70.2) (2026-12-30)
+
+
+### Refactoring
+
+* **desktop:** extract native services into a swift library ([#61454](https://github.com/okou-ai/okou/issues/61454)) ([0312b85](https://github.com/okou-ai/okou/commit/0312b8587e5bb6862862b692e746807a7772befa))
+
+## [1.70.1](https://github.com/okou-ai/okou/compare/desktop-v1.70.0...desktop-v1.70.1) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.70.0](https://github.com/okou-ai/okou/compare/desktop-v1.69.1...desktop-v1.70.0) (2026-12-30)
+
+
+### Features
+
+* **app:** customize keyboard shortcuts by installed desktop platform ([#61462](https://github.com/okou-ai/okou/issues/61462)) ([996c324](https://github.com/okou-ai/okou/commit/996c32476607f306c38cd0ac1267b3c997c6cb7f))
+
+
+### Bug Fixes
+
+* **desktop:** check for updates every 24 hours and place the reminder beside usage ([#61477](https://github.com/okou-ai/okou/issues/61477)) ([b3006eb](https://github.com/okou-ai/okou/commit/b3006ebf100138894273fadc8a7d3d452dccbe0f))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+* Release of `turbo/apps/desktop-browser-extension`
+
 ## [1.69.1](https://github.com/okou-ai/okou/compare/desktop-v1.69.0...desktop-v1.69.1) (2026-12-30)
 
 ### Release Dependencies

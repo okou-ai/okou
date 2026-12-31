@@ -1,6 +1,10 @@
 import CCState
 import ChatData
 
+extension SidebarFeatureSwitches {
+  var workflowAsSkills: Bool { isEnabled("workflowAsSkills") }
+}
+
 /// The app can present the last server-confirmed switches while the shared endpoint refreshes.
 /// They are kept in the workspace session's Store: the model snapshot that views resolve reads
 /// `confirmedValue`, and `current` serves owner logic and tests.

@@ -17,6 +17,148 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1072.0](https://github.com/okou-ai/okou/compare/core-v8.1071.1...core-v8.1072.0) (2026-12-31)
+
+
+### Features
+
+* **browser:** make grouped cloud browser inputs available to everyone ([#61632](https://github.com/okou-ai/okou/issues/61632)) ([466bdb8](https://github.com/okou-ai/okou/commit/466bdb8ca94b7f6ee29c144a91b71f41e2086df2))
+* **image:** enable qwen image 3.5 for everyone ([#61642](https://github.com/okou-ai/okou/issues/61642)) ([3a70d67](https://github.com/okou-ai/okou/commit/3a70d678babacf32961d29732671a8842d21bc4b))
+* sync built-in connector accounts and permissions from member event streams ([#61589](https://github.com/okou-ai/okou/issues/61589)) ([25308cb](https://github.com/okou-ai/okou/commit/25308cbed82a46608e0c0706d9b74cd867c3f120))
+* sync personal remote devices across web, ios and android ([#61588](https://github.com/okou-ai/okou/issues/61588)) ([ae3fb69](https://github.com/okou-ai/okou/commit/ae3fb69504b780083d6b20b0b43502ddaf4e7ebe))
+
+
+### Bug Fixes
+
+* **deps:** update ws and patch glob for sentry ([#61635](https://github.com/okou-ai/okou/issues/61635)) ([dd839ce](https://github.com/okou-ai/okou/commit/dd839ce134971be170c0dc0ceedf76119371afe1))
+* **website:** pin the reduced-motion fix for frosted-scatter ([#61495](https://github.com/okou-ai/okou/issues/61495)) ([a192036](https://github.com/okou-ai/okou/commit/a1920366baeb0adedfa478acced6b5b8bf65c4e1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.133.0
+
+## [8.1071.1](https://github.com/okou-ai/okou/compare/core-v8.1071.0...core-v8.1071.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **app:** show model icons in the existing chat reply avatar ([#61586](https://github.com/okou-ai/okou/issues/61586)) ([bf1a7d1](https://github.com/okou-ai/okou/commit/bf1a7d17bfce4133424288caaf6b3927a48c22a4))
+
+
+### Refactoring
+
+* remove standalone remote agent sessions ([#61584](https://github.com/okou-ai/okou/issues/61584)) ([7cdf5a3](https://github.com/okou-ai/okou/commit/7cdf5a33ebe1fa1195d49e2bab49bda6c631cf44))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.132.1
+
+## [8.1071.0](https://github.com/okou-ai/okou/compare/core-v8.1070.1...core-v8.1071.0) (2026-12-30)
+
+
+### Features
+
+* sync personal artifact lists across web, ios and android ([#61505](https://github.com/okou-ai/okou/issues/61505)) ([83eb526](https://github.com/okou-ai/okou/commit/83eb5260fae09f5cf79828e34debcd25bca24fa0))
+
+
+### Refactoring
+
+* **node:** remove eager sandbox relay binding after API rollout ([#61578](https://github.com/okou-ai/okou/issues/61578)) ([dc37887](https://github.com/okou-ai/okou/commit/dc378871abef88d1925aebfe92945c4bc59810f8)) [#60655](https://github.com/okou-ai/okou/issues/60655)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.132.0
+
+## [8.1070.1](https://github.com/okou-ai/okou/compare/core-v8.1070.0...core-v8.1070.1) (2026-12-30)
+
+
+### Performance Improvements
+
+* **okou-node:** add adaptive block reuse for modified svc:fs transfers ([#61523](https://github.com/okou-ai/okou/issues/61523)) ([2ebc258](https://github.com/okou-ai/okou/commit/2ebc258348e6518a7439bfa5ba8ea13eca2f122d))
+
+## [8.1070.0](https://github.com/okou-ai/okou/compare/core-v8.1069.0...core-v8.1070.0) (2026-12-30)
+
+
+### Features
+
+* **browser:** fill multiple single-character inputs from one field ([#61500](https://github.com/okou-ai/okou/issues/61500)) ([ea4bfc6](https://github.com/okou-ai/okou/commit/ea4bfc6bf55d34036bbb80f1aa661384fe062a9f))
+
+
+### Bug Fixes
+
+* **platform:** retire withdrawn run diagnostics through session handoff ([#61479](https://github.com/okou-ai/okou/issues/61479)) ([6c4ed24](https://github.com/okou-ai/okou/commit/6c4ed242f151e7fce9f9304b675a69d212d1b123))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.131.0
+
+## [8.1069.0](https://github.com/okou-ai/okou/compare/core-v8.1068.1...core-v8.1069.0) (2026-12-30)
+
+
+### Features
+
+* **core:** enable skill terminology for staff workspaces ([#61516](https://github.com/okou-ai/okou/issues/61516)) ([4cbaa6a](https://github.com/okou-ai/okou/commit/4cbaa6a836fc3456facef7bc9f7dfee4c88cce27))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.130.0
+
+## [8.1068.1](https://github.com/okou-ai/okou/compare/core-v8.1068.0...core-v8.1068.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **platform:** classify failures while opening live run diagnostics ([#61413](https://github.com/okou-ai/okou/issues/61413)) ([244242b](https://github.com/okou-ai/okou/commit/244242b834c937f133a4f908bf728e09a658b8f4))
+
+
+### Refactoring
+
+* retire nine fully rolled out feature switches ([#61433](https://github.com/okou-ai/okou/issues/61433)) ([7fbaef3](https://github.com/okou-ai/okou/commit/7fbaef3009b8f13a1f52335e321a19936b413709))
+
+## [8.1068.0](https://github.com/okou-ai/okou/compare/core-v8.1067.0...core-v8.1068.0) (2026-12-30)
+
+
+### Features
+
+* **image:** replace qwen image 3 with qwen image 3.5 on fal ([#61445](https://github.com/okou-ai/okou/issues/61445)) ([450bdcc](https://github.com/okou-ai/okou/commit/450bdccfc660841f4a4b2be0884b4c9047a9ef7e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.129.0
+
+## [8.1067.0](https://github.com/okou-ai/okou/compare/core-v8.1066.0...core-v8.1067.0) (2026-12-30)
+
+
+### Features
+
+* **app:** customize keyboard shortcuts by installed desktop platform ([#61462](https://github.com/okou-ai/okou/issues/61462)) ([996c324](https://github.com/okou-ai/okou/commit/996c32476607f306c38cd0ac1267b3c997c6cb7f))
+* **app:** gate the client rename from workflows to skills ([#61451](https://github.com/okou-ai/okou/issues/61451)) ([8e36cb0](https://github.com/okou-ai/okou/commit/8e36cb04f6dd1d7f5770033d13fc060f240cae02))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.128.0
+
 ## [8.1066.0](https://github.com/okou-ai/okou/compare/core-v8.1065.0...core-v8.1066.0) (2026-12-30)
 
 

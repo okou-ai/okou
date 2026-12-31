@@ -72,6 +72,11 @@ internal abstract class SettingsModelTestFixture {
         return uiState.first { it.accounts.value != null }
     }
 
+    internal fun WorkspaceSettingsModel.reviewReset(id: String): AccountPrompt.Reset {
+        accountAccess.requestReset(id)
+        return accountAccess.prompt.value as AccountPrompt.Reset
+    }
+
     internal fun settingsFile(): File = temporary.newFolder().resolve("settings.preferences_pb")
 
     internal fun TestScope.settingsCache(file: File = settingsFile()): WorkspaceSettingsCache =

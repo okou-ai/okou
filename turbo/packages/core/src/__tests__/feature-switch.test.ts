@@ -23,8 +23,6 @@ describe("FeatureSwitchKey", () => {
 
 describe("isFeatureEnabled", () => {
   it.each([
-    FeatureSwitchKey.GoogleDriveOAuthRemediation,
-    FeatureSwitchKey.GoogleSlidesOAuthRemediation,
     FeatureSwitchKey.GoogleDocsOAuthRemediation,
     FeatureSwitchKey.GoogleSheetsOAuthRemediation,
   ])("keeps %s off for staff until explicitly enabled", (key) => {
@@ -38,12 +36,6 @@ describe("isFeatureEnabled", () => {
       ...staff,
       overrides: { [key]: true },
     });
-    expect(states[FeatureSwitchKey.GoogleDriveOAuthRemediation]).toBe(
-      key === FeatureSwitchKey.GoogleDriveOAuthRemediation,
-    );
-    expect(states[FeatureSwitchKey.GoogleSlidesOAuthRemediation]).toBe(
-      key === FeatureSwitchKey.GoogleSlidesOAuthRemediation,
-    );
     expect(states[FeatureSwitchKey.GoogleDocsOAuthRemediation]).toBe(
       key === FeatureSwitchKey.GoogleDocsOAuthRemediation,
     );
@@ -63,10 +55,12 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ChatMediaGallery,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.SessionRestore,
+    FeatureSwitchKey.WorkflowAsSkills,
     FeatureSwitchKey.WorkspaceMode,
     FeatureSwitchKey.ThreadRecents,
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
+    FeatureSwitchKey.RemoteDeviceLocalSync,
     FeatureSwitchKey.ArtifactUploadFormat,
     FeatureSwitchKey.ArtifactOpenInGoogleDrive,
     FeatureSwitchKey.ImageModelGuidance,
@@ -96,14 +90,8 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.UnifiedBuildHome, "released"],
     [FeatureSwitchKey.GooglePostmasterConnector, "released"],
     [FeatureSwitchKey.ImagePreviewMode, "released"],
+    [FeatureSwitchKey.QwenImage35, "released"],
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
-    [FeatureSwitchKey.ComposerImageCategories, "released"],
-    [FeatureSwitchKey.HolidayTemplates, "released"],
-    [FeatureSwitchKey.NewYear, "released"],
-    [FeatureSwitchKey.PresentationColorThemes, "released"],
-    [FeatureSwitchKey.SmoothMailDraftExpansion, "released"],
-    [FeatureSwitchKey.ComposerVoiceOnly, "released"],
-    [FeatureSwitchKey.AppStoreConnect, "released"],
     [FeatureSwitchKey.LocalCodingAgents, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
@@ -357,12 +345,12 @@ describe("getFeatureSwitchMetadata", () => {
     expect(metadata[FeatureSwitchKey.OkouChromeExtension].rolloutStage).toBe(
       "beta",
     );
-    expect(metadata[FeatureSwitchKey.DeveloperOnboarding].rolloutStage).toBe(
-      "released",
-    );
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.SessionRestore].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.DesktopWebChat].rolloutStage).toBe("beta");
+    expect(metadata[FeatureSwitchKey.WorkflowAsSkills].rolloutStage).toBe(
+      "beta",
+    );
   });
 });
 

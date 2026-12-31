@@ -1,3 +1,8 @@
+import {
+  issuedActions,
+  stubChatActions,
+  actionPath,
+} from "../../../test/fixtures/chat-actions";
 import { commandHelp } from "../../__tests__/helpers/command-help";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -181,6 +186,7 @@ describe("okou browser command", () => {
       }),
     ).toStrictEqual([
       "use",
+      "request-access",
       "profiles",
       "tabs",
       "__plugin",
@@ -194,6 +200,42 @@ describe("okou browser command", () => {
       "tab",
       "input-request",
     ]);
+  });
+
+  describe("Cloud Browser access", () => {
+    stubChatActions();
+    it.each([true, false])(
+      "requests consent without starting a session or exposing the task in the URL (presentation enabled: %s)",
+      async (enabled) => {
+        server.use(
+          http.get("*/api/feature-switches/enabled", () => {
+            return HttpResponse.json({
+              enabled: enabled ? ["approvalPresentation"] : [],
+            });
+          }),
+        );
+        vi.stubEnv("OKOU_APP_URL", "https://app.okou.ai");
+        const presentation = { title: "查询订单的配送时间" };
+        await browserCommand.parseAsync([
+          "node",
+          "cli",
+          "request-access",
+          "--approval",
+          JSON.stringify(presentation),
+        ]);
+        expect(issuedActions).toStrictEqual([
+          {
+            schemaVersion: 1,
+            request: { actionType: "browser.authorize", arguments: {} },
+            ...(enabled ? { presentation } : {}),
+          },
+        ]);
+        expect(consoleLog).toHaveBeenCalledWith(
+          "https://app.okou.ai" + actionPath,
+        );
+        expect(spawnSyncMock).not.toHaveBeenCalled();
+      },
+    );
   });
 
   it("stops the observed instance before opening and attaching the replacement", async () => {
@@ -417,6 +459,9 @@ describe("okou browser command", () => {
       ]);
       const output = consoleLog.mock.calls.flat().join("");
       expect(output).toContain(profileId);
+      expect(output).toContain(
+        "A manual edit alone does not authorize submission",
+      );
       expect(output).not.toContain(new URL(PROXY_URL).protocol);
       const session = output.match(/okou-chrome-[0-9a-f-]{36}/u)?.[0];
       expect(session).toBeDefined();

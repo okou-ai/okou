@@ -47,6 +47,7 @@ final class ChatModelStore {
   private let lifetime = CCState.State(true)
   private let resources: WorkspaceResources
   var remoteDevices: RemoteDeviceResources { resources.remoteDevices }
+  var artifactDirectory: WorkspaceArtifactDirectory { resources.artifactDirectory }
   var featureSwitches: Computed<WorkspaceFeatureSwitches.Confirmed> {
     resources.featureSnapshot.confirmedValue
   }
@@ -69,7 +70,7 @@ final class ChatModelStore {
       resources
       ?? WorkspaceResources(client: client, sync: ChatSync(client: client), sleep: readRetrySleep)
     ownsResources = resources == nil
-    connectorAccess = ChatComposerAccess(client: client)
+    connectorAccess = self.resources.connectorAccess
     connectorAuthorization = ChatConnectorService(client: client)
     subscriptions = PersonalSubscriptionStore(
       client: client, stateStore: self.resources.store, didFail: didFail)

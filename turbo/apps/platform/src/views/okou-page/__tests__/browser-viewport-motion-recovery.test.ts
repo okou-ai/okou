@@ -1,4 +1,4 @@
-import { openWorkspaceSkills } from "./sidebar-account-test-helpers.ts";
+import { openWorkspaceChannels } from "./sidebar-account-test-helpers.ts";
 import {
   act,
   fireEvent,
@@ -233,7 +233,7 @@ test.each([
   ["panel", true],
   ["chat-list", true],
 ] as const)(
-  "Returning from Skills waits for both widths when %s finishes first (remote active notification: %s)",
+  "Returning from Channels waits for both widths when %s finishes first (remote active notification: %s)",
   async (firstOwner, reportsActivePage) => {
     const resize = nativeGeometry(180);
     const motion = nativeTransitions();
@@ -248,12 +248,7 @@ test.each([
     );
     click(open);
     const input = await waitFor(readyBrowserInput);
-    click(
-      await findFastControl(
-        "button",
-        "Keep panel open when switching chats or pages",
-      ),
-    );
+    click(await findFastControl("button", "Pin panel"));
     await selectLast();
     await admission(2, "Page 12");
     click(await findFastControl("button", "Hide sidebar"));
@@ -266,9 +261,9 @@ test.each([
       return owner("chat-list");
     });
     motion(leavingList, true);
-    await openWorkspaceSkills();
+    await openWorkspaceChannels();
     await waitFor(() => {
-      expect(location.pathname).toBe("/workflows");
+      expect(location.pathname).toBe("/works");
       expect(owner("panel")).toBe(old);
     });
     await expect(
@@ -319,12 +314,7 @@ test.each(["panel", "chat-list"] as const)(
     });
     click(chat.open);
     const originalInput = await waitFor(readyBrowserInput);
-    click(
-      await findFastControl(
-        "button",
-        "Keep panel open when switching chats or pages",
-      ),
-    );
+    click(await findFastControl("button", "Pin panel"));
     await selectLast();
     await admission(2, "Page 12");
 
@@ -344,7 +334,7 @@ test.each(["panel", "chat-list"] as const)(
     paint.mockRestore();
     setMotion(leaving, true);
     setMotion(owner("chat-list"), true);
-    await openWorkspaceSkills();
+    await openWorkspaceChannels();
     expect(readyBrowserInput()).toBe(originalInput);
     click(await findFastControl("button", "Close cloud browser"));
     await waitFor(() => {
@@ -395,17 +385,12 @@ test("Native tab activation and a provider active-target report have different s
   });
   click(open);
   await waitFor(readyBrowserInput);
-  click(
-    await findFastControl(
-      "button",
-      "Keep panel open when switching chats or pages",
-    ),
-  );
+  click(await findFastControl("button", "Pin panel"));
   click(await findFastControl("tab", "Page 12"));
   await admission(12, "Page 12");
-  await openWorkspaceSkills();
+  await openWorkspaceChannels();
   await waitFor(() => {
-    return expect(location.pathname).toBe("/workflows");
+    return expect(location.pathname).toBe("/works");
   });
   await backToChat();
   await findFastControl("button", /Open .*browser/i);

@@ -1,8 +1,9 @@
 # Okou Desktop
 
-Native SwiftUI/AppKit application for Apple silicon Macs running macOS 14 or
-later. The app hosts Computer Use and account/permission settings. Authentication
-uses Clerk's native macOS SDK.
+Okou is one macOS app for Apple silicon Macs running macOS 14 or later.
+Electron owns the application lifecycle and sandboxed chat. The in-process
+Swift module provides the native welcome window, Clerk authentication, Computer
+Use, permissions, native viewers and Sparkle updates.
 
 ## Open Okou
 
@@ -71,11 +72,13 @@ or all Chrome profiles requires confirmation inside Settings.
 Electron requires a trusted activation of the matching control and profile.
 Account actions require a trusted activation of the matching menu item.
 Only a trusted click can change the keep-awake preference. Chat receives
-display state over the private pipe. It never receives native session credentials.
+display state through a window-scoped preload. Native credentials stay in Swift.
 
-The helper keeps the Web app's per-user, per-workspace IndexedDB across launches.
-It clears only cookies before redeeming a single-use Clerk transfer over a
-private pipe. Never log the transfer URL. Command-R refreshes the Web app.
+The Web app keeps per-user, per-workspace IndexedDB across launches. A verified
+account, native session and workspace match lets Desktop attempt to reuse the
+Web session. The page must still verify its identity before display. A fresh
+transfer clears only cookies before redeeming a single-use Clerk URL in the
+Electron main process. Never log the transfer URL. Command-R refreshes the Web app.
 A hidden, idle window can reload a new Web version after ten minutes.
 Each full page load has 60 seconds to verify the account and workspace.
 If a reload fails while chat is hidden, the window stays hidden. Open Okou
@@ -336,9 +339,14 @@ agent-browser plugin run okou changes.list --payload "$profile"
 
 ## Development
 
-Use Xcode 26 or later. `Okou.xcodeproj` builds the application and packages the
-Clerk resource bundle and Sparkle framework. The root Swift package contains the
-transport, command executor, host lifecycle, and preferences. `desktop/scripts/build.py`
+Use Xcode 26 or later and Node.js with its Node-API headers. Build with
+`desktop/scripts/build.py` to supply the pinned Electron Framework to Xcode.
+The app executable links the `OkouNative` Swift library and calls `ElectronMain`.
+Only the main process loads `OkouNative.node`, which forwards lifecycle and
+window events to `NativeDesktop` on the AppKit thread. The renderer has no
+Node access. The app target keeps the artwork, Clerk resources and Sparkle
+framework. The root Swift package contains the transport, command executor,
+host lifecycle and preferences. `desktop/scripts/build.py`
 downloads, SHA-256 verifies, and bundles the pinned `vercel-labs/agent-desktop`
 release binaries (`agent-desktop` and `agent-desktop-macos-helper`) into
 `Contents/Helpers/`, which Desktop Shell prepends to `PATH`.
@@ -398,15 +406,8 @@ process below.
 
 ### Error diagnostics
 
-Desktop keeps the five-second Sentry hang threshold. The `desktopHang` context
-records the last known AppKit activation state, the current Sparkle phase and
-seconds since the last observed wake, if any. While a main-queue request is
-still pending, a utility queue takes up to three earlier snapshots. Only the
-last 32 main-thread frames per sample are retained as image names and offsets.
-Use the event's matching binary UUIDs when resolving those offsets. Compare the
-samples with the watchdog stack before attributing the delay to a single call.
-The sample delay measures time since the queue request, not the duration of
-the function at the top of the stack.
+Desktop disables Sentry App Hang tracking on macOS. Crash reporting, uncaught
+Objective-C exception reporting and explicit error events remain enabled.
 
 Host state synchronization failures upload a correlated episode to the Desktop Sentry project.
 The first retryable failed attempt emits an info event; recovery, stopping the host,
@@ -603,7 +604,7 @@ Unsigned development and CI apps keep production updates disabled.
 Changing workspace, signing out, quitting, and installing updates close
 command admission and drain claimed work before retiring the host connection. Native
 input is never replayed after a timeout. Signed builds silently check for optional
-updates when chat becomes available and every six hours thereafter. A missed
+updates when chat becomes available and every 24 hours thereafter. A missed
 check runs once on wake. The sidebar offers the native update dialog. Installing
 an optional release requires local confirmation or an explicit remote request
 from the owner. Remote installs wait for active

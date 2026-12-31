@@ -1,5 +1,6 @@
+import { computed } from "ccstate";
+import { type ColorTheme, colorTheme$, theme$ } from "./theme.ts";
 import type { ITheme } from "ghostty-web";
-import type { ColorTheme } from "./theme.ts";
 
 type AnsiColor =
   "black" | "red" | "green" | "yellow" | "blue" | "magenta" | "cyan" | "white";
@@ -304,3 +305,8 @@ export const terminalThemes = {
     }),
   },
 } satisfies Record<ColorTheme, Record<"light" | "dark", Required<ITheme>>>;
+
+export const terminalTheme$ = computed((get) => {
+  const mode = get(theme$);
+  return terminalThemes[get(colorTheme$)][mode];
+});

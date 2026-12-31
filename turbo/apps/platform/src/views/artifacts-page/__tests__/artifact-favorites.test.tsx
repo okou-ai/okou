@@ -1,3 +1,4 @@
+import { serveArtifactDirectory } from "../../../mocks/artifact-snapshot.ts";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { artifactReferencePath } from "@okouai/api-contracts/validators/artifact-references";
@@ -22,6 +23,7 @@ import {
 } from "../../okou-page/__tests__/chat-navigation-artifact-test-helpers.ts";
 import {
   artifact,
+  acrossPages,
   findArtifactAction,
   getButtonByName,
   getCatalogMain,
@@ -82,12 +84,7 @@ test.each(["Grid view", "List view"])(
     let favorited = false;
     const document = artifact({ id: OWN_ID, title: "Launch plan.txt" });
     const firstPage = artifact({ id: SHARED_ID, title: "Launch brief.txt" });
-    context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-      return respond(200, {
-        artifacts: query.cursor ? [document] : [firstPage],
-        nextCursor: query.cursor ? null : "launch-plan-page",
-      });
-    });
+    serveArtifactDirectory(context, acrossPages(firstPage, document));
     context.mocks.api(
       artifactFavoritesContract.status,
       ({ query, respond }) => {
@@ -188,26 +185,25 @@ test.each(["Grid view", "List view"])(
 );
 
 test("Library shows both pages while star statuses are pending and retries a failed status on revisit", async () => {
-  const firstPage = artifact({ id: OWN_ID, title: "Launch brief.txt" });
-  const nextPage = artifact({ id: SHARED_ID, title: "Launch plan.txt" });
+  const firstPage = artifact({
+    id: OWN_ID,
+    title: "Launch assets.zip",
+    category: "other",
+  });
+  const nextPage = artifact({
+    id: SHARED_ID,
+    title: "Launch plan.txt",
+    category: "document",
+  });
   const releaseFirst = context.mocks.deferred<void>();
   const releaseNext = context.mocks.deferred<void>();
-  const documentCursors: (string | undefined)[] = [];
   let failNextStatus = true;
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    if (query.category === "image") {
-      return respond(200, { artifacts: [], nextCursor: null });
-    }
-    documentCursors.push(query.cursor);
-    return respond(200, {
-      artifacts: query.cursor ? [nextPage] : [firstPage],
-      nextCursor: query.cursor ? null : "launch-plan-page",
-    });
-  });
+  serveArtifactDirectory(context, acrossPages(firstPage, nextPage));
   context.mocks.api(
     artifactFavoritesContract.status,
     async ({ query, respond }) => {
-      if (query.artifactIds === OWN_ID) {
+      const ids = query.artifactIds.split(",");
+      if (ids.includes(OWN_ID)) {
         await releaseFirst.promise;
       }
       if (query.artifactIds === SHARED_ID && failNextStatus) {
@@ -221,7 +217,11 @@ test("Library shows both pages while star statuses are pending and retries a fai
         });
       }
       return respond(200, {
-        favorites: { [query.artifactIds]: query.artifactIds === SHARED_ID },
+        favorites: Object.fromEntries(
+          ids.map((id) => {
+            return [id, id === SHARED_ID];
+          }),
+        ),
       });
     },
   );
@@ -245,10 +245,7 @@ test("Library shows both pages while star statuses are pending and retries a fai
     return respond(200, { artifactId: SHARED_ID, favorited: true });
   });
 
-  await setupPage({
-    context,
-    path: "/artifacts?category=document",
-  });
+  await setupPage({ context, path: "/artifacts" });
   await expect(findArtifactAction(firstPage.title)).resolves.toBeEnabled();
   const viewport = getCatalogViewport();
   expect(queryButtonByName("Add to favorites", viewport)).toBeUndefined();
@@ -278,18 +275,10 @@ test("Library shows both pages while star statuses are pending and retries a fai
     ).toBeUndefined();
   });
   click(categoryTab("Documents & PDF"));
-  await findArtifactAction(firstPage.title);
-  click(getButtonByName("Load more", viewport));
   await expect(findArtifactAction(nextPage.title)).resolves.toBeEnabled();
   await waitFor(() => {
     expect(getButtonByName("Remove from favorites", viewport)).toBeEnabled();
   });
-  expect(documentCursors).toStrictEqual([
-    undefined,
-    "launch-plan-page",
-    undefined,
-    "launch-plan-page",
-  ]);
 });
 
 test("A missing cover falls back to the website icon without an error toast and the favorite still opens", async () => {
@@ -365,12 +354,7 @@ test("Returning to Favorites waits for fresh access before showing a shared card
       nextCursor: null,
     });
   });
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, {
-      artifacts: [artifact({ title: "Own notes.txt" })],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(context, [artifact({ title: "Own notes.txt" })]);
   await setupPage({
     context,
     path: "/artifacts?collection=favorites",
@@ -398,9 +382,7 @@ test("Returning to Favorites waits for fresh access before showing a shared card
 test("Library menus toggle a favorite and only the toast action opens Favorites", async () => {
   let favorited = false;
   const document = artifact({ id: OWN_ID, title: "Launch plan.txt" });
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [document], nextCursor: null });
-  });
+  serveArtifactDirectory(context, [document]);
   context.mocks.api(artifactFavoritesContract.status, ({ query, respond }) => {
     expect(query.artifactIds).toBe(OWN_ID);
     return respond(200, { favorites: { [OWN_ID]: favorited } });
@@ -843,9 +825,7 @@ test("A copied favorite preview in the regular library checks current access and
     kind: "hosted-site",
     title: "Shared dashboard",
   });
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [], nextCursor: null });
-  });
+
   context.mocks.api(artifactFavoritesContract.get, ({ respond }) => {
     return respond(200, {
       ...hostedSiteArtifactDetail(site, {
@@ -912,9 +892,10 @@ test("Switching collections shows the loading skeleton until the new collection 
   const favoritesRequested = context.mocks.deferred<void>();
   const favoritesAnswered = context.mocks.deferred<void>();
   let title = "Obsolete prefetch.txt";
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [document], nextCursor: "next-page" });
-  });
+  serveArtifactDirectory(
+    context,
+    acrossPages(document, artifact({ id: SHARED_ID })),
+  );
   context.mocks.api(artifactFavoritesContract.status, ({ respond }) => {
     return respond(200, { favorites: { [OWN_ID]: false } });
   });
@@ -979,12 +960,7 @@ test("Paging through Library does not fetch Favorites and a failed first visit c
   const first = artifact({ title: "Latest list.txt" });
   const second = artifact({ id: crypto.randomUUID(), title: "Older list.txt" });
   let attempts = 0;
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    return respond(200, {
-      artifacts: [query.cursor ? second : first],
-      nextCursor: query.cursor ? null : "older",
-    });
-  });
+  serveArtifactDirectory(context, acrossPages(first, second));
   context.mocks.api(artifactFavoritesContract.list, ({ respond }) => {
     attempts++;
     if (attempts === 1) {
@@ -1053,112 +1029,64 @@ test("Returning to an interrupted Favorites category reloads its first page", as
   expect(screen.getByText("Revised brief.txt")).toBeInTheDocument();
 });
 
-test("Only a session change retires the old Library entries", async () => {
+test("A token refresh keeps the current Library entry available", async () => {
   const user = { id: "library-owner", fullName: "Library owner" };
-  let replaced = false;
-  const replacementRead = context.mocks.deferred<void>();
-  const showReplacement = context.mocks.deferred<void>();
-  context.mocks.api(artifactCatalogContract.list, async ({ respond }) => {
-    if (replaced) {
-      replacementRead.resolve();
-      await showReplacement.promise;
-    }
-    return respond(200, {
-      artifacts: [
-        artifact({
-          id: replaced ? SHARED_ID : OWN_ID,
-          title: replaced ? "New workspace.txt" : "Old workspace.txt",
-        }),
-      ],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(context, [
+    artifact({ id: OWN_ID, title: "Meeting notes.txt" }),
+  ]);
   await setupPage({
     context,
     path: "/artifacts",
     auth: { user, session: { id: "library-session", token: "original" } },
   });
-  await findArtifactAction("Old workspace.txt");
+  await findArtifactAction("Meeting notes.txt");
   const clerk = context.mocks.clerk();
   act(() => {
     clerk.user(user, { id: "library-session", token: "renewed" });
     clerk.stateChanged();
   });
-  expect(screen.getByText("Old workspace.txt")).toBeVisible();
-  replaced = true;
-  act(() => {
-    clerk.user(user, { id: "library-session-replaced", token: "new" });
-    clerk.stateChanged();
-  });
-  await replacementRead.promise;
   expect(
-    screen.queryByRole("article", { name: "Old workspace.txt" }),
-  ).toBeNull();
-  showReplacement.resolve();
-  await findArtifactAction("New workspace.txt");
-  expect(
-    screen.queryByRole("article", { name: "Old workspace.txt" }),
-  ).toBeNull();
+    getButtonByName("Preview Meeting notes.txt", getCatalogViewport()),
+  ).toBeEnabled();
 });
 
-test.each(["same member", "different member"])(
-  "A pending Library deletion cannot be confirmed again after a session switch (%s)",
-  async (replacement) => {
-    const user = { id: "library-owner", fullName: "Library owner" };
-    const previous = artifact({ id: OWN_ID, title: "Old file.txt" });
-    const pending = context.mocks.deferred<AbortSignal>();
-    const finish = context.mocks.deferred<void>();
-    let replaced = false;
-    context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-      return respond(200, {
-        artifacts: [
-          replaced
-            ? artifact({ id: SHARED_ID, title: "New file.txt" })
-            : previous,
-        ],
-        nextCursor: null,
-      });
-    });
-    context.mocks.api(
-      artifactCatalogContract.delete,
-      async ({ request, respond }) => {
-        pending.resolve(request.signal);
-        await finish.promise;
-        return respond(200, { deleted: true });
-      },
-    );
-    await setupPage({
-      context,
-      path: "/artifacts",
-      auth: { user, session: { id: "original-session", token: "original" } },
-    });
-    await findArtifactAction(previous.title);
-    const row = screen.getByRole("article", { name: previous.title });
-    click(getButtonByName("More artifact actions", row));
-    click(menuItem("Delete", await screen.findByRole("menu")));
-    const name = `Delete ${previous.title}?`;
-    const dialog = await screen.findByRole("dialog", { name });
-    click(getButtonByName("Delete", dialog));
-    const signal = await pending.promise;
-    expect(getButtonByName("Deleting…", dialog)).toBeDisabled();
+test("Changing accounts cancels a pending Library deletion before the page reloads", async () => {
+  const previous = artifact({ id: OWN_ID, title: "Old file.txt" });
+  const pending = context.mocks.deferred<AbortSignal>();
+  const finish = context.mocks.deferred<void>();
+  serveArtifactDirectory(context, [previous]);
+  context.mocks.api(
+    artifactCatalogContract.delete,
+    async ({ request, respond }) => {
+      pending.resolve(request.signal);
+      await finish.promise;
+      return respond(200, { deleted: true });
+    },
+  );
+  await setupPage({
+    context,
+    path: "/artifacts",
+  });
+  await findArtifactAction(previous.title);
+  const row = screen.getByRole("article", { name: previous.title });
+  click(getButtonByName("More artifact actions", row));
+  click(menuItem("Delete", await screen.findByRole("menu")));
+  const name = `Delete ${previous.title}?`;
+  const dialog = await screen.findByRole("dialog", { name });
+  click(getButtonByName("Delete", dialog));
+  const signal = await pending.promise;
+  expect(getButtonByName("Deleting…", dialog)).toBeDisabled();
 
-    const clerk = context.mocks.clerk();
-    replaced = true;
-    act(() => {
-      clerk.user(
-        replacement === "same member"
-          ? user
-          : { id: "other", fullName: "Other" },
-        { id: "new-session", token: "new" },
-      );
-      clerk.stateChanged();
-    });
-    if (replacement === "same member") {
-      await findArtifactAction("New file.txt");
-    }
-    finish.resolve();
-    expect(signal.aborted).toBeTruthy();
-    expect(screen.queryByRole("dialog", { name })).toBeNull();
-    expect(row).not.toBeInTheDocument();
-  },
-);
+  const clerk = context.mocks.clerk();
+  act(() => {
+    clerk.user(
+      { id: "other", fullName: "Other" },
+      { id: "new-session", token: "new" },
+    );
+    clerk.stateChanged();
+  });
+  finish.resolve();
+  expect(signal.aborted).toBeTruthy();
+  expect(screen.queryByRole("dialog", { name })).toBeNull();
+  expect(row).not.toBeInTheDocument();
+});

@@ -1,5 +1,41 @@
 # Changelog
 
+## [1.57.5](https://github.com/okou-ai/okou/compare/okou-node-v1.57.4...okou-node-v1.57.5) (2026-12-31)
+
+
+### Performance Improvements
+
+* **okou-node:** reduce unchanged svc:fs scan and manifest cpu ([#61576](https://github.com/okou-ai/okou/issues/61576)) ([0b04551](https://github.com/okou-ai/okou/commit/0b04551d328422056461f98cee71ebb432d1f1f3))
+
+## [1.57.4](https://github.com/okou-ai/okou/compare/okou-node-v1.57.3...okou-node-v1.57.4) (2026-12-30)
+
+
+### Refactoring
+
+* **node:** remove eager sandbox relay binding after API rollout ([#61578](https://github.com/okou-ai/okou/issues/61578)) ([dc37887](https://github.com/okou-ai/okou/commit/dc378871abef88d1925aebfe92945c4bc59810f8)) [#60655](https://github.com/okou-ai/okou/issues/60655)
+
+## [1.57.3](https://github.com/okou-ai/okou/compare/okou-node-v1.57.2...okou-node-v1.57.3) (2026-12-30)
+
+
+### Performance Improvements
+
+* **okou-node:** add adaptive block reuse for modified svc:fs transfers ([#61523](https://github.com/okou-ai/okou/issues/61523)) ([2ebc258](https://github.com/okou-ai/okou/commit/2ebc258348e6518a7439bfa5ba8ea13eca2f122d))
+
+## [1.57.2](https://github.com/okou-ai/okou/compare/okou-node-v1.57.1...okou-node-v1.57.2) (2026-12-30)
+
+
+### Performance Improvements
+
+* **okou-node:** batch linux overwrite writeback in svc:fs tree transfers ([#61502](https://github.com/okou-ai/okou/issues/61502)) ([9a7c2d7](https://github.com/okou-ai/okou/commit/9a7c2d74018f43ea0b7fcfbb41ab5cf11deed470))
+
+## [1.57.1](https://github.com/okou-ai/okou/compare/okou-node-v1.57.0...okou-node-v1.57.1) (2026-12-30)
+
+
+### Performance Improvements
+
+* **okou-node:** compress large file streams over svc:fs ([#61440](https://github.com/okou-ai/okou/issues/61440)) ([653d422](https://github.com/okou-ai/okou/commit/653d42249dc5fca435e355c9865d4c061cb9e835))
+* **okou-node:** reduce metadata and manifest work on unchanged trees ([#61441](https://github.com/okou-ai/okou/issues/61441)) ([ebe6ad8](https://github.com/okou-ai/okou/commit/ebe6ad8c9b665771fc7aee68087f245e6c80794e))
+
 ## [1.57.0](https://github.com/okou-ai/okou/compare/okou-node-v1.56.5...okou-node-v1.57.0) (2026-12-30)
 
 

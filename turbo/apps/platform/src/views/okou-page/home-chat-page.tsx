@@ -3,7 +3,10 @@ import { useGet, useSet, useLastResolved } from "ccstate-react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { user$ } from "../../signals/auth.ts";
-import { chatReplyLayout$ } from "../../signals/external/feature-switch.ts";
+import {
+  chatReplyLayout$,
+  workspaceModeEnabled$,
+} from "../../signals/external/feature-switch.ts";
 import {
   userModelIconType,
   userModels$,
@@ -332,7 +335,7 @@ function GreetingModelIcon() {
 }
 
 function WorkspaceGreeting() {
-  const { hideAvatar } = useGet(chatReplyLayout$);
+  const { modelAvatar } = useGet(chatReplyLayout$);
   const user = useLastResolved(user$);
   const userFirstName =
     user === undefined ? undefined : (user.firstName ?? null);
@@ -363,7 +366,7 @@ function WorkspaceGreeting() {
         className="shrink-0 motion-safe:group-has-[[data-greeting-entering]]/greeting:animate-chat-greeting-avatar"
       >
         <MyOkouAvatarButton>
-          {hideAvatar ? (
+          {modelAvatar ? (
             <GreetingModelIcon />
           ) : (
             <OkouMessageAvatar size={GREETING_AVATAR_SIZE} animated />
@@ -392,9 +395,9 @@ export function WorkspaceComposerPage() {
 
 export function HomeChatPage({ project = false }: { project?: boolean }) {
   const showChatList = useGet(pwaChatListVisible$);
-  return showChatList && !project ? (
-    <PwaChatListPage />
-  ) : (
-    <WorkspaceComposerPage />
-  );
+  const unified = useGet(workspaceModeEnabled$);
+  if (showChatList && !project) {
+    return unified ? null : <PwaChatListPage />;
+  }
+  return <WorkspaceComposerPage />;
 }

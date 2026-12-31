@@ -1,12 +1,5 @@
 "use strict";
-const {
-  app,
-  BrowserWindow,
-  clipboard,
-  dialog,
-  ipcMain,
-  Menu,
-} = require("electron");
+const { app, BrowserWindow, clipboard, dialog, Menu } = require("electron");
 const {
   chatCloseAction,
   commandWAction,
@@ -15,11 +8,11 @@ const {
 } = require("./policy.cjs");
 
 // The verified page owns navigation and layout. Only the main process owns
-// native actions, shortcuts and the private pipe to the Mac app.
+// native actions and shortcuts.
 function installApplicationMenu(
   win,
   origin,
-  { ready, settings, refresh, updates, quit },
+  { ready, settings, canRetry, retry, updates, quit },
 ) {
   const contents = win.webContents;
   let subscribed = false;
@@ -31,6 +24,9 @@ function installApplicationMenu(
     ready() &&
     win.isFocused() &&
     internal(contents.getURL(), origin);
+  const recovery = () => !win.isDestroyed() && win.isFocused() && canRetry();
+  const canRefresh = () =>
+    (active() || recovery()) && BrowserWindow.getAllWindows().length === 1;
   const chatItem = (id, action) => ({
     ...action,
     id,
@@ -38,10 +34,10 @@ function installApplicationMenu(
       if (active() && item(id).enabled) return action.click();
     },
   });
-  const pageItem = (id, label, accelerator) => ({
+  // The renderer resolves user bindings at keydown, including while recording.
+  const pageItem = (id, label) => ({
     id,
     label,
-    accelerator,
     click() {
       if (active() && subscribed && item(id).enabled) {
         contents.send("chat:command", id);
@@ -78,13 +74,12 @@ function installApplicationMenu(
     {
       label: "File",
       submenu: [
-        pageItem("newChat", "New Chat", "Command+N"),
-        pageItem("newProject", "Create Project…", "Shift+Command+N"),
+        pageItem("newChat", "New Chat"),
+        pageItem("newProject", "Create Project…"),
         // Keep Command-L in the page so a focused terminal or remote
         // desktop can receive it. An explicit menu click copies this URL.
         chatItem("copyLink", {
           label: "Copy Current Link",
-          toolTip: "⌘L in a chat",
           click: () =>
             clipboard.writeText(contents.getURL()).catch(() => {
               if (!win.isDestroyed())
@@ -101,6 +96,7 @@ function installApplicationMenu(
           click() {
             const focused = BrowserWindow.getFocusedWindow();
             if (focused !== win) focused?.close();
+            else if (recovery()) win.close();
             else if (active()) performClose(chatCloseAction(contents, origin));
           },
         },
@@ -125,8 +121,17 @@ function installApplicationMenu(
     {
       label: "View",
       submenu: [
-        pageItem("toggleChatList", "Show Chat List", "Command+B"),
-        chatItem("refresh", refresh),
+        pageItem("toggleChatList", "Show Chat List"),
+        {
+          id: "refresh",
+          label: "Refresh Okou",
+          accelerator: "Command+R",
+          click() {
+            if (!canRefresh()) return;
+            if (recovery()) retry();
+            else contents.reload();
+          },
+        },
         separator,
         { role: "resetZoom" },
         { role: "zoomIn" },
@@ -146,14 +151,7 @@ function installApplicationMenu(
     },
     {
       role: "help",
-      submenu: [
-        // A bare '?' belongs to the editor while typing. The page already
-        // handles it when focus is outside a text field.
-        {
-          ...pageItem("showShortcuts", "Keyboard Shortcuts"),
-          toolTip: "Press ? outside a text field",
-        },
-      ],
+      submenu: [pageItem("showShortcuts", "Keyboard Shortcuts")],
     },
   ]);
   const item = (id) => menu.getMenuItemById(id);
@@ -164,9 +162,8 @@ function installApplicationMenu(
     const full = focused?.isFullScreen();
     item("settings").enabled = chat;
     item("updates").enabled = chat && canUpdate;
-    item("refresh").enabled =
-      chat && BrowserWindow.getAllWindows().length === 1;
-    item("close").enabled = focused === win ? chat : !!focused;
+    item("refresh").enabled = canRefresh();
+    item("close").enabled = focused === win ? chat || recovery() : !!focused;
     item("close").label =
       chat && chatCloseAction(contents, origin) === "home"
         ? "Return Home"
@@ -186,10 +183,19 @@ function installApplicationMenu(
     item("fullscreen").enabled = !!focused;
     item("minimize").enabled = item("zoom").enabled = !!focused && !full;
   }
-  Menu.setApplicationMenu(menu);
-  update();
-  for (const event of ["browser-window-focus", "browser-window-blur"])
-    app.on(event, update);
+  function focused() {
+    // A SwiftUI viewer may have installed its own AppKit menu on focus.
+    if (!win.isDestroyed()) Menu.setApplicationMenu(menu);
+    update();
+  }
+  if (win.isFocused()) focused();
+  else update();
+  app.on("browser-window-focus", focused);
+  app.on("browser-window-blur", update);
+  win.once("closed", () => {
+    app.off("browser-window-focus", focused);
+    app.off("browser-window-blur", update);
+  });
   function observeWindow(window) {
     for (const event of ["enter-full-screen", "leave-full-screen", "closed"])
       window.on(event, update);
@@ -199,6 +205,7 @@ function installApplicationMenu(
     observeWindow(popup);
     update();
   });
+  contents.on("did-navigate", update);
   contents.on("did-navigate-in-page", update);
   contents.on("did-start-navigation", (event) => {
     if (event.isMainFrame && !event.isSameDocument) {
@@ -207,7 +214,7 @@ function installApplicationMenu(
       update();
     }
   });
-  ipcMain.on("chat:menu-state", (event, listening, state, newProject) => {
+  contents.ipc.on("chat:menu-state", (event, listening, state, newProject) => {
     if (!trustedFrame(event, contents, origin) || !ready()) return;
     subscribed = listening === true;
     canCreateProject = newProject === true;

@@ -127,6 +127,31 @@ const documents = {
         document.querySelector("output").textContent += committed + "|";
       };
     </script>`,
+  "/choices": `
+    <input id="choice" role="combobox" value="Default">
+    <button>Expand</button>
+    <div role="listbox"><div role="option" hidden>Other</div></div>
+    <input aria-label="Date" onclick="document.title += 'date|'">
+    <script>
+      const field = document.querySelector("#choice");
+      const option = document.querySelector("[role=option]");
+      field.onclick = () => field.select();
+      document.querySelector("button").onclick = e => {
+        e.stopPropagation();
+        field.select();
+        option.hidden = false;
+      };
+      option.onmousedown = e => {
+        e.preventDefault();
+        document.title += "press|";
+      };
+      option.onclick = () => {
+        if (document.activeElement === field && field.selectionStart === 0 &&
+            field.selectionEnd === field.value.length) document.title += "option|";
+        field.value = option.textContent;
+        field.blur();
+      };
+    </script>`,
   "/settings": `
     <input type="search" autofocus>
     <button><span>Billing</span></button>
@@ -369,6 +394,67 @@ function connectHost(base, clearField, clickNode) {
         (error) => done(reject, error),
       );
     });
+  }
+  async function choices(cdp) {
+    const url = base + "/choices";
+    await cdp("Page.navigate", { url });
+    const [page] = await chrome.tabs.query({ url });
+    const target = { tabId: page.id };
+    const inspect = async (func) => {
+      const [state] = await chrome.scripting.executeScript({ target, func });
+      return state.result;
+    };
+    const title = () => inspect(() => document.title);
+    // The field selects its default without opening the list. The button
+    // can also open it directly and move focus to the very same input.
+    await click(cdp, "combobox");
+    await click(cdp, "button");
+    await click(cdp, "option");
+    await click(cdp, "textbox");
+    if ((await title()) !== "press|option|date|")
+      throw Error("Could not select a choice and continue to the date");
+
+    await cdp("Page.navigate", { url });
+    await click(cdp, "button");
+    await rejected(() => focusField(cdp, "combobox"), "Action unavailable");
+    await click(cdp, "textbox");
+    if ((await title()) !== "date|")
+      throw Error("Could not leave the default after opening the list");
+
+    // A real edit invalidates the click even when the default is restored.
+    await cdp("Page.navigate", { url });
+    await click(cdp, "button");
+    await chrome.debugger.sendCommand(target, "Input.insertText", {
+      text: "draft",
+    });
+    const draft = await inspect(() => {
+      const field = document.activeElement;
+      const value = field.value;
+      field.value = field.defaultValue;
+      return value;
+    });
+    if (draft !== "draft") throw Error("The edit missed the field");
+    await rejected(() => click(cdp, "option"), "CLICK_BLOCKED");
+    if (await title()) throw Error("A draft received a click");
+
+    // A replacement with identical text has no claim to the original focus.
+    await cdp("Page.navigate", { url });
+    await click(cdp, "button");
+    await inspect(() => {
+      const field = document.activeElement;
+      const copy = field.cloneNode();
+      field.replaceWith(copy);
+      copy.select();
+    });
+    await rejected(() => click(cdp, "option"), "CLICK_BLOCKED");
+    if (await title()) throw Error("A replacement received a click");
+
+    // The same selected default without a preceding click is still protected.
+    await cdp("Page.navigate", { url });
+    await inspect(() => document.querySelector("#choice").select());
+    await rejected(() => click(cdp, "button"), "CLICK_BLOCKED");
+    if (!(await inspect(() => document.querySelector("[role=option]").hidden)))
+      throw Error("An existing selection was disturbed");
   }
   async function settings(cdp, editorId) {
     await cdp("Page.navigate", { url: base + "/settings" });
@@ -687,6 +773,7 @@ function connectHost(base, clearField, clickNode) {
     while ((await chrome.tabs.get(editor.id)).status !== "complete")
       await new Promise((resolve) => setTimeout(resolve, 30));
     const { cdp } = await backgroundPage();
+    await choices(cdp);
     await billing(cdp);
     await numbers(cdp);
     await protectAfterActivation(editor.id);

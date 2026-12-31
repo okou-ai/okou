@@ -138,38 +138,6 @@ function ComposerTemplateCover({
   );
 }
 
-export function ComposerImageShelf({
-  signals,
-}: {
-  readonly signals: ComposerSignals;
-}) {
-  const { t } = useTranslation();
-  const templates = useCustomTemplateRecommendations(signals, "illustration");
-  const { catalog, isLoading } = useBuiltinTemplateCatalog();
-  const previews = illustrationPreviews(catalog);
-  const label = t(($) => {
-    return $.chat.taskChips.shelf.image;
-  });
-  return (
-    <div
-      className={TEMPLATE_PAGE_FILL}
-      role="group"
-      aria-label={label}
-      aria-busy={isLoading || undefined}
-    >
-      <BuiltinTemplateError />
-      <TemplateCategoryBody>
-        <ComposerTemplateRail
-          signals={signals}
-          templates={templates}
-          previews={previews}
-          isLoading={isLoading}
-        />
-      </TemplateCategoryBody>
-    </div>
-  );
-}
-
 type ImageCategory =
   | "all"
   | "custom"
@@ -215,7 +183,7 @@ function ComposerTemplateRail({
   searching = false,
 }: {
   readonly signals: ComposerSignals;
-  readonly category?: ImageCategory;
+  readonly category: ImageCategory;
   readonly templates: readonly UserTemplateCatalogEntry[];
   readonly previews: readonly ComposerTemplatePreview[];
   readonly isLoading?: boolean;
@@ -225,7 +193,7 @@ function ComposerTemplateRail({
   const { width, columns } = shelf;
   const ratio = category === "poster" ? "aspect-[3/4]" : shelf.ratio;
   // Importing answers no search, so a search sets it aside.
-  const showImport = (!category || category === "all") && !searching;
+  const showImport = category === "all" && !searching;
   const leadingCount =
     templates.length + previews.length + (showImport ? 1 : 0);
   const insertTemplate = useSet(signals.taskChips.insertTemplateAndSave$);

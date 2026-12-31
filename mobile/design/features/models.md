@@ -45,7 +45,7 @@ Save changes immediately with the panel open. Keep the pending selection
 visible. Revert only failed edits with feedback in the panel or at the source.
 If the focused picker disappears move focus to `Model` or Back.
 
-**iOS** places the mark before the mic outside one-line mode and dictation. Use
+**iOS** places the mark before the mic outside one-line mode and recording. Use
 Okou or provider artwork, `cpu` when unknown and a `circle-alert` badge for
 attention. Preserve half height when pushing `Chat models` from
 `Model settings` and scroll to the selection. Show `Okou credits` for built-in

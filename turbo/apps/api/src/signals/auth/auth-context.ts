@@ -1,7 +1,4 @@
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
-import { REMOTE_AGENT_TOKEN_PREFIX } from "@okouai/api-contracts/contracts/remote-devices";
+import { authorizationRunId$ } from "../services/connector-native-return";
 import { command, computed, state, type Computed } from "ccstate";
 import { isStaffOrg } from "@okouai/core/staff-org";
 import { SESSION_TOKEN_EXPIRED_HEADER } from "@okouai/api-contracts/contracts/client-headers";
@@ -25,7 +22,6 @@ import {
   verifyCliToken,
   verifySandboxToken,
   verifyOkouToken,
-  verifyRemoteAgentToken,
 } from "./tokens";
 import { clerkSessionAuth$, clerkSessionTokenExpired$ } from "./clerk-session";
 import {
@@ -60,8 +56,6 @@ export interface AuthOptions {
   readonly oauthScope?: string | readonly string[];
   /** Opt into verified OKOU_TOKEN access, optionally requiring a conditional grant. */
   readonly agentAccess?: true | Capability;
-  /** Only the device directory, approval and device tunnel routes opt in. */
-  readonly remoteAgent?: true;
   /** Admit both Run and sandbox credentials, subject to the route's credential type filter. */
   readonly acceptAnySandboxCapability?: boolean;
   readonly requireOrganization?: boolean;
@@ -160,6 +154,7 @@ export const organizationAuthContext$: Computed<OrganizationAuthContext> =
 
 export const setAuthContext$ = command(({ set }, ctx: AuthContext): void => {
   set(innerAuthContext$, ctx);
+  set(authorizationRunId$, ctx.tokenType === "agent" ? ctx.runId : undefined);
 });
 
 const cliAuth$ = command(
@@ -333,58 +328,6 @@ const debugMcpAuth$ = command(
   },
 );
 
-const remoteAgentAuth$ = command(
-  async (
-    { set },
-    token: string,
-    options: AuthOptions,
-    signal: AbortSignal,
-  ): Promise<AuthContext | null> => {
-    if (!options.remoteAgent || !options.agentAccess) {
-      return null;
-    }
-    const remote = verifyRemoteAgentToken(token);
-    if (remote) {
-      if (
-        typeof options.agentAccess === "string" &&
-        !remote.capabilities.includes(options.agentAccess)
-      ) {
-        return null;
-      }
-      const membership = await set(
-        getMemberRoleAndUpdateCache$,
-        remote.orgId,
-        remote.userId,
-        signal,
-      );
-      signal.throwIfAborted();
-      if (membership.kind !== "member") {
-        return null;
-      }
-      const flags = await set(
-        loadUserFeatureSwitchContext$,
-        remote.orgId,
-        remote.userId,
-        signal,
-      );
-      signal.throwIfAborted();
-      if (!isFeatureEnabled(FeatureSwitchKey.RemoteAgentSessions, flags)) {
-        return null;
-      }
-      return {
-        tokenType: "remote-agent",
-        userId: remote.userId,
-        orgId: remote.orgId,
-        orgRole: membership.role,
-        capabilities: remote.capabilities,
-        browserSessionId: remote.browserSessionId,
-        expiresAt: remote.exp,
-      };
-    }
-    return null;
-  },
-);
-
 const resolvedAuthContext$ = command(
   async (
     { get, set },
@@ -410,10 +353,6 @@ const resolvedAuthContext$ = command(
         }
       }
       return null;
-    }
-
-    if (token.startsWith(REMOTE_AGENT_TOKEN_PREFIX)) {
-      return set(remoteAgentAuth$, token, options, signal);
     }
 
     if (isSandboxToken(token)) {

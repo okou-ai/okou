@@ -1,3 +1,8 @@
+import {
+  issuedActions,
+  actionPath,
+  stubChatActions,
+} from "../../../../test/fixtures/chat-actions";
 import type {
   ConnectorAccountInspectionResult,
   ConnectorAccountTarget,
@@ -17,6 +22,8 @@ import {
 } from "../../../__tests__/helpers/custom-connectors";
 import { switchConnectorAccountRequestCommand } from "../switch-request";
 import { stubRunConnectorAccountInventory } from "../../../__tests__/helpers/run-connector-accounts";
+
+stubChatActions();
 
 const CONNECTION_ID = "11111111-1111-4111-8111-111111111111";
 const CUSTOM_CONNECTOR_ID = "22222222-2222-4222-8222-222222222222";
@@ -156,23 +163,25 @@ describe("okou connector account switch-request command", () => {
     });
     const output = mockConsoleLog.mock.calls.flat().join("\n");
     expect(output).toContain(
-      "Allow Work for GitHub across your Chats for 1 hour",
+      "Allow Work for GitHub across your Chats for the duration you choose",
     );
     expect(output).toContain("end the current turn");
     expect(output).toContain("exact callback URL above verbatim");
     expect(output).toContain("omitting any query parameters");
     const url = actionUrlFromOutput(output);
     expect(url.origin).toBe("http://localhost:3000");
-    expect(url.pathname).toBe(
-      `/connectors/accounts/${CONNECTION_ID}/member-approval`,
-    );
-    expect(url.searchParams.get("requestId")).toMatch(/^[0-9a-f-]{36}$/u);
-    expect(Array.from(url.searchParams.entries())).toStrictEqual([
-      ["kind", "builtin"],
-      ["connectorSlug", "github"],
-      ["requestId", expect.any(String)],
-      ["callbackPrompt", "Continue with the selected account & finish"],
-      ["threadId", THREAD_ID],
+    expect(url.pathname + url.search).toBe(actionPath);
+    expect(issuedActions).toMatchObject([
+      {
+        resumePrompt: "Continue with the selected account & finish",
+        request: {
+          actionType: "connector.account",
+          arguments: {
+            connectionId: CONNECTION_ID,
+            target: { kind: "builtin", connectorSlug: "github" },
+          },
+        },
+      },
     ]);
   });
 
@@ -211,16 +220,20 @@ describe("okou connector account switch-request command", () => {
 
     const output = mockConsoleLog.mock.calls.flat().join("\n");
     expect(output).toContain(
-      "Allow Work for Acme Search across your Chats for 1 hour",
+      "Allow Work for Acme Search across your Chats for the duration you choose",
     );
-    expect(
-      Array.from(actionUrlFromOutput(output).searchParams.entries()),
-    ).toStrictEqual([
-      ["kind", "custom"],
-      ["customConnectorId", CUSTOM_CONNECTOR_ID],
-      ["requestId", expect.any(String)],
-      ["callbackPrompt", "Continue the search"],
-      ["threadId", THREAD_ID],
+    expect(actionUrlFromOutput(output).pathname).toBe(actionPath);
+    expect(issuedActions).toMatchObject([
+      {
+        resumePrompt: "Continue the search",
+        request: {
+          actionType: "connector.account",
+          arguments: {
+            connectionId: CONNECTION_ID,
+            target: { kind: "custom", customConnectorId: CUSTOM_CONNECTOR_ID },
+          },
+        },
+      },
     ]);
     expect(output).toContain("exact callback URL above verbatim");
   });

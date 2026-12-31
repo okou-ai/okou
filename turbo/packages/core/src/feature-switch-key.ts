@@ -4,31 +4,28 @@
  * Defines all available feature switch identifiers.
  */
 export enum FeatureSwitchKey {
-  DeveloperOnboarding = "developerOnboarding",
+  WorkflowAsSkills = "workflowAsSkills",
   UnifiedBuildHome = "unifiedBuildHome",
   SessionRestore = "sessionRestore",
-  TerminalColorThemes = "terminalColorThemes",
   LocalCodingAgents = "localCodingAgents",
   WorkspaceMode = "workspaceMode",
+  CustomShortcuts = "customShortcuts",
   ThreadRecents = "threadRecents",
-  SmoothMailDraftExpansion = "smoothMailDraftExpansion",
-  ComposerVoiceOnly = "composerVoiceOnly",
   RealtimeDrafts = "realtimeDrafts",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
   ArtifactUploadFormat = "_artifactUploadFormat",
+  ConnectorLocalSync = "connectorLocalSync",
+  RemoteDeviceLocalSync = "remoteDeviceLocalSync",
   ArtifactOpenInGoogleDrive = "artifactOpenInGoogleDrive",
+  QwenImage35 = "qwenImage35",
+  ApprovalPresentation = "approvalPresentation",
   ImageModelGuidance = "imageModelGuidance",
-  ComposerImageCategories = "composerImageCategories",
   ChallengeTemplates = "challengeTemplates",
-  HolidayTemplates = "holidayTemplates",
-  NewYear = "newyear",
   DesktopWebChat = "desktopWebChat",
   DesktopComputers = "desktopComputers",
-  RemoteAgentSessions = "remoteAgentSessions",
   OkouChromeExtension = "okouChromeExtension",
   OkouAnimatedAvatar = "okouAnimatedAvatar",
   Dummy = "_dummy",
-  AppStoreConnect = "appStoreConnect",
   ChromeWebStoreOAuth = "chromeWebStoreOAuth",
   DocuSignConnector = "docusignConnector",
   GooglePostmasterConnector = "googlePostmasterConnector",
@@ -41,8 +38,6 @@ export enum FeatureSwitchKey {
   TestOauthConnector = "_testOauthConnector",
   GmailFilterScope = "_gmailFilterScope",
   GoogleOAuthRemediation = "_googleOAuthRemediation",
-  GoogleDriveOAuthRemediation = "_googleDriveOAuthRemediation",
-  GoogleSlidesOAuthRemediation = "_googleSlidesOAuthRemediation",
   GoogleDocsOAuthRemediation = "_googleDocsOAuthRemediation",
   GoogleSheetsOAuthRemediation = "_googleSheetsOAuthRemediation",
   ZoomConnector = "zoomConnector",
@@ -58,8 +53,8 @@ export enum FeatureSwitchKey {
   CollapseLongUserMessages = "collapseLongUserMessages",
   ChatReplyNameLine = "chatReplyNameLine",
   CloudBrowserPanel = "cloudBrowserPanel",
-  PresentationColorThemes = "presentationColorThemes",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
+  SubscriptionUsageReminder = "subscriptionUsageReminder",
   ChatForms = "chatForms",
   ChatMediaQuote = "chatMediaQuote",
   ChatMediaGallery = "chatMediaGallery",
@@ -75,14 +70,6 @@ export enum FeatureSwitchKey {
 // Graduate one service at a time by removing its cases from this mapping.
 export function googleRemediationSwitch(source?: string): FeatureSwitchKey {
   switch (source) {
-    case "google-drive":
-    case "google-workspace-drive-mcp": {
-      return FeatureSwitchKey.GoogleDriveOAuthRemediation;
-    }
-    case "google-slides":
-    case "google-workspace-slides-mcp": {
-      return FeatureSwitchKey.GoogleSlidesOAuthRemediation;
-    }
     case "google-docs":
     case "google-workspace-docs-mcp": {
       return FeatureSwitchKey.GoogleDocsOAuthRemediation;

@@ -48,11 +48,8 @@ async function append(editor: HTMLElement, text: string) {
   selection?.collapseToEnd();
   await userEvent.setup({ delay: null }).paste(text);
 }
-test("unified Home keeps Build across refreshes without developer onboarding", async () => {
-  const featureSwitches = {
-    [FeatureSwitchKey.DeveloperOnboarding]: false,
-  };
-  await setupPage({ context, path: "/", featureSwitches });
+test("unified Home keeps Build across refreshes", async () => {
+  await setupPage({ context, path: "/" });
   const cards = await screen.findByRole("group", {
     name: "Explore Okou capabilities",
   });
@@ -88,7 +85,6 @@ test("unified Home keeps Build across refreshes without developer onboarding", a
   await setupPage({
     context: createTestRuntime(context),
     path: "/",
-    featureSwitches,
   });
   const build = await screen.findByRole("region", { name: "Build" });
   click(await findFastControl("button", "Connect device", build));

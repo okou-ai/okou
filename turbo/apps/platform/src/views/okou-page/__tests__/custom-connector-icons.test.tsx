@@ -1,3 +1,4 @@
+import { mockReview } from "./chat-action-fixture.ts";
 import {
   customConnectorByIdContract,
   customConnectorsContract,
@@ -107,7 +108,14 @@ test("shows the uploaded icon at its existing size on the connect URL", async ()
     iconDataUrl,
   });
   mockCustomConnectorStory(context, [{ connector }]);
-  await setupPage({ context, path: `/connectors/${connector.slug}/connect` });
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path: mockReview(context, {
+      actionType: "connector.connect",
+      arguments: { connectorSlug: connector.slug },
+    }),
+  });
   const icon = await screen.findByRole("img", { name: "Linked API" });
   expect(icon).toHaveAttribute("src", iconDataUrl);
   expect(icon).toHaveAttribute("width", "20");

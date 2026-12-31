@@ -1,9 +1,11 @@
+import { SIDEBAR_IDENTITY_CLASS } from "./sidebar-surface.ts";
 import { managedByDesktop } from "../../lib/desktop-chat.ts";
 import { useGet, useLastLoadable, useLastResolved } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import {
   Button,
+  cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -329,7 +331,13 @@ export function OrgSwitcherCompact() {
   );
 }
 
-export function OrgSwitcher({ submenu = false }: { submenu?: boolean }) {
+export function OrgSwitcher({
+  submenu = false,
+  sidebar = false,
+}: {
+  submenu?: boolean;
+  sidebar?: boolean;
+}) {
   const currentOrg = useLastResolved(currentOrgInfo$);
   const { t } = useTranslation();
   const orgName =
@@ -387,7 +395,10 @@ export function OrgSwitcher({ submenu = false }: { submenu?: boolean }) {
             <button
               type="button"
               aria-label={switchLabel}
-              className="w-full flex items-center gap-2.5 px-2 py-2 rounded-lg hover:bg-state-hover text-sidebar-foreground transition-colors"
+              className={cn(
+                "w-full flex items-center py-2 rounded-lg hover:bg-state-hover text-sidebar-foreground transition-colors",
+                sidebar ? SIDEBAR_IDENTITY_CLASS : "gap-2.5 px-2",
+              )}
             />
           }
         >

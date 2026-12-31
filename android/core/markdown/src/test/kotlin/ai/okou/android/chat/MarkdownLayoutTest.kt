@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
@@ -37,6 +38,58 @@ class MarkdownLayoutTest {
     @get:Rule val compose = createComposeRule()
 
     private fun tagBounds(tag: String) = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+
+    @Test
+    fun streamedTableCellGainsAndLosesALinkWithoutChangingItsLabel() {
+        var cell by mutableStateOf("Details")
+        var opened: ConversationLink? = null
+        val links = ConversationLinkActions({ link, _ -> opened = link }, null, {})
+        compose.setContent {
+            OkouTheme {
+                MarkdownBlocks(
+                    markdownBlocks("| Status |\n| ---: |\n| $cell |", interactiveLinks = true),
+                    MaterialTheme.typography.bodyLarge,
+                    "reply",
+                    links = links,
+                )
+            }
+        }
+        val details = compose.onNodeWithText("Details")
+        details.assertIsDisplayed()
+        compose.runOnIdle { cell = "[Details](https://example.com/status)" }
+        details.performFirstLinkClick()
+        assertEquals(conversationLink("https://example.com/status"), opened)
+
+        compose.runOnIdle { cell = "Details" }
+        val label = details.fetchSemanticsNode().config[SemanticsProperties.Text].single()
+        assertTrue(label.getLinkAnnotations(0, label.length).isEmpty())
+    }
+
+    @Test
+    fun imageAndActionLabelsDoNotReplaceTheirEmbeds() {
+        val blocks =
+            markdownBlocks(
+                "![Chart](https://example.com/chart.png)\n\n[Report](https://example.com/report)",
+                inlineImages = true,
+                parseHooks = MarkdownParseHooks(classifyAction = { _, _, _ -> "Open report" }),
+            )
+        compose.setContent {
+            OkouTheme {
+                MarkdownBlocks(
+                    blocks,
+                    MaterialTheme.typography.bodyLarge,
+                    "reply",
+                    embeds =
+                        MarkdownEmbedSlots(
+                            renderImage = { image, _ -> Text("Preview ${image.description}") },
+                            renderAction = { action, _, _ -> Text(action.payload.toString()) },
+                        ),
+                )
+            }
+        }
+        compose.onNodeWithText("Preview Chart").assertIsDisplayed()
+        compose.onNodeWithText("Open report").assertIsDisplayed()
+    }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)

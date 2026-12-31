@@ -439,9 +439,6 @@ async function openImageWithPendingCatalog() {
   await setupPage({
     context,
     path: "/",
-    featureSwitches: {
-      [FeatureSwitchKey.ComposerImageCategories]: true,
-    },
   });
   const editor = await screen.findByLabelText("Message");
   click(await findAction("button", "Image"));

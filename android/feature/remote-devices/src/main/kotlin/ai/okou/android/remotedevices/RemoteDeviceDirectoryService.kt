@@ -18,6 +18,7 @@ import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesI
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemSoftware
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemSoftwareProduct
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceReleases
+import ai.okou.android.api.generated.remotedevices.RemoteDeviceSyncPage
 import ai.okou.android.api.generated.remotedevices.RemoteDevicesApi
 import ai.okou.android.api.generated.remotedevices.RenameRemoteDeviceRequest
 import ai.okou.android.api.generated.remotedevices.SetRemoteDeviceServiceAccessRequestVariant1
@@ -53,6 +54,8 @@ interface RemoteDeviceWorkspaceResources {
 interface RemoteDeviceDirectoryService {
     val sessions: ComputerSessionAccess?
         get() = null
+
+    suspend fun syncComputers(since: Long?): RemoteDeviceSyncPage? = null
 
     suspend fun listDevices(): List<RemoteDeviceItem>
 
@@ -97,6 +100,9 @@ class CanonicalRemoteDeviceDirectoryService(
     private val service = transport.createService<RemoteDevicesApi>()
     override val sessions: ComputerSessionAccess =
         CanonicalComputerSessionAccess(transport, service)
+
+    override suspend fun syncComputers(since: Long?): RemoteDeviceSyncPage =
+        transport.read(service) { syncRemoteDevices(it, since) }
 
     override suspend fun listDevices(): List<RemoteDeviceItem> =
         transport.read(service) { remoteDeviceDirectory(it) }.devices.map { it.toDetailItem() }

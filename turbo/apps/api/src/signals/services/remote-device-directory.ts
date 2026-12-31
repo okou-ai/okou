@@ -1,3 +1,8 @@
+import {
+  connectionFields,
+  ownedConnection,
+  type RemoteDeviceOwner,
+} from "./remote-device-access";
 import { sharedConnection } from "./remote-audience";
 import {
   remoteShares,
@@ -18,7 +23,7 @@ import {
   auditEvents,
   successfulComputerAccess,
 } from "@okouai/db/schema/audit-event";
-import { and, desc, eq, isNull, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { HTTPException } from "hono/http-exception";
 import { nullableDriverValueDecoder } from "../../lib/db-structured-result";
@@ -42,26 +47,6 @@ import {
 import { nowDate } from "../../lib/time";
 import { command } from "ccstate";
 import { db$ } from "../external/db";
-
-import type { RemoteDeviceOwner } from "./remote-device-access";
-
-export function connectionFields() {
-  return {
-    id: computerUseHosts.id,
-    displayName: computerUseHosts.displayName,
-    accessAllowed: computerUseHosts.accessAllowed,
-    accessExpiresAt: computerUseHosts.accessExpiresAt,
-  };
-}
-
-export function ownedConnection(owner: RemoteDeviceOwner, id?: string) {
-  return and(
-    eq(computerUseHosts.orgId, owner.orgId),
-    eq(computerUseHosts.userId, owner.userId),
-    id ? eq(computerUseHosts.id, id) : undefined,
-    isNull(computerUseHosts.revokedAt),
-  );
-}
 
 export function remoteDeviceView(
   row: Pick<

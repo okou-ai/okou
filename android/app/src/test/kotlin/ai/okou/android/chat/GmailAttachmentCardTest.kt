@@ -49,12 +49,11 @@ internal class GmailAttachmentCardTest : ActivityComposeFixture() {
                 CompositionLocalProvider(*conversationActionCardLocals(cards)) {
                     OkouTheme(dark = false) {
                         if (visible.value)
-                            ActionCardMarkdown(
-                                source = "[Review attachments]($url)",
-                                actionContext = ConversationActionContext(thread),
-                                messageId = event,
-                                externalActions =
-                                    WorkspaceExternalActions(gmailAttachmentsEnabled = true),
+                            GmailRunAttachmentCard(
+                                remember {
+                                    checkNotNull(GmailAttachmentRequest.parse(thread, event, url))
+                                },
+                                androidx.compose.ui.Modifier,
                             )
                     }
                 }

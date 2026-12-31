@@ -1,87 +1,159 @@
 "use strict";
 
-// PR-only host and page fixtures. Run the packaged main process on its real
-// stdin/stdout pipe without a Clerk account, network access or GUI input.
+// PR-only fixture. The production entry point uses a Node-API binding.
+// Replace only that boundary and HTTP to exercise real Chromium windows.
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
 const { once } = require("node:events");
 const { mkdtempSync, rmSync } = require("node:fs");
 const path = require("node:path");
-const { createInterface } = require("node:readline");
-const { app, BrowserWindow, ipcMain, Menu } = require("electron");
+const { app, BrowserWindow, Menu } = require("electron");
 const origin = "https://chat.example.test/";
 
 async function checkActivation(bundle, waitingFor) {
   const profile = mkdtempSync(path.join(app.getPath("temp"), "okou-chat-"));
-  const check = (scenario, exitCode, expected) => {
-    waitingFor(`activation (${scenario}) child output and exit`);
-    return checkChat(bundle, profile, scenario, exitCode, expected);
+  const check = async (scenario, expected) => {
+    waitingFor("activation " + scenario);
+    const child = spawn(
+      process.execPath,
+      [__filename, profile, scenario, bundle],
+      {
+        stdio: ["ignore", "pipe", "inherit"],
+      },
+    );
+    const finished = once(child, "close");
+    let output = "";
+    for await (const chunk of child.stdout) output += chunk;
+    assert.equal((await finished)[0], 0, scenario + " " + output);
+    const events = output.trim().split("\n");
+    assert.deepEqual(
+      events,
+      ["start", ...expected, "shutdown", "will-quit"],
+      scenario,
+    );
+    console.log("Chat", scenario, events);
   };
   try {
-    const events = ["reopened", "native-menu", "quit-okou"];
-    await check("activation", 0, events);
-    await check("restart", 0, events);
-    await check("dock-quit", 0, ["quit-okou"]);
-    await check("host-stop", 0, []);
-    await check("auth", 0, ["auth-failed"]);
-    await check("renderer", 1, ["failed"]);
-    await check("load", 1, ["failed"]);
-    await check("reload", 1, [
+    const reopen = ["ready", "reopened"];
+    await check("activation", reopen);
+    await check("restart", reopen);
+    await check("switch", reopen);
+    await check("dock-quit", ["ready"]);
+    await check("host-stop", ["ready"]);
+    await check("auth", ["ready", "auth-failed"]);
+    await check("renderer", ["ready", "failed"]);
+    await check("refresh", [
+      "ready",
+      "refresh http=503",
+      "offline",
+      "refresh net=-2",
+      "retried",
+    ]);
+    await check("script", ["failed"]);
+    await check("entry", ["failed"]);
+    await check("reload", [
+      "ready",
       "cancelled",
       "resumed",
       "open-thread",
       "hidden",
       "failed",
     ]);
+    await check("replace", ["ready", "ready", "reopened"]);
+    await check("native", []);
   } finally {
     rmSync(profile, { recursive: true, force: true });
   }
 }
 
-async function checkChat(bundle, profile, scenario, exitCode, expected) {
-  const args = [__filename, profile, scenario, bundle];
-  const chat = spawn(process.execPath, args, {
-    stdio: ["pipe", "pipe", "inherit"],
-  });
-  const finished = once(chat, "close");
-  const events = [];
-  for await (const line of createInterface({ input: chat.stdout })) {
-    if (line === "focus") continue;
-    events.push(line);
-    if (line === "prepare") {
-      const config = {
-        destination: origin,
-        transfer: origin,
-        userId: "user",
-        orgId: "org",
-      };
-      chat.stdin.write(JSON.stringify(config) + "\n");
-    } else if (line === "ready") {
-      if (scenario === "host-stop") {
-        chat.stdin.end();
-        continue;
-      }
-      app.setActivationPolicy("accessory");
-      assert.equal(app.dock.isVisible(), false);
-      chat.stdin.write("chat-menu\nshow\n");
-    } else if (line === "reopened") {
-      chat.stdin.write("native-menu\n");
-    } else if (line === "open-thread") {
-      chat.stdin.write('{"threadId":"target"}\nshow\n');
-    } else if (line === "hidden") {
-      chat.stdin.write("show\n");
-    } else if (line === "native-menu") {
-      app.setActivationPolicy("regular");
-      assert.ok(app.dock.isVisible());
-    }
+async function checkRefresh(win, setResponse) {
+  const contents = win.webContents;
+  const item = (id) => Menu.getApplicationMenu().getMenuItemById(id);
+  const thread = origin + "chats/current?panel=files";
+  await contents.executeJavaScript(
+    'history.pushState({}, "", "/chats/current?panel=files")',
+  );
+  assert.equal(contents.getURL(), thread);
+  assert.equal(
+    await contents.executeJavaScript('fetch("/api/test").then(r => r.status)'),
+    404,
+  );
+
+  async function offline(trigger) {
+    const loaded = new Promise((resolve) => {
+      contents.on("did-finish-load", function finished() {
+        if (!contents.getURL().startsWith("data:")) return;
+        contents.off("did-finish-load", finished);
+        resolve();
+      });
+    });
+    trigger();
+    await loaded;
+    assert.deepEqual(BrowserWindow.getAllWindows(), [win]);
+    assert.ok(win.isVisible());
+    assert.ok(item("refresh").enabled);
+    assert.ok(!item("settings").enabled);
+    assert.equal(
+      await contents.executeJavaScript("typeof window.okouDesktop"),
+      "undefined",
+    );
+    assert.equal(
+      await contents.executeJavaScript(
+        'document.querySelector("button").innerText',
+      ),
+      "Try again",
+    );
   }
-  app.setActivationPolicy("regular");
-  assert.equal((await finished)[0], exitCode, scenario);
-  assert.deepEqual(events, ["prepare", "ready", ...expected], scenario);
-  console.log("Chat", scenario, events);
+
+  setResponse(503);
+  assert.equal(item("refresh").accelerator, "Command+R");
+  assert.ok(item("refresh").enabled);
+  await offline(() => item("refresh").click());
+  process.stdout.write("offline\n");
+
+  // Keep the first retry offline, then recover via the shortcut.
+  setResponse("network");
+  const point = await contents.executeJavaScript(`
+    new Promise(resolve => requestAnimationFrame(() => {
+      const rect = document.querySelector("button").getBoundingClientRect();
+      resolve({x: Math.round(rect.x + rect.width/2), y: Math.round(rect.y + rect.height/2)});
+    }))
+  `);
+  await offline(() => {
+    for (const type of ["mouseDown", "mouseUp"])
+      contents.sendInputEvent({
+        ...point,
+        type,
+        button: "left",
+        clickCount: 1,
+      });
+  });
+
+  setResponse(200);
+  const loaded = once(contents, "did-finish-load");
+  item("refresh").click();
+  await loaded;
+  assert.equal(contents.getURL(), thread);
+  const visible = () =>
+    contents.executeJavaScript("document.body.checkVisibility()");
+  assert.equal(await visible(), false);
+  assert.ok(!item("settings").enabled);
+  assert.ok(
+    await contents.executeJavaScript('window.okouDesktop.verify("user","org")'),
+  );
+  assert.ok(await visible());
+  assert.ok(item("settings").enabled);
+  assert.deepEqual(
+    contents.navigationHistory.getAllEntries().map((entry) => entry.url),
+    [origin, thread],
+  );
+  assert.deepEqual(BrowserWindow.getAllWindows(), [win]);
+  assert.ok(win.isVisible());
+  process.stdout.write("retried\n");
+  app.quit();
 }
 
-async function checkReload(win, setStatus) {
+async function checkReload(win, setStatus, sendThread) {
   const contents = win.webContents;
   const reload = () => {
     const loaded = once(contents, "did-finish-load");
@@ -91,12 +163,12 @@ async function checkReload(win, setStatus) {
   const verify = () =>
     contents.executeJavaScript('window.okouDesktop.verify("user","org")');
   const original = win.getWindowButtonPosition();
-  const moved = once(ipcMain, "chat:workspace-titlebar");
+  const moved = once(contents.ipc, "chat:workspace-titlebar");
   await contents.executeJavaScript(
     "window.okouDesktop.setWorkspaceTitlebar(true)",
   );
   await moved;
-  assert.deepEqual(win.getWindowButtonPosition(), { x: 29, y: 30 });
+  assert.deepEqual(win.getWindowButtonPosition(), { x: 18, y: 17 });
   setStatus(200);
   win.close();
   await reload();
@@ -117,11 +189,8 @@ async function checkReload(win, setStatus) {
 
   win.close();
   await reload();
-  const commands = createInterface({ input: process.stdin });
   process.stdout.write("open-thread\n");
-  for await (const line of commands) {
-    if (line === "show") break;
-  }
+  sendThread();
   assert.equal(win.isVisible(), false);
   assert.ok(await verify());
   assert.ok(win.isVisible());
@@ -137,10 +206,10 @@ async function checkReload(win, setStatus) {
   await closed;
   assert.equal(BrowserWindow.getAllWindows().length, 0);
   process.stdout.write("hidden\n");
+  app.emit("activate", {}, false);
 }
 
 function runChat(scenario) {
-  let failLoad = false;
   let reloadStatus;
   const fail = (error) => {
     console.error(error);
@@ -149,21 +218,93 @@ function runChat(scenario) {
   process.on("uncaughtException", fail);
   process.on("unhandledRejection", fail);
   app.setPath("appData", process.argv.at(-3));
+  const { startDesktop } = require(path.join(process.argv.at(-1), "main.cjs"));
+  let id = "first";
+  let receive;
+  const show = () => receive({ show: { id, settings: false } });
+  const open = () =>
+    receive({
+      open: {
+        id,
+        config: {
+          destination: origin,
+          transfer: scenario === "restart" ? undefined : origin,
+          userId: "user",
+          orgId: scenario === "switch" ? "other" : "org",
+        },
+      },
+    });
+  const connect = (publish) => {
+    receive = (message) => publish(JSON.stringify(message));
+    return (command, payload) => {
+      if (command === "reopen") return show();
+      if (command === "chat-navigation-failed") {
+        if (scenario === "refresh") process.stdout.write(payload + "\n");
+        return;
+      }
+      if (command === "chat") {
+        const reply = JSON.parse(payload);
+        assert.equal(reply.id, id);
+        process.stdout.write(reply.event + "\n");
+        if (reply.event !== "ready") {
+          assert.ok(["failed", "auth-failed"].includes(reply.event));
+          return setImmediate(() => app.quit());
+        }
+        if (scenario === "host-stop") {
+          receive({ close: { id } });
+          return setImmediate(() => app.quit());
+        }
+        if (scenario === "replace" && id === "first") {
+          receive({ close: { id } });
+          id = "second";
+          open();
+          receive({ close: { id: "first" } });
+          return;
+        }
+        show();
+        return;
+      }
+      process.stdout.write(command + "\n");
+      if (command === "start") {
+        assert.equal(BrowserWindow.getAllWindows().length, 0);
+        if (scenario !== "native") return open();
+        // Repeated quit requests must share one native drain.
+        app.quit();
+        app.quit();
+      }
+      if (command === "shutdown") {
+        assert.equal(BrowserWindow.getAllWindows().length, 0);
+        setImmediate(() => receive({ drained: {} }));
+      }
+    };
+  };
   app.once("web-contents-created", (_, contents) => {
     contents.session.protocol.handle("https", (request) => {
       // Hold an image open so the host stops us after verification but
       // before loadURL settles. Cancellation must not report a failure.
       if (request.url === origin + "pending") return new Promise(() => {});
-      if (request.url !== origin) return new Response(null, { status: 404 });
-      if (failLoad) return Response.error();
+      if (
+        request.url !== origin &&
+        request.url !== origin + "chats/current?panel=files"
+      )
+        return new Response(null, { status: 404 });
+      if (reloadStatus === "network") return Response.error();
       if (reloadStatus)
         return new Response("<!doctype html>", {
           status: reloadStatus,
           headers: { "Content-Type": "text/html" },
         });
-      assert.equal(app.dock.isVisible(), false);
+      assert.ok(app.dock.isVisible());
+      const startup =
+        {
+          entry: '<script type="module" src="/missing.js"></script>',
+          script: '<script>window.okouDesktop.failed("load")</script>',
+          switch: '<script>window.okouDesktop.verify("user","other")</script>',
+        }[scenario] ??
+        '<script>window.okouDesktop.verify("user","org")</script>';
       return new Response(
-        '<!doctype html><script>window.okouDesktop.verify("user","org")</script>' +
+        "<!doctype html>" +
+          startup +
           (scenario === "host-stop" ? '<img src="/pending">' : ""),
         { headers: { "Content-Type": "text/html" } },
       );
@@ -194,15 +335,19 @@ function runChat(scenario) {
         win.webContents.forcefullyCrashRenderer();
         return;
       }
-      if (scenario === "load") {
-        failLoad = true;
-        win.webContents.reload();
-        return;
-      }
-      if (scenario === "reload") {
-        return checkReload(win, (status) => {
+      if (scenario === "refresh") {
+        return checkRefresh(win, (status) => {
           reloadStatus = status;
         });
+      }
+      if (scenario === "reload") {
+        return checkReload(
+          win,
+          (status) => {
+            reloadStatus = status;
+          },
+          () => receive({ thread: { id, threadId: "target" } }),
+        );
       }
       const contents = win.webContents;
       if (scenario === "activation") {
@@ -217,7 +362,7 @@ function runChat(scenario) {
         `);
         await contents.session.cookies.flushStore();
         contents.session.flushStorageData();
-      } else if (scenario === "restart") {
+      } else if (scenario === "restart" || scenario === "switch") {
         const stored = await contents.executeJavaScript(`
           indexedDB.databases().then(dbs => ({
             chat: dbs.some(db => db.name === "chat"),
@@ -225,25 +370,28 @@ function runChat(scenario) {
             theme: localStorage.getItem("theme")
           }))
         `);
-        assert.deepEqual(stored, { chat: true, cookies: "", theme: "dark" });
+        assert.deepEqual(stored, {
+          chat: true,
+          cookies: scenario === "restart" ? "session=old" : "",
+          theme: "dark",
+        });
       }
+      await contents.executeJavaScript("window.draft = 'unsent'");
       win.close();
       assert.equal(win.isVisible(), false);
       app.emit("activate", {}, false);
       assert.ok(win.isVisible());
       assert.deepEqual(BrowserWindow.getAllWindows(), [win]);
-      createInterface({ input: process.stdin }).once("line", (command) => {
-        assert.equal(command, "native-menu");
-        assert.equal(app.dock.isVisible(), false);
-        const items = Menu.getApplicationMenu().items[0].submenu.items;
-        const quit = items.find((item) => item.label === "Quit Okou");
-        assert.equal(quit.accelerator, "Command+Q");
-        quit.click();
-      });
+      assert.equal(await contents.executeJavaScript("window.draft"), "unsent");
+      assert.ok(app.dock.isVisible());
       process.stdout.write("reopened\n");
+      const items = Menu.getApplicationMenu().items[0].submenu.items;
+      const quit = items.find((item) => item.label === "Quit Okou");
+      assert.equal(quit.accelerator, "Command+Q");
+      quit.click();
     });
   });
-  require(path.join(process.argv.at(-1), "main.cjs"));
+  startDesktop(connect).catch(fail);
 }
 
 if (process.argv.includes(__filename)) runChat(process.argv.at(-2));

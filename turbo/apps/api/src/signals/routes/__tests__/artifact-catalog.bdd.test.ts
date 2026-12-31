@@ -1,3 +1,5 @@
+import { readPersonalArtifacts } from "./helpers/personal-artifacts";
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
 import { createHash, randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import {
@@ -178,7 +180,7 @@ async function uploadFile(
 }
 
 describe("GET /api/artifacts/catalog", () => {
-  it("artifact-catalog.bdd-025 searches artifact titles literally before applying the page limit", async () => {
+  it("retains the installed iOS page shape even when a matching artifact exists", async () => {
     const member = bdd.user();
     await grantProPlan(member);
     await uploadFile(member, {
@@ -187,38 +189,15 @@ describe("GET /api/artifacts/catalog", () => {
       size: 16,
       purpose: "artifact",
     });
-    await uploadFile(member, {
-      filename: "budget.txt",
-      contentType: "text/plain",
-      size: 10,
-      purpose: "artifact",
-    });
-
-    const launchSearch = await accept(
+    const page = await accept(
       catalogApi(member).list({
         headers,
-        query: { keyword: "launch", limit: 1 },
+        extraHeaders: { "X-Client-Type": "iOS", "X-Client-Version": "0.139.0" },
+        query: { keyword: "launch", limit: 1, cursor: "old-cursor" },
       }),
       [200],
     );
-    expect(launchSearch.body.nextCursor).toBeNull();
-    expect(launchSearch.body.artifacts).toHaveLength(1);
-    expect(launchSearch.body.artifacts[0]).toMatchObject({
-      kind: "file",
-      title: "Launch-Brief.txt",
-    });
-
-    const wildcardSearch = await accept(
-      catalogApi(member).list({
-        headers,
-        query: { keyword: "%" },
-      }),
-      [200],
-    );
-    expect(wildcardSearch.body).toStrictEqual({
-      artifacts: [],
-      nextCursor: null,
-    });
+    expect(page.body).toStrictEqual({ artifacts: [], nextCursor: null });
   });
 
   it("artifact-catalog.bdd-013 catalogues an artifact upload but never a chat attachment", async () => {
@@ -236,12 +215,9 @@ describe("GET /api/artifacts/catalog", () => {
       purpose: "artifact",
     });
 
-    const beforeSend = await accept(
-      catalogApi(member).list({ headers, query: {} }),
-      [200],
-    );
-    expect(beforeSend.body.artifacts).toHaveLength(1);
-    expect(beforeSend.body.artifacts[0]).toMatchObject({
+    const beforeSend = await readPersonalArtifacts(context, signIn(member));
+    expect(beforeSend.artifacts).toHaveLength(1);
+    expect(beforeSend.artifacts[0]).toMatchObject({
       kind: "file",
       title: "quarterly-summary.html",
     });
@@ -271,12 +247,9 @@ describe("GET /api/artifacts/catalog", () => {
       [201],
     );
 
-    const afterSend = await accept(
-      catalogApi(member).list({ headers, query: {} }),
-      [200],
-    );
-    expect(afterSend.body.artifacts).toHaveLength(1);
-    expect(afterSend.body.artifacts[0]).toMatchObject({
+    const afterSend = await readPersonalArtifacts(context, signIn(member));
+    expect(afterSend.artifacts).toHaveLength(1);
+    expect(afterSend.artifacts[0]).toMatchObject({
       kind: "file",
       title: "quarterly-summary.html",
     });
@@ -353,12 +326,11 @@ describe("shared thread routes", () => {
       [201],
     );
 
-    const listed = await accept(
-      catalogApi(member).list({ headers, query: { kind: "shared-thread" } }),
-      [200],
-    );
-    expect(listed.body.artifacts).toHaveLength(1);
-    const artifactId = listed.body.artifacts[0]?.id;
+    const listed = await readPersonalArtifacts(context, signIn(member), {
+      kind: "shared-thread",
+    });
+    expect(listed.artifacts).toHaveLength(1);
+    const artifactId = listed.artifacts[0]?.id;
     if (!artifactId) {
       throw new Error("Expected a shared-thread catalog artifact");
     }
@@ -379,11 +351,10 @@ describe("shared thread routes", () => {
       [200],
     );
 
-    const afterDelete = await accept(
-      catalogApi(member).list({ headers, query: { kind: "shared-thread" } }),
-      [200],
-    );
-    expect(afterDelete.body).toStrictEqual({ artifacts: [], nextCursor: null });
+    const afterDelete = await readPersonalArtifacts(context, signIn(member), {
+      kind: "shared-thread",
+    });
+    expect(afterDelete.artifacts).toStrictEqual([]);
 
     context.mocks.clerk.authenticateRequest.mockResolvedValue({
       isAuthenticated: false,
@@ -1086,12 +1057,9 @@ describe("artifact catalog with dispatched Runs", () => {
         html: "<h1>V2</h1>",
       });
 
-      const beforeDelete = await accept(
-        catalogApi(actor).list({ headers, query: {} }),
-        [200],
-      );
-      expect(beforeDelete.body.artifacts).toHaveLength(1);
-      const artifactId = beforeDelete.body.artifacts[0]?.id;
+      const beforeDelete = await readPersonalArtifacts(context, signIn(actor));
+      expect(beforeDelete.artifacts).toHaveLength(1);
+      const artifactId = beforeDelete.artifacts[0]?.id;
       if (!artifactId) {
         throw new Error("Expected a hosted-site catalog artifact");
       }
@@ -1102,14 +1070,11 @@ describe("artifact catalog with dispatched Runs", () => {
       );
       expect(deleted.body).toStrictEqual({ deleted: true });
 
-      const afterDeleteList = await accept(
-        catalogApi(actor).list({ headers, query: {} }),
-        [200],
+      const afterDeleteList = await readPersonalArtifacts(
+        context,
+        signIn(actor),
       );
-      expect(afterDeleteList.body).toStrictEqual({
-        artifacts: [],
-        nextCursor: null,
-      });
+      expect(afterDeleteList.artifacts).toStrictEqual([]);
 
       const [thread1Artifacts, thread2Artifacts] = await Promise.all([
         accept(
@@ -1158,12 +1123,9 @@ describe("artifact catalog with dispatched Runs", () => {
       );
       expect(pub3.completed.deploymentVersion).toBe(3);
 
-      const restoredList = await accept(
-        catalogApi(actor).list({ headers, query: {} }),
-        [200],
-      );
-      expect(restoredList.body.artifacts).toHaveLength(1);
-      expect(restoredList.body.artifacts[0]?.id).toBe(artifactId);
+      const restoredList = await readPersonalArtifacts(context, signIn(actor));
+      expect(restoredList.artifacts).toHaveLength(1);
+      expect(restoredList.artifacts[0]?.id).toBe(artifactId);
 
       const restoredDetail = await accept(
         catalogApi(actor).get({ headers, params: { artifactId } }),
@@ -1222,12 +1184,9 @@ describe("artifact catalog with dispatched Runs", () => {
         { site: siteSlug, title: "Quarterly sales report" },
       );
 
-      const initialList = await accept(
-        catalogApi(actor).list({ headers, query: {} }),
-        [200],
-      );
-      expect(initialList.body.artifacts).toHaveLength(1);
-      const initialEntry = initialList.body.artifacts[0];
+      const initialList = await readPersonalArtifacts(context, signIn(actor));
+      expect(initialList.artifacts).toHaveLength(1);
+      const initialEntry = initialList.artifacts[0];
       if (!initialEntry) {
         throw new Error("Expected hosted-site catalog entry");
       }
@@ -1265,31 +1224,6 @@ describe("artifact catalog with dispatched Runs", () => {
         url: firstPub.completed.aliasUrl,
       });
 
-      const slugSearch = await accept(
-        catalogApi(actor).list({
-          headers,
-          query: { keyword: siteSlug },
-        }),
-        [200],
-      );
-      expect(slugSearch.body).toStrictEqual({
-        artifacts: [],
-        nextCursor: null,
-      });
-
-      const titleAscSearch = await accept(
-        catalogApi(actor).list({
-          headers,
-          query: { keyword: "季度销售报告", direction: "asc" },
-        }),
-        [200],
-      );
-      expect(titleAscSearch.body.artifacts).toHaveLength(1);
-      expect(titleAscSearch.body.artifacts[0]).toMatchObject({
-        id: initialEntry.id,
-        title: "季度销售报告",
-      });
-
       const secondPub = await publishHostedSiteWithRunToken(
         actor,
         run.okouToken,
@@ -1301,12 +1235,9 @@ describe("artifact catalog with dispatched Runs", () => {
       );
       expect(secondPub.completed.siteId).toBe(firstPub.completed.siteId);
 
-      const afterRedeploy = await accept(
-        catalogApi(actor).list({ headers, query: {} }),
-        [200],
-      );
-      expect(afterRedeploy.body.artifacts).toHaveLength(1);
-      expect(afterRedeploy.body.artifacts[0]).toMatchObject({
+      const afterRedeploy = await readPersonalArtifacts(context, signIn(actor));
+      expect(afterRedeploy.artifacts).toHaveLength(1);
+      expect(afterRedeploy.artifacts[0]).toMatchObject({
         id: initialEntry.id,
         title: "季度销售报告",
         createdAt: initialEntry.createdAt,
@@ -1350,12 +1281,9 @@ describe("artifact catalog with dispatched Runs", () => {
         [404],
       );
 
-      const catalog = await accept(
-        catalogApi(actor).list({ headers, query: {} }),
-        [200],
-      );
-      expect(catalog.body.artifacts).toHaveLength(1);
-      expect(catalog.body.artifacts[0]?.title).toBe("Original report");
+      const catalog = await readPersonalArtifacts(context, signIn(actor));
+      expect(catalog.artifacts).toHaveLength(1);
+      expect(catalog.artifacts[0]?.title).toBe("Original report");
     },
   );
 
@@ -1394,13 +1322,9 @@ describe("artifact catalog with dispatched Runs", () => {
         [200],
       );
 
-      const list = await accept(
-        catalogApi(actor).list({ headers, query: {} }),
-        [200],
-      );
-      expect(list.body.nextCursor).toBeNull();
-      expect(list.body.artifacts).toHaveLength(1);
-      const entry = list.body.artifacts[0];
+      const list = await readPersonalArtifacts(context, signIn(actor));
+      expect(list.artifacts).toHaveLength(1);
+      const entry = list.artifacts[0];
       if (!entry) {
         throw new Error("Expected uploaded file artifact");
       }
@@ -1452,32 +1376,32 @@ describe("artifact catalog with dispatched Runs", () => {
         size: 128,
       });
 
-      const presentations = await accept(
-        catalogApi(actor).list({ headers, query: { kind: "presentation" } }),
-        [200],
+      const presentations = await readPersonalArtifacts(
+        context,
+        signIn(actor),
+        { kind: "presentation" },
       );
-      expect(presentations.body.artifacts).toHaveLength(2);
+      expect(presentations.artifacts).toHaveLength(2);
       expect(
-        presentations.body.artifacts
+        presentations.artifacts
           .map((item) => {
             return item.title;
           })
           .sort(),
       ).toStrictEqual(["BOARD-UPDATE.PPTX", "quarterly-review.pptx"]);
 
-      const files = await accept(
-        catalogApi(actor).list({ headers, query: { kind: "file" } }),
-        [200],
-      );
-      expect(files.body.artifacts).toHaveLength(1);
-      expect(files.body.artifacts[0]?.title).toBe("supporting-notes.pdf");
+      const files = await readPersonalArtifacts(context, signIn(actor), {
+        kind: "file",
+      });
+      expect(files.artifacts).toHaveLength(1);
+      expect(files.artifacts[0]?.title).toBe("supporting-notes.pdf");
 
       const expectedUrlByTitle = new Map<string, string>([
         ["quarterly-review.pptx", deckA.url],
         ["BOARD-UPDATE.PPTX", deckB.url],
       ]);
 
-      for (const item of presentations.body.artifacts) {
+      for (const item of presentations.artifacts) {
         const detail = await accept(
           catalogApi(actor).get({ headers, params: { artifactId: item.id } }),
           [200],
@@ -1499,18 +1423,12 @@ describe("artifact catalog with dispatched Runs", () => {
       }
 
       const [presentationsAfter, filesAfter] = await Promise.all([
-        accept(
-          catalogApi(actor).list({ headers, query: { kind: "presentation" } }),
-          [200],
-        ),
-        accept(
-          catalogApi(actor).list({ headers, query: { kind: "file" } }),
-          [200],
-        ),
+        readPersonalArtifacts(context, signIn(actor), { kind: "presentation" }),
+        readPersonalArtifacts(context, signIn(actor), { kind: "file" }),
       ]);
-      expect(presentationsAfter.body.artifacts).toHaveLength(0);
-      expect(filesAfter.body.artifacts).toHaveLength(1);
-      expect(filesAfter.body.artifacts[0]?.title).toBe("supporting-notes.pdf");
+      expect(presentationsAfter.artifacts).toHaveLength(0);
+      expect(filesAfter.artifacts).toHaveLength(1);
+      expect(filesAfter.artifacts[0]?.title).toBe("supporting-notes.pdf");
     },
   );
 
@@ -1537,27 +1455,19 @@ describe("artifact catalog with dispatched Runs", () => {
         size: 48,
       });
 
-      const firstCatalog = await accept(
-        catalogApi(actor).list({
-          headers,
-          query: { chatThreadId: firstRun.threadId },
-        }),
-        [200],
-      );
-      expect(firstCatalog.body.artifacts).toHaveLength(1);
-      expect(firstCatalog.body.artifacts[0]?.title).toBe(
-        "first-thread-report.txt",
-      );
+      const firstCatalog = await readPersonalArtifacts(context, signIn(actor), {
+        chatThreadId: firstRun.threadId,
+      });
+      expect(firstCatalog.artifacts).toHaveLength(1);
+      expect(firstCatalog.artifacts[0]?.title).toBe("first-thread-report.txt");
 
-      const secondCatalog = await accept(
-        catalogApi(actor).list({
-          headers,
-          query: { chatThreadId: secondRun.threadId },
-        }),
-        [200],
+      const secondCatalog = await readPersonalArtifacts(
+        context,
+        signIn(actor),
+        { chatThreadId: secondRun.threadId },
       );
-      expect(secondCatalog.body.artifacts).toHaveLength(1);
-      expect(secondCatalog.body.artifacts[0]?.title).toBe(
+      expect(secondCatalog.artifacts).toHaveLength(1);
+      expect(secondCatalog.artifacts[0]?.title).toBe(
         "second-thread-report.txt",
       );
 
@@ -1580,17 +1490,12 @@ describe("artifact catalog with dispatched Runs", () => {
       expect(outsiderArtifacts.body.error.code).toBe("NOT_FOUND");
 
       for (const caller of [outsider, sameOrgPeer, sameUserOtherOrg]) {
-        const foreignCatalog = await accept(
-          catalogApi(caller).list({
-            headers,
-            query: { chatThreadId: firstRun.threadId },
-          }),
-          [200],
+        const foreignCatalog = await readPersonalArtifacts(
+          context,
+          signIn(caller),
+          { chatThreadId: firstRun.threadId },
         );
-        expect(foreignCatalog.body).toStrictEqual({
-          artifacts: [],
-          nextCursor: null,
-        });
+        expect(foreignCatalog.artifacts).toStrictEqual([]);
       }
     },
   );
@@ -1632,12 +1537,9 @@ describe("artifact catalog with dispatched Runs", () => {
         [200],
       );
 
-      const catalog = await accept(
-        catalogApi(actor).list({ headers, query: {} }),
-        [200],
-      );
-      expect(catalog.body.artifacts).toHaveLength(1);
-      expect(catalog.body.artifacts[0]).toMatchObject({
+      const catalog = await readPersonalArtifacts(context, signIn(actor));
+      expect(catalog.artifacts).toHaveLength(1);
+      expect(catalog.artifacts[0]).toMatchObject({
         kind: "file",
         title: "repeatable-report.txt",
       });
@@ -1657,26 +1559,14 @@ describe("artifact catalog with dispatched Runs", () => {
         size: 1024,
       });
 
-      const list = await accept(
-        catalogApi(actor).list({ headers, query: {} }),
-        [200],
-      );
-      expect(list.body.artifacts).toHaveLength(1);
-      expect(list.body.artifacts[0]).toMatchObject({
+      const list = await readPersonalArtifacts(context, signIn(actor));
+      expect(list.artifacts).toHaveLength(1);
+      expect(list.artifacts[0]).toMatchObject({
         kind: "file",
         title: "source-fallback.mp4",
         sourceUrl: completed.url,
         thumbnail: null,
       });
-
-      const videoFiltered = await accept(
-        catalogApi(actor).list({ headers, query: { kind: "video" } }),
-        [200],
-      );
-      expect(videoFiltered.body.artifacts).toHaveLength(1);
-      expect(videoFiltered.body.artifacts[0]?.title).toBe(
-        "source-fallback.mp4",
-      );
     },
   );
 
@@ -1694,145 +1584,14 @@ describe("artifact catalog with dispatched Runs", () => {
         artifactKind: "presentation-html",
       });
 
-      const list = await accept(
-        catalogApi(actor).list({ headers, query: { kind: "presentation" } }),
-        [200],
-      );
-      expect(list.body.artifacts).toHaveLength(1);
-      expect(list.body.artifacts[0]).toMatchObject({
+      const list = await readPersonalArtifacts(context, signIn(actor), {
+        kind: "presentation",
+      });
+      expect(list.artifacts).toHaveLength(1);
+      expect(list.artifacts[0]).toMatchObject({
         kind: "presentation",
         title: "Board Strategy Deck",
       });
-    },
-  );
-
-  it(
-    "artifact-catalog.bdd-024 filters by kind without leaking other kinds",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const { actor, launchChatRun } = await setupProRunnerActor();
-      const run = await launchChatRun("Upload notes and publish site");
-      const siteSlug = `filter-${randomUUID().slice(0, 8)}`;
-
-      await runUploadArtifact(actor, run.okouToken, {
-        filename: "notes.txt",
-        contentType: "text/plain",
-        size: 32,
-      });
-      await publishHostedSiteWithRunToken(actor, run.okouToken, {
-        site: siteSlug,
-        title: "Product Overview",
-      });
-
-      const [fileList, siteList, avatarList, videoList, sharedList] =
-        await Promise.all([
-          accept(
-            catalogApi(actor).list({ headers, query: { kind: "file" } }),
-            [200],
-          ),
-          accept(
-            catalogApi(actor).list({ headers, query: { kind: "hosted-site" } }),
-            [200],
-          ),
-          accept(
-            catalogApi(actor).list({ headers, query: { kind: "avatar" } }),
-            [200],
-          ),
-          accept(
-            catalogApi(actor).list({ headers, query: { kind: "video" } }),
-            [200],
-          ),
-          accept(
-            catalogApi(actor).list({
-              headers,
-              query: { kind: "shared-thread" },
-            }),
-            [200],
-          ),
-        ]);
-
-      expect(fileList.body.artifacts).toHaveLength(1);
-      expect(fileList.body.artifacts[0]?.kind).toBe("file");
-      expect(siteList.body.artifacts).toHaveLength(1);
-      expect(siteList.body.artifacts[0]?.title).toBe("Product Overview");
-      expect(avatarList.body).toStrictEqual({
-        artifacts: [],
-        nextCursor: null,
-      });
-      expect(videoList.body).toStrictEqual({ artifacts: [], nextCursor: null });
-      expect(sharedList.body).toStrictEqual({
-        artifacts: [],
-        nextCursor: null,
-      });
-    },
-  );
-
-  it(
-    "artifact-catalog.bdd-026 paginates a thread and kind filtered catalog without repeats or foreign-thread entries",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const { actor, tracker, launchChatRun } = await setupProRunnerActor();
-      const issuedAt = now();
-      tracker.setClockRestoreMs(issuedAt);
-
-      const firstRun = await launchChatRun("Upload three paged files");
-      const secondRun = await launchChatRun("Upload foreign thread file");
-
-      mockNow(issuedAt + 1000);
-      await runUploadArtifact(actor, firstRun.okouToken, {
-        filename: "page-one.txt",
-        contentType: "text/plain",
-        size: 16,
-      });
-      mockNow(issuedAt + 2000);
-      await runUploadArtifact(actor, firstRun.okouToken, {
-        filename: "page-two.txt",
-        contentType: "text/plain",
-        size: 16,
-      });
-      mockNow(issuedAt + 3000);
-      await runUploadArtifact(actor, firstRun.okouToken, {
-        filename: "page-three.txt",
-        contentType: "text/plain",
-        size: 16,
-      });
-      mockNow(issuedAt + 4000);
-      await runUploadArtifact(actor, secondRun.okouToken, {
-        filename: "page-other-thread.txt",
-        contentType: "text/plain",
-        size: 16,
-      });
-
-      const collected: string[] = [];
-      let cursor: string | undefined;
-      for (let pageIndex = 0; pageIndex < 5; pageIndex += 1) {
-        const page = await accept(
-          catalogApi(actor).list({
-            headers,
-            query: {
-              limit: 1,
-              chatThreadId: firstRun.threadId,
-              kind: "file",
-              ...(cursor === undefined ? {} : { cursor }),
-            },
-          }),
-          [200],
-        );
-        expect(page.body.artifacts.length).toBeLessThanOrEqual(1);
-        for (const item of page.body.artifacts) {
-          collected.push(item.title);
-        }
-        if (page.body.nextCursor === null) {
-          break;
-        }
-        cursor = page.body.nextCursor;
-      }
-
-      expect(collected).toStrictEqual([
-        "page-three.txt",
-        "page-two.txt",
-        "page-one.txt",
-      ]);
     },
   );
 
@@ -1985,15 +1744,15 @@ describe("artifact catalog with dispatched Runs", () => {
           hostApi().deployments({ headers, params: { site: siteSlug } }),
           [200],
         ),
-        accept(catalogApi(actor).list({ headers, query: {} }), [200]),
+        readPersonalArtifacts(context, signIn(actor)),
       ]);
       expect(memberDeployments.body.deployments).toHaveLength(3);
       expect(memberDeployments.body.deployments[0]).toMatchObject({
         deploymentVersion: 3,
         isActive: true,
       });
-      expect(catalogList.body.artifacts).toHaveLength(1);
-      const artifactId = catalogList.body.artifacts[0]?.id;
+      expect(catalogList.artifacts).toHaveLength(1);
+      const artifactId = catalogList.artifacts[0]?.id;
       if (!artifactId) {
         throw new Error("Expected hosted-site catalog artifact");
       }
@@ -2195,7 +1954,7 @@ describe("artifact catalog with dispatched Runs", () => {
   });
 
   it(
-    "artifact-catalog.bdd-031 (1/2) creates immutable redacted shared-thread snapshots from mixed event IDs with catalog paging and caller isolation",
+    "artifact-catalog.bdd-031 (1/2) creates immutable redacted shared-thread snapshots from mixed event IDs with personal directory isolation",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tracker, runnerGroup } = await setupProRunnerActor({
@@ -2377,37 +2136,15 @@ describe("artifact catalog with dispatched Runs", () => {
         expect(meta.body.title).toBe("Private launch plan");
       }
 
-      const threadCatalog = await accept(
-        catalogApi(actor).list({
-          headers,
-          query: { chatThreadId: threadId, kind: "shared-thread" },
-        }),
-        [200],
+      const threadCatalog = await readPersonalArtifacts(
+        context,
+        signIn(actor),
+        { chatThreadId: threadId, kind: "shared-thread" },
       );
-      expect(threadCatalog.body.artifacts).toHaveLength(2);
-      const pagedIds: string[] = [];
-      let cursor: string | undefined;
-      for (let i = 0; i < 3; i += 1) {
-        const page = await accept(
-          catalogApi(actor).list({
-            headers,
-            query: {
-              chatThreadId: threadId,
-              kind: "shared-thread",
-              limit: 1,
-              ...(cursor === undefined ? {} : { cursor }),
-            },
-          }),
-          [200],
-        );
-        for (const item of page.body.artifacts) {
-          pagedIds.push(item.id);
-        }
-        if (page.body.nextCursor === null) {
-          break;
-        }
-        cursor = page.body.nextCursor;
-      }
+      expect(threadCatalog.artifacts).toHaveLength(2);
+      const pagedIds = threadCatalog.artifacts.map(({ id }) => {
+        return id;
+      });
       expect(new Set(pagedIds).size).toBe(2);
       for (const artifactId of pagedIds) {
         const detail = await accept(
@@ -2417,26 +2154,21 @@ describe("artifact catalog with dispatched Runs", () => {
         expect(detail.body.sourceChatThreadId).toBe(threadId);
       }
 
-      const otherKind = await accept(
-        catalogApi(actor).list({
-          headers,
-          query: { chatThreadId: threadId, kind: "file" },
-        }),
-        [200],
-      );
-      expect(otherKind.body.artifacts).toStrictEqual([]);
+      const otherKind = await readPersonalArtifacts(context, signIn(actor), {
+        chatThreadId: threadId,
+        kind: "file",
+      });
+      expect(otherKind.artifacts).toStrictEqual([]);
 
       const peer = bdd.user({ orgId: actor.orgId, orgRole: "org:member" });
       const otherOrg = bdd.user({ userId: actor.userId });
       for (const caller of [peer, otherOrg]) {
-        const foreignList = await accept(
-          catalogApi(caller).list({
-            headers,
-            query: { kind: "shared-thread" },
-          }),
-          [200],
+        const foreignList = await readPersonalArtifacts(
+          context,
+          signIn(caller),
+          { kind: "shared-thread" },
         );
-        expect(foreignList.body.artifacts).toStrictEqual([]);
+        expect(foreignList.artifacts).toStrictEqual([]);
       }
     },
   );
@@ -2560,25 +2292,53 @@ describe("artifact catalog with dispatched Runs", () => {
         [200],
       );
 
+      const directory = setupApp({ context, routes: artifactCatalogRoutes })(
+        artifactSyncContract,
+      );
+      const before = await accept(
+        directory.read({ headers: signIn(actor), query: {} }),
+        [200],
+      );
+      expect(before.body.upserts).toContainEqual(
+        expect.objectContaining({
+          threadId,
+          artifact: expect.objectContaining({
+            kind: "shared-thread",
+            sharedThreadId: created.body.id,
+          }),
+        }),
+      );
       await chatFilesApi.deleteThread(actor, threadId);
-      const byThreadAfterDelete = await accept(
-        catalogApi(actor).list({
-          headers,
-          query: { chatThreadId: threadId, kind: "shared-thread" },
+      const after = await accept(
+        directory.read({
+          headers: signIn(actor),
+          query: { since: before.body.throughSeq },
         }),
         [200],
       );
-      expect(byThreadAfterDelete.body.artifacts).toStrictEqual([]);
+      expect(after.body.upserts).toContainEqual(
+        expect.objectContaining({
+          threadId: null,
+          artifact: expect.objectContaining({
+            kind: "shared-thread",
+            sharedThreadId: created.body.id,
+          }),
+        }),
+      );
+      const byThreadAfterDelete = await readPersonalArtifacts(
+        context,
+        signIn(actor),
+        { chatThreadId: threadId, kind: "shared-thread" },
+      );
+      expect(byThreadAfterDelete.artifacts).toStrictEqual([]);
 
-      const byKindAfterDelete = await accept(
-        catalogApi(actor).list({
-          headers,
-          query: { kind: "shared-thread" },
-        }),
-        [200],
+      const byKindAfterDelete = await readPersonalArtifacts(
+        context,
+        signIn(actor),
+        { kind: "shared-thread" },
       );
-      expect(byKindAfterDelete.body.artifacts).toHaveLength(1);
-      const artifactId = byKindAfterDelete.body.artifacts[0]?.id;
+      expect(byKindAfterDelete.artifacts).toHaveLength(1);
+      const artifactId = byKindAfterDelete.artifacts[0]?.id;
       if (!artifactId) {
         throw new Error("Expected retained shared-thread catalog entry");
       }
@@ -2614,4 +2374,71 @@ describe("artifact catalog with dispatched Runs", () => {
       expect(metaAfterOrgDelete.body.title).toBe("Private launch plan");
     },
   );
+});
+
+describe("Personal artifact sync", () => {
+  it("replays owned uploads and deletions and resets invalid checkpoints", async () => {
+    const member = bdd.user();
+    await grantProPlan(member);
+    const api = setupApp({ context, routes: artifactCatalogRoutes })(
+      artifactSyncContract,
+    );
+    const read = async (since?: number) => {
+      const result = await accept(
+        api.read({
+          headers: signIn(member),
+          query: since === undefined ? {} : { since },
+        }),
+        [200],
+      );
+      return result.body;
+    };
+    const baseline = await read();
+    expect(baseline.reset).toBeTruthy();
+    await uploadFile(member, {
+      filename: "directory.txt",
+      contentType: "text/plain",
+      size: 10,
+      purpose: "artifact",
+    });
+    const changes = await read(baseline.throughSeq);
+    expect(changes).toMatchObject({
+      reset: false,
+      more: false,
+      upserts: [{ artifact: { title: "directory.txt" } }],
+      deletes: [],
+    });
+    const artifactId = changes.upserts[0]!.artifact.id;
+    const other = bdd.user({ orgId: member.orgId });
+    expect(
+      (await accept(api.read({ headers: signIn(other), query: {} }), [200]))
+        .body.upserts,
+    ).toStrictEqual([]);
+    expect(
+      (
+        await accept(
+          api.read({
+            headers: signIn({ ...member, orgId: "org_other" }),
+            query: {},
+          }),
+          [200],
+        )
+      ).body.upserts,
+    ).toStrictEqual([]);
+    expect((await read()).upserts).toContainEqual(changes.upserts[0]);
+    expect((await read(changes.throughSeq)).upserts).toStrictEqual([]);
+    await accept(
+      catalogApi(member).delete({ headers, params: { artifactId } }),
+      [200],
+    );
+    const removed = await read(changes.throughSeq);
+    expect(removed).toMatchObject({
+      reset: false,
+      upserts: [],
+      deletes: [artifactId],
+    });
+    const reset = await read(removed.throughSeq + 1);
+    expect(reset.reset).toBeTruthy();
+    expect(reset.upserts).toStrictEqual(baseline.upserts);
+  });
 });

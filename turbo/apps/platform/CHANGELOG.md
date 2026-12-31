@@ -14,6 +14,245 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.7.0](https://github.com/okou-ai/okou/compare/app-v1.6.0...app-v1.7.0) (2026-12-31)
+
+
+### Features
+
+* **image:** enable qwen image 3.5 for everyone ([#61642](https://github.com/okou-ai/okou/issues/61642)) ([3a70d67](https://github.com/okou-ai/okou/commit/3a70d678babacf32961d29732671a8842d21bc4b))
+* sync built-in connector accounts and permissions from member event streams ([#61589](https://github.com/okou-ai/okou/issues/61589)) ([25308cb](https://github.com/okou-ai/okou/commit/25308cbed82a46608e0c0706d9b74cd867c3f120))
+* sync personal remote devices across web, ios and android ([#61588](https://github.com/okou-ai/okou/issues/61588)) ([ae3fb69](https://github.com/okou-ai/okou/commit/ae3fb69504b780083d6b20b0b43502ddaf4e7ebe))
+
+
+### Bug Fixes
+
+* **app:** make panel tabs respond to edge clicks and rapid switches ([#61654](https://github.com/okou-ai/okou/issues/61654)) ([c33d445](https://github.com/okou-ai/okou/commit/c33d44520416e90ec0f52b7eb5933d3210047f09))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.133.0
+    * @okouai/connectors bumped to 3.40.1
+    * @okouai/core bumped to 8.1072.0
+    * @okouai/ui bumped to 1.40.8
+
+## [1.6.0](https://github.com/okou-ai/okou/compare/app-v1.5.1...app-v1.6.0) (2026-12-31)
+
+
+### Features
+
+* **app:** split the workspace sidebar into its own sheet ([#61591](https://github.com/okou-ai/okou/issues/61591)) ([d65e220](https://github.com/okou-ai/okou/commit/d65e220f694b74f9e5644cbcc57b1e423e5295f4))
+
+
+### Bug Fixes
+
+* **app:** show model icons in the existing chat reply avatar ([#61586](https://github.com/okou-ai/okou/issues/61586)) ([bf1a7d1](https://github.com/okou-ai/okou/commit/bf1a7d17bfce4133424288caaf6b3927a48c22a4))
+* **i18n:** clarify gmail attachment access and chat recovery actions ([#61626](https://github.com/okou-ai/okou/issues/61626)) ([b2e336f](https://github.com/okou-ai/okou/commit/b2e336f44946f859a1eb193cd8e4f6d30f829a6e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.132.1
+    * @okouai/core bumped to 8.1071.1
+    * @okouai/ui bumped to 1.40.7
+
+## [1.5.1](https://github.com/okou-ai/okou/compare/app-v1.5.0...app-v1.5.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **app:** show computer sharing status in the workspace sidebar menu ([#61583](https://github.com/okou-ai/okou/issues/61583)) ([9464189](https://github.com/okou-ai/okou/commit/94641895604f509955a29e716fd5f8cde67bf307))
+* **app:** use the standard new chat header for forwards ([#61582](https://github.com/okou-ai/okou/issues/61582)) ([b76662f](https://github.com/okou-ai/okou/commit/b76662f069a080e01ee09b49ee7a50f0745f72a4))
+
+## [1.5.0](https://github.com/okou-ai/okou/compare/app-v1.4.0...app-v1.5.0) (2026-12-30)
+
+
+### Features
+
+* **app:** give workspace views independent lifetimes and add panel tabs ([#61556](https://github.com/okou-ai/okou/issues/61556)) ([c362b58](https://github.com/okou-ai/okou/commit/c362b586dcafc203510135f2e9a5c982329a5d3b))
+* sync personal artifact lists across web, ios and android ([#61505](https://github.com/okou-ai/okou/issues/61505)) ([83eb526](https://github.com/okou-ai/okou/commit/83eb5260fae09f5cf79828e34debcd25bca24fa0))
+* unify chat approval requests across clients ([#61503](https://github.com/okou-ai/okou/issues/61503)) ([f296456](https://github.com/okou-ai/okou/commit/f296456cdace080f9b03033093639b647bd74c79))
+* use skill commands in agent instructions and clients with new web links ([#61540](https://github.com/okou-ai/okou/issues/61540)) ([304c674](https://github.com/okou-ai/okou/commit/304c674374192f4d1949373a20f61ddf94785276))
+
+
+### Bug Fixes
+
+* **app:** align workspace sidebar rows with chat threads and local projects ([#61570](https://github.com/okou-ai/okou/issues/61570)) ([1a59588](https://github.com/okou-ai/okou/commit/1a59588bd7c634b8437edebea07e5f9cc35da0c0))
+* **app:** keep mac window controls stable as the sidebar folds ([#61559](https://github.com/okou-ai/okou/issues/61559)) ([1dc724e](https://github.com/okou-ai/okou/commit/1dc724efb1cc0fd8beda8676eb15ce1f2bed692b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.132.0
+    * @okouai/core bumped to 8.1071.0
+    * @okouai/ui bumped to 1.40.6
+
+## [1.4.0](https://github.com/okou-ai/okou/compare/app-v1.3.0...app-v1.4.0) (2026-12-30)
+
+
+### Features
+
+* **app:** add image preview mode to chat settings ([#61527](https://github.com/okou-ai/okou/issues/61527)) ([0f33d3f](https://github.com/okou-ai/okou/commit/0f33d3f383256bf678fffe106473a475801c11db))
+
+
+### Bug Fixes
+
+* **app:** keep sidebar directory headings stable when updates appear ([#61542](https://github.com/okou-ai/okou/issues/61542)) ([de2d9d1](https://github.com/okou-ai/okou/commit/de2d9d10161f61c23c7f3e3b21fe5dcc6a5c8917))
+* **app:** keep the for you header readable over cover artwork ([#61554](https://github.com/okou-ai/okou/issues/61554)) ([15eb8a5](https://github.com/okou-ai/okou/commit/15eb8a524d684f28ed5a87bf5b54e26d3c353b65))
+* **app:** restore workspace sidebar switch animations ([#61544](https://github.com/okou-ai/okou/issues/61544)) ([a57e558](https://github.com/okou-ai/okou/commit/a57e5581f99b3475af38cf29146dc7dcca1ea79e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1070.1
+    * @okouai/ui bumped to 1.40.5
+
+## [1.3.0](https://github.com/okou-ai/okou/compare/app-v1.2.0...app-v1.3.0) (2026-12-30)
+
+
+### Features
+
+* **app:** save image preview mode in workspace member preferences ([#61510](https://github.com/okou-ai/okou/issues/61510)) ([917753d](https://github.com/okou-ai/okou/commit/917753d828cd5513775680fa40919ec4d49e3e02))
+* **app:** switch devices from the workspace dashboard header ([#61515](https://github.com/okou-ai/okou/issues/61515)) ([14dc4c8](https://github.com/okou-ai/okou/commit/14dc4c87399a5a30026231dfe69595a12b830635))
+* **browser:** fill multiple single-character inputs from one field ([#61500](https://github.com/okou-ai/okou/issues/61500)) ([ea4bfc6](https://github.com/okou-ai/okou/commit/ea4bfc6bf55d34036bbb80f1aa661384fe062a9f))
+
+
+### Bug Fixes
+
+* **app:** explain subscription use in model sign-in dialogs ([#61520](https://github.com/okou-ai/okou/issues/61520)) ([bf053ca](https://github.com/okou-ai/okou/commit/bf053caddf75a4a90ea91439b4e8a417e37a7edd))
+* **app:** share chat sidebar row spacing across recents and navigation ([#61521](https://github.com/okou-ai/okou/issues/61521)) ([7915d0c](https://github.com/okou-ai/okou/commit/7915d0c3913b0c5872114866565041bf360669d9))
+* **desktop:** remove the extra frame and tighten the mac workspace title bar ([#61509](https://github.com/okou-ai/okou/issues/61509)) ([c88e1f4](https://github.com/okou-ai/okou/commit/c88e1f433d5b8fdeb80ca1ce3c0a0f55050b5751))
+* **platform:** retire withdrawn run diagnostics through session handoff ([#61479](https://github.com/okou-ai/okou/issues/61479)) ([6c4ed24](https://github.com/okou-ai/okou/commit/6c4ed242f151e7fce9f9304b675a69d212d1b123))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.131.0
+    * @okouai/core bumped to 8.1070.0
+    * @okouai/ui bumped to 1.40.4
+
+## [1.2.0](https://github.com/okou-ai/okou/compare/app-v1.1.2...app-v1.2.0) (2026-12-30)
+
+
+### Features
+
+* update selected devices from the workspace sidebar ([#61514](https://github.com/okou-ai/okou/issues/61514)) ([e0636f5](https://github.com/okou-ai/okou/commit/e0636f5e2e21f51c76ec3854d033f2b6f59db97b))
+
+
+### Bug Fixes
+
+* **app:** make the mac titlebar create buttons transparent at rest ([#61518](https://github.com/okou-ai/okou/issues/61518)) ([d50e985](https://github.com/okou-ai/okou/commit/d50e985bbad311ac4a74d84a8607125424cc2423))
+* **app:** match workspace loading skeletons to directory rows ([#61508](https://github.com/okou-ai/okou/issues/61508)) ([c5ef9c1](https://github.com/okou-ai/okou/commit/c5ef9c15e288d9beeb5fa361fef5921d10c7d1b7))
+* **app:** preserve spacing around the selected sidebar label ([#61512](https://github.com/okou-ai/okou/issues/61512)) ([67a519e](https://github.com/okou-ai/okou/commit/67a519edb270fe95ad8576b6b668d772f10d49a4))
+* **app:** remove footer notices from model sign-in dialogs ([#61513](https://github.com/okou-ai/okou/issues/61513)) ([52fff6c](https://github.com/okou-ai/okou/commit/52fff6c38701aef366ec039409a0209a9c01e4a5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.130.0
+    * @okouai/core bumped to 8.1069.0
+    * @okouai/ui bumped to 1.40.3
+
+## [1.1.2](https://github.com/okou-ai/okou/compare/app-v1.1.1...app-v1.1.2) (2026-12-30)
+
+
+### Refactoring
+
+* **app:** redesign mcp consent showcase and mobile-first flow ([#61481](https://github.com/okou-ai/okou/issues/61481)) ([46d0a78](https://github.com/okou-ai/okou/commit/46d0a78b94d86f11ddca4f5011b3a7f50c7bb261))
+
+## [1.1.1](https://github.com/okou-ai/okou/compare/app-v1.1.0...app-v1.1.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **app:** align workspace sidebar rows and stabilize section switching ([#61466](https://github.com/okou-ai/okou/issues/61466)) ([649e47d](https://github.com/okou-ai/okou/commit/649e47d933590b8e63e3229ec23c83cefea385ca))
+* **app:** keep the me page available across viewport changes ([#61498](https://github.com/okou-ai/okou/issues/61498)) ([3f60078](https://github.com/okou-ai/okou/commit/3f60078953431d81c78ee51c6b1587c1a01d1124))
+* **platform:** classify failures while opening live run diagnostics ([#61413](https://github.com/okou-ai/okou/issues/61413)) ([244242b](https://github.com/okou-ai/okou/commit/244242b834c937f133a4f908bf728e09a658b8f4))
+
+
+### Refactoring
+
+* **app:** remove redundant settle calls from platform failure paths ([#61496](https://github.com/okou-ai/okou/issues/61496)) ([4ef3c18](https://github.com/okou-ai/okou/commit/4ef3c1846b6daa79f071c75a7a8eec75c7782a41))
+* retire nine fully rolled out feature switches ([#61433](https://github.com/okou-ai/okou/issues/61433)) ([7fbaef3](https://github.com/okou-ai/okou/commit/7fbaef3009b8f13a1f52335e321a19936b413709))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1068.1
+    * @okouai/ui bumped to 1.40.2
+
+## [1.1.0](https://github.com/okou-ai/okou/compare/app-v1.0.0...app-v1.1.0) (2026-12-30)
+
+
+### Features
+
+* **app:** reuse workspace directories across desktop and mobile ([#61453](https://github.com/okou-ai/okou/issues/61453)) ([274f9f6](https://github.com/okou-ai/okou/commit/274f9f6eaa4078386b3937d987cfd4b353ca5e3b))
+* **image:** replace qwen image 3 with qwen image 3.5 on fal ([#61445](https://github.com/okou-ai/okou/issues/61445)) ([450bdcc](https://github.com/okou-ai/okou/commit/450bdccfc660841f4a4b2be0884b4c9047a9ef7e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.129.0
+    * @okouai/core bumped to 8.1068.0
+    * @okouai/ui bumped to 1.40.1
+
+## [1.0.0](https://github.com/okou-ai/okou/compare/app-v0.1399.0...app-v1.0.0) (2026-12-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* **app:** replace the local Git panel and its git-prefixed query fields with the connection-scoped project route.
+
+### Features
+
+* **app:** bring connector, device and artifact actions to the workspace sidebar ([#61447](https://github.com/okou-ai/okou/issues/61447)) ([1a80c64](https://github.com/okou-ai/okou/commit/1a80c64d24b9dbcc45365368967682dd411221cd))
+* **app:** customize keyboard shortcuts by installed desktop platform ([#61462](https://github.com/okou-ai/okou/issues/61462)) ([996c324](https://github.com/okou-ai/okou/commit/996c32476607f306c38cd0ac1267b3c997c6cb7f))
+* **app:** gate the client rename from workflows to skills ([#61451](https://github.com/okou-ai/okou/issues/61451)) ([8e36cb0](https://github.com/okou-ai/okou/commit/8e36cb04f6dd1d7f5770033d13fc060f240cae02))
+* **app:** show client-specific examples alongside mcp consent ([#61426](https://github.com/okou-ai/okou/issues/61426)) ([1568725](https://github.com/okou-ai/okou/commit/156872549d7e14c58472172e3fa5fb88bf5c8670))
+* **app:** unify local project review with the device panel ([#61459](https://github.com/okou-ai/okou/issues/61459)) ([c7cff2e](https://github.com/okou-ai/okou/commit/c7cff2e14e69d90a31915d5dd0bc609cbfc3c62b))
+* **platform:** toggle right panel pinning with a keyboard shortcut ([#61434](https://github.com/okou-ai/okou/issues/61434)) ([44f5b20](https://github.com/okou-ai/okou/commit/44f5b205494907d1bdbbe39ecbb66989628e9f5b))
+
+
+### Bug Fixes
+
+* **app:** restore sidebar switch feedback and use the arrow cursor on threads ([#61465](https://github.com/okou-ai/okou/issues/61465)) ([0db9b1f](https://github.com/okou-ai/okou/commit/0db9b1f112249653caaeea26ef36440de407f38f))
+* **desktop:** check for updates every 24 hours and place the reminder beside usage ([#61477](https://github.com/okou-ai/okou/issues/61477)) ([b3006eb](https://github.com/okou-ai/okou/commit/b3006ebf100138894273fadc8a7d3d452dccbe0f))
+
+
+### Refactoring
+
+* **app:** read chat event projections synchronously ([#61478](https://github.com/okou-ai/okou/issues/61478)) ([93236d4](https://github.com/okou-ai/okou/commit/93236d4d3456805287c63a63e26fb292fc9ce2c2))
+
+
+### Performance Improvements
+
+* **app:** isolate composer notice subscriptions ([#61475](https://github.com/okou-ai/okou/issues/61475)) ([9e14166](https://github.com/okou-ai/okou/commit/9e14166f2c841227ccdeb03d5cbb5a3ed32749b6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.128.0
+    * @okouai/core bumped to 8.1067.0
+    * @okouai/ui bumped to 1.40.0
+
 ## [0.1399.0](https://github.com/okou-ai/okou/compare/app-v0.1398.0...app-v0.1399.0) (2026-12-30)
 
 

@@ -85,14 +85,15 @@ import { DiscordMark } from "./components/discord-mark.tsx";
 import {
   discordDescription,
   DiscordAuthorizationActions,
+  DiscordAuthorizationError,
 } from "./discord-authorization-actions.tsx";
 import {
   discordOrgData$,
   disconnectDiscordOrg$,
   selectDiscordDmBinding$,
+  startDiscordAuthorization$,
 } from "../../signals/okou-page/discord.ts";
 import { useTranslation } from "react-i18next";
-import { connectDiscordFromWorks$ } from "../../signals/okou-page/discord-connect-signals.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import { ChannelAppDownloads } from "./channel-app-downloads.tsx";
 
@@ -494,7 +495,7 @@ function DiscordCard() {
   });
   const status = useLastLoadable(discordOrgData$);
   const [disconnectState, disconnect] = useLoadableSet(disconnectDiscordOrg$);
-  const [installation, install] = useLoadableSet(connectDiscordFromWorks$);
+  const [installation, install] = useLoadableSet(startDiscordAuthorization$);
   const [selectionState, selectBinding] = useLoadableSet(
     selectDiscordDmBinding$,
   );
@@ -571,6 +572,9 @@ function DiscordCard() {
             </>
           }
         />
+        {installation.state === "hasError" && (
+          <DiscordAuthorizationError error={installation.error} />
+        )}
         {data?.isConnected && data.dmBindings.length > 1 ? (
           <DiscordDmSelection
             data={data}

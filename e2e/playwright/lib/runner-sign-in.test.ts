@@ -85,7 +85,7 @@ test("sign-in timeout retains an outstanding document before any commit", async 
       requestedUrl = request.url;
     },
   );
-  const redirectUrl = `${appUrl}/connectors/permissions`;
+  const redirectUrl = `${appUrl}/actions/41376cd3-118f-426c-b503-024372ad454f`;
   await assert.rejects(signIn(redirectUrl), errors.TimeoutError);
   assert.equal(
     requestedUrl,

@@ -137,6 +137,7 @@ enum CreditUsageDisplay {
     "flux-pro-1.1-ultra": "Flux Pro v1.1 Ultra",
     "fal-ai/flux-2-pro": "FLUX.2 Pro", "flux-2-pro": "FLUX.2 Pro",
     "alibaba/qwen-image-3/text-to-image": "Qwen Image 3", "qwen-image-3": "Qwen Image 3",
+    "alibaba/qwen-image-3.5": "Qwen Image 3.5", "qwen-image-3.5": "Qwen Image 3.5",
     "ideogram/v4": "Ideogram 4", "ideogram-4": "Ideogram 4",
     "fal-ai/bytedance/seedream/v4/text-to-image": "Seedream 4", "seedream4": "Seedream 4",
     "fal-ai/nano-banana-2": "Nano Banana 2", "nano-banana-2": "Nano Banana 2",

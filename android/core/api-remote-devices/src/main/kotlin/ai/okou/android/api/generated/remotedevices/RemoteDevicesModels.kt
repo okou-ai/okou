@@ -92,6 +92,34 @@ data class ComputerStreamGrant(
 )
 
 @Serializable
+enum class RemoteDeviceSyncPageUpsertsItemHostKind {
+    @SerialName("desktop") DESKTOP,
+    @SerialName("standalone") STANDALONE,
+    @SerialName("android") ANDROID,
+}
+
+@Serializable
+data class RemoteDeviceSyncPageUpsertsItem(
+    val `id`: String,
+    val `displayName`: String,
+    val `hostKind`: RemoteDeviceSyncPageUpsertsItemHostKind,
+    val `appVersion`: String,
+    val `osVersion`: String,
+    val `supportedCapabilities`: List<String>,
+)
+
+@Serializable
+data class RemoteDeviceSyncPage(
+    val `userId`: String,
+    val `orgId`: String,
+    val `reset`: Boolean,
+    val `throughSeq`: Long,
+    val `more`: Boolean,
+    val `upserts`: List<RemoteDeviceSyncPageUpsertsItem>,
+    val `deletes`: List<String>,
+)
+
+@Serializable
 enum class RemoteDeviceDirectoryDevicesItemConnectionsItemKind {
     @SerialName("desktop") DESKTOP,
     @SerialName("standalone") STANDALONE,

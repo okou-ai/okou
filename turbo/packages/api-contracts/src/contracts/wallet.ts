@@ -1,3 +1,4 @@
+import { approvalPresentationSchema } from "../validators/chat-actions";
 import {
   array,
   boolean,
@@ -311,7 +312,9 @@ export const walletContract = c.router({
     method: "POST",
     path: "/api/wallet/connect",
     headers: authHeadersSchema,
-    body: object({}).strict(),
+    body: object({
+      presentation: approvalPresentationSchema.optional(),
+    }).strict(),
     responses: {
       200: object({ url: zUrl(), expiresAt: iso.datetime() }),
       400: apiErrorSchema,
@@ -343,7 +346,9 @@ export const walletContract = c.router({
     method: "POST",
     path: "/api/wallet/spend",
     headers: authHeadersSchema,
-    body: walletCreateSpendSchema,
+    body: walletCreateSpendSchema.extend({
+      presentation: approvalPresentationSchema.optional(),
+    }),
     responses: walletSpendResponses,
   },
   getSpend: {

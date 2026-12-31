@@ -1,3 +1,4 @@
+import { readPersonalArtifacts } from "./helpers/personal-artifacts";
 import { randomUUID } from "node:crypto";
 import { GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { array, object, string } from "zod";
@@ -81,11 +82,8 @@ async function upload(
     }),
     [200],
   );
-  const catalog = await accept(
-    api(actor)(artifactCatalogContract).list({ headers, query: {} }),
-    [200],
-  );
-  const artifact = catalog.body.artifacts.find((row) => {
+  const catalog = await readPersonalArtifacts(context, headers);
+  const artifact = catalog.artifacts.find((row) => {
     return row.title === filename;
   });
   if (!artifact) {
@@ -752,6 +750,17 @@ describe("artifact favorites", () => {
       }),
       [200],
     );
+    for (const client of ["App", "iOS", "Android"]) {
+      const scoped = await accept(
+        api(viewer)(artifactFavoritesContract).list({
+          headers,
+          extraHeaders: { "X-Client-Type": client },
+          query: {},
+        }),
+        [200],
+      );
+      expect(scoped.body.favorites).toStrictEqual([]);
+    }
     // The viewer leaves the owner's workspace.
     directory([owner, viewer], [owner]);
     expect(

@@ -1,8 +1,19 @@
+import { now } from "../../lib/time";
+import { chatActionRequests } from "@okouai/db/schema/chat-action-request";
+import type { ChatActionDecision } from "@okouai/api-contracts/contracts/chat-actions";
+import {
+  decisionWrite$,
+  type ActionRow,
+  type ActionWrite,
+} from "./chat-action-continuation";
 import { registeredEndpointSql } from "./computer-use-endpoint";
 import { command } from "ccstate";
 import { and, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { object, uuid } from "zod";
-import type { RemoteBatchRequest } from "@okouai/api-contracts/contracts/remote-devices";
+import type {
+  RemoteBatchRequest,
+  RemoteRunBatchRequest,
+} from "@okouai/api-contracts/contracts/remote-devices";
 import {
   computerAccessHours,
   type ComputerAccessDuration,
@@ -33,12 +44,10 @@ import {
 import { recipientAccess, sharedConnection } from "./remote-audience";
 import {
   remoteDeviceStatementTime,
+  ownedConnection,
   type RemoteDeviceOwner,
 } from "./remote-device-access";
-import {
-  ownedConnection,
-  readRemoteDeviceDirectory$,
-} from "./remote-device-directory";
+import { readRemoteDeviceDirectory$ } from "./remote-device-directory";
 
 function payload(request: RemoteBatchRequest) {
   return "callbackPrompt" in request
@@ -51,44 +60,18 @@ export const requestRemoteBatch$ = command(
     { set },
     owner: RemoteDeviceOwner,
     credentialActive: SQL,
-    request: RemoteBatchRequest,
+    request: RemoteRunBatchRequest,
     signal: AbortSignal,
   ) => {
     const items = remoteBatchItems.safeParse(safeJsonParse(request.items));
     if (!items.success) {
       return false;
     }
-    const threadId = "threadId" in request ? request.threadId : null;
-    if (!threadId) {
-      const devices = await set(
-        readRemoteDeviceDirectory$,
-        owner,
-        { active: credentialActive, includeSoftware: false },
-        signal,
-      );
-      signal.throwIfAborted();
-      for (const item of items.data) {
-        const device = devices.find((d) => {
-          return d.id === item.deviceId;
-        });
-        const scope = device && remoteApprovalScope(device, item.service);
-        if (
-          !scope ||
-          !matchesRemoteScope(item, scope.services) ||
-          scope.services.some((p) => {
-            return p.action === "deny";
-          })
-        ) {
-          return false;
-        }
-      }
-    }
-    signal.throwIfAborted();
     const result = parseRawRows(
       object({ id: uuid() }),
       await set(writeDb$).execute(sql`
         INSERT INTO ${requests} (id, org_id, user_id, thread_id, payload)
-        SELECT ${request.actionId}::uuid, ${owner.orgId}, ${owner.userId}, ${threadId}::uuid, ${payload(request)}
+        SELECT ${request.actionId}::uuid, ${owner.orgId}, ${owner.userId}, ${request.threadId}::uuid, ${payload(request)}
         WHERE ${credentialActive}
         ON CONFLICT DO NOTHING
         RETURNING id`),
@@ -135,6 +118,33 @@ export const readStandaloneRequest$ = command(
     active: SQL | undefined,
     signal: AbortSignal,
   ) => {
+    const [action] = await get(db$)
+      .select({
+        args: chatActionRequests.arguments,
+        outcome: chatActionRequests.outcome,
+        expiresAt: chatActionRequests.expiresAt,
+      })
+      .from(chatActionRequests)
+      .where(
+        and(
+          eq(chatActionRequests.id, actionId),
+          eq(chatActionRequests.userId, owner.userId),
+          eq(chatActionRequests.orgId, owner.orgId),
+          eq(chatActionRequests.actionType, "remote.access"),
+          isNull(chatActionRequests.chatThreadId),
+          active,
+        ),
+      );
+    signal.throwIfAborted();
+    if (action && "items" in action.args) {
+      const status =
+        action.outcome === "approved"
+          ? ("approved" as const)
+          : action.outcome === null && action.expiresAt.getTime() > now()
+            ? ("pending" as const)
+            : ("denied" as const);
+      return { actionId, items: JSON.stringify(action.args.items), status };
+    }
     const [row] = await get(db$)
       .select({
         items: requests.payload,
@@ -164,9 +174,12 @@ type Target = {
   items: RemoteBatchItem[];
 };
 
+type BatchWriteRequest =
+  RemoteBatchRequest | { write: ActionWrite; threadId: string | null };
+
 function batchWrite(
   owner: RemoteDeviceOwner,
-  request: RemoteBatchRequest,
+  request: BatchWriteRequest,
   duration: ComputerAccessDuration,
   devices: Target[],
 ) {
@@ -204,6 +217,20 @@ function batchWrite(
       )`,
     }),
   });
+  const resource = sql`(SELECT count(*) FROM devices) = ${devices.length}
+        AND NOT EXISTS (SELECT 1 FROM policies WHERE action = 'deny')
+        AND NOT EXISTS (SELECT 1 FROM member_policies WHERE action = 'deny')
+        AND ${computerGrantAllowed(owner.orgId, "allow", hours)}`;
+  const claim =
+    "write" in request
+      ? request.write.claim(resource)
+      : sql`
+      UPDATE ${requests} SET approved_at = ${start}
+      WHERE id = ${request.actionId}
+        AND approved_at IS NULL AND denied_at IS NULL AND payload = ${payload(request)}
+        AND ${approvalOwner(owner, request)}
+        AND ${resource}
+      RETURNING id`;
   // Both branches depend on the same locked request. A missing host, changed
   // endpoint, revoked share or denial prevents claiming even one permission.
   // If a denial is inserted concurrently, the NOT NULL constraint on action
@@ -236,15 +263,7 @@ function batchWrite(
       WHERE g.user_id = ${owner.userId}
       ORDER BY d.id, g.service FOR UPDATE OF g
     ), claimed AS (
-      UPDATE ${requests} SET approved_at = ${start}
-      WHERE id = ${request.actionId}
-        AND approved_at IS NULL AND denied_at IS NULL AND payload = ${payload(request)}
-        AND ${approvalOwner(owner, request)}
-        AND (SELECT count(*) FROM devices) = ${devices.length}
-        AND NOT EXISTS (SELECT 1 FROM policies WHERE action = 'deny')
-        AND NOT EXISTS (SELECT 1 FROM member_policies WHERE action = 'deny')
-        AND ${computerGrantAllowed(owner.orgId, "allow", hours)}
-      RETURNING id
+      ${claim}
     ), owner_changes AS (
       INSERT INTO ${grants} (connection_id, service, action, expires_at)
       SELECT t.id, t.service, 'allow', ${expiry}
@@ -266,26 +285,71 @@ function batchWrite(
     ), changed AS (
       SELECT * FROM owner_changes UNION ALL SELECT * FROM member_changes
     )
+    ${"write" in request ? request.write.continuation : sql.empty()}
     SELECT d.id, CASE WHEN EXISTS (SELECT 1 FROM changed WHERE connection_id = d.id)
       THEN ${audit} END AS audit_id
     FROM devices d CROSS JOIN claimed
   `;
 }
 
+type ChatBatch = {
+  row: ActionRow;
+  decision: Extract<ChatActionDecision, { choice: "approve" }>;
+  items: RemoteBatchItem[];
+};
+
+// The receipt and grants are inserted by the same guarded statement. A
+// rejected claim never queues a message describing access that was not given.
+function remoteReceipt(request: ChatBatch, devices: Target[]) {
+  const granted = new Set(
+    devices.map((device) => {
+      return device.id;
+    }),
+  );
+  const results = request.items.map(({ deviceId, service }) => {
+    return {
+      deviceId,
+      service,
+      status: granted.has(deviceId) ? "granted" : "offline",
+    };
+  });
+  const text = [
+    request.row.resumePrompt,
+    "Device access results. Use only granted devices. Report offline devices without requesting access again.",
+    JSON.stringify({
+      actionId: request.row.id,
+      duration: request.decision.duration,
+      results,
+    }),
+  ].join("\n");
+  return {
+    message: {
+      version: 1 as const,
+      parts: [{ type: "additional_info" as const, text }],
+    },
+  };
+}
+
 export const approveRemoteBatch$ = command(
   async (
     { get, set },
     owner: RemoteDeviceOwner,
-    request: RemoteBatchRequest & { expiresIn: ComputerAccessDuration },
+    request: (RemoteBatchRequest | ChatBatch) & {
+      expiresIn: ComputerAccessDuration;
+    },
     signal: AbortSignal,
   ) => {
-    const items = remoteBatchItems.safeParse(safeJsonParse(request.items));
-    if (!items.success) {
+    const items =
+      "row" in request
+        ? request.items
+        : remoteBatchItems.safeParse(safeJsonParse(request.items)).data;
+    if (!items) {
       return;
     }
+    const chat = "row" in request && request.row.chatThreadId !== null;
     const ids = [
       ...new Set(
-        items.data.map((item) => {
+        items.map((item) => {
           return item.deviceId;
         }),
       ),
@@ -315,27 +379,35 @@ export const approveRemoteBatch$ = command(
       const device = directory.find((d) => {
         return d.id === row.id;
       });
-      if (!device || !row.sessionId || !row.irohTransport) {
+      if (!device) {
         return;
       }
-      const requested = items.data.filter((item) => {
+      const requested = items.filter((item) => {
         return item.deviceId === row.id;
       });
-      for (const item of requested) {
-        const scope = remoteApprovalScope(device, item.service);
-        if (
-          !scope ||
-          !matchesRemoteScope(item, scope.services) ||
-          scope.services.some((p) => {
-            return p.action === "deny";
-          })
-        ) {
-          return;
-        }
+      if (
+        !requested.every((item) => {
+          const scope = remoteApprovalScope(device, item.service);
+          return (
+            scope &&
+            matchesRemoteScope(item, scope.services) &&
+            scope.services.every((policy) => {
+              return policy.action !== "deny";
+            })
+          );
+        })
+      ) {
+        return;
       }
-      const availability = await set(computerUseHostAvailability$, row, signal);
+      const online =
+        row.sessionId &&
+        row.irohTransport &&
+        (await set(computerUseHostAvailability$, row, signal)).online;
       signal.throwIfAborted();
-      if (!availability.online) {
+      if (!online || !row.irohTransport) {
+        if (chat) {
+          continue;
+        }
         return;
       }
       devices.push({
@@ -346,10 +418,43 @@ export const approveRemoteBatch$ = command(
       });
     }
     signal.throwIfAborted();
+    let batch: BatchWriteRequest;
+    if ("row" in request) {
+      const write = await set(
+        decisionWrite$,
+        request.row,
+        request.decision,
+        signal,
+        remoteReceipt(request, devices),
+      );
+      signal.throwIfAborted();
+      if (!write) {
+        return;
+      }
+      // Even a wholly offline batch has a decision and exactly one receipt.
+      if (!devices.length) {
+        const guard = computerGrantAllowed(
+          owner.orgId,
+          "allow",
+          computerAccessHours[request.expiresIn],
+        );
+        const [claimed] = parseRawRows(
+          object({ id: uuid() }),
+          await set(writeDb$).execute(
+            sql`WITH claimed AS (${write.claim(guard)})${write.continuation} SELECT id FROM claimed`,
+          ),
+        );
+        signal.throwIfAborted();
+        return claimed ? devices : undefined;
+      }
+      batch = { write, threadId: request.row.chatThreadId };
+    } else {
+      batch = request;
+    }
     const result = parseRawRows(
       object({ id: uuid() }),
       await set(writeDb$).execute(
-        batchWrite(owner, request, request.expiresIn, devices),
+        batchWrite(owner, batch, request.expiresIn, devices),
       ),
     );
     signal.throwIfAborted();

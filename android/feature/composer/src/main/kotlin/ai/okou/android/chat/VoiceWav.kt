@@ -15,7 +15,6 @@ internal const val MaxVoiceSeconds =
 
 internal enum class VoiceAction {
     Draft,
-    Text,
     Send,
 }
 
@@ -104,7 +103,6 @@ internal class VoiceWavWriter(
         action: VoiceAction?,
         elapsedMillis: Long,
         interrupted: Boolean,
-        dictationOnly: Boolean,
     ): VoiceResult? {
         if (size == 0) return null
         val length = VoiceHeaderBytes + size * 2L
@@ -124,10 +122,8 @@ internal class VoiceWavWriter(
             }
         val result =
             when (end) {
-                VoiceEnd.Interrupted -> VoiceAction.Draft
-                VoiceEnd.Limit ->
-                    if (dictationOnly && action != VoiceAction.Draft) VoiceAction.Text
-                    else VoiceAction.Draft
+                VoiceEnd.Interrupted,
+                VoiceEnd.Limit -> VoiceAction.Draft
                 VoiceEnd.Released -> action ?: VoiceAction.Draft
             }
         return VoiceResult(file, length, result, end)

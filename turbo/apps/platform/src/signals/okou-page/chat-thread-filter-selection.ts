@@ -1,6 +1,6 @@
 import { command } from "ccstate";
 import { isEditableTarget } from "@okouai/ui";
-import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
+import { shortcuts$ } from "./settings/user-preferences.ts";
 import { setupGlobalShortcut } from "../../lib/setup-global-shortcut.ts";
 import {
   currentChatThreadId$,
@@ -84,7 +84,7 @@ export const setupChatThreadFilterShortcut$ = command(
   ({ get, set }, signal: AbortSignal) => {
     setupGlobalShortcut(
       {
-        [GLOBAL_KEYBOARD_SHORTCUTS.toggleUnreadOnly.binding]: {
+        toggleUnreadOnly: {
           allowInEditableTarget: true,
           shouldHandle: shouldHandleUnreadOnlyShortcut,
           run: async () => {
@@ -97,6 +97,11 @@ export const setupChatThreadFilterShortcut$ = command(
         },
       },
       signal,
+      {
+        shortcuts: () => {
+          return get(shortcuts$);
+        },
+      },
     );
   },
 );

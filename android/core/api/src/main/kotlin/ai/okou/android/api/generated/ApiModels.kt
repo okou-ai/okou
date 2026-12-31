@@ -24,6 +24,380 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.encodeToJsonElement
 
 @Serializable
+data class ChatActionViewRequestArguments(
+    val `draftId`: String? = null,
+    val `batchId`: String? = null,
+)
+
+@Serializable
+data class ChatActionViewRequest(
+    val `actionType`: String,
+    val `arguments`: ChatActionViewRequestArguments? = null,
+)
+
+@Serializable(with = ChatActionViewDialogConnectorTargetSerializer::class)
+sealed interface ChatActionViewDialogConnectorTarget
+
+@Serializable
+enum class ChatActionViewDialogConnectorTargetVariant1Kind {
+    @SerialName("builtin") BUILTIN,
+}
+
+@Serializable
+data class ChatActionViewDialogConnectorTargetVariant1(
+    val `kind`: ChatActionViewDialogConnectorTargetVariant1Kind,
+    val `connectorSlug`: String,
+) : ChatActionViewDialogConnectorTarget
+
+@Serializable
+enum class ChatActionViewDialogConnectorTargetVariant2Kind {
+    @SerialName("custom") CUSTOM,
+}
+
+@Serializable
+data class ChatActionViewDialogConnectorTargetVariant2(
+    val `kind`: ChatActionViewDialogConnectorTargetVariant2Kind,
+    val `customConnectorId`: String,
+) : ChatActionViewDialogConnectorTarget
+
+object ChatActionViewDialogConnectorTargetSerializer :
+    KSerializer<ChatActionViewDialogConnectorTarget> {
+    override val descriptor =
+        buildClassSerialDescriptor(
+            "ai.okou.android.api.generated.ChatActionViewDialogConnectorTarget",
+        )
+
+    override fun deserialize(decoder: Decoder): ChatActionViewDialogConnectorTarget {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for ChatActionViewDialogConnectorTarget",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException(
+                    "Expected object for ChatActionViewDialogConnectorTarget",
+                )
+        val matches =
+            listOf(
+                (value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("builtin")
+                } == true,
+                (value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("custom")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous ChatActionViewDialogConnectorTarget variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    ChatActionViewDialogConnectorTargetVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    ChatActionViewDialogConnectorTargetVariant2.serializer(),
+                    value,
+                )
+            else ->
+                throw SerializationException("Unknown ChatActionViewDialogConnectorTarget variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: ChatActionViewDialogConnectorTarget) {
+        when (value) {
+            is ChatActionViewDialogConnectorTargetVariant1 ->
+                encoder.encodeSerializableValue(
+                    ChatActionViewDialogConnectorTargetVariant1.serializer(),
+                    value,
+                )
+            is ChatActionViewDialogConnectorTargetVariant2 ->
+                encoder.encodeSerializableValue(
+                    ChatActionViewDialogConnectorTargetVariant2.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
+@Serializable
+enum class ChatActionViewDialogGroupsItemType {
+    @SerialName("group") GROUP,
+}
+
+@Serializable
+data class ChatActionViewDialogGroupsItemItemsItem(
+    val `label`: String,
+    val `icon`: String? = null,
+    val `description`: String? = null,
+)
+
+@Serializable
+data class ChatActionViewDialogGroupsItem(
+    val `type`: ChatActionViewDialogGroupsItemType,
+    val `icon`: String? = null,
+    val `title`: String,
+    val `description`: String? = null,
+    val `items`: List<ChatActionViewDialogGroupsItemItemsItem>,
+    val `previewCount`: Long,
+)
+
+@Serializable
+data class ChatActionViewDialogActionsItem(
+    val `id`: String,
+    val `durations`: List<String>? = null,
+)
+
+@Serializable
+data class ChatActionViewDialog(
+    val `connectorTarget`: ChatActionViewDialogConnectorTarget? = null,
+    val `title`: String,
+    val `description`: String,
+    val `details`: List<String>,
+    val `groups`: List<ChatActionViewDialogGroupsItem>? = null,
+    val `reviewRequired`: Boolean,
+    val `actions`: List<ChatActionViewDialogActionsItem>,
+)
+
+@Serializable
+enum class ChatActionViewStatus {
+    @SerialName("pending") PENDING,
+    @SerialName("approved") APPROVED,
+    @SerialName("denied") DENIED,
+    @SerialName("expired") EXPIRED,
+    @SerialName("completed") COMPLETED,
+    @SerialName("cancelled") CANCELLED,
+}
+
+@Serializable
+data class ChatActionView(
+    val `actionId`: String,
+    val `schemaVersion`: CanonicalInteger1,
+    val `request`: ChatActionViewRequest,
+    val `threadId`: String?,
+    val `dialog`: ChatActionViewDialog,
+    val `status`: ChatActionViewStatus,
+    val `continued`: Boolean,
+)
+
+typealias ChatActionFormContent = Map<String, JsonElement>
+
+@Serializable(with = ChatActionDecisionSerializer::class) sealed interface ChatActionDecision
+
+@Serializable
+enum class ChatActionDecisionVariant1Choice {
+    @SerialName("approve") APPROVE,
+}
+
+@Serializable
+enum class ChatActionDecisionVariant1Duration {
+    @SerialName("1h") VALUE_1H,
+    @SerialName("24h") VALUE_24H,
+    @SerialName("7d") VALUE_7D,
+    @SerialName("14d") VALUE_14D,
+    @SerialName("30d") VALUE_30D,
+    @SerialName("always") ALWAYS,
+}
+
+@Serializable
+data class ChatActionDecisionVariant1(
+    val `choice`: ChatActionDecisionVariant1Choice,
+    val `duration`: ChatActionDecisionVariant1Duration? = null,
+    val `reviewedPolicy`: String? = null,
+) : ChatActionDecision
+
+@Serializable
+enum class ChatActionDecisionVariant2Choice {
+    @SerialName("deny") DENY,
+}
+
+@Serializable
+data class ChatActionDecisionVariant2(
+    val `choice`: ChatActionDecisionVariant2Choice,
+) : ChatActionDecision
+
+@Serializable
+enum class ChatActionDecisionVariant3Choice {
+    @SerialName("open") OPEN,
+}
+
+@Serializable
+data class ChatActionDecisionVariant3(
+    val `choice`: ChatActionDecisionVariant3Choice,
+) : ChatActionDecision
+
+@Serializable
+enum class ChatActionDecisionVariant4Choice {
+    @SerialName("respond") RESPOND,
+}
+
+@Serializable(with = ChatActionDecisionVariant4AnswerSerializer::class)
+sealed interface ChatActionDecisionVariant4Answer
+
+@Serializable
+enum class ChatActionDecisionVariant4AnswerVariant1Action {
+    @SerialName("accept") ACCEPT,
+}
+
+@Serializable
+data class ChatActionDecisionVariant4AnswerVariant1(
+    val `action`: ChatActionDecisionVariant4AnswerVariant1Action,
+    val `content`: Map<String, JsonElement>,
+) : ChatActionDecisionVariant4Answer
+
+@Serializable
+enum class ChatActionDecisionVariant4AnswerVariant2Action {
+    @SerialName("decline") DECLINE,
+    @SerialName("cancel") CANCEL,
+}
+
+@Serializable
+data class ChatActionDecisionVariant4AnswerVariant2(
+    val `action`: ChatActionDecisionVariant4AnswerVariant2Action,
+) : ChatActionDecisionVariant4Answer
+
+object ChatActionDecisionVariant4AnswerSerializer : KSerializer<ChatActionDecisionVariant4Answer> {
+    override val descriptor =
+        buildClassSerialDescriptor("ai.okou.android.api.generated.ChatActionDecisionVariant4Answer")
+
+    override fun deserialize(decoder: Decoder): ChatActionDecisionVariant4Answer {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for ChatActionDecisionVariant4Answer",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException(
+                    "Expected object for ChatActionDecisionVariant4Answer",
+                )
+        val matches =
+            listOf(
+                (value["action"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("accept")
+                } == true,
+                (value["action"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("decline", "cancel")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous ChatActionDecisionVariant4Answer variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    ChatActionDecisionVariant4AnswerVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    ChatActionDecisionVariant4AnswerVariant2.serializer(),
+                    value,
+                )
+            else -> throw SerializationException("Unknown ChatActionDecisionVariant4Answer variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: ChatActionDecisionVariant4Answer) {
+        when (value) {
+            is ChatActionDecisionVariant4AnswerVariant1 ->
+                encoder.encodeSerializableValue(
+                    ChatActionDecisionVariant4AnswerVariant1.serializer(),
+                    value,
+                )
+            is ChatActionDecisionVariant4AnswerVariant2 ->
+                encoder.encodeSerializableValue(
+                    ChatActionDecisionVariant4AnswerVariant2.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
+@Serializable
+data class ChatActionDecisionVariant4(
+    val `choice`: ChatActionDecisionVariant4Choice,
+    val `answer`: ChatActionDecisionVariant4Answer,
+    val `token`: String? = null,
+) : ChatActionDecision
+
+@Serializable
+enum class ChatActionDecisionVariant5Choice {
+    @SerialName("continue") CONTINUE,
+}
+
+@Serializable
+data class ChatActionDecisionVariant5(
+    val `choice`: ChatActionDecisionVariant5Choice,
+) : ChatActionDecision
+
+object ChatActionDecisionSerializer : KSerializer<ChatActionDecision> {
+    override val descriptor =
+        buildClassSerialDescriptor("ai.okou.android.api.generated.ChatActionDecision")
+
+    override fun deserialize(decoder: Decoder): ChatActionDecision {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException("Expected JSON object for ChatActionDecision")
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException("Expected object for ChatActionDecision")
+        val matches =
+            listOf(
+                (value["choice"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("approve")
+                } == true,
+                (value["choice"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("deny")
+                } == true,
+                (value["choice"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("open")
+                } == true,
+                (value["choice"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("respond")
+                } == true,
+                (value["choice"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("continue")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException("Unknown or ambiguous ChatActionDecision variant")
+        return when (matches.indexOf(true)) {
+            0 -> input.json.decodeFromJsonElement(ChatActionDecisionVariant1.serializer(), value)
+            1 -> input.json.decodeFromJsonElement(ChatActionDecisionVariant2.serializer(), value)
+            2 -> input.json.decodeFromJsonElement(ChatActionDecisionVariant3.serializer(), value)
+            3 -> input.json.decodeFromJsonElement(ChatActionDecisionVariant4.serializer(), value)
+            4 -> input.json.decodeFromJsonElement(ChatActionDecisionVariant5.serializer(), value)
+            else -> throw SerializationException("Unknown ChatActionDecision variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: ChatActionDecision) {
+        when (value) {
+            is ChatActionDecisionVariant1 ->
+                encoder.encodeSerializableValue(ChatActionDecisionVariant1.serializer(), value)
+            is ChatActionDecisionVariant2 ->
+                encoder.encodeSerializableValue(ChatActionDecisionVariant2.serializer(), value)
+            is ChatActionDecisionVariant3 ->
+                encoder.encodeSerializableValue(ChatActionDecisionVariant3.serializer(), value)
+            is ChatActionDecisionVariant4 ->
+                encoder.encodeSerializableValue(ChatActionDecisionVariant4.serializer(), value)
+            is ChatActionDecisionVariant5 ->
+                encoder.encodeSerializableValue(ChatActionDecisionVariant5.serializer(), value)
+        }
+    }
+}
+
+@Serializable
+data class ChatActionHandoff(
+    val `url`: String,
+)
+
+@Serializable
 data class ConversationShareCreated(
     val `id`: String,
 )

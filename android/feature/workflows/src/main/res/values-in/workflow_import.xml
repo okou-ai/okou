@@ -9,4 +9,5 @@
     <string name="workflow_imported">Diimpor sebagai alur kerja pribadi</string>
     <string name="workflow_copy_failed">Petunjuk tidak dapat disalin. Coba lagi.</string>
     <string name="workflow_import_results_failed">Skill yang diimpor tidak dapat dimuat ulang.</string>
+    <string name="skill_imported">Diimpor sebagai skill pribadi</string>
 </resources>

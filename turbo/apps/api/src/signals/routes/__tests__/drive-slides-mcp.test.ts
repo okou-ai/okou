@@ -1,3 +1,5 @@
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
+import { chatActionsRoutes } from "../chat-actions";
 import {
   mcpConnectorsContract,
   type ToolRequest,
@@ -17,6 +19,9 @@ import { createRouteMocks } from "./helpers/route-test";
 import { createRunConnectorSelectionHelper } from "./helpers/run-connector-selection";
 
 const context = testContext();
+const actions = setupApp({ context, routes: chatActionsRoutes })(
+  chatActionsContract,
+);
 const slug = "google-workspace-drive-mcp";
 const slides = "google-workspace-slides-mcp";
 const docs = "google-workspace-docs-mcp";
@@ -29,8 +34,7 @@ const mcp = setupApp({ context, routes: mcpConnectorsRoutes })(
 async function driveAccount() {
   const actor = createBddApi(context).user();
   await connectors.updateFeatureSwitches(actor, {
-    _googleDriveOAuthRemediation: true,
-    _googleOAuthRemediation: false,
+    _googleOAuthRemediation: true,
   });
   const connectionId = await connectFiles(actor, slug);
   const { id: threadId } = await createChatFilesBddApi(context).createThread(
@@ -79,9 +83,6 @@ async function connectFiles(
 
 test("drive and Slides isolate same-user credentials, permissions and endpoints and stop an active Run on rollback", async () => {
   const { actor, connectionId, threadId } = await driveAccount();
-  await connectors.updateFeatureSwitches(actor, {
-    _googleSlidesOAuthRemediation: true,
-  });
   const slidesId = await connectFiles(actor, slides);
   expect(slidesId).not.toBe(connectionId);
   await createRunConnectorSelectionHelper(context).withThreadRun(
@@ -187,8 +188,7 @@ test("drive and Slides isolate same-user credentials, permissions and endpoints 
         "Allow Google Drive to use share_file",
       );
       await connectors.updateFeatureSwitches(actor, {
-        _googleOAuthRemediation: true,
-        _googleDriveOAuthRemediation: false,
+        _googleOAuthRemediation: false,
       });
       await accept(mcp.toolForm({ headers: member, query }), [404]);
       await accept(
@@ -203,24 +203,13 @@ test("drive and Slides isolate same-user credentials, permissions and endpoints 
         }),
         [404],
       );
-      await expect(routes()).resolves.toMatchObject([
-        { slug: slides, connectionId: slidesId },
-      ]);
-      await firewall.requestFirewallAuth(
-        host,
-        access("slides", "https://slidesmcp.googleapis.com/mcp/v1"),
-        [200],
-      );
+      await expect(routes()).resolves.toStrictEqual([]);
       await accept(mcp.tools(write), [404]);
       await firewall.requestFirewallAuth(
         host,
         access("drive", "https://drivemcp.googleapis.com/mcp/v1"),
         [424],
       );
-      await connectors.updateFeatureSwitches(actor, {
-        _googleSlidesOAuthRemediation: false,
-      });
-      await expect(routes()).resolves.toStrictEqual([]);
       await firewall.requestFirewallAuth(
         host,
         access("slides", "https://slidesmcp.googleapis.com/mcp/v1"),
@@ -329,7 +318,11 @@ test("a Drive upload keeps both approvals bound to the same bytes and consumes t
         actor.orgId,
         actor.orgRole,
       );
-      const authorize = async (requestId: string, provider: boolean) => {
+      const authorize = async (
+        requestId: string,
+        actionUrl: string,
+        provider: boolean,
+      ) => {
         const query = { requestId, threadId };
         const form = await accept(
           mcp.toolForm({ headers: member, query }),
@@ -338,19 +331,18 @@ test("a Drive upload keeps both approvals bound to the same bytes and consumes t
         if (!("token" in form.body)) {
           throw new Error("Missing pending Drive approval");
         }
-        const verified = provider
-          ? { answer }
-          : {
-              grant,
-              answer: {
-                action: "accept" as const,
-                content: { duration: "1h" },
-              },
-            };
+        const decision = provider
+          ? answer
+          : { action: "accept" as const, content: { duration: "1h" } };
         await accept(
-          mcp.answerToolForm({
+          actions.decide({
             headers: member,
-            body: { ...query, token: form.body.token, ...verified },
+            params: { actionId: new URL(actionUrl).pathname.slice(9) },
+            body: {
+              choice: "respond",
+              token: form.body.token,
+              answer: decision,
+            },
           }),
           [200],
         );
@@ -375,7 +367,11 @@ test("a Drive upload keeps both approvals bound to the same bytes and consumes t
       ) {
         throw new Error("Missing Okou grant");
       }
-      await authorize(permission.body.requestId, false);
+      await authorize(
+        permission.body.requestId,
+        permission.body.actionUrl,
+        false,
+      );
       const provider = await accept(
         mcp.tools({
           headers,
@@ -411,7 +407,7 @@ test("a Drive upload keeps both approvals bound to the same bytes and consumes t
         throw new Error("Missing Drive confirmation");
       }
       const confirmationId = provider.body.requestId;
-      await authorize(confirmationId, true);
+      await authorize(confirmationId, provider.body.actionUrl, true);
       const endpoint = "https://drivemcp.googleapis.com/mcp/v1";
       const firewall = createFirewallApi(context);
       const check = (ref: typeof upload, status: 200 | 403) => {
@@ -461,7 +457,7 @@ const editorChanges: readonly {
   {
     server: "slides",
     editor: slides,
-    key: "_googleSlidesOAuthRemediation",
+    key: "_googleOAuthRemediation",
     toolName: "update_presentation",
     args: {
       presentationId: "existing-deck",
@@ -516,7 +512,6 @@ test.each(editorChanges)(
     const actor = createBddApi(context).user();
     await connectors.updateFeatureSwitches(actor, {
       [key]: true,
-      _googleDriveOAuthRemediation: false,
     });
     const connectionId = await connectFiles(actor, editor);
     const { id: threadId } = await createChatFilesBddApi(context).createThread(
@@ -569,12 +564,14 @@ test.each(editorChanges)(
             toolName,
         );
         await accept(
-          mcp.answerToolForm({
+          actions.decide({
             headers: member,
+            params: {
+              actionId: new URL(pending.body.actionUrl).pathname.slice(9),
+            },
             body: {
-              ...query,
+              choice: "respond",
               token: form.body.token,
-              grant,
               answer: { action: "accept", content: { duration: "1h" } },
             },
           }),

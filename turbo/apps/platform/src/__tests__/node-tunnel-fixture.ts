@@ -48,6 +48,12 @@ interface NodeFsResponse {
   readonly body: unknown;
 }
 
+export type PublicationRejection =
+  | "publication_stale"
+  | "publication_unavailable"
+  | "publication_withdrawn"
+  | "shutdown";
+
 interface NodeOptions {
   readonly nodeId: string;
   readonly threadRun?: () => string;
@@ -55,8 +61,7 @@ interface NodeOptions {
   readonly controlAvailable?: () => boolean;
   readonly publication?: {
     discover: () => string;
-    hello: () =>
-      "publication_stale" | "publication_unavailable" | "shutdown" | undefined;
+    hello: () => PublicationRejection | undefined;
   };
   readonly diagnostics?: LiveRunDiagnostics;
   readonly onDiagnosticsOpen?: (
@@ -83,6 +88,7 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
   const fsSessionTickets: string[] = [];
   const active = new Set<TestNode>();
   let withholdWelcome: (() => void) | undefined;
+  let pendingDiagnosticsOpen: Promise<void> | undefined;
   let pauseProfiles: (() => void) | undefined;
   let resetSubscription: ((onClose: () => void) => void) | undefined;
 
@@ -182,7 +188,11 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
             }
             const rejection = options.publication?.hello();
             if (rejection === "shutdown") {
-              node.close("closed by peer: shutdown (code 403)");
+              node.close("iroh-wasm connection closed: node_shutdown");
+              return;
+            }
+            if (rejection === "publication_withdrawn") {
+              node.close("iroh-wasm connection closed: publication_withdrawn");
               return;
             }
             if (rejection) {
@@ -242,6 +252,11 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
             };
           }
           if (target === agentTarget && options.diagnostics) {
+            if (pendingDiagnosticsOpen) {
+              const opening = pendingDiagnosticsOpen;
+              pendingDiagnosticsOpen = undefined;
+              await opening;
+            }
             await stream.accept();
             const reader = stream.body().readable.getReader();
             const { value } = await reader.read();
@@ -392,6 +407,14 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
     activeConnections() {
       return active.size;
     },
+    stallNextDiagnosticsOpen() {
+      const opening = createDeferredPromise<void>(
+        { rejection: "owner" },
+        context.signal,
+      );
+      pendingDiagnosticsOpen = opening.promise;
+      return opening;
+    },
     // Reset just the stream. The client closes the session during cleanup.
     resetSubscription(onClose: () => void) {
       if (!resetSubscription) {
@@ -414,11 +437,11 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
         node.close("Node offline");
       }
     },
-    withdrawPublication() {
+    closeTransport(cause: "publication_withdrawn" | "timeout") {
       for (const node of active) {
         node.close(
-          "closed by peer: publication_withdrawn (code 0)",
-          "iroh-wasm stream read error: publication_withdrawn",
+          `iroh-wasm connection closed: ${cause}`,
+          `iroh-wasm stream read error: ${cause}`,
         );
       }
     },

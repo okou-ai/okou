@@ -6,6 +6,7 @@ import ai.okou.android.state.SettingsDestination as Dest
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -41,10 +42,12 @@ internal class CreditRealtimeTest : SettingsModelTestFixture() {
         var billingReads = 0
         var directoryReads = 0
         var accountReads = 0
+        var awaitPack: suspend () -> Unit = {}
         var awaitDirectory: suspend () -> Unit = {}
         var awaitBilling: suspend () -> Unit = {}
 
         override suspend fun usagePackCredits(): UsagePackCreditsResponse {
+            awaitPack()
             val remaining = 100L - ++packReads
             return UsagePackCreditsResponse(
                 UsagePackCredits(remaining, remaining, 0),
@@ -204,6 +207,391 @@ internal class CreditRealtimeTest : SettingsModelTestFixture() {
         assertAllNull(balance.value.workspaceCredits.value, balance.value.memberCredits.value)
         assertEquals(98L, balance.value.usagePack.value?.totalCredits)
         assertEquals(1, service.billingReads)
+    }
+
+    @Test
+    fun finalBillingFailureStillChecksAccessForTheQueuedDirectory() = withSettingsApi { api, _ ->
+        val service = CreditService(api.service)
+        var admin = true
+        val model = creditModel(api, service) { admin }
+        val balance = model.creditBalance.state
+        showAndRun(model, Dest.CreditBalance)
+        assertEquals(member, balance.value.orgMembers.value?.first())
+
+        for (keepAccess in listOf(true, false)) {
+            val last = SuspendGate()
+            val before = service.billingReads
+            service.awaitBilling = {
+                if (service.billingReads == before + 3) last.hold()
+                throw httpError(503)
+            }
+            completeOnExit(last.release) {
+                invalidate(usage)
+                last.started.await()
+                service.profile = member.copy(firstName = "Alexandra")
+                admin = keepAccess
+                invalidate(resync)
+                runStep { last.release.complete(Unit) }
+            }
+            assertEquals(before + 3, service.billingReads)
+            assertEquals(2, service.directoryReads)
+            assertEquals(keepAccess, balance.value.showWorkspaceCredits)
+            if (keepAccess) {
+                assertTrue(balance.value.workspaceCredits.unavailable)
+                assertEquals(service.profile, balance.value.orgMembers.value?.first())
+            } else {
+                assertAllNull(balance.value.workspaceCredits.value, balance.value.orgMembers.value)
+            }
+        }
+    }
+
+    @Test
+    fun directoryDoesNotRestartAnExhaustedRoleCheck() = withSettingsApi { api, _ ->
+        val service = CreditService(api.service)
+        var roleChecks = 0
+        var roleUnavailable = false
+        val model =
+            creditModel(api, service) {
+                roleChecks++
+                if (roleUnavailable) throw httpError(503)
+                true
+            }
+        showAndRun(model, Dest.CreditBalance)
+        service.awaitBilling = { throw httpError(503) }
+        invalidate(usage)
+        roleUnavailable = true
+        invalidate(resync)
+        advanceAndRun(6_000L)
+
+        // Entry and usage each checked the role. Only the two remaining retries recheck it.
+        assertEquals(4, roleChecks)
+        assertEquals(1, service.directoryReads)
+        assertTrue(model.creditBalance.state.value.workspaceCredits.unavailable)
+    }
+
+    @Test
+    fun aQueuedDirectoryReadWaitsForTheBalanceRoleRetry() {
+        for (firstRequestFails in listOf(false, true)) {
+            withSettingsApi { api, _ ->
+                val service = CreditService(api.service)
+                val checks = mutableListOf<Long>()
+                var limited = false
+                val model =
+                    creditModel(api, service) {
+                        if (limited) {
+                            checks += testScheduler.currentTime
+                            if (checks.size == 1) throw httpError(429, retryAfter = 9)
+                        }
+                        true
+                    }
+                showAndRun(model, Dest.CreditBalance)
+                val directory = SuspendGate()
+                service.awaitDirectory = {
+                    if (service.directoryReads == 2) {
+                        directory.hold()
+                        if (firstRequestFails) throw httpError(503)
+                    }
+                }
+                completeOnExit(directory.release) {
+                    invalidate(billing)
+                    directory.started.await()
+                    service.profile = member.copy(firstName = "Alexandra")
+                    limited = true
+                    invalidate(resync)
+                }
+                advanceAndRun(4_000L)
+                assertEquals(member, model.creditBalance.state.value.orgMembers.value?.first())
+                assertEquals(2, service.directoryReads)
+                invalidate(resync)
+                advanceUntilIdle()
+
+                val state = model.creditBalance.state.value
+                assertEquals(listOf(0L, 9_000L), checks)
+                assertEachCount(3, service.directoryReads, service.billingReads)
+                assertEquals(service.profile, state.orgMembers.value?.first())
+                assertFalse(state.orgMembers.unavailable)
+                assertFalse(state.workspaceCredits.unavailable)
+            }
+        }
+    }
+
+    @Test
+    fun switchingCreditPagesPreservesBothRoleRetryDeadlines() {
+        for (immediate in listOf(false, true)) {
+            for (wait in listOf(1_000L, 10_000L)) {
+                checkPageSwitch(Dest.CreditBalance, wait, immediate)
+                checkPageSwitch(Dest.MemberCreditBalances, wait, immediate)
+            }
+        }
+    }
+
+    private fun checkPageSwitch(destination: Dest, wait: Long, immediate: Boolean) =
+        withSettingsApi(immediateMain = immediate) { api, _ ->
+            val service = CreditService(api.service)
+            val checks = mutableListOf<Long>()
+            var limited = false
+            val model =
+                creditModel(api, service) {
+                    if (limited) {
+                        checks += testScheduler.currentTime
+                        throw httpError(429, retryAfter = 9)
+                    }
+                    true
+                }
+            val balance = model.creditBalance.state
+            showAndRun(model, Dest.CreditBalance)
+            val toBalance = destination == Dest.CreditBalance
+            if (toBalance) showAndRun(model, Dest.MemberCreditBalances)
+            limited = true
+            invalidate(resync)
+            advanceAndRun(wait)
+            assertTrue(balance.value.showMemberCreditBalances)
+            showAndRun(model, destination)
+            advanceUntilIdle()
+
+            assertEquals("$destination after $wait ms", listOf(0L, 9_000L, 18_000L), checks)
+            assertEquals(1, service.billingReads)
+            assertTrue(balance.value.orgMembers.unavailable)
+            assertEquals(toBalance, balance.value.workspaceCredits.unavailable)
+            assertNotNull(balance.value.refreshFailure)
+
+            limited = false
+            service.profile = member.copy(firstName = "Alexandra")
+            invalidate(resync)
+            assertEquals(if (toBalance) 2 else 1, service.billingReads)
+            assertEquals(service.profile, balance.value.orgMembers.value?.first())
+            assertFalse(balance.value.orgMembers.unavailable)
+            assertFalse(balance.value.workspaceCredits.unavailable)
+            assertNull(balance.value.refreshFailure)
+        }
+
+    @Test
+    fun lastDirectoryFailureSharesTheBalanceRoleRetryBudget() {
+        val attempts = listOf(6_000L, 15_000L, 24_000L)
+        checkRoleRetries(attempts)
+        checkRoleRetries(attempts) { advanceUntilIdle() }
+        // Billing used its first attempt before the resync. The directory exhausted at 6 s.
+        checkRoleRetries(listOf(9_000L, 18_000L), billingInBackoff = true)
+    }
+
+    @Test
+    fun usageChangeCannotRestartAnExhaustedRoleCheckWhileTheDirectoryIsPending() {
+        checkRoleRetries(listOf(6_000L, 15_000L, 24_000L)) { model ->
+            showAndRun(model, Dest.MemberCreditBalances)
+            advanceUntilIdle()
+            invalidate(usage)
+        }
+    }
+
+    private fun checkRoleRetries(
+        expected: List<Long>,
+        billingInBackoff: Boolean = false,
+        beforeDirectoryFailure: suspend TestScope.(WorkspaceSettingsModel) -> Unit = {},
+    ) = withSettingsApi { api, _ ->
+        val service = CreditService(api.service)
+        val attempts = mutableListOf<Long>()
+        var roleUnavailable = false
+        val model =
+            creditModel(api, service) {
+                if (roleUnavailable) {
+                    attempts += testScheduler.currentTime
+                    throw httpError(429, retryAfter = 9)
+                }
+                true
+            }
+        val balance = model.creditBalance.state
+        showAndRun(model, Dest.CreditBalance)
+        if (billingInBackoff) service.awaitBilling = { throw httpError(429, retryAfter = 9) }
+        duringLastDirectoryRead(service) {
+            roleUnavailable = true
+            invalidate(resync)
+            beforeDirectoryFailure(model)
+        }
+        advanceUntilIdle()
+
+        assertEquals(expected, attempts)
+        assertEquals(2, service.billingReads)
+        assertEquals(4, service.directoryReads)
+        assertTrue(balance.value.showMemberCreditBalances)
+        assertEquals(
+            balance.value.destination == Dest.CreditBalance,
+            balance.value.workspaceCredits.unavailable,
+        )
+        assertTrue(balance.value.orgMembers.unavailable)
+
+        roleUnavailable = false
+        service.awaitBilling = {}
+        service.awaitDirectory = {}
+        invalidate(resync)
+        assertFalse(balance.value.workspaceCredits.unavailable)
+        assertFalse(balance.value.orgMembers.unavailable)
+    }
+
+    @Test
+    fun memberBalancesKeepTheInFlightRoleLookupWhenLeavingBalance() = withSettingsApi { api, _ ->
+        val service = CreditService(api.service)
+        val role = SuspendGate()
+        var admin = true
+        var pendingChecks = 0
+        val model =
+            creditModel(api, service) {
+                if (!admin) {
+                    pendingChecks++
+                    role.hold()
+                }
+                admin
+            }
+        val balance = model.creditBalance.state
+        showAndRun(model, Dest.CreditBalance)
+        assertTrue(balance.value.showMemberCreditBalances)
+        completeOnExit(role.release) {
+            duringLastDirectoryRead(service) {
+                admin = false
+                invalidate(resync)
+                role.started.await()
+                showAndRun(model, Dest.MemberCreditBalances)
+            }
+        }
+        advanceUntilIdle()
+
+        assertEquals(1, pendingChecks)
+        assertEquals(4, service.directoryReads)
+        assertFalse(balance.value.showWorkspaceCredits)
+        assertAllNull(balance.value.orgMembers.value, balance.value.memberCredits.value)
+    }
+
+    @Test
+    fun accessLossDuringTheLastDirectoryCallClearsCachedMemberData() {
+        finishDirectoryAfterResync(keepAccess = false)
+        finishDirectoryAfterResync(keepAccess = false) { throw httpError(403) }
+    }
+
+    @Test
+    fun retainingAdminAccessDoesNotRestartAnExhaustedDirectory() =
+        finishDirectoryAfterResync(keepAccess = true)
+
+    private fun finishDirectoryAfterResync(
+        keepAccess: Boolean,
+        recheck: () -> Boolean = { keepAccess },
+    ) = withSettingsApi { api, _ ->
+        val service = CreditService(api.service)
+        var invalidated = false
+        var roleChecks = 0
+        val model =
+            creditModel(api, service) {
+                roleChecks++
+                if (invalidated) recheck() else true
+            }
+        val balance = model.creditBalance.state
+        showAndRun(model, Dest.MemberCreditBalances)
+        assertTrue(balance.value.showMemberCreditBalances)
+        duringLastDirectoryRead(service) {
+            invalidated = true
+            service.awaitPack = { throw httpError(503) }
+            invalidate(resync)
+        }
+        advanceUntilIdle()
+
+        // One initial load and three directory attempts. Only the role check can follow.
+        assertEquals(4, service.directoryReads)
+        assertEquals(5, roleChecks)
+        assertEquals(keepAccess, balance.value.showMemberCreditBalances)
+        if (keepAccess) {
+            assertTrue(balance.value.orgMembers.unavailable)
+            assertEquals(member, balance.value.orgMembers.value?.first())
+        } else {
+            assertAllNull(balance.value.orgMembers.value, balance.value.memberCredits.value)
+        }
+    }
+
+    @Test
+    fun returningToBalanceDuringTheRoleCheckRefreshesMembers() = withSettingsApi { api, _ ->
+        val service = CreditService(api.service)
+        val role = SuspendGate()
+        var awaitRole: suspend () -> Unit = {}
+        val model =
+            creditModel(api, service) {
+                awaitRole()
+                true
+            }
+        showAndRun(model, Dest.MemberCreditBalances)
+        completeOnExit(role.release) {
+            duringLastDirectoryRead(service) {
+                awaitRole = { role.hold() }
+                invalidate(resync)
+            }
+            assertTrue(role.started.isCompleted)
+            awaitRole = {}
+            service.profile = member.copy(firstName = "Alexandra")
+            service.awaitDirectory = {}
+            showAndRun(model, Dest.CreditBalance)
+        }
+        advanceUntilIdle()
+        assertEquals(5, service.directoryReads)
+        assertEquals(service.profile, model.creditBalance.state.value.orgMembers.value?.first())
+    }
+
+    @Test
+    fun aFailedRoleRecheckKeepsTheMemberNoticeDismissed() = withSettingsApi { api, _ ->
+        val service = CreditService(api.service)
+        var roleUnavailable = false
+        val model =
+            creditModel(api, service) {
+                if (roleUnavailable) throw httpError(503)
+                true
+            }
+        val balance = model.creditBalance
+        showAndRun(model, Dest.MemberCreditBalances)
+        duringLastDirectoryRead(service) {
+            roleUnavailable = true
+            service.awaitPack = { throw httpError(400) }
+            invalidate(resync)
+            balance.dismissRefreshFailure(checkNotNull(balance.state.value.refreshFailure))
+        }
+        advanceUntilIdle()
+
+        assertTrue(balance.state.value.showMemberCreditBalances)
+        assertTrue(balance.state.value.orgMembers.unavailable)
+        assertNull(balance.state.value.refreshFailure)
+        invalidate(usage)
+        assertNotNull(balance.state.value.refreshFailure)
+    }
+
+    @Test
+    fun aResyncAfterDismissalGetsTheFinalDirectoryFailure() = withSettingsApi { api, _ ->
+        val service = CreditService(api.service)
+        val model = creditModel(api, service)
+        val balance = model.creditBalance
+        showAndRun(model, Dest.MemberCreditBalances)
+        service.awaitPack = { throw httpError(400) }
+        duringLastDirectoryRead(service) {
+            balance.dismissRefreshFailure(checkNotNull(balance.state.value.refreshFailure))
+            service.awaitPack = {}
+            invalidate(resync)
+        }
+        advanceUntilIdle()
+
+        assertEquals(4, service.directoryReads)
+        assertFalse(balance.state.value.memberCredits.unavailable)
+        assertTrue(balance.state.value.orgMembers.unavailable)
+        assertNotNull(balance.state.value.refreshFailure)
+    }
+
+    private suspend fun TestScope.duringLastDirectoryRead(
+        service: CreditService,
+        action: suspend () -> Unit,
+    ) {
+        val last = SuspendGate()
+        service.awaitDirectory = {
+            if (service.directoryReads == 4) last.hold()
+            throw httpError(503)
+        }
+        completeOnExit(last.release) {
+            invalidate(billing)
+            last.started.await()
+            action()
+            runStep { last.release.complete(Unit) }
+        }
     }
 
     @Test

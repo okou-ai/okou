@@ -113,18 +113,17 @@ internal class OkouAppTest : ActivityComposeFixture() {
                         }
                         initializer {
                             val service =
-                                app.createWorkspaceSession(
+                                app.createMemberPreferences(
                                     WorkspaceIdentity(
                                         "https://api.okou.ai",
                                         "font-user",
                                         "font-session",
                                         "font-org",
                                     ),
-                                    WorkspaceTokenProvider { "test-token" },
                                 )
                             MemberPreferencesModel(
                                 testPreferences(),
-                                object : WorkspaceSession by service {
+                                object : MemberPreferencesService by service {
                                     override suspend fun updatePreferences(
                                         update: MemberPreferencesUpdate,
                                     ): MemberPreferences {

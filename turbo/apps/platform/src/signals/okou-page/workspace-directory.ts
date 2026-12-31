@@ -1,17 +1,28 @@
-import { command, computed } from "ccstate";
+import { localConnectorAccounts$ } from "../connector-directory.ts";
+import type { ConnectorDirectoryRow } from "@okouai/api-contracts/contracts/connector-sync";
+import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
+import { connectorAccountTargetKey } from "@okouai/api-contracts/validators/connector-accounts";
+import { customConnectorAccountProjectionVersion$ } from "./connector-account-projection.ts";
+import { accept } from "../../lib/accept.ts";
+import { apiClient$ } from "../api-client.ts";
+import { command, computed, state } from "ccstate";
+import { timeout } from "signal-timers";
+import { now } from "../../lib/time.ts";
 import { isIntegrationManagedCustomConnector } from "@okouai/api-contracts/validators/custom-connectors";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
 import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { reloadCatalog$ } from "../artifacts-page/artifact-catalog-reload.ts";
-import { activeRoute$ } from "../active-route.ts";
 import {
   createArtifactDirectory,
+  catalogCategories,
   ARTIFACT_CATALOG_SEARCH_DEBOUNCE_MS,
 } from "../artifacts-page/create-artifact-catalog-signals.ts";
-import { openThreadRemote$ } from "../chat-page/panel-coordinator.ts";
+import { activePanelTabId$, panelTabId } from "../chat-page/panel-tabs.ts";
+import type { PanelTab } from "../external/panel-tab-store.ts";
 import { panelParams } from "../chat-page/panel-location.ts";
 import { prepareNarrowPanelScroll$ } from "../chat-page/chat-layout.ts";
 import {
+  builtinConnectorsReloadVersion$,
   connectorCatalogStatusBySlug$,
   createDebouncedCatalogKeyword,
   subscribeBuiltinConnectorChanges$,
@@ -19,31 +30,83 @@ import {
 } from "../external/connectors.ts";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
 import {
+  panelPinned$,
   panelSearchParams$,
   sidebarSection$,
   sidebarSearchParams$,
-  replaceSidebarParams$,
-  updatePanelParams$,
+  updateSidebarSearchParams$,
+  navigatePanel$,
 } from "../route.ts";
-import { onDomEventFn } from "../utils.ts";
+import { onDomEventFn, onRef } from "../utils.ts";
 import {
   hasDrawerTrigger,
+  showChatSidebar$,
   sidebarDrawerOpen$,
   setSidebarDrawerOpen$,
 } from "./nav.ts";
 import {
   customConnectors$,
   openCustomConnectorCreateDialog$,
+  setCustomConnectorCreateField$,
 } from "./settings/custom-connectors.ts";
 import {
   desktopWorkspaceMode$,
+  type SidebarNavigationDirection,
   type SidebarSection,
 } from "./workspace-sidebar-mode.ts";
 
+// Follow the rendered filter and group order, skipping headers and row menus.
+// The open panel marks its row with aria-current. Keep focus in the editor.
+function selectDirectoryRow(
+  section: "devices" | "artifacts",
+  direction: SidebarNavigationDirection,
+) {
+  const rows = Array.from(
+    document.querySelectorAll<HTMLButtonElement>(
+      `[data-workspace-sidebar="${section}"] button[data-directory-item]:not(:disabled)`,
+    ),
+  );
+  const current = rows.findIndex((row) => {
+    return row.getAttribute("aria-current") === "true";
+  });
+  const step = direction === "next" ? 1 : -1;
+  const target =
+    current === -1 ? rows.at(step === 1 ? 0 : -1) : rows[current + step];
+  target?.scrollIntoView({ block: "nearest" });
+  target?.click();
+}
+
+export const selectAdjacentDevice$ = command(
+  (_, direction: SidebarNavigationDirection) => {
+    selectDirectoryRow("devices", direction);
+  },
+);
+
+export const selectAdjacentArtifact$ = command(
+  (_, direction: SidebarNavigationDirection) => {
+    selectDirectoryRow("artifacts", direction);
+  },
+);
+
 export const directoryFilters = {
-  connectors: ["all", "connected", "attention", "available"],
-  devices: ["all", "online", "offline"],
-  artifacts: ["all", "today", "yesterday", "earlier"],
+  connectors: ["all", "connected", "attention", "custom"],
+  devices: [
+    "all",
+    "mine",
+    "shared",
+    "online",
+    "offline",
+    "unpaired",
+    "updates",
+  ],
+  artifacts: [
+    "all",
+    "today",
+    "yesterday",
+    "earlier",
+    "favorites",
+    "shared-thread",
+  ],
 } as const satisfies Record<
   Exclude<SidebarSection, "chats">,
   readonly string[]
@@ -52,16 +115,35 @@ export const directoryFilters = {
 type DirectoryFilter =
   (typeof directoryFilters)[keyof typeof directoryFilters][number];
 
+// A visible grant can expire without a directory update. Only its marker
+// owns a timer, so hiding the list or replacing the grant cancels the wakeup.
+const lastDeviceExpiry$ = state(0);
+export const deviceAccessExpiry$ = computed((get) => {
+  return get(lastDeviceExpiry$);
+});
+
+export const mountDeviceExpiry$ = onRef(
+  command(({ set }, marker: HTMLElement, signal: AbortSignal) => {
+    const expiresAt = Date.parse(marker.dataset.expiresAt!);
+    function schedule() {
+      const remaining = expiresAt - now();
+      if (remaining <= 0) {
+        set(lastDeviceExpiry$, expiresAt);
+        return;
+      }
+      // 30-day grants exceed the maximum browser timeout.
+      timeout(schedule, Math.min(remaining, 2_147_483_647), { signal });
+    }
+    schedule();
+  }),
+);
+
 export const directorySearch$ = computed((get) => {
   return get(sidebarSearchParams$).get("sb_search") ?? "";
 });
-export const connectorLimit$ = computed((get) => {
-  const limit = Number(get(sidebarSearchParams$).get("sb_limit"));
-  return Number.isSafeInteger(limit) && limit > 0 ? limit : 50;
-});
 export const directoryFilter$ = computed((get): DirectoryFilter => {
   const section = get(sidebarSection$);
-  if (section === "chats") {
+  if (section === "chats" || section === "workflows") {
     return "all";
   }
   const value = get(sidebarSearchParams$).get("sb_filter");
@@ -72,23 +154,61 @@ export const directoryFilter$ = computed((get): DirectoryFilter => {
   );
 });
 
-export const filterDirectory$ = command(
-  ({ get, set }, filter: DirectoryFilter) => {
+export const directoryCategory$ = computed((get) => {
+  const params = get(sidebarSearchParams$);
+  const category = params.get("sb_category");
+  if (category || get(sidebarSection$) !== "artifacts") {
+    return category;
+  }
+  // Existing workspace links store an artifact type as their only filter.
+  const filter = params.get("sb_filter");
+  return (
+    catalogCategories.find((item) => {
+      return item === filter;
+    }) ?? null
+  );
+});
+
+export const directoryAscending$ = computed((get) => {
+  return get(sidebarSearchParams$).get("sb_direction") === "asc";
+});
+
+export const setDirectoryOption$ = command(
+  (
+    { get, set },
+    key: "sb_filter" | "sb_category" | "sb_direction",
+    value: string | null,
+  ) => {
     const params = new URLSearchParams(get(sidebarSearchParams$));
-    params.delete("sb_limit");
-    if (filter === "all") {
-      params.delete("sb_filter");
-    } else {
-      params.set("sb_filter", filter);
+    if (key === "sb_category") {
+      params.delete("sb_tab");
+      const filter = get(directoryFilter$);
+      if (
+        filter === "custom" ||
+        filter === "shared-thread" ||
+        filter === "all"
+      ) {
+        params.delete("sb_filter");
+      }
     }
-    set(replaceSidebarParams$, params);
+    if (
+      key === "sb_filter" &&
+      (value === "custom" || value === "shared-thread" || value === "all")
+    ) {
+      params.delete("sb_tab");
+      params.delete("sb_category");
+    }
+    if (!value || value === "all") {
+      params.delete(key);
+    } else {
+      params.set(key, value);
+    }
+    set(updateSidebarSearchParams$, params);
   },
 );
 
-export const showMoreConnectors$ = command(({ get, set }) => {
-  const params = new URLSearchParams(get(sidebarSearchParams$));
-  params.set("sb_limit", String(get(connectorLimit$) + 50));
-  set(replaceSidebarParams$, params);
+export const filterDirectory$ = command(({ set }, filter: DirectoryFilter) => {
+  set(setDirectoryOption$, "sb_filter", filter);
 });
 
 const artifactSearch = createDebouncedCatalogKeyword(
@@ -99,33 +219,63 @@ const artifactKeyword$ = computed((get) => {
     ? get(directorySearch$).trim()
     : "";
 });
+const remoteKeyword$ = artifactSearch.debouncedFor(artifactKeyword$);
 export const sidebarCatalog = createArtifactDirectory(
-  artifactSearch.debouncedFor(artifactKeyword$),
+  computed(async (get) => {
+    return get(directoryFilter$) !== "favorites"
+      ? get(artifactKeyword$)
+      : await get(remoteKeyword$);
+  }),
+  {
+    category$: directoryCategory$,
+    ascending$: directoryAscending$,
+    favorites$: computed((get) => {
+      return get(directoryFilter$) === "favorites";
+    }),
+    kind$: computed((get) => {
+      return get(directoryFilter$) === "shared-thread"
+        ? "shared-thread"
+        : get(sidebarSearchParams$).get("sb_tab");
+    }),
+  },
 );
 
 export const searchDirectory$ = command(
   ({ get, set }, search: string, signal: AbortSignal) => {
     signal.throwIfAborted();
     const params = new URLSearchParams(get(sidebarSearchParams$));
-    params.delete("sb_limit");
     if (search) {
       params.set("sb_search", search);
     } else {
       params.delete("sb_search");
     }
     if (get(sidebarSection$) === "artifacts") {
-      if (search.trim()) {
+      if (search.trim() && get(directoryFilter$) === "favorites") {
         set(artifactSearch.scheduleKeyword$, search.trim(), signal);
       } else {
         set(artifactSearch.cancel$);
       }
     }
-    set(replaceSidebarParams$, params);
+    set(updateSidebarSearchParams$, params);
   },
 );
 
-// The workspace keeps both directories fresh even while the other one is
-// visible. Full directory pages already own their corresponding subscription.
+// A directory link can change just sb_type on Home. Reveal the destination
+// on navigation, never on a filter edit or a panel update.
+export const revealHomeDirectory$ = command(
+  ({ get, set }, signal: AbortSignal) => {
+    if (
+      get(sidebarSection$) !== "chats" &&
+      get(desktopWorkspaceMode$) &&
+      !get(panelSearchParams$).size
+    ) {
+      set(showChatSidebar$, signal);
+    }
+  },
+);
+
+// The sidebar outlives page visits. Keep both catalogs current even while
+// a different directory is selected.
 export const setupWorkspaceSidebar$ = command(
   ({ get, set }, signal: AbortSignal) => {
     if (!get(workspaceModeEnabled$)) {
@@ -141,25 +291,54 @@ export const setupWorkspaceSidebar$ = command(
       }),
       { signal },
     );
-    const route = get(activeRoute$);
-    if (route !== "connectors") {
-      set(subscribeBuiltinConnectorChanges$, signal);
-    }
-    if (route !== "artifacts") {
-      set(
-        setAblyInvalidationLoop$,
-        {
-          scope: "member",
-          topic: artifactChangedTopic,
-          invalidations: [reloadCatalog$],
-        },
-        signal,
-      );
-    }
+    set(subscribeBuiltinConnectorChanges$, signal);
+    set(
+      setAblyInvalidationLoop$,
+      {
+        scope: "member",
+        topic: artifactChangedTopic,
+        invalidations: [reloadCatalog$],
+      },
+      signal,
+    );
   },
 );
 
-const sidebarBuiltins$ = computed(async (get) => {
+// Read display identities in one request. Membership and permission checks
+// still use the account inventory, never the label displayed on a row.
+export const directoryAccounts$ = computed(async (get) => {
+  get(builtinConnectorsReloadVersion$);
+  get(customConnectorAccountProjectionVersion$);
+  const { body } = await accept(
+    get(apiClient$)(chatConnectorAccessContract).memberOverview({ query: {} }),
+    [200],
+  );
+  return new Map(
+    body.map(({ target, accounts }) => {
+      return [connectorAccountTargetKey(target), accounts];
+    }),
+  );
+});
+
+export const builtinDirectoryAccounts$ = computed(async (get) => {
+  const localAccounts = get(localConnectorAccounts$);
+  if (!localAccounts) {
+    return await get(directoryAccounts$);
+  }
+  const groups = new Map<string, ConnectorDirectoryRow[]>();
+  const rows = [...localAccounts].sort((a, b) => {
+    return a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+  });
+  for (const row of rows) {
+    const key = "builtin:" + row.connectorSlug;
+    const group = groups.get(key) ?? [];
+    group.push(row);
+    groups.set(key, group);
+  }
+  return groups;
+});
+
+export const sidebarBuiltins$ = computed(async (get) => {
   const catalog = await get(connectorCatalogStatusBySlug$);
   return [...catalog.values()];
 });
@@ -186,46 +365,58 @@ export const sidebarCustomConnectors$ = computed(async (get) => {
   });
 });
 
-type Resource =
-  | { type: "connector"; connectorSlug: string }
-  | { type: "connector"; customConnectorId: string }
+export type DirectoryResource =
   | { type: "device"; deviceId: string }
   | { type: "dashboard"; connectionId: string }
-  | { type: "artifact" | "sharedThread"; artifactId: string };
+  | {
+      type: "artifact" | "sharedThread";
+      artifactId: string;
+      artifactSource?: "favorite";
+      previewKind?: "image";
+    };
 
 export const openDirectoryResource$ = command(
-  ({ get, set }, resource: Resource) => {
-    if (!get(desktopWorkspaceMode$)) {
+  ({ get, set }, resource: DirectoryResource, tabs?: readonly PanelTab[]) => {
+    if (!get(workspaceModeEnabled$)) {
       return;
     }
     set(setSidebarDrawerOpen$, false);
-    if (resource.type === "dashboard") {
-      set(openThreadRemote$, undefined, resource);
-      return;
+    const params = panelParams(resource);
+    // Open the requested view, but keep a matching tab's pin. The current
+    // URL owns changes that have not yet reached the saved tab strip.
+    if (get(desktopWorkspaceMode$)) {
+      const id = panelTabId(params);
+      const pinned =
+        id === get(activePanelTabId$)
+          ? get(panelPinned$)
+          : tabs?.some((tab) => {
+              return (
+                tab.id === id &&
+                new URLSearchParams(tab.query).get("pnl_pinned") === "1"
+              );
+            });
+      if (pinned) {
+        params.set("pnl_pinned", "1");
+      }
     }
     set(prepareNarrowPanelScroll$);
-    set(updatePanelParams$, panelParams(resource));
+    set(navigatePanel$, params);
   },
 );
 
-const previewCreatedConnector$ = command(
-  ({ set }, customConnectorId: string) => {
-    set(openDirectoryResource$, { type: "connector", customConnectorId });
-  },
-);
-
-export const createSidebarConnector$ = command(({ set }) => {
+export const createSidebarConnector$ = command(({ set }, name: string) => {
   set(setSidebarDrawerOpen$, false);
-  set(openCustomConnectorCreateDialog$, previewCreatedConnector$);
+  set(openCustomConnectorCreateDialog$, "workspace");
+  if (name.trim()) {
+    set(setCustomConnectorCreateField$, "displayName", name.trim());
+  }
 });
 
 export const directoryPanel$ = computed((get) => {
-  if (!get(desktopWorkspaceMode$)) {
+  if (!get(workspaceModeEnabled$)) {
     return null;
   }
   const params = get(panelSearchParams$);
   const type = params.get("pnl_type");
-  return type === "connector" || type === "device" || type === "sharedThread"
-    ? type
-    : null;
+  return type === "device" || type === "sharedThread" ? type : null;
 });

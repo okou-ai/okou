@@ -1,6 +1,10 @@
+import {
+  chatActionsContract,
+  type ChatActionDecision,
+} from "@okouai/api-contracts/contracts/chat-actions";
+import { mockReview, reviewView } from "./chat-action-fixture.ts";
 import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
 import type { ToolConfirmation } from "@okouai/api-contracts/contracts/mcp-connectors";
-import { buildElicitationActionUrl } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { expect } from "vitest";
 
@@ -43,28 +47,6 @@ export function grantPayload(): ToolConfirmation["payload"] {
       required: ["duration"],
     },
   };
-}
-
-export function memberConfirmationUrl(
-  requestId: string,
-  threadId: string,
-  target?: ReturnType<typeof grantTarget>,
-) {
-  return buildElicitationActionUrl({
-    origin: ORIGIN,
-    requestId,
-    threadId,
-    payload: { v: 1, confirmation: "member", grant: target },
-  });
-}
-
-export function memberConfirmationPath(
-  requestId: string,
-  threadId: string,
-  target?: ReturnType<typeof grantTarget>,
-) {
-  const url = new URL(memberConfirmationUrl(requestId, threadId, target));
-  return url.pathname + url.search;
 }
 
 export function createElicitationActionCardHelpers(context: TestContext) {
@@ -126,4 +108,41 @@ export function createElicitationActionCardHelpers(context: TestContext) {
   }
 
   return { mockElicitationReceipt, openChatWithAssistantText };
+}
+
+export function toolReview(
+  context: TestContext,
+  requestId: string,
+  threadId: string,
+  grant?: ReturnType<typeof grantTarget>,
+) {
+  const actionId = crypto.randomUUID();
+  const view = reviewView(
+    {
+      actionType: "mcp.elicitation",
+      arguments: {
+        elicitationId: requestId,
+        payload: { v: 1, confirmation: "member", grant },
+      },
+    },
+    actionId,
+    { threadId },
+  );
+  const path = mockReview(context, view.request, actionId, view);
+  const answers: Extract<ChatActionDecision, { choice: "respond" }>[] = [];
+  context.mocks.api(chatActionsContract.decide, ({ params, body, respond }) => {
+    if (params.actionId !== actionId || body.choice !== "respond") {
+      throw new Error("Unexpected tool decision");
+    }
+    answers.push(body);
+    const refused =
+      body.answer.action !== "accept" ||
+      body.answer.content?.approval_choice === "DENY_ONCE";
+    return respond(200, {
+      ...view,
+      status: refused ? "denied" : "approved",
+      continued: true,
+    });
+  });
+  return { path, answers, view };
 }

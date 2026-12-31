@@ -400,7 +400,7 @@ describe("selected Kotlin wire generation", () => {
       "package ai.okou.android.api.generated.artifacts",
     );
     expect(artifactsApi).toContain("interface ArtifactsApi {");
-    expect(artifactsApi).toContain('@GET("/api/artifacts/catalog")');
+    expect(artifactsApi).toContain('@GET("/api/artifacts/sync")');
     expect(artifactsApi).toContain(
       '@GET("/api/artifact-references/{reference}/download")',
     );
@@ -417,7 +417,7 @@ describe("selected Kotlin wire generation", () => {
       "import ai.okou.android.api.generated.CanonicalTrue",
     );
     expect(artifactsModels).toContain("sealed interface ArtifactDownload");
-    expect(artifactsModels).toContain("data class ArtifactCatalog(");
+    expect(artifactsModels).toContain("data class ArtifactSyncPage(");
     expect(artifactsModels).not.toContain("data object CanonicalTrue");
 
     expect(bankingApi).toContain(
@@ -732,7 +732,7 @@ describe("selected Kotlin wire generation", () => {
     expect(coreModels).not.toContain("data class AndroidUpgradeRequired(");
     expect(coreModels).not.toContain("data class SessionOutputDelta(");
     expect(coreModels).not.toContain("data object CanonicalTrue");
-    expect(coreModels).not.toContain("data class ArtifactCatalog(");
+    expect(coreModels).not.toContain("data class ArtifactSyncPage(");
     expect(coreModels).not.toContain("sealed interface ArtifactDownload");
     expect(coreModels).not.toContain("data class BankingWorkspaceStatus(");
     expect(coreModels).not.toContain(

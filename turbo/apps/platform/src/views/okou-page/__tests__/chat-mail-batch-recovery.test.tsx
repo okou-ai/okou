@@ -210,42 +210,39 @@ test("a blocked session store still allows review and honors a denied draft", as
   }
 });
 
-test.each(routes)(
-  "%s preserves exclusions before confirmation and resumes only the remaining reviewed draft",
-  async (route) => {
-    const { panel, reload, requests, answers, mailbox, sent } =
-      await reviewBatch(route);
-    selectMail(panel, 2);
-    await findBatchSendButton(panel, "Send 2 emails");
-    const restored = await reload();
-    await findBatchSendButton(restored, "Send 2 emails");
-    expect(selection(restored, 2)).not.toBeChecked();
-    expect(requests).toStrictEqual([]);
-    await confirmSelection(restored, [1, 3]);
-    await answerReview(1, "Allow once");
-    await screen.findByText("Review Proposal 3");
+test("standalone preserves exclusions before confirmation and resumes only the remaining reviewed draft", async () => {
+  const { panel, reload, requests, answers, mailbox, sent } =
+    await reviewBatch("standalone");
+  selectMail(panel, 2);
+  await findBatchSendButton(panel, "Send 2 emails");
+  const restored = await reload();
+  await findBatchSendButton(restored, "Send 2 emails");
+  expect(selection(restored, 2)).not.toBeChecked();
+  expect(requests).toStrictEqual([]);
+  await confirmSelection(restored, [1, 3]);
+  await answerReview(1, "Allow once");
+  await screen.findByText("Review Proposal 3");
 
-    const interrupted = await reload();
-    await findBatchSendButton(interrupted, "Send 1 email");
-    await findBatchStatus(interrupted, first, "Sent");
-    expect(selection(interrupted, 2)).not.toBeChecked();
-    expect(selection(interrupted, 3)).toBeChecked();
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(requests).toStrictEqual([first, third]);
-    expect(answers).toStrictEqual([[first, "ALLOW_ONCE"]]);
+  const interrupted = await reload();
+  await findBatchSendButton(interrupted, "Send 1 email");
+  await findBatchStatus(interrupted, first, "Sent");
+  expect(selection(interrupted, 2)).not.toBeChecked();
+  expect(selection(interrupted, 3)).toBeChecked();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(requests).toStrictEqual([first, third]);
+  expect(answers).toStrictEqual([[first, "ALLOW_ONCE"]]);
 
-    await confirmOne(interrupted, 3);
-    await answerReview(3, "Allow once");
-    await findBatchStatus(interrupted, third, "Sent");
-    expect(requests).toStrictEqual([first, third, third]);
-    expect(answers).toStrictEqual([
-      [first, "ALLOW_ONCE"],
-      [third, "ALLOW_ONCE"],
-    ]);
-    expect(sent).toStrictEqual([first, third]);
-    expect(mailbox.sends).toStrictEqual([]);
-  },
-);
+  await confirmOne(interrupted, 3);
+  await answerReview(3, "Allow once");
+  await findBatchStatus(interrupted, third, "Sent");
+  expect(requests).toStrictEqual([first, third, third]);
+  expect(answers).toStrictEqual([
+    [first, "ALLOW_ONCE"],
+    [third, "ALLOW_ONCE"],
+  ]);
+  expect(sent).toStrictEqual([first, third]);
+  expect(mailbox.sends).toStrictEqual([]);
+});
 
 test.each(routes)(
   "%s remembers an explicit empty selection before confirmation",

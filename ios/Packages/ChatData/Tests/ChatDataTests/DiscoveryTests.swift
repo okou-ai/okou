@@ -33,36 +33,6 @@ final class DiscoveryTests: XCTestCase {
     XCTAssertEqual(results.filter { $0.matches("morning") }.map(\.name), ["plan"])
   }
 
-  func testResultsExcludeSharedConversationsTheDeviceCannotOpen() async throws {
-    let api = ChatHTTPFixture.api { req in
-      try req.require("GET", "/api/artifacts/catalog", query: ["keyword": "Trip", "limit": "25"])
-      return .init(
-        body:
-          #"{"artifacts":[{"id":"a","kind":"shared-thread","title":"Trip"},{"id":"b","kind":"image","title":"Trip"}]}"#
-      )
-    }
-    let matches = try await ChatSync(client: api.client).searchArtifacts(keyword: "Trip")
-    XCTAssertEqual(matches.map(\.id), ["b"])
-    XCTAssertEqual(matches.first?.kind, "image")
-  }
-
-  func testArtifactMentionSearchOnlyNeedsAKeyword() async throws {
-    let trace = RequestEvidence()
-    let api = trace.server { req in
-      try req.require(
-        "GET", "/api/artifact-mention-candidates",
-        query: ["keyword": "q4"])
-      return .init(
-        body: """
-          {"artifacts":[{"id":"\(fixtureRun)","title":"q4","sourceChatThread":{"id":"\(fixtureThread)","title":"Finance"}}]}
-          """)
-    }
-    let results = try await api.commands.artifacts.mentions(keyword: "q4")
-    XCTAssertEqual(results.first?.id, fixtureRun)
-    XCTAssertEqual(results.first?.sourceChatThread.title, "Finance")
-    XCTAssertEqual(try trace.single().httpMethod, "GET")
-  }
-
   func testPreviewOnlyArchiveCannotBeExportedToFiles() async throws {
     let trace = RequestEvidence()
     let api = trace.server { req in

@@ -29,6 +29,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -133,12 +134,15 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
                 """{"v":1,"confirmation":"member","grant":{"slug":"calendar","toolName":"create_event"}}""",
             )
         val grantUrl = "$ElicitationPath$requestId?payload=$grantPayload&threadId=$threadId"
-        val grantAction =
-            classifyBuiltInConversationActionUrl(
-                PlatformUrlCandidate(grantUrl),
-                ConversationActionContext(threadId),
+        val candidate = PlatformUrlCandidate(grantUrl)
+        assertNull(
+            classifyBuiltInConversationActionUrl(candidate, ConversationActionContext(threadId)),
+        )
+        // The component still accepts a verified request, independently of transcript discovery.
+        val grantRequest =
+            checkNotNull(
+                parseElicitationRequest(grantUrl, checkNotNull(candidate.trustedUrl), threadId),
             )
-                as ConversationActionBlock.Elicitation
         val confirmations = FakeConfirmationClient(authoritativePayload)
         val approvalPresentation =
             object : ConversationApprovalPresentation {
@@ -166,7 +170,7 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
         setCards(confirmations, approvalPresentation, withOptions = true) {
             Column(Modifier.width(360.dp)) {
                 OptionsActionCard(optionsRequest)
-                ElicitationActionCard(grantAction.request)
+                ElicitationActionCard(grantRequest)
             }
         }
 

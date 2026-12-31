@@ -58,7 +58,7 @@ import {
   setProjectExpandedWithMotion$,
   toggleProjectWithMotion$,
 } from "../../signals/projects/project-fold.ts";
-import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
+import { shortcuts$ } from "../../signals/okou-page/settings/user-preferences.ts";
 import { ChatThreadMenuShortcut } from "../okou-page/chat-thread-menu-shortcut.tsx";
 import { HoverScrollTitle } from "../okou-page/hover-scroll-title.tsx";
 import { useTitleReveal } from "../okou-page/use-title-reveal.ts";
@@ -68,6 +68,10 @@ import {
 } from "../../signals/chat-page/chat-thread-list-rows.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { selectedProjectId$ } from "../../signals/projects/project-navigation.ts";
+import {
+  sidebarRowClass,
+  SIDEBAR_ICON_SLOT_CLASS,
+} from "../okou-page/sidebar-surface.ts";
 import { Link } from "../router/link.tsx";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
@@ -90,12 +94,13 @@ function ProjectFoldMenuItem({
   project: Project;
   expanded: boolean;
 }) {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const fold = useSet(setProjectExpandedWithMotion$);
   const signal = useGet(pageSignal$);
   const shortcut = expanded
-    ? GLOBAL_KEYBOARD_SHORTCUTS.collapseProject
-    : GLOBAL_KEYBOARD_SHORTCUTS.expandProject;
+    ? shortcuts.collapseProject
+    : shortcuts.expandProject;
   const label = expanded
     ? t(($) => {
         return $.projects.collapse;
@@ -120,6 +125,7 @@ function ProjectFoldMenuItem({
 }
 
 function ProjectMoveMenuItems({ project }: { project: Project }) {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const enabled = useGet(projectReorderEnabled$);
   const projects = useGet(unarchivedProjects$);
@@ -133,9 +139,7 @@ function ProjectMoveMenuItems({ project }: { project: Project }) {
   });
   return ([-1, 1] as const).map((direction) => {
     const shortcut =
-      direction < 0
-        ? GLOBAL_KEYBOARD_SHORTCUTS.moveChatPinUp
-        : GLOBAL_KEYBOARD_SHORTCUTS.moveChatPinDown;
+      direction < 0 ? shortcuts.moveChatPinUp : shortcuts.moveChatPinDown;
     const label =
       direction < 0
         ? t(($) => {
@@ -285,10 +289,11 @@ function ProjectMenuContent({
   expanded,
   device,
 }: ProjectPopupProps & { device?: RemoteDirectoryDevice }) {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const editor = useSet(openProjectEditor$);
   const setArchived = useSet(setProjectArchived$);
-  const { rename, toggleArchive } = GLOBAL_KEYBOARD_SHORTCUTS;
+  const { rename, toggleArchive } = shortcuts;
   const signal = useGet(pageSignal$);
   const open = useSet(setProjectDialog$);
   return (
@@ -421,6 +426,7 @@ function ProjectTrigger({
   readonly active: boolean;
   readonly indicator: ProjectIndicatorState | null;
 }) {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const toggle = useSet(toggleProjectWithMotion$);
   const signal = useGet(pageSignal$);
@@ -428,8 +434,8 @@ function ProjectTrigger({
   const Chevron = expanded ? ChevronDown : ChevronRight;
   const stateId = `project-state-${layout}-${project.id}`;
   const shortcut = expanded
-    ? GLOBAL_KEYBOARD_SHORTCUTS.collapseProject
-    : GLOBAL_KEYBOARD_SHORTCUTS.expandProject;
+    ? shortcuts.collapseProject
+    : shortcuts.expandProject;
   return (
     <button
       {...titleReveal}
@@ -448,8 +454,8 @@ function ProjectTrigger({
         detach(toggle(project.id, signal), Reason.DomCallback);
       }}
       className={cn(
-        "group/project-fold col-start-1 row-start-1 flex min-w-0 items-center rounded-lg text-left text-sm text-nav-copy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-        layout === "list" ? "h-14 gap-2 text-base leading-5" : "h-8",
+        "group/project-fold col-start-1 row-start-1 flex h-full min-w-0 items-center rounded-lg text-left text-sm text-nav-copy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        layout === "list" && "gap-2 text-base leading-5",
         touch
           ? "pr-24"
           : "pr-18 md:[@media(hover:hover)_and_(pointer:fine)]:pr-8 group-hover/project:pr-18 group-has-[a:focus-visible]/project:pr-18",
@@ -459,8 +465,8 @@ function ProjectTrigger({
       <span
         aria-hidden="true"
         className={cn(
-          "flex shrink-0 items-center justify-center",
-          layout === "list" ? "w-10 pl-3 pr-1" : "w-8 px-1",
+          SIDEBAR_ICON_SLOT_CLASS,
+          layout === "list" ? "w-10 pl-3 pr-1" : "px-1",
         )}
       >
         <span className="md:group-hover/project:hidden group-focus-visible/project-fold:hidden">
@@ -504,8 +510,9 @@ export function ProjectRow({
   return (
     <div
       className={cn(
-        "group/project grid min-w-0 grid-cols-[minmax(0,1fr)] items-center rounded-lg motion-safe:transition-colors motion-safe:duration-[180ms]",
-        active ? "bg-state-selected" : "hover:bg-state-hover",
+        sidebarRowClass(active),
+        "group/project grid grid-cols-[minmax(0,1fr)]",
+        layout === "list" && "h-14",
       )}
     >
       <ProjectTrigger
@@ -529,11 +536,12 @@ export function ProjectRow({
 }
 
 export function ProjectCreateButton({ touch = false }: { touch?: boolean }) {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
 
   const open = useSet(openProjectEditor$);
-  const { newProject } = GLOBAL_KEYBOARD_SHORTCUTS;
-  const enabled = newProject.isEnabled();
+  const { newProject } = shortcuts;
+  const enabled = newProject.binding !== "";
   const label = t(($) => {
     return $.projects.create;
   });

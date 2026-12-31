@@ -829,7 +829,13 @@ internal fun rememberWorkspaceState(
             missingChat = stringResource(UiR.string.history_missing),
             historyFailed = stringResource(ConversationR.string.history_failed),
             missingMessage = stringResource(R.string.chat_search_message_unavailable),
-            workflowCreationPrompt = stringResource(R.string.workflow_creation_prompt),
+            workflowCreationPrompt =
+                stringResource(
+                    workflowLabel(
+                        R.string.workflow_creation_prompt,
+                        R.string.skill_creation_prompt,
+                    ),
+                ),
             cloudComputersTitle = stringResource(RemoteDevicesR.string.computers_cloud_title),
         )
 

@@ -5,7 +5,6 @@ import { Check, SwatchBook } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Card, cn } from "@okouai/ui";
 
-import { terminalColorThemes$ } from "../../../../signals/external/feature-switch.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { terminalThemes } from "../../../../signals/terminal-themes.ts";
 import {
@@ -158,7 +157,6 @@ function TerminalPreview({
 export function ColorThemeSettings() {
   const { t } = useTranslation();
   const colorTheme = useGet(colorTheme$);
-  const showTerminals = useGet(terminalColorThemes$);
   const pageSignal = useGet(pageSignal$);
   const [updateLoadable, updateColorTheme] = useLoadableSet(
     updateColorThemePreference$,
@@ -230,22 +228,20 @@ export function ColorThemeSettings() {
           );
         })}
       </div>
-      {showTerminals && (
-        <div className="grid grid-cols-2 gap-2">
-          <TerminalPreview
-            palette={terminalThemes[colorTheme].light}
-            mode={t(($) => {
-              return $.settings.preferences.appearance.theme.light;
-            })}
-          />
-          <TerminalPreview
-            palette={terminalThemes[colorTheme].dark}
-            mode={t(($) => {
-              return $.settings.preferences.appearance.theme.dark;
-            })}
-          />
-        </div>
-      )}
+      <div className="grid grid-cols-2 gap-2">
+        <TerminalPreview
+          palette={terminalThemes[colorTheme].light}
+          mode={t(($) => {
+            return $.settings.preferences.appearance.theme.light;
+          })}
+        />
+        <TerminalPreview
+          palette={terminalThemes[colorTheme].dark}
+          mode={t(($) => {
+            return $.settings.preferences.appearance.theme.dark;
+          })}
+        />
+      </div>
     </div>
   );
 }

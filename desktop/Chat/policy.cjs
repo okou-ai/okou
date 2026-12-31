@@ -190,20 +190,44 @@ function acceptsIdentity(config, userId, orgId) {
   );
 }
 
-// Swift bounds the initial handoff. Every subsequent document has to prove
-// the same identity, even when navigation succeeded or the window is hidden.
+// Bound every navigation, including a hidden refresh or a resumed session.
 function watchChatPage(contents, origin, config, reset, onFailure) {
   let state = "loading";
-  let timeout;
-  function fail(reason = "failed") {
-    if (state === "failed") return;
+  let refreshTarget;
+  let timeout = setTimeout(fail, 60_000);
+  contents.once("destroyed", () => {
     clearTimeout(timeout);
     state = "failed";
+  });
+  function fail(cause = "timeout") {
+    if (state === "failed") return;
+    // The offline document ignores late load failures but still needs a renderer.
+    if (state === "offline" && cause !== "renderer") return;
+    clearTimeout(timeout);
+    const auth = cause === "auth";
+    const recoverable = !auth && cause !== "renderer" && refreshTarget;
+    state = recoverable ? "offline" : "failed";
     reset();
-    onFailure(reason);
+    // Only the host can restart a failed navigation, and only at the URL
+    // the verified page was showing before the refresh.
+    function retry() {
+      if (state !== "offline") return;
+      state = "loading";
+      void contents.loadURL(refreshTarget);
+    }
+    onFailure(
+      auth ? "auth-failed" : "failed",
+      cause,
+      recoverable ? retry : undefined,
+    );
   }
   contents.on("did-start-navigation", (event) => {
-    if (!event.isMainFrame || event.isSameDocument || state === "failed") return;
+    if (!event.isMainFrame || event.isSameDocument) return;
+    if (state === "offline" || state === "failed") return;
+    if (state === "ready") {
+      const url = contents.getURL();
+      refreshTarget = internal(url, origin) ? url : undefined;
+    }
     state = "loading";
     clearTimeout(timeout);
     timeout = setTimeout(fail, 60_000);
@@ -211,14 +235,14 @@ function watchChatPage(contents, origin, config, reset, onFailure) {
   });
   contents.on("did-navigate", (_, _url, status) => {
     if (state !== "loading") return;
-    if (status >= 400) return fail();
+    if (status >= 400) return fail(`http=${status}`);
     state = "committed";
   });
   contents.on("did-fail-load", (_, code, _description, _url, mainFrame) => {
     // Chromium also aborts loads superseded by a new navigation.
-    if (mainFrame && code !== -3) fail();
+    if (mainFrame && code !== -3) fail(`net=${code}`);
   });
-  contents.on("render-process-gone", () => fail());
+  contents.on("render-process-gone", () => fail("renderer"));
   // Before commit, the previous document can still be the trusted main frame.
   const current = (event) =>
     (state === "committed" || state === "ready") &&
@@ -228,15 +252,16 @@ function watchChatPage(contents, origin, config, reset, onFailure) {
     verify(event, userId, orgId) {
       if (!current(event)) return false;
       if (!acceptsIdentity(config, userId, orgId)) {
-        fail();
+        fail("auth");
         return false;
       }
       clearTimeout(timeout);
+      refreshTarget = undefined;
       state = "ready";
       return true;
     },
-    authFailed(event) {
-      if (current(event)) fail("auth-failed");
+    failed(event, reason) {
+      if (current(event)) fail(reason === "load" ? "entry" : "auth");
     },
   };
 }
@@ -447,26 +472,10 @@ function settingsMenuItem(click) {
   return { label: "Settings…", accelerator: "Command+,", click };
 }
 
-function refreshMenuItem(contents, origin, BrowserWindow) {
-  return {
-    label: "Refresh Okou",
-    accelerator: "Command+R",
-    click: () => {
-      if (
-        BrowserWindow.getAllWindows().length === 1 &&
-        internal(contents.getURL(), origin)
-      ) {
-        contents.reload();
-      }
-    },
-  };
-}
-
 module.exports = {
   accountRequest,
   connectorHandoff,
   settingsMenuItem,
-  refreshMenuItem,
   configureNavigation,
   installAppLinks,
   computerRequest,

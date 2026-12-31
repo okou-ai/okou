@@ -1169,8 +1169,9 @@ describe("Codex runtime OAuth refresh", () => {
         return HttpResponse.json(
           {
             error: {
-              code: "refresh_token_expired",
-              message: "Refresh token expired",
+              code: "token_expired",
+              message:
+                "Could not validate your token. Please try signing in again.",
             },
           },
           { status: 401 },

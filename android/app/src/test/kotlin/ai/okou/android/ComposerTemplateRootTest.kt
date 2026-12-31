@@ -12,7 +12,6 @@ import org.robolectric.annotation.GraphicsMode
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
-    private val reload = LatchGate()
 
     private val sheet = hasTestTag("connector-sheet")
     private val draftPath = "/api/chat-threads/$CHAT_PERSONAL/draft"
@@ -104,7 +103,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    fun imageSwitchArrivingLastRestoresTheSamePosterAfterRecreation() {
+    fun imageCatalogRestoresTheSamePosterAfterRecreation() {
         val fixture = start()
         val builtins = Json.decodeFromString<BuiltinTemplates>(ComposerTemplateFixture.Builtins)
         val posters =
@@ -117,27 +116,14 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         fixture.chats.interceptCommandPath("/api/builtin-templates", "GET") {
             catalog.toJsonResponse()
         }
-        val path = "/api/feature-switches/enabled"
-        val enabled = """{"enabled":["composerImageCategories"]}"""
-        fixture.chats.interceptCommandPath(path, "GET") { enabled.toJsonResponse() }
         waitExists(hasTestTag("message_input") and isEnabled())
         templates()
         awaitConversation { checkNotNull(editor).templatesComplete }
         node(hasScrollToIndexAction() and hasAnyAncestor(sheet)).performScrollToIndex(12)
         val row = text("Poster 9").displayedBounds()
-        releaseLatches(reload.release) {
-            fixture.chats.interceptCommandPath(path, "GET") {
-                reload.hold()
-                enabled.toJsonResponse()
-            }
-            recreate()
-            awaitConversation { reload.started.count == 0L }
-            awaitConversation { !checkNotNull(editor).workspaceTemplatesLoading }
-            awaitMatch(hasText("Watercolor") and isEnabled()).assertIsDisplayed()
-            text("Poster 9").assertDoesNotExist()
-            reload.release.countDown()
-            assertEquals(row, awaitMatch(hasText("Poster 9") and isEnabled()).displayedBounds())
-        }
+        recreate()
+        awaitConversation { checkNotNull(editor).templatesComplete }
+        assertEquals(row, awaitMatch(hasText("Poster 9") and isEnabled()).displayedBounds())
     }
 
     @Test
@@ -152,6 +138,27 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         waitGone(sheet)
         input().assertIsNotFocused()
         assertEquals(folded, card.displayedBounds())
+        assertTrue(fixture.inputs.isEmpty())
+    }
+
+    @Test
+    fun returningFromTemplatesAndReopeningStartsAtUsableAddActions() {
+        val fixture = start()
+        waitExists(hasTestTag("message_input") and isEnabled())
+        templates()
+        pressDialogBack()
+        val templatesRow = hasText("Templates") and hasClickAction() and hasAnyAncestor(sheet)
+        waitExists(templatesRow)
+        dismissByDragHandle()
+        waitGone(sheet)
+
+        tag("chat-options-button").performTouchInput { click() }
+        awaitMatch(templatesRow and isEnabled()).scrollAndAssertDisplayed()
+        text("周报").assertDoesNotExist()
+        text("Add to chat").assertIsDisplayed()
+        pressDialogBack()
+        waitGone(sheet)
+        input().assertIsNotFocused()
         assertTrue(fixture.inputs.isEmpty())
     }
 

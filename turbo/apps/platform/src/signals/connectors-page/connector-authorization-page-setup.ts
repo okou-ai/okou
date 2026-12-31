@@ -12,12 +12,10 @@ import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import { clerk$ } from "../auth.ts";
 import { updatePage$ } from "../react-router.ts";
-import { setupAuthPageWrapper } from "../route.ts";
-import { readConfirmationId$ } from "./connector-oauth-continuation.ts";
 
 export const showConnectorRecovery$ = command(
   async ({ set }, signal: AbortSignal) => {
-    set(updatePage$, createElement(ConnectorRecoveryPage), "standalone");
+    set(updatePage$, createElement(ConnectorRecoveryPage, {}), "standalone");
     await set(hideAppSkeleton$, signal);
   },
 );
@@ -64,13 +62,8 @@ async function readConfirmationAccount(
   return changes.status === 200 ? { selected, changes: changes.body } : null;
 }
 
-export const setupConnectorAuthorizationPage$ = setupAuthPageWrapper(
-  command(async ({ get, set }, signal: AbortSignal) => {
-    const attemptId = set(readConfirmationId$);
-    if (!attemptId) {
-      await set(showConnectorRecovery$, signal);
-      return;
-    }
+export const setupConnectorAuthorizationPage$ = command(
+  async ({ get, set }, attemptId: string, signal: AbortSignal) => {
     const clerk = await get(clerk$);
     signal.throwIfAborted();
     const result = await accept(
@@ -113,5 +106,5 @@ export const setupConnectorAuthorizationPage$ = setupAuthPageWrapper(
       "standalone",
     );
     await set(hideAppSkeleton$, signal);
-  }),
+  },
 );

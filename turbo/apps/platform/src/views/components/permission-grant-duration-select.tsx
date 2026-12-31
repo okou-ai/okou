@@ -1,4 +1,3 @@
-import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
 import type { ComputerAccessDuration } from "@okouai/api-contracts/validators/computer-access";
 import {
   Select,
@@ -8,7 +7,6 @@ import {
   SelectValue,
 } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
-import { USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS } from "../../signals/permission-allow/permission-grant-expiration.ts";
 import { computerDurationLabel } from "../computer-access-duration.ts";
 
 type Props<T extends string> = {
@@ -17,17 +15,6 @@ type Props<T extends string> = {
   disabled?: boolean;
   ariaLabel: string;
 };
-
-export function PermissionGrantDurationSelect(
-  props: Props<UserPermissionGrantExpiresIn>,
-) {
-  return (
-    <GrantDurationSelect
-      {...props}
-      options={USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS}
-    />
-  );
-}
 
 export function GrantDurationSelect<T extends ComputerAccessDuration>({
   options,

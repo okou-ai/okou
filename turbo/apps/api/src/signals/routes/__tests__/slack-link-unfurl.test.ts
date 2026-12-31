@@ -10,6 +10,14 @@ import { createStore } from "ccstate";
 import { escapeText } from "entities/escape";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
+import {
+  array,
+  looseObject,
+  object,
+  record,
+  string,
+  type infer as Infer,
+} from "zod";
 
 import { server } from "../../../mocks/server";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -36,36 +44,47 @@ const APP_ORIGIN = "https://app.okou.test";
 const CHANNEL = "C_PREVIEW";
 const MESSAGE_TS = "1710000000.000100";
 
-interface UnfurlBlock {
-  readonly type: string;
-  readonly text?: { readonly type: string; readonly text: string };
-  readonly image_url?: string;
-  readonly alt_text?: string;
+const unfurlBlock = looseObject({
+  type: string(),
+  text: looseObject({ type: string(), text: string() }).optional(),
+  image_url: string().optional(),
+  alt_text: string().optional(),
+});
+type UnfurlBlock = Infer<typeof unfurlBlock>;
+const unfurls = record(string(), object({ blocks: array(unfurlBlock) }));
+
+function installedWorkspace() {
+  return createPublicSlackOrgApi(context).installOrg();
 }
 
-interface UnfurlRequest {
-  readonly channel: string;
-  readonly ts: string;
-  readonly unfurls: Record<string, { readonly blocks: readonly UnfurlBlock[] }>;
+function capturePreviews() {
+  context.mocks.slack.useRealClient.mockReturnValue(true);
+  const requests: { authorization: string | null; form: URLSearchParams }[] =
+    [];
+  const posts: Request[] = [];
+  server.use(
+    http.post("https://slack.com/api/chat.unfurl", async ({ request }) => {
+      requests.push({
+        authorization: request.headers.get("authorization"),
+        form: new URLSearchParams(await request.text()),
+      });
+      return HttpResponse.json({ ok: true });
+    }),
+    http.post("https://slack.com/api/chat.postMessage", ({ request }) => {
+      posts.push(request);
+      return HttpResponse.json({ ok: true, channel: CHANNEL, ts: MESSAGE_TS });
+    }),
+  );
+  return { requests, posts };
 }
 
-async function installedWorkspace() {
-  const fixture = await createPublicSlackOrgApi(context).installOrg();
-  context.mocks.slack.chat.unfurl.mockResolvedValue({ ok: true });
-  return fixture;
-}
-
-/** Shares links in one Slack message and returns every unfurl request. */
+/** Capture only the HTTP requests caused by this link_shared event. */
 async function shareLinks(
   teamId: string,
   urls: readonly string[],
   user?: string,
-): Promise<readonly UnfurlRequest[]> {
-  // Settle installation notifications so only this delivery is observed.
-  const unfurl = context.mocks.slack.chat.unfurl;
-  unfurl.mockClear();
-  context.mocks.slack.createClient.mockClear();
-  context.mocks.slack.chat.postMessage.mockClear();
+) {
+  const { requests, posts } = capturePreviews();
   await createBddIntegrationApi(context).postSlackEvent(teamId, {
     type: "link_shared",
     channel: CHANNEL,
@@ -75,23 +94,15 @@ async function shareLinks(
       return { url, domain: new URL(url).hostname };
     }),
   });
-  return unfurl.mock.calls.map((call) => {
-    return call[0] as UnfurlRequest;
+  expect(posts).toHaveLength(0);
+  return requests.map(({ authorization, form }) => {
+    return {
+      authorization,
+      channel: form.get("channel"),
+      ts: form.get("ts"),
+      unfurls: unfurls.parse(JSON.parse(string().parse(form.get("unfurls")))),
+    };
   });
-}
-
-/** The Slack client token used by the most recent unfurl request. */
-function unfurlToken(): unknown {
-  const unfurlOrder = context.mocks.slack.chat.unfurl.mock.invocationCallOrder;
-  const lastUnfurl = unfurlOrder[unfurlOrder.length - 1] ?? 0;
-  const clients = context.mocks.slack.createClient.mock;
-  let token: unknown;
-  for (const [index, order] of clients.invocationCallOrder.entries()) {
-    if (order < lastUnfurl) {
-      token = clients.calls[index]?.[0];
-    }
-  }
-  return token;
 }
 
 /** Serves an App or hosted page and counts its fetches. */
@@ -242,6 +253,7 @@ describe("Slack link previews", () => {
   it("slack-link-unfurl-019 verifies the webhook signature before acknowledging", async () => {
     const integrations = createBddIntegrationApi(context);
     integrations.configureSlackAppMocks();
+    const { requests } = capturePreviews();
     const body = JSON.stringify({
       type: "event_callback",
       team_id: "T_UNKNOWN",
@@ -269,7 +281,7 @@ describe("Slack link previews", () => {
       links: [{ url: "https://alias.okou.app/", domain: "alias.okou.app" }],
     });
 
-    expect(context.mocks.slack.chat.unfurl).not.toHaveBeenCalled();
+    expect(requests).toHaveLength(0);
   });
 
   it("slack-link-unfurl-003 uses compact branding when anonymous App pages provide no Open Graph metadata", async () => {
@@ -302,11 +314,12 @@ describe("Slack link previews", () => {
       expect(blocks[0]).toStrictEqual({ type: "divider" });
       expect(sectionTexts(blocks)).toStrictEqual([`*<${page.href}|Okou>*`]);
       const image = imageBlock(blocks);
-      expect(image?.image_url).toContain("height=112");
-      expect(image?.image_url).toContain("okou-og-image");
+      expect(image?.image_url).toContain("width=320,height=112");
+      expect(signedImageSource(image?.image_url).searchParams.get("url")).toBe(
+        "https://www.okou.ai/og/okou-a37778bc6c62.png",
+      );
     }
     expect(context.mocks.s3.send).not.toHaveBeenCalled();
-    expect(context.mocks.slack.chat.postMessage).not.toHaveBeenCalled();
     for (const pageFetches of fetches) {
       expect(pageFetches).toHaveLength(1);
       expect(pageFetches[0]?.headers.get("authorization")).toBeNull();
@@ -323,7 +336,6 @@ describe("Slack link previews", () => {
       botScopes:
         "app_mentions:read,channels:history,chat:write,commands,im:history,users:read",
     });
-    context.mocks.slack.chat.unfurl.mockResolvedValue({ ok: true });
     const site = await publishPublicSite(admin, "Quarterly report");
     const worksFetches = servePage(
       `${APP_ORIGIN}/works`,
@@ -432,7 +444,7 @@ describe("Slack link previews", () => {
     expect(requests).toHaveLength(1);
     expect(requests[0]?.channel).toBe(CHANNEL);
     expect(requests[0]?.ts).toBe(MESSAGE_TS);
-    expect(unfurlToken()).toBe(fixture.botToken);
+    expect(requests[0]?.authorization).toBe(`Bearer ${fixture.botToken}`);
     expect(Object.keys(requests[0]?.unfurls ?? {})).toStrictEqual([
       immutable,
       alias,
@@ -453,7 +465,6 @@ describe("Slack link previews", () => {
         `/api/artifact-og/image?kind=host&id=${site.deploymentId}`,
       );
     }
-    expect(context.mocks.slack.chat.postMessage).not.toHaveBeenCalled();
     expect(fetches.flat()).toStrictEqual([]);
   });
 

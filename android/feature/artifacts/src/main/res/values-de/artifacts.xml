@@ -192,4 +192,6 @@
     <string name="artifact_details_kind">Art</string>
     <string name="artifact_details_created">Erstellt</string>
     <string name="artifact_details_source">Ursprungsunterhaltung</string>
+    <string name="chat_resources_skills">Bisher ausgelöste Skills</string>
+    <string name="chat_resources_skills_load_failed">Verknüpfte Skills können vorübergehend nicht geladen werden</string>
 </resources>

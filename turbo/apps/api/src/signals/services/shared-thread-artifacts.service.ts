@@ -1,3 +1,7 @@
+import { parseRawRows } from "../../lib/db-raw-rows";
+import { object, uuid } from "zod";
+import { notifyArtifactCatalogChanged$ } from "./artifact-catalog.service";
+import { artifactMutation } from "./artifact-mutation";
 import { canReadSharedThreadPolicy$ } from "./shared-thread-access.service";
 import { randomUUID } from "node:crypto";
 import { command, computed } from "ccstate";
@@ -450,7 +454,10 @@ export const changeSharedThreadArtifactPhase$ = command(
     // while the snapshot still exists. Deleting its source chat only clears
     // the catalog association; the snapshot and global catalog entry survive.
     const database = set(writeDb$);
-    await database.execute(sql`
+    const artifactId = randomUUID();
+    const inserted = parseRawRows(
+      object({ id: uuid() }),
+      await database.execute(sql`
       INSERT INTO ${artifacts} (
         "id",
         "org_id",
@@ -467,7 +474,7 @@ export const changeSharedThreadArtifactPhase$ = command(
         "updated_at"
       )
       SELECT
-        ${randomUUID()}::uuid,
+        ${artifactId}::uuid,
         ${current.policy.orgId},
         ${sharedThreadArtifactAuthorUserId(row.userId)},
         'file',
@@ -485,7 +492,18 @@ export const changeSharedThreadArtifactPhase$ = command(
         AND ${sharedThreads.userId} = ${row.userId}
         AND ${sharedThreads.orgId} = ${current.policy.orgId}
       ON CONFLICT ("org_id", "author_user_id", "logical_key") DO NOTHING
-    `);
+      RETURNING id, ${artifactMutation()}
+    `),
+    );
+    signal.throwIfAborted();
+    if (inserted.length) {
+      await set(notifyArtifactCatalogChanged$, {
+        id: artifactId,
+        authorUserId: row.userId,
+        orgId: current.policy.orgId,
+        chatThreadId: row.sourceChatThreadId,
+      });
+    }
     signal.throwIfAborted();
   },
 );
@@ -601,7 +619,7 @@ export const deleteSharedThread$ = command(
         )
         .returning({ id: sharedThreads.id }),
     );
-    await database
+    const [deleted] = await database
       .with(removed)
       .update(artifacts)
       .set({ deletedAt: nowDate() })
@@ -613,7 +631,20 @@ export const deleteSharedThread$ = command(
             sharedThreadArtifactAuthorUserId(args.userId),
           ),
         ),
-      );
+      )
+      .returning({
+        id: artifacts.id,
+        chatThreadId: artifacts.chatThreadId,
+        streamSeq: artifactMutation(),
+      });
+    signal.throwIfAborted();
+    if (deleted) {
+      await set(notifyArtifactCatalogChanged$, {
+        ...deleted,
+        authorUserId: args.userId,
+        orgId: args.orgId,
+      });
+    }
     signal.throwIfAborted();
     return true;
   },

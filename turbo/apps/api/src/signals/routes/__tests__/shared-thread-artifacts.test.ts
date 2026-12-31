@@ -1,3 +1,4 @@
+import { readPersonalArtifacts } from "./helpers/personal-artifacts";
 import { installArtifactStorageHttp } from "./helpers/artifact-storage-http";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import { artifactFavoritesRoutes } from "../artifact-favorites";
@@ -640,14 +641,11 @@ function deletedKeysFromS3(): readonly string[] {
 }
 
 async function sharedCatalogEntries(member: ApiTestUser, threadId: string) {
-  const listed = await accept(
-    catalog.list({
-      headers: signIn(member),
-      query: { kind: "shared-thread", chatThreadId: threadId },
-    }),
-    [200],
-  );
-  return listed.body.artifacts;
+  const listed = await readPersonalArtifacts(context, signIn(member), {
+    kind: "shared-thread",
+    chatThreadId: threadId,
+  });
+  return listed.artifacts;
 }
 
 async function shareAndRead(

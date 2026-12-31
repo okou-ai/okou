@@ -11,7 +11,6 @@ import { connectCustomConnectorAuthorizationAndContinue$ } from "../../signals/o
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   connectDirectedConnector$,
-  continueConnectedConnector$,
   directedConnectSlug$,
   directedCustomReconnect$,
   directedConnectCustomSlug$,
@@ -23,7 +22,6 @@ import {
   directedConnectCustomDialogKey$,
   setDirectedConnectCustomDialogKey$,
 } from "../../signals/connectors-page/directed-connect-slug.ts";
-import { pendingDirectedConnectorCallback$ } from "../../signals/connectors-page/directed-connector-callback.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { Check, Loader2 } from "lucide-react";
 import { DirectedActionError, DirectedCardShell } from "./directed-shared.tsx";
@@ -179,38 +177,11 @@ function DirectedConnectCardContent({
   );
 }
 
-function DirectedConnectContinuation({
-  connected,
-  busy,
-  onContinue,
-}: {
-  readonly connected: boolean;
-  readonly busy: boolean;
-  readonly onContinue: () => void;
-}) {
-  const { t } = useTranslation();
-  const pending = useGet(pendingDirectedConnectorCallback$);
-  const target = useGet(directedConnectAccountTarget$);
-  if (!connected || !pending || target.kind !== "default") {
-    return null;
-  }
-  return (
-    <Button type="button" disabled={busy} onClick={onContinue}>
-      {t(($) => {
-        return $.chat.actions.continue;
-      })}
-    </Button>
-  );
-}
-
 function DirectedConnectCard() {
   const connectorSlug = useGet(directedConnectSlug$);
   const assistantName = useGet(assistantName$);
   const pollingDeviceAuthSlug = useGet(builtinPollingOAuthDeviceAuthSlug$);
   const [connectLoadable, connect] = useLoadableSet(connectDirectedConnector$);
-  const [continueLoadable, continueChat] = useLoadableSet(
-    continueConnectedConnector$,
-  );
   const signal = useGet(pageSignal$);
   const connector = useLoadable(directedConnector$);
   const connectModalKey = useGet(directedConnectModalKey$);
@@ -252,28 +223,11 @@ function DirectedConnectCard() {
         isLoading={false}
         isConnected={isConnected}
         isConnecting={isConnecting}
-        canConnect={canConnect && continueLoadable.state !== "loading"}
+        canConnect={canConnect}
         onConnect={() => {
           detach(connect(item, accountOptions, signal), Reason.DomCallback);
         }}
-        continuation={
-          <>
-            <DirectedActionError loadable={connectLoadable} />
-            <DirectedActionError loadable={continueLoadable} />
-            <DirectedConnectContinuation
-              connected={isConnected}
-              busy={isConnecting || continueLoadable.state === "loading"}
-              onContinue={() => {
-                if (item.connection) {
-                  detach(
-                    continueChat(connectorSlug, item.connection.id, signal),
-                    Reason.DomCallback,
-                  );
-                }
-              }}
-            />
-          </>
-        }
+        continuation={<DirectedActionError loadable={connectLoadable} />}
       />
       {connectModalOpen ? (
         <ConnectModal

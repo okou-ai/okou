@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.api.targetUnavailable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -102,7 +101,6 @@ internal class InputStatusReads<K : Any, T : Any>(
                 },
                 onSessionFailure = { error -> if (error is ApiFailure) onSessionFailure(error) },
                 isAccessDenied = { it is ApiFailure && it.targetUnavailable() },
-                rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             )
         return slot
     }

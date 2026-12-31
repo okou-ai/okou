@@ -4,7 +4,6 @@ import {
   detach,
   Reason,
   resetSignal,
-  settle,
   waitForBrowserPaint,
   withCleanup,
 } from "../utils.ts";
@@ -12,7 +11,7 @@ import {
   openMedia,
   startAudioActivityMonitor,
   stopAudioActivityMonitorAndWait,
-} from "./voice-io-stt.ts";
+} from "./microphone.ts";
 import {
   startVoiceDraftPcmCapture,
   type VoiceDraftPcmPersistence,
@@ -85,13 +84,23 @@ export function createVoiceDraftCaptureSignals() {
       { get, set },
       persistence: VoiceDraftPcmPersistence,
       parentSignal: AbortSignal,
-    ): Promise<boolean> => {
+    ): Promise<{ status: "permission-denied" } | void> => {
       parentSignal.throwIfAborted();
       if (get(acquisition$)) {
-        return false;
+        return;
       }
       const signal = set(resetAcquisition$, parentSignal);
-      set(acquisition$, { signal, capture: null });
+      const opening = { signal, capture: null };
+      set(acquisition$, opening);
+      // Until capture takes ownership, any failed start must release the device.
+      // A browser operation can throw AbortError without cancelling our signal.
+      using _opening = {
+        [Symbol.dispose]() {
+          if (get(acquisition$) === opening) {
+            set(resetAcquisition$);
+          }
+        },
+      };
       set(samples$, INITIAL_VOICE_LEVEL_SAMPLES);
       signal.addEventListener(
         "abort",
@@ -102,68 +111,37 @@ export function createVoiceDraftCaptureSignals() {
         },
         { once: true },
       );
-      // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-      const started = await settle(
-        (async () => {
-          await waitForBrowserPaint(signal);
-          signal.throwIfAborted();
-          const stream = await openMedia(set(resetMicrophone$, signal));
-          signal.throwIfAborted();
-          if (!stream) {
-            return null;
-          }
-          const pcm = await startVoiceDraftPcmCapture(
-            stream,
-            persistence,
-            signal,
-          );
-          signal.throwIfAborted();
-          // eslint-disable-next-line ccstate/no-with-cleanup -- 20261229: A failed PCM write must stop the microphone and prevent unbounded buffering.
-          const completed = withCleanup(pcm.completed, () => {
-            if (get(acquisition$)?.signal === signal) {
-              set(resetAcquisition$);
-            }
-          });
-          detach(completed, Reason.Daemon, "voice draft recording");
-          const startedAt = now();
-          // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-          const monitored = await settle(
-            startAudioActivityMonitor(
-              stream,
-              (level) => {
-                set(samples$, (samples) => {
-                  return [
-                    ...samples.slice(1),
-                    { id: (samples.at(-1)?.id ?? 0) + 1, level },
-                  ];
-                });
-              },
-              signal,
-            ),
-            signal,
-          );
-          signal.throwIfAborted();
-          return {
-            pcm,
-            monitor: monitored.ok ? monitored.value : null,
-            startedAt,
-          };
-        })(),
-        signal,
-      );
-      if (!started.ok || !started.value) {
+      await waitForBrowserPaint(signal);
+      signal.throwIfAborted();
+      const stream = await openMedia(set(resetMicrophone$, signal));
+      signal.throwIfAborted();
+      if (!stream) {
+        return { status: "permission-denied" };
+      }
+      const pcm = await startVoiceDraftPcmCapture(stream, persistence, signal);
+      signal.throwIfAborted();
+      // eslint-disable-next-line ccstate/no-with-cleanup -- 20261229: A failed PCM write must stop the microphone and prevent unbounded buffering.
+      const completed = withCleanup(pcm.completed, () => {
         if (get(acquisition$)?.signal === signal) {
           set(resetAcquisition$);
         }
-        parentSignal.throwIfAborted();
-        if (!started.ok) {
-          throw started.error;
-        }
-        return false;
-      }
+      });
+      detach(completed, Reason.Daemon, "voice draft recording");
+      const startedAt = now();
+      const monitor = await startAudioActivityMonitor(
+        stream,
+        (level) => {
+          set(samples$, (samples) => {
+            return [
+              ...samples.slice(1),
+              { id: (samples.at(-1)?.id ?? 0) + 1, level },
+            ];
+          });
+        },
+        signal,
+      );
       signal.throwIfAborted();
-      set(acquisition$, { signal, capture: started.value });
-      return true;
+      set(acquisition$, { signal, capture: { pcm, monitor, startedAt } });
     },
   );
 
@@ -187,10 +165,8 @@ export function createVoiceDraftCaptureSignals() {
       capture: null,
       finishing: capture.pcm.completed,
     });
-    if (capture.monitor) {
-      await stopAudioActivityMonitorAndWait(capture.monitor);
-      signal.throwIfAborted();
-    }
+    await stopAudioActivityMonitorAndWait(capture.monitor);
+    signal.throwIfAborted();
     await capture.pcm.finish(signal);
     signal.throwIfAborted();
     return true;

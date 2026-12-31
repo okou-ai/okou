@@ -1,3 +1,7 @@
+import {
+  mockReview,
+  reviewId,
+} from "../../okou-page/__tests__/chat-action-fixture.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
@@ -10,7 +14,7 @@ import {
 } from "@okouai/api-contracts/contracts/mail";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { desktop } from "../../okou-page/__tests__/desktop-chat-test-helpers.ts";
 
 import {
@@ -32,7 +36,13 @@ import {
 
 const context = testContext();
 const DRAFT_ID = "a0000000-0000-4000-a000-000000000f01";
-const DRAFT_PATH = `/mail/drafts/${DRAFT_ID}`;
+const DRAFT_PATH = "/actions/" + reviewId;
+beforeEach(() => {
+  mockReview(context, {
+    actionType: "email.review",
+    arguments: { draftId: DRAFT_ID },
+  });
+});
 const TIMESTAMP = "2026-11-20T08:00:00.000Z";
 const UNAVAILABLE = "This email is no longer available.";
 
@@ -337,7 +347,10 @@ test("An inaccessible mail link cannot expose email actions", async () => {
 
   await setupPage({
     context,
-    path: "/mail/drafts/a0000000-0000-4000-a000-000000000f07",
+    path: mockReview(context, {
+      actionType: "email.review",
+      arguments: { draftId: "a0000000-0000-4000-a000-000000000f07" },
+    }),
   });
 
   await expect(screen.findByText(UNAVAILABLE)).resolves.toBeInTheDocument();

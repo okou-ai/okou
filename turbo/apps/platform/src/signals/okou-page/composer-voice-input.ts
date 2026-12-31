@@ -1,18 +1,13 @@
 import { command, computed, state, type Command } from "ccstate";
-import type { VoiceIoEditorContext } from "@okouai/api-contracts/contracts/voice-io-transcribe";
-import { toast } from "@okouai/ui/components/ui/sonner";
-import { composerVoiceOnly$ } from "../external/feature-switch.ts";
 import { startVoiceUpload } from "../voice-io/voice-upload.ts";
 import { apiClient$ } from "../api-client.ts";
 import { uploadFileToStorage$ } from "./chat-draft.ts";
-import { i18n } from "../../i18n/index.ts";
 import {
   authenticatedIdentity$,
   authenticatedSessionKey$,
   currentWorkspaceIdentity$,
 } from "../auth.ts";
-import { logger } from "../log.ts";
-import { onDomEventFn, onRef, resetSignal, settle } from "../utils.ts";
+import { onDomEventFn, onRef, resetSignal } from "../utils.ts";
 import {
   readVoiceDraftRecording,
   readVoiceDraftAudio,
@@ -22,27 +17,18 @@ import {
   deleteVoiceDraftRecording,
   type VoiceDraftRecordingRecord,
 } from "../external/voice-draft-store.ts";
-import { createVoiceDraftTranscriptionSignals } from "../voice-io/voice-draft-transcription.ts";
 import { createVoiceDraftCaptureSignals } from "../voice-io/voice-draft-capture.ts";
-import {
-  audioInputAvailable$,
-  audioInputQuota$,
-  openAudioInputQuotaRecovery$,
-} from "../voice-io/voice-io-stt.ts";
+import { audioInputAvailable$ } from "../voice-io/microphone.ts";
 
-const L = logger("Composer:VoiceDraft");
 export type ComposerVoiceInputStatus =
-  "idle" | "recording" | "transcribing" | "recorded" | "failed" | "discarding";
-export type ComposerVoiceDeliveryMode = "text" | "voice";
+  "idle" | "recording" | "recorded" | "failed" | "discarding";
 export type ComposerVoicePendingAction =
-  "starting" | "transcribing" | "uploading" | "discarding";
-type ComposerVoiceAction =
-  "toggle" | "finish-text" | "finish-voice" | "discard";
+  "starting" | "uploading" | "discarding";
+type ComposerVoiceAction = "toggle" | "finish-voice" | "discard";
 type DeliverVoiceInputCommand = Command<Promise<void>, [string, AbortSignal]>;
 interface ComposerVoiceInputState {
   readonly status: "idle" | "recording" | "recorded";
   readonly recording: VoiceDraftRecordingRecord | null;
-  readonly message?: string;
 }
 // The recording this composer last created, appended to, or removed under a
 // storage key. Storage is only read for a key this composer has not changed.
@@ -55,23 +41,6 @@ export type ComposerVoiceInputSignals = ReturnType<
 >;
 export interface ComposerVoiceInputOwner {
   readonly signal: AbortSignal;
-}
-
-// Local audio/storage failures need a recovery message. API errors belong to
-// accept and must propagate directly to the action's loadable.
-async function withRecordingFailureToast<T>(
-  operation: Promise<T>,
-  message: string,
-  signal: AbortSignal,
-): Promise<T> {
-  // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-  const result = await settle(operation, signal);
-  if (result.ok) {
-    return result.value;
-  }
-  L.error("Local voice recording operation failed", result.error);
-  toast.error(message);
-  throw result.error;
 }
 
 function createVoiceDraftData(draftTarget: string) {
@@ -129,21 +98,12 @@ function createVoiceDraftData(draftTarget: string) {
       upload.discard(signal);
     },
   );
-  const providerUnavailable$ = state<{
-    readonly recordingId: string;
-    readonly message: string;
-  } | null>(null);
   const state$ = computed(async (get): Promise<ComposerVoiceInputState> => {
     const active = get(capture.capture$);
-    const unavailable = get(providerUnavailable$);
     const restored = await get(recording$);
     return {
       status: active ? "recording" : restored ? "recorded" : "idle",
       recording: restored,
-      message:
-        unavailable && unavailable.recordingId === restored?.id
-          ? unavailable.message
-          : undefined,
     };
   });
   return {
@@ -178,148 +138,64 @@ function createVoiceDraftData(draftTarget: string) {
         });
       },
     ),
-    beginDelivery$: command(({ set }) => {
-      set(providerUnavailable$, null);
-    }),
-    reportUnavailable$: command(
-      ({ set }, recordingId: string, message: string) => {
-        set(providerUnavailable$, { recordingId, message });
-      },
-    ),
   };
 }
 
 type VoiceDraftData = ReturnType<typeof createVoiceDraftData>;
-type VoiceDraftCommand = Command<Promise<void>, [AbortSignal]>;
 type DeliverVoiceDraftCommand = Command<
   Promise<string | undefined>,
-  [ComposerVoiceDeliveryMode, AbortSignal]
+  [AbortSignal]
 >;
 
 function createVoiceDraftDelivery(
   data: VoiceDraftData,
-  deliverText$: DeliverVoiceInputCommand,
   deliverClip$: DeliverVoiceInputCommand,
-  readEditorContext$: Command<VoiceIoEditorContext, []>,
 ) {
   const { recording$, storageKey$ } = data;
-  const transcription = createVoiceDraftTranscriptionSignals({
-    storageKey$,
-    readContext$: command(({ set }) => {
-      return { editorContext: set(readEditorContext$) };
-    }),
-  });
-  const deliver$ = command(
-    async (
-      { get, set },
-      mode: ComposerVoiceDeliveryMode,
-      signal: AbortSignal,
-    ) => {
-      set(data.beginDelivery$);
-      const recording = await get(recording$);
+  return command(async ({ get, set }, signal: AbortSignal) => {
+    const recording = await get(recording$);
+    signal.throwIfAborted();
+    if (!recording) {
+      return;
+    }
+    const key = await get(storageKey$);
+    signal.throwIfAborted();
+    let clipId: string | undefined;
+    const upload = get(data.currentUpload$);
+    if (upload?.recordingId === recording.id) {
+      clipId = await upload.finish(recording.sampleCount, signal);
       signal.throwIfAborted();
-      if (!recording) {
-        return;
-      }
-      const key = await get(storageKey$);
+    }
+    // Restored drafts and browsers without an Opus encoder own only PCM.
+    if (!clipId) {
+      const blob = await readVoiceDraftAudio(key, recording.id);
       signal.throwIfAborted();
-      let clipId: string | undefined;
-      if (mode === "voice") {
-        await set(transcription.cancel$, signal);
-        signal.throwIfAborted();
-        const upload = get(data.currentUpload$);
-        if (upload?.recordingId === recording.id) {
-          clipId = await upload.finish(recording.sampleCount, signal);
-          signal.throwIfAborted();
-        }
-        // Restored drafts and browsers without an Opus encoder own only PCM.
-        if (!clipId) {
-          const blob = await readVoiceDraftAudio(key, recording.id);
-          signal.throwIfAborted();
-          const file = new File([blob], "Voice recording.wav", {
-            type: blob.type,
-          });
-          const uploaded = await set(
-            uploadFileToStorage$,
-            file,
-            undefined,
-            true,
-            signal,
-          );
-          signal.throwIfAborted();
-          clipId = uploaded.id;
-        }
-        await set(deliverClip$, clipId, signal);
-      } else {
-        if (get(composerVoiceOnly$)) {
-          return;
-        }
-        set(data.discardUpload$, recording.id, signal);
-        if (recording.asVoiceMessage) {
-          const quota = await get(audioInputQuota$);
-          signal.throwIfAborted();
-          if (get(composerVoiceOnly$)) {
-            return;
-          }
-          if (!quota.allowed) {
-            await set(openAudioInputQuotaRecovery$, signal);
-            return;
-          }
-        }
-        const result = await set(transcription.transcribe$, signal);
-        signal.throwIfAborted();
-        if (result === undefined || get(composerVoiceOnly$)) {
-          return;
-        }
-        if (result.kind === "unavailable") {
-          set(data.reportUnavailable$, recording.id, result.message);
-          return;
-        }
-        const text = result.text;
-        if (text === undefined) {
-          return;
-        }
-        if (text.trim()) {
-          await set(deliverText$, text, signal);
-        } else {
-          toast.info(
-            i18n.t(($) => {
-              return $.chat.voice.noSpeechDetected;
-            }),
-          );
-        }
-      }
-
-      signal.throwIfAborted();
-      // Once the editor accepts this recording, a failed cleanup must not duplicate it.
-      set(data.releaseRecording$, key);
-      // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-      const removed = await settle(
-        deleteVoiceDraftRecording(key, recording.id),
+      const file = new File([blob], "Voice recording.wav", {
+        type: blob.type,
+      });
+      const uploaded = await set(
+        uploadFileToStorage$,
+        file,
+        undefined,
+        true,
         signal,
       );
       signal.throwIfAborted();
-      if (!removed.ok) {
-        L.error("Voice recording cleanup failed", removed.error);
-        toast.error(
-          i18n.t(($) => {
-            return $.chat.voice.cleanupFailed;
-          }),
-        );
-      }
-      return clipId;
-    },
-  );
-  return {
-    deliver$,
-    cancel$: transcription.cancel$,
-  };
+      clipId = uploaded.id;
+    }
+    await set(deliverClip$, clipId, signal);
+    signal.throwIfAborted();
+    // Once the draft accepts this clip, a failed cleanup must not duplicate it.
+    set(data.releaseRecording$, key);
+    await deleteVoiceDraftRecording(key, recording.id);
+    signal.throwIfAborted();
+    return clipId;
+  });
 }
 
 function createVoiceDraftMutations(
   data: VoiceDraftData,
   deliver$: DeliverVoiceDraftCommand,
-  cancelTranscription$: VoiceDraftCommand,
 ) {
   const { currentRecording$, storageKey$, capture } = data;
   const discard$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -327,8 +203,6 @@ function createVoiceDraftMutations(
     // is appended to the recording being removed. That recording may not
     // have stored its first chunk yet, and it is removed all the same.
     set(capture.cancel$);
-    await set(cancelTranscription$, signal);
-    signal.throwIfAborted();
     const recording = await get(currentRecording$);
     signal.throwIfAborted();
     if (!recording) {
@@ -337,13 +211,7 @@ function createVoiceDraftMutations(
     const key = await get(storageKey$);
     signal.throwIfAborted();
     set(data.discardUpload$, recording.id, signal);
-    await withRecordingFailureToast(
-      deleteVoiceDraftRecording(key, recording.id),
-      i18n.t(($) => {
-        return $.chat.voice.discardRecordingFailed;
-      }),
-      signal,
-    );
+    await deleteVoiceDraftRecording(key, recording.id);
     signal.throwIfAborted();
     set(data.releaseRecording$, key);
   });
@@ -351,13 +219,7 @@ function createVoiceDraftMutations(
     const key = await get(storageKey$);
     signal.throwIfAborted();
     const id = crypto.randomUUID();
-    const recording = await withRecordingFailureToast(
-      createVoiceDraftRecording(key, id),
-      i18n.t(($) => {
-        return $.chat.voice.createRecordingFailed;
-      }),
-      signal,
-    );
+    const recording = await createVoiceDraftRecording(key, id);
     signal.throwIfAborted();
     set(data.adoptRecording$, key, recording);
     if (recording.id !== id) {
@@ -365,47 +227,38 @@ function createVoiceDraftMutations(
     }
     const upload = await set(data.startUpload$, id, signal);
     signal.throwIfAborted();
-    await withRecordingFailureToast(
-      set(
-        capture.start$,
-        {
-          append: async (samples, sequence) => {
-            const appended = await appendVoiceDraftSamples(
-              key,
-              id,
-              sequence,
-              samples,
-            );
-            set(data.samplesAppended$, key, id, appended);
-            upload?.push(samples, appended.sampleCount);
-            signal.throwIfAborted();
-            if (appended.sampleCount >= MAX_VOICE_MESSAGE_SAMPLES) {
-              set(capture.cancel$);
-            }
-          },
+    const result = await set(
+      capture.start$,
+      {
+        append: async (samples, sequence) => {
+          const appended = await appendVoiceDraftSamples(
+            key,
+            id,
+            sequence,
+            samples,
+          );
+          set(data.samplesAppended$, key, id, appended);
+          upload?.push(samples, appended.sampleCount);
+          signal.throwIfAborted();
+          if (appended.sampleCount >= MAX_VOICE_MESSAGE_SAMPLES) {
+            set(capture.cancel$);
+          }
         },
-        signal,
-      ),
-      i18n.t(($) => {
-        return $.chat.voice.startRecordingFailed;
-      }),
+      },
       signal,
     );
     signal.throwIfAborted();
+    if (result?.status === "permission-denied") {
+      set(data.discardUpload$, id, signal);
+    }
+    return result;
   });
-  const finish$ = command(
-    async ({ set }, mode: ComposerVoiceDeliveryMode, signal: AbortSignal) => {
-      await withRecordingFailureToast(
-        set(capture.finish$, signal),
-        i18n.t(($) => {
-          return $.chat.voice.finishRecordingFailed;
-        }),
-        signal,
-      );
-      signal.throwIfAborted();
-      return await set(deliver$, mode, signal);
-    },
-  );
+  const finish$ = command(async ({ set }, signal: AbortSignal) => {
+    await set(capture.finish$, signal);
+    signal.throwIfAborted();
+    const clipId = await set(deliver$, signal);
+    return clipId ? ({ status: "delivered", clipId } as const) : undefined;
+  });
   return { start$, finish$, discard$ };
 }
 
@@ -444,7 +297,7 @@ function createVoiceActionBindings(
   const owner$ = computed((get) => {
     return get(internalOwner$);
   });
-  // The recorded tray needs the last action to explain a failed transcription.
+  // The footer uses the last action to explain local recording failures.
   // Only a live invocation should keep Desktop from refreshing.
   const invocation$ = state<{
     readonly action: ComposerVoicePendingAction;
@@ -465,11 +318,12 @@ function createVoiceActionBindings(
         }
         const invocation = get(invocation$);
         if (get(capture.capture$)) {
-          // Flush only to the draft. Sending or transcribing requires a click.
+          // Flush only to the draft. Sending requires a click.
           get(data.currentUpload$)?.stopStaging();
           await set(capture.finish$, signal);
         } else if (invocation?.active && invocation.action === "starting") {
           // Cover both draft setup and a permission prompt that outlives the window.
+          set(invocation$, null);
           set(resetStart$);
         }
       }),
@@ -499,20 +353,13 @@ function createVoiceActionBindings(
       }
       const signal = AbortSignal.any([owner.signal, parentSignal]);
       signal.throwIfAborted();
-      // A stale Transcribe click must never authorize uploading audio.
-      const voiceOnly = get(composerVoiceOnly$);
-      if (action === "finish-text" && voiceOnly) {
-        return;
-      }
       const stopCapture = action === "toggle" && get(capture.capture$) !== null;
       const pending: ComposerVoicePendingAction =
         action === "discard"
           ? "discarding"
-          : action === "finish-voice" || (stopCapture && voiceOnly)
+          : action === "finish-voice" || stopCapture
             ? "uploading"
-            : action === "finish-text" || stopCapture
-              ? "transcribing"
-              : "starting";
+            : "starting";
       if (pending === "starting" && !get(windowVisible$)) {
         return;
       }
@@ -523,14 +370,14 @@ function createVoiceActionBindings(
           ? set(discard$, signal)
           : pending === "starting"
             ? set(start$, set(resetStart$, signal))
-            : set(finish$, pending === "uploading" ? "voice" : "text", signal);
-      const clipId = await operation.finally(() => {
+            : set(finish$, signal);
+      const result = await operation.finally(() => {
         if (get(invocation$) === invocation) {
           set(invocation$, { action: pending, active: false });
         }
       });
       signal.throwIfAborted();
-      return clipId ?? undefined;
+      return result ?? undefined;
     },
   );
   const root$ = state<{ readonly element: HTMLElement } | null>(null);
@@ -569,21 +416,14 @@ function createVoiceActionBindings(
 }
 
 export function createComposerVoiceInputSignals(
-  deliverText$: DeliverVoiceInputCommand,
   deliverClip$: DeliverVoiceInputCommand,
-  readEditorContext$: Command<VoiceIoEditorContext, []>,
   draftTarget: string,
 ) {
   const data = createVoiceDraftData(draftTarget);
-  const delivery = createVoiceDraftDelivery(
-    data,
-    deliverText$,
-    deliverClip$,
-    readEditorContext$,
-  );
+  const deliver$ = createVoiceDraftDelivery(data, deliverClip$);
   const actions = createVoiceActionBindings(
     data,
-    createVoiceDraftMutations(data, delivery.deliver$, delivery.cancel$),
+    createVoiceDraftMutations(data, deliver$),
   );
   return {
     // A mounted footer retains async read snapshots only within this owner.

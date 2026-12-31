@@ -3,10 +3,12 @@ import { activeRoute$ } from "../active-route.ts";
 import { pageLayout$ } from "../react-router.ts";
 import {
   detachedNavigateTo$,
+  endSidebarMove$,
   panelRouteParams$,
   pathParams$,
   sidebarSearchParams$,
-  replaceSidebarParams$,
+  sidebarSection$,
+  updateSidebarSearchParams$,
 } from "../route.ts";
 import { ROUTES, type RouteKey } from "../route-paths.ts";
 
@@ -47,6 +49,24 @@ export const desktopChatList$ = computed((get) => {
   );
 });
 
+// Only lists with a current selection own the previous/next shortcuts.
+// In particular, a connector row can launch authorization.
+export const sidebarNavigationTarget$ = computed((get) => {
+  const section = get(sidebarSection$);
+  if (!get(desktopWorkspaceMode$)) {
+    // A mobile directory also lives at /, but is not the chat list.
+    return section === "chats" && isChatRoute(get(activeRoute$))
+      ? section
+      : null;
+  }
+  if (!get(desktopChatList$)) {
+    return null;
+  }
+  return section === "chats" || section === "devices" || section === "artifacts"
+    ? section
+    : null;
+});
+
 // The hosted app ships separately. Only a Mac helper that can move the
 // native buttons may give the workspace sheet the top of the window.
 export const macWorkspaceTitlebar$ = computed((get) => {
@@ -80,7 +100,7 @@ export const setSidebarDrawerOpen$ = command(({ get, set }, open: boolean) => {
   } else {
     params.delete("sb_open");
   }
-  set(replaceSidebarParams$, params);
+  set(updateSidebarSearchParams$, params);
 });
 
 // Keyboard and desktop menu actions follow the button CSS exposes.
@@ -98,6 +118,7 @@ export const showChatListToggle$ = computed((get) => {
 
 export const toggleSidebarOff$ = command(
   ({ get, set }, drawer: boolean, signal: AbortSignal) => {
+    set(endSidebarMove$);
     if (drawer || get(sidebarDrawerOpen$)) {
       set(setSidebarDrawerOpen$, !get(sidebarDrawerOpen$));
       return;
@@ -129,10 +150,10 @@ export const workspaceNewChatOptions$ = computed((get) => {
   if (!get(desktopWorkspaceMode$)) {
     return undefined;
   }
-  return {
-    panel: get(panelRouteParams$),
-    searchParams: get(sidebarSearchParams$),
-  };
+  // Keep the chosen directory and filters, but reveal the composer behind the drawer.
+  const searchParams = new URLSearchParams(get(sidebarSearchParams$));
+  searchParams.delete("sb_open");
+  return { panel: get(panelRouteParams$), searchParams };
 });
 
 // Only the original rail returns to a remembered page.

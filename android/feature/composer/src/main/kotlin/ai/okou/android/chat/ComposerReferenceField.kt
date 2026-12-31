@@ -66,7 +66,7 @@ internal fun ComposerReferenceField(
     editorKey: Any,
     controller: ComposerTextController,
     mentions: List<ComposerInlineMention>,
-    placeholder: String,
+    placeholder: String?,
     textPadding: Dp,
     modifier: Modifier,
     enabled: Boolean,
@@ -75,7 +75,6 @@ internal fun ComposerReferenceField(
     endPadding: Dp = 8.dp,
     alignment: Alignment = Alignment.CenterStart,
     placeholderModifier: Modifier = Modifier,
-    onAcceptFollowup: (() -> Unit)? = null,
     editorModifier: (ScrollState) -> Modifier = { Modifier },
     lineLimits: TextFieldLineLimits = TextFieldLineLimits.MultiLine(),
 ) {
@@ -165,7 +164,7 @@ internal fun ComposerReferenceField(
                     .onSizeChanged { lineWidth = it.width },
                 contentAlignment = alignment,
             ) {
-                if (state.text.isEmpty() && onAcceptFollowup == null) {
+                if (state.text.isEmpty() && placeholder != null) {
                     Text(
                         placeholder,
                         modifier = placeholderModifier.clearAndSetSemantics {},
@@ -188,15 +187,6 @@ internal fun ComposerReferenceField(
                     },
                 ) {
                     editor()
-                }
-                // Place the button above the native editor. Unhandled taps still focus the field.
-                if (state.text.isEmpty() && onAcceptFollowup != null) {
-                    ComposerFollowupHint(
-                        placeholder,
-                        textStyle,
-                        onAcceptFollowup,
-                        placeholderModifier,
-                    )
                 }
             }
         },

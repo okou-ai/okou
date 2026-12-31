@@ -100,41 +100,45 @@ class PlayConversationTest {
     }
 
     @Test
-    fun invalidBankRequestsStayInert() {
+    fun bankingLinksStayOrdinaryWithoutNativeFinancialControls() {
         for (url in
             listOf(
                 banking.replace(CHAT_PERSONAL, "22222222-2222-4222-8222-222222222222"),
                 banking + "&reason=again",
             )) {
             val content = paragraph(listOf(HistoryBlock(HistoryBlockKind.Text, url)))
-            assertTrue(content.destinations().isEmpty())
-            assertTrue(content.actions.single().payload is ConversationActionBlock.Unavailable)
+            assertEquals(listOf(url), content.destinations())
+            assertTrue(content.actions.isEmpty())
         }
     }
 
     @Test
-    fun browserAndSubscriptionResetCardsRemainAvailableOnPlay() {
+    fun browserInteractionsAndAuthenticatedReviewLinksRemainAvailableOnPlay() {
         val suffix = "A".repeat(43)
-        val account = "33333333-3333-4333-8333-333333333333"
         val key = "44444444-4444-4444-8444-444444444444"
         fun action(path: String) = classifyConversationActionUrl(path, context)
 
         assertTrue(
             action("/browsers/$CHAT_PERSONAL") is ExternalConversationActionBlock.BrowserSession,
         )
-        assertTrue(
-            action("/browser/authorize/vm0_browser_authorization_request_$suffix")
-                is ExternalConversationActionBlock.BrowserAuthorization,
-        )
+        val review = action("/actions/$key") as ExternalConversationActionBlock.Approval
+        assertEquals(key, review.id)
+        assertEquals(CHAT_PERSONAL, review.threadId)
+        assertNull(action("/actions/$key?duration=always"))
         val input = "/browser/actions/vm0_browser_user_action_$suffix"
         assertTrue(
             action("$input?threadId=$CHAT_PERSONAL&callbackPrompt=Continue")
                 is ExternalConversationActionBlock.BrowserUserAction,
         )
-        assertTrue(
-            action("/subscriptions/$account/reset?idempotencyKey=$key")
-                is ExternalConversationActionBlock.WorkspaceAction,
-        )
+    }
+
+    @Test
+    fun opaqueFinancialRequestsKeepOnlyTheirOrdinaryLinkOnPlay() {
+        for (type in listOf("bank.access", "wallet.connect", "wallet.approval")) {
+            assertFalse(allowNativeApproval(type))
+        }
+        assertTrue(allowNativeApproval("browser.authorize"))
+        assertTrue(allowNativeApproval("subscription.reset"))
     }
 
     @Test

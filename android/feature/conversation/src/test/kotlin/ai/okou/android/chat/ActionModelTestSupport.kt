@@ -21,9 +21,19 @@ private fun builtInAction(link: String) =
 internal fun optionsFixtureRequest() =
     (builtInAction(optionsFixtureLink()) as ConversationActionBlock.Options).request
 
-internal fun elicitationFixtureRequest(fields: String = "", required: String = "") =
-    (builtInAction(elicitationFixtureLink(fields, required)) as ConversationActionBlock.Elicitation)
-        .request
+internal fun elicitationFixtureRequest(
+    fields: String = "",
+    required: String = "",
+): ElicitationActionRequest {
+    val link = elicitationFixtureLink(fields, required)
+    return checkNotNull(
+        parseElicitationRequest(
+            link,
+            checkNotNull(PlatformUrlCandidate(link).trustedUrl),
+            CHAT_PERSONAL,
+        ),
+    )
+}
 
 internal class RecordingDocumentContinuation : ConversationDocumentContinuation {
     data class Submission(

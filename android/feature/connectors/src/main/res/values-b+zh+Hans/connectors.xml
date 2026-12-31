@@ -256,4 +256,5 @@
     <string name="connector_category_memory">记忆/追踪</string>
     <string name="connector_category_memory_full">记忆/追踪/评估</string>
     <string name="connector_category_voice">语音/音频</string>
+    <string name="connector_custom_share_revoke_skills">其他成员将失去访问权限，相关技能可能无法运行。</string>
 </resources>

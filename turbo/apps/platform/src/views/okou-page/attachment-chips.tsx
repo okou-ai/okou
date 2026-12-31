@@ -133,6 +133,13 @@ function ArtifactDialogGenericFileBody({
           })}
         </p>
       </div>
+      {downloadLoadable.state === "hasError" && (
+        <p role="alert" className="text-xs text-destructive">
+          {t(($) => {
+            return $.artifacts.toasts.downloadFailed;
+          })}
+        </p>
+      )}
       <Button
         type="button"
         size="sm"
@@ -318,7 +325,7 @@ function ArtifactPreviewDialogActions({
   const showShare = preview.shareAvailable !== false;
   const showSplitView = preview.splitViewAvailable !== false;
   const openInSplitView = () => {
-    openLightboxInSplitView(preview, rootSignal);
+    detach(openLightboxInSplitView(preview, rootSignal), Reason.DomCallback);
   };
   return (
     <ArtifactPreviewActionGroup

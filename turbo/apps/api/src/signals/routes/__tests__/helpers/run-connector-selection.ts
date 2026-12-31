@@ -28,6 +28,8 @@ export interface ThreadRunSelectionOptions {
   readonly bootstrapOrg?: boolean;
   /** Optional explicit model name passed to `POST /api/chat-events` (defaults to `null`). */
   readonly model?: string | null;
+  /** When a decision starts the run, observe that dispatch without sending another message. */
+  readonly trigger?: () => Promise<void>;
 }
 
 const bootstrappedBySignal = singleton(() => {
@@ -118,25 +120,29 @@ export function createRunConnectorSelectionHelper(context: TestContext) {
       }
       const runnerGroup = await runs.configureRunnerGroup();
       createRouteMocks(context).clerk.session(actor.userId, orgId, role);
-      await accept(
-        chatEventsApi.send({
-          headers: { authorization: "Bearer clerk-session" },
-          body: {
-            threadId,
-            prompt: "Select thread connector account",
-            model: options.model ?? null,
-            clientEventId: randomUUID(),
-            userMessage: {
-              version: 1,
-              parts: [
-                { type: "text", text: "Select thread connector account" },
-              ],
+      if (options.trigger) {
+        await options.trigger();
+      } else {
+        await accept(
+          chatEventsApi.send({
+            headers: { authorization: "Bearer clerk-session" },
+            body: {
+              threadId,
+              prompt: "Select thread connector account",
+              model: options.model ?? null,
+              clientEventId: randomUUID(),
+              userMessage: {
+                version: 1,
+                parts: [
+                  { type: "text", text: "Select thread connector account" },
+                ],
+              },
+              hasTextContent: true,
             },
-            hasTextContent: true,
-          },
-        }),
-        [201],
-      );
+          }),
+          [201],
+        );
+      }
       execution = await runs.nextReceivedExecution(runnerGroup);
       const token = okouTokenFromExecution(execution);
       return await operation({

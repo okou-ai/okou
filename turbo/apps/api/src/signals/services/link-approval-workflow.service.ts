@@ -1,10 +1,13 @@
+import { parseRawRows } from "../../lib/db-raw-rows";
+import { object, uuid } from "zod";
+import { dispatchChatAction$ } from "./dispatch-chat-action";
 import { setAuthContext$ } from "../auth/auth-context";
-import { db$ } from "../external/db";
+import { db$, writeDb$ } from "../external/db";
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
-import { sendNormalEvent$ } from "./chat-events.command";
-import { getWalletSpend$ } from "./link-wallet.service";
-import { command } from "ccstate";
+import { loadChatAction$ } from "./chat-actions";
+import { decisionWrite$ } from "./chat-action-continuation";
 import {
+  sql,
   and,
   asc,
   eq,
@@ -17,6 +20,8 @@ import {
   notExists,
   or,
 } from "drizzle-orm";
+import { getWalletSpend$ } from "./link-wallet.service";
+import { command } from "ccstate";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import {
@@ -224,30 +229,44 @@ export const pollLinkApproval$ = command(
     if (active) {
       return { state: "waiting" };
     }
+    const current = await set(loadChatAction$, row, row.id, signal);
+    signal.throwIfAborted();
+    if (
+      current?.view.request.actionType !== "wallet.approval" ||
+      current.row.chatThreadId !== row.approvalThreadId ||
+      current.view.status !== "pending"
+    ) {
+      return { state: "done" };
+    }
     const prompt = walletApprovalPrompt(row);
-    const response = await set(
-      sendNormalEvent$,
-      {
-        auth,
-        orgId: row.orgId,
-        userId: row.userId,
-        body: {
-          threadId: row.approvalThreadId,
-          clientEventId: row.id,
-          chatThreadSortEventId: row.id,
-          prompt,
-          hasTextContent: true,
-          userMessage: { version: 1, parts: [{ type: "text", text: prompt }] },
-        },
-      },
+    const write = await set(
+      decisionWrite$,
+      { ...current.row, resumePrompt: prompt },
+      { choice: "approve" },
       signal,
+      {
+        id: row.id,
+        message: { version: 1, parts: [{ type: "text", text: prompt }] },
+      },
     );
     signal.throwIfAborted();
-    if (response.status >= 400) {
-      throw new Error(
-        `Link approval continuation enqueue failed: ${response.status}`,
-      );
+    if (!write) {
+      return { state: "done" };
     }
+    const confirmed = sql`EXISTS (SELECT 1 FROM ${linkWalletSpends} s JOIN ${linkWalletConnections} c ON c.id=s.connection_id AND c.authorization_id=s.authorization_id
+    WHERE s.id=${row.id} AND s.status='approved' AND s.approval_thread_id=${row.approvalThreadId} AND c.revoked_at IS NULL AND c.retired_at IS NULL)
+    AND NOT EXISTS (SELECT 1 FROM ${chatEvents} WHERE id=${row.id} OR revokes_event_id=${row.id})`;
+    const result = parseRawRows(
+      object({ id: uuid() }),
+      await set(writeDb$).execute(
+        sql`WITH claimed AS (${write.claim(confirmed)})${write.continuation} SELECT id FROM claimed`,
+      ),
+    );
+    signal.throwIfAborted();
+    if (result.length) {
+      await set(dispatchChatAction$, row.orgId, row.approvalThreadId, signal);
+    }
+    signal.throwIfAborted();
     await set(publishMemberSignal$, row, "wallet:changed", {
       orgId: row.orgId,
     });

@@ -1,3 +1,7 @@
+import {
+  readPersonalArtifacts,
+  type PersonalArtifactFilter,
+} from "./personal-artifacts";
 import { chatThreadDraftSchema } from "@okouai/api-contracts/validators/chat-threads";
 import { randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
@@ -43,9 +47,7 @@ import type { ChatEventCursor } from "@okouai/api-contracts/contracts/chat-event
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import {
   artifactCatalogContract,
-  type ArtifactCatalogListQuery,
   type ArtifactDetail,
-  type ArtifactSummary,
 } from "@okouai/api-contracts/contracts/artifact-catalog";
 import type { ApiErrorResponse } from "@okouai/api-contracts/contracts/errors";
 import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
@@ -1427,21 +1429,12 @@ export function createChatFilesBddApi(context: TestContext) {
       );
     },
 
-    async listArtifactCatalog(
-      actor: ApiTestUser,
-      query: ArtifactCatalogListQuery = {},
-    ): Promise<{
-      readonly artifacts: readonly ArtifactSummary[];
-      readonly nextCursor: string | null;
-    }> {
-      const response = await accept(
-        artifactCatalogClient().list({
-          headers: authenticate(context, actor),
-          query,
-        }),
-        [200],
+    listPersonalArtifacts(actor: ApiTestUser, query?: PersonalArtifactFilter) {
+      return readPersonalArtifacts(
+        context,
+        authenticate(context, actor),
+        query,
       );
-      return response.body;
     },
 
     /**
@@ -1564,9 +1557,8 @@ export function createChatFilesBddApi(context: TestContext) {
       threadId: string,
       listedFileId: string,
     ): Promise<string> {
-      const catalog = await this.listArtifactCatalog(actor, {
+      const catalog = await this.listPersonalArtifacts(actor, {
         chatThreadId: threadId,
-        limit: 200,
       });
       const matches: string[] = [];
       for (const summary of catalog.artifacts) {

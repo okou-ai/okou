@@ -18,7 +18,7 @@ import kotlinx.coroutines.withContext
 internal const val VoiceLevelMillis = 60L
 
 /** One capture, owned by the foreground composer. Only the audio worker operates the device. */
-internal class VoiceRecorder(private val limitSeconds: Int, private val dictationOnly: Boolean) {
+internal class VoiceRecorder(private val limitSeconds: Int) {
     private val stop = AtomicReference<VoiceAction?>(null)
 
     val requestedAction: VoiceAction?
@@ -99,7 +99,6 @@ internal class VoiceRecorder(private val limitSeconds: Int, private val dictatio
                         requestedAction,
                         SystemClock.elapsedRealtime() - start,
                         interrupted,
-                        dictationOnly,
                     )
                 }
             } finally {

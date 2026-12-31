@@ -1,3 +1,5 @@
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
+import { chatActionsRoutes } from "../chat-actions";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { runnersConnectorRuntimeSyncContract } from "@okouai/api-contracts/contracts/runners";
@@ -14,6 +16,9 @@ import { createGmailDraftFixture } from "./helpers/gmail-draft-fixture";
 import { createRunConnectorSelectionHelper } from "./helpers/run-connector-selection";
 
 const context = testContext();
+const actions = setupApp({ context, routes: chatActionsRoutes })(
+  chatActionsContract,
+);
 const { bdd, connectors, chats, as, connectGmail } =
   createGmailDraftFixture(context);
 const access = createChatConnectorAccessApi(context);
@@ -204,13 +209,12 @@ test.each(["ALLOW_ONCE", "DENY_ONCE"])(
           content: { approval_choice: choice },
         };
         await accept(
-          mcp.answerToolForm({
+          actions.decide({
             headers: member,
-            body: {
-              ...query,
-              token: form.body.token,
-              answer,
+            params: {
+              actionId: new URL(pending.body.actionUrl).pathname.slice(9),
             },
+            body: { choice: "respond", token: form.body.token, answer },
           }),
           [200],
         );

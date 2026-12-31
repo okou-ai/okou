@@ -1,10 +1,6 @@
 import { wakeThreadInput$ } from "./runner-input.service";
 import type { ChatInputEnqueueCommit } from "./chat-input-enqueue-observation";
 import { publishGetStartedTaskRefresh$ } from "./get-started-task-facts.service";
-import { findBrandGuide } from "@okouai/core/brand-guide-templates";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { findSocialImage } from "@okouai/core/social-image-templates";
 import {
   chatThreadMutation,
   type ThreadListEvent,
@@ -2300,91 +2296,61 @@ interface NormalSendBootstrap {
   readonly context: AgentRunContextSignals;
   readonly existingThread: Promise<ExistingSendThreadRow | null> | undefined;
   readonly inputId: string;
-  readonly authorize: ReturnType<
-    (typeof prepareNormalSendAuthorization$)["write"]
-  >;
+  readonly authorize: ReturnType<typeof prepareNormalSendAuthorization>;
   readonly attachmentRecords?: IncomingAttachmentRecords;
   readonly attachments?: NormalSendAttachmentPreparation;
 }
 
-const prepareNormalSendAuthorization$ = command(
-  (
-    { get },
-    args: Pick<NormalSendArgs, "auth" | "body"> & {
-      readonly templates: readonly LiveGenerationTemplate[];
-      readonly context: AgentRunContextSignals;
-      readonly existingThread:
-        Promise<ExistingSendThreadRow | null> | undefined;
-      readonly chatRunSource: NormalSendChatRunSourceRead;
-      readonly attachmentRecords: IncomingAttachmentRecords | undefined;
-    },
-    signal: AbortSignal,
-  ) => {
-    return settleIncludingAbort(async () => {
-      const { chatRunSource, attachmentRecords } = args;
-      const existing = await args.existingThread;
-      signal.throwIfAborted();
-      if (args.body.threadId !== undefined && !existing) {
-        return notFound("Chat thread not found");
-      }
-      const resolvedSource = await chatRunSource;
-      signal.throwIfAborted();
-      if (existing?.isPlatformTaskThread) {
-        return forbidden(PLATFORM_TASK_THREAD_READ_ONLY_MESSAGE);
-      }
-      if (!resolvedSource.ok) {
-        throw resolvedSource.error;
-      }
-      const source = resolvedSource.value;
-      if ("response" in source) {
-        return source.response;
-      }
-      const invalidTemplate = invalidGenerationTemplateSelection(
-        args.templates,
-      );
-      if (invalidTemplate) {
-        return invalidTemplate;
-      }
-      if (
-        args.templates.some((template) => {
-          return (
-            template.type === "illustration" &&
-            (findSocialImage(template.selection.illustrationStyleId) !==
-              undefined ||
-              findBrandGuide(template.selection.illustrationStyleId) !==
-                undefined)
-          );
-        })
-      ) {
-        const features = await get(args.context.featureSwitches$);
-        signal.throwIfAborted();
-        if (
-          !isFeatureEnabled(FeatureSwitchKey.ComposerImageCategories, features)
-        ) {
-          return badRequestMessage(
-            "Categorized image templates are unavailable",
-          );
-        }
-      }
-      if (attachmentRecords?.voiceIds.length) {
-        const voiceError = await validateIncomingVoiceClips(
-          args.auth,
-          attachmentRecords,
-          signal,
-        );
-        signal.throwIfAborted();
-        if (voiceError) {
-          return voiceError;
-        }
-      }
-      return {
-        chatRunSource: source.source,
-        sourceNodeAccess: source.sourceNodeAccess,
-        sourceAutonomyBudget: source.sourceAutonomyBudget,
-      };
-    });
+function prepareNormalSendAuthorization(
+  args: Pick<NormalSendArgs, "auth" | "body"> & {
+    readonly templates: readonly LiveGenerationTemplate[];
+    readonly existingThread: Promise<ExistingSendThreadRow | null> | undefined;
+    readonly chatRunSource: NormalSendChatRunSourceRead;
+    readonly attachmentRecords: IncomingAttachmentRecords | undefined;
   },
-);
+  signal: AbortSignal,
+) {
+  return settleIncludingAbort(async () => {
+    const { chatRunSource, attachmentRecords } = args;
+    const existing = await args.existingThread;
+    signal.throwIfAborted();
+    if (args.body.threadId !== undefined && !existing) {
+      return notFound("Chat thread not found");
+    }
+    const resolvedSource = await chatRunSource;
+    signal.throwIfAborted();
+    if (existing?.isPlatformTaskThread) {
+      return forbidden(PLATFORM_TASK_THREAD_READ_ONLY_MESSAGE);
+    }
+    if (!resolvedSource.ok) {
+      throw resolvedSource.error;
+    }
+    const source = resolvedSource.value;
+    if ("response" in source) {
+      return source.response;
+    }
+    const invalidTemplate = invalidGenerationTemplateSelection(args.templates);
+    if (invalidTemplate) {
+      return invalidTemplate;
+    }
+    if (attachmentRecords?.voiceIds.length) {
+      const voiceError = await validateIncomingVoiceClips(
+        args.auth,
+        attachmentRecords,
+        signal,
+      );
+      signal.throwIfAborted();
+      if (voiceError) {
+        return voiceError;
+      }
+    }
+    return {
+      chatRunSource: source.source,
+      sourceNodeAccess: source.sourceNodeAccess,
+      sourceAutonomyBudget: source.sourceAutonomyBudget,
+    };
+  });
+}
 
 const startNormalSendAttachmentPreparation$ = command(
   (
@@ -2404,8 +2370,7 @@ const startNormalSendAttachmentPreparation$ = command(
       args.auth,
       signal,
     );
-    const authorize = set(
-      prepareNormalSendAuthorization$,
+    const authorize = prepareNormalSendAuthorization(
       { ...args, attachmentRecords },
       signal,
     );

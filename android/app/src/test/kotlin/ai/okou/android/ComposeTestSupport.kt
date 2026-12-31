@@ -402,7 +402,7 @@ abstract class SettingsTestApplication : TestOkouApplication() {
         // MainActivity can warm history and read settings before the test method runs.
         transport.beforeResponse = { check(fixtureReady.await(10, TimeUnit.SECONDS)) }
         chatService = transport.service
-        recoveryService = transport.service
+        recoveryService = transport.service.settings
         super.onCreate()
     }
 }

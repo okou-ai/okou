@@ -12,34 +12,26 @@ final class CandidateScopeTests: XCTestCase {
   func testArchivedChatsStayInSearchWhileHiddenChatsStayOut() async throws {
     let fixture = MentionNavigationFixture()
     let workspace = try await fixture.workspace()
-    defer { workspace.close() }
+    addTeardownBlock { @MainActor in await workspace.close().value }
     let matches = workspace.mentionTestSource.suggestions(for: "plan")
     XCTAssertEqual(matches.map(\.referenceID), [MentionNavigationFixture.thread(31)])
     XCTAssertEqual(matches.first?.part["titleSnapshot"]?.string, "Archived plan")
   }
 
-  func testPrefixMatchAcrossTypesBeatsAMidTitleMatchAndKeepsItsType() async throws {
+  func testMatchingFilesAndArtifactsKeepTheirTypeAndPrecedeMidTitleChatMatches() async throws {
     let fixture = MentionNavigationFixture()
     let workspace = try await fixture.workspace()
-    defer { workspace.close() }
-    let resource = ComposerMentionSuggestion(
+    addTeardownBlock { @MainActor in await workspace.close().value }
+    let source = workspace.mentionTestSource
+    let artifact = ComposerMentionSuggestion(
       referenceID: storeThreadID, title: "Plan.xlsx", kind: .artifact)
-    let matches = workspace.mentionTestSource.suggestions(for: "plan", artifacts: [resource])
-    XCTAssertEqual(matches.first?.referenceID, storeThreadID)
-    XCTAssertEqual(matches.first?.part["type"]?.string, "artifact")
-    XCTAssertEqual(matches.last?.kind, .chat)
-  }
-
-  func testFolderFilePrecedesMatchingChatAndKeepsItsType() async throws {
-    let fixture = MentionNavigationFixture()
-    let workspace = try await fixture.workspace()
-    defer { workspace.close() }
-    let resource = ComposerMentionSuggestion(
-      referenceID: storeThreadID, title: "Plan.xlsx", kind: .file)
-    let matches = workspace.mentionTestSource.suggestions(for: "plan", files: [resource])
-    XCTAssertEqual(matches.first?.referenceID, storeThreadID)
-    XCTAssertEqual(matches.first?.part["type"]?.string, "workspace_file")
-    XCTAssertEqual(matches.last?.kind, .chat)
+    let file = ComposerMentionSuggestion(
+      referenceID: storeRunID, title: "Plan.xlsx", kind: .file)
+    let matches = source.suggestions(for: "plan", artifacts: [artifact], files: [file])
+    XCTAssertEqual(
+      matches.map(\.referenceID), [storeRunID, storeThreadID, MentionNavigationFixture.thread(31)])
+    XCTAssertEqual(
+      matches.map { $0.part["type"]?.string }, ["workspace_file", "artifact", "chat_thread"])
   }
 
   func testWrongProjectSkillsCannotLeakIntoAnOtherwiseAvailableWorkflowList() async throws {

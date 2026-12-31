@@ -39,29 +39,6 @@ function previewCards(container: HTMLElement) {
   });
 }
 
-test("Image offers plain styles when image categories are off", async () => {
-  await setupImagePage(false);
-  const picker = within(await openCreateTab("Image"));
-  const style = await picker.findByLabelText("Use template Emboss & Deboss");
-  expect(screen.queryByLabelText("Image size · Auto size")).toBeNull();
-  expect(picker.queryByLabelText("Filter by category")).not.toBeInTheDocument();
-  expect(
-    picker.queryByLabelText("Use template Bauhaus"),
-  ).not.toBeInTheDocument();
-  expect(
-    picker.queryByLabelText("Use template Flow Visualization"),
-  ).not.toBeInTheDocument();
-  expect(
-    picker.queryByLabelText("Use template Precision Minimalism"),
-  ).not.toBeInTheDocument();
-  expect(
-    picker.queryByLabelText("Use template Solar Veil"),
-  ).not.toBeInTheDocument();
-  expect(picker.queryByText("Brand guides")).not.toBeInTheDocument();
-  click(style);
-  await expectInlineTemplate("Emboss & Deboss");
-});
-
 test("Use on an image card applies the style without opening its preview", async () => {
   await setupImagePage();
   click(await findAction("button", "Image"));
@@ -368,7 +345,7 @@ async function openImageDirectly(brief = "") {
 
 test("a size applies to one image without a template and the next starts on Auto", async () => {
   mockSmallTemplateCatalog(context);
-  const chat = await setupImagePage(true, `/chats/${THREAD_ID}`);
+  const chat = await setupImagePage(`/chats/${THREAD_ID}`);
   const brief = "Introduce the new collection.";
   await openImageDirectly(brief);
   await chooseHeader();
@@ -471,7 +448,7 @@ test("mobile Image settings group the model and size and reset size on removal",
   context.mocks.browser.matchMedia((query) => {
     return query === "(width < 640px)";
   });
-  await setupImagePage(true, "/?compose=1");
+  await setupImagePage("/?compose=1");
   await openCreateTab("Image");
   expect(screen.queryByLabelText("Image size · Auto size")).toBeNull();
   click(await findAction("button", "Image settings"));
@@ -486,9 +463,9 @@ test("mobile Image settings group the model and size and reset size on removal",
   const drawer = within(
     await screen.findByRole("dialog", { name: "Image model" }),
   );
-  click(drawer.getByText("Qwen Image 3"));
+  click(drawer.getByText("Qwen Image 3.5"));
   await waitFor(() => {
-    expect(model).toHaveTextContent("Qwen Image 3");
+    expect(model).toHaveTextContent("Qwen Image 3.5");
   });
   click(await findAction("button", "Image size · Auto size"));
   const size = within(
@@ -500,7 +477,7 @@ test("mobile Image settings group the model and size and reset size on removal",
     "Image size · Instagram · 1080 × 1350",
   );
   expect(selected).toHaveTextContent("1080 × 1350");
-  expect(model).toHaveTextContent("Qwen Image 3");
+  expect(model).toHaveTextContent("Qwen Image 3.5");
   click(await findAction("button", "Remove Image"));
   await openCreateTab("Image");
   click(await findAction("button", "Image settings"));

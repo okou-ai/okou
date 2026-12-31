@@ -7,6 +7,8 @@ import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.targetUnavailable
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,6 +17,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.yield
 
 data class CodexResetRequest(val accountId: String, val idempotencyKey: String) : CodexResetLink
 
@@ -42,33 +45,46 @@ class CodexResetModel(
         Unavailable,
     }
 
+    // One instance per uninterrupted eligible identity. A StateFlow collector can miss a loss
+    // and recovery between frames, so restoring the same name must produce a different review.
+    class Review internal constructor(val visibleName: String?)
+
     data class Entry(
         val phase: Phase = Phase.Reading,
         val account: ModelAccountSubscription? = null,
         val outcome: SubscriptionResetOutcome? = null,
         val retryingApply: Boolean = false,
         val removed: Boolean = false,
+        val review: Review? = null,
     ) {
         internal val eligibility: ResetEligibility
             get() =
                 if (account?.isCodex == true) account.resetEligibility
                 else ResetEligibility.Unsupported
 
-        val busy: Boolean
-            get() = phase == Phase.Reading || phase == Phase.Applying
+        val cardLoading: Boolean
+            get() = phase == Phase.Reading && account == null
 
-        val reviewableAccount: ModelAccountSubscription?
-            get() = account?.takeIf {
-                phase == Phase.Ready && eligibility == ResetEligibility.Eligible
-            }
+        val cardEnabled: Boolean
+            get() = phase != Phase.Unavailable && !cardLoading
 
-        fun canConfirm(reviewed: ModelAccountSubscription): Boolean =
-            reviewableAccount?.matchesReviewedAccount(reviewed) == true
+        val readyReview: Review?
+            get() = review.takeIf { phase == Phase.Ready }
+
+        fun canConfirm(reviewed: Review): Boolean = readyReview === reviewed
+
+        internal fun refreshed(latest: ModelAccountSubscription): Entry {
+            val next = Entry(Phase.Ready, latest)
+            if (next.eligibility != ResetEligibility.Eligible) return next
+            val retained = review?.takeIf { account?.matchesReviewedAccount(latest) == true }
+            return next.copy(review = retained ?: Review(latest.visibleName))
+        }
     }
 
     private val mutable = MutableStateFlow<Map<CodexResetRequest, Entry>>(emptyMap())
     private val cards = CardTracker<CodexResetRequest>(scope)
     private val reads = mutableMapOf<CodexResetRequest, CoalescedRead<ModelAccountSubscription>>()
+    private val queuedByAccount = mutableMapOf<String, SubscriptionAttempt>()
     internal val state = mutable.asStateFlow()
 
     fun refreshVisible() {
@@ -91,7 +107,7 @@ class CodexResetModel(
         pruneInactive(request)
     }
 
-    fun reset(request: CodexResetRequest, reviewed: ModelAccountSubscription) {
+    fun reset(request: CodexResetRequest, reviewed: Review) {
         val entry = mutable.value[request] ?: return
         if (isReading(request) || !entry.canConfirm(reviewed)) return
         submitReset(request, entry, retrying = false)
@@ -129,7 +145,42 @@ class CodexResetModel(
         if (!slot.running && reads[request] === slot) reads.remove(request)
     }
 
+    // Share one GET, leaving retry deadlines and budgets with each request's CoalescedRead.
+    private inner class SubscriptionAttempt(accountId: String) {
+        val requests = mutableSetOf<CodexResetRequest>()
+        val result =
+            scope.async(start = CoroutineStart.LAZY) {
+                // Gather peers even on Main.immediate. Later invalidations and reset readbacks
+                // must never join a request that has already reached the service.
+                yield()
+                queuedByAccount.remove(accountId)
+                for (request in requests) reads.getValue(request).takePending()
+                try {
+                    Result.success(service.subscription(accountId))
+                } catch (error: ApiFailure) {
+                    ensureActive()
+                    if (error.isWorkspaceSessionFailure()) {
+                        // The callback can retire the session synchronously.
+                        for (request in requests) clearAccessLost(request, removed = false)
+                        onFailure(error)
+                    }
+                    Result.failure(error)
+                }
+            }
+    }
+
     private fun createRead(request: CodexResetRequest): CoalescedRead<ModelAccountSubscription> {
+        var attempt: SubscriptionAttempt? = null
+        fun detach() {
+            val current = attempt ?: return
+            attempt = null
+            current.requests.remove(request)
+            if (current.requests.isEmpty()) {
+                queuedByAccount.remove(request.accountId, current)
+                current.result.cancel()
+            }
+        }
+
         lateinit var slot: CoalescedRead<ModelAccountSubscription>
         slot =
             CoalescedRead(
@@ -143,7 +194,19 @@ class CodexResetModel(
                         put(request, (current ?: Entry(Phase.Reading)).copy(phase = Phase.Reading))
                     }
                 },
-                read = { service.subscription(request.accountId) },
+                read = {
+                    val next =
+                        queuedByAccount.getOrPut(request.accountId) {
+                            SubscriptionAttempt(request.accountId)
+                        }
+                    attempt = next
+                    next.requests.add(request)
+                    try {
+                        next.result.await().getOrThrow()
+                    } finally {
+                        detach()
+                    }
+                },
                 onSuccess = { account -> applyReadSuccess(request, account) },
                 onFailure = { error, denied ->
                     when {
@@ -154,15 +217,11 @@ class CodexResetModel(
                     }
                 },
                 onFinish = {
+                    // Cancellation can finish the reader before await resumes its finally block.
+                    detach()
                     if (reads[request] === slot) reads.remove(request)
                     restoreInterruptedReading(request)
                     pruneInactive(request)
-                },
-                onSessionFailure = { error ->
-                    if (error is ApiFailure) {
-                        clearAccessLost(request, removed = false)
-                        onFailure(error)
-                    }
                 },
                 isAccessDenied = { it is ApiFailure && it.losesAccountAccess() },
             )
@@ -174,11 +233,11 @@ class CodexResetModel(
             clearAccessLost(request, removed = true)
             return
         }
-        val current = mutable.value[request]
-        if (current?.phase == Phase.ResetDone) {
+        val current = currentEntry(request)
+        if (current.phase == Phase.ResetDone) {
             put(request, current.copy(account = account, removed = false))
         } else {
-            put(request, Entry(Phase.Ready, account = account))
+            put(request, current.refreshed(account))
         }
     }
 
@@ -208,7 +267,7 @@ class CodexResetModel(
     }
 
     private fun submitReset(request: CodexResetRequest, entry: Entry, retrying: Boolean) {
-        val submission = entry.copy(phase = Phase.Applying, retryingApply = retrying)
+        val submission = entry.copy(phase = Phase.Applying, retryingApply = retrying, review = null)
         cards.launchExclusive(
             key = request,
             onStarted = { put(request, submission) },

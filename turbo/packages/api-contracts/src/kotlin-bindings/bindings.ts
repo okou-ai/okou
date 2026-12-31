@@ -1,3 +1,4 @@
+import { chatActionsContract } from "../contracts/chat-actions";
 import {
   array,
   boolean,
@@ -100,6 +101,9 @@ import {
 import { usageSubscriptionTokensContract } from "../contracts/usage-subscription-tokens";
 import { usageRecordContract } from "../contracts/usage-record";
 import { usageMembersContract } from "../contracts/usage";
+import { connectorSyncContract } from "../contracts/connector-sync";
+import { remoteDeviceSyncContract } from "../contracts/remote-device-sync";
+import { artifactSyncContract } from "../contracts/artifact-sync";
 import { artifactAccessContract } from "../contracts/artifact-access";
 import { sharedThreadVisibilityContract } from "../contracts/shared-thread-visibility";
 import {
@@ -108,7 +112,6 @@ import {
   artifactSummarySchema,
 } from "../contracts/artifact-catalog";
 import { artifactFavoritesContract } from "../contracts/artifact-favorites";
-import { artifactMentionCandidatesContract } from "../contracts/artifact-mention-candidates";
 import { chatRelationsContract } from "../contracts/chat-relations";
 import { artifactDownloadsContract } from "../contracts/artifact-downloads";
 import { artifactReferencesContract } from "../contracts/artifact-references";
@@ -705,16 +708,16 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   },
   ...connectorBindings,
   {
-    domain: "artifacts",
-    name: "artifactCatalog",
-    response: "ArtifactCatalog",
-    route: artifactCatalogContract.list,
+    domain: "connectors",
+    name: "syncConnectors",
+    response: "ConnectorSyncPage",
+    route: connectorSyncContract.read,
   },
   {
     domain: "artifacts",
-    name: "searchArtifactMentions",
-    response: "ArtifactMentionResults",
-    route: artifactMentionCandidatesContract.search,
+    name: "syncArtifacts",
+    response: "ArtifactSyncPage",
+    route: artifactSyncContract.read,
   },
   {
     domain: "artifacts",
@@ -1319,6 +1322,24 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     request: "ComputerStreamRequest",
     response: "ComputerStreamGrant",
     route: nodeTunnelContract.authorizeStream,
+  },
+  {
+    name: "getChatAction",
+    response: "ChatActionView",
+    route: chatActionsContract.get,
+  },
+  {
+    name: "decideChatAction",
+    request: "ChatActionDecision",
+    response: "ChatActionView",
+    route: chatActionsContract.decide,
+    alternateResponse: { status: 202, type: "ChatActionHandoff" },
+  },
+  {
+    name: "syncRemoteDevices",
+    domain: "remote-devices",
+    response: "RemoteDeviceSyncPage",
+    route: remoteDeviceSyncContract.read,
   },
   {
     name: "remoteDeviceDirectory",
@@ -2280,6 +2301,45 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     reusableOutput: true,
   },
   {
+    name: "ChatActionView",
+    schema: chatActionsContract.get.responses[200],
+    direction: "output",
+    readSchema: chatActionsContract.get.responses[200]
+      .omit({ expiresAt: true })
+      .extend({
+        request: object({
+          actionType: string(),
+          arguments: object({
+            draftId: string().optional(),
+            batchId: string().optional(),
+          }).optional(),
+        }),
+        dialog: chatActionsContract.get.responses[200].shape.dialog.extend({
+          actions: array(
+            object({ id: string(), durations: array(string()).optional() }),
+          ),
+        }),
+      }),
+  },
+  {
+    name: "ChatActionFormContent",
+    schema:
+      chatActionsContract.decide.body.options[3].shape.answer.options[0].shape
+        .content,
+    representation: "raw-object",
+    direction: "input",
+  },
+  {
+    name: "ChatActionDecision",
+    schema: chatActionsContract.decide.body,
+    direction: "input",
+  },
+  {
+    name: "ChatActionHandoff",
+    schema: chatActionsContract.decide.responses[202],
+    direction: "output",
+  },
+  {
     domain: "mail",
     name: "MailDraftResponse",
     schema: mailContract.getDraft.responses[200],
@@ -2397,15 +2457,15 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     reusableOutput: true,
   },
   {
-    domain: "artifacts",
-    name: "ArtifactCatalog",
-    schema: artifactCatalogContract.list.responses[200],
+    domain: "connectors",
+    name: "ConnectorSyncPage",
+    schema: connectorSyncContract.read.responses[200],
     direction: "output",
   },
   {
     domain: "artifacts",
-    name: "ArtifactMentionResults",
-    schema: artifactMentionCandidatesContract.search.responses[200],
+    name: "ArtifactSyncPage",
+    schema: artifactSyncContract.read.responses[200],
     direction: "output",
   },
   {
@@ -3352,6 +3412,12 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "ComputerStreamGrant",
     domain: "remote-devices",
     schema: nodeTunnelContract.authorizeStream.responses[200],
+    direction: "output",
+  },
+  {
+    name: "RemoteDeviceSyncPage",
+    domain: "remote-devices",
+    schema: remoteDeviceSyncContract.read.responses[200],
     direction: "output",
   },
   {

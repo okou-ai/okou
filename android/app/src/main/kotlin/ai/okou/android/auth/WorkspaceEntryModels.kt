@@ -138,7 +138,7 @@ internal fun ViewModelStore.workspaceEntries(
     }
     val instructions = workspaceModel {
         PersonalInstructionsModel(
-            owner,
+            owner.personalInstructions,
             instructionsDrafts,
             identity,
             authorized,
@@ -152,13 +152,28 @@ internal fun ViewModelStore.workspaceEntries(
     }
     val featureSwitches = workspaceModel {
         WorkspaceFeatureSwitches(
-            readEnabled = { owner.featureSwitches().enabled.toSet() },
+            readEnabled = { owner.settings.featureSwitches().enabled.toSet() },
             authorized = authorized,
         )
     }
+    artifacts.viewModelScope.launch {
+        observeArtifactDirectory(
+            owner.artifacts,
+            identity,
+            cache,
+            artifactChanges().forDirectory(realtime.changes),
+            foreground,
+            authorized,
+            onFailure,
+        ) {
+            artifacts.directoryChanged()
+            chatArtifacts.directoryChanged()
+            search.directoryChanged()
+        }
+    }
     val settings = workspaceModel {
         WorkspaceSettingsModel(
-                owner,
+                owner.settings,
                 identity,
                 defaultModelStore,
                 role == "org:admin",
@@ -215,6 +230,23 @@ internal fun ViewModelStore.workspaceEntries(
                 )
             }
         }
+    if (connectors != null) {
+        connectors.viewModelScope.launch {
+            observeConnectorDirectory(
+                checkNotNull(owner.connectors).directory,
+                identity,
+                cache,
+                featureSwitches,
+                realtime.changes,
+                foreground,
+                authorized,
+                onFailure,
+            ) {
+                connectors.directoryChanged()
+                connectorPermissions.directoryChanged()
+            }
+        }
+    }
     val computers =
         owner.remoteDeviceDirectory?.let { service ->
             workspaceModel {
@@ -232,6 +264,18 @@ internal fun ViewModelStore.workspaceEntries(
                 )
             }
         }
+    if (computers != null) {
+        computers.viewModelScope.launch {
+            observeSavedComputers(
+                computers,
+                identity,
+                cache,
+                featureSwitches,
+                authorized,
+                onFailure,
+            )
+        }
+    }
     return WorkspaceEntryModels(
         artifacts,
         chatArtifacts,

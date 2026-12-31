@@ -44,6 +44,28 @@ pub fn probe_existing_lock(path: &Path) -> ExistingLockProbe {
     }
 }
 
+/// Synchronously retire a lock path while holding its acquired flock.
+///
+/// Revalidates path identity before unlinking so a replaced lock inode is
+/// never unlinked.
+pub fn remove_unused_lock_after_probe_blocking(
+    lock_path: &Path,
+    lock: Flock<std::fs::File>,
+    name: &str,
+    dry_run: bool,
+) -> bool {
+    let removed = if !lock_guard_matches_path(lock_path, &lock) {
+        false
+    } else if dry_run {
+        info!("[dry-run] would remove unused lock {name}");
+        true
+    } else {
+        remove_lock_file(lock_path)
+    };
+    drop(lock);
+    removed
+}
+
 /// Retire a lock path while retaining its acquired flock through physical IO.
 ///
 /// Accepted blocking work owns the guard even if its observer is cancelled.
@@ -62,16 +84,7 @@ pub async fn remove_unused_lock_after_probe(
     let result = tokio::task::spawn_blocking(move || {
         tracing::dispatcher::with_default(&dispatcher, || {
             span.in_scope(|| {
-                if !lock_guard_matches_path(&lock_path, &lock) {
-                    return false;
-                }
-
-                if dry_run {
-                    info!("[dry-run] would remove unused lock {name}");
-                    return true;
-                }
-
-                remove_lock_file(&lock_path)
+                remove_unused_lock_after_probe_blocking(&lock_path, lock, &name, dry_run)
             })
         })
     })

@@ -18,7 +18,6 @@ NAVIGATION_BACK_HANDLER_ALLOWED = frozenset(
     {
         Path("core/ui/src/main/kotlin/ai/okou/android/OkouNavDisplay.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/WorkspaceSearchMotion.kt"),
-        Path("core/ui/src/main/kotlin/ai/okou/android/WorkspaceToolbarChrome.kt"),
     }
 )
 
@@ -39,7 +38,6 @@ STARTED_LIFECYCLE_ALLOWED = frozenset(
 COIL_COMPOSABLE_ALLOWED = frozenset(
     {
         Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorIcon.kt"),
-        Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/CustomConnectorIcon.kt"),
         Path("app/src/main/kotlin/ai/okou/android/auth/WorkspaceLogo.kt"),
         Path("feature/mail/src/main/kotlin/ai/okou/android/chat/MailDraftBody.kt"),
         Path("feature/conversation/src/main/kotlin/ai/okou/android/chat/ChatMessageAttachments.kt"),

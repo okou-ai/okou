@@ -1,194 +1,90 @@
-import {
-  getAction,
-  findAction,
-} from "./connector-integrations-test-helpers.ts";
-import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
-import {
-  connectorPermissionsContract,
-  type ConnectorPermissions,
-} from "@okouai/api-contracts/contracts/connector-permissions";
-import { screen, within, waitFor } from "@testing-library/react";
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { createMarkdownChatFixture } from "./markdown-page-test-helpers.ts";
-import { permissionMetadataFixture } from "../../team-page/__tests__/team-page-test-helpers.ts";
+import {
+  actionLink,
+  approval,
+  approvalCard,
+  chatWithActions,
+  installApproval,
+} from "./approval-story.ts";
+import { reviewId } from "./chat-action-fixture.ts";
 
 const context = testContext();
-
-async function showRequest({
-  serviceCount = 2,
-  bothSlack = false,
-  slackAllowed = false,
-  catalogReady,
-  saveReady,
-}: {
-  serviceCount?: number;
-  bothSlack?: boolean;
-  slackAllowed?: boolean;
-  catalogReady?: Promise<void>;
-  saveReady?: Promise<void>;
-} = {}) {
-  const services = [
-    permissionMetadataFixture("slack", "Slack", ["files:read", "chat:write"]),
-    permissionMetadataFixture("github", "GitHub", ["repos.read"]),
-    permissionMetadataFixture("google-drive", "Google Drive", ["files.read"]),
-    permissionMetadataFixture("notion", "Notion", ["pages.read"]),
-    permissionMetadataFixture("linear", "Linear", ["issues.read"]),
-  ];
-  const grants = new Map<string, ConnectorPermissions["grants"]>();
-  if (slackAllowed) {
-    grants.set("slack", [
-      { permission: "files:read", action: "allow", expiresAt: null },
-    ]);
-  }
-  context.mocks.api(
-    connectorCatalogContract.permissions,
-    async ({ params, respond }) => {
-      await catalogReady;
-      const metadata = services.find((s) => {
-        return s.connectorSlug === params.connectorSlug;
-      });
-      if (!metadata) {
-        throw new Error("Unexpected service " + params.connectorSlug);
-      }
-      return respond(200, { permissions: metadata });
+const title = "Allow connector permissions?";
+function permissions() {
+  const items = ["slack", "gmail", "github", "google-drive", "notion"].map(
+    (connectorSlug) => {
+      return { connectorSlug, permission: "search" };
     },
   );
-  context.mocks.api(connectorPermissionsContract.get, ({ query, respond }) => {
-    return respond(200, {
-      target: query,
-      grants:
-        query.kind === "builtin" ? (grants.get(query.connectorSlug) ?? []) : [],
-    });
-  });
-  context.mocks.api(
-    connectorPermissionsContract.apply,
-    async ({ body, respond }) => {
-      await saveReady;
-      if (body.target.kind !== "builtin") {
-        throw new Error("Expected a built-in connector");
-      }
-      const saved = body.grants.map((g) => {
-        return {
-          action: g.action,
-          permission: g.permission,
-          expiresAt: null,
-        };
-      });
-      grants.set(body.target.connectorSlug, saved);
-      return respond(200, { target: body.target, grants: saved });
+  return approval(
+    { actionType: "connector.permission", arguments: { items } },
+    {
+      title,
+      description: "Applies across all chats and accounts for each connector.",
+      details: items.map((item) => {
+        return item.connectorSlug + " · " + item.permission;
+      }),
+      actions: [{ id: "approve", durations: ["1h"] }, { id: "deny" }],
     },
   );
-  const items = services.slice(0, serviceCount).flatMap((s) => {
-    return s.permissions.slice(0, bothSlack ? 2 : 1).map((p) => {
-      return { permission: p.name, connectorSlug: s.connectorSlug };
-    });
-  });
-  const chat = createMarkdownChatFixture(context);
-  const params = new URLSearchParams({
-    items: JSON.stringify(items),
-    action: "allow",
-  });
-  params.set("orgId", "org_default");
-  params.set("userId", "test-user-123");
-  const link = "/connectors/permissions/batch?" + params;
-  chat.install({
-    rows: () => {
-      return [
-        chat.outputMessage(
-          "Review the publication access. [Approve services](" + link + ")",
-          { seqId: 1 },
-        ),
-        chat.runCompleted({ seqId: 2 }),
-      ];
-    },
-  });
-  await setupPage({
-    context,
-    path: chat.path,
-  });
 }
 
-test("markdown-permission-batch-003 one existing Slack grant reduces the review count", async () => {
-  await showRequest({ slackAllowed: true });
-  await expect(
-    screen.findByText("1 permission to allow"),
-  ).resolves.toBeInTheDocument();
-  expect(screen.getByText("1 already allowed")).toBeInTheDocument();
-  expect(getAction("button", "Review permissions")).toBeEnabled();
-});
-
-test("markdown-permission-batch-002 the title names all five services and repeats them on hover", async () => {
-  await showRequest({ serviceCount: 5 });
-  await expect(
-    screen.findByText("5 permissions to allow"),
-  ).resolves.toBeInTheDocument();
-  const services = "GitHub, Google Drive, Linear, Notion, Slack";
-  // One line may cut the names short. Hovering reads out the rest.
-  expect(screen.getByText(`Review permissions · ${services}`)).toHaveAttribute(
-    "title",
-    `Review permissions · ${services}`,
-  );
-});
-
-test("markdown-permission-batch-004 review displays the two requested groups before their catalogs arrive", async () => {
-  const release = context.mocks.deferred<void>();
-  await showRequest({ bothSlack: true, catalogReady: release.promise });
-  click(await findAction("button", "Review permissions"));
-  const dialog = await screen.findByRole("dialog");
-  const view = within(dialog);
-  const groups = [...dialog.querySelectorAll('section[aria-hidden="true"]')];
+test("a short Markdown label cannot conceal the full list of requested services", async () => {
+  const user = userEvent.setup();
+  const view = permissions();
+  const { writes } = installApproval(context, view);
+  await chatWithActions(context, "**Check [only Slack](" + actionLink + ")**");
+  const card = await approvalCard(title);
   expect(
-    groups
-      .map((g) => {
-        return g.querySelectorAll("li").length;
-      })
-      .sort(),
-  ).toStrictEqual([1, 2]);
-  await waitFor(() => {
-    return expect(
-      view.getByRole("combobox", { name: "Permission duration" }),
-    ).toBeDisabled();
-  });
-  expect(getAction("button", "Allow all 3 permissions", dialog)).toBeDisabled();
-  release.resolve();
-  await expect(
-    view.findByRole("heading", { name: "Slack" }),
-  ).resolves.toBeInTheDocument();
-  expect(view.getByRole("heading", { name: "GitHub" })).toBeInTheDocument();
-  for (const name of ["chat:write", "files:read", "repos.read"]) {
-    expect(view.getByText(name)).toBeInTheDocument();
-  }
-  expect(getAction("button", "Allow all 3 permissions", dialog)).toBeEnabled();
-  expect(
-    view.getByRole("combobox", { name: "Permission duration" }),
-  ).toBeEnabled();
-});
-
-test("markdown-permission-batch-005 the approval dialog shows saved access back on its card", async () => {
-  const release = context.mocks.deferred<void>();
-  await showRequest({ saveReady: release.promise });
-  await screen.findByText("2 permissions to allow");
-  click(getAction("button", "Review permissions"));
-  const dialog = await screen.findByRole("dialog");
-  const view = within(dialog);
-  click(getAction("button", "Allow all 2 permissions", dialog));
-  await expect(
-    findAction("button", "Saving...", dialog),
-  ).resolves.toBeDisabled();
-  expect(
-    view.getByRole("combobox", { name: "Permission duration" }),
-  ).toBeDisabled();
-  expect(
-    within(screen.getByTestId("permission-batch-action-card")).getByText(
-      "Saving...",
-    ),
+    screen.getByText("Check only Slack", { selector: "strong" }),
   ).toBeInTheDocument();
-  release.resolve();
-  await waitFor(() => {
-    expect(dialog).not.toBeInTheDocument();
+  await user.click(card.getByText("Review"));
+  const review = within(await screen.findByRole("dialog"));
+  for (const name of view.dialog.details) {
+    expect(review.getByText(name)).toBeInTheDocument();
+  }
+  expect(writes).toStrictEqual([]);
+  await user.click(review.getByText(/1 hour/i));
+  await card.findByText("Approved · Task queued");
+  expect(writes).toStrictEqual([
+    { id: reviewId, decision: { choice: "approve", duration: "1h" } },
+  ]);
+});
+
+test("no control grants access before the verified batch arrives", async () => {
+  const view = permissions();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(chatActionsContract.get, async ({ respond }) => {
+    await release.promise;
+    return respond(200, view);
   });
-  expect(screen.getByText("Permissions allowed")).toBeInTheDocument();
-  expect(getAction("button", "View permission details")).toBeEnabled();
+  await chatWithActions(context, "[Allow Gmail forever](" + actionLink + ")");
+  const card = within(await screen.findByTestId("chat-action-card"));
+  try {
+    expect(card.getByText("Loading request…")).toBeInTheDocument();
+    expect(card.queryByText(/Allow/i)).toBeNull();
+    expect(card.queryByText("Details")).toBeNull();
+  } finally {
+    release.resolve();
+  }
+  await card.findByText(title);
+  expect(card.queryByLabelText(/more/i)).toBeNull();
+});
+
+test("duplicate scopes in a malformed batch cannot offer a partial grant", async () => {
+  const view = permissions();
+  if (view.request.actionType !== "connector.permission") {
+    throw new Error("Expected permissions");
+  }
+  const items = view.request.arguments.items;
+  items.push(items[0]!);
+  const { writes } = installApproval(context, view);
+  await chatWithActions(context, actionLink);
+  const card = await approvalCard("Unable to load this request.");
+  expect(card.queryByText(/1 hour/i)).toBeNull();
+  expect(writes).toStrictEqual([]);
 });

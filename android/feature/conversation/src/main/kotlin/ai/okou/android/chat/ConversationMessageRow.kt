@@ -294,6 +294,9 @@ fun ConversationMessageRow(
                                 measureFromEnd = if (last) replyHeight else null,
                                 findHighlight = findHighlight?.takeIf { it.messageId == result.id },
                                 links = links,
+                                beforeParsedLayout =
+                                    if (result.streaming) LocalBeforeRichContentResize.current
+                                    else null,
                                 code = codeActions,
                                 actionContext = actionContext,
                                 optionsText = optionsText,

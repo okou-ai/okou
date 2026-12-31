@@ -327,27 +327,3 @@ fun ComposerModelButton(
         }
     }
 }
-
-/** A tonal circle inside the surface: the tray's "Transcribe recording". */
-@Composable
-internal fun ComposerBorderedButton(
-    @DrawableRes icon: Int,
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-) {
-    FilledIconButton(
-        onClick = onClick,
-        enabled = enabled,
-        shape = CircleShape,
-        colors =
-            IconButtonDefaults.filledIconButtonColors(
-                containerColor = tonalControl(),
-                contentColor = LocalOkouColors.current.tokens.foreground,
-            ),
-        modifier = modifier,
-    ) {
-        Icon(painterResource(icon), label, Modifier.size(OkouIconSize.toolbar))
-    }
-}

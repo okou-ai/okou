@@ -1,3 +1,4 @@
+import { readPersonalArtifacts } from "./helpers/personal-artifacts";
 import { createHash, randomUUID } from "node:crypto";
 import { channel } from "node:diagnostics_channel";
 import { onTestFinished } from "vitest";
@@ -331,18 +332,12 @@ describe("private artifact uploads", () => {
         [200],
       ),
     ]);
-    const listed = await accept(
-      api.catalog.list({ headers, query: {} }),
-      [200],
-    );
+    const listed = await readPersonalArtifacts(context, headers);
     await accept(
       api.uploads.complete({ headers, body: { id: prepared.id } }),
       [200],
     );
-    const relisted = await accept(
-      api.catalog.list({ headers, query: {} }),
-      [200],
-    );
+    const relisted = await readPersonalArtifacts(context, headers);
 
     for (const completion of [first, second]) {
       expect(completion.body).toMatchObject({
@@ -351,10 +346,10 @@ describe("private artifact uploads", () => {
         size: 13,
       });
     }
-    expect(listed.body.artifacts).toHaveLength(1);
-    const [artifact] = listed.body.artifacts;
+    expect(listed.artifacts).toHaveLength(1);
+    const [artifact] = listed.artifacts;
     expect(artifact).toMatchObject({ kind: "file" });
-    expect(relisted.body.artifacts).toStrictEqual([
+    expect(relisted.artifacts).toStrictEqual([
       expect.objectContaining({
         id: artifact!.id,
         createdAt: artifact!.createdAt,
@@ -385,20 +380,17 @@ describe("private artifact uploads", () => {
       api.uploads.complete({ headers, body: { id: prepared.id } }),
       [404],
     );
-    const before = await accept(
-      api.catalog.list({ headers, query: {} }),
-      [200],
-    );
+    const before = await readPersonalArtifacts(context, headers);
     storage.upload(prepared.uploadUrl, reportBytes, "text/html");
     await accept(
       api.uploads.complete({ headers, body: { id: prepared.id } }),
       [200],
     );
-    const after = await accept(api.catalog.list({ headers, query: {} }), [200]);
+    const after = await readPersonalArtifacts(context, headers);
 
     expect(missing.status).toBe(404);
-    expect(before.body.artifacts).toStrictEqual([]);
-    expect(after.body.artifacts).toStrictEqual([
+    expect(before.artifacts).toStrictEqual([]);
+    expect(after.artifacts).toStrictEqual([
       expect.objectContaining({ kind: "file", title: "report.html" }),
     ]);
   });
@@ -861,8 +853,8 @@ test("private-artifact-uploads-017 makes a private poster available for an ordin
   );
   expect(cover.body).toMatchObject({ contentType: "image/jpeg", sizeBytes: 4 });
   expect(tail.frames).toStrictEqual(["train"]);
-  const catalog = await accept(api.catalog.list({ headers, query: {} }), [200]);
-  expect(catalog.body.artifacts).toStrictEqual([]);
+  const catalog = await readPersonalArtifacts(context, headers);
+  expect(catalog.artifacts).toStrictEqual([]);
   const other = as(member(actor.orgId));
   await accept(other.references.resolve({ headers, params, query: {} }), [404]);
 });
@@ -874,13 +866,13 @@ test("private-artifact-uploads-018 keeps a single Agent video poster after compl
   const { id } = await uploadVideo(api, storage, "orbit", "artifact");
   await tail.deliver();
   await accept(api.uploads.complete({ headers, body: { id } }), [200]);
-  const catalog = await accept(api.catalog.list({ headers, query: {} }), [200]);
+  const catalog = await readPersonalArtifacts(context, headers);
   const file = await accept(
     api.files.fileUrl({ headers, query: { file_id: id } }),
     [200],
   );
   expect(file.body.previewImageUrl).toMatch(/\.jpg$/);
-  expect(catalog.body.artifacts).toStrictEqual([
+  expect(catalog.artifacts).toStrictEqual([
     expect.objectContaining({ thumbnail: { url: file.body.previewImageUrl } }),
   ]);
   await tail.deliver();
@@ -915,8 +907,8 @@ test("private-artifact-uploads-020 grants only the derivative of a shared video 
   const tail = posterWorker();
   const { url } = await uploadVideo(api, storage, "shared", "artifact");
   await tail.deliver();
-  const catalog = await accept(api.catalog.list({ headers, query: {} }), [200]);
-  const params = { artifactId: catalog.body.artifacts[0]!.id };
+  const catalog = await readPersonalArtifacts(context, headers);
+  const params = { artifactId: catalog.artifacts[0]!.id };
   const reference = new URL(url).pathname.split("/").at(-1) ?? "";
   const viewer = member();
   await accept(
@@ -976,9 +968,9 @@ test("private-artifact-uploads-021 follows a replacement on a shared link while 
   const tail = posterWorker();
   const { id, url } = await uploadVideo(api, storage, "train", "artifact");
   await tail.deliver();
-  const catalog = await accept(api.catalog.list({ headers, query: {} }), [200]);
-  const params = { artifactId: catalog.body.artifacts[0]!.id };
-  const original = catalog.body.artifacts[0]!.thumbnail?.url;
+  const catalog = await readPersonalArtifacts(context, headers);
+  const params = { artifactId: catalog.artifacts[0]!.id };
+  const original = catalog.artifacts[0]!.thumbnail?.url;
   expect(original).toMatch(/\.jpg$/);
   await accept(
     api.access.updateVisibility({

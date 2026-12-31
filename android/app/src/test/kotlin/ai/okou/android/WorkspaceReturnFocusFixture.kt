@@ -95,7 +95,13 @@ internal abstract class WorkspaceReturnFocusFixture : ActivityComposeFixture() {
                 val recovery =
                     if (includeRecovery) {
                         owners.testModel {
-                            AssistantRecoveryModel(api.service, history, controls, { true }, {})
+                            AssistantRecoveryModel(
+                                api.service.settings,
+                                history,
+                                controls,
+                                { true },
+                                {},
+                            )
                         }
                     } else null
                 val composer = owners.testModel {

@@ -8,7 +8,6 @@ import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.api.targetUnavailable
 import ai.okou.android.chat.trimJsWhitespace
@@ -85,7 +84,11 @@ data class ComputerSetupState(
 // A return to the same computer and name starts a new review after any interruption.
 class ComputerDeleteTarget internal constructor(val deviceId: String, val displayName: String)
 
+// Saved rows are presentation only. They cannot enter a session or grant review.
+data class SavedComputer(val id: String, val displayName: String, val osVersion: String)
+
 data class RemoteDeviceDirectoryUiState(
+    val savedComputers: List<SavedComputer> = emptyList(),
     val devices: List<RemoteDeviceItem>? = null,
     val recentAccess: Map<String, Int> = emptyMap(),
     val setup: ComputerSetupState? = null,
@@ -212,6 +215,15 @@ class RemoteDeviceDirectoryModel(
     private val onSessionFailure: (Exception) -> Unit,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(RemoteDeviceDirectoryUiState())
+    private val syncRevision = MutableStateFlow(0L)
+    val computerRefreshes = syncRevision.asStateFlow()
+
+    suspend fun readComputerChanges(since: Long?) = service.syncComputers(since)
+
+    fun showSavedComputers(rows: List<SavedComputer>) {
+        if (authorized()) mutableState.update { it.copy(savedComputers = rows) }
+    }
+
     val uiState = mutableState.asStateFlow()
     internal var editor by mutableStateOf<ComputerEditor?>(null)
         private set
@@ -242,7 +254,6 @@ class RemoteDeviceDirectoryModel(
                 invalidationVersionAtReadStart = directoryInvalidationVersion
                 service.listDevices()
             },
-            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = ::onDirectoryLoaded,
             onFailure = { _, denied -> onDirectoryFailed(denied) },
             onFinish = {
@@ -262,7 +273,6 @@ class RemoteDeviceDirectoryModel(
             canRead = { canLoad() && catalogOpen },
             onStart = ::markCloudRefreshStarted,
             read = { service.cloudComputersUsage() },
-            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = ::onCloudUsageLoaded,
             onFailure = { _, denied -> onCloudUsageFailed(denied) },
             onFinish = {
@@ -1203,6 +1213,7 @@ class RemoteDeviceDirectoryModel(
     }
 
     private fun markDirectoryRefreshStarted() {
+        syncRevision.update { it + 1 }
         if (checkedHosts?.version == invalidationVersionAtReadStart) checkedHosts = null
         accessAtReadStart = mutableState.value.recentAccess.values.maxOrNull() ?: 0
         val startedAt = markContentReadStart(snapshotClock)
@@ -1266,6 +1277,7 @@ class RemoteDeviceDirectoryModel(
                         current.devices?.withSavedPolicyStatus(
                             RemoteDeviceControlPolicy.Saved.Unconfirmed,
                         ),
+                savedComputers = if (denied) emptyList() else current.savedComputers,
                 setup = if (denied) null else current.setup,
                 directoryConfirmedAt = if (denied) null else current.directoryConfirmedAt,
                 directoryRefreshing = false,
