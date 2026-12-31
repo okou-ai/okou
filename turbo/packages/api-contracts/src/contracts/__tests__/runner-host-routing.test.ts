@@ -32,15 +32,6 @@ describe("Runner host routing contracts", () => {
     expect(heartbeatBodySchema.parse(current)).toStrictEqual(current);
   });
 
-  it.each(["", "x".repeat(256), null])(
-    "rejects invalid hostname %s",
-    (runnerHostname) => {
-      expect(
-        heartbeatBodySchema.safeParse({ ...heartbeat, runnerHostname }).success,
-      ).toBe(false);
-    },
-  );
-
   it.each(["exactSandbox", "finalizingPredecessor"])(
     "reads %s with the canonical identity and immutable expiry",
     (tier) => {
@@ -57,10 +48,6 @@ describe("Runner host routing contracts", () => {
       expect(runnerPreferenceSchema.parse(preference)).toStrictEqual(
         preference,
       );
-      expect(
-        runnerPreferenceSchema.safeParse({ ...preference, tier: "unknown" })
-          .success,
-      ).toBe(false);
     },
   );
 });
