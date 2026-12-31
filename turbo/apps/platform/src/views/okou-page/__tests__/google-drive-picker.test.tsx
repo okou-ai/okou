@@ -982,7 +982,7 @@ test("Drive remediation asks to connect the regular Drive account without a temp
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.GoogleDriveOAuthRemediation]: true },
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
   });
   await clickUploadFromDrive();
   await chooseGoogleAccount();
@@ -1026,7 +1026,7 @@ async function selectMemberFiles() {
   await setupPage({
     context,
     path: RUN_PATH,
-    featureSwitches: { [FeatureSwitchKey.GoogleDriveOAuthRemediation]: true },
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
   });
   await selectPersonalFile();
 }
@@ -1188,7 +1188,7 @@ test("leaving a connection dialog preserves the pending file review for its orig
     context,
     ...workspace.pageOptions,
     path: "/chats/" + first.id,
-    featureSwitches: { [FeatureSwitchKey.GoogleDriveOAuthRemediation]: true },
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
   });
   click(continuitySidebarLink(second.id));
   await screen.findByText("Project brief", {

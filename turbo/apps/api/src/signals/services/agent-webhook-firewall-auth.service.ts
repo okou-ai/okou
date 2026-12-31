@@ -1,6 +1,5 @@
 import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import {
-  blocksLegacyFileRoute,
   isLegacyFileConnector,
   workspaceMcpService,
   permitsGmailEndpoint,
@@ -3984,10 +3983,7 @@ async function rejectsFirewallSources(
   return (
     (legacyGmail && workspaceMcpOnly(context)) ||
     sources.some((slug) => {
-      return (
-        isLegacyFileConnector(slug) &&
-        blocksLegacyFileRoute(context, slug, args.body.matchedFirewall)
-      );
+      return isLegacyFileConnector(slug) && workspaceMcpOnly(context, slug);
     })
   );
 }
