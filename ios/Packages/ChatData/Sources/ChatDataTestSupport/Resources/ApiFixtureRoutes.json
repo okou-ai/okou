@@ -44,20 +44,21 @@
 },
 {
   "operations": [
-    {"method":"GET","path":"/api/banking/access-requests/current"},
-    {"method":"POST","path":"/api/banking/workspace/connect-sessions","body":2},
-    {"method":"POST","path":"/api/banking/workspace/grant","body":7},
-    {"method":"POST","path":"/api/banking/workspace/grant/revoke","body":8}
+    {"method":"GET","path":"/api/banking/access-requests/current","query":1},
+    {"method":"POST","path":"/api/banking/workspace/connect-sessions","body":4},
+    {"method":"POST","path":"/api/banking/workspace/grant","body":8},
+    {"method":"POST","path":"/api/banking/workspace/grant/revoke","body":9}
   ],
   "rules": [
+    {"format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$","types":["string"]},
+    {"properties":{"actionId":0},"types":["object"]},
     {"literals":["connect","fix"],"types":["string"]},
     {"maxLength":128,"minLength":1,"trim":true,"types":["string"]},
-    {"properties":{"mode":0,"institutionLoginId":1},"required":["mode"],"types":["object"]},
-    {"format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$","types":["string"]},
-    {"items":3,"minItems":1,"types":["array"]},
+    {"properties":{"mode":2,"institutionLoginId":3},"required":["mode"],"types":["object"]},
+    {"items":0,"minItems":1,"types":["array"]},
     {"literals":["1h","24h","7d","30d"],"types":["string"]},
     {"maxLength":500,"minLength":1,"trim":true,"types":["string"]},
-    {"properties":{"accountIds":4,"duration":5,"purpose":6},"required":["accountIds","duration","purpose"],"types":["object"]},
+    {"properties":{"accountIds":5,"duration":6,"purpose":7},"required":["accountIds","duration","purpose"],"types":["object"]},
     {"properties":{},"types":["object"]}
   ]
 },

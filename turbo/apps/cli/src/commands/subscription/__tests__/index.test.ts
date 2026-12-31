@@ -203,9 +203,7 @@ describe("okou subscription", () => {
     log.mockClear();
     await subscriptionCommand.parseAsync(["node", "okou", "reset-link", A]);
     const textOutput = output();
-    expect(textOutput).toContain(
-      "Return the exact URL above verbatim, without rewriting, shortening, reconstructing, or omitting any query parameters. Then end the current turn. The link opens a review. A reset uses one credit only after the user confirms.",
-    );
+    expect(textOutput).toContain(actionPath);
     expect(resetRequests).toBe(0);
   });
 

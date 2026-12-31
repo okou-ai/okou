@@ -25,7 +25,8 @@ struct ChatApprovalCard: View {
     case "denied": decision = String(localized: "Denied")
     case "expired": decision = String(localized: "Expired")
     case "completed":
-      decision = view.isConnectorAuthorization
+      decision =
+        view.isConnectorAuthorization
         ? String(localized: "Connected") : String(localized: "Completed", table: "Approval")
     default: decision = String(localized: "Cancelled", table: "Approval")
     }
