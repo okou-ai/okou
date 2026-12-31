@@ -161,6 +161,7 @@ fun ConversationMessageRow(
     avatarInset: Dp = 0.dp,
     optionsText: OptionsText? = null,
     externalActions: ConversationExternalActions? = null,
+    measureFromEnd: (() -> MarkdownDemand)? = null,
     failureContent: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
     val message = entry.message
@@ -272,6 +273,13 @@ fun ConversationMessageRow(
                     belowHeader ?: motion.entrance(entry, ConversationEntrance.LatestBody)
                 // A tap belongs to the reply even if a new result moves the artifact to the footer.
                 val turnArtifacts = replyActions?.rememberTurnPresentation(entry.key)
+                // Find scrolls from the bottom of the turn. A hit in an earlier step or card
+                // needs the full height of the final reply below it before we reveal the hit.
+                // The target can outlive both the scroll and the highlight.
+                val replyHeight =
+                    if (findHighlight != null)
+                        measureFromEnd?.expandMarkdownWhen { !findHighlight.target.positioned }
+                    else measureFromEnd
                 Column(Modifier.fillMaxWidth()) {
                     for ((index, result) in entry.results.withIndex()) {
                         val last = result === message
@@ -283,6 +291,7 @@ fun ConversationMessageRow(
                                 artifacts = if (last) turnArtifacts else null,
                                 artifactTurnKey = entry.key,
                                 earlier = if (last) entry.work else emptyList(),
+                                measureFromEnd = if (last) replyHeight else null,
                                 findHighlight = findHighlight?.takeIf { it.messageId == result.id },
                                 links = links,
                                 beforeParsedLayout =
@@ -622,6 +631,7 @@ private fun MessageBody(
     artifacts: ConversationArtifactPresentation? = null,
     artifactTurnKey: String = message.id,
     earlier: List<HistoryMessage> = emptyList(),
+    measureFromEnd: (() -> MarkdownDemand)? = null,
     findHighlight: ConversationFindHighlight? = null,
     links: ConversationLinkActions? = null,
     beforeParsedLayout: (() -> Unit)? = null,
@@ -643,6 +653,7 @@ private fun MessageBody(
     val sourceFocus = artifacts?.restoreKey ?: links?.restoreKey
     val imageRestore = imageFocusReply(sourceFocus) == message.id
     val linkRestore = markdownLinkFocusReply(links?.restoreKey) == message.id
+    val cardRestore = artifactCardFocusTurn(artifacts?.restoreKey) == artifactTurnKey
     val selectionState = remember(message.id) { SelectionState() }
     val userProse = message.role == HistoryRole.User && message.trigger?.singleLine != true
     val userLinks =
@@ -668,6 +679,15 @@ private fun MessageBody(
     val codeRestore = code?.returning?.takeIf { it.target.messageId == message.id }
     val replyFocus = remember { FocusRequester() }
     val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+    // Select All and quote ranges need every selectable. Returning focus can address any block.
+    val markdownHeight = measureFromEnd?.expandMarkdownWhen {
+        imageRestore ||
+            linkRestore ||
+            cardRestore ||
+            codeRestore != null ||
+            keyboardMode ||
+            selectionState.selectedTexts.isNotEmpty()
+    }
     var restoredReplyFocus by remember { mutableStateOf(false) }
     val restoreCodeReply: () -> Unit = {
         if (code != null && codeRestore != null && (!keyboardMode || replyFocus.requestFocus())) {
@@ -734,7 +754,7 @@ private fun MessageBody(
             layoutCurrent &&
             actions.canOpenPreview &&
             actions.hasInlineImages &&
-            artifactCardFocusTurn(actions.restoreKey) == artifactTurnKey &&
+            cardRestore &&
             group.cards.none {
                 it.turnFocusKey(artifactTurnKey) == actions.restoreKey
             }
@@ -870,6 +890,13 @@ private fun MessageBody(
                             Text(block.text, proseModifier, style = style, color = foreground)
                         HistoryBlockKind.Text ->
                             if (markdown != null) {
+                                // Keep the same layout through streaming and re-entry so
+                                // table and code scroll positions keep their saved keys.
+                                val mayHaveMultipleBlocks =
+                                    message.streaming || markdown.parsed[index].size > 1
+                                val useBlockLayout =
+                                    markdownHeight != null &&
+                                        rememberSavedBoolean(mayHaveMultipleBlocks).value
                                 val codeBody =
                                     remember(code, message.id, index, restoreCodeReply) {
                                         code?.let {
@@ -897,6 +924,7 @@ private fun MessageBody(
                                     restoreLinkReply = restoreLinkReply,
                                     proseStartInset = proseStartInset,
                                     externalActions = externalActions,
+                                    measureFromEnd = if (useBlockLayout) markdownHeight else null,
                                 )
                             } else
                                 Text(block.text, proseModifier, style = style, color = foreground)
