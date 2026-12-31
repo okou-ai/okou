@@ -1,4 +1,5 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { getStartedContract } from "@okouai/api-contracts/contracts/get-started";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import {
@@ -119,6 +120,48 @@ test("A new tab opens Home and the next chat replaces just that tab", async () =
     ).toBeNull();
   });
   expect(location.pathname).toBe(notesPath);
+});
+
+test("A running chat keeps its indicator in a background tab until its unread result is opened", async () => {
+  const options = workspace(launchPath);
+  let running = true;
+  context.mocks.api(chatThreadsContract.indicators, ({ respond }) => {
+    return respond(
+      200,
+      running
+        ? {
+            threads: { [launch.id]: "active" },
+            unreadAt: {},
+          }
+        : {
+            threads: { [launch.id]: "unread" },
+            unreadAt: { [launch.id]: "2026-12-30T10:00:00Z" },
+          },
+    );
+  });
+  await setupPage(options);
+  const icon = await findFastControl("button", "Change icon");
+  await waitFor(() => {
+    expect(icon).toHaveAccessibleDescription("Running");
+  });
+
+  await addTab();
+  const background = await tab("Launch plan");
+  await waitFor(() => {
+    expect(background).toHaveAccessibleDescription("Running");
+  });
+
+  running = false;
+  context.mocks.ably.trigger("chatIndicatorsChanged", {});
+  await waitFor(() => {
+    expect(background).toHaveAccessibleDescription("Unread");
+  });
+
+  click(background);
+  await waitFor(() => {
+    expect(background).toHaveAttribute("aria-selected", "true");
+    expect(background).not.toHaveAccessibleDescription("Unread");
+  });
 });
 
 test("Double-clicking the selected label edits the newly selected chat", async () => {

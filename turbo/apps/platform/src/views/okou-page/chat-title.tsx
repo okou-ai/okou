@@ -71,18 +71,32 @@ import {
   openRenameChatThreadDialogForThreadId$,
 } from "../../signals/chat-page/chat-thread-rename.ts";
 
+export function ChatTabSpinner({ compact = false }: { compact?: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "pointer-events-none absolute rounded-full border-(length:--border-width-emphasis) border-sky-600/15 border-t-sky-600 border-r-sky-600 motion-safe:animate-spin",
+        compact ? "size-5.5" : "size-6.5",
+      )}
+    />
+  );
+}
+
 export function ChatTitle({
   threadId,
   title,
   editable,
   readOnly = false,
   emptyTitle,
+  running,
 }: {
   threadId: string;
   title: string | null;
   editable: boolean;
   readOnly?: boolean;
   emptyTitle?: string;
+  running?: boolean;
 }) {
   const { emoji, text } = getChatThreadTitleParts(title);
   const label = readOnly ? title?.trim() : text || emptyTitle;
@@ -106,6 +120,7 @@ export function ChatTitle({
           threadId={threadId}
           title={title}
           emoji={emoji}
+          running={running}
         />
       )}
       {label && (
@@ -148,11 +163,13 @@ function useChatThreadEmojiMenuActions(threadId: string) {
 
 export function ChatThreadEmojiMenuButton({
   overlay = false,
+  running,
   emoji,
   threadId,
   title,
 }: {
   overlay?: boolean;
+  running?: boolean;
   emoji: string | null | undefined;
   threadId: string;
   title: string | null | undefined;
@@ -191,12 +208,20 @@ export function ChatThreadEmojiMenuButton({
                 aria-label={t(($) => {
                   return $.chat.thread.changeIcon;
                 })}
+                aria-description={
+                  running
+                    ? t(($) => {
+                        return $.activity.statuses.running;
+                      })
+                    : undefined
+                }
                 aria-keyshortcuts={ariaShortcut(fixedShortcuts.changeIcon)}
                 variant="quiet"
                 size={overlay ? "icon-2xs" : "icon-xs"}
                 iconSize="md"
                 className={overlay ? "absolute left-1" : "shrink-0"}
               >
+                {running && <ChatTabSpinner />}
                 {overlay ? null : emoji ? (
                   <span
                     aria-hidden="true"

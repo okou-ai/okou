@@ -1,8 +1,17 @@
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { openRenameChatThreadDialogForThreadId$ } from "../../signals/chat-page/chat-thread-rename.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { ChatTitle, ChatThreadEmojiMenuButton } from "./chat-title.tsx";
-import { useGet, useLastLoadable, useSet } from "ccstate-react";
+import {
+  ChatTabSpinner,
+  ChatTitle,
+  ChatThreadEmojiMenuButton,
+} from "./chat-title.tsx";
+import {
+  useGet,
+  useLastLoadable,
+  useLastResolved,
+  useSet,
+} from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   Button,
@@ -30,10 +39,19 @@ import {
   type MainTab,
   type MainTabSelection,
 } from "../../signals/chat-page/main-tabs.ts";
+import { sidebarActiveThreadIds$ } from "../../signals/chat-page/chat-thread-indicators.ts";
+import { sidebarUnreadThreadIds$ } from "../../signals/chat-page/sidebar-unread-threads.ts";
+import {
+  panelCollapsed$,
+  sideChatId$,
+} from "../../signals/chat-page/panel-location.ts";
+import { UnreadIndicator } from "./unread-indicator.tsx";
 import { MainTabStrip } from "./main-tab-strip.tsx";
 
 interface NamedTab extends MainTab {
   readonly title: string;
+  readonly indicator?: "running" | "unread";
+  readonly description?: string;
 }
 
 function tabName(tab: NamedTab, selected = false) {
@@ -46,13 +64,22 @@ function tabName(tab: NamedTab, selected = false) {
       : { emoji: null, text: tab.title };
   return (
     <>
-      {emoji ? (
-        <span aria-hidden className="font-family-emoji shrink-0">
-          {emoji}
-        </span>
-      ) : (
-        <Icon aria-hidden />
-      )}
+      <span
+        aria-hidden
+        className="relative flex size-4 shrink-0 items-center justify-center"
+      >
+        {emoji ? (
+          <span className="font-family-emoji leading-none">{emoji}</span>
+        ) : (
+          <Icon />
+        )}
+        {tab.indicator === "running" && <ChatTabSpinner compact />}
+        {tab.indicator === "unread" && (
+          <span className="pointer-events-none absolute -right-0.5 -bottom-0.5 flex rounded-full ring-1 ring-background">
+            <UnreadIndicator />
+          </span>
+        )}
+      </span>
       <span
         className="truncate"
         data-testid={
@@ -84,17 +111,16 @@ function NewTabButton() {
   );
 }
 
-function MultipleTabs({ selection }: { selection: MainTabSelection }) {
+function useNamedTabs(selection: MainTabSelection) {
   const { t } = useTranslation();
   const projects = useGet(projects$);
   const threads = useGet(chatThreadMetaMap$);
+  const running = useLastResolved(sidebarActiveThreadIds$);
+  const unread = useLastResolved(sidebarUnreadThreadIds$);
+  const sideChatId = useGet(sideChatId$);
+  const collapsed = useGet(panelCollapsed$);
   const creating = useGet(optimisticChatThreadCreateIds$);
-  const openRename = useSet(openRenameChatThreadDialogForThreadId$);
-  const viewSignal = useViewSignal();
-  const activate = useSet(activateMainTab$);
-  const close = useSet(closeMainTab$);
-  const move = useSet(moveMainTab$);
-  const tabs = selection.tabs.map((tab) => {
+  const tabs = selection.tabs.map((tab): NamedTab => {
     const page = tab.page;
     let title: string;
     switch (page.type) {
@@ -110,6 +136,30 @@ function MultipleTabs({ selection }: { selection: MainTabSelection }) {
           t(($) => {
             return $.chat.newChat;
           });
+        if (running?.has(page.threadId)) {
+          return {
+            ...tab,
+            title,
+            indicator: "running",
+            description: t(($) => {
+              return $.activity.statuses.running;
+            }),
+          };
+        }
+        if (
+          tab.id !== selection.active.id &&
+          (collapsed || sideChatId !== page.threadId) &&
+          unread?.has(page.threadId)
+        ) {
+          return {
+            ...tab,
+            title,
+            indicator: "unread",
+            description: t(($) => {
+              return $.chat.sidebar.unread;
+            }),
+          };
+        }
         break;
       }
       case "project": {
@@ -125,14 +175,25 @@ function MultipleTabs({ selection }: { selection: MainTabSelection }) {
     }
     return { ...tab, title };
   });
-  const current = tabs.find((tab) => {
-    return tab.id === selection.active.id;
-  });
   const active = selection.active.page;
   const editable =
     active.type === "chat" &&
     threads.has(active.threadId) &&
     !creating.has(active.threadId);
+  return { tabs, editableChat: editable ? active : null };
+}
+
+function MultipleTabs({ selection }: { selection: MainTabSelection }) {
+  const { t } = useTranslation();
+  const { tabs, editableChat } = useNamedTabs(selection);
+  const openRename = useSet(openRenameChatThreadDialogForThreadId$);
+  const viewSignal = useViewSignal();
+  const activate = useSet(activateMainTab$);
+  const close = useSet(closeMainTab$);
+  const move = useSet(moveMainTab$);
+  const current = tabs.find((tab) => {
+    return tab.id === selection.active.id;
+  });
   return (
     <>
       <MainTabStrip
@@ -148,21 +209,21 @@ function MultipleTabs({ selection }: { selection: MainTabSelection }) {
         renderName={tabName}
         move={move}
         rename={
-          editable
+          editableChat
             ? () => {
                 detach(
-                  openRename(active.threadId, viewSignal),
+                  openRename(editableChat.threadId, viewSignal),
                   Reason.DomCallback,
                 );
               }
             : undefined
         }
         iconAction={
-          editable &&
+          editableChat &&
           current && (
             <ChatThreadEmojiMenuButton
               overlay
-              threadId={active.threadId}
+              threadId={editableChat.threadId}
               title={current.title}
               emoji={getChatThreadTitleParts(current.title).emoji}
             />
@@ -177,6 +238,7 @@ function MultipleTabs({ selection }: { selection: MainTabSelection }) {
               variant="quiet"
               size="icon-sm"
               className="invisible shrink-0 text-muted-foreground group-has-[[data-has-overflow-x]]/main-tabs:visible @max-[26rem]/chat-header:visible @max-[26rem]/chat-header:order-first @max-[26rem]/chat-header:min-w-0 @max-[26rem]/chat-header:w-auto @max-[26rem]/chat-header:shrink @max-[26rem]/chat-header:px-1"
+              aria-description={current?.description}
               aria-label={t(($) => {
                 return $.browserViewer.allTabs;
               })}
@@ -196,6 +258,7 @@ function MultipleTabs({ selection }: { selection: MainTabSelection }) {
             return (
               <DropdownMenuItem
                 key={tab.id}
+                aria-description={tab.description}
                 aria-current={
                   selection.active.id === tab.id ? "page" : undefined
                 }
@@ -216,12 +279,14 @@ function MultipleTabs({ selection }: { selection: MainTabSelection }) {
 function SingleChatTitle({ threadId }: { readonly threadId: string }) {
   const { t } = useTranslation();
   const chat = useGet(chatThreadMetaMap$).get(threadId);
+  const running = useLastResolved(sidebarActiveThreadIds$);
   const creating = useGet(optimisticChatThreadCreateIds$);
   return chat ? (
     <ChatTitle
       threadId={threadId}
       title={chat.title}
       editable={!creating.has(threadId)}
+      running={running?.has(threadId)}
       emptyTitle={t(($) => {
         return $.chat.newChat;
       })}

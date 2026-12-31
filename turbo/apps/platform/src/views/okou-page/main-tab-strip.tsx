@@ -87,7 +87,11 @@ interface TabProps<T> {
 }
 
 export function MainTabStrip<
-  T extends { readonly id: string; readonly title: string },
+  T extends {
+    readonly id: string;
+    readonly title: string;
+    readonly description?: string;
+  },
 >({
   tabs,
   activeId,
@@ -144,6 +148,7 @@ export function MainTabStrip<
                       data-tab-id={tab.id}
                       title={tab.title}
                       aria-label={tab.title}
+                      aria-description={tab.description}
                       className="w-full justify-start px-2 pr-8 text-[13px] before:absolute before:inset-0 focus-visible:ring-inset"
                       onDoubleClick={selected ? rename : undefined}
                       onKeyDown={(event) => {
