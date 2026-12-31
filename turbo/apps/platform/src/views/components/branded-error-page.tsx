@@ -6,18 +6,16 @@ import { ProductBrandMark } from "./product-brand-mark.tsx";
 export function BrandedErrorPage({
   title,
   description,
-  brand = <ProductBrandMark size="compact" />,
   children,
 }: {
   readonly title: string;
   readonly description: string;
-  readonly brand?: ReactNode;
   readonly children?: ReactNode;
 }) {
   return (
     <div className="fixed inset-0 flex h-viewport flex-col items-center overflow-y-auto bg-background pt-safe-offset-8 pr-safe-offset-6 pb-safe-offset-8 pl-safe-offset-6">
       <div className="my-auto flex w-[430px] max-w-full shrink-0 flex-col items-center gap-6">
-        {brand}
+        <ProductBrandMark size="compact" />
         <Card className="w-full rounded-3xl px-6 py-7 sm:p-8" role="alert">
           <div className="flex items-start gap-3">
             <AlertCircle

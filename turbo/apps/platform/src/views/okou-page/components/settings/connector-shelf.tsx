@@ -1,4 +1,3 @@
-import { Toolbar } from "@base-ui/react/toolbar";
 import { useTranslation } from "react-i18next";
 import { ChevronRight } from "lucide-react";
 import { cn } from "@okouai/ui";
@@ -8,7 +7,8 @@ import type {
   ConnectorShelfChip,
 } from "../../../../signals/okou-page/settings/connector-shelves.ts";
 import { ConnectorIcon } from "./connector-icons.tsx";
-import { DIRECTORY_HAIRLINE } from "./connector-card.tsx";
+
+const DIRECTORY_HAIRLINE = "border border-[hsl(var(--gray-400))]";
 
 /**
  * The closing cell. "See all 327" names nothing a reader can act on, so this
@@ -69,23 +69,13 @@ function ConnectorShelfTail({
 /** One shelf: its title, its cells, and the cell that closes it. */
 export function ConnectorShelfSection({
   shelf,
-  columns,
   onOpenCategory,
   children,
-  keyboardNavigation = false,
 }: {
   readonly shelf: ConnectorShelf<PlatformConnectorCatalogStatusItem>;
-  readonly columns: 2 | 3;
   readonly onOpenCategory: (category: string) => void;
   readonly children: React.ReactNode;
-  readonly keyboardNavigation?: boolean;
 }) {
-  const gridClassName = cn(
-    "grid gap-3",
-    columns === 3
-      ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
-      : "grid-cols-1 sm:grid-cols-2",
-  );
   return (
     <div
       className="mb-4 last:mb-0"
@@ -94,22 +84,9 @@ export function ConnectorShelfSection({
       <h3 className="mb-2 text-xs font-medium text-muted-foreground">
         {shelf.label}
       </h3>
-      {keyboardNavigation ? (
-        <Toolbar.Root
-          key={shelf.connectors
-            .map((connector) => {
-              return connector.slug;
-            })
-            .join(",")}
-          aria-label={shelf.label}
-          orientation="vertical"
-          className={gridClassName}
-        >
-          {children}
-        </Toolbar.Root>
-      ) : (
-        <div className={gridClassName}>{children}</div>
-      )}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {children}
+      </div>
       {shelf.tail.length > 0 &&
         shelf.remaining > 0 &&
         shelf.category !== null && (

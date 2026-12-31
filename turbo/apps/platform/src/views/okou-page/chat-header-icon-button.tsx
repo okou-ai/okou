@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from "react";
+import type { ReactNode } from "react";
 import {
   Button,
   cn,
@@ -39,7 +39,6 @@ export function ChatHeaderIconButton({
   label,
   tooltip = label,
   id,
-  ref,
   largeTarget = false,
   usage,
 }: {
@@ -48,7 +47,6 @@ export function ChatHeaderIconButton({
   readonly label: string;
   readonly tooltip?: string;
   readonly id?: string;
-  readonly ref?: Ref<HTMLElement>;
   /** Touch layouts use a 44px target. */
   readonly largeTarget?: boolean;
   readonly usage: ChatHeaderIconButtonUsage;
@@ -57,7 +55,6 @@ export function ChatHeaderIconButton({
   const transitioning = useChatHeaderTransitioning(thread);
   const button = (
     <Button
-      ref={ref}
       {...(id ? { id } : {})}
       type="button"
       variant="quiet"

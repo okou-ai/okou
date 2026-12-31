@@ -677,7 +677,6 @@ function OAuthAccountTableRow({
             <SubscriptionUsageRings
               identity={accessibleIdentity}
               usage={usage}
-              inlinePercent
               className="ml-0 min-w-0 flex-wrap justify-start"
               details={<AccountUsageDetails account={account} />}
             />

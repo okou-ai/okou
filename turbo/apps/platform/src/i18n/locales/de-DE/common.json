@@ -1811,7 +1811,6 @@
       "selectedModelUnavailable": "Das ausgewählte Modell ist nicht verfügbar. Konfigurieren Sie es vor dem Senden.",
       "selectedModelUnavailableToast": "Das ausgewählte Modell ist nicht verfügbar",
       "selectModel": "Modell auswählen",
-      "setAsDefault": "Als Standard festlegen",
       "slashActions": {
         "actions": "Aktionen",
         "archive": "Chat archivieren",
@@ -1839,8 +1838,6 @@
         "hint": "Aktionen und Workflows suchen…"
       },
       "temporarilySwitchTo": "Vorübergehend wechseln zu",
-      "thisChatOnly": "Nur dieser Chat",
-      "ultrafastTemporary": "„Ultraschnell“ lässt sich nicht als Standard festlegen.",
       "useForFutureChats": "Dieses Modell für zukünftige Chats verwenden",
       "useSuggestion": "Diesen Vorschlag verwenden",
       "workflows": {
@@ -1862,12 +1859,6 @@
     "connectorConfirmation": {
       "description": "Prüfe das Konto und die Berechtigungen, bevor du fortfährst.",
       "title": "Konto verbinden"
-    },
-    "connectors": {
-      "directory": {
-        "askAdmin": "Lassen Sie diese Integration von einem Admin freischalten",
-        "openDetailAria": "Details zu {{connector}} öffnen"
-      }
     },
     "documentTitle": "Chat",
     "elicitation": {
@@ -2462,7 +2453,6 @@
       "allowFile": "Für diese Datei immer erlauben",
       "allowRecipient": "Für diesen Empfänger immer erlauben",
       "allowTool": "Dieses Tool immer erlauben",
-      "connectorDenyTitle": "Diese Aktion in {{connectorName}} blockieren?",
       "denied": "Abgelehnt",
       "deny": "Ablehnen",
       "operationTitle": "Diese Aktion in {{connectorName}} erlauben?",

@@ -1,19 +1,14 @@
 import { LoadingSkeleton } from "../../../components/loading-skeleton.tsx";
 import type { ReactNode } from "react";
-import { Toolbar } from "@base-ui/react/toolbar";
 import type { LoadableState } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, Loader2, Plus } from "lucide-react";
-import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts/connector-catalog";
+import { Loader2, Plus } from "lucide-react";
 import type { PlatformConnectorCatalogStatusItem } from "../../../../signals/connector-domain.ts";
-import { Button, cn } from "@okouai/ui";
-import { builtinConnectorCurrentConnectionStatus } from "../../../../signals/okou-page/settings/connectors.ts";
+import { cn } from "@okouai/ui";
 import {
   ConnectorCardAction,
   ConnectorEntryCard,
 } from "./connector-entry-card.tsx";
-import { ChatActionCard, ChatActionCardBody } from "../chat-action-card.tsx";
-import { PermissionResult } from "../permission-card.tsx";
 import { ConnectorIcon } from "./connector-icons.tsx";
 import {
   launchConnectorConnect,
@@ -35,8 +30,7 @@ export function connectorInventoryStatus(
   return "loading";
 }
 
-type AccountsConnectorCardProps = {
-  readonly variant: "accounts";
+type ConnectorCardProps = {
   readonly connector: PlatformConnectorCatalogStatusItem;
   readonly hasAccounts: boolean;
   readonly inventoryStatus: ConnectorInventoryStatus;
@@ -45,191 +39,6 @@ type AccountsConnectorCardProps = {
   readonly manageAccess?: ReactNode;
   readonly onManage: () => void;
 };
-
-type ActionConnectorCardProps = {
-  readonly variant: "action";
-  readonly icon: ReactNode;
-  readonly label: string;
-  readonly description?: ReactNode;
-  readonly connected: boolean;
-  readonly complete: boolean;
-  readonly receipt?: string | null;
-  readonly reconnectRequired: boolean;
-  readonly reviewPermissions?: boolean;
-  readonly error?: ReactNode;
-  readonly busy: boolean;
-  readonly onActivate: () => void;
-};
-
-type DirectoryConnectorCardProps = {
-  readonly variant: "directory";
-  readonly connector: PlatformConnectorCatalogStatusItem;
-  readonly busy: boolean;
-  readonly blocked: boolean;
-  readonly connected: boolean;
-  readonly unavailable?: boolean;
-  readonly connect: ConnectorConnectHandlers;
-  readonly onOpenDetail?: () => void;
-};
-
-type ConnectorCardProps =
-  | DirectoryConnectorCardProps
-  | AccountsConnectorCardProps
-  | ActionConnectorCardProps;
-
-/**
- * `okou-border` as utilities, plus the page-surface recipe inlined. The
- * directory renders through a dialog portal, so it keeps the neutral shadow
- * the way the other portalled surfaces already do; adopting `surfaceVariants`
- * here would newly pick up the gradient-theme elevation and change pixels.
- */
-export const DIRECTORY_HAIRLINE = "border border-[hsl(var(--gray-400))]";
-export const DIRECTORY_SURFACE = cn(
-  "rounded-[1.25rem] bg-card transition-colors",
-  DIRECTORY_HAIRLINE,
-  "shadow-[0_2px_12px_hsl(30_6%_45%/0.05),0_0_0_0.5px_hsl(30_6%_45%/0.025)]",
-);
-
-/** Square container that gives every connector mark the same optical weight. */
-export function ConnectorIconTile({
-  icon,
-  size = "md",
-}: {
-  readonly icon: PublicConnectorCatalogIcon | undefined;
-  readonly size?: "md" | "lg";
-}) {
-  return (
-    <span
-      className={cn(
-        "flex shrink-0 items-center justify-center overflow-hidden rounded-[10px] bg-gray-50",
-        DIRECTORY_HAIRLINE,
-        size === "lg" ? "h-13 w-13 rounded-[14px]" : "h-9 w-9",
-      )}
-    >
-      <ConnectorIcon icon={icon} size={size === "lg" ? 32 : 22} />
-    </span>
-  );
-}
-
-function DirectoryConnectorCard({
-  connector,
-  busy,
-  blocked,
-  connected,
-  unavailable = false,
-  connect,
-  onOpenDetail,
-}: DirectoryConnectorCardProps) {
-  const { t } = useTranslation();
-  const interactive = !busy && !blocked && !unavailable;
-  const status = builtinConnectorCurrentConnectionStatus(connector);
-  const activate = () => {
-    if (!interactive) {
-      return;
-    }
-    if (
-      connected ||
-      (connector.connection !== null && connector.connection !== undefined)
-    ) {
-      onOpenDetail?.();
-      return;
-    }
-    launchConnectorConnect({ connector, ...connect });
-  };
-
-  return (
-    <Toolbar.Button
-      type="button"
-      disabled={!interactive}
-      focusableWhenDisabled={false}
-      aria-busy={busy || undefined}
-      data-connector-slug={connector.slug}
-      aria-label={
-        connected
-          ? t(
-              ($) => {
-                return $.chat.connectors.directory.openDetailAria;
-              },
-              { connector: connector.label },
-            )
-          : t(
-              ($) => {
-                return $.connectors.card.connectAria;
-              },
-              { connector: connector.label },
-            )
-      }
-      className={cn(
-        DIRECTORY_SURFACE,
-        "flex flex-col overflow-hidden text-left focus:bg-state-selected",
-        interactive && "hover:bg-card-hover",
-        unavailable && "opacity-60",
-      )}
-      onClick={activate}
-    >
-      <span className="flex items-center gap-3 px-4 pb-2 pt-3.5">
-        <ConnectorIconTile icon={connector.icon} />
-        <span className="flex min-w-0 flex-1 items-center gap-1.5">
-          <span
-            data-testid="connector-card-label"
-            className="min-w-0 truncate text-sm font-medium text-foreground"
-          >
-            {connector.label}
-          </span>
-        </span>
-        <span
-          className={cn(
-            "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground",
-            !busy && !connected && !unavailable && "border border-border/60",
-          )}
-          aria-hidden="true"
-        >
-          {busy ? (
-            <Loader2 size={16} className="animate-spin" />
-          ) : connected ? (
-            <ChevronRight size={16} />
-          ) : (
-            <Plus size={14} />
-          )}
-        </span>
-      </span>
-      {connected || unavailable ? (
-        <span className="flex h-10 items-center gap-2 border-t border-border/50 px-4 text-xs">
-          <span className="truncate text-muted-foreground">
-            {unavailable
-              ? t(($) => {
-                  return $.chat.connectors.directory.askAdmin;
-                })
-              : status === "unavailable"
-                ? t(($) => {
-                    return $.connectors.accounts.setupUnavailable;
-                  })
-                : status === "scope-mismatch"
-                  ? t(($) => {
-                      return $.connectors.card.updatePermissions;
-                    })
-                  : status === "reconnect-required"
-                    ? t(($) => {
-                        return $.connectors.card.connectionExpired;
-                      })
-                    : t(($) => {
-                        return $.connectors.card.connected;
-                      })}
-          </span>
-        </span>
-      ) : (
-        <span className="px-4 pb-3.5">
-          <span
-            data-testid="connector-help-text"
-            className="line-clamp-2 text-xs text-muted-foreground"
-          >
-            {connector.description}
-          </span>
-        </span>
-      )}
-    </Toolbar.Button>
-  );
-}
 
 export function ConnectorMembershipText({
   connected,
@@ -265,7 +74,7 @@ export function ConnectorMembershipText({
   );
 }
 
-function AccountsConnectorCard({
+export function ConnectorCard({
   connector,
   hasAccounts,
   inventoryStatus,
@@ -273,7 +82,7 @@ function AccountsConnectorCard({
   connect,
   manageAccess,
   onManage,
-}: AccountsConnectorCardProps) {
+}: ConnectorCardProps) {
   const { t } = useTranslation();
   const ready = inventoryStatus === "ready";
   const canActivate = !busy && ready;
@@ -353,84 +162,4 @@ function AccountsConnectorCard({
       footer={connector.slug === "mercury" ? <MercuryDisclosure /> : undefined}
     />
   );
-}
-
-function ActionConnectorCard({
-  icon,
-  label,
-  description,
-  connected,
-  complete,
-  receipt,
-  reconnectRequired,
-  reviewPermissions,
-  error,
-  busy,
-  onActivate,
-}: ActionConnectorCardProps) {
-  const { t } = useTranslation();
-  const actionLabel = reviewPermissions
-    ? t(($) => {
-        return $.connectors.card.reviewPermissions;
-      })
-    : reconnectRequired
-      ? t(($) => {
-          return $.connectors.actions.reconnect;
-        })
-      : connected
-        ? t(($) => {
-            return $.chat.actions.continue;
-          })
-        : t(($) => {
-            return $.connectors.actions.connect;
-          });
-
-  return (
-    <ChatActionCard
-      data-slot="connector-card"
-      data-testid="connector-action-card"
-    >
-      <ChatActionCardBody
-        icon={icon}
-        title={<span data-testid="connector-card-label">{label}</span>}
-        description={description}
-        error={error}
-      >
-        {receipt ? (
-          <span
-            role="status"
-            className="shrink-0 text-sm text-muted-foreground"
-          >
-            {receipt}
-          </span>
-        ) : complete ? (
-          <PermissionResult allowed>
-            {t(($) => {
-              return $.connectors.card.connected;
-            })}
-          </PermissionResult>
-        ) : (
-          <Button
-            type="button"
-            disabled={busy}
-            pending={busy}
-            onClick={onActivate}
-            className="shrink-0 px-3"
-          >
-            {actionLabel}
-          </Button>
-        )}
-      </ChatActionCardBody>
-    </ChatActionCard>
-  );
-}
-
-export function ConnectorCard(props: ConnectorCardProps) {
-  if (props.variant === "directory") {
-    return <DirectoryConnectorCard {...props} />;
-  }
-  if (props.variant === "accounts") {
-    return <AccountsConnectorCard {...props} />;
-  }
-  return <ActionConnectorCard {...props} />;
 }

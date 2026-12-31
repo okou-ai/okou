@@ -1809,7 +1809,6 @@
       "selectedModelUnavailable": "Model yang dipilih tidak tersedia. Konfigurasikan sebelum mengirim.",
       "selectedModelUnavailableToast": "Model yang dipilih tidak tersedia",
       "selectModel": "Pilih model",
-      "setAsDefault": "Jadikan default",
       "slashActions": {
         "actions": "Tindakan",
         "archive": "Arsipkan obrolan",
@@ -1837,8 +1836,6 @@
         "hint": "Cari tindakan dan alur kerja…"
       },
       "temporarilySwitchTo": "Beralih sementara ke",
-      "thisChatOnly": "Hanya chat ini",
-      "ultrafastTemporary": "“Supercepat” tidak dapat dijadikan mode default.",
       "useForFutureChats": "Gunakan ini untuk chat berikutnya",
       "useSuggestion": "Gunakan saran ini",
       "workflows": {
@@ -1860,12 +1857,6 @@
     "connectorConfirmation": {
       "description": "Periksa akun dan izin sebelum melanjutkan.",
       "title": "Hubungkan akun"
-    },
-    "connectors": {
-      "directory": {
-        "askAdmin": "Minta admin untuk mengaktifkan",
-        "openDetailAria": "Buka detail {{connector}}"
-      }
     },
     "documentTitle": "Chat",
     "elicitation": {
@@ -2449,7 +2440,6 @@
       "allowFile": "Selalu izinkan untuk file ini",
       "allowRecipient": "Selalu izinkan untuk penerima ini",
       "allowTool": "Selalu izinkan alat ini",
-      "connectorDenyTitle": "Blokir tindakan ini di {{connectorName}}?",
       "denied": "Ditolak",
       "deny": "Tolak",
       "operationTitle": "Izinkan tindakan ini di {{connectorName}}?",
