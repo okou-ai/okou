@@ -32,34 +32,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      release: ${{ steps.detect.outputs.release }}
+      target: ${{ steps.detect.outputs.target }}
     steps:
-      - name: Detect a release commit in this push
+      - name: Identify the release commit in this push
         id: detect
-        env:
-          COMMIT_MESSAGES: ${{ toJSON(github.event.commits.*.message) }}
-          HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           set -euo pipefail
-
-          subjects=$(jq -r 'if length == 0 then empty else .[] | split("\n")[0] end' <<<"$COMMIT_MESSAGES")
-          if [ -z "$subjects" ]; then
-            subjects=$(printf '%s\n' "$HEAD_COMMIT_MESSAGE" | head -1)
-          fi
-
-          release=false
-          while IFS= read -r subject; do
-            case "$subject" in
-            'chore: release'*) release=true ;;
-            esac
-          done <<<"$subjects"
-
-          echo "release=$release" >> "$GITHUB_OUTPUT"
-          echo "release commit in this push: $release"
+          target=$(jq -r '
+            if (.commits | length) > 0 then .commits else [.head_commit] end
+            | map(select(.message | startswith("chore: release")))
+            | if length > 1 then error("Multiple release commits in this push")
+              else .[0].id // "" end
+          ' "$GITHUB_EVENT_PATH")
+          echo "target=$target" >> "$GITHUB_OUTPUT"
 
   queue-production-deploy:
     needs: detect-release-commit
-    if: ${{ needs.detect-release-commit.outputs.release == 'true' }}
+    if: ${{ needs.detect-release-commit.outputs.target != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
     permissions:
@@ -74,14 +63,99 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash .github/scripts/wait-production-deploy-queue.sh
 
-  release-please:
+  # Keep the write separate so rerunning a failed verification reuses its
+  # successful creation result even after release-please removes the PR label.
+  create-releases:
     needs: [detect-release-commit, queue-production-deploy]
     runs-on: ubuntu-latest
-    if: ${{ needs.detect-release-commit.outputs.release == 'true' }}
+    if: ${{ needs.detect-release-commit.outputs.target != '' }}
     outputs:
       releases_created: ${{ steps.release.outputs.releases_created }}
-      release_target: ${{ steps.release-target.outputs.sha }}
-      release_tags: ${{ steps.release-tags.outputs.tags }}
+      paths_released: ${{ steps.release.outputs.paths_released }}
+      release_shas: >-
+        [
+          ${{ toJSON(steps.release.outputs['ios--sha']) }},
+          ${{ toJSON(steps.release.outputs['android--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/ably-subscriber--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/api-contracts--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/guest-agent--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/guest-agent-tests--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/guest-telemetry--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/guest-contracts--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/guest-storage-apply--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/guest-init--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/claude-mock--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/codex-mock--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/guest-state-restore--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/runner-rpc-client--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/guest-tool-exec--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/guest-task-exec--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/guest-write-file--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/guest-home-mount--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/linux-mountinfo--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/nbd-cow--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/process-control-ipc--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/process-launch--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/runner--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/runner-browser--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/runner-executor--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/runner-host--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/runner-lifecycle--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/runner-network--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/runner-provider--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/runner-remote--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/runner-storage--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/runner-supervisor--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/runner-types--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/sandbox--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/sandbox-firecracker--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/sandbox-mock--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/shell-quote--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/runner-rpc-proto--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/tracing-test-support--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/cli-test-support--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/guest-control-server--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/guest-control-client--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/guest-control-proto--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/guest-control-tests--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/okou-node--sha']) }},
+          ${{ toJSON(steps.release.outputs['crates/okou-node-android--sha']) }},
+          ${{ toJSON(steps.release.outputs['turbo/apps/api--sha']) }},
+          ${{ toJSON(steps.release.outputs['turbo/apps/browser-extension--sha']) }},
+          ${{ toJSON(steps.release.outputs['turbo/apps/desktop-browser-extension--sha']) }},
+          ${{ toJSON(steps.release.outputs['turbo/apps/cli--sha']) }},
+          ${{ toJSON(steps.release.outputs['desktop--sha']) }},
+          ${{ toJSON(steps.release.outputs['turbo/apps/host-worker--sha']) }},
+          ${{ toJSON(steps.release.outputs['turbo/apps/platform--sha']) }},
+          ${{ toJSON(steps.release.outputs['turbo/apps/app-worker--sha']) }},
+          ${{ toJSON(steps.release.outputs['turbo/packages/api-contracts--sha']) }},
+          ${{ toJSON(steps.release.outputs['turbo/packages/browser-extension-client--sha']) }},
+          ${{ toJSON(steps.release.outputs['turbo/packages/connectors--sha']) }},
+          ${{ toJSON(steps.release.outputs['turbo/packages/core--sha']) }},
+          ${{ toJSON(steps.release.outputs['turbo/packages/db--sha']) }},
+          ${{ toJSON(steps.release.outputs['turbo/packages/pi-agent-runtime--sha']) }},
+          ${{ toJSON(steps.release.outputs['turbo/packages/ui--sha']) }}
+        ]
+    steps:
+      - uses: okou-ai/release-please-action@9d88edc37d41b22dcc46ab3fb56f19aec0e8b3d2 # v5.0.0-okou
+        id: release
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          skip-github-pull-request: true
+
+  release-please:
+    needs: [detect-release-commit, create-releases]
+    if: ${{ needs.create-releases.outputs.releases_created == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      releases_created: ${{ steps.release.outputs.releases_created }}
+      release_target: ${{ steps.release.outputs.release_target }}
+      release_tags: ${{ steps.release.outputs.release_tags }}
       api_release_created: ${{ steps.release.outputs['turbo/apps/api--release_created'] }}
       core_release_created: ${{ steps.release.outputs['turbo/packages/core--release_created'] }}
       api_contracts_release_created: ${{ steps.release.outputs['turbo/packages/api-contracts--release_created'] }}
@@ -117,13 +191,25 @@ jobs:
       app_worker_version: ${{ steps.release.outputs['turbo/apps/app-worker--version'] }}
       desktop_version: ${{ steps.release.outputs['desktop--version'] }}
     steps:
-      - uses: okou-ai/release-please-action@9d88edc37d41b22dcc46ab3fb56f19aec0e8b3d2 # v5.0.0-okou
-        id: release
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          config-file: release-please-config.json
-          manifest-file: .release-please-manifest.json
-          skip-github-pull-request: true
+          ref: ${{ needs.detect-release-commit.outputs.target }}
+          fetch-depth: 2
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/scripts/release/resolve-release-inputs.py
+            /.release-please-manifest.json
+            /release-please-config.json
+            /turbo/*/*/package.json
+            /crates/*/Cargo.toml
+
+      - name: Verify all releases for the deployment
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_SHAS: ${{ needs.create-releases.outputs.release_shas }}
+          PATHS_RELEASED: ${{ needs.create-releases.outputs.paths_released }}
+        run: python3 .github/scripts/release/resolve-release-inputs.py
 
       - name: Resolve App deployment release
         id: app-release
@@ -161,213 +247,6 @@ jobs:
             echo "tag=$release_tag"
             echo "version=$version"
           } >> "$GITHUB_OUTPUT"
-
-      - name: Resolve release target
-        id: release-target
-        if: ${{ steps.release.outputs.releases_created == 'true' }}
-        env:
-          RELEASE_SHAS: >-
-            [
-              ${{ toJSON(steps.release.outputs['ios--sha']) }},
-              ${{ toJSON(steps.release.outputs['android--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/ably-subscriber--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/api-contracts--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-agent--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-agent-tests--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-telemetry--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-contracts--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-storage-apply--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-init--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/claude-mock--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/codex-mock--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-state-restore--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/runner-rpc-client--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-tool-exec--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-task-exec--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-write-file--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-home-mount--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/linux-mountinfo--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/nbd-cow--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/process-control-ipc--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/process-launch--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/runner--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/runner-browser--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/runner-executor--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/runner-host--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/runner-lifecycle--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/runner-network--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/runner-provider--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/runner-remote--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/runner-storage--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/runner-supervisor--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/runner-types--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/sandbox--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/sandbox-firecracker--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/sandbox-mock--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/shell-quote--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/runner-rpc-proto--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/tracing-test-support--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/cli-test-support--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-control-server--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-control-client--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-control-proto--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-control-tests--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/okou-node--sha']) }},
-              ${{ toJSON(steps.release.outputs['crates/okou-node-android--sha']) }},
-              ${{ toJSON(steps.release.outputs['turbo/apps/api--sha']) }},
-              ${{ toJSON(steps.release.outputs['turbo/apps/browser-extension--sha']) }},
-              ${{ toJSON(steps.release.outputs['turbo/apps/desktop-browser-extension--sha']) }},
-              ${{ toJSON(steps.release.outputs['turbo/apps/cli--sha']) }},
-              ${{ toJSON(steps.release.outputs['desktop--sha']) }},
-              ${{ toJSON(steps.release.outputs['turbo/apps/host-worker--sha']) }},
-              ${{ toJSON(steps.release.outputs['turbo/apps/platform--sha']) }},
-              ${{ toJSON(steps.release.outputs['turbo/apps/app-worker--sha']) }},
-              ${{ toJSON(steps.release.outputs['turbo/packages/api-contracts--sha']) }},
-              ${{ toJSON(steps.release.outputs['turbo/packages/browser-extension-client--sha']) }},
-              ${{ toJSON(steps.release.outputs['turbo/packages/connectors--sha']) }},
-              ${{ toJSON(steps.release.outputs['turbo/packages/core--sha']) }},
-              ${{ toJSON(steps.release.outputs['turbo/packages/db--sha']) }},
-              ${{ toJSON(steps.release.outputs['turbo/packages/pi-agent-runtime--sha']) }},
-              ${{ toJSON(steps.release.outputs['turbo/packages/ui--sha']) }}
-            ]
-        run: |
-          set -euo pipefail
-
-          release_target=$(
-            jq -er '
-              map(select(. != null and . != ""))
-              | map(
-                  if type != "string" then
-                    error("release-please returned non-string release SHA: " + tostring)
-                  elif test("^[0-9a-f]{40}$") then
-                    .
-                  else
-                    error("release-please returned invalid release SHA: " + .)
-                  end
-                )
-              | unique
-              | if length == 1 then
-                  .[0]
-                elif length == 0 then
-                  error("release-please returned no release SHA")
-                else
-                  error(
-                    "release-please returned multiple release SHAs: " +
-                    join(", ")
-                  )
-                end
-            ' <<<"$RELEASE_SHAS"
-          )
-
-          echo "sha=$release_target" >> "$GITHUB_OUTPUT"
-
-      - name: Resolve current release tags
-        id: release-tags
-        if: ${{ steps.release.outputs.releases_created == 'true' }}
-        env:
-          RELEASE_TAGS: >-
-            [
-              ${{ toJSON(steps.release.outputs['ios--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['android--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/ably-subscriber--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/api-contracts--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-agent--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-agent-tests--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-telemetry--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-contracts--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-storage-apply--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-init--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/claude-mock--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/codex-mock--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-state-restore--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/runner-rpc-client--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-tool-exec--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-task-exec--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-write-file--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-home-mount--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/linux-mountinfo--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/nbd-cow--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/process-control-ipc--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/process-launch--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/runner--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/runner-browser--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/runner-executor--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/runner-host--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/runner-lifecycle--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/runner-network--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/runner-provider--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/runner-remote--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/runner-storage--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/runner-supervisor--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/runner-types--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/sandbox--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/sandbox-firecracker--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/sandbox-mock--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/shell-quote--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/runner-rpc-proto--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/tracing-test-support--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/cli-test-support--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-control-server--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-control-client--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-control-proto--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/guest-control-tests--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/okou-node--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['crates/okou-node-android--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['turbo/apps/api--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['turbo/apps/browser-extension--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['turbo/apps/desktop-browser-extension--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['turbo/apps/cli--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['desktop--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['turbo/apps/host-worker--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['turbo/apps/platform--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['turbo/apps/app-worker--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['turbo/packages/api-contracts--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['turbo/packages/browser-extension-client--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['turbo/packages/connectors--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['turbo/packages/core--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['turbo/packages/db--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['turbo/packages/pi-agent-runtime--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['turbo/packages/ui--tag_name']) }}
-            ]
-          DESKTOP_RELEASE_CREATED: ${{ steps.release.outputs['desktop--release_created'] }}
-          DESKTOP_VERSION: ${{ steps.release.outputs['desktop--version'] }}
-        run: |
-          set -euo pipefail
-
-          derived_release_tags='[]'
-          if [ "$DESKTOP_RELEASE_CREATED" = "true" ]; then
-            derived_release_tags=$(jq -nc \
-              --arg tag "okou-desktop-v${DESKTOP_VERSION}" \
-              '[$tag]')
-          fi
-
-          release_tags=$(
-            jq -ce --argjson derived_release_tags "$derived_release_tags" '
-              (. + $derived_release_tags)
-              | map(select(. != null and . != ""))
-              | map(
-                  if type != "string" then
-                    error("release-please returned non-string release tag: " + tostring)
-                  elif test("^.+-v[0-9]") then
-                    .
-                  else
-                    error("release-please returned invalid release tag: " + .)
-                  end
-                )
-              | if length == 0 then
-                  error("release-please returned no release tag")
-                elif length != (unique | length) then
-                  error(
-                    "release-please returned duplicate release tags: " +
-                    (group_by(.) | map(select(length > 1) | .[0]) | join(", "))
-                  )
-                else
-                  .
-                end
-            ' <<<"$RELEASE_TAGS"
-          )
-
-          echo "tags=$release_tags" >> "$GITHUB_OUTPUT"
 
   validate-db-release-coupling:
     needs: release-please
@@ -893,7 +772,7 @@ jobs:
   # push head, and release-please will independently confirm its SHA.
   select-ios-archive:
     needs: detect-release-commit
-    if: needs.detect-release-commit.outputs.release == 'true'
+    if: needs.detect-release-commit.outputs.target != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
