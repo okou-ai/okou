@@ -194,8 +194,6 @@ export const threadNodeRegistrationResponseSchema = object({
     object({ kid: string(), publicKey: string().regex(/^[A-Za-z0-9_-]{43}$/) }),
   ),
   v3Channel: string().min(1),
-  /** This API wakes the registered Run over its private channel on first dial. */
-  relayOnDemand: literal(true),
   subject: string().min(1),
   irohRelays: array(irohRelayUrlSchema).min(1),
   irohRelayToken: string().min(1),

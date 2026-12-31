@@ -119,34 +119,15 @@ describe("/api/feature-switches", () => {
     });
     expect(enabledKeys).toContain(realAgent);
     expect(enabledKeys).not.toContain(FeatureSwitchKey.WorkflowAsSkills);
-    const appEnabled = await accept(
-      api().enabled({ headers, extraHeaders: app }),
-      [200],
-    );
-    expect(appEnabled.body.enabled).toStrictEqual([
-      ...enabledKeys,
-      "artifactLocalSync",
-      "remoteDeviceLocalSync",
-      "connectorLocalSync",
-      "composerWebsiteCategories",
-      "developerOnboarding",
-      "holidayTemplates",
-      "newyear",
-      "smoothMailDraftExpansion",
-      "terminalColorThemes",
-      "composerImageCategories",
-      "presentationColorThemes",
-      "markdownHtmlPreview",
-    ]);
-    await expect(read(app)).resolves.toStrictEqual(initial);
-    const registeredOnlyClients: readonly Record<string, string>[] = [
+    const directoryClients = [
+      app,
       {
         [CLIENT_TYPE_HEADER]: CLIENT_TYPE_ANDROID,
         [CLIENT_VERSION_HEADER]:
           androidClientCompatibility.minimumSupportedVersion,
       },
     ];
-    for (const extraHeaders of registeredOnlyClients) {
+    for (const extraHeaders of directoryClients) {
       const enabled = await accept(
         api().enabled({ headers, extraHeaders }),
         [200],

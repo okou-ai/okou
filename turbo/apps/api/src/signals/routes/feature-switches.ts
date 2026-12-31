@@ -153,33 +153,12 @@ const enabledFeatureSwitchesResponse$ = command(
         "connectorLocalSync",
       );
     }
-    if (clientType === CLIENT_TYPE_APP) {
-      // Old Web -> new API: open tabs interpret a missing key as disabled.
-      // Remove these entries once the replacement Web build is live and
-      // the enforced Web floor excludes all earlier readers (including #60590).
-      enabled.push(
-        "composerWebsiteCategories",
-        "developerOnboarding",
-        "holidayTemplates",
-        "newyear",
-        "smoothMailDraftExpansion",
-        "terminalColorThemes",
-      );
-    }
-    // Web and iOS read membership at startup. Retire these entries once both
-    // enforced floors exclude the last builds with gated composer controls.
-    if (clientType === CLIENT_TYPE_APP || clientType === CLIENT_TYPE_IOS) {
+    if (clientType === CLIENT_TYPE_IOS) {
+      // Keep the startup keys in sync with the iOS Lab refresh above.
       enabled.push("composerImageCategories", "presentationColorThemes");
     }
-    if (clientType !== CLIENT_TYPE_ANDROID && clientType !== CLIENT_TYPE_CLI) {
-      // Surface: old app -> API. Pre-cleanup Web, iOS, and unidentified builds
-      // treat a missing markdownHtmlPreview entry as disabled. Android follows
-      // its pre-launch floor policy without a shim. Remove after replacement
-      // Web and iOS builds are live and enforced floors exclude older readers (#60592).
-      enabled.push("markdownHtmlPreview");
-    }
     if (!usesRegisteredSwitchesOnly(clientType)) {
-      enabled.push("mailBatchSend", "mailBounceStatus");
+      enabled.push("markdownHtmlPreview", "mailBatchSend", "mailBounceStatus");
       if (clientType === CLIENT_TYPE_IOS) {
         // Installed iOS builds still gate Computers and its composer entries.
         // Retire these keys when the iOS floors exclude those readers (#58202).
