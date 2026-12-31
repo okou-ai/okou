@@ -1,3 +1,4 @@
+import { workspaceReplacements } from "@okouai/connectors/connector-catalog/artifacts/google-workspace";
 import { connectors } from "@okouai/db/runtime/connector";
 import {
   connectorCatalog,
@@ -16,10 +17,8 @@ import { currentCatalogSchema } from "./connector-catalog-columns";
 import { customConnectorVisibleTo } from "./custom-connector-access";
 import { createUserFeatureSwitchContext } from "./feature-switches.service";
 import {
-  hasLegacyWorkspaceSkill,
   isLegacyFileConnector,
-  googleAgentAccess,
-  hidesLegacyWorkspaceSkill,
+  workspaceMcpOnly,
 } from "./google-workspace-access";
 import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
 import type { ConnectorMember } from "./member-connector-selection";
@@ -160,17 +159,16 @@ export function connectorWhisperCandidates(owner$: Computed<ConnectorMember>) {
       .with(accounts)
       .select()
       .from(candidates.as("candidates"));
-    const access = rows.some((row) => {
-      return hasLegacyWorkspaceSkill(row.slug) && row.hasSkill;
-    })
-      ? googleAgentAccess(await get(features$))
-      : undefined;
+    const mcpOnly =
+      rows.some((row) => {
+        return row.hasSkill && workspaceReplacements.has(row.slug);
+      }) && workspaceMcpOnly(await get(features$));
     return {
       hasMcp: rows.some((row) => {
         return row.isMcp;
       }),
       skills: rows.flatMap(({ slug, label, description, hasSkill }) => {
-        return hasSkill && !(access && hidesLegacyWorkspaceSkill(slug, access))
+        return hasSkill && !(mcpOnly && workspaceReplacements.has(slug))
           ? [{ slug, label, description }]
           : [];
       }),
@@ -186,10 +184,7 @@ export function connectedSkillBundle(
   return computed(async (get) => {
     const db = get(db$);
     const { slug } = await get(query$);
-    if (
-      isLegacyFileConnector(slug) &&
-      hidesLegacyWorkspaceSkill(slug, googleAgentAccess(await get(features$)))
-    ) {
+    if (isLegacyFileConnector(slug) && workspaceMcpOnly(await get(features$))) {
       return undefined;
     }
     const owner = get(owner$);

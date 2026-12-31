@@ -92,8 +92,8 @@ final class ElicitationStore {
       var state = try get(model)
       state.submitted = try get(answered)
       if let featureSwitches {
-        let key = WorkspaceApprovalAction.remediationKey(source: state.pending?.form.source)
-        state.googleReviewEnabled = try get(featureSwitches).switches?.isEnabled(key) == true
+        state.googleReviewEnabled =
+          try get(featureSwitches).switches?.isEnabled("_googleOAuthRemediation") == true
       }
       return state
     }

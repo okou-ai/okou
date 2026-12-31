@@ -59,14 +59,6 @@ struct WorkspaceApprovalAction {
     }
   }
 
-  static func remediationKey(source: String?) -> String {
-    switch source {
-    case "google-docs", "google-workspace-docs-mcp": "_googleDocsOAuthRemediation"
-    case "google-sheets", "google-workspace-sheets-mcp": "_googleSheetsOAuthRemediation"
-    default: "_googleOAuthRemediation"
-    }
-  }
-
   static func isGmail(_ slug: String) -> Bool {
     slug == "google-gmail-mcp" || slug == "gmail"
   }
