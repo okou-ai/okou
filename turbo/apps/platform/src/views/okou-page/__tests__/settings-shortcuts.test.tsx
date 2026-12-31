@@ -94,6 +94,11 @@ test("installed Mac records a binding, rejects duplicates and immediately retire
   expect(getAction("button", "Save")).toBeDisabled();
   await user.keyboard("{Meta>}{Shift>}b{/Shift}{/Meta}");
   expect(screen.getByRole("alert")).toHaveTextContent("Toggle right panel");
+  await user.keyboard("{Meta>}{Shift>}{ArrowUp}{/Shift}{/Meta}");
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "reserved or unsupported",
+  );
+  expect(getAction("button", "Save")).toBeDisabled();
   await user.keyboard("{Meta>}j{/Meta}");
   click(getAction("button", "Save"));
   await within(settings).findByLabelText(/Reset Toggle sidebar/);
