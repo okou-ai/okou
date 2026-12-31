@@ -167,7 +167,7 @@ export interface AgentRunContextSignals {
   readonly connectors$: Computed<Promise<BootstrapConnectorData>>;
 }
 
-export interface BootstrapConnectorData {
+interface BootstrapConnectorData {
   readonly connectorAccounts: readonly BootstrapConnectorAccount[];
   readonly connectorSources: readonly ConnectorSourceResult[];
 }
@@ -611,9 +611,7 @@ export const bootstrapEnvironmentRowSchema = object({
   catalogEntries: bootstrapCatalogEntriesSchema,
 });
 
-export type BootstrapEnvironmentRow = zInfer<
-  typeof bootstrapEnvironmentRowSchema
->;
+type BootstrapEnvironmentRow = zInfer<typeof bootstrapEnvironmentRowSchema>;
 
 export type BootstrapEnvironmentSnapshot = ReturnType<
   typeof materializeBootstrapEnvironmentSnapshot

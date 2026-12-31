@@ -7,7 +7,7 @@ import {
   pgTimestampWithoutTimezoneToDateSchema,
 } from "../../lib/db-raw-rows";
 
-export type ChatEventAppendConflict = "none" | "any" | "id" | "run-lifecycle";
+type ChatEventAppendConflict = "none" | "any" | "id" | "run-lifecycle";
 export interface ChatEventRelationSource {
   readonly orgId: string;
   readonly userId: string;

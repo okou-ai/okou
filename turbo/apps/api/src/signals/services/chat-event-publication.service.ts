@@ -9,7 +9,7 @@ import { settle } from "../utils";
 
 const L = logger("chat:event-publication");
 
-export interface ChatEventPublicationScope {
+interface ChatEventPublicationScope {
   readonly userId: string;
   readonly orgId: string;
   readonly threadId: string;

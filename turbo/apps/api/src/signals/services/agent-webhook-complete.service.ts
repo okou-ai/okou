@@ -66,7 +66,7 @@ interface CompleteAgentRunInput {
   readonly body: WebhookCompleteBody;
 }
 
-export interface TerminalSideEffectsInput {
+interface TerminalSideEffectsInput {
   readonly kind: "terminal";
   readonly firstTerminalTransition: boolean;
   readonly runId: string;
@@ -83,7 +83,7 @@ export interface TerminalSideEffectsInput {
   };
 }
 
-export interface CancellationRecoverySideEffectsInput {
+interface CancellationRecoverySideEffectsInput {
   readonly kind: "cancellation-recovery";
   readonly runId: string;
   readonly orgId: string;
@@ -92,7 +92,7 @@ export interface CancellationRecoverySideEffectsInput {
   readonly chatEventsAppended: boolean;
 }
 
-export interface DeliveryFinalizationSideEffectsInput {
+interface DeliveryFinalizationSideEffectsInput {
   readonly kind: "delivery-finalization";
   readonly runId: string;
   readonly orgId: string;
@@ -101,7 +101,7 @@ export interface DeliveryFinalizationSideEffectsInput {
   readonly chatEventsAppended: boolean;
 }
 
-export type CompleteSideEffectsInput =
+type CompleteSideEffectsInput =
   | TerminalSideEffectsInput
   | CancellationRecoverySideEffectsInput
   | DeliveryFinalizationSideEffectsInput;

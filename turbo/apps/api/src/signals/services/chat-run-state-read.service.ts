@@ -100,7 +100,7 @@ export interface TerminalRunCallbackSnapshot extends Omit<
 export type TerminalChatRunInputContextType =
   typeof chatEvents.$inferSelect.contextType;
 
-export type TerminalChatCallbackContext =
+type TerminalChatCallbackContext =
   | { readonly kind: "not-chat-run" }
   | { readonly kind: "missing-thread"; readonly persistedThreadId: string }
   | {
