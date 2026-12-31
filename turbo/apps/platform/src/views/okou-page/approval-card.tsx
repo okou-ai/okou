@@ -28,6 +28,7 @@ import { AllowDurationButton } from "./components/allow-duration.tsx";
 import {
   ChatActionCard,
   ChatActionCardBody,
+  ChatActionCardSkeleton,
 } from "./components/chat-action-card.tsx";
 
 function ConnectorConfirmationIcon({
@@ -80,58 +81,54 @@ export function ApprovalCard({
     view,
   } = state;
   const mail = useGet(signals.mail$);
-  if (
-    signals.threadId &&
+  const isMailReview =
+    Boolean(signals.threadId) &&
     view?.status === "pending" &&
-    view.request.actionType === "email.review"
-  ) {
-    return (
-      <div>
-        {mail &&
-          ("draft" in mail ? (
-            <MailDraftCard signals={mail.draft} />
-          ) : (
-            <MailDraftBatchCard signals={mail.batch}>
-              <span role="status">
-                {t(($) => {
-                  return $.chat.approval.unavailable;
-                })}
-              </span>
-            </MailDraftBatchCard>
-          ))}
-      </div>
-    );
-  }
+    view.request.actionType === "email.review";
+  const loading = state.loading || (isMailReview && !mail);
   const oauth = view?.request.actionType === "connector.authorize";
   return (
     <div className="@container w-full">
-      <ChatActionCard data-testid="chat-action-card">
-        <ChatActionCardBody
-          icon={
-            oauth ? (
-              <ConnectorConfirmationIcon signals={signals} />
-            ) : (
-              <ShieldCheck aria-hidden size={22} />
-            )
-          }
-          title={
-            oauth
-              ? t(($) => {
-                  return $.chat.connectorConfirmation.title;
-                })
-              : title
-          }
-          description={
-            oauth && view.status === "pending"
-              ? t(($) => {
-                  return $.chat.connectorConfirmation.description;
-                })
-              : description
-          }
-          error={error}
-        >
-          <ApprovalControls signals={signals} state={state} />
-        </ChatActionCardBody>
+      <ChatActionCard
+        data-testid="chat-action-card"
+        aria-busy={loading || undefined}
+      >
+        {loading ? (
+          <ChatActionCardSkeleton />
+        ) : isMailReview && mail ? (
+          "draft" in mail ? (
+            <MailDraftCard signals={mail.draft} />
+          ) : (
+            <MailDraftBatchCard signals={mail.batch} />
+          )
+        ) : (
+          <ChatActionCardBody
+            icon={
+              oauth ? (
+                <ConnectorConfirmationIcon signals={signals} />
+              ) : (
+                <ShieldCheck aria-hidden size={22} />
+              )
+            }
+            title={
+              oauth
+                ? t(($) => {
+                    return $.chat.connectorConfirmation.title;
+                  })
+                : title
+            }
+            description={
+              oauth && view.status === "pending"
+                ? t(($) => {
+                    return $.chat.connectorConfirmation.description;
+                  })
+                : description
+            }
+            error={error}
+          >
+            <ApprovalControls signals={signals} state={state} />
+          </ChatActionCardBody>
+        )}
       </ChatActionCard>
       <Dialog open={open} onOpenChange={state.show}>
         <DialogContent maxWidth="md">
@@ -382,6 +379,7 @@ function useApproval(signals: ChatActionSignals, surface: object) {
       </Button>
     ));
   return {
+    loading: load.state === "loading",
     show,
     canDeny,
     pending,
