@@ -215,12 +215,13 @@ impl IrohHost {
     }
 
     pub(crate) async fn shutdown(self) {
-        // Only Run exit has the sandbox's outer one-second shutdown budget.
-        // A host failure must still close the endpoint immediately.
-        if self.node.kind == NodeKind::Sandbox && self.shutdown.is_cancelled() {
+        // The Run owns the sandbox token and bounds its drain to one second.
+        // Cancelling it on host failure would also signal Run exit to retired listeners.
+        if self.node.kind != NodeKind::Sandbox {
+            self.shutdown.cancel();
+        } else if self.shutdown.is_cancelled() {
             return self.shutdown_and_wait().await;
         }
-        self.shutdown.cancel();
         let endpoint = self.server.endpoint();
         self.server.shutdown().await;
         if let Some(loopback) = self.loopback {

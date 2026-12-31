@@ -2,10 +2,14 @@ use super::*;
 use crate::directories::DirectoryBrowser;
 use crate::node::{context::NodeContextOptions, iroh::TUNNEL_V3_ALPN, ticket::TicketKeys};
 use iroh::{EndpointAddr, endpoint::ConnectionError};
-use tokio::{net::UdpSocket, time::timeout};
+use tokio::{net::UdpSocket, sync::Notify, time::timeout};
 
-#[tokio::test]
-async fn sandbox_shutdown_preserves_the_close_reason_during_handshake() {
+enum Stop {
+    RunExit,
+    HostFailure,
+}
+
+async fn sandbox_handshake_close(cause: Stop, refresh: bool) -> ConnectionError {
     let ctx = NodeContext::new(NodeContextOptions {
         kind: NodeKind::Sandbox,
         desktop_version: None,
@@ -20,11 +24,11 @@ async fn sandbox_shutdown_preserves_the_close_reason_during_handshake() {
     let client = build_endpoint(&IrohIdentity::ephemeral(), &config)
         .await
         .unwrap();
-    let stop = CancellationToken::new();
-    let host = IrohHost::bind_with(
+    let run_exit = CancellationToken::new();
+    let mut host = IrohHost::bind_with(
         IrohIdentity::ephemeral(),
         ctx.clone(),
-        stop.child_token(),
+        run_exit.child_token(),
         config,
     )
     .await
@@ -35,8 +39,23 @@ async fn sandbox_shutdown_preserves_the_close_reason_during_handshake() {
     let relay = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let target = EndpointAddr::new(server.id()).with_ip_addr(relay.local_addr().unwrap());
 
+    let accepted = Notify::new();
     let shutdown = async {
-        stop.cancelled().await;
+        accepted.notified().await;
+        if refresh {
+            // Replace the listener while its direct handshake is in flight.
+            host.refresh_pending = true;
+            host.configure(
+                &["https://127.0.0.1:1".into()],
+                Some("fresh".into()),
+                Duration::ZERO,
+            )
+            .await
+            .unwrap();
+        }
+        if matches!(cause, Stop::RunExit) {
+            run_exit.cancel();
+        }
         ctx.shutdown();
         host.shutdown().await;
     };
@@ -47,31 +66,49 @@ async fn sandbox_shutdown_preserves_the_close_reason_during_handshake() {
         reason
     };
 
-    // The first reply proves the server accepted the connection. Stop the
-    // Run before the client can complete the handshake, then forward normally.
-    let reason = timeout(Duration::from_secs(5), async {
-        let finish = async { tokio::join!(shutdown, dial) };
-        tokio::pin!(finish);
+    // Hold the first reply until shutdown starts, then forward normally.
+    let forward = async {
+        tokio::pin!(dial);
         let mut buf = vec![0; 65535];
         loop {
             let (len, src) = tokio::select! {
-                ((), reason) = &mut finish => break reason,
+                reason = &mut dial => break reason,
                 packet = relay.recv_from(&mut buf) => packet.unwrap(),
             };
             let dst = if src == server_addr {
-                stop.cancel();
+                accepted.notify_one();
+                ctx.shutdown.cancelled().await;
                 client_addr
             } else {
                 server_addr
             };
             relay.send_to(&buf[..len], dst).await.unwrap();
         }
+    };
+    timeout(Duration::from_secs(5), async {
+        tokio::join!(shutdown, forward).1
     })
     .await
-    .unwrap();
+    .unwrap()
+}
+
+#[tokio::test]
+async fn sandbox_shutdown_preserves_the_close_reason_during_handshake() {
+    for refresh in [false, true] {
+        let reason = sandbox_handshake_close(Stop::RunExit, refresh).await;
+        assert!(
+            matches!(&reason, ConnectionError::ApplicationClosed(close)
+                if close.error_code.into_inner() == 403 && close.reason.as_ref() == b"shutdown"),
+            "refresh={refresh}: {reason:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn retired_listener_aborts_a_pending_handshake_on_host_failure() {
+    let reason = sandbox_handshake_close(Stop::HostFailure, true).await;
     assert!(
-        matches!(&reason, ConnectionError::ApplicationClosed(close)
-            if close.error_code.into_inner() == 403 && close.reason.as_ref() == b"shutdown"),
+        matches!(reason, ConnectionError::ConnectionClosed(_)),
         "{reason:?}"
     );
 }

@@ -1609,6 +1609,9 @@ its stdin and process handle. CLI exit or cancellation closes the pipe. The
 Sandbox node stops accepting connections and drains existing work for up
 to one second. Already accepted QUIC handshakes can finish during this
 window so the node can send `(403, shutdown)` before serving any requests.
+This also covers connections on a listener retired during relay credential
+renewal. If the host fails while the Run is still active, pending QUIC
+handshakes abort immediately.
 The Guest kills the child if it has not exited after two seconds. A fresh instance
 and socket are created for every eligible Run, including reuse of a warm Guest.
 Proactive Runs and scheduled or event-driven automations receive no node
