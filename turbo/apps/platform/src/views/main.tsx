@@ -1,4 +1,7 @@
-import { mainTabWrite$ } from "../signals/chat-page/main-tabs.ts";
+import {
+  desktopMenuTabs$,
+  mainTabWrite$,
+} from "../signals/chat-page/main-tabs.ts";
 import { panelTabWrite$ } from "../signals/chat-page/panel-tabs.ts";
 import { StrictMode } from "react";
 import type { Store } from "ccstate";
@@ -97,6 +100,33 @@ export const setupRouter = (
     const stop = store.watch(desktopMenuChatList$, update);
     signal.addEventListener("abort", stop, { once: true });
     update();
+  }
+  const setCanCloseTab = menu?.setCanCloseTab;
+  if (setCanCloseTab) {
+    const updateCloseAction = async () => {
+      const pending = store.get(desktopMenuTabs$);
+      // Home can have siblings. Keep Command-W in the page until the
+      // current workspace confirms that only Home remains.
+      setCanCloseTab(pending !== null);
+      if (!pending) {
+        return;
+      }
+      const selection = await pending;
+      if (
+        !signal.aborted &&
+        pending === store.get(desktopMenuTabs$) &&
+        selection?.tabs.length === 1 &&
+        selection.active.page.type === "home"
+      ) {
+        setCanCloseTab(false);
+      }
+    };
+    const sync = () => {
+      detach(updateCloseAction(), Reason.Daemon, "sync desktop close action");
+    };
+    const stop = store.watch(desktopMenuTabs$, sync);
+    signal.addEventListener("abort", stop, { once: true });
+    sync();
   }
   setupViewportPinchPrevention(signal);
   // Pinned previews belong to this shell even if their source page leaves.
