@@ -925,16 +925,7 @@ async function keptDraft() {
   await waitFor(() => {
     expect(editor.textContent).toBe(retiredTaskSaved);
   });
-  for (const key of [
-    "handoff",
-    "prompt",
-    "model",
-    "template",
-    "connector",
-    "showcase",
-  ]) {
-    expect(new URL(location.href).searchParams.has(key)).toBeFalsy();
-  }
+  expect(location.search).toBe("");
   await fill(editor, retiredTaskSaved + " is editable");
   return editor;
 }
@@ -968,7 +959,7 @@ test("retired-task-link-010 an unavailable task returns an administrator to the 
   await expect(
     screen.findByText("What kind of work do you do?"),
   ).resolves.toBeInTheDocument();
-  expect(new URL(location.href).searchParams.has("handoff")).toBeFalsy();
+  expect(location.search).toBe("");
 });
 
 test("retired-task-link-012 the next app opens an unavailable task with the request saved by the first app", async () => {

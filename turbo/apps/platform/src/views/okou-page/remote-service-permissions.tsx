@@ -282,24 +282,13 @@ export function ServicePermissionButton({
   );
 }
 
-export function ServicePolicyControl({
-  device,
-  fullWidth,
-}: DeviceProps & { readonly fullWidth: boolean }) {
+export function ServicePolicyControl({ device }: DeviceProps) {
   const time = useDeviceAccessTime();
   return (
     <ServiceMenu
       device={device}
       trigger={
-        <Button
-          variant="outline"
-          size="sm"
-          className={
-            fullWidth
-              ? "justify-between"
-              : "h-auto min-h-8 px-2 py-1 text-xs whitespace-normal wrap-anywhere"
-          }
-        >
+        <Button variant="outline" size="sm" className="justify-between">
           {serviceSummary(device.services ?? [], time)}
           <ChevronDown aria-hidden size={14} />
         </Button>

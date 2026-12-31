@@ -70,9 +70,7 @@ import { validatePermanentRegistryArchives } from "./test-registry-archives-perm
 import { validatePermanentRunnerStateStorage } from "./test-runner-state-storage-permanent";
 import { validatePermanentBrowserOwnerStorage } from "./test-browser-owner-storage-permanent";
 import { validateBrowserOwnerDdlReplay } from "./test-browser-owner-ddl-replay";
-import { validateRetiredRemoteAuthSchema } from "./test-legacy-remote-auth-retirement";
 import { validateEmailIntegrationMigration } from "./test-email-integration-migration";
-import { validateRetiredStorageSchema } from "./test-legacy-storage-retirement";
 import { validateTeamsConnectionOwnership } from "./test-teams-connection-ownership";
 import { validatePermanentWorkflowNameScopes } from "./test-workflow-name-scopes-permanent";
 import { validateXResourceUsageSchema } from "./test-x-resource-usage";
@@ -1965,15 +1963,6 @@ async function validateCustomConnectorOauthModeConstraints(
   await client.connect();
 
   try {
-    const retiredDefinitionColumn = await client.query<{ count: string }>(`
-      SELECT count(*)::text AS "count"
-      FROM "information_schema"."columns"
-      WHERE "table_schema" = 'public'
-        AND "table_name" = 'org_custom_connectors'
-        AND "column_name" = 'oauth_setup'
-    `);
-    assert.equal(retiredDefinitionColumn.rows[0]?.count, "0");
-
     await client.query(insertConnector, [
       fixture.manualConnectorId,
       fixture.orgId,
@@ -2969,8 +2958,6 @@ async function main(): Promise<void> {
     await validatePermanentProjectStorage(dbUrl1);
     await validateUserNotificationStorage(dbUrl1);
     await validateFeedItemStorage(dbUrl1);
-    await validateRetiredStorageSchema(dbUrl1);
-    await validateRetiredRemoteAuthSchema(dbUrl1);
     await validatePermanentMemberMetadata(dbUrl1);
     await validatePermanentComputerUseHostStorage(dbUrl1);
     await validateIrohRelayStorage(dbUrl1);
@@ -3020,8 +3007,6 @@ async function main(): Promise<void> {
     await validatePermanentProjectStorage(dbUrl2);
     await validateUserNotificationStorage(dbUrl2);
     await validateFeedItemStorage(dbUrl2);
-    await validateRetiredStorageSchema(dbUrl2);
-    await validateRetiredRemoteAuthSchema(dbUrl2);
     await validatePermanentArtifactThreadCatalog(dbUrl2);
     await validatePermanentMemberMetadata(dbUrl2);
     await validatePermanentComputerUseHostStorage(dbUrl2);

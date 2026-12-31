@@ -1,5 +1,4 @@
 import { cronChatActionReceiptsRoutes } from "./routes/cron-chat-action-receipts";
-import { retiredHostRoutes } from "./routes/retired-hosts";
 import { auditEventsRoutes } from "./routes/audit-events";
 import { artifactAccessRoutes } from "./routes/artifact-access";
 import { integrationsEmailRoutes } from "./routes/integrations-email";
@@ -13,7 +12,6 @@ import { composerDraftRoutes } from "./routes/composer-draft";
 import { feedRoutes } from "./routes/feed";
 import { instructionsRoutes } from "./routes/instructions";
 import { artifactCatalogRoutes } from "./routes/artifact-catalog";
-import { artifactMentionCandidatesRoutes } from "./routes/artifact-mention-candidates";
 import { artifactFavoritesRoutes } from "./routes/artifact-favorites";
 import { artifactDownloadRoutes } from "./routes/artifact-downloads";
 import { artifactReferenceRoutes } from "./routes/artifact-references";
@@ -191,7 +189,6 @@ import { paidToolsRoutes } from "./routes/paid-tools";
 import { presentationTemplatesRoutes } from "./routes/presentation-templates";
 import { androidPushRegistrationsRoutes } from "./routes/android-push-registrations";
 import { androidNotificationsRoutes } from "./routes/android-notifications";
-import { iosLiveActivitiesRoutes } from "./routes/ios-live-activities";
 import { iosPushRegistrationsRoutes } from "./routes/ios-push-registrations";
 import { iosNotificationsRoutes } from "./routes/ios-notifications";
 import { pushSubscriptionsRoutes } from "./routes/push-subscriptions";
@@ -339,7 +336,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...feedRoutes,
   ...instructionsRoutes,
   ...artifactCatalogRoutes,
-  ...artifactMentionCandidatesRoutes,
   ...artifactFavoritesRoutes,
   ...billingAutoRechargeRoutes,
   ...billingCheckoutRoutes,
@@ -380,7 +376,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...remoteDevicesRoutes,
   ...chatActionsRoutes,
   ...retiredIosApprovalRoutes,
-  ...retiredHostRoutes,
   ...workspacesRoutes,
   ...auditEventsRoutes,
   ...connectorPermissionsRoutes,
@@ -441,7 +436,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...pushSubscriptionsRoutes,
   ...androidPushRegistrationsRoutes,
   ...androidNotificationsRoutes,
-  ...iosLiveActivitiesRoutes,
   ...iosPushRegistrationsRoutes,
   ...iosNotificationsRoutes,
   ...userPreferencesRoutes,

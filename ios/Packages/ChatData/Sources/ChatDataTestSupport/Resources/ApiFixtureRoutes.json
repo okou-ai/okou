@@ -1,15 +1,6 @@
 [
 {
   "operations": [
-    {"method":"GET","path":"/api/artifact-mention-candidates","query":1}
-  ],
-  "rules": [
-    {"maxLength":500,"types":["string"]},
-    {"properties":{"keyword":0},"types":["object"]}
-  ]
-},
-{
-  "operations": [
     {"method":"GET","path":"/api/artifact-references/:reference","pathParams":1,"query":3}
   ],
   "rules": [
@@ -22,24 +13,14 @@
 {
   "operations": [
     {"method":"GET","path":"/api/artifacts/by-url","query":1},
-    {"method":"GET","path":"/api/artifacts/catalog","query":10},
-    {"method":"GET","path":"/api/artifacts/sync","query":13}
+    {"method":"GET","path":"/api/artifacts/sync","query":4}
   ],
   "rules": [
     {"maxLength":8192,"minLength":1,"types":["string"]},
     {"properties":{"url":0},"required":["url"],"types":["object"]},
-    {"never":true},
-    {"exclusiveMinimum":0,"maximum":200,"types":["integer"]},
-    {"types":["string"]},
-    {"literals":["file","hosted-site","image","avatar","presentation","shared-thread","video"],"types":["string"]},
-    {"literals":["document","presentation","website","spreadsheet","image","video","audio","other"],"types":["string"]},
-    {"format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$","types":["string"]},
-    {"maxLength":256,"minLength":1,"trim":true,"types":["string"]},
-    {"literals":["asc","desc"],"types":["string"]},
-    {"additionalProperties":2,"properties":{"limit":3,"cursor":4,"kind":5,"category":6,"chatThreadId":7,"keyword":8,"direction":9},"types":["object"]},
     {"maximum":9007199254740991,"minimum":0,"types":["integer"]},
     {"maximum":9007199254740991,"minimum":-1,"types":["integer"]},
-    {"properties":{"since":11,"favoritesSince":12},"types":["object"]}
+    {"properties":{"since":2,"favoritesSince":3},"types":["object"]}
   ]
 },
 {
@@ -285,23 +266,6 @@
 },
 {
   "operations": [
-    {"method":"GET","path":"/api/chat-connector-overview","query":2},
-    {"method":"GET","path":"/api/chat-connector-overview/target","query":8}
-  ],
-  "rules": [
-    {"never":true},
-    {"format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$","types":["string"]},
-    {"additionalProperties":0,"properties":{"threadId":1},"types":["object"]},
-    {"literals":["builtin"],"types":["string"]},
-    {"maxLength":64,"minLength":1,"pattern":"^[a-z0-9][a-z0-9-]*$","types":["string"]},
-    {"additionalProperties":0,"properties":{"threadId":1,"kind":3,"connectorSlug":4},"required":["kind","connectorSlug"],"types":["object"]},
-    {"literals":["custom"],"types":["string"]},
-    {"additionalProperties":0,"properties":{"threadId":1,"kind":6,"customConnectorId":1},"required":["kind","customConnectorId"],"types":["object"]},
-    {"oneOf":[5,7]}
-  ]
-},
-{
-  "operations": [
     {"method":"GET","path":"/api/chat-drafts/composer"},
     {"method":"PATCH","path":"/api/chat-drafts/composer","body":109},
     {"method":"PUT","path":"/api/chat-drafts/composer","body":109}
@@ -446,40 +410,29 @@
     {"method":"GET","path":"/api/chat-threads/:id/composer-draft","pathParams":18},
     {"method":"PATCH","path":"/api/chat-threads/:id/composer-draft","pathParams":18,"body":126},
     {"method":"PUT","path":"/api/chat-threads/:id/composer-draft","pathParams":18,"body":130},
-    {"method":"POST","path":"/api/chat-threads/:id/computer-use-host","pathParams":18,"body":132},
-    {"method":"DELETE","path":"/api/chat-threads/:id/connector-selections","pathParams":18,"body":137},
-    {"method":"GET","path":"/api/chat-threads/:id/connector-selections","pathParams":18},
-    {"method":"PUT","path":"/api/chat-threads/:id/connector-selections","pathParams":18,"body":138},
     {"method":"GET","path":"/api/chat-threads/:id/draft","pathParams":18},
-    {"method":"POST","path":"/api/chat-threads/:id/followup","pathParams":18,"body":139},
-    {"method":"POST","path":"/api/chat-threads/:id/mark-read","pathParams":18,"query":140},
+    {"method":"POST","path":"/api/chat-threads/:id/followup","pathParams":18,"body":131},
+    {"method":"POST","path":"/api/chat-threads/:id/mark-read","pathParams":18,"query":132},
     {"method":"POST","path":"/api/chat-threads/:id/mark-unread","pathParams":18},
     {"method":"GET","path":"/api/chat-threads/:id/metadata","pathParams":18},
-    {"method":"POST","path":"/api/chat-threads/:id/model-selection","pathParams":18,"body":143},
+    {"method":"POST","path":"/api/chat-threads/:id/model-selection","pathParams":18,"body":135},
     {"method":"POST","path":"/api/chat-threads/:id/mute","pathParams":18,"query":19},
-    {"method":"POST","path":"/api/chat-threads/:id/pin","pathParams":18,"query":145},
-    {"method":"POST","path":"/api/chat-threads/:id/pin-order","pathParams":18,"body":146},
-    {"method":"PUT","path":"/api/chat-threads/:id/project","pathParams":18,"body":147},
-    {"method":"POST","path":"/api/chat-threads/:id/rename","pathParams":18,"body":148},
+    {"method":"POST","path":"/api/chat-threads/:id/pin","pathParams":18,"query":137},
+    {"method":"POST","path":"/api/chat-threads/:id/pin-order","pathParams":18,"body":138},
+    {"method":"PUT","path":"/api/chat-threads/:id/project","pathParams":18,"body":140},
+    {"method":"POST","path":"/api/chat-threads/:id/rename","pathParams":18,"body":141},
     {"method":"POST","path":"/api/chat-threads/:id/unarchive","pathParams":18,"query":19},
     {"method":"POST","path":"/api/chat-threads/:id/unmute","pathParams":18,"query":19},
     {"method":"POST","path":"/api/chat-threads/:id/unpin","pathParams":18,"query":19},
-    {"method":"POST","path":"/api/chat-threads/:id/usage","pathParams":18,"body":150},
-    {"method":"GET","path":"/api/chat-threads/:threadId/artifacts","pathParams":151,"query":152},
-    {"method":"GET","path":"/api/chat-threads/:threadId/browser","pathParams":151,"query":154},
-    {"method":"POST","path":"/api/chat-threads/:threadId/browser/lease","pathParams":151,"body":152},
-    {"method":"POST","path":"/api/chat-threads/:threadId/browser/open","pathParams":151,"query":154,"body":158},
-    {"method":"GET","path":"/api/chat-threads/:threadId/connector-access","pathParams":151,"query":137},
-    {"method":"PUT","path":"/api/chat-threads/:threadId/connector-access/:connectionId","pathParams":159,"body":161},
-    {"method":"PUT","path":"/api/chat-threads/:threadId/connector-current","pathParams":151,"body":162},
-    {"method":"GET","path":"/api/chat-threads/:threadId/event-rows","pathParams":151,"query":167},
-    {"method":"GET","path":"/api/chat-threads/:threadId/event-snapshot","pathParams":151},
-    {"method":"GET","path":"/api/chat-threads/:threadId/inputs/:eventId/status","pathParams":168},
-    {"method":"GET","path":"/api/chat-threads/:threadId/remote-access","pathParams":169},
-    {"method":"DELETE","path":"/api/chat-threads/:threadId/remote-access/:protocol/:connectionId","pathParams":170},
-    {"method":"PUT","path":"/api/chat-threads/:threadId/remote-access/:protocol/:connectionId","pathParams":170,"body":171},
-    {"method":"POST","path":"/api/chat-threads/:threadId/shared-threads/visibility","pathParams":151,"body":174},
-    {"method":"GET","path":"/api/chat-threads/events","query":175},
+    {"method":"POST","path":"/api/chat-threads/:id/usage","pathParams":18,"body":143},
+    {"method":"GET","path":"/api/chat-threads/:threadId/browser","pathParams":144,"query":146},
+    {"method":"POST","path":"/api/chat-threads/:threadId/browser/lease","pathParams":144,"body":147},
+    {"method":"POST","path":"/api/chat-threads/:threadId/browser/open","pathParams":144,"query":146,"body":151},
+    {"method":"GET","path":"/api/chat-threads/:threadId/event-rows","pathParams":144,"query":156},
+    {"method":"GET","path":"/api/chat-threads/:threadId/event-snapshot","pathParams":144},
+    {"method":"GET","path":"/api/chat-threads/:threadId/inputs/:eventId/status","pathParams":157},
+    {"method":"POST","path":"/api/chat-threads/:threadId/shared-threads/visibility","pathParams":144,"body":160},
+    {"method":"GET","path":"/api/chat-threads/events","query":161},
     {"method":"GET","path":"/api/chat-threads/snapshot"}
   ],
   "rules": [
@@ -614,50 +567,36 @@
     {"literals":["ifUnchanged","replaceIfUnchanged"],"types":["string"]},
     {"anyOf":[5,128]},
     {"properties":{"suggestionPreset":22,"sync":26,"sent":129,"draftUserMessage":121,"draftAttachments":125},"required":["draftUserMessage"],"types":["object"]},
-    {"anyOf":[1,9]},
-    {"properties":{"computerUseHostId":131,"cloudBrowserEnabled":5,"eventId":1},"required":["computerUseHostId"],"types":["object"]},
-    {"literals":["builtin"],"types":["string"]},
-    {"maxLength":64,"minLength":1,"pattern":"^[a-z0-9][a-z0-9-]*$","types":["string"]},
-    {"additionalProperties":0,"properties":{"kind":133,"connectorSlug":134},"required":["kind","connectorSlug"],"types":["object"]},
-    {"additionalProperties":0,"properties":{"kind":38,"customConnectorId":1},"required":["kind","customConnectorId"],"types":["object"]},
-    {"oneOf":[135,136]},
-    {"additionalProperties":0,"properties":{"connectionId":1,"target":137},"required":["connectionId","target"],"types":["object"]},
     {"additionalProperties":0,"properties":{"userEventId":1},"required":["userEventId"],"types":["object"]},
     {"properties":{"throughEventId":1},"types":["object"]},
     {"literals":["fast","ultrafast"],"types":["string"]},
-    {"anyOf":[141,9]},
-    {"properties":{"model":10,"reasoningEffort":15,"codexServiceTier":142,"eventId":1,"serviceTierEventId":1},"required":["model"],"types":["object"]},
+    {"anyOf":[133,9]},
+    {"properties":{"model":10,"reasoningEffort":15,"codexServiceTier":134,"eventId":1,"serviceTierEventId":1},"required":["model"],"types":["object"]},
     {"maxLength":2048,"minLength":2,"types":["string"]},
-    {"properties":{"eventId":1,"pinOrder":144},"types":["object"]},
-    {"properties":{"pinOrder":144,"eventId":1},"required":["pinOrder","eventId"],"types":["object"]},
-    {"additionalProperties":0,"properties":{"eventId":1,"projectId":131},"required":["eventId","projectId"],"types":["object"]},
+    {"properties":{"eventId":1,"pinOrder":136},"types":["object"]},
+    {"properties":{"pinOrder":136,"eventId":1},"required":["pinOrder","eventId"],"types":["object"]},
+    {"anyOf":[1,9]},
+    {"additionalProperties":0,"properties":{"eventId":1,"projectId":139},"required":["eventId","projectId"],"types":["object"]},
     {"properties":{"title":24,"eventId":1},"required":["title"],"types":["object"]},
     {"items":1,"maxItems":100,"minItems":1,"types":["array"]},
-    {"properties":{"chatEventIds":149,"runIds":149},"types":["object"]},
+    {"properties":{"chatEventIds":142,"runIds":142},"types":["object"]},
     {"properties":{"threadId":1},"required":["threadId"],"types":["object"]},
-    {"properties":{},"types":["object"]},
     {"literals":["native"],"types":["string"]},
-    {"properties":{"viewer":153},"types":["object"]},
+    {"properties":{"viewer":145},"types":["object"]},
+    {"properties":{},"types":["object"]},
     {"exclusiveMinimum":0,"maximum":65536,"types":["number"]},
     {"exclusiveMinimum":0,"maximum":32,"types":["number"]},
-    {"properties":{"width":155,"height":155,"dpr":156},"required":["width","height","dpr"],"types":["object"]},
-    {"properties":{"initialDisplay":157,"operationId":1},"types":["object"]},
-    {"properties":{"threadId":1,"connectionId":1},"required":["threadId","connectionId"],"types":["object"]},
-    {"types":["boolean","null"]},
-    {"additionalProperties":0,"properties":{"target":137,"enabled":160},"required":["target","enabled"],"types":["object"]},
-    {"additionalProperties":0,"properties":{"target":137,"connectionId":1},"required":["target","connectionId"],"types":["object"]},
+    {"properties":{"width":148,"height":148,"dpr":149},"required":["width","height","dpr"],"types":["object"]},
+    {"properties":{"initialDisplay":150,"operationId":1},"types":["object"]},
     {"not":49},
     {"maximum":50,"minimum":1,"types":["number"]},
-    {"properties":{"sinceSeqId":122,"sinceEventId":163,"limit":164},"required":["sinceSeqId"],"types":["object"]},
-    {"properties":{"sinceSeqId":21,"sinceEventId":1,"limit":164},"required":["sinceSeqId","sinceEventId"],"types":["object"]},
-    {"anyOf":[165,166]},
+    {"properties":{"sinceSeqId":122,"sinceEventId":152,"limit":153},"required":["sinceSeqId"],"types":["object"]},
+    {"properties":{"sinceSeqId":21,"sinceEventId":1,"limit":153},"required":["sinceSeqId","sinceEventId"],"types":["object"]},
+    {"anyOf":[154,155]},
     {"additionalProperties":0,"properties":{"threadId":1,"eventId":1},"required":["threadId","eventId"],"types":["object"]},
-    {"additionalProperties":0,"properties":{"threadId":1},"required":["threadId"],"types":["object"]},
-    {"additionalProperties":0,"properties":{"threadId":1,"protocol":4,"connectionId":1},"required":["threadId","protocol","connectionId"],"types":["object"]},
-    {"additionalProperties":0,"properties":{"enabled":5},"required":["enabled"],"types":["object"]},
     {"items":1,"minItems":1,"types":["array"]},
     {"literals":["private","organization","public"],"types":["string"]},
-    {"properties":{"eventIds":172,"id":1,"audience":173},"required":["eventIds","audience"],"types":["object"]},
+    {"properties":{"eventIds":158,"id":1,"audience":159},"required":["eventIds","audience"],"types":["object"]},
     {"properties":{"sinceSeqId":21},"types":["object"]}
   ]
 },
@@ -673,9 +612,7 @@
 {
   "operations": [
     {"method":"GET","path":"/api/connector-account-access","query":2},
-    {"method":"PUT","path":"/api/connector-account-access/:connectionId/default-enabled","pathParams":4,"body":12},
-    {"method":"PUT","path":"/api/connector-account-access/:connectionId/policy","pathParams":4,"body":14},
-    {"method":"GET","path":"/api/connector-account-access/defaults","query":10},
+    {"method":"PUT","path":"/api/connector-account-access/:connectionId/policy","pathParams":4,"body":12},
     {"method":"GET","path":"/api/connector-account-access/policies","query":10}
   ],
   "rules": [
@@ -690,10 +627,8 @@
     {"literals":["custom"],"types":["string"]},
     {"additionalProperties":0,"properties":{"kind":8,"customConnectorId":3},"required":["kind","customConnectorId"],"types":["object"]},
     {"oneOf":[7,9]},
-    {"types":["boolean"]},
-    {"additionalProperties":0,"properties":{"target":10,"enabled":11},"required":["target","enabled"],"types":["object"]},
     {"literals":["deny","allow-always","allow-1h","allow-24h","allow-7d"],"types":["string"]},
-    {"additionalProperties":0,"properties":{"target":10,"policy":13},"required":["target","policy"],"types":["object"]}
+    {"additionalProperties":0,"properties":{"target":10,"policy":11},"required":["target","policy"],"types":["object"]}
   ]
 },
 {
@@ -1087,39 +1022,15 @@
 },
 {
   "operations": [
-    {"method":"DELETE","path":"/api/ios-live-activities","body":2},
-    {"method":"POST","path":"/api/ios-live-activities","body":6}
+    {"method":"POST","path":"/api/ios-notifications/reconcile","body":5}
   ],
   "rules": [
     {"format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$","types":["string"]},
-    {"maxLength":128,"minLength":1,"types":["string"]},
-    {"properties":{"installationId":0,"activityId":1},"required":["installationId","activityId"],"types":["object"]},
-    {"pattern":"^(?:[0-9a-f]{2}){32,256}$","types":["string"]},
-    {"literals":["production","sandbox"],"types":["string"]},
-    {"items":0,"maxItems":20,"minItems":1,"types":["array"]},
-    {"properties":{"installationId":0,"activityId":1,"pushToken":3,"environment":4,"threadIds":5},"required":["installationId","activityId","pushToken","environment","threadIds"],"types":["object"]}
-  ]
-},
-{
-  "operations": [
-    {"method":"POST","path":"/api/ios-notifications/prefetch","body":8},
-    {"method":"POST","path":"/api/ios-notifications/reconcile","body":13}
-  ],
-  "rules": [
-    {"maxLength":128,"minLength":1,"types":["string"]},
-    {"format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$","types":["string"]},
-    {"literals":["app","extension"],"types":["string"]},
-    {"literals":["saved","failed","expired"],"types":["string"]},
-    {"maximum":60000,"minimum":0,"types":["integer"]},
-    {"maximum":9007199254740991,"minimum":0,"types":["integer"]},
-    {"types":["boolean"]},
-    {"format":"date-time","pattern":"^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$","types":["string"]},
-    {"properties":{"notificationId":0,"threadId":1,"runId":1,"source":2,"outcome":3,"durationMs":4,"lastSeqId":5,"containsRun":6,"observedAt":7},"required":["notificationId","threadId","runId","source","outcome","durationMs","containsRun"],"types":["object"]},
     {"maximum":9007199254740991,"minimum":1,"types":["integer"]},
     {"maxLength":512,"minLength":1,"types":["string"]},
-    {"properties":{"identifier":10,"threadId":1,"runId":1},"required":["identifier","threadId","runId"],"types":["object"]},
-    {"items":11,"maxItems":500,"types":["array"]},
-    {"properties":{"installationId":1,"registrationRevision":9,"badgeClearSequence":9,"notifications":12},"required":["installationId","notifications"],"types":["object"]}
+    {"properties":{"identifier":2,"threadId":0,"runId":0},"required":["identifier","threadId","runId"],"types":["object"]},
+    {"items":3,"maxItems":500,"types":["array"]},
+    {"properties":{"installationId":0,"registrationRevision":1,"badgeClearSequence":1,"notifications":4},"required":["installationId","notifications"],"types":["object"]}
   ]
 },
 {
@@ -1206,25 +1117,22 @@
 },
 {
   "operations": [
-    {"method":"POST","path":"/api/node-tunnel/pair-stream","body":4},
-    {"method":"POST","path":"/api/node-tunnel/v3/authorize-stream","body":5},
-    {"method":"POST","path":"/api/node-tunnel/v3/connect","query":8,"body":13}
+    {"method":"POST","path":"/api/node-tunnel/v3/authorize-stream","body":3},
+    {"method":"POST","path":"/api/node-tunnel/v3/connect","query":6,"body":11}
   ],
   "rules": [
     {"never":true},
     {"format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$","types":["string"]},
     {"literals":["terminal","desktop","agent"],"types":["string"]},
-    {"literals":["iroh"],"types":["string"]},
-    {"additionalProperties":0,"properties":{"sessionId":1,"operation":2,"transport":3,"deviceId":1,"connectionId":1},"required":["sessionId","operation","transport"],"types":["object"]},
     {"additionalProperties":0,"properties":{"sessionId":1,"operation":2,"deviceId":1,"connectionId":1},"required":["sessionId","operation"],"types":["object"]},
     {"literals":["control","network"],"types":["string"]},
     {"pattern":"^[0-9a-f]{64}$","types":["string"]},
-    {"properties":{"service":6,"renewEndpoint":7},"required":["service"],"types":["object"]},
+    {"properties":{"service":4,"renewEndpoint":5},"required":["service"],"types":["object"]},
     {"pattern":"^[A-Za-z0-9_-]{86}$","types":["string"]},
-    {"properties":{"hostId":1,"nonce":1,"signature":9,"challenge":1},"required":["hostId","nonce","signature","challenge"],"types":["object"]},
+    {"properties":{"hostId":1,"nonce":1,"signature":7,"challenge":1},"required":["hostId","nonce","signature","challenge"],"types":["object"]},
     {"literals":["svc:resources","svc:meta","svc:fs","svc:local-agent","svc:exec","svc:chrome","svc:chrome-profiles","tcp"],"types":["string"]},
-    {"items":11,"minItems":1,"types":["array"]},
-    {"additionalProperties":0,"properties":{"bridge":10,"services":12,"deviceId":1,"connectionId":1},"required":["services"],"types":["object"]}
+    {"items":9,"minItems":1,"types":["array"]},
+    {"additionalProperties":0,"properties":{"bridge":8,"services":10,"deviceId":1,"connectionId":1},"required":["services"],"types":["object"]}
   ]
 },
 {
@@ -1419,14 +1327,6 @@
 {
   "operations": [
     {"method":"GET","path":"/api/v2/models"}
-  ],
-  "rules": [
-
-  ]
-},
-{
-  "operations": [
-    {"method":"GET","path":"/api/vnc/connections"}
   ],
   "rules": [
 

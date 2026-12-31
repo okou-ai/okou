@@ -4,7 +4,6 @@ import {
   chatThreadModelSelectionContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -15,7 +14,6 @@ import {
 import { chatThreadArchiveAndMuteRoutes } from "../chat-threads-archive-and-mute";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { chatThreadModelSelectionRoutes } from "../chat-threads-model-selection";
-import { userPreferencesRoutes } from "../user-preferences";
 import {
   createAuthDeviceApiActions,
   mockCodexDeviceAuthProvider,
@@ -60,16 +58,6 @@ function memberSession(actor: ApiTestUser) {
 
 async function runWithThreadAccess(title: string) {
   const owner = await publicChatActor(context);
-  const preferences = setupApp({ context, routes: userPreferencesRoutes })(
-    userPreferencesContract,
-  );
-  await accept(
-    preferences.update({
-      headers: memberSession(owner.actor),
-      body: { cloudBrowserEnabledByDefault: true },
-    }),
-    [200],
-  );
   const current = await owner.sendChatRun(owner.actor, {
     prompt: "Prepare the launch briefing",
   });

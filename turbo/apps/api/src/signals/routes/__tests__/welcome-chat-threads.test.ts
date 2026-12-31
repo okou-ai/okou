@@ -262,7 +262,6 @@ describe("POST /api/welcome-chat-threads", () => {
       title: "Welcome to Okou",
       selectedModel: "claude-fable-5-1",
       serviceTier: null,
-      cloudBrowserEnabled: true,
     });
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({

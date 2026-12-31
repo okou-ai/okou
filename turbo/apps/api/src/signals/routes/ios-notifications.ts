@@ -1,4 +1,4 @@
-import { command, computed } from "ccstate";
+import { command } from "ccstate";
 import { and, count, eq, isNull, ne, or, sql } from "drizzle-orm";
 import { iosNotificationsContract } from "@okouai/api-contracts/contracts/ios-notifications";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
@@ -112,25 +112,7 @@ const reconcile$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const prefetchBody$ = bodyResultOf(iosNotificationsContract.prefetch);
-const reportPrefetch$ = computed(async (get) => {
-  const body = await get(prefetchBody$);
-  if (!body.ok) {
-    return body.response;
-  }
-  // Older iOS clients retain and resend prefetch reports until acknowledged.
-  return { status: 200 as const, body: { success: true as const } };
-});
-
 export const iosNotificationsRoutes: readonly RouteEntry[] = [
-  {
-    route: iosNotificationsContract.prefetch,
-    handler: authRoute({ accept: ["session"] }, reportPrefetch$),
-    requestBodyPolicy: {
-      maxBytes: 2048,
-      tooLargeMessage: "Prefetch report is too large",
-    },
-  },
   {
     route: iosNotificationsContract.reconcile,
     handler: authRoute({ accept: ["session"] }, reconcile$),

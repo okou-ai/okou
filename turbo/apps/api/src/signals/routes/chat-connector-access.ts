@@ -79,57 +79,6 @@ const updatePolicyHandler$ = command(
     return result ? { status: 200 as const, body: result } : missing;
   },
 );
-// The frozen iOS build still decodes this inventory. Current clients use member policies.
-const defaultsHandler$ = command(({ set }) => {
-  set(setResHeader$, "Cache-Control", "no-store");
-  return { status: 200 as const, body: [] };
-});
-// Surface: old web/app -> API. Keep the response shape for frozen iOS 0.73.0 (252) builds.
-// Remove once a replacement iOS build is live and the iOS client floor excludes 0.73.0 (#50170, #56017).
-const threadHandler$ = command(({ get, set }) => {
-  set(setResHeader$, "Cache-Control", "no-store");
-  return {
-    status: 200 as const,
-    body: {
-      target: get(queryOf(chatConnectorAccessContract.getThread)),
-      accounts: [],
-      currentConnectionId: null,
-      available: false,
-    },
-  };
-});
-
-// Keep the response shape for older iOS clients that can still call this route.
-// Remove after a replacement iOS build is live and the client floor excludes those callers (#50170).
-const currentHandler$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "no-store");
-  const body = await get(
-    bodyResultOf(chatConnectorAccessContract.setThreadCurrent),
-  );
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  return {
-    status: 200 as const,
-    body: {
-      target: body.data.target,
-      accounts: [],
-      currentConnectionId: null,
-      available: false,
-    },
-  };
-});
-
-// Installed clients may still send these requests. A Chat-scoped write must
-// never change a member policy. Remove these responses with the old clients (#50170).
-const retiredAccessWrite$ = command(({ set }) => {
-  set(setResHeader$, "Cache-Control", "no-store");
-  return notFound(
-    "Connector account access is now managed across your chats. Refresh Okou to review the new settings.",
-  );
-});
-
 export const chatConnectorAccessRoutes: readonly RouteEntry[] = [
   {
     route: chatConnectorAccessContract.accountPolicies,
@@ -138,25 +87,5 @@ export const chatConnectorAccessRoutes: readonly RouteEntry[] = [
   {
     route: chatConnectorAccessContract.updateAccountPolicy,
     handler: authRoute(ownerAuth, updatePolicyHandler$),
-  },
-  {
-    route: chatConnectorAccessContract.accountDefaults,
-    handler: authRoute(ownerAuth, defaultsHandler$),
-  },
-  {
-    route: chatConnectorAccessContract.updateAccountDefault,
-    handler: authRoute(ownerAuth, retiredAccessWrite$),
-  },
-  {
-    route: chatConnectorAccessContract.getThread,
-    handler: authRoute(ownerAuth, threadHandler$),
-  },
-  {
-    route: chatConnectorAccessContract.setThreadOverride,
-    handler: authRoute(ownerAuth, retiredAccessWrite$),
-  },
-  {
-    route: chatConnectorAccessContract.setThreadCurrent,
-    handler: authRoute(ownerAuth, currentHandler$),
   },
 ];

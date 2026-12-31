@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   chatThreadByIdContract,
   chatEventsContract,
-  chatThreadComputerUseHostContract,
   chatThreadModelSelectionContract,
   chatThreadDraftSchema,
   chatThreadsContract,
@@ -136,32 +135,26 @@ describe("chat thread event sequence contract", () => {
   });
 });
 
-describe("chat thread computer access contract", () => {
-  const hostId = "11111111-1111-4111-8111-111111111111";
-
-  it("accepts Cloud browser as an explicit thread selection", () => {
-    expect(
-      chatThreadComputerUseHostContract.update.body.safeParse({
-        computerUseHostId: null,
-        cloudBrowserEnabled: true,
-      }),
-    ).toMatchObject({ success: true });
-  });
-
+describe("chat event computer access contract", () => {
   it("rejects selecting Cloud browser and Computer Use together", () => {
+    const prompt = "Browse from both places";
     expect(
       chatEventsContract.send.body.safeParse({
-        prompt: "Browse from both places",
-        computerUseHostId: hostId,
+        prompt,
+        hasTextContent: true,
+        userMessage: {
+          version: 1,
+          parts: [{ type: "text", text: prompt }],
+        },
+        computerUseHostId: "11111111-1111-4111-8111-111111111111",
         cloudBrowserEnabled: true,
       }),
-    ).toMatchObject({ success: false });
-    expect(
-      chatThreadComputerUseHostContract.update.body.safeParse({
-        computerUseHostId: hostId,
-        cloudBrowserEnabled: true,
-      }),
-    ).toMatchObject({ success: false });
+    ).toMatchObject({
+      success: false,
+      error: {
+        issues: [expect.objectContaining({ path: ["cloudBrowserEnabled"] })],
+      },
+    });
   });
 });
 
@@ -565,18 +558,6 @@ describe("chat thread generation template contract", () => {
       ).toEqual({ type: "presentation", selection });
     },
   );
-
-  it("rejects presentation selections with design-system ids", () => {
-    const parsed = generationTemplateRequestSchema.safeParse({
-      type: "presentation",
-      selection: {
-        designSystemId: "design-system:playful-editorial",
-        templateId: "template:html-ppt-playful-launch",
-      },
-    });
-
-    expect(parsed.success).toBe(false);
-  });
 
   it("accepts workflow template selections", () => {
     const parsed = generationTemplateRequestSchema.safeParse({

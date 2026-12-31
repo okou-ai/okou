@@ -3,9 +3,6 @@
     "close": "Schließen"
   },
   "activity": {
-    "context": {
-      "access": "Zugriff"
-    },
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
@@ -5923,7 +5920,6 @@
     "watching": "Nur Ansicht"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "Der Widerruf sperrt neue Zugriffe in allen Chats. Bestehende Verbindungen können offen bleiben.",
     "accessOff": "Zugriff aus",
     "accessStillActive": "Zugriff noch aktiv",
     "accessUntil": "bis {{time}}",
@@ -5958,7 +5954,6 @@
     "localAgents": "Lokale Agenten",
     "mac": "Mac",
     "memory": "Speicher",
-    "minutesLeft": "Noch {{minutes}} Min.",
     "moreOptions": "Weitere Optionen für {{name}}",
     "name": "Gerätename",
     "newDesktop": "Neuer Desktop",
@@ -5976,7 +5971,6 @@
     "renameDevice": "Gerät umbenennen",
     "retry": "Erneut versuchen",
     "revocationPending": "Widerruf ausstehend. Versuche es erneut, um die Trennung zu bestätigen.",
-    "revoke": "Zugriff entziehen",
     "save": "Speichern",
     "saveFailed": "Die Änderung am Gerät konnte nicht gespeichert werden.",
     "serviceLabels": {

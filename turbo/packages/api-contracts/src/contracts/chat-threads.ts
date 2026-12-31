@@ -38,17 +38,11 @@ import {
 } from "./chat-run-options";
 import { chatEventRowSchema } from "./chat-event-rows";
 import { CHAT_EVENT_TYPES } from "./chat-events";
-import {
-  connectorAccountConnectionSchema,
-  connectorAccountSelectionSchema,
-  connectorAccountTargetSchema,
-} from "./connector-accounts";
 import { apiErrorSchema } from "./errors";
 import {
   type WorkspaceDirectoryEntry,
   type WorkspaceDirectoryListing,
 } from "./desktop-directories-schemas";
-import { initialRemoteAccessOverrideSchema } from "./chat-remote-access";
 import { requireUserMessageForDraftAttachments } from "./draft-user-message";
 import { hostedArtifactKindSchema } from "./host";
 import { runFailureReasonTokenSchema } from "./run-failure-reasons";
@@ -195,11 +189,6 @@ const chatThreadArtifactFileSchema = resolvedAttachFileSchema.extend({
   previewImageUrl: string().optional(),
   aliasUrl: string().optional(),
   googleDriveSync: chatThreadArtifactGoogleDriveSyncSchema.optional(),
-});
-
-const chatThreadArtifactRunSchema = object({
-  runId: string(),
-  files: array(chatThreadArtifactFileSchema),
 });
 
 export { type ReasoningEffort } from "./model-reasoning-effort";
@@ -412,6 +401,12 @@ const chatThreadMetadataSchema = object({
 export type ComposerDraft = zInfer<typeof composerDraftSchema>;
 
 export { chatThreadWorkspaceSchema };
+
+const initialRemoteAccessOverrideSchema = object({
+  protocol: zEnum(["ssh", "vnc"]),
+  connectionId: uuid(),
+  enabled: boolean(),
+}).strict();
 
 const chatThreadCreateBodySchema = object({
   projectId: uuid().optional(),
@@ -1105,91 +1100,6 @@ export const chatThreadModelSelectionContract = c.router({
   },
 });
 
-/** Read, set, or clear sparse per-thread connector account overrides. */
-export const chatThreadConnectorSelectionContract = c.router({
-  get: {
-    method: "GET",
-    path: "/api/chat-threads/:id/connector-selections",
-    headers: authHeadersSchema,
-    pathParams: chatThreadIdPathParamsSchema,
-    responses: {
-      200: object({
-        selections: array(connectorAccountSelectionSchema),
-        selectedConnections: array(connectorAccountConnectionSchema),
-      }),
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-    },
-    summary: "Get a chat thread's connector account selections",
-  },
-  update: {
-    method: "PUT",
-    path: "/api/chat-threads/:id/connector-selections",
-    headers: authHeadersSchema,
-    pathParams: chatThreadIdPathParamsSchema,
-    body: connectorAccountSelectionSchema,
-    responses: {
-      200: connectorAccountSelectionSchema,
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-    },
-    summary: "Update one chat thread connector account selection",
-  },
-  clear: {
-    method: "DELETE",
-    path: "/api/chat-threads/:id/connector-selections",
-    headers: authHeadersSchema,
-    pathParams: chatThreadIdPathParamsSchema,
-    body: connectorAccountTargetSchema,
-    responses: {
-      204: c.noBody(),
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-    },
-    summary: "Clear one chat thread connector account selection",
-  },
-});
-
-/**
- * Update a chat thread's Computer Use host binding. Kept separate from
- * `chatThreadByIdContract.patch`, which intentionally remains draft-only.
- */
-export const chatThreadComputerUseHostContract = c.router({
-  update: {
-    method: "POST",
-    path: "/api/chat-threads/:id/computer-use-host",
-    headers: authHeadersSchema,
-    pathParams: chatThreadIdPathParamsSchema,
-    body: object({
-      computerUseHostId: uuid().nullable(),
-      cloudBrowserEnabled: boolean().optional(),
-      eventId: chatThreadEventIdSchema.optional(),
-    }).refine(
-      (body) => {
-        return !(body.cloudBrowserEnabled && body.computerUseHostId);
-      },
-      {
-        message: "Cloud browser and Computer Use cannot both be enabled",
-        path: ["cloudBrowserEnabled"],
-      },
-    ),
-    responses: {
-      204: c.noBody(),
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-    },
-    summary: "Update a chat thread Computer Use host binding",
-  },
-});
-
 /**
  * Read, update, or list recent Desktop folder workspaces for chat threads.
  * A thread workspace records folder location only and grants no device access.
@@ -1398,26 +1308,6 @@ export const chatThreadEventsContract = c.router({
   },
 });
 
-export const chatThreadArtifactsContract = c.router({
-  list: {
-    method: "GET",
-    path: "/api/chat-threads/:threadId/artifacts",
-    headers: authHeadersSchema,
-    pathParams: chatThreadThreadIdPathParamsSchema,
-    query: object({}).optional(),
-    responses: {
-      200: object({
-        runs: array(chatThreadArtifactRunSchema),
-      }),
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-    },
-    summary: "List a chat thread's uploaded files grouped by source run",
-  },
-});
-
 export type ChatThreadsContract = typeof chatThreadsContract;
 export type ChatThreadByIdContract = typeof chatThreadByIdContract;
 export type ChatThreadDraftContract = typeof chatThreadDraftContract;
@@ -1432,15 +1322,10 @@ export type ChatThreadRenameContract = typeof chatThreadRenameContract;
 export type ChatThreadMetadataContract = typeof chatThreadMetadataContract;
 export type ChatThreadModelSelectionContract =
   typeof chatThreadModelSelectionContract;
-export type ChatThreadConnectorSelectionContract =
-  typeof chatThreadConnectorSelectionContract;
-export type ChatThreadComputerUseHostContract =
-  typeof chatThreadComputerUseHostContract;
 export type ChatThreadWorkspaceContract = typeof chatThreadWorkspaceContract;
 export type ChatThreadWorkspace = zInfer<typeof chatThreadWorkspaceSchema>;
 export type { WorkspaceDirectoryEntry, WorkspaceDirectoryListing };
 export type ChatThreadEventsContract = typeof chatThreadEventsContract;
-export type ChatThreadArtifactsContract = typeof chatThreadArtifactsContract;
 export type ChatSearchContract = typeof chatSearchContract;
 export type ChatSearchResponse = zInfer<typeof chatSearchResponseSchema>;
 export type ChatSearchResult = zInfer<typeof chatSearchResultSchema>;
@@ -1470,7 +1355,6 @@ export {
   chatThreadArtifactFileSchema,
   chatThreadArtifactGoogleDriveRecoverySchema,
   chatThreadArtifactGoogleDriveSyncSchema,
-  chatThreadArtifactRunSchema,
 };
 
 export type ChatThreadServiceTier = zInfer<typeof chatThreadServiceTierSchema>;
@@ -1570,4 +1454,3 @@ export type ChatThreadArtifactFile = zInfer<
 >;
 export type { ChatThreadArtifactGoogleDriveSync } from "./artifact-google-drive-sync";
 export type { ChatThreadArtifactGoogleDriveRecovery } from "./artifact-google-drive-sync";
-export type ChatThreadArtifactRun = zInfer<typeof chatThreadArtifactRunSchema>;

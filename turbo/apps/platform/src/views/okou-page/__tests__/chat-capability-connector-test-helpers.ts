@@ -7,9 +7,8 @@ import type {
   ConnectorAuthMethodId,
   ConnectorSlug,
 } from "@okouai/api-contracts/contracts/connector-identity";
-import type { BuiltinConnectorResponse } from "@okouai/api-contracts/contracts/connector-schemas";
 
-export const CONNECTOR_CONNECTION_ID = "e0000000-0000-4000-a000-000000000901";
+const CONNECTOR_CONNECTION_ID = "e0000000-0000-4000-a000-000000000901";
 
 export function browserAuthMethod(
   id: ConnectorAuthMethodId = "oauth",
@@ -87,31 +86,4 @@ export function catalogConnector(args: {
         }
       : undefined,
   });
-}
-
-export function connectedConnectorResponse(args: {
-  readonly slug: ConnectorSlug;
-  readonly authMethod: ConnectorAuthMethodId;
-  readonly id?: string;
-  readonly updatedAt?: string;
-  readonly reconnectRequired?: boolean;
-}): BuiltinConnectorResponse {
-  return {
-    id: args.id ?? CONNECTOR_CONNECTION_ID,
-    slug: args.slug,
-    authMethod: args.authMethod,
-    externalId: `${args.slug}-external-account`,
-    externalUsername: "workspace-user",
-    externalEmail: "workspace@example.test",
-    oauthScopes: [],
-    connectionStatus: args.reconnectRequired
-      ? "reconnect-required"
-      : "connected",
-    reconnectReason: args.reconnectRequired
-      ? "authorization_expired_or_revoked"
-      : null,
-    tokenExpiresAt: null,
-    createdAt: "2026-08-01T08:00:00.000Z",
-    updatedAt: args.updatedAt ?? "2026-08-01T09:00:00.000Z",
-  };
 }

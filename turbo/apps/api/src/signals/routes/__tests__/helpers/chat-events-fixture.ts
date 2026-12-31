@@ -100,8 +100,6 @@ export interface ChatRunSendBody {
   readonly model?: string | null;
   readonly runOptions?: ChatRunOptionsRequest;
   readonly template?: GenerationTemplateRequest;
-  readonly computerUseHostId?: string | null;
-  readonly cloudBrowserEnabled?: boolean;
   readonly revokesEventId?: string;
 }
 

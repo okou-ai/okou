@@ -10,7 +10,6 @@ import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads
 import { DISABLED_PAID_TOOLS_ENV_VAR } from "@okouai/api-contracts/contracts/paid-tools";
 import { proactiveSuggestionsContract } from "@okouai/api-contracts/contracts/proactive-suggestions";
 import type { ExecutionContext } from "@okouai/api-contracts/contracts/runners";
-import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import {
   materializePiAgentModelConfig,
   runPiSubagent,
@@ -37,7 +36,6 @@ import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadFollowupRoutes } from "../chat-threads-followup";
 import { proactiveSuggestionsRoutes } from "../proactive-preferences";
-import { userPreferencesRoutes } from "../user-preferences";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
 import { createUserConfigBddApi } from "./helpers/api-bdd-user-config";
@@ -386,10 +384,6 @@ describe("chat-events-pi-lifecycle", () => {
     context,
     routes: chatEventsRoutes,
   })(chatEventsContract);
-  const userPreferencesClient = setupAppWithRoutes({
-    context,
-    routes: userPreferencesRoutes,
-  })(userPreferencesContract);
   const proactiveSuggestionsClient = setupAppWithRoutes({
     context,
     routes: proactiveSuggestionsRoutes,
@@ -823,16 +817,6 @@ describe("chat-events-pi-lifecycle", () => {
             type: "claude-code-oauth-token",
             secret: "bdd-owner-claude-token",
           });
-          const updatedPreferences = await accept(
-            userPreferencesClient.update({
-              headers: fixture.sessionHeaders(owner),
-              body: { cloudBrowserEnabledByDefault: false },
-            }),
-            [200],
-          );
-          expect(
-            updatedPreferences.body.cloudBrowserEnabledByDefault,
-          ).toBeTruthy();
           await setPaidToolDisabled(context, owner, "data-search", true);
           await setPaidToolDisabled(context, owner, "social", true);
         });
@@ -848,7 +832,7 @@ describe("chat-events-pi-lifecycle", () => {
         const ownerRun = await ownerLifecycle.run(() => {
           return fixture.sendChatRun(owner, {
             model: "claude-fable-5-1",
-            prompt: "Owner prompt with browser off and two disabled tools",
+            prompt: "Owner prompt with two disabled tools",
           });
         });
         const ownerExec = await ownerLifecycle.run(async () => {
@@ -884,9 +868,7 @@ describe("chat-events-pi-lifecycle", () => {
           memberRun.threadId,
         );
 
-        expect(ownerThread.cloudBrowserEnabled).toBeTruthy();
         expect(ownerThread.modelSettings).toStrictEqual({});
-        expect(memberThread.cloudBrowserEnabled).toBeTruthy();
         expect(memberThread.modelSettings).toStrictEqual({});
 
         expect(ownerExec.execution.appendSystemPrompt).toContain(

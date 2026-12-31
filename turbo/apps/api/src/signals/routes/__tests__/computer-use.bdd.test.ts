@@ -128,7 +128,7 @@ async function createRunLauncher(testCtx: TestContext, actor: ApiTestUser) {
   });
 
   return {
-    async launch(hostId?: string) {
+    async launch() {
       await cancelActiveRun();
       const before = runs.receivedDispatches(runnerGroup).length;
       const sent = await chat.requestSendEvent(
@@ -137,7 +137,6 @@ async function createRunLauncher(testCtx: TestContext, actor: ApiTestUser) {
           prompt: "Use my desktop",
           model: null,
           clientEventId: randomUUID(),
-          computerUseHostId: hostId ?? null,
         },
         [201],
       );

@@ -9,7 +9,6 @@ import {
   connectorAccountSelectionSchema,
   connectorAccountTargetSchema,
 } from "../connector-accounts";
-import { chatThreadConnectorSelectionContract } from "../chat-threads";
 import {
   builtinConnectorExternalCodeSessionContract,
   builtinConnectorManualGrantContract,
@@ -187,14 +186,6 @@ describe("connector account contracts", () => {
         ),
       }).success,
     ).toBe(false);
-  });
-
-  it("requires batched selected account details on thread selection reads", () => {
-    const response = chatThreadConnectorSelectionContract.get.responses[200];
-    expect(
-      response.safeParse({ selections: [], selectedConnections: [] }).success,
-    ).toBe(true);
-    expect(response.safeParse({ selections: [] }).success).toBe(false);
   });
 
   it("requires one target for bounded account detail queries", () => {

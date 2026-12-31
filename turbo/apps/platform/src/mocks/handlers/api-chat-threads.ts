@@ -15,7 +15,6 @@ import {
   chatThreadDraftContract,
   chatThreadMarkAllReadContract,
   chatThreadMarkReadContract,
-  chatThreadComputerUseHostContract,
   chatThreadWorkspaceContract,
   chatThreadModelSelectionContract,
   chatThreadEventsContract,
@@ -186,11 +185,6 @@ export const chatThreadHandlers = [
 
   // POST /api/chat-threads/:id/model-selection
   mockApi(chatThreadModelSelectionContract.update, ({ respond }) => {
-    return respond(204);
-  }),
-
-  // POST /api/chat-threads/:id/computer-use-host
-  mockApi(chatThreadComputerUseHostContract.update, ({ respond }) => {
     return respond(204);
   }),
 

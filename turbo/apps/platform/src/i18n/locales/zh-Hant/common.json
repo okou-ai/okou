@@ -3,9 +3,6 @@
     "close": "關閉"
   },
   "activity": {
-    "context": {
-      "access": "存取權限"
-    },
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
@@ -5901,7 +5898,6 @@
     "watching": "唯讀"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "撤銷後，所有聊天都無法建立新連線。現有連線可能會持續。",
     "accessOff": "存取已關閉",
     "accessStillActive": "仍有存取權限",
     "accessUntil": "至 {{time}}",
@@ -5936,7 +5932,6 @@
     "localAgents": "本機 Agent",
     "mac": "Mac",
     "memory": "記憶體",
-    "minutesLeft": "剩餘 {{minutes}} 分鐘",
     "moreOptions": "{{name}} 的更多選項",
     "name": "裝置名稱",
     "newDesktop": "新增桌面",
@@ -5954,7 +5949,6 @@
     "renameDevice": "重新命名裝置",
     "retry": "重試",
     "revocationPending": "撤銷待確認。請重試以確認連線已中斷。",
-    "revoke": "撤銷存取權",
     "save": "儲存",
     "saveFailed": "無法儲存裝置變更。",
     "serviceLabels": {

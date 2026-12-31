@@ -80,7 +80,7 @@ export interface RuntimeApiGateInput {
   readonly iosAppStorePublishedVersion?: string | undefined;
   readonly iosPolicyErrors?: readonly string[];
   readonly iosSubmissionErrors?: readonly string[];
-  readonly iosRetiredComposerRoutes?: readonly string[];
+  readonly iosRetiredRoutes?: readonly string[];
   readonly iosTransforms?: readonly ClientResponseTransform[];
   readonly androidFloor?: NativeFloorChange;
   readonly androidPublishedVersion?: string;
@@ -150,13 +150,13 @@ export function evaluateRuntimeApiGate(
     if (
       finding.owner === "ios" &&
       finding.kind === "route-removed" &&
-      input.iosRetiredComposerRoutes?.includes(finding.route)
+      input.iosRetiredRoutes?.includes(finding.route)
     ) {
       return {
         ...finding,
         outcome: "proven" as const,
         resolution:
-          "The build 435 audit and the supported TestFlight clients at the deployed 0.153.0 minimum exclude this composer route before App Store launch.",
+          "The build 435 audit covers this retirement at the deployed pre-launch TestFlight minimum of 0.153.0.",
       };
     }
     return classifyFinding(

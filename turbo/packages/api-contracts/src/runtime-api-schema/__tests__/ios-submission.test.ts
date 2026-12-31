@@ -111,21 +111,27 @@ describe("submitted iOS build compatibility", () => {
       null,
       [],
     );
-    expect(errors).toHaveLength(218);
+    expect(errors).toHaveLength(175);
     expect(errors).toEqual(
       expect.arrayContaining([
         expect.stringContaining(
           "Submitted iOS 0.155.4 (435): GET /api/chat/actions/:actionId ",
         ),
         expect.stringContaining("POST /api/chat/actions/:actionId/decision "),
-        expect.stringContaining("GET /api/chat-connector-overview "),
+        expect.stringContaining("POST /api/wallet/connect/status "),
+        expect.stringContaining("POST /api/wallet/spend/status "),
+        expect.stringContaining("PUT /api/remote-devices/:deviceId/access "),
+        expect.stringContaining("GET /api/billing/usage-pack-credits "),
       ]),
     );
   });
 
-  it("retires only audited composer routes at the already deployed pre-launch TestFlight minimum", async () => {
+  it("retires only audited routes at the already deployed pre-launch TestFlight minimum", async () => {
     const original = await readRuntimeApiSchemaDocument(pinnedSnapshot);
     const retired = [
+      "GET /api/chat-connector-overview",
+      "GET /api/browser/authorization-requests/:requestToken",
+      "POST /api/ios-notifications/prefetch",
       "GET /api/voice-io/quota",
       "POST /api/voice-io/transcribe/segment",
       "POST /api/voice-io/polish/segments",

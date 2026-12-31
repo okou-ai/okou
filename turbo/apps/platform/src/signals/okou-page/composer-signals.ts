@@ -3,7 +3,6 @@ import {
   createComputerSuggestions,
   createLocalAgentSuggestions,
 } from "./composer-chat-thread-suggestions.ts";
-import { createFolderAccess } from "../remote-devices.ts";
 import {
   createGoogleDrivePickerSignals,
   type GoogleDrivePickerSignals,
@@ -266,7 +265,6 @@ interface ComposerTemplateSignals
 }
 
 export interface ComposerSignals {
-  readonly folderAccess: ReturnType<typeof createFolderAccess>;
   readonly followup: ThreadFollowupSignals;
   readonly setup$: Command<void, [AbortSignal]>;
   readonly blockedPaidTools$: Computed<Promise<readonly AvailablePaidToolId[]>>;
@@ -669,7 +667,6 @@ export function createComposerSignals(
     threadId: options.threadId,
     activeProject$,
     localProject$,
-    folderAccess: createFolderAccess(),
     followup: options.followup ?? noThreadFollowup(),
     /** Starts the composer's owner-scoped work under its owner's signal. */
     setup$: command(({ set }, signal: AbortSignal) => {

@@ -1,7 +1,4 @@
-import {
-  runsQueueContract,
-  runsCancelContract,
-} from "@okouai/api-contracts/contracts/run-routes";
+import { runsQueueContract } from "@okouai/api-contracts/contracts/run-routes";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { mockApi } from "../msw-contract.ts";
 
@@ -17,15 +14,6 @@ export const apiRunsHandlers = [
         memberUsage: [],
       },
       runningTasks: [],
-    }),
-  ),
-
-  // POST /api/runs/:id/cancel
-  mockApi(runsCancelContract.cancel, ({ params, respond }) =>
-    respond(200, {
-      id: params.id,
-      status: "cancelled",
-      message: "Run cancelled",
     }),
   ),
 

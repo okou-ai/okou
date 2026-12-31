@@ -6,7 +6,9 @@ import {
   type ArtifactDirectory,
 } from "@okouai/core/artifact-replay";
 import type {
-  ArtifactCatalogListClientQuery,
+  ArtifactCatalogCategory,
+  ArtifactCatalogDirection,
+  ArtifactCatalogKind,
   ArtifactSummary,
 } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { accept } from "../../lib/accept.ts";
@@ -336,9 +338,19 @@ export const localArtifacts$ = computed(async (get) => {
   });
 });
 
+export interface LocalArtifactQuery {
+  readonly limit: number;
+  readonly cursor?: string;
+  readonly chatThreadId?: string;
+  readonly kind?: ArtifactCatalogKind;
+  readonly category?: ArtifactCatalogCategory;
+  readonly keyword?: string;
+  readonly direction?: ArtifactCatalogDirection;
+}
+
 export function localArtifactPage(
   rows: readonly { artifact: ArtifactSummary; threadId: string | null }[],
-  query: ArtifactCatalogListClientQuery,
+  query: LocalArtifactQuery,
 ) {
   const keyword = query.keyword?.toLowerCase();
   const matches = rows.filter(({ artifact, threadId }) => {
@@ -353,7 +365,7 @@ export function localArtifactPage(
     matches.reverse();
   }
   const offset = Number(query.cursor ?? 0);
-  const end = offset + Number(query.limit ?? 60);
+  const end = offset + query.limit;
   return {
     rows: matches.slice(offset, end),
     nextCursor: end < matches.length ? String(end) : null,

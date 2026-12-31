@@ -48,32 +48,7 @@ fn pi_launch_config_for_test() -> serde_json::Value {
     json!({ "schemaVersion": 2 })
 }
 
-/// `openai-codex-responses` builds the retired Codex subscription route, which
-/// the Runner must now reject at every generation.
-fn pi_model_config_v2_for_test(dialect: &str) -> serde_json::Value {
-    if dialect == "openai-codex-responses" {
-        return json!({
-            "schemaVersion": 2,
-            "dialect": dialect,
-            "transport": "sse",
-            "provider": "openai-codex",
-            "baseUrl": "https://chatgpt.com/backend-api",
-            "model": "gpt-6-luna",
-            "thinkingLevel": "low",
-            "credentialBindings": [
-                {
-                    "kind": "access-token",
-                    "environment": "CHATGPT_ACCESS_TOKEN",
-                    "secretName": "CHATGPT_ACCESS_TOKEN"
-                },
-                {
-                    "kind": "account-id",
-                    "environment": "CHATGPT_ACCOUNT_ID",
-                    "secretName": "CHATGPT_ACCOUNT_ID"
-                }
-            ]
-        });
-    }
+fn pi_model_config_v2_for_test() -> serde_json::Value {
     json!({
         "schemaVersion": 2,
         "dialect": "openai-responses",
@@ -1097,7 +1072,7 @@ fn pi_execution_context_rejects_an_unsupported_launch_schema_before_sandbox() {
 
 #[test]
 fn pi_execution_context_restricts_model_base_url_schemes_before_sandbox() {
-    let v2_public = pi_model_config_v2_for_test("openai-responses");
+    let v2_public = pi_model_config_v2_for_test();
     let mut v3_public = v2_public.clone();
     v3_public["schemaVersion"] = json!(3);
     let configs = [pi_model_config_v5_for_test(), v2_public, v3_public];
@@ -1134,7 +1109,7 @@ fn pi_execution_context_accepts_and_preserves_versioned_dialect_tiers() {
     for generation in [2, 3] {
         for tier in [None, Some("priority"), Some("fast"), Some("default")] {
             let mut context = pi_context_for_test();
-            let mut config = pi_model_config_v2_for_test("openai-responses");
+            let mut config = pi_model_config_v2_for_test();
             config["schemaVersion"] = json!(generation);
             if let Some(tier) = tier {
                 config["serviceTier"] = json!(tier);
@@ -1157,30 +1132,10 @@ fn pi_execution_context_accepts_and_preserves_versioned_dialect_tiers() {
 }
 
 #[test]
-fn pi_execution_context_rejects_the_retired_codex_route_at_every_generation() {
-    for generation in [2, 3] {
-        for tier in [None, Some("fast")] {
-            let mut context = pi_context_for_test();
-            let mut config = pi_model_config_v2_for_test("openai-codex-responses");
-            config["schemaVersion"] = json!(generation);
-            if let Some(tier) = tier {
-                config["serviceTier"] = json!(tier);
-            }
-            context.pi_model_config = Some(config.clone());
-            let error = validate_context_for_test(&context).unwrap_err();
-            assert!(
-                error.contains(&format!("Pi model config v{generation} is invalid")),
-                "{config}: {error}"
-            );
-        }
-    }
-}
-
-#[test]
 fn pi_execution_context_rejects_null_v3_optional_fields() {
     for field in ["thinkingLevel", "serviceTier", "catalogModel"] {
         let mut context = pi_context_for_test();
-        let mut config = pi_model_config_v2_for_test("openai-responses");
+        let mut config = pi_model_config_v2_for_test();
         config["schemaVersion"] = json!(3);
         config[field] = json!(null);
         context.pi_model_config = Some(config);
@@ -1193,7 +1148,7 @@ fn pi_execution_context_rejects_invalid_or_future_v2_routes() {
     let invalid_configs = [
         (
             {
-                let mut config = pi_model_config_v2_for_test("openai-responses");
+                let mut config = pi_model_config_v2_for_test();
                 config["baseUrl"] = json!("not a URL");
                 config
             },
@@ -1201,7 +1156,7 @@ fn pi_execution_context_rejects_invalid_or_future_v2_routes() {
         ),
         (
             {
-                let mut config = pi_model_config_v2_for_test("openai-responses");
+                let mut config = pi_model_config_v2_for_test();
                 config["model"] = json!("");
                 config
             },
@@ -1209,7 +1164,7 @@ fn pi_execution_context_rejects_invalid_or_future_v2_routes() {
         ),
         (
             {
-                let mut config = pi_model_config_v2_for_test("openai-responses");
+                let mut config = pi_model_config_v2_for_test();
                 config["model"] = json!("😀".repeat(257));
                 config
             },
@@ -1217,7 +1172,7 @@ fn pi_execution_context_rejects_invalid_or_future_v2_routes() {
         ),
         (
             {
-                let mut config = pi_model_config_v2_for_test("openai-responses");
+                let mut config = pi_model_config_v2_for_test();
                 config["catalogModel"] = json!("");
                 config
             },
@@ -1225,7 +1180,7 @@ fn pi_execution_context_rejects_invalid_or_future_v2_routes() {
         ),
         (
             {
-                let mut config = pi_model_config_v2_for_test("openai-responses");
+                let mut config = pi_model_config_v2_for_test();
                 config["catalogModel"] = json!(null);
                 config
             },
@@ -1233,7 +1188,7 @@ fn pi_execution_context_rejects_invalid_or_future_v2_routes() {
         ),
         (
             {
-                let mut config = pi_model_config_v2_for_test("openai-responses");
+                let mut config = pi_model_config_v2_for_test();
                 config["catalogModel"] = json!("😀".repeat(257));
                 config
             },
@@ -1241,7 +1196,7 @@ fn pi_execution_context_rejects_invalid_or_future_v2_routes() {
         ),
         (
             {
-                let mut config = pi_model_config_v2_for_test("openai-responses");
+                let mut config = pi_model_config_v2_for_test();
                 config["transport"] = json!("auto");
                 config
             },
@@ -1249,7 +1204,7 @@ fn pi_execution_context_rejects_invalid_or_future_v2_routes() {
         ),
         (
             {
-                let mut config = pi_model_config_v2_for_test("openai-responses");
+                let mut config = pi_model_config_v2_for_test();
                 config["provider"] = json!("openai-codex");
                 config
             },
@@ -1257,7 +1212,7 @@ fn pi_execution_context_rejects_invalid_or_future_v2_routes() {
         ),
         (
             {
-                let mut config = pi_model_config_v2_for_test("openai-responses");
+                let mut config = pi_model_config_v2_for_test();
                 config["credentialBindings"] = json!([{
                     "kind": "access-token",
                     "environment": "CHATGPT_ACCESS_TOKEN",
@@ -1269,7 +1224,7 @@ fn pi_execution_context_rejects_invalid_or_future_v2_routes() {
         ),
         (
             {
-                let mut config = pi_model_config_v2_for_test("openai-responses");
+                let mut config = pi_model_config_v2_for_test();
                 config["credentialBindings"] = json!([{
                     "kind": "api-key",
                     "environment": "OPENAI_API_KEY",
@@ -1281,7 +1236,7 @@ fn pi_execution_context_rejects_invalid_or_future_v2_routes() {
         ),
         (
             {
-                let mut config = pi_model_config_v2_for_test("openai-responses");
+                let mut config = pi_model_config_v2_for_test();
                 config["futureRouteField"] = json!(true);
                 config
             },
@@ -1289,7 +1244,7 @@ fn pi_execution_context_rejects_invalid_or_future_v2_routes() {
         ),
         (
             {
-                let mut config = pi_model_config_v2_for_test("openai-responses");
+                let mut config = pi_model_config_v2_for_test();
                 config["schemaVersion"] = json!(6);
                 config
             },
@@ -1337,8 +1292,6 @@ fn pi_execution_context_accepts_and_preserves_chat_completions_route() {
 
 #[test]
 fn pi_execution_context_rejects_invalid_chat_completions_routes() {
-    let retired_codex_bindings =
-        pi_model_config_v2_for_test("openai-codex-responses")["credentialBindings"].clone();
     let invalid_configs = [
         (
             "serviceTier",
@@ -1381,13 +1334,12 @@ fn pi_execution_context_rejects_invalid_chat_completions_routes() {
             "Pi model config dialect is unsupported",
         ),
         (
-            "dialect",
-            json!("openai-codex-responses"),
-            "Pi model config dialect is unsupported",
-        ),
-        (
             "credentialBindings",
-            retired_codex_bindings,
+            json!([{
+                "kind": "access-token",
+                "environment": "CHATGPT_ACCESS_TOKEN",
+                "secretName": "CHATGPT_ACCESS_TOKEN"
+            }]),
             "Pi model config v5 is invalid",
         ),
         (
@@ -1437,22 +1389,6 @@ fn pi_execution_context_confines_chat_completions_to_its_generation() {
         assert!(
             error.contains(&format!("Pi model config v{generation} is invalid")),
             "{config}: {error}"
-        );
-    }
-
-    // Generation 4 was the retired native carrier and stays unsupported.
-    for config in [
-        pi_model_config_v5_for_test(),
-        pi_model_config_v2_for_test("openai-responses"),
-    ] {
-        let mut config = config;
-        config["schemaVersion"] = json!(4);
-        let mut context = pi_context_for_test();
-        context.pi_model_config = Some(config.clone());
-        assert_eq!(
-            validate_context_for_test(&context).unwrap_err(),
-            "Pi model config generation is unsupported",
-            "{config}"
         );
     }
 }

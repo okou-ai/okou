@@ -7,7 +7,6 @@ import { Bot, ChevronDown, Laptop, Smartphone } from "lucide-react";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import type { LocalAgentChip } from "../../signals/okou-page/composer-local-agent-mention-node.ts";
 import type { DeviceChip } from "../../signals/okou-page/composer-device-mention-node.ts";
-import { referenceAccess } from "../../signals/okou-page/device-chat.ts";
 import {
   remoteDeviceDirectory$,
   deviceAccessAllowed,
@@ -21,7 +20,6 @@ export function DeviceReference({
   threadId,
   onRemove,
   picker,
-  access = referenceAccess,
 }: {
   readonly part:
     | Pick<DeviceChip, "deviceId" | "nameSnapshot" | "chromeProfiles">
@@ -29,7 +27,6 @@ export function DeviceReference({
   readonly picker?: DeviceChip;
   readonly threadId: string | undefined;
   readonly onRemove?: () => void;
-  readonly access?: ComposerSignals["folderAccess"];
 }) {
   const devices = useLastResolved(remoteDeviceDirectory$);
   const time = useDeviceAccessTime();
@@ -97,7 +94,6 @@ export function DeviceReference({
       inline
       device={device}
       deviceId={connection.id}
-      signals={access}
       threadId={threadId}
       chromeProfiles={
         picker && <ChromeProfilePicker chip={picker} deviceId={connection.id} />
@@ -125,7 +121,6 @@ export function EditorDeviceChip({
         part={chip}
         picker={enabled && "selectProfiles$" in chip ? chip : undefined}
         threadId={composer.threadId}
-        access={composer.folderAccess}
         onRemove={remove}
       />
     </InlineReferenceContent>

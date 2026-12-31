@@ -14,7 +14,6 @@ import {
   connectorCatalogContract,
   type PublicConnectorCatalogStatusItem,
 } from "@okouai/api-contracts/contracts/connector-catalog";
-import { builtinConnectorsMainContract } from "@okouai/api-contracts/contracts/connectors";
 
 import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
 import { screen, within } from "@testing-library/react";
@@ -238,11 +237,6 @@ export function mockArtifactConversation(
           },
         })
       : respond(200, { browser });
-  });
-  context.mocks.api(builtinConnectorsMainContract.list, ({ respond }) => {
-    return respond(200, {
-      connectors: [],
-    });
   });
   context.mocks.api(connectorCatalogContract.status, ({ respond }) => {
     return respond(200, { connectors: [] });

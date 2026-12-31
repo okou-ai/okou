@@ -3,9 +3,6 @@
     "close": "Close"
   },
   "activity": {
-    "context": {
-      "access": "Access"
-    },
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
@@ -5923,7 +5920,6 @@
     "watching": "View only"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "Revocation blocks new access across chats. Existing connections may stay open.",
     "accessOff": "Access off",
     "accessStillActive": "Access still active",
     "accessUntil": "until {{time}}",
@@ -5958,7 +5954,6 @@
     "localAgents": "Local agents",
     "mac": "Mac",
     "memory": "Memory",
-    "minutesLeft": "{{minutes}}m left",
     "moreOptions": "More options for {{name}}",
     "name": "Device name",
     "newDesktop": "New desktop",
@@ -5976,7 +5971,6 @@
     "renameDevice": "Rename device",
     "retry": "Retry",
     "revocationPending": "Revocation pending. Retry to confirm that the connections have closed.",
-    "revoke": "Revoke access",
     "save": "Save",
     "saveFailed": "Could not save the device change.",
     "serviceLabels": {

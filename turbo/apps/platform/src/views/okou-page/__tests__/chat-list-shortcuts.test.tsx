@@ -74,7 +74,7 @@ async function openHistory(path: string) {
       muted: false,
       workspace: row.workspace ?? null,
       computerUseHostId: null,
-      cloudBrowserEnabled: false,
+      cloudBrowserEnabled: true,
     });
   });
   installChatListStream(context, { caseId: 288, snapshot: history });

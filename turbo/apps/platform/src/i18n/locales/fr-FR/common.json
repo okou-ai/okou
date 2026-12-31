@@ -3,9 +3,6 @@
     "close": "Fermer"
   },
   "activity": {
-    "context": {
-      "access": "Accès"
-    },
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
@@ -5969,7 +5966,6 @@
     "watching": "Lecture seule"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "La révocation bloque les nouveaux accès dans tous les chats. Les connexions en cours peuvent rester ouvertes.",
     "accessOff": "Accès désactivé",
     "accessStillActive": "Accès toujours actif",
     "accessUntil": "jusqu’au {{time}}",
@@ -6004,7 +6000,6 @@
     "localAgents": "Agents locaux",
     "mac": "Mac",
     "memory": "Mémoire",
-    "minutesLeft": "Encore {{minutes}} min",
     "moreOptions": "Plus d’options pour {{name}}",
     "name": "Nom de l’appareil",
     "newDesktop": "Nouveau bureau",
@@ -6022,7 +6017,6 @@
     "renameDevice": "Renommer l’appareil",
     "retry": "Réessayer",
     "revocationPending": "Révocation en attente. Réessayez pour confirmer la fermeture des connexions.",
-    "revoke": "Révoquer l’accès",
     "save": "Enregistrer",
     "saveFailed": "Impossible d’enregistrer la modification de l’appareil.",
     "serviceLabels": {

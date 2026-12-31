@@ -68,7 +68,7 @@ test("A remote draft moves its sidebar mark without reordering unopened chats", 
   });
 });
 
-test("A member can replay early configuration after leaving the retired agent URL", async () => {
+test("A member can replay early configuration after navigating home from an unknown URL", async () => {
   const record = chatListThread(8, "Prepared conversation", {
     selectedModel: "deepseek-v4-flash",
   });
@@ -95,11 +95,8 @@ test("A member can replay early configuration after leaving the retired agent UR
   });
   await setupPage({
     context,
-    path: "/agents/c7000000-0000-4000-a000-000000000001/chat",
+    path: "/missing-chat-list-page",
   });
-  const browse = await findFastControl("link", "Browse workflows");
-  expect(browse).toHaveAttribute("href", "/workflows");
-  expect(screen.queryByText(record.title!)).toBeNull();
   click(
     await findFastControl("link", "Back to home", screen.getByRole("main")),
   );

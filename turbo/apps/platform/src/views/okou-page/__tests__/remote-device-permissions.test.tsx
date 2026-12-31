@@ -19,7 +19,6 @@ import {
   queryAllByRoleFast,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
-import { formatLocalDateTime } from "../../../i18n/format.ts";
 import { mockNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { createDeferredPromise } from "../../../signals/utils.ts";
@@ -161,9 +160,6 @@ test("deletes a device from the detail footer only after confirming", async () =
   });
 
   const detail = await screen.findByRole("dialog", { name: "Build Mac" });
-  await expect(
-    within(detail).findByRole("combobox", { name: /Build Mac access, Deny/ }),
-  ).resolves.toBeVisible();
   const deleteTrigger = await findFastControl(
     "button",
     "Delete device",
@@ -195,17 +191,15 @@ test("deletes a device from the detail footer only after confirming", async () =
   expect(window.location.search).toBe("?scope=remote-control");
 });
 
-test("device access changes after choosing a duration and displays until yyyy-MM-dd HH:mm", async () => {
+test("device details show the remaining grant duration and let the owner block access", async () => {
   const start = Date.parse("2026-12-08T14:45:00Z");
   mockNow(start, context.signal);
-  const expectedUntil = formatLocalDateTime(
-    new Date(start + 3_600_000).toISOString(),
-  );
-  let device = {
+  let device: RemoteDeviceWireItem = {
     id: deviceId,
     displayName: "Build Mac",
     accessAllowed: false,
-    accessExpiresAt: null as string | null,
+    accessExpiresAt: null,
+    services: [{ service: "exec", action: "deny", expiresAt: null }],
     connections: [],
   };
   const policies: unknown[] = [];
@@ -213,19 +207,23 @@ test("device access changes after choosing a duration and displays until yyyy-MM
     return { devices: [device] };
   });
   context.mocks.api(
-    remoteDevicesContract.setAccess,
+    remoteDevicesContract.setServiceAccess,
     ({ params, body, respond }) => {
       policies.push({ deviceId: params.deviceId, body });
+      if (body.action !== "allow" && body.action !== "deny") {
+        throw new Error("Unexpected device permission change");
+      }
       const expiresAt =
-        body.mode === "for"
-          ? new Date(now() + body.hours * 3_600_000).toISOString()
+        body.action === "allow"
+          ? new Date(now() + 3_600_000).toISOString()
           : null;
       device = {
         ...device,
-        accessAllowed: body.mode !== "denied",
+        accessAllowed: body.action === "allow",
+        services: [{ service: "exec", action: body.action, expiresAt }],
         accessExpiresAt: expiresAt,
       };
-      return respond(200, device);
+      return respond(204);
     },
   );
 
@@ -234,75 +232,30 @@ test("device access changes after choosing a duration and displays until yyyy-MM
     path: `/connectors?scope=remote-control&remoteDevice=${deviceId}`,
   });
   const detail = await screen.findByRole("dialog", { name: "Build Mac" });
-  const allow = await within(detail).findByRole("combobox", {
-    name: /Build Mac access, Deny/,
-  });
+  const allow = await findFastControl("button", "Blocked", detail);
   const user = userEvent.setup({ delay: null });
   await user.click(allow);
-  await screen.findByRole("listbox");
+  await screen.findByRole("menu");
   expect(policies).toStrictEqual([]);
   await user.keyboard("{Escape}");
   await waitFor(() => {
     expect(allow).toHaveFocus();
   });
   await user.click(allow);
-  await user.click(
-    await screen.findByRole("option", { name: "Allow for 1 hour" }),
-  );
-  const granted = await within(detail).findByRole("combobox", {
-    name: new RegExp(`Build Mac access, Allow, until ${expectedUntil}`),
-  });
-  expect(granted).toHaveTextContent(`until ${expectedUntil}`);
+  await user.click(await findFastControl("menuitem", "Allow for 1 hour"));
+  const granted = await findFastControl("button", "1 hour", detail);
   await user.click(granted);
-  await user.click(await screen.findByRole("option", { name: "Deny" }));
-  await within(detail).findByRole("combobox", {
-    name: /Build Mac access, Deny/,
-  });
+  await user.click(await findFastControl("menuitem", "Block access"));
+  await findFastControl("button", "Blocked", detail);
   click(await findFastControl("button", "Close", detail));
   await expect(screen.findByText("Build Mac")).resolves.toBeVisible();
   expect(policies).toStrictEqual([
-    { deviceId, body: { mode: "for", hours: 1 } },
-    { deviceId, body: { mode: "denied" } },
+    {
+      deviceId,
+      body: { service: "control", action: "allow", expiresIn: "1h" },
+    },
+    { deviceId, body: { service: "control", action: "deny" } },
   ]);
-});
-
-test("a device row lets the owner grant and revoke access from the same menu", async () => {
-  const user = userEvent.setup();
-  let device = {
-    id: deviceId,
-    displayName: "Studio Mac",
-    accessAllowed: false,
-    accessExpiresAt: null as string | null,
-    connections: [],
-  };
-  mockDeviceDirectory(context, () => {
-    return { devices: [device] };
-  });
-  context.mocks.api(remoteDevicesContract.setAccess, ({ body, respond }) => {
-    device = {
-      ...device,
-      accessAllowed: body.mode !== "denied",
-      accessExpiresAt:
-        body.mode === "for"
-          ? new Date(now() + body.hours * 3_600_000).toISOString()
-          : null,
-    };
-    return respond(200, device);
-  });
-  await setupPage({ context, path: "/connectors?scope=remote-control" });
-  await screen.findByText("Studio Mac");
-  await user.click(screen.getByLabelText("More options for Studio Mac"));
-  await expect(screen.findByText("Rename")).resolves.toBeInTheDocument();
-  expect(screen.getByText("Delete device")).toBeInTheDocument();
-  await user.click(screen.getByText("Allow for 1 hour"));
-  await waitFor(() => {
-    expect(device.accessExpiresAt).not.toBeNull();
-  });
-  await user.click(screen.getByLabelText("More options for Studio Mac"));
-  await user.click(await screen.findByText("Off"));
-  await waitFor(() => {
-    expect(device.accessAllowed).toBeFalsy();
-  });
 });
 
 test("Remote access shows the paired computer's online status independently of its grant", async () => {
@@ -553,20 +506,20 @@ test("a computer row opens permissions directly and changes Control without gran
     remoteDevicesContract.setServiceAccess,
     ({ body, respond }) => {
       changes.push(body);
-      if (body.action === "allow") {
-        device.services = device.services?.map((policy) => {
-          return body.service === "control" && policy.service !== "forward"
-            ? {
-                ...policy,
-                action: "allow",
-                expiresAt:
-                  body.expiresIn === "always"
-                    ? null
-                    : new Date(now() + 3_600_000).toISOString(),
-              }
-            : policy;
-        });
-      }
+      device.services = device.services?.map((policy) => {
+        return body.service === "control" &&
+          policy.service !== "forward" &&
+          (body.action === "allow" || body.action === "deny")
+          ? {
+              ...policy,
+              action: body.action,
+              expiresAt:
+                body.action === "allow" && body.expiresIn !== "always"
+                  ? new Date(now() + 3_600_000).toISOString()
+                  : null,
+            }
+          : policy;
+      });
       return respond(204);
     },
   );
@@ -590,9 +543,15 @@ test("a computer row opens permissions directly and changes Control without gran
   await waitFor(() => {
     expect(permissions).toHaveAccessibleDescription("Always allowed");
   });
+  await user.click(permissions);
+  await user.click(await findFastControl("menuitem", "Block access"));
+  await waitFor(() => {
+    expect(permissions).toHaveAccessibleDescription("Blocked");
+  });
   expect(changes).toStrictEqual([
     { action: "allow", service: "control", expiresIn: "1h" },
     { action: "allow", service: "control", expiresIn: "always" },
+    { action: "deny", service: "control" },
   ]);
 });
 

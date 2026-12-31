@@ -3,7 +3,6 @@ import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-action
 import { randomUUID } from "node:crypto";
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import { browserUserActionsContract } from "@okouai/api-contracts/contracts/browser-user-actions";
-import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -19,7 +18,6 @@ import { server } from "../../../mocks/server";
 import { browserRoutes } from "../browser";
 
 import { browserUserActionRoutes } from "../browser-user-actions";
-import { userPreferencesRoutes } from "../user-preferences";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import {
@@ -64,22 +62,6 @@ function authorizationClient(baseUrl?: string) {
     routes: chatActionsRoutes,
     ...(baseUrl === undefined ? {} : { baseUrl }),
   })(chatActionsContract);
-}
-
-function userPreferencesClient() {
-  return setupApp({ context, routes: userPreferencesRoutes })(
-    userPreferencesContract,
-  );
-}
-
-async function listThreadEvents(actor: ApiTestUser) {
-  const response = await chatApi.requestThreadEvents(actor, {}, [200]);
-  if (response.status !== 200) {
-    throw new Error(
-      `Expected 200 thread events response, got ${String(response.status)}`,
-    );
-  }
-  return response.body.events;
 }
 
 function signIn(actor: ApiTestUser) {
@@ -698,26 +680,6 @@ async function assertForeignBrowserRouteIsolation(
   };
 }
 
-async function setupSavedCloudBrowserPreference(defaultEnabled: boolean) {
-  mockNow(START);
-  onTestFinished(() => {
-    clearMockNow();
-  });
-
-  const owned = await publicChatActor(context, {
-    clockTime: START,
-    stripeTransport: "http",
-  });
-  await accept(
-    userPreferencesClient().update({
-      headers: signIn(owned.actor),
-      body: { cloudBrowserEnabledByDefault: defaultEnabled },
-    }),
-    [200],
-  );
-  return owned;
-}
-
 async function setupBrowserAuthorizationScenario() {
   mockNow(START);
   onTestFinished(() => {
@@ -732,7 +694,6 @@ async function setupBrowserAuthorizationScenario() {
     const sent = await chatApi.sendAndLaunch(owned.actor, {
       model: owned.model,
       prompt: "Check cloud browser authorization",
-      cloudBrowserEnabled: false,
     });
     const execution = await owned.executionInput(sent.runId);
     return { ...sent, execution };
@@ -806,23 +767,9 @@ async function assertForeignAuthorizationIsolation(
     },
     threadId: launched.threadId,
     expiresAt: created.expiresAt,
-    status: "pending",
     request: { actionType: "browser.authorize" },
   });
-
-  const metadata = await chatApi.readThreadMetadata(
-    owned.actor,
-    launched.threadId,
-  );
-  expect(metadata.cloudBrowserEnabled).toBeTruthy();
-
-  const events = await listThreadEvents(owned.actor);
-  return events.filter((event) => {
-    return (
-      event.kind === "computer_use_host_updated" &&
-      event.chatThreadId === launched.threadId
-    );
-  });
+  return ownerRead.body.status;
 }
 
 function browserUserActionChangedCount(threadId: string): number {
@@ -831,7 +778,7 @@ function browserUserActionChangedCount(threadId: string): number {
   }).length;
 }
 
-describe("Browser user-action, preference, isolation, and authorization routes", () => {
+describe("Browser user-action, isolation, and authorization routes", () => {
   it(
     "browser-002 keeps all native input operations within the request owner for another user",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -1452,24 +1399,18 @@ describe("Browser user-action, preference, isolation, and authorization routes",
   );
 
   it(
-    "browser-066 applies the saved cloud browser preference (true) to a new chat and its run permissions",
+    "browser-066 returns BROWSER_NOT_FOUND before a run opens a browser",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const owned = await setupSavedCloudBrowserPreference(true);
+      const owned = await publicChatActor(context, { stripeTransport: "http" });
       const launched = await owned.run(async () => {
         const sent = await chatApi.sendAndLaunch(owned.actor, {
           model: owned.model,
-          prompt: "Open a new chat using saved browser preference",
+          prompt: "Check browser availability on a new chat",
         });
         const execution = await owned.executionInput(sent.runId);
         return { ...sent, execution };
       });
-
-      const metadata = await chatApi.readThreadMetadata(
-        owned.actor,
-        launched.threadId,
-      );
-      expect(metadata.cloudBrowserEnabled).toBeTruthy();
 
       const browserRead = await accept(
         browserClient().get({
@@ -1502,7 +1443,6 @@ describe("Browser user-action, preference, isolation, and authorization routes",
         const sent = await chatApi.sendAndLaunch(owned.actor, {
           model: owned.model,
           prompt: "Request cloud browser authorization",
-          cloudBrowserEnabled: false,
         });
         const execution = await owned.executionInput(sent.runId);
         return { ...sent, execution };
@@ -1588,10 +1528,10 @@ describe("Browser user-action, preference, isolation, and authorization routes",
     "browser-077 does not disclose or apply browser authorization for another user",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const updates = await assertForeignAuthorizationIsolation((owner) => {
+      const ownerStatus = await assertForeignAuthorizationIsolation((owner) => {
         return bddApi.user({ orgId: owner.orgId });
       });
-      expect(updates).toStrictEqual([]);
+      expect(ownerStatus).toBe("pending");
     },
   );
 
@@ -1599,10 +1539,10 @@ describe("Browser user-action, preference, isolation, and authorization routes",
     "browser-078 does not disclose or apply browser authorization for another organization",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const updates = await assertForeignAuthorizationIsolation((owner) => {
+      const ownerStatus = await assertForeignAuthorizationIsolation((owner) => {
         return { ...owner, orgId: `org_${randomUUID()}` };
       });
-      expect(updates).toStrictEqual([]);
+      expect(ownerStatus).toBe("pending");
     },
   );
 
@@ -1649,30 +1589,14 @@ describe("Browser user-action, preference, isolation, and authorization routes",
       ]);
       expect(expiredRead.body.status).toBe("expired");
       expect(expiredApply.body.error.code).toBe("CONFLICT");
-
-      const metadata = await chatApi.readThreadMetadata(
-        owned.actor,
-        launched.threadId,
-      );
-      expect(metadata.cloudBrowserEnabled).toBeTruthy();
-
-      const events = await listThreadEvents(owned.actor);
-      const updates = events.filter((event) => {
-        return (
-          event.kind === "computer_use_host_updated" &&
-          event.chatThreadId === launched.threadId
-        );
-      });
-      expect(updates).toStrictEqual([]);
     },
   );
 
   it(
-    "browser-080 preserves completion and ordered events when browser authorization is applied again",
+    "browser-080 preserves completion when browser authorization is applied again",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const { owned, launched, requestToken } =
-        await setupBrowserAuthorizationScenario();
+      const { owned, requestToken } = await setupBrowserAuthorizationScenario();
       const ownerHeaders = signIn(owned.actor);
 
       mockNow(START + MINUTE);
@@ -1724,13 +1648,6 @@ describe("Browser user-action, preference, isolation, and authorization routes",
       );
       expect(secondRead.body).toStrictEqual(firstRead.body);
 
-      const metadata = await chatApi.readThreadMetadata(
-        owned.actor,
-        launched.threadId,
-      );
-      expect(metadata.computerUseHostId).toBeNull();
-      expect(metadata.cloudBrowserEnabled).toBeTruthy();
-
       mockNow(START + HOUR);
       const [expiredRead, expiredApply] = await Promise.all([
         accept(
@@ -1751,15 +1668,6 @@ describe("Browser user-action, preference, isolation, and authorization routes",
       ]);
       expect(expiredRead.body).toStrictEqual(firstRead.body);
       expect(expiredApply.body).toStrictEqual(firstRead.body);
-
-      const afterExpiryEvents = await listThreadEvents(owned.actor);
-      const updatesAfterExpiry = afterExpiryEvents.filter((event) => {
-        return (
-          event.kind === "computer_use_host_updated" &&
-          event.chatThreadId === launched.threadId
-        );
-      });
-      expect(updatesAfterExpiry).toStrictEqual([]);
     },
   );
 });

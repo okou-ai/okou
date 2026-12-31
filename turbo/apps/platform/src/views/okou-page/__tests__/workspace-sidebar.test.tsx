@@ -1800,7 +1800,7 @@ test.each(["directory", "gated sync", "overview without managed markers"])(
   },
 );
 
-test("A local account manager checks setup by ID without reading the old membership, account list or policies", async () => {
+test("A local account manager checks setup by ID and keeps live credentials out of the cached directory", async () => {
   const { options, storageKey, server } = syncedDirectory("github");
   const reads: string[] = [];
   context.mocks.api(connectedConnectorsContract.list, ({ respond }) => {
@@ -1865,13 +1865,11 @@ test("A local account manager checks setup by ID without reading the old members
   });
   await within(manager).findByText("Work identity");
   expect(within(manager).getByText("Personal identity")).toBeInTheDocument();
-  expect(reads).toContain("setup");
+  const accountReads = reads.filter((read) => {
+    return read !== "custom";
+  });
+  expect(new Set(accountReads)).toStrictEqual(new Set(["setup"]));
   expect(server.cursors).toStrictEqual([[undefined, undefined]]);
-  expect(
-    reads.filter((read) => {
-      return read !== "setup" && read !== "custom";
-    }),
-  ).toStrictEqual([]);
   const storage = await openDB("okou-member-connectors");
   const snapshot = JSON.stringify(await storage.get("members", storageKey));
   storage.close();

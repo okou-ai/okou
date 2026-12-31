@@ -28,7 +28,7 @@ export function mockAuthorizationCallbackThread(
       muted: false,
       workspace: null,
       computerUseHostId: null,
-      cloudBrowserEnabled: false,
+      cloudBrowserEnabled: true,
     });
   });
 }

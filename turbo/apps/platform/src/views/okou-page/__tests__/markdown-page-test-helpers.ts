@@ -121,8 +121,6 @@ export function createMarkdownChatFixture(
                 renamedAt: null,
                 selectedModel: "claude-sonnet-5",
                 serviceTier: null,
-                computerUseHostId: null,
-                cloudBrowserEnabled: false,
               },
             ],
             latestEventId: null,
@@ -147,7 +145,7 @@ export function createMarkdownChatFixture(
             muted: false,
             workspace: null,
             computerUseHostId: null,
-            cloudBrowserEnabled: false,
+            cloudBrowserEnabled: true,
           });
         },
       );

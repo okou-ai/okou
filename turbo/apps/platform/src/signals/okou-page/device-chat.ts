@@ -1,11 +1,8 @@
 import { command, computed, state } from "ccstate";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
-import { createFolderAccess } from "../remote-devices.ts";
 import { resetSignal } from "../utils.ts";
 import { createComputerChatComposer } from "./workspace-composer-signals.ts";
 
-export const referenceAccess = createFolderAccess();
-export const dialogAccess = createFolderAccess();
 const reset$ = resetSignal();
 const composer$ = state<ReturnType<typeof createComputerChatComposer> | null>(
   null,

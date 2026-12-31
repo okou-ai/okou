@@ -8,11 +8,7 @@ import {
   type ChatThreadEvent,
   type ChatThreadSnapshotProjection,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import {
-  computerUseHostsContract,
-  type ComputerUseHost,
-} from "@okouai/api-contracts/contracts/computer-use";
-import { remotesContract } from "@okouai/api-contracts/contracts/remotes";
+import { computerUseHostsContract } from "@okouai/api-contracts/contracts/computer-use";
 import type { AvailableRunModel } from "@okouai/api-contracts/contracts/model-providers";
 
 import {
@@ -65,7 +61,6 @@ export function chatListThread(
     selectedModel: "claude-sonnet-5",
     serviceTier: null,
     computerUseHostId: null,
-    cloudBrowserEnabled: false,
     ...overrides,
   };
 }
@@ -86,8 +81,6 @@ export function chatListEvent(
     title: null,
     selectedModel: null,
     serviceTier: null,
-    computerUseHostId: null,
-    cloudBrowserEnabled: false,
     createdAt: `2026-08-01T01:00:${seconds}.000Z`,
     ...overrides,
   });
@@ -180,7 +173,6 @@ export function installChatListRunModels(context: TestContext): void {
 
 interface ActiveChatBoundaryOptions {
   readonly metadata?: ChatThreadSnapshotProjection;
-  readonly hosts?: readonly ComputerUseHost[];
 }
 
 export function installActiveChatBoundaries(
@@ -207,40 +199,13 @@ export function installActiveChatBoundaries(
       archived: thread.archived,
       muted: thread.muted ?? false,
       workspace: thread.workspace ?? null,
-      computerUseHostId: thread.computerUseHostId ?? null,
-      cloudBrowserEnabled: thread.cloudBrowserEnabled ?? false,
+      computerUseHostId: null,
+      cloudBrowserEnabled: true,
     });
   });
   context.mocks.api(browserContract.get, ({ respond }) => {
     return respond(404, {
       error: { code: "NOT_FOUND", message: "Browser session not found" },
-    });
-  });
-  context.mocks.api(computerUseHostsContract.get, ({ params, respond }) => {
-    const host = options.hosts?.find((candidate) => {
-      return candidate.id === params.hostId;
-    });
-    return host
-      ? respond(200, host)
-      : respond(404, {
-          error: { code: "NOT_FOUND", message: "Computer-use host not found" },
-        });
-  });
-  context.mocks.api(remotesContract.overview, ({ respond }) => {
-    return respond(200, {
-      cloudBrowserAvailable: true,
-      sshHosts: [],
-      vncHosts: [],
-      computerUseHosts: (options.hosts ?? []).map((host) => {
-        return {
-          id: host.id,
-          hostName: host.hostName ?? host.displayName,
-          displayName: host.displayName,
-          lastSeenAt: host.lastSeenAt,
-          status: host.status,
-        };
-      }),
-      cloudBrowserEnabledByDefault: true,
     });
   });
   context.mocks.api(chatThreadEventsContract.snapshot, ({ respond }) => {

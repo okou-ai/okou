@@ -173,7 +173,7 @@ export async function setupOverflowResources(
       muted: false,
       workspace: null,
       computerUseHostId: null,
-      cloudBrowserEnabled: false,
+      cloudBrowserEnabled: true,
     });
   });
   options.mock?.(catalog);

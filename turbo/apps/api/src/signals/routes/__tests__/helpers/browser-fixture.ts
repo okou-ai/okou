@@ -236,12 +236,11 @@ export function createBrowserFixtures(
     });
     const featureActor = { ...owned.actor, orgId: requireOrgId(owned.actor) };
     const chat = createChatFilesBddApi(context);
-    async function start(browserEnabled = true) {
+    async function start() {
       return await owned.run(async () => {
         const sent = await chat.sendAndLaunch(owned.actor, {
           model: model === "auto" ? null : owned.model,
           prompt: "Prepare my chat-owned Browser lifetime",
-          cloudBrowserEnabled: browserEnabled,
         });
         const execution = await owned.executionInput(sent.runId);
         return { ...sent, runnerIdentity, execution, provider };

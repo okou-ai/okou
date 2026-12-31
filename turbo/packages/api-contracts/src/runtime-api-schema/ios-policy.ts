@@ -26,7 +26,7 @@ export function iosFloorAbove(floor: string | null, version: string): boolean {
 type Build = ReturnType<typeof iosBuildIdentitySchema.parse>;
 
 // Remove this audit with the 435 pin. Other unreferenced routes stay protected.
-export function retiredComposerRoutes(build: Build): string[] {
+export function retiredIosRoutes(build: Build): string[] {
   if (
     build.build !== usage435.build ||
     build.version !== usage435.version ||
@@ -34,6 +34,51 @@ export function retiredComposerRoutes(build: Build): string[] {
   )
     return [];
   return [
+    // Clients through 0.155.0 can still follow old approval links. They
+    // handle the router's 404. Wallet polls instead need 403 and stay bound.
+    "DELETE /api/chat-threads/:id/connector-selections",
+    "DELETE /api/chat-threads/:threadId/remote-access/:protocol/:connectionId",
+    "DELETE /api/ios-live-activities",
+    "GET /api/artifact-mention-candidates",
+    "GET /api/artifacts/catalog",
+    "GET /api/browser/authorization-requests/:requestToken",
+    "GET /api/chat-connector-overview",
+    "GET /api/chat-connector-overview/target",
+    "GET /api/chat-threads/:id/connector-selections",
+    "GET /api/chat-threads/:threadId/artifacts",
+    "GET /api/chat-threads/:threadId/connector-access",
+    "GET /api/chat-threads/:threadId/remote-access",
+    "GET /api/computer-use/authorization-requests/:requestToken",
+    "GET /api/computer-use/shell/authorizations/:id",
+    "GET /api/connector-account-access/defaults",
+    "GET /api/mcp-connectors/tools/form",
+    "GET /api/ssh/authorizations/:id",
+    "GET /api/vnc/authorizations/:id",
+    "GET /api/vnc/connections",
+    "POST /api/browser/authorization-requests/:requestToken/apply",
+    "POST /api/chat-threads/:id/computer-use-host",
+    "POST /api/chat-threads/:threadId/connector-account-approval",
+    "POST /api/chat-threads/:threadId/member-connector-account-approval",
+    "POST /api/chat-threads/:threadId/remote-connection-approval",
+    "POST /api/computer-use/authorization-requests/:requestToken/apply",
+    "POST /api/computer-use/shell/authorizations/:id/approve",
+    "POST /api/computer-use/shell/authorizations/:id/deny",
+    "POST /api/computer-use/shell/authorizations/:id/revoke",
+    "POST /api/connector-account-access/:connectionId/approve",
+    "POST /api/ios-live-activities",
+    "POST /api/ios-notifications/prefetch",
+    "POST /api/mcp-connectors/tools/answer",
+    "POST /api/node-tunnel/pair-stream",
+    "POST /api/remote-devices/batch-approval",
+    "POST /api/ssh/authorizations/:id/approve",
+    "POST /api/ssh/authorizations/:id/revoke",
+    "POST /api/vnc/authorizations/:id/approve",
+    "POST /api/vnc/authorizations/:id/revoke",
+    "PUT /api/chat-threads/:id/connector-selections",
+    "PUT /api/chat-threads/:threadId/connector-access/:connectionId",
+    "PUT /api/chat-threads/:threadId/connector-current",
+    "PUT /api/chat-threads/:threadId/remote-access/:protocol/:connectionId",
+    "PUT /api/connector-account-access/:connectionId/default-enabled",
     "GET /api/voice-io/quota",
     "POST /api/voice-io/transcribe/segment",
     "POST /api/voice-io/polish/segments",
@@ -84,7 +129,7 @@ export function iosGatePolicy(
   }
 
   return {
-    iosRetiredComposerRoutes: verifiedComposerRetirements(
+    iosRetiredRoutes: verifiedIosRetirements(
       current,
       base,
       available,
@@ -99,9 +144,8 @@ export function iosGatePolicy(
   };
 }
 
-// The 0.153.0 through 0.156.0 clients all upload packets. The minimum must
-// already be deployed before this pre-launch proof can apply.
-function verifiedComposerRetirements(
+// The minimum must already be deployed before the pre-launch proof applies.
+function verifiedIosRetirements(
   current: IosCompatibilityPolicy,
   base: IosCompatibilityPolicy,
   available: ReturnType<typeof availabilitySchema.parse>,
@@ -116,5 +160,5 @@ function verifiedComposerRetirements(
     submission === undefined
   )
     return [];
-  return retiredComposerRoutes(iosBuildIdentitySchema.parse(submission));
+  return retiredIosRoutes(iosBuildIdentitySchema.parse(submission));
 }

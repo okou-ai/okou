@@ -421,14 +421,6 @@ async function start(at: "pin" | "project" | "home") {
       return respond(204);
     },
   );
-  context.mocks.api(projectsContract.threads, ({ params, respond }) => {
-    return respond(200, {
-      threads: threads.filter((chat) => {
-        return chat.projectId === params.id;
-      }),
-      nextAfter: null,
-    });
-  });
   installChatListStream(context, { caseId: 859, snapshot: threads });
   installActiveChatBoundaries(context, { metadata: second });
   context.mocks.api(chatThreadsContract.indicators, ({ respond }) => {

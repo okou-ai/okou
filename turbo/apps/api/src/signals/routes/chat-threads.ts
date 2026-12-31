@@ -11,7 +11,6 @@ import { command, computed } from "ccstate";
 import {
   chatSearchContract,
   chatThreadByIdContract,
-  chatThreadArtifactsContract,
   chatThreadEventsContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
@@ -41,8 +40,6 @@ import {
 import { isOwnedChatThreadSnapshotObjectKey } from "../services/chat-thread-snapshot-object";
 import type { RouteEntry } from "../route-entry";
 import { chatThreadsArtifactsSyncRoutes } from "./chat-threads-artifacts-sync";
-import { chatThreadComputerUseHostRoutes } from "./chat-threads-computer-use-host";
-import { chatThreadConnectorSelectionRoutes } from "./chat-threads-connector-selections";
 import { chatThreadWorkspaceRoutes } from "./chat-threads-workspace";
 import { chatThreadCreateRoutes } from "./chat-threads-create";
 import { chatThreadDeleteRoutes } from "./chat-threads-delete";
@@ -318,33 +315,6 @@ const listChatThreadDraftsInner$ = computed(async (get) => {
   };
 });
 
-// Bounded iOS 0.73.0 App Review lock (#51517) compatibility stub: returns an
-// empty inventory after checking thread ownership without reading retired tables.
-const listChatThreadArtifactsInner$ = command(
-  async ({ get }, signal: AbortSignal) => {
-    const auth = get(organizationAuthContext$);
-    const params = get(pathParamsOf(chatThreadArtifactsContract.list));
-    if (!isValidChatThreadId(params.threadId)) {
-      return chatThreadNotFound();
-    }
-    const thread = await get(
-      chatThreadReadState({
-        orgId: auth.orgId,
-        threadId: params.threadId,
-        userId: auth.userId,
-      }),
-    );
-    signal.throwIfAborted();
-    if (!thread) {
-      return chatThreadNotFound();
-    }
-    return {
-      status: 200 as const,
-      body: { runs: [] },
-    };
-  },
-);
-
 const searchChatInner$ = computed(async (get) => {
   const auth = get(organizationAuthContext$);
   const query = get(queryOf(chatSearchContract.search));
@@ -421,13 +391,6 @@ export const chatThreadRoutes: readonly RouteEntry[] = [
     responseTransforms: chatThreadDetailTransforms,
   },
   {
-    route: chatThreadArtifactsContract.list,
-    handler: authRoute(
-      { requireOrganization: true },
-      listChatThreadArtifactsInner$,
-    ),
-  },
-  {
     route: chatThreadEventsContract.catchUp,
     handler: authRoute(
       {
@@ -480,8 +443,6 @@ export const chatThreadRoutes: readonly RouteEntry[] = [
   ...chatThreadArchiveAndMuteRoutes,
   ...chatResponseFeedbackRoutes,
   ...chatThreadsArtifactsSyncRoutes,
-  ...chatThreadComputerUseHostRoutes,
-  ...chatThreadConnectorSelectionRoutes,
   ...chatThreadCreateRoutes,
   ...chatThreadDeleteRoutes,
   ...chatThreadDraftGetRoutes,

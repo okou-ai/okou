@@ -38,15 +38,15 @@ import { testContext } from "./test-context";
 
 const context = testContext();
 
-const submittedIosHeaders = {
+const iosWalletHeaders = {
   "content-type": "application/json",
   "x-client-type": "iOS",
-  "x-client-version": "0.105.0",
+  "x-client-version": "0.153.0",
   "x-client-distribution": "app-store",
   authorization: "Bearer clerk-session",
 } as const;
 
-test("retired iOS approvals fail without a business database or realtime publication", async () => {
+test("iOS Wallet status reads return 403 without a business database or realtime publication", async () => {
   const missing = new URL(localHyperdrive().connectionString);
   missing.pathname = `/missing_${randomUUID()}`;
   mockEnv("DATABASE_URL", missing.toString());
@@ -56,93 +56,37 @@ test("retired iOS approvals fail without a business database or realtime publica
     `org_${randomUUID()}`,
   );
   const host = workerHost();
-  const id = randomUUID();
-  const target = { kind: "builtin", connectorSlug: "openai" };
-  const account = { target, connectionId: id };
   const routes = [
-    ["GET", `/api/browser/authorization-requests/${id}`],
-    ["POST", `/api/browser/authorization-requests/${id}/apply`, {}],
-    ["POST", `/api/connector-account-access/${id}/approve`, { target }],
-    ["GET", `/api/computer-use/authorization-requests/${id}`],
     [
-      "POST",
-      `/api/computer-use/authorization-requests/${id}/apply`,
-      { computerUseHostId: id },
-    ],
-    ["GET", `/api/computer-use/shell/authorizations/${id}`],
-    ["POST", `/api/computer-use/shell/authorizations/${id}/approve`, {}],
-    ["POST", `/api/computer-use/shell/authorizations/${id}/deny`, {}],
-    ["POST", `/api/computer-use/shell/authorizations/${id}/revoke`, {}],
-    ["GET", `/api/mcp-connectors/tools/form?requestId=${id}&threadId=${id}`],
-    [
-      "POST",
-      "/api/mcp-connectors/tools/answer",
-      {
-        requestId: id,
-        threadId: id,
-        token: id,
-        answer: { action: "accept", content: {} },
-      },
-    ],
-    [
-      "POST",
-      "/api/remote-devices/batch-approval",
-      {
-        actionId: id,
-        threadId: id,
-        items: "device",
-        callbackPrompt: "Continue",
-        expiresIn: "1h",
-      },
-    ],
-    [
-      "POST",
-      `/api/chat-threads/${id}/remote-connection-approval`,
-      { deviceId: id },
-    ],
-    ["POST", `/api/chat-threads/${id}/connector-account-approval`, account],
-    [
-      "POST",
-      `/api/chat-threads/${id}/member-connector-account-approval`,
-      account,
-    ],
-    ["GET", `/api/ssh/authorizations/${id}`],
-    ["POST", `/api/ssh/authorizations/${id}/approve`, {}],
-    ["POST", `/api/ssh/authorizations/${id}/revoke`, {}],
-    ["GET", `/api/vnc/authorizations/${id}`],
-    ["POST", `/api/vnc/authorizations/${id}/approve`, {}],
-    ["POST", `/api/vnc/authorizations/${id}/revoke`, {}],
-    [
-      "POST",
       "/api/wallet/spend/status",
-      { threadId: id, approvalUrl: "https://example.invalid/approval" },
+      {
+        threadId: randomUUID(),
+        approvalUrl: "https://example.invalid/approval",
+      },
     ],
-    ["POST", "/api/wallet/connect/status", { state: "a".repeat(43) }],
+    ["/api/wallet/connect/status", { state: "a".repeat(43) }],
   ] as const;
-  for (const [method, path, body] of routes) {
+  for (const [path, body] of routes) {
     const response = await host.request(path, {
-      method,
-      headers: submittedIosHeaders,
+      method: "POST",
+      headers: iosWalletHeaders,
       body: JSON.stringify(body),
     });
-    const wallet = path.startsWith("/api/wallet/");
-    expect(response.status, path).toBe(wallet ? 403 : 404);
+    expect(response.status, path).toBe(403);
     expect(response.headers.get("cache-control")).toContain("no-store");
     await expect(response.json()).resolves.toStrictEqual({
-      error: wallet
-        ? { code: "FORBIDDEN", message: "Wallet approval unavailable" }
-        : { code: "NOT_FOUND", message: "Approval not found" },
+      error: { code: "FORBIDDEN", message: "Wallet approval unavailable" },
     });
   }
   expect(publications).toStrictEqual([]);
 });
 
-test("retired iOS routes still require an organization session and valid inputs", async () => {
+test("iOS Wallet status reads require an organization session and valid inputs", async () => {
   const host = workerHost();
   const path = "/api/wallet/connect/status";
   const request = {
     method: "POST",
-    headers: submittedIosHeaders,
+    headers: iosWalletHeaders,
     body: JSON.stringify({ state: "a".repeat(43) }),
   };
   const anonymous = await host.request(path, {
@@ -160,11 +104,6 @@ test("retired iOS routes still require an organization session and valid inputs"
   const invalid = await host.request(path, { ...request, body: "{}" });
   expect(invalid.status).toBe(400);
   await invalid.arrayBuffer();
-  const form = await host.request("/api/mcp-connectors/tools/form", {
-    headers: submittedIosHeaders,
-  });
-  expect(form.status).toBe(400);
-  await form.arrayBuffer();
 });
 
 test("worker-lifecycle-001 serves DB-backed foreground writes through response EOF and a subsequent Worker request", async () => {

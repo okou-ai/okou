@@ -411,7 +411,7 @@ test("a gallery on a later transcript page includes the whole reply across seque
   await within(gallery).findByRole("group", { name: "route.png preview" });
 });
 
-test("the same photo opens in its clicked message group without reading either thread list", async () => {
+test("the same photo opens in its clicked message group", async () => {
   const parts = (names: string[]) => {
     return names.map((filename) => {
       return {
@@ -448,11 +448,6 @@ test("the same photo opens in its clicked message group without reading either t
       },
     ],
   });
-  const listRequests: string[] = [];
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    listRequests.push("catalog");
-    return respond(200, { artifacts: [], nextCursor: null });
-  });
   await setupPage({ context, path: "/chats/" + ATTACHMENT_THREAD_ID });
   const secondMessage = (
     await findNamedLink("Preview second-next.png")
@@ -469,7 +464,6 @@ test("the same photo opens in its clicked message group without reading either t
   await expect(
     within(sidebar).findByRole("group", { name: "same.png preview" }),
   ).resolves.toBeVisible();
-  expect(listRequests).toStrictEqual([]);
 });
 
 test("the card and panel each read image details once across neighbor navigation", async () => {

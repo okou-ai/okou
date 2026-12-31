@@ -312,7 +312,6 @@ function generalPreferences(): UserPreferences {
     locale: "en-US",
     supportedLocales: ["en-US"],
     sendMode: "cmd-enter",
-    cloudBrowserEnabledByDefault: false,
   };
 }
 test("settings-refresh-state-007 Morning brief remains available throughout changing the account time zone to Eastern Time", async () => {

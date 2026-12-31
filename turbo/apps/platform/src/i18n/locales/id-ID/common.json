@@ -3,9 +3,6 @@
     "close": "Tutup"
   },
   "activity": {
-    "context": {
-      "access": "Akses"
-    },
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
@@ -5901,7 +5898,6 @@
     "watching": "Hanya lihat"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "Pencabutan memblokir akses baru di semua obrolan. Koneksi yang aktif mungkin tetap terbuka.",
     "accessOff": "Akses nonaktif",
     "accessStillActive": "Akses masih aktif",
     "accessUntil": "hingga {{time}}",
@@ -5936,7 +5932,6 @@
     "localAgents": "Agen lokal",
     "mac": "Mac",
     "memory": "Memori",
-    "minutesLeft": "Sisa {{minutes}} mnt",
     "moreOptions": "Opsi lainnya untuk {{name}}",
     "name": "Nama perangkat",
     "newDesktop": "Desktop baru",
@@ -5954,7 +5949,6 @@
     "renameDevice": "Ubah nama perangkat",
     "retry": "Coba lagi",
     "revocationPending": "Pencabutan tertunda. Coba lagi untuk memastikan koneksi ditutup.",
-    "revoke": "Cabut akses",
     "save": "Simpan",
     "saveFailed": "Perubahan perangkat tidak dapat disimpan.",
     "serviceLabels": {

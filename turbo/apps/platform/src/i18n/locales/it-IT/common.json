@@ -3,9 +3,6 @@
     "close": "Chiudi"
   },
   "activity": {
-    "context": {
-      "access": "Accesso"
-    },
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
@@ -5969,7 +5966,6 @@
     "watching": "Sola lettura"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "La revoca blocca i nuovi accessi in tutte le chat. Le connessioni attive possono restare aperte.",
     "accessOff": "Accesso disattivato",
     "accessStillActive": "Accesso ancora attivo",
     "accessUntil": "fino al {{time}}",
@@ -6004,7 +6000,6 @@
     "localAgents": "Agenti locali",
     "mac": "Mac",
     "memory": "Memoria",
-    "minutesLeft": "Ancora {{minutes}} min",
     "moreOptions": "Altre opzioni per {{name}}",
     "name": "Nome del dispositivo",
     "newDesktop": "Nuovo desktop",
@@ -6022,7 +6017,6 @@
     "renameDevice": "Rinomina dispositivo",
     "retry": "Riprova",
     "revocationPending": "Revoca in sospeso. Riprova per confermare la chiusura delle connessioni.",
-    "revoke": "Revoca accesso",
     "save": "Salva",
     "saveFailed": "Impossibile salvare la modifica al dispositivo.",
     "serviceLabels": {

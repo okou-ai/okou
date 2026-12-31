@@ -105,7 +105,6 @@ function BoundLocation({
     <span className="flex shrink-0">
       {device ? (
         <FolderDeviceMenu
-          signals={signals.folderAccess}
           threadId={signals.threadId}
           deviceId={deviceId}
           device={device}

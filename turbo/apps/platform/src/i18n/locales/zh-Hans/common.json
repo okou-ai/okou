@@ -3,9 +3,6 @@
     "close": "关闭"
   },
   "activity": {
-    "context": {
-      "access": "访问权限"
-    },
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
@@ -5901,7 +5898,6 @@
     "watching": "只读"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "撤权后，所有聊天都无法新建连接。已有连接可能仍会保持。",
     "accessOff": "访问已关闭",
     "accessStillActive": "仍有访问权限",
     "accessUntil": "至 {{time}}",
@@ -5936,7 +5932,6 @@
     "localAgents": "本地 Agent",
     "mac": "Mac",
     "memory": "内存",
-    "minutesLeft": "剩余 {{minutes}} 分钟",
     "moreOptions": "{{name}} 的更多选项",
     "name": "设备名称",
     "newDesktop": "新建桌面",
@@ -5954,7 +5949,6 @@
     "renameDevice": "重命名设备",
     "retry": "重试",
     "revocationPending": "撤销待确认。请重试以确认连接已断开。",
-    "revoke": "撤销访问权限",
     "save": "保存",
     "saveFailed": "无法保存设备更改。",
     "serviceLabels": {

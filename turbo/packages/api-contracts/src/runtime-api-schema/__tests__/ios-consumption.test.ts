@@ -40,7 +40,7 @@ describe("iOS API consumption CLI", () => {
       let preview: Preview = try await client.request(
         "/api/host/sites/\(slug)/preview", query: query)
       try await client.data("/api/chat-threads/\(id)", method: "PATCH", body: body)
-      try await client.data("/api/chat-threads/\(id)/connector-selections", method: "DELETE", body: body)
+      try await client.data("/api/chat-threads/\(id)", method: "DELETE")
       try await client.streamNDJSON("/api/mail/batches/\(id)/review", as: Item.self) { _ in }
     `);
     expect(await lint()).toBe(0);

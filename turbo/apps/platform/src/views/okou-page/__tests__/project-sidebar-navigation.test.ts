@@ -296,12 +296,6 @@ async function workspace(mode: "create" | "drafts" | "mobile" | "mention") {
   context.mocks.api(projectsContract.snapshot, ({ respond }) => {
     return respond(200, { projects, latestSeqId: 0, latestEventId: null });
   });
-  context.mocks.api(projectsContract.threads, ({ params, respond }) => {
-    return respond(200, {
-      threads: member.projectId === params.id ? [member] : [],
-      nextAfter: null,
-    });
-  });
   context.mocks.api(projectsContract.create, async ({ body, respond }) => {
     created.resolve(body.id);
     await save.promise;

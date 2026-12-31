@@ -40,14 +40,13 @@ describe("composerDrafts schema", () => {
     });
   });
 
-  it("exposes canonical document draft storage", () => {
+  it("allows a null draft user message", () => {
     const columns = new Map(
       getTableConfig(composerDrafts).columns.map((column) => {
         return [column.name, column.notNull] as const;
       }),
     );
 
-    expect(columns.has("draft_structured_prompt")).toBe(false);
     expect(columns.get("draft_user_message")).toBe(false);
   });
 });

@@ -1189,12 +1189,7 @@ describe("run lifecycle and context", () => {
             url: prepared.url,
           });
 
-          const [legacyThreadArtifacts, catalog] = await Promise.all([
-            chat.listThreadArtifacts(actor, launched.threadId),
-            chat.listPersonalArtifacts(actor),
-          ]);
-          expect(legacyThreadArtifacts.runs).toStrictEqual([]);
-
+          const catalog = await chat.listPersonalArtifacts(actor);
           expect(catalog.artifacts).toHaveLength(1);
           expect(catalog.artifacts[0]).toMatchObject({
             id: originalArtifactId,
@@ -1219,12 +1214,6 @@ describe("run lifecycle and context", () => {
           }
 
           for (const unauthorized of [outsider, colleague]) {
-            const threadResponse = await chat.requestListThreadArtifacts(
-              unauthorized,
-              launched.threadId,
-              [404],
-            );
-            expect(threadResponse.status).toBe(404);
             const catalogDetailResponse =
               await chat.requestArtifactCatalogEntry(
                 unauthorized,

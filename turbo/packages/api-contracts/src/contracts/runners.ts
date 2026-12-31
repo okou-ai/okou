@@ -50,7 +50,6 @@ export { BUILTIN_FIREWALL_CATALOG_MAX_BYTES } from "@okouai/connectors/connector
 export {
   CANONICAL_GUEST_HOME_DIR,
   CANONICAL_WORKING_DIR,
-  homeReuseResultSchema,
   OFFICIAL_RUNNER_TOKEN_PREFIX,
   RUNNER_HOSTNAME_MAX_LENGTH,
   RUNNER_VERSION_MAX_LENGTH,
@@ -58,10 +57,7 @@ export {
   runnerHeartbeatGenerationSchema,
   runnerHostnameSchema,
   runnerVersionSchema,
-  sandboxReuseResultSchema,
   sandboxStartupPathSchema,
-  type HomeReuseResult,
-  type SandboxReuseResult,
   type SandboxStartupPath,
 } from "./runner-primitives";
 

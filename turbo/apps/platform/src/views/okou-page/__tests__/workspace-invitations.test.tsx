@@ -31,7 +31,7 @@ test("An invitation accepted for another account offers account switching", asyn
 
   await setupPage({
     context,
-    path: `/agents?${search}#private-agents`,
+    path: `/?${search}#private-invitation`,
     host: "app.okou.ai",
     auth: {
       user: { id: "user_invited", fullName: "Riley Chen" },
@@ -50,7 +50,7 @@ test("An invitation accepted for another account offers account switching", asyn
   await expect(
     screen.findByText("Invitation accepted for another account"),
   ).resolves.toBeInTheDocument();
-  expect(window.location.hash).toBe("#private-agents");
+  expect(window.location.hash).toBe("#private-invitation");
 
   const switchAccount = await waitFor(() => {
     const button = queryAllByRoleFast("button").find((candidate) => {

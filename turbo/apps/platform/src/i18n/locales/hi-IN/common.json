@@ -3,9 +3,6 @@
     "close": "बंद करें"
   },
   "activity": {
-    "context": {
-      "access": "ऐक्सेस"
-    },
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
@@ -5923,7 +5920,6 @@
     "watching": "सिर्फ़ देखें"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "अनुमति हटाने से सभी चैट में नई पहुँच रुकती है। मौजूदा कनेक्शन खुले रह सकते हैं।",
     "accessOff": "ऐक्सेस बंद",
     "accessStillActive": "ऐक्सेस अभी भी चालू है",
     "accessUntil": "{{time}} तक",
@@ -5958,7 +5954,6 @@
     "localAgents": "स्थानीय एजेंट",
     "mac": "Mac",
     "memory": "मेमोरी",
-    "minutesLeft": "{{minutes}} मिनट बाकी",
     "moreOptions": "{{name}} के लिए और विकल्प",
     "name": "डिवाइस का नाम",
     "newDesktop": "नया डेस्कटॉप",
@@ -5976,7 +5971,6 @@
     "renameDevice": "डिवाइस का नाम बदलें",
     "retry": "फिर से कोशिश करें",
     "revocationPending": "अनुमति रद्द होने की पुष्टि बाकी है। कनेक्शन बंद होने की पुष्टि के लिए फिर से प्रयास करें।",
-    "revoke": "पहुँच रद्द करें",
     "save": "सेव करें",
     "saveFailed": "डिवाइस में बदलाव सेव नहीं हो सका।",
     "serviceLabels": {

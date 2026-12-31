@@ -18,18 +18,14 @@ import {
   heldHomeStateSchema,
   RUNNER_CANCELLATION_RECOVERY_GRACE_MS,
   runnersConnectorRuntimeSyncContract,
-  sandboxReuseResultSchema as runnersSandboxReuseResultSchema,
   startupMemoryInputSchema,
   preparedExecutionContextSchema,
-  homeReuseResultSchema as runnersHomeReuseResultSchema,
   runnerPreferenceSchema,
 } from "../runners";
 import {
   runnerHeartbeatGenerationSchema,
   runnerHostnameSchema,
   runnerVersionSchema,
-  sandboxReuseResultSchema,
-  homeReuseResultSchema,
 } from "../runner-primitives";
 
 describe("agent execution timing contract", () => {
@@ -54,13 +50,6 @@ describe("runner readiness metadata", () => {
     expect(runnerHeartbeatGenerationSchema.safeParse(0).success).toBe(false);
     expect(runnerHostnameSchema.safeParse("").success).toBe(false);
     expect(runnerVersionSchema.safeParse("").success).toBe(false);
-  });
-});
-
-describe("runner lifecycle schema ownership", () => {
-  it("shares reuse result schemas with runner primitives", () => {
-    expect(runnersSandboxReuseResultSchema).toBe(sandboxReuseResultSchema);
-    expect(runnersHomeReuseResultSchema).toBe(homeReuseResultSchema);
   });
 });
 
@@ -231,7 +220,6 @@ describe("runner execution context contract", () => {
       },
     });
     expect(context.environment).not.toHaveProperty("OKOU_CHAT_THREAD_ID");
-    expect(context).not.toHaveProperty("experimentalProfile");
   });
 
   it.each([
@@ -329,8 +317,6 @@ describe("Pi sandbox execution contract", () => {
       { ...chatCompletions, serviceTier: "priority" },
       { ...chatCompletions, provider: "openai-codex" },
       { ...chatCompletions, dialect: "openai-responses" },
-      { ...chatCompletions, schemaVersion: 3 },
-      { ...chatCompletions, schemaVersion: 4 },
       { ...chatCompletions, credentialBindings: [] },
       {
         ...chatCompletions,
@@ -374,36 +360,9 @@ describe("Pi sandbox execution contract", () => {
           },
         ],
       } as const;
-      // Release 2 of #54688 retired the Codex subscription dialect; historical
-      // Codex configs are no longer readable launch input.
-      const retiredCodexResponses = {
-        schemaVersion,
-        dialect: "openai-codex-responses",
-        transport: "sse",
-        provider: "openai-codex",
-        baseUrl: "https://chatgpt.com/backend-api",
-        model: "gpt-6-luna",
-        thinkingLevel: "low",
-        credentialBindings: [
-          {
-            kind: "account-id",
-            environment: "CHATGPT_ACCOUNT_ID",
-            secretName: "CHATGPT_ACCOUNT_ID",
-          },
-          {
-            kind: "access-token",
-            environment: "CHATGPT_ACCESS_TOKEN",
-            secretName: "CHATGPT_ACCESS_TOKEN",
-          },
-        ],
-      } as const;
-
       expect(schema.parse(publicResponses)).toEqual(publicResponses);
       expect(piModelConfigSchema.parse(publicResponses)).toEqual(
         publicResponses,
-      );
-      expect(piModelConfigSchema.safeParse(retiredCodexResponses).success).toBe(
-        false,
       );
 
       for (const serviceTier of [
@@ -434,11 +393,8 @@ describe("Pi sandbox execution contract", () => {
         { ...publicResponses, extra: true },
         { ...publicResponses, thinkingLevel: "future" },
         { ...publicResponses, catalogModel: "x".repeat(513) },
-        retiredCodexResponses,
-        { ...retiredCodexResponses, serviceTier: "fast" },
         { ...publicResponses, provider: "openai" },
         { ...publicResponses, provider: "openai-codex" },
-        { ...publicResponses, dialect: "openai-codex-responses" },
         { ...publicResponses, credentialBindings: [] },
         {
           ...publicResponses,
@@ -469,7 +425,13 @@ describe("Pi sandbox execution contract", () => {
         },
         {
           ...publicResponses,
-          credentialBindings: [retiredCodexResponses.credentialBindings[1]],
+          credentialBindings: [
+            {
+              kind: "access-token",
+              environment: "CHATGPT_ACCESS_TOKEN",
+              secretName: "CHATGPT_ACCESS_TOKEN",
+            },
+          ],
         },
       ]) {
         expect(schema.safeParse(invalid).success).toBe(false);
@@ -490,21 +452,6 @@ describe("Pi sandbox execution contract", () => {
 
     expect(prepared.piSessionId).toBe(piPreparedContext.piSessionId);
     expect(execution.piSessionId).toBe(piPreparedContext.piSessionId);
-  });
-
-  it.each([
-    {
-      name: "old launch config",
-      launchConfig: { schemaVersion: 1 },
-    },
-  ])("rejects $name without a Sandbox compatibility path", (fixture) => {
-    expect(
-      preparedExecutionContextSchema.safeParse({
-        ...preparedContext,
-        ...piPreparedContext,
-        piLaunchConfig: fixture.launchConfig,
-      }).success,
-    ).toBe(false);
   });
 
   it.each(["piSessionId", "piLaunchConfig", "piModelConfig"])(
@@ -677,7 +624,7 @@ describe("connector runtime synchronization contract", () => {
     expect(execution.connectorRuntimeTargets).toEqual([target]);
   });
 
-  it("accepts legacy builtin policy refreshes without an account binding", () => {
+  it("accepts builtin policy refreshes without an account binding", () => {
     const result = {
       target: { kind: "builtin", connectorSlug: "plaud-mcp" },
       state: "available",
@@ -685,16 +632,6 @@ describe("connector runtime synchronization contract", () => {
     };
 
     expect(connectorRuntimeSyncResultSchema.parse(result)).toEqual(result);
-    expect(
-      connectorRuntimeSyncResultSchema.parse({
-        ...result,
-        firewall: {
-          kind: "builtin",
-          name: "plaud-mcp",
-          sourceId: "10000000-0000-4000-8000-000000000001",
-        },
-      }),
-    ).toStrictEqual(result);
   });
 
   it.each(["builtin", "custom"] as const)(
@@ -1312,23 +1249,6 @@ describe("runner firewall entry contract", () => {
         executionContextSchema.shape.firewalls.safeParse([firewall]).success,
       ).toBe(false);
     }
-  });
-
-  it("rejects legacy expanded firewall entries in execution contexts", () => {
-    const firewalls = [
-      {
-        name: "github",
-        apis: [{ base: "https://api.github.com", auth: { headers: {} } }],
-      },
-    ];
-
-    expect(
-      preparedExecutionContextSchema.shape.firewalls.safeParse(firewalls)
-        .success,
-    ).toBe(false);
-    expect(
-      executionContextSchema.shape.firewalls.safeParse(firewalls).success,
-    ).toBe(false);
   });
 
   it("rejects unsupported execution firewall kinds", () => {

@@ -6,7 +6,6 @@ import { mockEnv } from "../lib/env";
 import webClientCompatibility from "../lib/web-client-compatibility.json";
 import { createRouteMocks } from "../signals/routes/__tests__/helpers/route-test";
 import { artifactCatalogRoutes } from "../signals/routes/artifact-catalog";
-import { artifactMentionCandidatesRoutes } from "../signals/routes/artifact-mention-candidates";
 import { auditEventsRoutes } from "../signals/routes/audit-events";
 import { chatThreadCreateRoutes } from "../signals/routes/chat-threads-create";
 import { featureSwitchesRoutes } from "../signals/routes/feature-switches";
@@ -184,27 +183,21 @@ describe("createApp", () => {
     async (type, older, minimum) => {
       const request = setupRawAppRequest({
         context,
-        routes: [...artifactCatalogRoutes, ...artifactMentionCandidatesRoutes],
+        routes: artifactCatalogRoutes,
       });
-      for (const path of [
-        "/api/artifacts/catalog",
-        "/api/artifact-mention-candidates",
-        "/api/artifacts/sync",
-      ]) {
-        const read = (version: string) => {
-          return request(path, {
-            method: "GET",
-            headers: {
-              "x-client-type": type,
-              "x-client-version": version,
-            },
-          });
-        };
-        const rejected = await read(older);
-        expect(rejected.status).toBe(426);
-        expect(rejected.headers.get("cache-control")).toBe("no-store");
-        expect((await read(minimum)).status).toBe(401);
-      }
+      const read = (version: string) => {
+        return request("/api/artifacts/sync", {
+          method: "GET",
+          headers: {
+            "x-client-type": type,
+            "x-client-version": version,
+          },
+        });
+      };
+      const rejected = await read(older);
+      expect(rejected.status).toBe(426);
+      expect(rejected.headers.get("cache-control")).toBe("no-store");
+      expect((await read(minimum)).status).toBe(401);
     },
   );
 

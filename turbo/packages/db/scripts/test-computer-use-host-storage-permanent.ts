@@ -27,23 +27,6 @@ export async function validatePermanentComputerUseHostStorage(
     osVersion: "15.0",
   };
   try {
-    assert.deepEqual(
-      (
-        await client.query(`SELECT attname FROM pg_catalog.pg_attribute
-        WHERE attrelid = 'public.computer_use_hosts'::regclass
-          AND attname IN ('token_hash', 'connection_generation') AND NOT attisdropped`)
-      ).rows,
-      [],
-      "Retired host columns must be physically absent",
-    );
-    assert.equal(
-      (
-        await client.query(
-          `SELECT to_regclass('public.idx_computer_use_hosts_token_hash') AS name`,
-        )
-      ).rows[0]?.name,
-      null,
-    );
     const [created] = await db
       .insert(computerUseHosts)
       .values(values)

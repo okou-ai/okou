@@ -208,14 +208,6 @@ export {
   runModelsMainContract,
   type RunModelsMainContract,
 } from "./run-models";
-export {
-  chatRemoteAccessContract,
-  remoteHostDefaultSchema,
-  threadRemoteHostAccessSchema,
-  type RemoteAccessProtocol,
-  type RemoteHostDefault,
-  type ThreadRemoteHostAccess,
-} from "./chat-remote-access";
 export { chatConnectorAccessContract } from "./chat-connector-access";
 export {
   connectorPermissionsContract,
@@ -404,11 +396,8 @@ export {
   chatThreadMarkAllReadContract,
   chatThreadMetadataContract,
   chatThreadModelSelectionContract,
-  chatThreadConnectorSelectionContract,
-  chatThreadComputerUseHostContract,
   chatEventsContract,
   chatThreadEventsContract,
-  chatThreadArtifactsContract,
   chatSearchContract,
   chatThreadSnapshotProjectionSchema,
   chatThreadEventSchema,
@@ -426,7 +415,6 @@ export {
   resolvedAttachFileSchema,
   chatThreadArtifactFileSchema,
   chatThreadArtifactGoogleDriveSyncSchema,
-  chatThreadArtifactRunSchema,
   type GenerationTemplateRequest,
   type PresentationGenerationTemplateRequest,
   type WebsiteGenerationTemplateRequest,
@@ -438,10 +426,8 @@ export {
   type ChatThreadMarkAllReadContract,
   type ChatThreadMetadataContract,
   type ChatThreadModelSelectionContract,
-  type ChatThreadComputerUseHostContract,
   type ChatEventsContract,
   type ChatThreadEventsContract,
-  type ChatThreadArtifactsContract,
   type ChatSearchContract,
   type ChatSearchResponse,
   type ChatSearchResult,
@@ -463,13 +449,8 @@ export {
   type ResolvedAttachFile,
   type ChatThreadArtifactFile,
   type ChatThreadArtifactGoogleDriveSync,
-  type ChatThreadArtifactRun,
 } from "./chat-threads";
 export {
-  sandboxReuseResultSchema,
-  homeReuseResultSchema,
-  type SandboxReuseResult,
-  type HomeReuseResult,
   sandboxStartupPathSchema,
   type SandboxStartupPath,
 } from "./runner-primitives";
@@ -1356,7 +1337,6 @@ export {
 } from "./node-tunnel";
 export { androidPushRegistrationsContract } from "./android-push-registrations";
 export { androidNotificationsContract } from "./android-notifications";
-export { iosLiveActivitiesContract } from "./ios-live-activities";
 export { iosPushRegistrationsContract } from "./ios-push-registrations";
 export { iosNotificationsContract } from "./ios-notifications";
 export { runConnectorAccountsContract } from "./run-connector-accounts";
