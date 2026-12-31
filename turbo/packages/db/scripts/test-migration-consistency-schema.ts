@@ -37,12 +37,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "pg";
 import { validateFeedItemStorage } from "./test-feed-item-storage-permanent";
-import { validateFeishuConnectionOwnershipMigration } from "./test-feishu-connection-ownership-migration";
 import { validateUserNotificationStorage } from "./test-user-notification-storage-permanent";
 import { validatePermanentProjectStorage } from "./test-project-storage-permanent";
 import { validateStripeInvoicePaidRetirement } from "./test-stripe-invoice-paid-retirement";
 import { validateManagedDataRetirement } from "./test-managed-data-retirement";
-import { migrationTimestamp } from "./migration-timestamp";
 import { validateWorkflowAttachmentDeletion } from "./test-workflow-attachment-deletion";
 import { validateConnectorSkillBundleSchema } from "./test-connector-skill-bundle-schema";
 import {
@@ -1505,6 +1503,16 @@ async function assertCanonicalIntegrationIdentitySchema(
     }),
   );
 
+  const feishuOwner = await client.query(`
+    SELECT is_nullable, column_default
+    FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'feishu_org_connections'
+      AND column_name = 'org_id'
+  `);
+  assert.deepEqual(feishuOwner.rows, [
+    { is_nullable: "NO", column_default: null },
+  ]);
+
   await client.query("SET search_path TO public, pg_catalog");
   const indexes = await client.query<{
     definition: string;
@@ -2925,10 +2933,6 @@ async function main(): Promise<void> {
     console.log("=== Phase 2: Test existing migrations ===\n");
     await createDatabase(TEST_DB_1);
     const dbUrl1 = createTestDbUrl(TEST_DB_1);
-    await validateFeishuConnectionOwnershipMigration(
-      dbUrl1,
-      await migrationTimestamp("1740_require_feishu_connection_org"),
-    );
     await runMigrations(dbUrl1);
     console.log("   ✅ Migrations applied successfully\n");
 
@@ -3004,6 +3008,7 @@ async function main(): Promise<void> {
     const dbUrl2 = createTestDbUrl(TEST_DB_2);
     await runMigrations(dbUrl2);
     console.log("   ✅ Fresh migrations applied successfully\n");
+    await validateCanonicalIntegrationIdentitySchema(dbUrl2);
     await validatePermanentTriggerAndFunctionInventory(dbUrl2);
     await validatePermanentBuiltInModelKeyState(dbUrl2);
     await validatePermanentDiscordFoundation(dbUrl2);
