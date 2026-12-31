@@ -85,27 +85,27 @@ internal class CachedCjkMarkdownParsers(
         val repairCjk = mayNeedCjkEmphasisRepair(source)
         val parseMath = supportMath && source.mayContainMarkdownMath()
         val parseHtml = normalizeInlineHtml && '<' in source
-        val disclosures =
+        val boundaries =
             if (allowDisclosures && parseHtml && source.contains("<details", ignoreCase = true))
-                DisclosureBlockFactory(source)
+                DisclosureBoundaries(source)
             else null
         val mathTableEscapes = parseMath && "\\|" in source
         val parseNotes = supportsFootnotes && "[^" in source
         val checkLabels = parseNotes && source.mayHaveFootnoteInLabel()
         val spans =
             when {
-                mathTableEscapes || disclosures != null -> IncludeSourceSpans.BLOCKS_AND_INLINES
+                mathTableEscapes || boundaries != null -> IncludeSourceSpans.BLOCKS_AND_INLINES
                 parseMath && includeSourceSpans == IncludeSourceSpans.NONE ->
                     IncludeSourceSpans.BLOCKS
                 else -> includeSourceSpans
             }
-        fun parserFor(input: String) =
+        fun parserFor(input: String, disclosures: DisclosureBlockFactory?) =
             when {
                 parseMath || links != null || checkLabels || disclosures != null ->
                     builder(spans)
                         .apply {
                             if (disclosures != null) customBlockParserFactory(disclosures)
-                            if (parseMath) supportMath(input, disclosures?.boundaries.orEmpty())
+                            if (parseMath) supportMath(input, boundaries)
                             if (checkLabels) inlineParserFactory(::FootnoteInlineParser)
                             if (links != null) customInlineContentParserFactory(links)
                             if (repairCjk) repairCjkDelimiters(source)
@@ -116,9 +116,9 @@ internal class CachedCjkMarkdownParsers(
                 else -> cjkEmphasis
             }
 
-        var input = source
-        while (true) {
-            val document = parserFor(input).parse(input)
+        fun parseDocument(input: String): Node {
+            val disclosures = boundaries?.let { DisclosureBlockFactory(input, it) }
+            val document = parserFor(input, disclosures).parse(input)
             if (spans == IncludeSourceSpans.BLOCKS_AND_INLINES) {
                 fixTaskListSourceSpans(document, source)
             }
@@ -126,18 +126,15 @@ internal class CachedCjkMarkdownParsers(
             if (parseHtml) normalizeSafeInlineHtml(document)
             // Count only rendered blocks, then number notes only in accepted Markdown.
             val definitions = if (parseNotes) document.detachFootnoteDefinitions() else null
-            if (disclosures != null) {
-                document.resolveDisclosures(disclosures)
-                val replay = disclosures.prepareReparse()
-                if (replay != null) {
-                    input = replay
-                    continue
-                }
-            }
-            if (definitions != null) document.resolveFootnotes(definitions)
-            disclosures?.restoreLineNumbers(document)
+            if (disclosures != null) document.resolveDisclosures(disclosures)
+            if (definitions != null && boundaries?.needsReplay != true)
+                document.resolveFootnotes(definitions)
             return document
         }
+
+        val document = parseDocument(source)
+        if (boundaries == null || !boundaries.needsReplay) return document
+        return parseDocument(boundaries.replayInput()).also(boundaries::restoreLineNumbers)
     }
 }
 
@@ -210,10 +207,30 @@ fun parseConversationMarkdownDocumentWithLinks(
 
 private fun Parser.Builder.supportMath(
     source: String,
-    boundaries: Set<Int>,
+    boundaries: DisclosureBoundaries?,
 ): Parser.Builder =
     customBlockParserFactory(MarkdownMathBlockParserFactory(source, boundaries))
         .customInlineContentParserFactory(MarkdownMathInlineParserFactory)
+
+// Stop before the next disclosure marker and return its offset. A block parser can
+// finish earlier (e.g. at a blank line for HTML or a matching delimiter for math).
+internal inline fun String.scanBlockLines(
+    first: SourceSpan,
+    boundaries: DisclosureBoundaries?,
+    visit: (String) -> Unit,
+): Int? {
+    var end = first.inputIndex + first.length
+    while (end < length) {
+        val start = end + if (startsWith("\r\n", end)) 2 else 1
+        end = Characters.findLineBreak(this, start).let { if (it < 0) length else it }
+        val text = substring(start, end)
+        val content = boundaries?.blockContent(start, text) ?: text
+        if (text.isNotEmpty() && content.isEmpty()) return start
+        visit(content)
+        if (content.length != text.length) return start
+    }
+    return null
+}
 
 private fun Parser.Builder.repairCjkDelimiters(source: String): Parser.Builder =
     customInlineContentParserFactory(

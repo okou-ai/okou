@@ -9,6 +9,7 @@ import org.commonmark.node.CustomNode
 import org.commonmark.node.FencedCodeBlock
 import org.commonmark.node.ListItem
 import org.commonmark.node.Node
+import org.commonmark.parser.InlineParser
 import org.commonmark.parser.beta.InlineContentParser
 import org.commonmark.parser.beta.InlineContentParserFactory
 import org.commonmark.parser.beta.InlineParserState
@@ -91,32 +92,32 @@ private fun String.isDisplayCloser(close: String, offset: Int): Boolean =
     startsWith(close, offset) && substring(offset + close.length).isHorizontalSpace()
 
 internal class MarkdownMathBlockParserFactory(
-    source: String,
-    private val boundaries: Set<Int>,
+    private val source: String,
+    private val boundaries: DisclosureBoundaries?,
 ) : BlockParserFactory {
-    private val lines by lazy(LazyThreadSafetyMode.NONE) { source.lines() }
-
     override fun tryStart(state: ParserState, matchedBlockParser: MatchedBlockParser): BlockStart? {
         if (state.indent >= 4) return BlockStart.none()
         val line = state.line.content.toString()
         val start = state.nextNonSpaceIndex
         val delimiter = line.displayMathDelimiter(start) ?: return BlockStart.none()
-        val first = state.line.sourceSpan?.lineIndex ?: return BlockStart.none()
-        val innerStart = start + delimiter.open.length
-        val closing = line.trimEnd(' ', '\t').length - delimiter.close.length
-        val raw = line.substring(start)
+        val first = state.line.sourceSpan ?: return BlockStart.none()
+        val text = line.substring(start)
+        val raw = boundaries?.blockContent(first.inputIndex + start, text) ?: text
+        val innerStart = delimiter.open.length
+        val closing = raw.trimEnd(' ', '\t').length - delimiter.close.length
         if (
             closing >= innerStart &&
-                line.startsWith(delimiter.close, closing) &&
-                !line.isEscaped(closing)
+                raw.startsWith(delimiter.close, closing) &&
+                !raw.isEscaped(closing)
         ) {
             return mathBlock(
-                MathFormula(raw, renderableMathSource(line.substring(innerStart, closing))),
-                first,
+                MathFormula(raw, renderableMathSource(raw.substring(innerStart, closing))),
+                first.lineIndex,
                 start,
             )
         }
-        if (!line.substring(innerStart).isHorizontalSpace()) return BlockStart.none()
+        if (raw.length != text.length || !raw.substring(innerStart).isHorizontalSpace())
+            return BlockStart.none()
 
         val containers =
             generateSequence<Node>(matchedBlockParser.matchedBlockParser.block) { it.parent }
@@ -124,11 +125,10 @@ internal class MarkdownMathBlockParserFactory(
                 .toList()
                 .asReversed()
         val continued = StringBuilder(raw)
-        for (index in first + 1 until lines.size) {
-            // Delimiters in separate sections cannot form one display formula.
-            if (index in boundaries) break
-            val next = lines[index]
-            val content = mathContainerContent(next, containers) ?: break
+        var index = first.lineIndex
+        source.scanBlockLines(first, boundaries) { next ->
+            index++
+            val content = mathContainerContent(next, containers) ?: return BlockStart.none()
             val offset = content.index
             val nonSpace = content.skipIndent()
             val indented = nonSpace.column - content.column >= 4
@@ -145,7 +145,7 @@ internal class MarkdownMathBlockParserFactory(
                 )
             }
             // A later fenced example or new standalone opener owns its own delimiters.
-            if (!indented && next.startsNewMathOrCodeBlock(nonSpace.index)) break
+            if (!indented && next.startsNewMathOrCodeBlock(nonSpace.index)) return BlockStart.none()
             continued.append('\n').append(next, offset, next.length)
         }
         return BlockStart.none()
@@ -157,6 +157,10 @@ internal class MarkdownMathBlockParserFactory(
                     private val node = MarkdownMathBlock(formula)
 
                     override fun getBlock(): Block = node
+
+                    override fun parseInlines(inlineParser: InlineParser) {
+                        boundaries?.parseSuffix(node, inlineParser)
+                    }
 
                     override fun tryContinue(state: ParserState): BlockContinue? =
                         if ((state.line.sourceSpan?.lineIndex ?: Int.MAX_VALUE) <= lastLine)

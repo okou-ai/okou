@@ -33,12 +33,36 @@ class WorkspaceSearchExcerptTest {
     }
 
     @Test
-    fun aDisplayDelimiterCannotPairAcrossAnInlineDisclosureCloser() {
-        val next = "<details><summary>Next</summary>\nSecond\n$$</details>"
+    fun displayDelimitersCannotPairAcrossSectionsRegardlessOfCloserPlacement() {
+        val next = "<details><summary>Next</summary>\nSecond\n$$"
+        val endings = listOf("</details>", "\n</details>")
         for (body in listOf("$$", "$$\nFirst")) {
-            val source = "<details><summary>Cost</summary>\n$body</details>\r\nAfter\r\n$next"
-            assertExcerpt(source, "After", "After", 0)
-            assertExcerpt(source, "Next", "Next", 0)
+            for (firstEnd in endings) {
+                val prefix = "<details><summary>Cost</summary>\n$body$firstEnd\r\nAfter\r\n$next"
+                assertExcerpt(prefix, "After", "After", 0)
+                for (lastEnd in endings) {
+                    val source = prefix + lastEnd
+                    assertExcerpt(source, "After", "After", 0)
+                    assertExcerpt(source, "Next", "Next", 0)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun markersInFormulasKeepTheFormulaAndTheFollowingHit() {
+        val formulas =
+            listOf(
+                "\\[\nValue \\</details>\n\\]",
+                "$$\n\\text{Value </details>}\n$$",
+                "$$\n<details>\nValue\n$$",
+            )
+        for (formula in formulas) {
+            for (gap in listOf("", "\n")) {
+                val source = "<details><summary>Example</summary>\n$formula$gap</details>\nAfter"
+                assertExcerpt(source, "Value", formula, formula.indexOf("Value"))
+                assertExcerpt(source, "After", "After", 0)
+            }
         }
     }
 

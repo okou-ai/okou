@@ -72,17 +72,28 @@ class ConversationMarkdownRichInlineTest {
         for (gap in listOf("", "\n")) {
             val source =
                 "<details><summary>Check</summary>$gap<img src=\"a.png\">$gap</details>\n$next"
-            assertCopy(expected.joinToString("\n\n"), source)
-            assertEquals(expected, passages(source).map { it.text })
-            val blocks = markdownBlocks(source, foldSections = true)
-            for (index in listOf(0, 3)) {
-                val summary = blocks[index] as MarkdownBlock.Paragraph
-                assertEquals(
-                    MarkdownDisclosure(initiallyOpen = false, bodySize = 1),
-                    summary.disclosure,
-                )
-            }
+            assertSeparateSections(source, expected)
         }
+    }
+
+    @Test
+    fun separatePriceLabelsCannotTurnTheInterveningParagraphIntoMath() {
+        val source =
+            "<details><summary>Lunch</summary>\n$$\n</details>\nAfter\n" +
+                "<details><summary>Dinner</summary>\n$$\n</details>"
+        assertSeparateSections(source, listOf("Lunch", "$$", "After", "Dinner", "$$"))
+    }
+
+    private fun assertSeparateSections(source: String, expected: List<String>) {
+        assertCopy(expected.joinToString("\n\n"), source)
+        assertEquals(source, expected, passages(source).map { it.text })
+        val blocks = markdownBlocks(source, foldSections = true)
+        val section = MarkdownDisclosure(initiallyOpen = false, bodySize = 1)
+        assertEquals(
+            source,
+            listOf(section, null, null, section, null),
+            blocks.map { (it as MarkdownBlock.Paragraph).disclosure },
+        )
     }
 
     @Test
