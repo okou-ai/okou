@@ -114,6 +114,7 @@ export const modelProviderSubscriptionModelUsageWindowSchema =
 export const modelProviderSubscriptionUsageSchema = object({
   fiveHour: modelProviderSubscriptionUsageWindowSchema.nullable(),
   weekly: modelProviderSubscriptionUsageWindowSchema.nullable(),
+  monthly: modelProviderSubscriptionUsageWindowSchema.nullable().optional(),
   modelWindows: array(
     modelProviderSubscriptionModelUsageWindowSchema,
   ).optional(),

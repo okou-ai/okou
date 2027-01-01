@@ -490,6 +490,32 @@ export function applySubscriptionObservation(
   observed: ObservedSubscription,
   nowMs: number,
 ) {
+  // A Grok report describes one period. Replacing it as a unit prevents a
+  // partial result from inheriting another period's exhaustion or reset.
+  if (observed.grokUsage) {
+    const { grokUsage } = observed;
+    const observedAt = new Date(observed.observedAtMs);
+    if (
+      shared?.subscriptionUsageCachedAt &&
+      observedAt <= shared.subscriptionUsageCachedAt
+    ) {
+      return null;
+    }
+    return {
+      binding: null,
+      shared: {
+        subscriptionUsageCache: {
+          ...shared?.subscriptionUsageCache,
+          planType: grokUsage.planType,
+          subscriptionUsage: grokUsage.subscriptionUsage,
+        },
+        subscriptionUsageCachedAt: observedAt,
+        subscriptionResetPeriod: grokUsage.period,
+        subscriptionNextResetAt: grokUsage.resetAt,
+      },
+    };
+  }
+
   const stored = storedUsage(account.type, shared);
   const prior = stored.snapshot;
   const quota = quotaFields(stored, observed, nowMs);
