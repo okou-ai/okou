@@ -12,33 +12,23 @@ final class MessageImageViewportTests: XCTestCase {
       image: CGSize(width: 900, height: 450))
 
     // A rounded thumbnail and the decoded original can have slightly different aspect ratios.
-    let bitmap = CGRect(x: 0, y: 0, width: visible.width * viewport.magnification, height: 448)
-    let webImage = bitmap.offsetBy(
-      dx: 0, dy: (visible.height * viewport.magnification - bitmap.height) / 2)
-    for image in [bitmap, webImage] {
-      let origin = viewport.offset(in: visible, image: image)
-      let region = CGRect(origin: origin, size: visible)
-      XCTAssertEqual((region.midX - image.minX) / image.width, 0.7, accuracy: 0.001)
-      XCTAssertEqual((region.midY - image.minY) / image.height, 0.5, accuracy: 0.001)
-      XCTAssertEqual(image.width / region.width, 3, accuracy: 0.001)
-    }
+    let original = CGSize(width: visible.width * viewport.magnification, height: 448)
+    let region = CGRect(origin: viewport.offset(in: visible, image: original), size: visible)
+    XCTAssertEqual(region.midX / original.width, 0.7, accuracy: 0.001)
+    XCTAssertEqual(region.midY / original.height, 0.5, accuracy: 0.001)
+    XCTAssertEqual(original.width / visible.width, 3, accuracy: 0.001)
   }
 
-  func testPaintDuringPinchUsesTheFinalFocalPoint() {
+  func testZoomContinuesFromTheSameFocalPointWhenThePagerAppears() {
     let viewport = MessageImageViewport()
-    viewport.interacting = true
-    var zoom: CGFloat?
-    var point: CGPoint?
-    viewport.whenSettled {
-      zoom = viewport.magnification
-      point = viewport.center
-    }
-    XCTAssertNil(zoom)
+    let visible = CGSize(width: 300, height: 600)
     viewport.record(
       zoom: 2, bounds: CGRect(x: 75, y: 600, width: 300, height: 600),
       image: CGSize(width: 600, height: 1_200))
-    viewport.interacting = false
-    XCTAssertEqual(zoom, 2)
-    XCTAssertEqual(point, CGPoint(x: 0.375, y: 0.75))
+    let paged = CGSize(width: 640, height: 1_280)
+    let region = CGRect(origin: viewport.offset(in: visible, image: paged), size: visible)
+    XCTAssertEqual(viewport.magnification, 2)
+    XCTAssertEqual(region.midX / paged.width, 0.375, accuracy: 0.001)
+    XCTAssertEqual(region.midY / paged.height, 0.75, accuracy: 0.001)
   }
 }

@@ -5,14 +5,6 @@ import SwiftUI
 final class MessageImageViewport {
   private(set) var magnification: CGFloat = 1
   private(set) var center = CGPoint(x: 0.5, y: 0.5)
-  private var pendingHandoff: (() -> Void)?
-  var interacting = false {
-    didSet {
-      guard !interacting, let handoff = pendingHandoff else { return }
-      pendingHandoff = nil
-      handoff()
-    }
-  }
 
   func record(zoom: CGFloat, bounds: CGRect, image: CGSize) {
     guard image.width > 0, image.height > 0 else { return }
@@ -22,39 +14,46 @@ final class MessageImageViewport {
       y: image.height > bounds.height ? bounds.midY / image.height : 0.5)
   }
 
-  func offset(in size: CGSize, image: CGRect) -> CGPoint {
+  func offset(in size: CGSize, image: CGSize) -> CGPoint {
     func axis(_ fraction: CGFloat, _ length: CGFloat, _ visible: CGFloat) -> CGFloat {
       guard length > visible else { return (length - visible) / 2 }
       return min(length - visible, max(0, fraction * length - visible / 2))
     }
     return CGPoint(
-      x: image.minX + axis(center.x, image.width, size.width),
-      y: image.minY + axis(center.y, image.height, size.height))
-  }
-
-  func whenSettled(_ handoff: @escaping () -> Void) {
-    if interacting { pendingHandoff = handoff } else { handoff() }
+      x: axis(center.x, image.width, size.width),
+      y: axis(center.y, image.height, size.height))
   }
 }
 
 struct MessageZoomableImage: UIViewRepresentable {
-  let image: UIImage
+  let image: UIImage?
   var viewport: MessageImageViewport?
+  var document: LocalImageDocument?
+  var documentFailed: ((LocalImageDocument) -> Void)?
+  var scalesToFit = true
   var zoomStep = 0
   var accessibilityLabel = String(localized: "Image. Pinch to zoom, or double tap.")
 
   func makeUIView(context: Context) -> MessageImageScrollView {
-    MessageImageScrollView(image: image, viewport: viewport, accessibilityLabel: accessibilityLabel)
+    MessageImageScrollView(
+      viewport: viewport ?? MessageImageViewport(), scalesToFit: scalesToFit,
+      accessibilityLabel: accessibilityLabel)
   }
   func updateUIView(_ view: MessageImageScrollView, context: Context) {
     view.zoomChanged = context.environment.imagePreviewZoomChanged
-    view.replaceImage(image)
+    view.display(image, document: document, failed: documentFailed)
     view.adjustZoom(to: zoomStep)
+  }
+
+  static func dismantleUIView(_ view: MessageImageScrollView, coordinator: ()) {
+    view.removeDocument()
   }
 }
 
 final class MessageImageScrollView: UIScrollView, UIScrollViewDelegate {
-  private let imageView: UIImageView
+  private let target = UIView()
+  private let imageView = UIImageView()
+  private var webImage: MessageWebImage?
   private let viewport: MessageImageViewport
   private let scalesToFit: Bool
   private var laidOutSize: CGSize = .zero
@@ -62,23 +61,23 @@ final class MessageImageScrollView: UIScrollView, UIScrollViewDelegate {
   private var zoomStep = 0
   var zoomChanged: (@MainActor (Bool) -> Void)?
 
-  init(image: UIImage, viewport: MessageImageViewport?, accessibilityLabel: String) {
-    imageView = UIImageView(image: image)
-    self.viewport = viewport ?? MessageImageViewport()
-    scalesToFit = viewport != nil
+  init(viewport: MessageImageViewport, scalesToFit: Bool, accessibilityLabel: String) {
+    self.viewport = viewport
+    self.scalesToFit = scalesToFit
     super.init(frame: .zero)
     delegate = self
     contentInsetAdjustmentBehavior = .never
-    imageView.frame = CGRect(origin: .zero, size: image.size)
-    imageView.isAccessibilityElement = true
-    imageView.accessibilityLabel = accessibilityLabel
-    imageView.accessibilityCustomActions = [
+    target.isAccessibilityElement = true
+    target.accessibilityTraits = .image
+    target.accessibilityLabel = accessibilityLabel
+    target.accessibilityCustomActions = [
       UIAccessibilityCustomAction(
         name: String(localized: "Zoom in"), target: self, selector: #selector(zoomIn)),
       UIAccessibilityCustomAction(
         name: String(localized: "Zoom out"), target: self, selector: #selector(zoomOut))
     ]
-    addSubview(imageView)
+    addSubview(target)
+    target.addSubview(imageView)
     let doubleTap = UITapGestureRecognizer(target: self, action: #selector(toggleZoom(_:)))
     doubleTap.numberOfTapsRequired = 2
     addGestureRecognizer(doubleTap)
@@ -86,10 +85,39 @@ final class MessageImageScrollView: UIScrollView, UIScrollViewDelegate {
 
   required init?(coder: NSCoder) { nil }
 
-  func replaceImage(_ image: UIImage) {
-    guard imageView.image !== image else { return }
-    imageView.image = image
-    layoutImage()
+  func display(
+    _ image: UIImage?, document: LocalImageDocument?, failed: ((LocalImageDocument) -> Void)?
+  ) {
+    if webImage?.document !== document { removeDocument() }
+    if imageView.image !== image {
+      imageView.image = image
+      layoutImage()
+    }
+    guard let document, webImage == nil else { return }
+    let web = MessageWebImage(document: document)
+    webImage = web
+    target.insertSubview(web, belowSubview: imageView)
+    imageView.backgroundColor = UIColor(OkouColor.background)
+    web.render(in: target, zoom: zoomScale)
+    web.didFinish = { [weak self, weak web] success in
+      guard let self, let web, webImage === web else { return }
+      guard success else {
+        failed?(document)
+        return
+      }
+      layoutImage()
+      imageView.isHidden = true
+    }
+    web.loadImage()
+  }
+
+  func removeDocument() {
+    webImage?.didFinish = nil
+    webImage?.stopLoading()
+    webImage?.removeFromSuperview()
+    webImage = nil
+    imageView.isHidden = false
+    imageView.backgroundColor = .clear
   }
 
   override func layoutSubviews() {
@@ -99,8 +127,8 @@ final class MessageImageScrollView: UIScrollView, UIScrollViewDelegate {
   }
 
   private func layoutImage() {
-    guard let size = imageView.image?.size, size.width > 0, size.height > 0,
-      bounds.width > 0, bounds.height > 0, !restoring
+    let size = webImage?.imageSize ?? imageView.image?.size ?? bounds.size
+    guard size.width > 0, size.height > 0, bounds.width > 0, bounds.height > 0, !restoring
     else { return }
     restoring = true
     defer { restoring = false }
@@ -108,22 +136,21 @@ final class MessageImageScrollView: UIScrollView, UIScrollViewDelegate {
     // Size the zoom target in points so replacing its pixels leaves an active pinch intact.
     let scale = scalesToFit ? fit : min(1, fit)
     let fitted = CGSize(width: size.width * scale, height: size.height * scale)
-    maximumZoomScale = max(4, fit * 8) / scale
-    guard laidOutSize != bounds.size || imageView.bounds.size != fitted else { return }
+    maximumZoomScale = webImage == nil ? max(4, fit * 8) / scale : 8
+    guard laidOutSize != bounds.size || target.bounds.size != fitted else { return }
     let initialLayout = laidOutSize == .zero
     laidOutSize = bounds.size
-    imageView.bounds.size = fitted
+    target.bounds.size = fitted
+    imageView.frame = target.bounds
     let scaled = CGSize(width: fitted.width * zoomScale, height: fitted.height * zoomScale)
-    imageView.center = CGPoint(x: scaled.width / 2, y: scaled.height / 2)
+    target.center = CGPoint(x: scaled.width / 2, y: scaled.height / 2)
     contentSize = scaled
     if initialLayout {
-      // A new pager can inherit the previous view's position, but never its gestures.
-      viewport.interacting = false
       setZoomScale(min(maximumZoomScale, viewport.magnification), animated: false)
     }
     centerImage()
-    contentOffset = viewport.offset(
-      in: bounds.size, image: CGRect(origin: .zero, size: contentSize))
+    contentOffset = viewport.offset(in: bounds.size, image: contentSize)
+    webImage?.render(in: target, zoom: zoomScale)
     updatePagingInteraction(zooming: isZooming)
   }
 
@@ -134,21 +161,8 @@ final class MessageImageScrollView: UIScrollView, UIScrollViewDelegate {
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) { recordViewport() }
 
-  func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
-    viewport.interacting = true
-  }
-
-  func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
-    if !decelerate && !isZooming { viewport.interacting = false }
-  }
-
-  func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
-    if !isZooming { viewport.interacting = false }
-  }
-
-  func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
+  func viewForZooming(in scrollView: UIScrollView) -> UIView? { target }
   func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
-    viewport.interacting = true
     updatePagingInteraction(zooming: true)
   }
   func scrollViewDidZoom(_ scrollView: UIScrollView) {
@@ -161,7 +175,7 @@ final class MessageImageScrollView: UIScrollView, UIScrollViewDelegate {
   ) {
     recordViewport()
     updatePagingInteraction()
-    if !isDragging && !isDecelerating { viewport.interacting = false }
+    webImage?.render(in: target, zoom: scale)
   }
 
   private func updatePagingInteraction(zooming: Bool = false) {
@@ -200,7 +214,7 @@ final class MessageImageScrollView: UIScrollView, UIScrollViewDelegate {
       setZoomScale(minimumZoomScale, animated: true)
     } else {
       let scale = min(maximumZoomScale, minimumZoomScale * 3)
-      let point = gesture.location(in: imageView)
+      let point = gesture.location(in: target)
       let size = CGSize(width: bounds.width / scale, height: bounds.height / scale)
       zoom(
         to: CGRect(
