@@ -284,16 +284,11 @@ export const closeAntigravitySignIn$ = command(
     if (!session) {
       return;
     }
-    // Only submitting a valid redirect can have changed the account list.
-    if (!session.submitted) {
-      await set(cancelSession$, session.sessionToken, signal);
-      return;
-    }
     await set(
       cancelPersonalSignIn$,
       "antigravity",
       cancelSession$,
-      session.sessionToken,
+      session,
       signal,
     );
   },

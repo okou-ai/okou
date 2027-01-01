@@ -26,6 +26,7 @@ import {
   macComputer,
 } from "../../okou-page/__tests__/desktop-chat-test-helpers.ts";
 import {
+  personalAccount,
   serveClaudeLogin,
   serveCodexLogin,
 } from "../../okou-page/__tests__/personal-account-settings-fixtures.ts";
@@ -72,6 +73,44 @@ test.each(["Codex", "Claude Code"])(
   },
 );
 
+test("retrying an unconfirmed Codex approval checks the account without starting another sign-in", async () => {
+  newcomer();
+  serveCodexLogin(context);
+  const approval = context.mocks.deferred<void>();
+  const account = personalAccount("ChatGPT");
+  context.mocks.api(codexDeviceAuthContract.complete, async ({ respond }) => {
+    await approval.promise;
+    return respond(200, {
+      status: "complete",
+      created: true,
+      provider: account,
+    });
+  });
+  await setupPage({ context, path });
+  click(await screen.findByText("Codex"));
+  const connect = await findAction("button", "Connect Codex");
+  await waitFor(() => {
+    expect(connect).toBeEnabled();
+  });
+  click(connect);
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByText("PLAN-8261");
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    return respond(500, {
+      error: { code: "INTERNAL_SERVER_ERROR", message: "Accounts unavailable" },
+    });
+  });
+  approval.resolve();
+  await screen.findByText(/couldn’t check your Codex connection/u);
+  expect(dialog).not.toBeInTheDocument();
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    return respond(200, { subscriptions: [account] });
+  });
+  click(await findAction("button", "Check again"));
+  await expect(findAction("button", "Connected")).resolves.toBeDisabled();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
 test("developer onboarding enables a Codex retry only after cancellation and account confirmation", async () => {
   newcomer();
   serveCodexLogin(context);
@@ -85,6 +124,9 @@ test("developer onboarding enables a Codex retry only after cancellation and acc
   await setupPage({ context, path });
   click(await screen.findByText("Codex"));
   const connect = await findAction("button", "Connect Codex");
+  await waitFor(() => {
+    expect(connect).toBeEnabled();
+  });
   click(connect);
   const dialog = await screen.findByRole("dialog");
   await within(dialog).findByText("PLAN-8261");

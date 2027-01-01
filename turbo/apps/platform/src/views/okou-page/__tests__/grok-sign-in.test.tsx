@@ -296,6 +296,32 @@ test("reconnecting a second Grok account works while the first cancellation is p
   expect(within(next).getByText("SECOND")).toBeInTheDocument();
 });
 
+test("closing a failed Grok start keeps the confirmed accounts available for retry", async () => {
+  context.mocks.api(grokDeviceAuthContract.start, ({ respond }) => {
+    return respond(503, {
+      error: { code: "PROVIDER_UNAVAILABLE", message: "Grok unavailable" },
+    });
+  });
+  await openModels(true);
+  const group = await providerGroup("Grok");
+  click(group.button("Connect account"));
+  const dialog = await screen.findByRole("dialog", { name: "Connect Grok" });
+  await within(dialog).findByText("Grok unavailable");
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    return respond(500, {
+      error: { code: "INTERNAL_SERVER_ERROR", message: "Accounts unavailable" },
+    });
+  });
+  click(getAction("button", "Close", dialog));
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  click(group.button("Connect account"));
+  await expect(
+    screen.findByRole("dialog", { name: "Connect Grok" }),
+  ).resolves.toBeInTheDocument();
+});
+
 test("grok-sign-in-004 retries a failed poll with a new sign-in and shows a subsequent denial", async () => {
   let attempt = 0;
   const polls: unknown[] = [];

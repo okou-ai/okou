@@ -72,13 +72,9 @@ export function createPersonalDeviceDialog<
     const flow = get(flow$);
     set(reset$);
     set(clear$);
-    await set(
-      cancelPersonalSignIn$,
-      provider,
-      cancelSession$,
-      flow.status === "pending" ? flow.sessionToken : undefined,
-      signal,
-    );
+    if (flow.status === "pending") {
+      await set(cancelPersonalSignIn$, provider, cancelSession$, flow, signal);
+    }
   });
   return {
     open$: command(({ set }, args: PersonalDeviceAuthArgs) => {

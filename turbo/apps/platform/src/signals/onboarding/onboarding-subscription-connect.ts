@@ -121,8 +121,7 @@ export const connectOnboardingSubscription$ = command(
   ): Promise<void> => {
     signal.throwIfAborted();
 
-    // Provider commands own account invalidation for start/run, close,
-    // completion and owner cancellation, including retries outside onboarding.
+    // The provider owns confirmation after approval or cancellation.
     await set(
       openPersonalSignIn$,
       PROVIDER_TYPES[provider],

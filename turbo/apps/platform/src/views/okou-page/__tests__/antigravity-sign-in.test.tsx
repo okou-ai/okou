@@ -248,7 +248,8 @@ test("closing before submitting the Google redirect keeps retry available with t
   });
   click(getAction("button", "Close", dialog));
   await waitFor(() => {
-    return expect(calls.cancel).toBe(1);
+    expect(calls.cancel).toBe(1);
+    expect(group.button("Connect account")).toBeEnabled();
   });
   expect(dialog).not.toBeInTheDocument();
   click(group.button("Connect account"));

@@ -63,6 +63,19 @@ test("auto-model-accounts-001 each empty provider opens its own authorization an
   ] as const) {
     const section = await providerGroup(provider);
     await section.findByText("No accounts connected.");
+    const other = await providerGroup(
+      provider === "Claude" ? "ChatGPT (Codex)" : "Claude",
+    );
+    const refresh = context.mocks.deferred<void>();
+    let reads = 0;
+    context.mocks.api(
+      thirdPartySubscriptionsMainContract.list,
+      async ({ respond }) => {
+        reads++;
+        await refresh.promise;
+        return respond(200, { subscriptions: [] });
+      },
+    );
     const connect = section.button("Connect account");
     expect(connect).toBeEnabled();
     click(connect);
@@ -86,10 +99,21 @@ test("auto-model-accounts-001 each empty provider opens its own authorization an
       return expect(login).not.toBeInTheDocument();
     });
     expect(connect).toBeDisabled();
+    expect(other.button("Connect account")).toBeEnabled();
+    expect(reads).toBe(0);
     cancel.resolve();
+    // Codex can have completed a poll. Claude never submitted a code.
+    const polls = provider === "ChatGPT (Codex)";
+    await waitFor(() => {
+      expect(reads).toBe(polls ? 1 : 0);
+      expect(connect).toHaveProperty("disabled", polls);
+    });
+    expect(other.button("Connect account")).toBeEnabled();
+    refresh.resolve();
     await waitFor(() => {
       expect(connect).toBeEnabled();
     });
+    expect(reads).toBe(polls ? 1 : 0);
   }
 });
 

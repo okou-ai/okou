@@ -5668,6 +5668,7 @@
         }
       },
       "subscription": {
+        "checkAgain": "Volver a comprobar",
         "claudeCode": "Claude Code",
         "codex": "Codex",
         "connect": "Conectar {{provider}}",

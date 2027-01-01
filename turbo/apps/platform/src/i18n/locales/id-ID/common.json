@@ -5605,6 +5605,7 @@
         }
       },
       "subscription": {
+        "checkAgain": "Periksa lagi",
         "claudeCode": "Claude Code",
         "codex": "Codex",
         "connect": "Hubungkan {{provider}}",

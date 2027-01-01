@@ -5605,6 +5605,7 @@
         }
       },
       "subscription": {
+        "checkAgain": "再確認",
         "claudeCode": "Claude Code",
         "codex": "Codex",
         "connect": "{{provider}} をつなぐ",

@@ -78,30 +78,35 @@ const cancellationRefresh$ = state<{
   revision: number;
 } | null>(null);
 
-// Dismissing the dialog does not tell us whether approval already committed.
-// Hold additions until the cancellation settles and a new list confirms it.
+// Device codes poll for approval. Manual flows cannot have linked an account
+// until they submit a code or redirect.
+interface SignInSession {
+  readonly sessionToken: string;
+  readonly submitted?: boolean;
+}
+
 export const cancelPersonalSignIn$ = command(
   async (
     { get, set },
     provider: SubscriptionLinkingProvider,
     cancelSession$: Command<Promise<void>, [string, AbortSignal]>,
-    sessionToken: string | undefined,
+    session: SignInSession,
     signal: AbortSignal,
   ) => {
     set(cancelling$, (providers) => {
       return [...providers, provider];
     });
-    const cancellation = sessionToken
-      ? set(cancelSession$, sessionToken, signal)
-      : Promise.resolve();
+    const cancellation = set(cancelSession$, session.sessionToken, signal);
     await cancellation.finally(() => {
-      const previous = get(subscriptionReload$);
-      set(reloadThirdPartySubscriptions$);
-      set(cancellationRefresh$, {
-        provider,
-        previous,
-        revision: get(subscriptionReload$),
-      });
+      if (session.submitted !== false) {
+        const previous = get(subscriptionReload$);
+        set(reloadThirdPartySubscriptions$);
+        set(cancellationRefresh$, {
+          provider,
+          previous,
+          revision: get(subscriptionReload$),
+        });
+      }
       set(cancelling$, (providers) => {
         // Two explicit reconnects can leave two cancellations for one provider.
         const finished = providers.indexOf(provider);
