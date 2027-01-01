@@ -4,7 +4,6 @@ import type {
 } from "@okouai/api-contracts/contracts/model-providers";
 import type {
   PiModelConfig,
-  SecretConnectorMetadata,
   ConnectorRuntimeTargetRegistration,
 } from "@okouai/api-contracts/contracts/runners";
 import type {
@@ -14,18 +13,12 @@ import type {
 import type { BuiltInModelRuntimeRoute } from "./built-in-model-runtime-route.service";
 
 export interface ResolvedModelProviderEnvironment {
-  readonly credentialOwner: "builtin" | "member";
-  readonly authMethod?: string | null;
   readonly piModelConfig?: PiModelConfig;
-  readonly id: string | null;
-  readonly subscriptionAccountId?: string;
   readonly codexMemberDigest?: string;
   readonly type: ModelProviderType;
   readonly concreteType?: ModelProviderType;
   readonly environment: Record<string, string>;
   readonly selectedModel: string;
-  readonly secretConnectorMap?: Record<string, string>;
-  readonly secretConnectorMetadataMap?: Record<string, SecretConnectorMetadata>;
   readonly codexRuntimeConfig?: ModelProviderCodexRuntimeConfig;
   readonly builtInModelRuntimeRoute?: BuiltInModelRuntimeRoute;
   /** Catalog route `upstream_model` placed into the provider environment. */

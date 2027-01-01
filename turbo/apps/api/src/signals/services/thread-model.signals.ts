@@ -105,7 +105,6 @@ type QueuedModelContext =
 /** The selected model facts shared by prompt preparation and Run persistence. */
 export interface ThreadModelSelection {
   readonly creditSteerThreshold: number | undefined;
-  readonly owner: { readonly userId: string; readonly orgId: string };
   readonly pin: ModelFirstPin;
   readonly pricedBuiltInRoute: PricedBuiltInRoute | undefined;
   readonly codexServiceTier: "fast" | "ultrafast" | undefined;
@@ -418,7 +417,6 @@ function createModelSelection(
         builtInModelRuntimeRoute: pricedBuiltInRoute?.runtimeRoute,
       });
       return {
-        owner: { userId: bootstrap.userId, orgId: bootstrap.orgId },
         pin: model.pin,
         creditSteerThreshold: model.creditSteerThreshold,
         pricedBuiltInRoute,
@@ -559,11 +557,11 @@ function createModelEnvironment(
       if (!upstreamModel) {
         return null;
       }
-      return prepareSubscriptionModelEnvironment(source, pin.selectedModel, {
+      return prepareSubscriptionModelEnvironment(
+        source,
+        pin.selectedModel,
         upstreamModel,
-        userId: selection.owner.userId,
-        sourceId: pin.modelProviderId,
-      });
+      );
     },
   );
   return modelEnvironment$;

@@ -213,27 +213,13 @@ describe("codex-oauth-token codex provider", () => {
       "codex-oauth-token",
       "auth_json",
     )!;
-    expect(Object.keys(authJsonSecrets).sort()).toStrictEqual([
-      "CHATGPT_ACCESS_TOKEN",
-      "CHATGPT_ACCOUNT_ID",
-      "CHATGPT_ID_TOKEN",
-      "CHATGPT_REFRESH_TOKEN",
-      "CODEX_AUTH_JSON",
-    ]);
-  });
-
-  it("marks refresh and id tokens as serverOnly under auth_json", () => {
-    const secrets = getSecretsForAuthMethod("codex-oauth-token", "auth_json")!;
-    expect(secrets.CHATGPT_REFRESH_TOKEN!.serverOnly).toBeTruthy();
-    expect(secrets.CHATGPT_ID_TOKEN!.serverOnly).toBeTruthy();
-    expect(secrets.CHATGPT_ACCESS_TOKEN!.serverOnly).not.toBeTruthy();
-    expect(secrets.CHATGPT_ACCOUNT_ID!.serverOnly).not.toBeTruthy();
-  });
-
-  it("marks CODEX_AUTH_JSON wire-shape secret as optional and serverOnly", () => {
-    const secrets = getSecretsForAuthMethod("codex-oauth-token", "auth_json")!;
-    expect(secrets.CODEX_AUTH_JSON!.serverOnly).toBeTruthy();
-    expect(secrets.CODEX_AUTH_JSON!.required).toBeFalsy();
+    expect(authJsonSecrets).toStrictEqual({
+      CHATGPT_ACCESS_TOKEN: { required: true },
+      CHATGPT_ACCOUNT_ID: { required: true },
+      CHATGPT_ID_TOKEN: { required: true },
+      CHATGPT_REFRESH_TOKEN: { required: true },
+      CODEX_AUTH_JSON: { required: false },
+    });
   });
 
   it("envBindings does NOT reference refresh or id tokens", () => {

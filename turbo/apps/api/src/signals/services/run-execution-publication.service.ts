@@ -68,10 +68,6 @@ export async function buildExecutionContext(args: {
   readonly preparedContext: PreparedExecutionContext;
   readonly networkPolicyInputs: PreparedNetworkPolicyRefreshInputs | null;
   readonly contentBundles: ExecutionContext["startupInputs"]["contentBundles"];
-  readonly subscriptionAccount?: {
-    readonly providerType: string;
-    readonly accountId: string;
-  };
 }) {
   const {
     memory,
@@ -79,6 +75,7 @@ export async function buildExecutionContext(args: {
     ...runnerContext
   } = args.preparedContext;
   const { agentLiveProgress, subscriptionUsageReminder } = preparedFeatureFlags;
+  const { modelProvider, modelProviderId } = args.run;
   const publisher = !args.run.threadHidden
     ? await createSessionOutputPublisher(
         args.run.userId,
@@ -95,7 +92,7 @@ export async function buildExecutionContext(args: {
   const featureFlags = {
     ...(!publisher && { skipSessionOutput: true }),
     ...(skipSuggestionHints && { skipSuggestionHints: true }),
-    ...(args.subscriptionAccount &&
+    ...(modelProviderId &&
       subscriptionUsageReminder && {
         subscriptionUsageReminder: true,
       }),
@@ -114,12 +111,10 @@ export async function buildExecutionContext(args: {
     subscriptionUsageIdentity: {
       userId: args.run.userId,
       orgId: args.run.orgId,
-      ...(args.subscriptionAccount
-        ? {
-            providerType: args.subscriptionAccount.providerType,
-            accountId: args.subscriptionAccount.accountId,
-          }
-        : {}),
+      ...(modelProviderId && {
+        providerType: modelProvider,
+        accountId: modelProviderId,
+      }),
     },
     runId: args.run.id,
     reuseKey: args.reuseKey,

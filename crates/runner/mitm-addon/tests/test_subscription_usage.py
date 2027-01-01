@@ -160,18 +160,10 @@ def test_antigravity_missing_cache_write_and_credential_attribution(real_flow, t
     )
 
 
-def test_codex_metadata_cannot_supply_or_override_run_identity(real_flow, tmp_path, records):
+def test_codex_reports_only_with_run_identity_and_both_credentials(real_flow, tmp_path, records):
     provider = "codex-oauth-token"
     firewall = f"model-provider:{provider}"
     sandbox = _sandbox(provider)
-    sandbox["secretConnectorMetadataMap"] = {
-        "CHATGPT_ACCESS_TOKEN": {
-            "sourceType": "model-provider",
-            "sourceUserId": "user_run",
-            "metadataKey": provider,
-            "sourceId": "account-1",
-        }
-    }
     credentials = ["CHATGPT_ACCESS_TOKEN", "CHATGPT_ACCOUNT_ID"]
 
     def report(context, resolved):
@@ -194,7 +186,7 @@ def test_codex_metadata_cannot_supply_or_override_run_identity(real_flow, tmp_pa
     identity = sandbox["subscriptionUsageIdentity"]
     for other in (
         {"userId": "user_run", "orgId": "org_run"},
-        {**identity, "accountId": "account-2"},
+        {**identity, "accountId": ""},
         {**identity, "providerType": "antigravity"},
     ):
         report({**sandbox, "subscriptionUsageIdentity": other}, credentials)

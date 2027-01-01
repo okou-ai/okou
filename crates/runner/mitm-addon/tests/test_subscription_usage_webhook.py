@@ -42,7 +42,6 @@ def _sandbox(
     user_id: str = USER_ID,
     provider_type: str | None = "codex-oauth-token",
     firewall_token: str | None = FIREWALL_TOKEN,
-    metadata_map: dict | None = None,
 ) -> dict:
     identity: dict[str, object] = {
         "userId": user_id,
@@ -55,24 +54,6 @@ def _sandbox(
     entry: dict = {
         "runId": run_id,
         "subscriptionUsageIdentity": identity,
-        "secretConnectorMetadataMap": (
-            metadata_map
-            if metadata_map is not None
-            else {
-                "CHATGPT_ACCESS_TOKEN": {
-                    "sourceType": "model-provider",
-                    "sourceUserId": user_id,
-                    "sourceId": account_id,
-                    "metadataKey": "codex-oauth-token",
-                },
-                "CHATGPT_ACCOUNT_ID": {
-                    "sourceType": "model-provider",
-                    "sourceUserId": user_id,
-                    "sourceId": account_id,
-                    "metadataKey": "codex-oauth-token",
-                },
-            }
-        ),
     }
     if firewall_token is not None:
         entry["firewallToken"] = firewall_token
@@ -195,9 +176,8 @@ async def test_forwards_compact_json_response_body_with_firewall_token() -> None
     assert body["responseBody"] == json.dumps(payload, separators=(",", ":"))
 
 
-async def test_codex_usage_needs_injected_credentials_but_no_routing_metadata() -> None:
+async def test_codex_usage_requires_both_credentials_for_the_run_account() -> None:
     sandbox = _sandbox(account_id=OTHER_ACCOUNT_ID)
-    metadata = sandbox.pop("secretConnectorMetadataMap")
     [(_, _, body)] = await _run_and_capture(_make_flow(), sandbox=sandbox)
     assert body["accountId"] == OTHER_ACCOUNT_ID
     assert body["endpoint"] == "codex_usage"
@@ -205,27 +185,6 @@ async def test_codex_usage_needs_injected_credentials_but_no_routing_metadata() 
     flow = _make_flow()
     flow.metadata[metadata_keys.AUTH_RESOLVED_SECRETS] = ["CHATGPT_ACCESS_TOKEN"]
     assert not await _run_and_capture(flow, sandbox=sandbox)
-
-    del metadata["CHATGPT_ACCOUNT_ID"]
-    metadata["SLACK_TOKEN"] = {"sourceType": "connector", "sourceId": "unrelated"}
-    sandbox["secretConnectorMetadataMap"] = metadata
-    [(_, _, body)] = await _run_and_capture(_make_flow(), sandbox=sandbox)
-    assert body["accountId"] == OTHER_ACCOUNT_ID
-
-
-@pytest.mark.parametrize(
-    "conflict",
-    [
-        {"sourceType": "connector"},
-        {"sourceUserId": "another-user"},
-        {"metadataKey": "antigravity"},
-        {"sourceId": OTHER_ACCOUNT_ID},
-    ],
-)
-async def test_codex_rejects_conflicting_supplied_metadata(conflict: dict) -> None:
-    sandbox = _sandbox()
-    sandbox["secretConnectorMetadataMap"]["CHATGPT_ACCOUNT_ID"].update(conflict)
-    assert not await _run_and_capture(_make_flow(), sandbox=sandbox)
 
 
 async def test_codex_credit_details_only_forward_the_exact_read() -> None:
@@ -250,17 +209,7 @@ async def test_claude_usage_only_forwards_bound_oauth_reads() -> None:
     secret = "CLAUDE_CODE_OAUTH_TOKEN"
     url = "https://api.anthropic.com/api/oauth/usage"
     payload = b'{"five_hour": {"utilization": 25}}'
-    sandbox = _sandbox(
-        provider_type=provider,
-        metadata_map={
-            secret: {
-                "sourceType": "model-provider",
-                "sourceUserId": USER_ID,
-                "sourceId": ACCOUNT_ID,
-                "metadataKey": provider,
-            }
-        },
-    )
+    sandbox = _sandbox(provider_type=provider)
 
     async def observe(
         target: str = url,
@@ -293,17 +242,14 @@ async def test_claude_usage_only_forwards_bound_oauth_reads() -> None:
     assert not await observe(injected=False)
     for status in (401, 403, 429):
         assert not await observe(status=status)
-    sandbox["secretConnectorMetadataMap"][secret]["sourceId"] = OTHER_ACCOUNT_ID
-    assert not await observe()
-    sandbox["secretConnectorMetadataMap"] = {}
-    [(_, _, body)] = await observe()
-    assert body["accountId"] == ACCOUNT_ID
-    assert not await observe(injected=False)
 
 
 async def test_skips_observation_when_missing_token_or_personal_identity() -> None:
     for sandbox in (
         _sandbox(provider_type=None, account_id=None),
+        _sandbox(account_id=None),
+        _sandbox(user_id=""),
+        _sandbox(run_id="different-run"),
         _sandbox(firewall_token=None),
         _sandbox(firewall_token=""),
     ):
@@ -473,7 +419,7 @@ async def test_rejects_non_exact_request(overrides: dict) -> None:
     assert await _run_and_capture(_make_flow(**overrides)) == []
 
 
-async def test_rejects_scoped_ipv6_post_auth_mutation_ambiguous_auth_and_release() -> None:
+async def test_rejects_scoped_ipv6_post_auth_mutation_incomplete_auth_and_release() -> None:
     flow_scoped = _make_flow()
     flow_scoped.request.host = "fe80::1%eth0"
     flow_scoped.request.host_header = "chatgpt.com"
@@ -491,16 +437,6 @@ async def test_rejects_scoped_ipv6_post_auth_mutation_ambiguous_auth_and_release
 
     assert await _run_and_capture(_make_flow(), release_before_finalize=True) == []
 
-    ambiguous_map = {
-        **_sandbox()["secretConnectorMetadataMap"],
-        "EXTRA_TOKEN": {
-            "sourceType": "model-provider",
-            "sourceUserId": USER_ID,
-            "sourceId": OTHER_ACCOUNT_ID,
-            "metadataKey": "codex-oauth-token",
-        },
-    }
-    assert await _run_and_capture(_make_flow(), sandbox=_sandbox(metadata_map=ambiguous_map)) == []
     assert await _run_and_capture(_make_flow(), confirm_auth=False) == []
 
     flow_partial_resolved = _make_flow()
@@ -521,25 +457,6 @@ ANTIGRAVITY_LOAD_URL = "https://daily-cloudcode-pa.googleapis.com/v1internal:loa
 ANTIGRAVITY_QUOTA_URL = (
     "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"
 )
-
-
-def _antigravity_sandbox(
-    *,
-    run_id: str = RUN_ID,
-    account_id: str | None = ACCOUNT_ID,
-    user_id: str = USER_ID,
-    provider_type: str | None = "antigravity",
-    firewall_token: str | None = FIREWALL_TOKEN,
-    metadata_map: dict | None = None,
-) -> dict:
-    return _sandbox(
-        run_id=run_id,
-        account_id=account_id,
-        user_id=user_id,
-        provider_type=provider_type,
-        firewall_token=firewall_token,
-        metadata_map={} if metadata_map is None else metadata_map,
-    )
 
 
 def _make_antigravity_flow(
@@ -571,7 +488,7 @@ def _make_antigravity_flow(
     return flow
 
 
-async def test_antigravity_forwards_load_and_quota_200_with_empty_metadata_map() -> None:
+async def test_antigravity_forwards_load_and_quota_for_the_run_account() -> None:
     load_payload = {
         "cloudaicompanionProject": "proj-1",
         "paidTier": {"id": "g1-pro-tier", "name": "Google AI Pro"},
@@ -581,7 +498,7 @@ async def test_antigravity_forwards_load_and_quota_200_with_empty_metadata_map()
             url=ANTIGRAVITY_LOAD_URL,
             content=json.dumps(load_payload, indent=2).encode("utf-8"),
         ),
-        sandbox=_antigravity_sandbox(),
+        sandbox=_sandbox(provider_type="antigravity"),
         firewall_name=ANTIGRAVITY_FIREWALL,
     )
     assert len(sent_load) == 1
@@ -619,7 +536,7 @@ async def test_antigravity_forwards_load_and_quota_200_with_empty_metadata_map()
             content=b"",
             headers={"content-encoding": "gzip"},
         ),
-        sandbox=_antigravity_sandbox(),
+        sandbox=_sandbox(provider_type="antigravity"),
         firewall_name=ANTIGRAVITY_FIREWALL,
         stream_chunks=[compressed[:16], compressed[16:], b""],
     )
@@ -648,7 +565,7 @@ async def test_antigravity_forwards_403_with_optional_body_and_ignores_401() -> 
             status_code=403,
             content=json.dumps(forbidden_body, indent=2).encode("utf-8"),
         ),
-        sandbox=_antigravity_sandbox(),
+        sandbox=_sandbox(provider_type="antigravity"),
         firewall_name=ANTIGRAVITY_FIREWALL,
     )
     assert len(sent_403_json) == 1
@@ -664,7 +581,7 @@ async def test_antigravity_forwards_403_with_optional_body_and_ignores_401() -> 
             status_code=403,
             content=b"<html>Forbidden</html>",
         ),
-        sandbox=_antigravity_sandbox(),
+        sandbox=_sandbox(provider_type="antigravity"),
         firewall_name=ANTIGRAVITY_FIREWALL,
     )
     assert len(sent_403_html) == 1
@@ -676,19 +593,19 @@ async def test_antigravity_forwards_403_with_optional_body_and_ignores_401() -> 
     assert (
         await _run_and_capture(
             _make_antigravity_flow(status_code=401, content=b'{"error":"unauthenticated"}'),
-            sandbox=_antigravity_sandbox(),
+            sandbox=_sandbox(provider_type="antigravity"),
             firewall_name=ANTIGRAVITY_FIREWALL,
         )
         == []
     )
 
 
-async def test_antigravity_rejects_missing_identity_conflicting_or_non_exact_requests() -> None:
+async def test_antigravity_requires_matching_run_identity_and_exact_requests() -> None:
     # Missing personal subscription identity or wrong provider identity.
     assert (
         await _run_and_capture(
             _make_antigravity_flow(),
-            sandbox=_antigravity_sandbox(provider_type=None, account_id=None),
+            sandbox=_sandbox(provider_type=None, account_id=None),
             firewall_name=ANTIGRAVITY_FIREWALL,
         )
         == []
@@ -702,29 +619,11 @@ async def test_antigravity_rejects_missing_identity_conflicting_or_non_exact_req
         == []
     )
 
-    # Conflicting secretConnectorMetadataMap entry must fail closed.
-    conflicting_map = {
-        "ANTIGRAVITY_ACCESS_TOKEN": {
-            "sourceType": "model-provider",
-            "sourceUserId": USER_ID,
-            "sourceId": OTHER_ACCOUNT_ID,
-            "metadataKey": "antigravity",
-        }
-    }
-    assert (
-        await _run_and_capture(
-            _make_antigravity_flow(),
-            sandbox=_antigravity_sandbox(metadata_map=conflicting_map),
-            firewall_name=ANTIGRAVITY_FIREWALL,
-        )
-        == []
-    )
-
     # Missing ANTIGRAVITY_ACCESS_TOKEN in resolved secrets or denied firewall flow.
     assert (
         await _run_and_capture(
             _make_antigravity_flow(resolved_secrets=[]),
-            sandbox=_antigravity_sandbox(),
+            sandbox=_sandbox(provider_type="antigravity"),
             firewall_name=ANTIGRAVITY_FIREWALL,
         )
         == []
@@ -734,7 +633,7 @@ async def test_antigravity_rejects_missing_identity_conflicting_or_non_exact_req
     assert (
         await _run_and_capture(
             denied,
-            sandbox=_antigravity_sandbox(),
+            sandbox=_sandbox(provider_type="antigravity"),
             firewall_name=ANTIGRAVITY_FIREWALL,
         )
         == []
@@ -752,7 +651,7 @@ async def test_antigravity_rejects_missing_identity_conflicting_or_non_exact_req
         assert (
             await _run_and_capture(
                 invalid_flow,
-                sandbox=_antigravity_sandbox(),
+                sandbox=_sandbox(provider_type="antigravity"),
                 firewall_name=ANTIGRAVITY_FIREWALL,
             )
             == []

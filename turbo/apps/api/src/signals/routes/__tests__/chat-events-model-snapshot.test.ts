@@ -164,13 +164,8 @@ describe("accepted model source snapshots", () => {
       expect(firstExecution.execution.environment?.ANTHROPIC_MODEL).toBe(
         "claude-fable-5-1",
       );
-      expect(firstExecution.execution.secretConnectorMetadataMap).toMatchObject(
-        {
-          CLAUDE_CODE_OAUTH_TOKEN: {
-            sourceType: "model-provider",
-            sourceId: originalProviderId,
-          },
-        },
+      expect(firstExecution.execution.subscriptionUsageIdentity.accountId).toBe(
+        originalProviderId,
       );
 
       const secondRun = await runOwned(() => {
@@ -190,13 +185,8 @@ describe("accepted model source snapshots", () => {
         "claude-fable-5-1",
       );
       expect(
-        secondExecution.execution.secretConnectorMetadataMap,
-      ).toMatchObject({
-        CLAUDE_CODE_OAUTH_TOKEN: {
-          sourceType: "model-provider",
-          sourceId: replacementProviderId,
-        },
-      });
+        secondExecution.execution.subscriptionUsageIdentity.accountId,
+      ).toBe(replacementProviderId);
     },
   );
 });

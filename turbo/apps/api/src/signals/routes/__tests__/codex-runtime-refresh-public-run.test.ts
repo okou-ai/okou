@@ -4,7 +4,6 @@ import {
   personalModelProvidersMainContract,
   personalSubscriptionsContract,
 } from "@okouai/api-contracts/contracts/personal-model-providers";
-import type { SecretConnectorMetadata } from "@okouai/api-contracts/contracts/runners";
 import { webhookSubscriptionUsageContract } from "@okouai/api-contracts/contracts/webhooks";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -75,24 +74,12 @@ function makeChatgptUsageJson(baseMs: number, fiveHourUsed = 45): string {
   });
 }
 
-function codexFirewallAuthBody(
-  execution: {
-    readonly secretConnectorMap?: Record<string, string> | null;
-    readonly secretConnectorMetadataMap?: Record<
-      string,
-      SecretConnectorMetadata
-    > | null;
-  },
-  forceRefresh: boolean,
-) {
+function codexFirewallAuthBody(forceRefresh: boolean) {
   return {
     authHeaders: {
       Authorization: `Bearer ${secretTemplate("CHATGPT_ACCESS_TOKEN")}`,
       "ChatGPT-Account-ID": secretTemplate("CHATGPT_ACCOUNT_ID"),
     },
-    secretConnectorMap: execution.secretConnectorMap ?? undefined,
-    secretConnectorMetadataMap:
-      execution.secretConnectorMetadataMap ?? undefined,
     forceRefresh,
   };
 }
@@ -239,7 +226,7 @@ describe("Codex runtime OAuth refresh", () => {
     // Normal request (forceRefresh: false) returns the stored token with no OpenAI call.
     const normalA = await firewall.requestFirewallAuth(
       { authorization: `Bearer ${execA.firewallToken}` },
-      codexFirewallAuthBody(execA, false),
+      codexFirewallAuthBody(false),
       [200],
     );
     expect(normalA.body).toMatchObject({
@@ -255,7 +242,7 @@ describe("Codex runtime OAuth refresh", () => {
     // forceRefresh: true exchanges the refresh token once and rotates both siblings.
     const forcedA = await firewall.requestFirewallAuth(
       { authorization: `Bearer ${execA.firewallToken}` },
-      codexFirewallAuthBody({}, true),
+      codexFirewallAuthBody(true),
       [200],
     );
     expect(forcedA.body).toMatchObject({
@@ -273,7 +260,7 @@ describe("Codex runtime OAuth refresh", () => {
     // cooldown on forceRefresh: true without making another OpenAI request.
     const normalB = await firewall.requestFirewallAuth(
       { authorization: `Bearer ${execB.firewallToken}` },
-      codexFirewallAuthBody(execB, false),
+      codexFirewallAuthBody(false),
       [200],
     );
     expect(normalB.body).toMatchObject({
@@ -286,7 +273,7 @@ describe("Codex runtime OAuth refresh", () => {
     mockNow(BASE_TIME + 90 * 1000);
     const cooledDownB = await firewall.requestFirewallAuth(
       { authorization: `Bearer ${execB.firewallToken}` },
-      codexFirewallAuthBody(execB, true),
+      codexFirewallAuthBody(true),
       [200],
     );
     expect(cooledDownB.body).toMatchObject({
@@ -303,7 +290,7 @@ describe("Codex runtime OAuth refresh", () => {
     mockNow(BASE_TIME + 2 * MINUTE_MS);
     const afterCooldownA = await firewall.requestFirewallAuth(
       { authorization: `Bearer ${execA.firewallToken}` },
-      codexFirewallAuthBody(execA, true),
+      codexFirewallAuthBody(true),
       [200],
     );
     expect(afterCooldownA.body).toMatchObject({
@@ -408,7 +395,7 @@ describe("Codex runtime OAuth refresh", () => {
     const exec1 = await owner.executionInput(run1.runId);
     const res1 = await firewall.requestFirewallAuth(
       { authorization: `Bearer ${exec1.firewallToken}` },
-      codexFirewallAuthBody(exec1, true),
+      codexFirewallAuthBody(true),
       [200],
     );
     expect(res1.body).toMatchObject({
@@ -440,7 +427,7 @@ describe("Codex runtime OAuth refresh", () => {
     const exec2 = await owner.executionInput(run2.runId);
     const res2 = await firewall.requestFirewallAuth(
       { authorization: `Bearer ${exec2.firewallToken}` },
-      codexFirewallAuthBody(exec2, true),
+      codexFirewallAuthBody(true),
       [200],
     );
     expect(res2.body).toMatchObject({
@@ -609,7 +596,7 @@ describe("Codex runtime OAuth refresh", () => {
 
     const rejected = await firewall.requestFirewallAuth(
       { authorization: `Bearer ${staleExecA.firewallToken}` },
-      codexFirewallAuthBody(staleExecA, true),
+      codexFirewallAuthBody(true),
       [502],
     );
     expect(rejected.body).toMatchObject({
@@ -692,7 +679,7 @@ describe("Codex runtime OAuth refresh", () => {
     const exec = await owner.executionInput(run.runId);
     const failed = await firewall.requestFirewallAuth(
       { authorization: `Bearer ${exec.firewallToken}` },
-      codexFirewallAuthBody(exec, true),
+      codexFirewallAuthBody(true),
       [502],
     );
     expect(failed.body).toMatchObject({
@@ -788,7 +775,7 @@ describe("Codex runtime OAuth refresh", () => {
 
     const pendingLoser = firewall.requestFirewallAuth(
       { authorization: `Bearer ${execA.firewallToken}` },
-      codexFirewallAuthBody(execA, true),
+      codexFirewallAuthBody(true),
       [200],
     );
     const outcome = await settleIncludingAbort(async () => {
@@ -802,7 +789,7 @@ describe("Codex runtime OAuth refresh", () => {
       // Winner runs and commits while loser is suspended at OpenAI.
       const winnerRes = await firewall.requestFirewallAuth(
         { authorization: `Bearer ${execB.firewallToken}` },
-        codexFirewallAuthBody(execB, true),
+        codexFirewallAuthBody(true),
         [200],
       );
       expect(winnerRes.body).toMatchObject({
@@ -955,7 +942,7 @@ describe("Codex runtime OAuth refresh", () => {
 
     const pendingWinner = firewall.requestFirewallAuth(
       { authorization: `Bearer ${execA.firewallToken}` },
-      codexFirewallAuthBody(execA, true),
+      codexFirewallAuthBody(true),
       [200],
     );
     const outcome = await settleIncludingAbort(async () => {
@@ -969,7 +956,7 @@ describe("Codex runtime OAuth refresh", () => {
       // Loser fails and marks BOTH siblings needsReconnect = true first.
       const loserRes = await firewall.requestFirewallAuth(
         { authorization: `Bearer ${execB.firewallToken}` },
-        codexFirewallAuthBody(execB, true),
+        codexFirewallAuthBody(true),
         [502],
       );
       expect(loserRes.body).toMatchObject({
@@ -1016,7 +1003,7 @@ describe("Codex runtime OAuth refresh", () => {
 
     const followUpB = await firewall.requestFirewallAuth(
       { authorization: `Bearer ${execB.firewallToken}` },
-      codexFirewallAuthBody(execB, false),
+      codexFirewallAuthBody(false),
       [200],
     );
     expect(followUpB.body).toMatchObject({
@@ -1103,7 +1090,7 @@ describe("Codex runtime OAuth refresh", () => {
     // Sibling B now has the healed token in DB.
     const checkB = await firewall.requestFirewallAuth(
       { authorization: `Bearer ${execB.firewallToken}` },
-      codexFirewallAuthBody(execB, false),
+      codexFirewallAuthBody(false),
       [200],
     );
     expect(checkB.body).toMatchObject({
@@ -1285,7 +1272,7 @@ describe("Codex runtime OAuth refresh", () => {
     const headers = { authorization: `Bearer ${exec.firewallToken}` };
     const cachedDecryptFailure = await firewall.requestFirewallAuth(
       headers,
-      codexFirewallAuthBody(exec, false),
+      codexFirewallAuthBody(false),
       [502],
     );
     expect(cachedDecryptFailure.body).toMatchObject({
@@ -1297,7 +1284,7 @@ describe("Codex runtime OAuth refresh", () => {
 
     const refreshDecryptFailure = await firewall.requestFirewallAuth(
       headers,
-      codexFirewallAuthBody(exec, true),
+      codexFirewallAuthBody(true),
       [502],
     );
     expect(refreshDecryptFailure.body).toMatchObject({
@@ -1313,7 +1300,7 @@ describe("Codex runtime OAuth refresh", () => {
     mockOptionalEnv("CODEX_OAUTH_CLIENT_ID", undefined);
     const misconfigured = await firewall.requestFirewallAuth(
       headers,
-      codexFirewallAuthBody(exec, true),
+      codexFirewallAuthBody(true),
       [500],
     );
     expect(misconfigured.body).toStrictEqual({
