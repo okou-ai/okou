@@ -126,7 +126,8 @@ extension ChatSync {
     try Task.checkCancellation()
     try await publish(checkpoint?.computers ?? [])
     if frontier?.action == .upToDate, let checkpoint, checkpoint.rows.isEmpty {
-      return []
+      // The cursor covers only owned devices. The caller still needs live shares.
+      return nil
     }
     while true {
       try Task.checkCancellation()

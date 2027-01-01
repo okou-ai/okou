@@ -29,8 +29,10 @@ session access, breaking ties by name in natural numeric order.
   status and actions. Refresh silently. On a temporary failure retain the
   cards and show one [refresh notice](../shared/state-and-feedback.md#floating-feedback-and-undo),
   `Couldn’t refresh. Showing the last loaded computers.`
-  A confirmed response replaces all saved rows, including when empty. Remove
-  saved rows on access loss.
+  Even when the saved list of owned computers is empty and up to date,
+  wait for live sharing data before showing an empty directory. A confirmed
+  response replaces all saved rows, including when empty. Remove saved rows
+  on access loss.
 - On Android, show the linked phone once under `This phone` and keep other
   phones with the same name in `My computers`. Include saved name
   matches in `All` search and wait for the directory before showing totals,

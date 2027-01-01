@@ -3,6 +3,9 @@ package ai.okou.android.remotedevices
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.SyncFrontierStore
 import ai.okou.android.api.expectFailure
+import ai.okou.android.api.generated.SyncFrontierResponse
+import ai.okou.android.api.generated.SyncFrontierStream
+import ai.okou.android.api.generated.SyncFrontierStreamAction
 import ai.okou.android.api.generated.remotedevices.*
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemConnectionsItemKind.ANDROID
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemConnectionsItemKind.DESKTOP
@@ -313,6 +316,37 @@ internal class SavedComputersTest {
         assertEquals(ui.devices, model.listForMentions())
         assertEquals(listOf(1L, 2L), cursors)
         assertEquals(0, service.listCalls)
+    }
+
+    @Test
+    fun currentEmptyPersonalDirectoryStillWaitsForSharedComputers() = withDirectory {
+        val empty = initial.copy(throughSeq = 0, upserts = emptyList())
+        cache.write(serializer, empty)
+        val current = SyncFrontierStream(SyncFrontierStreamAction.UPTODATE, headSeq = 0)
+        frontier.publish(
+            SyncFrontierResponse(
+                userId = "user",
+                orgId = "org",
+                chatThreads = current,
+                projects = current,
+                artifacts = current,
+                artifactFavorites = current,
+                connectorAccounts = current,
+                connectorPermissions = current,
+                devices = current,
+            ),
+        )
+        val directory = CompletableDeferred<List<RemoteDeviceItem>>()
+        service.listDevicesHandler = { directory.await() }
+        runStep { model.setOpen(true) }
+        assertNull(ui.devices)
+        val shared = RemoteDeviceItem("shared", "Shared Mac", sharedWithMe = true)
+        runStep { directory.complete(listOf(shared)) }
+        assertEquals(listOf(shared), ui.sharedDevices)
+        assertEquals(listOf(shared), model.listForMentions())
+        assertEquals(1, service.listCalls)
+        assertTrue(cursors.isEmpty())
+        assertEquals(empty, cache.read(serializer))
     }
 
     @Test

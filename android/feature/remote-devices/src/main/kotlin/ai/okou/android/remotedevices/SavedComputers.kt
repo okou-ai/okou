@@ -155,7 +155,8 @@ class SavedComputers(
                         saved != null &&
                         saved.upserts.isEmpty()
                 ) {
-                    return emptyList()
+                    // The cursor covers only owned devices. The caller still needs live shares.
+                    return null
                 }
                 var checkpoint = saved
                 var page: RemoteDeviceSyncPage
