@@ -868,7 +868,12 @@ impl PackedInput {
                     remaining = rest;
                     jobs.push((entries, buf));
                 }
-                run_shards(jobs, |(entries, buf)| read(entries, buf), Vec::extend)?
+                run_shards(
+                    jobs,
+                    Some(cancelled),
+                    |(entries, buf)| read(entries, buf),
+                    Vec::extend,
+                )?
             };
             Ok(Self {
                 batch,
@@ -1127,6 +1132,7 @@ impl Block {
                 let buffers = std::iter::once(&mut scratch.primary).chain(helpers);
                 run_shards(
                     shards.into_iter().zip(buffers),
+                    None,
                     |((entries, limit), worker)| encode_shard(entries, worker, limit),
                     |out, tail| {
                         block::reserve_bounded(out, tail.len(), delta::MAX_PACKED_REUSE_RAW);

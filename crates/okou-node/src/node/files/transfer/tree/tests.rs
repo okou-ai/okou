@@ -1979,12 +1979,15 @@ fn packed_reuse_scales_with_bytes_and_available_cores() {
 #[test]
 fn packed_workers_report_the_first_error_in_file_order() {
     let (ready, wait) = std::sync::mpsc::channel();
+    let cancelled = CancellationToken::new();
     let result = run_shards(
         [Some(wait), None],
+        Some(&cancelled),
         |wait| -> io::Result<()> {
             if let Some(wait) = wait {
                 wait.recv_timeout(std::time::Duration::from_secs(5))
                     .unwrap();
+                assert!(!cancelled.is_cancelled());
                 Err(io::ErrorKind::PermissionDenied.into())
             } else {
                 ready.send(()).unwrap();
@@ -1994,6 +1997,36 @@ fn packed_workers_report_the_first_error_in_file_order() {
         |_, _| {},
     );
     assert_eq!(result.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+}
+
+#[tokio::test]
+async fn packed_workers_stop_later_reads_before_joining_them() {
+    let cancelled = CancellationToken::new();
+    // Release the waiting worker even if the test times out.
+    let _stop = cancelled.clone().drop_guard();
+    let workers = tokio::task::spawn_blocking(move || {
+        let runtime = tokio::runtime::Handle::current();
+        run_shards(
+            [0, 1, 2],
+            Some(&cancelled),
+            |index| -> io::Result<()> {
+                match index {
+                    0 => Ok(()),
+                    1 => Err(io::ErrorKind::NotFound.into()),
+                    _ => {
+                        runtime.block_on(cancelled.cancelled());
+                        Err(io::ErrorKind::Interrupted.into())
+                    }
+                }
+            },
+            |_, _| {},
+        )
+    });
+    let result = tokio::time::timeout(std::time::Duration::from_secs(5), workers)
+        .await
+        .expect("later read outlived the first failure")
+        .unwrap();
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::NotFound);
 }
 
 #[test]

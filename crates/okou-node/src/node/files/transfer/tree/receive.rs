@@ -1682,6 +1682,7 @@ async fn prepare_packed_reuse_sigs(
             }
             run_shards(
                 jobs,
+                Some(cancelled),
                 |(files, offsets, buf)| prepare_sig_shard(files, offsets, buf, cancelled),
                 |(sigs, raw), (more_sigs, more_raw)| {
                     sigs.extend(more_sigs);
@@ -1923,7 +1924,12 @@ async fn apply_packed_reuse(
             let chunks = ranges
                 .into_iter()
                 .map(|range| iter.by_ref().take(range.len()).collect());
-            run_shards(chunks, |chunk| apply_shard(chunk, cancelled), Vec::extend)?
+            run_shards(
+                chunks,
+                Some(cancelled),
+                |chunk| apply_shard(chunk, cancelled),
+                Vec::extend,
+            )?
         };
         Ok((ops, scratch, basis_cache))
     })

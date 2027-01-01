@@ -20,6 +20,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use tokio_util::io::{InspectReader, InspectWriter};
+use tokio_util::sync::CancellationToken;
 
 use super::block;
 #[cfg(test)]
@@ -324,6 +325,7 @@ impl ReuseBudget {
 /// for both output and errors, even if an earlier shard failed.
 fn run_shards<S: Send, T: Send, E: From<io::Error> + Send>(
     shards: impl IntoIterator<Item = S>,
+    stop_reads: Option<&CancellationToken>,
     run: impl Fn(S) -> Result<T, E> + Sync,
     merge: impl Fn(&mut T, T),
 ) -> Result<T, E> {
@@ -338,6 +340,13 @@ fn run_shards<S: Send, T: Send, E: From<io::Error> + Send>(
             .collect();
         let mut result = run(first);
         for handle in handles {
+            // Only the ordered join knows which error wins. Stop later reads
+            // before waiting for them, since an old basis can be many GiB.
+            if result.is_err()
+                && let Some(stop) = stop_reads
+            {
+                stop.cancel();
+            }
             let next = handle
                 .join()
                 .unwrap_or_else(|_| Err(io::Error::other("Packed worker panicked").into()));
