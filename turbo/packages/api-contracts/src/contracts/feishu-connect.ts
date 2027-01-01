@@ -155,19 +155,6 @@ export const feishuConnectContract = c.router({
     },
     summary: "Disconnect a Feishu user from a custom app",
   },
-  remove: {
-    method: "DELETE",
-    path: "/api/integrations/feishu",
-    headers: authHeadersSchema,
-    body: c.noBody(),
-    responses: {
-      200: object({ success: literal(true) }),
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-    },
-    summary: "Uninstall a Feishu custom app",
-  },
   disconnect: {
     method: "DELETE",
     path: "/api/integrations/feishu/connect",
@@ -233,11 +220,6 @@ export const larkConnectContract = c.router({
       "Lark",
     ),
     path: "/api/integrations/lark/installations/:installationId/connect",
-  },
-  remove: {
-    ...feishuConnectContract.remove,
-    summary: feishuConnectContract.remove.summary.replaceAll("Feishu", "Lark"),
-    path: "/api/integrations/lark",
   },
   disconnect: {
     ...feishuConnectContract.disconnect,

@@ -301,7 +301,6 @@ export const clientDescriptorManifest = [
     contracts: [
       "customConnectorByIdContract",
       "customConnectorOAuth2Contract",
-      "customConnectorProposalContract",
       "customConnectorValuesContract",
       "customConnectorsContract",
     ],
@@ -629,10 +628,6 @@ export const clientDescriptorManifest = [
   {
     module: "proactive-suggestions",
     contracts: ["proactiveSuggestionsContract"],
-  },
-  {
-    module: "project-chat",
-    contracts: ["projectChatContract"],
   },
   {
     module: "projects",

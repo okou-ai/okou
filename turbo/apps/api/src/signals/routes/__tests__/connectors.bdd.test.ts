@@ -12,7 +12,6 @@ import {
   customConnectorByIdContract,
   customConnectorsContract,
   type CreateCustomConnectorBody,
-  type SaveCustomConnectorProposalBody,
 } from "@okouai/api-contracts/contracts/custom-connectors";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import {
@@ -232,34 +231,6 @@ function literalOnlyHttpBody(displayName: string): HttpCreateBody {
     ],
     headerInjections: [{ name: "X-Public-Mode", valueTemplate: "public" }],
     queryInjections: [],
-  };
-}
-
-function subdomainProposal(
-  values: SaveCustomConnectorProposalBody["values"],
-): SaveCustomConnectorProposalBody {
-  return {
-    proposal: {
-      operation: "create",
-      displayName: "Tenant API",
-      prefixTemplates: ["https://{{variables.subdomain}}.tenant.example.test/"],
-      fields: [
-        { key: "api_key", label: "API key", kind: "secret", required: true },
-        {
-          key: "subdomain",
-          label: "Subdomain",
-          kind: "variable",
-          required: true,
-        },
-      ],
-      headerInjections: [
-        { name: "Authorization", valueTemplate: "Bearer {{secrets.api_key}}" },
-      ],
-      queryInjections: [
-        { name: "tenant", valueTemplate: "{{variables.subdomain}}" },
-      ],
-    },
-    values: [...values],
   };
 }
 
@@ -744,16 +715,6 @@ describe("connectors BDD", () => {
     );
     expect(errorMessage(literalUpdate.body)).toContain(LITERAL_ONLY_MESSAGE);
 
-    const literalProposal = await connectors.requestSaveCustomConnectorProposal(
-      admin,
-      {
-        proposal: { operation: "create", ...literalOnlyHttpBody("Proposal") },
-        values: [],
-      },
-      [400],
-    );
-    expect(errorMessage(literalProposal.body)).toContain(LITERAL_ONLY_MESSAGE);
-
     await expect(
       connectors.readCustomConnector(admin, valid.id),
     ).resolves.toMatchObject({ displayName: "Valid manual", headerInjections });
@@ -1090,183 +1051,6 @@ describe("connectors BDD", () => {
     await expect(
       connectors.listCustomConnectorAccounts(admin, connector.id),
     ).resolves.toStrictEqual([]);
-  });
-
-  it("connectors.bdd-072 saves a create proposal with values as a ready connector", async () => {
-    const admin = bdd.user();
-    const body = subdomainProposal([
-      { key: "api_key", kind: "secret", value: "proposal-secret-value" },
-      { key: "subdomain", kind: "variable", value: "acme" },
-    ]);
-
-    const saved = await connectors.saveCustomConnectorProposal(admin, body);
-    expect(saved.connector).toMatchObject({
-      displayName: "Tenant API",
-      prefixTemplates: body.proposal.prefixTemplates,
-      headerInjections: body.proposal.headerInjections,
-    });
-    const accounts = await connectors.listCustomConnectorAccounts(
-      admin,
-      saved.connector.id,
-    );
-    expect(accounts).toHaveLength(1);
-    expect(accounts[0]).toMatchObject({
-      id: saved.connectionId,
-      connectionStatus: "connected",
-      missingRequiredFields: [],
-    });
-    expect([...(accounts[0]?.configuredFieldKeys ?? [])].sort()).toStrictEqual([
-      "api_key",
-      "subdomain",
-    ]);
-
-    const listed = await connectors.listCustomConnectors(admin);
-    expect(
-      listed.map((connector) => {
-        return connector.id;
-      }),
-    ).toStrictEqual([saved.connector.id]);
-    expect(JSON.stringify(listed)).not.toContain("proposal-secret-value");
-    expect(JSON.stringify(accounts)).not.toContain("proposal-secret-value");
-  });
-
-  it("connectors.bdd-073 saves proposals without values according to required fields", async () => {
-    const admin = bdd.user();
-    bdd.acceptStorageWrites();
-    const fields = (required: boolean) => {
-      return [
-        { key: "api_key", label: "API key", kind: "secret" as const, required },
-      ];
-    };
-    const proposal = (displayName: string, required: boolean) => {
-      return {
-        proposal: {
-          operation: "create" as const,
-          displayName,
-          prefixTemplates: [`https://api.${randomUUID()}.example.test/v1`],
-          fields: fields(required),
-          headerInjections: [
-            {
-              name: "Authorization",
-              valueTemplate: "Bearer {{secrets.api_key}}",
-            },
-          ],
-          queryInjections: [],
-        },
-        values: [],
-      };
-    };
-
-    const requiredSaved = await connectors.saveCustomConnectorProposal(
-      admin,
-      proposal("Required key", true),
-    );
-    const requiredAccounts = await connectors.listCustomConnectorAccounts(
-      admin,
-      requiredSaved.connector.id,
-    );
-    expect(
-      requiredAccounts.filter((account) => {
-        return account.connectionStatus === "connected";
-      }),
-    ).toStrictEqual([]);
-
-    const optionalSaved = await connectors.saveCustomConnectorProposal(
-      admin,
-      proposal("Optional key", false),
-    );
-    const optionalAccounts = await connectors.listCustomConnectorAccounts(
-      admin,
-      optionalSaved.connector.id,
-    );
-    expect(optionalAccounts).toHaveLength(1);
-    expect(optionalAccounts[0]).toMatchObject({
-      id: optionalSaved.connectionId,
-      isDefault: true,
-      connectionStatus: "connected",
-      configuredFieldKeys: [],
-      missingRequiredFields: [],
-    });
-  });
-
-  it("connectors.bdd-074 rejects an unsafe host template value without saving the connector", async () => {
-    const admin = bdd.user();
-    const response = await connectors.requestSaveCustomConnectorProposal(
-      admin,
-      subdomainProposal([
-        { key: "api_key", kind: "secret", value: "unsafe-host-secret" },
-        { key: "subdomain", kind: "variable", value: "evil.test/path" },
-      ]),
-      [400],
-    );
-    expect(errorMessage(response.body)).toContain(
-      "not safe in custom connector host templates",
-    );
-    await expect(connectors.listCustomConnectors(admin)).resolves.toStrictEqual(
-      [],
-    );
-  });
-
-  it("connectors.bdd-078 disconnects a variable-only proposal connector through connector accounts", async () => {
-    const admin = bdd.user();
-    const saved = await connectors.saveCustomConnectorProposal(admin, {
-      proposal: {
-        operation: "create",
-        displayName: "Variable only",
-        prefixTemplates: [
-          "https://{{variables.subdomain}}.tenant.example.test/",
-        ],
-        fields: [
-          {
-            key: "subdomain",
-            label: "Subdomain",
-            kind: "variable",
-            required: true,
-          },
-        ],
-        headerInjections: [],
-        queryInjections: [
-          { name: "tenant", valueTemplate: "{{variables.subdomain}}" },
-        ],
-      },
-      values: [{ key: "subdomain", kind: "variable", value: "acme" }],
-    });
-    expect(saved.connector).toMatchObject({
-      headerInjections: [],
-      queryInjections: [
-        { name: "tenant", valueTemplate: "{{variables.subdomain}}" },
-      ],
-    });
-    const connectionId = saved.connectionId;
-    if (connectionId === undefined) {
-      throw new Error("Expected the proposal to connect a default account");
-    }
-    await expect(
-      connectors.listCustomConnectorAccounts(admin, saved.connector.id),
-    ).resolves.toMatchObject([
-      {
-        id: connectionId,
-        connectionStatus: "connected",
-        configuredFieldKeys: ["subdomain"],
-        missingRequiredFields: [],
-      },
-    ]);
-
-    await connectors.deleteCustomConnectorAccount(
-      admin,
-      saved.connector.id,
-      connectionId,
-    );
-
-    await expect(
-      connectors.listCustomConnectorAccounts(admin, saved.connector.id),
-    ).resolves.toStrictEqual([]);
-    const listed = await connectors.listCustomConnectors(admin);
-    expect(
-      listed.map((connector) => {
-        return connector.id;
-      }),
-    ).toStrictEqual([saved.connector.id]);
   });
 
   it("connectors.bdd-080 derives distinct host-based slugs for manual HTTP prefixes", async () => {

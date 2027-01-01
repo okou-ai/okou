@@ -194,39 +194,29 @@ const setup$ = feishuGuardedCommand(
   ),
 );
 
-function removeInstallationHandler(usePathParam: boolean) {
-  return feishuGuardedCommand(
-    { requireAdmin: true },
-    command(
-      async ({ get, set }, feishu: FeishuRouteContext, signal: AbortSignal) => {
-        const installationId = usePathParam
-          ? get(pathParamsOf(feishuConnectContract.removeInstallation))
-              .installationId
-          : (await set(loadConnectStatus$, feishu)).installationId;
-        signal.throwIfAborted();
-        if (!installationId) {
-          return notFound(`${feishu.platformName} integration not found`);
-        }
-        const removed = await set(
-          removeFeishuInstallation$,
-          {
-            orgId: feishu.auth.orgId,
-            platform: feishu.platform,
-            installationId,
-          },
-          signal,
-        );
-        signal.throwIfAborted();
-        return removed
-          ? { status: 200 as const, body: { success: true as const } }
-          : notFound(`${feishu.platformName} integration not found`);
-      },
-    ),
-  );
-}
-
-const remove$ = removeInstallationHandler(false);
-const removeInstallation$ = removeInstallationHandler(true);
+const removeInstallation$ = feishuGuardedCommand(
+  { requireAdmin: true },
+  command(
+    async ({ get, set }, feishu: FeishuRouteContext, signal: AbortSignal) => {
+      const { installationId } = get(
+        pathParamsOf(feishuConnectContract.removeInstallation),
+      );
+      const removed = await set(
+        removeFeishuInstallation$,
+        {
+          orgId: feishu.auth.orgId,
+          platform: feishu.platform,
+          installationId,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      return removed
+        ? { status: 200 as const, body: { success: true as const } }
+        : notFound(`${feishu.platformName} integration not found`);
+    },
+  ),
+);
 
 const updateInstallation$ = feishuGuardedCommand(
   { requireAdmin: true },
@@ -344,10 +334,6 @@ function connectRoutes(
     {
       route: contract.disconnectInstallation,
       handler: authRoute(auth, disconnectInstallation$),
-    },
-    {
-      route: contract.remove,
-      handler: authRoute(auth, remove$),
     },
     {
       route: contract.disconnect,

@@ -1,11 +1,9 @@
 import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import {
   computerUseHostSchema,
   computerUseHostsContract,
 } from "@okouai/api-contracts/contracts/computer-use";
-import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import {
   featureGuidesContract,
   type FeatureGuideContent,
@@ -25,7 +23,6 @@ import {
   waitForElementToBeRemoved,
   within,
 } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import {
   click,
@@ -711,129 +708,6 @@ test("A prefetched feature guide renders without fetching and route navigation d
   await screen.findByRole("heading", { name: "Connect to Discord" });
   expect(dialog).not.toBeInTheDocument();
   expect(currentCalls).toBe(0);
-});
-
-const standup =
-  "Set up a daily standup report that pulls data from GitHub, Sentry, Axiom, and Plausible every morning, generates a pptx, and posts it to #team-updates";
-
-async function visitIdeas(path: string, asSkills = false) {
-  const available = [
-    "github",
-    "gitlab",
-    "sentry",
-    "axiom",
-    "plausible",
-    "slack",
-    "revenuecat",
-    "google-sheets",
-    "zapier",
-    "notion",
-  ];
-  context.mocks.api(connectorCatalogContract.status, ({ respond }) => {
-    return respond(200, {
-      connectors: available.map((slug) => {
-        return {
-          slug,
-          label: slug,
-          description: slug,
-          icon: {
-            url: "https://icons.example.test/" + slug + ".svg",
-            invertInDarkMode: false,
-          },
-          category: "productivity",
-          generation: [],
-          tags: [],
-          authMethods: [],
-          permissionSummary: {
-            hasPermissions: false,
-            permissionCount: 0,
-            hasCategories: false,
-            hasDefaultPolicyOverrides: false,
-          },
-          singleAuthCodeAuthMethodId: null,
-          connectNotice: null,
-        };
-      }),
-    });
-  });
-  await setupPage({
-    context,
-    path,
-    host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.WorkflowAsSkills]: asSkills },
-  });
-  return await screen.findByRole("searchbox");
-}
-
-async function ideaCard(title: string) {
-  return (
-    (await screen.findByText(title, { exact: true })).closest("a") ??
-    Promise.reject(new Error("Idea card is missing its link"))
-  );
-}
-
-async function activeDraft(prompt: string) {
-  const editor = await findComposerEditor();
-  await waitFor(() => {
-    expect(editor.textContent).toBe(prompt);
-    expect(window.location.pathname).toBe("/");
-  });
-}
-
-test.each([
-  { enabled: false, noun: "workflow" },
-  { enabled: true, noun: "skill" },
-])(
-  "the GitLab idea prepares an Okou $noun and keeps Zapier terminology",
-  async ({ enabled, noun }) => {
-    const search = await visitIdeas("/ideas", enabled);
-    await fill(search, "Zapier");
-    const zapier = await ideaCard("Zapier → Okou migration");
-    expect(new URL(zapier.href).searchParams.get("prompt")).toContain(
-      "Zapier workflows",
-    );
-    await fill(search, "GitLab");
-    click(await ideaCard("GitLab to GitHub migration helper"));
-    await activeDraft(
-      "Set up a " +
-        noun +
-        " that mirrors GitLab issues to GitHub issues and notifies on Slack when new items are synced",
-    );
-  },
-);
-
-test("ideas-page-009 the standup card opens its exact prompt with Enter", async () => {
-  const search = await visitIdeas("/ideas");
-  await fill(search, "Daily standup report");
-  const link = await ideaCard("Daily standup report");
-  const url = new URL(link.href);
-  expect(url.pathname).toBe("/");
-  expect(url.searchParams.get("prompt")).toBe(standup);
-  link.focus();
-  await userEvent.keyboard("{Enter}");
-  await activeDraft(standup);
-});
-
-test("ideas-page-011 searching RevenueCat opens the matching subscriptions digest in chat", async () => {
-  const search = await visitIdeas("/ideas");
-  await fill(search, "RevenueCat");
-  const link = await ideaCard("RevenueCat subscription digest");
-  expect(screen.queryByText("Daily standup report")).toBeNull();
-  click(link);
-  await activeDraft(
-    "Set up a daily RevenueCat digest that tracks new subscriptions, renewals, and cancellations in Google Sheets and alerts on Slack for churn spikes",
-  );
-});
-
-test("ideas-page-012 the Zapier idea transfers all three migration examples into chat", async () => {
-  const search = await visitIdeas("/ideas");
-  await fill(search, "Zapier");
-  const link = await ideaCard("Zapier → Okou migration");
-  expect(link).toBeVisible();
-  click(link);
-  await activeDraft(
-    "Help me migrate my Zapier workflows to Okou. I have zaps for: new Slack message → Notion, Gmail → Google Sheets, and GitHub PR → Slack",
-  );
 });
 
 function incompleteOnboarding() {

@@ -15,7 +15,6 @@ import { connectedConnectorsContract } from "@okouai/api-contracts/contracts/con
 import {
   customConnectorByIdContract,
   customConnectorOAuth2Contract,
-  customConnectorProposalContract,
   customConnectorsContract,
   customConnectorValuesContract,
 } from "@okouai/api-contracts/contracts/custom-connectors";
@@ -538,12 +537,6 @@ function customConnectorOAuth2Client() {
   );
 }
 
-function customConnectorProposalClient() {
-  return setupApp({ context, routes: customConnectorsRoutes })(
-    customConnectorProposalContract,
-  );
-}
-
 function connectedConnectorsClient() {
   return setupApp({ context, routes: connectedConnectorsRoutes })(
     connectedConnectorsContract,
@@ -720,47 +713,10 @@ async function assertManagedConnectorAndForbiddenMutations(platform: Platform) {
     [403],
   );
   expect(valuesSet.body).toMatchObject(expectedForbidden);
-
-  const proposalSaved = await accept(
-    customConnectorProposalClient().save({
-      headers: await signIn(bot.admin),
-      body: {
-        proposal: {
-          operation: "update",
-          connectorId: connector.id,
-          displayName: "Proposed connector",
-          prefixTemplates: [apiPrefix],
-          fields: [
-            {
-              key: "token",
-              kind: "secret",
-              label: "Token",
-              required: true,
-            },
-          ],
-          headerInjections: [
-            {
-              name: "Authorization",
-              valueTemplate: "Bearer {{secrets.token}}",
-            },
-          ],
-          queryInjections: [],
-        },
-        values: [{ key: "token", kind: "secret", value: "proposal-token" }],
-      },
-    }),
-    [403],
-  );
-  expect(proposalSaved.body).toMatchObject(expectedForbidden);
   return {
     permissionBundleRef: connector.permissionBundleRef,
     adminConnected: adminStatus.body.isConnected,
-    forbiddenStatuses: [
-      updated.status,
-      deleted.status,
-      valuesSet.status,
-      proposalSaved.status,
-    ],
+    forbiddenStatuses: [updated.status, deleted.status, valuesSet.status],
   };
 }
 
@@ -1178,7 +1134,10 @@ async function assertDisconnectAndRemoveInstallation(platform: Platform) {
   expect(briefsAfterDisconnect.body.customConnectors).toStrictEqual([]);
 
   await accept(
-    feishuClient(platform).remove({ headers: await signIn(bot.admin) }),
+    feishuClient(platform).removeInstallation({
+      headers: await signIn(bot.admin),
+      params: { installationId: bot.installationId },
+    }),
     [200],
   );
   const afterRemove = await accept(
@@ -1620,7 +1579,7 @@ describe("feishu integration", () => {
     ).resolves.toStrictEqual({
       permissionBundleRef: "builtin:feishu@1",
       adminConnected: false,
-      forbiddenStatuses: [403, 403, 403, 403],
+      forbiddenStatuses: [403, 403, 403],
     });
   });
 
@@ -1801,7 +1760,7 @@ describe("lark integration", () => {
     ).resolves.toStrictEqual({
       permissionBundleRef: "builtin:feishu@1",
       adminConnected: false,
-      forbiddenStatuses: [403, 403, 403, 403],
+      forbiddenStatuses: [403, 403, 403],
     });
   });
 

@@ -5468,6 +5468,13 @@
       "when": 1798773491930,
       "tag": "1859_remote_device_sharing_projection",
       "breakpoints": true
+    },
+    {
+      "idx": 1860,
+      "version": "7",
+      "when": 1798809534094,
+      "tag": "1860_drop_retired_tables_and_views",
+      "breakpoints": true
     }
   ]
 }

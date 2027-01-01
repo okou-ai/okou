@@ -296,14 +296,12 @@ import {
 import {
   customConnectorByIdContract as OriginalCustomConnectorByIdContract,
   customConnectorOAuth2Contract as OriginalCustomConnectorOAuth2Contract,
-  customConnectorProposalContract as OriginalCustomConnectorProposalContract,
   customConnectorValuesContract as OriginalCustomConnectorValuesContract,
   customConnectorsContract as OriginalCustomConnectorsContract,
 } from "../contracts/custom-connectors";
 import {
   customConnectorByIdContract,
   customConnectorOAuth2Contract,
-  customConnectorProposalContract,
   customConnectorValuesContract,
   customConnectorsContract,
 } from "./custom-connectors";
@@ -578,8 +576,6 @@ import { presentationTemplatesContract as OriginalPresentationTemplatesContract 
 import { presentationTemplatesContract } from "./presentation-templates";
 import { proactiveSuggestionsContract as OriginalProactiveSuggestionsContract } from "../contracts/proactive-suggestions";
 import { proactiveSuggestionsContract } from "./proactive-suggestions";
-import { projectChatContract as OriginalProjectChatContract } from "../contracts/project-chat";
-import { projectChatContract } from "./project-chat";
 import { projectsContract as OriginalProjectsContract } from "../contracts/projects";
 import { projectsContract } from "./projects";
 import { pushSubscriptionsContract as OriginalPushSubscriptionsContract } from "../contracts/push-subscriptions";
@@ -981,7 +977,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [cronTelegramCleanupContract, OriginalCronTelegramCleanupContract],
   [customConnectorByIdContract, OriginalCustomConnectorByIdContract],
   [customConnectorOAuth2Contract, OriginalCustomConnectorOAuth2Contract],
-  [customConnectorProposalContract, OriginalCustomConnectorProposalContract],
   [customConnectorValuesContract, OriginalCustomConnectorValuesContract],
   [customConnectorsContract, OriginalCustomConnectorsContract],
   [dataRouterHistoryContract, OriginalDataRouterHistoryContract],
@@ -1205,7 +1200,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [prefillsContract, OriginalPrefillsContract],
   [presentationTemplatesContract, OriginalPresentationTemplatesContract],
   [proactiveSuggestionsContract, OriginalProactiveSuggestionsContract],
-  [projectChatContract, OriginalProjectChatContract],
   [projectsContract, OriginalProjectsContract],
   [pushSubscriptionsContract, OriginalPushSubscriptionsContract],
   [platformRealtimeTokenContract, OriginalPlatformRealtimeTokenContract],
