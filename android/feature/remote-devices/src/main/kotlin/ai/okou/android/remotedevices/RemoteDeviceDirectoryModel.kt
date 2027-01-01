@@ -30,6 +30,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -243,8 +244,24 @@ class RemoteDeviceDirectoryModel(
     // from two overlapping reads.
     private val directoryLock = Mutex()
 
-    private suspend fun readDirectory(publish: (List<SavedComputer>) -> Unit) =
-        savedComputers?.read(service, authorized, publish) ?: service.listDevices()
+    private suspend fun readDirectory(): List<RemoteDeviceItem> =
+        try {
+            savedComputers?.read(service, authorized) { rows ->
+                if (authorized()) mutableState.update { it.copy(savedComputers = rows) }
+            } ?: service.listDevices()
+        } catch (error: ApiFailure) {
+            coroutineContext.ensureActive()
+            if (error.isAuthorizationLostFailure() && authorized()) {
+                // Either endpoint can deny a picker read while the catalog is closed.
+                retireEditor(clearMembers = true)
+                releasesRead.cancel()
+                clearPresenceProbes()
+                updateDevices { it.withoutDirectory() }
+                recheckInteractiveSessions()
+                savedComputers?.clear()
+            }
+            throw error
+        }
 
     suspend fun listForMentions(): List<RemoteDeviceItem> = directoryLock.withLock {
         if (!authorized()) throw CancellationException()
@@ -257,7 +274,7 @@ class RemoteDeviceDirectoryModel(
                 return@withLock it
             }
         }
-        readDirectory {}
+        readDirectory()
     }
 
     private val directoryRead =
@@ -267,11 +284,7 @@ class RemoteDeviceDirectoryModel(
             onStart = ::markDirectoryRefreshStarted,
             read = {
                 invalidationVersionAtReadStart = directoryInvalidationVersion
-                directoryLock.withLock {
-                    readDirectory { rows ->
-                        if (authorized()) mutableState.update { it.copy(savedComputers = rows) }
-                    }
-                }
+                directoryLock.withLock { readDirectory() }
             },
             onSuccess = ::onDirectoryLoaded,
             onFailure = { _, denied -> onDirectoryFailed(denied) },
@@ -1276,40 +1289,36 @@ class RemoteDeviceDirectoryModel(
         }
     }
 
+    private fun RemoteDeviceDirectoryUiState.withoutDirectory() =
+        copy(
+            devices = null,
+            savedComputers = emptyList(),
+            setup = null,
+            directoryConfirmedAt = null,
+            presenceByHostId = emptyMap(),
+            releases = null,
+            updatingDeviceVersions = emptyMap(),
+        )
+
     private fun onDirectoryFailed(denied: Boolean) {
         val failure =
             if (denied) RemoteDeviceReadFailure.Unavailable else RemoteDeviceReadFailure.Transient
         checkedHosts = null
-        if (denied) {
-            directoryInvalidationVersion++
-            retireEditor(clearMembers = true)
-            releasesRead.cancel()
-            clearPresenceProbes()
-        }
+        if (denied) directoryInvalidationVersion++
         val feedbackOrder = nextPaneFeedbackOrder()
         updateDevices { current ->
             current.copy(
                 devices =
-                    if (denied) null
-                    else
-                        current.devices?.withSavedPolicyStatus(
-                            RemoteDeviceControlPolicy.Saved.Unconfirmed,
-                        ),
-                savedComputers = if (denied) emptyList() else current.savedComputers,
-                setup = if (denied) null else current.setup,
-                directoryConfirmedAt = if (denied) null else current.directoryConfirmedAt,
+                    current.devices?.withSavedPolicyStatus(
+                        RemoteDeviceControlPolicy.Saved.Unconfirmed,
+                    ),
                 directoryRefreshing = false,
                 directoryStartedAt = null,
                 directoryFailure = failure,
                 // The open setup panel owns its check error, including retry.
-                directoryFailureRound =
-                    if (current.setup == null || denied) feedbackOrder else null,
-                presenceByHostId = if (denied) emptyMap() else current.presenceByHostId,
-                releases = if (denied) null else current.releases,
-                updatingDeviceVersions = if (denied) emptyMap() else current.updatingDeviceVersions,
+                directoryFailureRound = if (current.setup == null) feedbackOrder else null,
             )
         }
-        if (denied) recheckInteractiveSessions()
     }
 
     private fun applyConfirmedDevices(devices: List<RemoteDeviceItem>, fresh: Boolean) {
@@ -1667,25 +1676,21 @@ class RemoteDeviceDirectoryModel(
         releasesRead.cancel()
         clearPresenceProbes()
         updateDevices { current ->
-            current.copy(
-                devices = null,
-                setup = null,
-                directoryConfirmedAt = null,
-                directoryRefreshing = false,
-                directoryStartedAt = null,
-                directoryFailure = null,
-                directoryFailureRound = null,
-                presenceByHostId = emptyMap(),
-                releases = null,
-                updatingDeviceVersions = emptyMap(),
-                cloudUsage = null,
-                cloudConfirmedAt = null,
-                cloudRefreshing = false,
-                cloudStartedAt = null,
-                cloudFailed = false,
-                cloudFailureRound = null,
-                detailFeedback = emptyList(),
-            )
+            current
+                .withoutDirectory()
+                .copy(
+                    directoryRefreshing = false,
+                    directoryStartedAt = null,
+                    directoryFailure = null,
+                    directoryFailureRound = null,
+                    cloudUsage = null,
+                    cloudConfirmedAt = null,
+                    cloudRefreshing = false,
+                    cloudStartedAt = null,
+                    cloudFailed = false,
+                    cloudFailureRound = null,
+                    detailFeedback = emptyList(),
+                )
         }
         recheckInteractiveSessions()
     }

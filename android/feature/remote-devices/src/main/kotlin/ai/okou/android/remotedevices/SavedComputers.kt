@@ -2,7 +2,6 @@ package ai.okou.android.remotedevices
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceSyncPage
-import ai.okou.android.api.isAuthorizationLostOrNotFound
 import ai.okou.android.cache.WorkspaceSnapshot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -50,6 +49,8 @@ class SavedComputers(
         SavedComputer(it.id, it.displayName, it.osVersion)
     }
 
+    internal suspend fun clear() = cache.write(serializer, null)
+
     internal suspend fun read(
         service: RemoteDeviceDirectoryService,
         authorized: () -> Boolean,
@@ -72,13 +73,11 @@ class SavedComputers(
                 }
                 checkpoint = next
             }
-        } catch (error: ApiFailure) {
+        } catch (error: ApiFailure.Http) {
+            if (error.status != 404) throw error
             currentCoroutineContext().ensureActive()
-            if (error.isAuthorizationLostOrNotFound()) {
-                publish(emptyList())
-                cache.write(serializer, null)
-            }
-            if (error !is ApiFailure.Http || error.status != 404) throw error
+            publish(emptyList())
+            clear()
             return null
         }
     }

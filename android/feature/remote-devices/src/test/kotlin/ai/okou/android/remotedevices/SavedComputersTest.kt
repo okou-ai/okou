@@ -218,6 +218,48 @@ internal class SavedComputersTest {
     }
 
     @Test
+    fun pickerDenialRetiresSavedTitlesBeforeTheDirectoryReopens() = withDirectory {
+        cache.write(serializer, initial)
+        sync = { awaitCancellation() }
+        runStep { model.setOpen(true) }
+        assertEquals("Studio", ui.savedComputers.single().displayName)
+        runStep { model.setOpen(false) }
+
+        sync = { throw httpError(403) }
+        assertEquals(403, expectFailure<ApiFailure.Http> { model.listForMentions() }.status)
+        assertTrue(ui.savedComputers.isEmpty())
+        assertNull(cache.read(serializer))
+
+        sync = { awaitCancellation() }
+        runStep { model.setOpen(true) }
+        assertTrue(ui.directoryRefreshing)
+        assertTrue(ui.savedComputers.isEmpty())
+        assertEquals(listOf(1L, 1L, null), cursors)
+        assertEquals(0, service.listCalls)
+    }
+
+    @Test
+    fun deniedListAfterSyncWithoutLiveClearsBothDirectorySnapshots() = withDirectory {
+        sync = { initial.copy(live = live) }
+        runStep { model.setOpen(true) }
+        assertEquals("Studio", ui.myDevices.single().displayName)
+        runStep { model.setOpen(false) }
+        model.onExternalChange()
+
+        sync = { initial.copy(throughSeq = 2) }
+        service.listDevicesHandler = {
+            assertEquals(2L, cache.read(serializer)?.throughSeq)
+            throw httpError(403)
+        }
+        assertEquals(403, expectFailure<ApiFailure.Http> { model.listForMentions() }.status)
+        assertEquals(1, service.listCalls)
+        assertEquals(listOf(null, 1L), cursors)
+        assertNull(ui.devices)
+        assertTrue(ui.savedComputers.isEmpty())
+        assertNull(cache.read(serializer))
+    }
+
+    @Test
     fun lateDenialAfterBackgroundingCannotClearSavedTitles() = withDirectory {
         cache.write(serializer, initial)
         sync = {
