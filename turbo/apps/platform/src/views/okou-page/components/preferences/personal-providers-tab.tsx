@@ -44,7 +44,10 @@ import {
   numberFormat$,
   twoDecimalMaxFormat$,
 } from "../../../../signals/locale-formatters.ts";
-import { personalAccountGroups } from "../../../../signals/okou-page/personal-accounts.ts";
+import {
+  isAccountAdditionEnabled,
+  personalAccountGroups,
+} from "../../../../signals/okou-page/personal-accounts.ts";
 import {
   activatePersonalOAuthCredentialAccount$,
   confirmSettingsCodexUsageReset$,
@@ -62,7 +65,6 @@ import {
   openPersonalSignIn$,
   personalAccountAction$,
   PERSONAL_SUBSCRIPTION_PROVIDERS,
-  SUBSCRIPTION_PROVIDERS,
   type SubscriptionLinkingProvider,
   type AccountAddition,
 } from "../../../../signals/okou-page/subscription-linking.ts";
@@ -123,6 +125,9 @@ function OAuthAccountGroupsSection() {
     return (
       <AutoPersonalAccountsReadState
         failed={providersLoadable.state === "hasError"}
+        providers={PERSONAL_SUBSCRIPTION_PROVIDERS.filter((type) => {
+          return isAccountAdditionEnabled(type, features);
+        })}
       />
     );
   }
@@ -209,8 +214,10 @@ function OAuthAccountGroupsSection() {
 
 function AutoPersonalAccountsReadState({
   failed,
+  providers,
 }: {
   readonly failed: boolean;
+  readonly providers: readonly SubscriptionLinkingProvider[];
 }) {
   const { t } = useTranslation();
   return (
@@ -235,7 +242,7 @@ function AutoPersonalAccountsReadState({
           })}
           className="flex flex-col gap-3"
         >
-          {SUBSCRIPTION_PROVIDERS.map((type) => {
+          {providers.map((type) => {
             return (
               <div
                 key={type}

@@ -36,6 +36,44 @@ function openModels(enabled: boolean) {
   });
 }
 
+test.each([
+  { enabled: false, cards: 3 },
+  { enabled: true, cards: 4 },
+])(
+  "Settings reserves $cards provider cards during account loading with Grok additions set to $enabled",
+  async ({ enabled, cards }) => {
+    const accounts = context.mocks.deferred<void>();
+    context.mocks.api(
+      personalModelProvidersMainContract.list,
+      async ({ respond }) => {
+        await accounts.promise;
+        return respond(200, { modelProviders: [] });
+      },
+    );
+    try {
+      await openModels(enabled);
+      const settings = within(
+        await screen.findByRole("dialog", { name: "Settings" }),
+      );
+      const loading = await settings.findByRole("status", {
+        name: "Loading accounts…",
+      });
+      await waitFor(() => {
+        return expect(loading.children).toHaveLength(cards);
+      });
+      accounts.resolve();
+      await providerGroup(enabled ? "Grok" : "Google AI");
+      expect(settings.getAllByText("No accounts connected.")).toHaveLength(
+        cards,
+      );
+    } finally {
+      if (!accounts.settled()) {
+        accounts.resolve();
+      }
+    }
+  },
+);
+
 test("grok-sign-in-001 hides Grok without the switch or a connected account", async () => {
   await openModels(false);
   await providerGroup("Claude");

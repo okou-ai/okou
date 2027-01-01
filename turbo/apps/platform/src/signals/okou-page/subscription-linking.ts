@@ -27,14 +27,10 @@ import type { PersonalDeviceAuthArgs } from "./settings/personal-device-dialog.t
 export type SubscriptionLinkingSource =
   "composer_model_slot" | "composer_model_panel" | "account_menu" | "me_page";
 
-export const SUBSCRIPTION_PROVIDERS = [
+export const PERSONAL_SUBSCRIPTION_PROVIDERS = [
   "codex-oauth-token",
   "claude-code-oauth-token",
   "antigravity",
-] as const;
-
-export const PERSONAL_SUBSCRIPTION_PROVIDERS = [
-  ...SUBSCRIPTION_PROVIDERS,
   "grok",
 ] as const satisfies readonly PersonalSubscriptionProviderType[];
 

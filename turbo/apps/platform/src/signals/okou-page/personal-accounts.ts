@@ -8,11 +8,19 @@ import { reloadThirdPartySubscriptions$ } from "../external/third-party-subscrip
 import { subscriptionReload$ } from "../external/user-models.ts";
 import type { SubscriptionLinkingProvider } from "./subscription-linking.ts";
 
-export const accountAddSwitches: Readonly<
+const accountAddSwitches: Readonly<
   Partial<Record<PersonalSubscriptionProviderType, FeatureSwitchKey>>
 > = {
   grok: FeatureSwitchKey.GrokSubscription,
 } as const;
+
+export function isAccountAdditionEnabled(
+  provider: PersonalSubscriptionProviderType,
+  features: Record<FeatureSwitchKey, boolean> | undefined,
+) {
+  const feature = accountAddSwitches[provider];
+  return feature === undefined || features?.[feature] === true;
+}
 
 interface PersonalAccounts<T extends ModelProviderResponse> {
   readonly revision: number;
@@ -38,7 +46,7 @@ export function personalAccountGroups<T extends ModelProviderResponse>(
     const accounts = subscriptions.filter((account) => {
       return account.type === provider;
     });
-    const enabled = feature === undefined || features?.[feature] === true;
+    const enabled = isAccountAdditionEnabled(provider, features);
     if (!enabled && accounts.length === 0) {
       return null;
     }

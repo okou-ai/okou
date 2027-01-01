@@ -1,4 +1,4 @@
-import { accountAddSwitches } from "../../signals/okou-page/personal-accounts.ts";
+import { isAccountAdditionEnabled } from "../../signals/okou-page/personal-accounts.ts";
 import {
   useGet,
   useLastLoadable,
@@ -105,8 +105,7 @@ export function AccountMenuSubscriptionsPanel({
 function AccountMenuSubscriptionsSkeleton() {
   const switches = useLastResolved(featureSwitches$);
   const providers = ACCOUNT_MENU_SUBSCRIPTION_PROVIDERS.filter(({ type }) => {
-    const feature = accountAddSwitches[type];
-    return !feature || switches?.[feature] === true;
+    return isAccountAdditionEnabled(type, switches);
   });
   return (
     <div className="flex flex-col gap-1" aria-hidden="true">
