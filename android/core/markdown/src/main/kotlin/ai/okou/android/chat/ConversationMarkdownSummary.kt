@@ -40,7 +40,7 @@ private const val SummaryTagPattern = """(/?)([A-Za-z]+)[ \t]*>"""
 private val summaryPart = Regex("""<$SummaryTagPattern|[^<\r\n]+|\r\n?|\n""")
 // A complete plain label such as [Android] needs no more input.
 private val linkStart = Regex("""\][(:]|\[(?![^\[\]\\]*\])""")
-private val requiresLookahead = Regex("""`|\]:|<(?!$SummaryTagPattern)""")
+private val inlineStart = Regex("""`|<(?!$SummaryTagPattern)|${linkStart.pattern}""")
 
 // Use the same style and nesting rules when locating a literal key and
 // when building the visible label.
@@ -163,18 +163,16 @@ internal class SummaryReader(
 ) {
     private var quoted = false
 
-    // Leave code, complex HTML and possible reference definitions to the paragraph reader.
-    // For wrapped titles and inline links, try CommonMark without including the body.
+    // Check the raw title before styles split balanced brackets across text nodes.
+    // Let CommonMark decide whether an inline actually crosses the candidate closer.
     fun readCandidate(source: String, start: Int, limit: Int): SummaryHeader? {
         val close = summaryEnd.matchAt(source, limit) ?: return null
         val title = source.subSequence(content, limit)
-        if (requiresLookahead.containsMatchIn(title)) return null
         val end = close.range.last + 1
-        val possibleLink = linkStart.containsMatchIn(title)
-        if (!possibleLink && '\n' !in title && '\r' !in title)
+        val mayContinue = inlineStart.containsMatchIn(title)
+        if (!mayContinue && '\n' !in title && '\r' !in title)
             return SummaryHeader(end, content until limit)
-        // Check brackets before styles split a complete label into separate text nodes.
-        return read(start, source.substring(start, end), truncated = possibleLink)
+        return read(start, source.substring(start, end), truncated = mayContinue)
     }
 
     fun read(start: Int, text: String, truncated: Boolean = false): SummaryHeader? {

@@ -412,7 +412,7 @@ class MarkdownDisclosureImageTest {
     }
 }
 
-class MarkdownDisclosureTest {
+class MarkdownDisclosureTitleBoundaryTest {
     @Test
     fun aMarkdownLinkCannotSupplyAMissingSummaryEnd() {
         val next = "<details><summary>Next</summary>Done</details>"
@@ -439,6 +439,43 @@ class MarkdownDisclosureTest {
                 blocks.filterIsInstance<MarkdownBlock.Paragraph>().filter { it.disclosure != null }
             assertEquals(source, listOf("Next"), buttons.map { it.text.text })
             assertTrue(source, blocks.markdownFindPassages().any { "Visible" in it.text })
+        }
+    }
+
+    @Test
+    fun completeInlineCodeAndKeysNeedOnlyTheTitleAsParserInput() {
+        val opening = "<details>"
+        for ((label, expected) in
+            listOf(
+                "<kbd>&#96;</kbd>" to "Use `",
+                "<kbd>`</kbd>" to "Use `",
+                "<code>options[0]: true</code>" to "Use options[0]: true",
+            )) {
+            val header = "$opening<summary>Use\n$label</summary>"
+            for (size in listOf(13, 13_000)) {
+                val body = "x".repeat(size)
+                val source = "$header$body</details>"
+                // Keep the full document available for lookahead, but give the reader
+                // only the candidate header as input.
+                val reader =
+                    SummaryReader(
+                        opening.length + "<summary>".length,
+                        emptyList(),
+                        DisclosureBoundaries(source),
+                    )
+                val result =
+                    reader.readCandidate(header, opening.length, header.indexOf("</summary>"))
+                assertEquals(label, header.length, result?.end)
+
+                val blocks = markdownBlocks(source, foldSections = true)
+                val title = blocks.first() as MarkdownBlock.Paragraph
+                assertEquals(label, MarkdownDisclosure(false, 1), title.disclosure)
+                assertEquals(
+                    label,
+                    listOf(expected, body),
+                    blocks.markdownFindPassages().map { it.text },
+                )
+            }
         }
     }
 
@@ -477,7 +514,9 @@ class MarkdownDisclosureTest {
             }
         }
     }
+}
 
+class MarkdownDisclosureTest {
     @Test
     fun rawHtmlExamplesKeepTheirOwnDisclosureTagsLiteral() {
         val sample = "<details><summary>Example</summary>Code</details>"
