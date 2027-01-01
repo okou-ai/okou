@@ -17,6 +17,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 
 /** Publish an incoming tree transfer directly over SAF documents and private cache staging. */
@@ -51,7 +52,7 @@ internal class PhoneTreeTarget(
     private val files = mutableListOf<Target>()
     private val empty = mutableListOf<Directory>()
     @Volatile private var large: StagedFile? = null
-    private var data: ByteArray? = null
+    @Volatile private var data: ByteArray? = null
     private var first = true
 
     // Only one name is needed outside the offered tree. Do not index the entire parent.
@@ -299,7 +300,9 @@ internal class PhoneTreeTarget(
                 checkActive()
                 val fields = copy.jsonArray
                 val target = files[fields[0].jsonPrimitive.int]
-                val count = fields[1].jsonPrimitive.int
+                val size = fields[1].jsonPrimitive.long
+                require(size >= 0)
+                val count = if (stage == null) Math.toIntExact(size) else 0
                 val overwrite = fields[2].jsonPrimitive.contentOrNull != null
                 val parentDoc = ensureDirectory(target.parent)
                 withTargetLock("${parentDoc.uri}:${target.name}") {

@@ -261,13 +261,22 @@ internal class PhoneTreeTargetTest : PhoneFileFixture() {
     @Test
     fun treeOverwritesExistingFileThroughStageAndRejectsConcurrentChange() =
         withWritableFolder { root, session, mount ->
-            val target = root.resolve("note.txt").apply { writeText("old") }
+            val target =
+                root.resolve("note.txt").apply {
+                    writeText("old")
+                    setLastModified(1_725_000_000_456L)
+                }
             val upload = session.transfer()
             assertEquals(200, upload.open("treeUpload", "/$mount/note.txt").status)
-            assertEquals(200, upload.prepareTree("""[{"file":["",[4,1725000000,0,420]]}]""").status)
+            val prepared = upload.prepareTree("""[{"file":["",[4,1725000000,0,420]]}]""")
+            assertEquals(200, prepared.status)
+            val existing = prepared.body.getValue("versions").jsonArray.single().jsonObject
+            assertEquals(1_725_000_000L, existing.getValue("mtime").jsonPrimitive.long)
+            assertEquals(0L, existing.getValue("mtime_ns").jsonPrimitive.long)
             assertEquals(200, upload.open("treeStage") { put("index", 0) }.status)
             assertEquals(200, upload.write("edit".encodeToByteArray()))
-            assertEquals(200, upload.commitTree("""[[0,4,"existing"]]""").status)
+            // Staged commits must accept 64-bit declared lengths (> 2 GiB) without Int overflow.
+            assertEquals(200, upload.commitTree("""[[0,3000000000,"existing"]]""").status)
             assertEquals("edit", target.readText())
             upload.cancel()
 
