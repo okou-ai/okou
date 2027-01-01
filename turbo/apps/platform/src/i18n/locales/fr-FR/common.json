@@ -5905,6 +5905,7 @@
     "memory": "Mémoire",
     "moreOptions": "Plus d’options pour {{name}}",
     "name": "Nom de l’appareil",
+    "new": "Nouveau",
     "newDesktop": "Nouveau bureau",
     "noAgents": "Aucun agent local",
     "noConnections": "Aucune connexion",
@@ -5920,6 +5921,7 @@
     "renameDevice": "Renommer l’appareil",
     "retry": "Réessayer",
     "revocationPending": "Révocation en attente. Réessayez pour confirmer la fermeture des connexions.",
+    "running": "En cours",
     "save": "Enregistrer",
     "saveFailed": "Impossible d’enregistrer la modification de l’appareil.",
     "serviceLabels": {

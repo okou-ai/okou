@@ -1079,7 +1079,7 @@ test("capture preferences survive tab changes only until the computer sidebar cl
   click(await findFastControl("link", "Desktop"));
   async function openResolutions() {
     await screen.findByLabelText("Remote input");
-    click(await findFastControl("button", "Desktop"));
+    click(await findFastControl("button", "Desktop options"));
     click(await findFastControl("menuitem", "Capture resolution"));
   }
   await openResolutions();
@@ -1939,7 +1939,7 @@ test("switching away from the desktop shortcut releases control without discardi
   await waitFor(() => {
     expect(notice).not.toBeVisible();
   });
-  click(await findFastControl("button", "Desktop"));
+  click(await findFastControl("button", "Desktop options"));
   const remoteInput = await screen.findByText("Remote input");
   expect(remoteInput).toBeChecked();
   const stats = await findFastControl("menuitem", "Connection stats");
@@ -1965,7 +1965,7 @@ test("switching away from the desktop shortcut releases control without discardi
   expect(within(viewer).queryByText(warning)).not.toBeInTheDocument();
   const panel = screen.getByRole("region", { name: "Build Mac" });
   click(await findFastControl("button", "Enter fullscreen", panel));
-  await chooseDeviceTool("Desktop", "Disconnect");
+  click(await findFastControl("button", "Disconnect", panel));
   await waitFor(() => {
     expect(viewer).not.toBeInTheDocument();
   });
@@ -1996,7 +1996,7 @@ test("New terminal during an attachment opens exactly one new shell", async () =
     path: `/computers?pnl_type=node&pnl_tool=terminal&pnl_deviceId=${deviceId}`,
   });
   await attaching.promise;
-  await chooseDeviceTool("Terminal", "New terminal");
+  await chooseDeviceTool("New", "New terminal");
   snapshot.resolve("snapshot");
   await waitFor(() => {
     expect(requests).toStrictEqual([
@@ -2346,7 +2346,7 @@ test("choosing a workspace preserves the open shell and sets the next terminal's
   click(await findFastControl("button", /Docs.*docs/u));
   await screen.findByText("docs-edit");
   expect(screen.getByLabelText("Terminal input")).toBeInTheDocument();
-  await chooseDeviceTool("Docs", "New terminal");
+  await chooseDeviceTool("New", "New terminal");
   await waitFor(() => {
     expect(requests).toContainEqual({ type: "create", cwd: local.path });
   });
@@ -2380,7 +2380,7 @@ test.each(["project", "chat", "Mac chat"])(
     const menu = within(await screen.findByRole("dialog"));
     if (entry === "project") {
       click(await menu.findByText("Build Mac"));
-      await chooseDeviceTool("Dashboard", "New terminal");
+      await chooseDeviceTool("New", "New terminal");
     } else {
       click(await menu.findByText("Terminal"));
       click(await findFastControl("button", "New terminal"));
@@ -3548,7 +3548,7 @@ test("the dashboard lists agents without attaching and the breadcrumb switches t
   click(await findFastControl("button", "Enter fullscreen", panel));
   expect(location.href).toBe(before);
   expect(requests.at(-1)).toStrictEqual({ type: "attach", name: "two" });
-  click(await findFastControl("button", "two", panel));
+  click(await findFastControl("button", "New", panel));
   const create = await findFastControl("menuitem", "New session");
   expect(document.fullscreenElement).toBeFalsy();
   click(create);
@@ -3613,7 +3613,7 @@ test("a new session browses the current computer and uses the selected folder na
   await findFastControl("button", /one/);
   const panel = screen.getByRole("region", { name: "Build Mac" });
   click(await findFastControl("button", "Enter fullscreen", panel));
-  await chooseDeviceTool("Local agents", "New session");
+  await chooseDeviceTool("New", "New session");
   const dialog = await screen.findByRole("dialog", { name: "New session" });
   const name = within(dialog).getByLabelText(/Session name/);
   const folder = within(dialog).getByLabelText("Working folder");
@@ -3660,7 +3660,7 @@ test("a blank session name skips ended and live names on the device", async () =
     path: `/computers?pnl_type=node&pnl_tool=agent&pnl_deviceId=${deviceId}`,
     featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
   });
-  await chooseDeviceTool("Local agents", "New session");
+  await chooseDeviceTool("New", "New session");
   const dialog = await screen.findByRole("dialog", { name: "New session" });
   const name = within(dialog).getByLabelText(/Session name/);
   const folder = within(dialog).getByLabelText("Working folder");
@@ -4102,10 +4102,9 @@ test("a session that becomes live can be opened from the Agent menu at the same 
       },
     ],
   });
+  click(await findFastControl("button", "Ended sessions"));
+  await screen.findByText("300");
   click(await findFastControl("button", "Local agents"));
-  await expect(
-    findFastControl("menuitem", /Ended sessions/),
-  ).resolves.toHaveTextContent("300");
   click(await findFastControl("menuitem", /branch/));
   await findFastControl("button", /branch/);
   expect(requests).toStrictEqual([
@@ -4236,7 +4235,7 @@ test.each(["catalog", "detach"] as const)(
     await publish(first === "catalog" ? catalog : detach);
     await publish(first === "catalog" ? detach : catalog);
     await findFastControl("button", /one.*Needs input/);
-    await chooseDeviceTool("Local agents", "New session");
+    await chooseDeviceTool("New", "New session");
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText(/Session name/), {
       target: { value: "next" },
@@ -4269,7 +4268,9 @@ test("a shared agent detaches while its end confirmation is open", async () => {
   expect(current).toHaveTextContent("Idle");
   await publish({ type: "agentStatus", name: "two", state: "blocked" });
   await within(current).findByText("Needs input");
-  click(await findFastControl("menuitem", "End session"));
+  expect(queryFastControl("menuitem", "New session")).toBeNull();
+  expect(queryFastControl("menuitem", "End session")).toBeNull();
+  click(await findFastControl("button", "End session"));
   const dialog = await screen.findByRole("dialog");
   expect(dialog).toHaveTextContent("Stop two");
   await publish({ type: "detached" });
@@ -4766,7 +4767,7 @@ test.each(["Terminal", "Agent", "Desktop"])(
       featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
     });
     await chooseDeviceTool(
-      "Dashboard",
+      tab === "Agent" ? "Dashboard" : "New",
       tab === "Agent"
         ? "Local agents"
         : tab === "Desktop"
@@ -5119,7 +5120,7 @@ test("The dashboard previews shells read-only and remembers the selected shell",
   click(preview);
   await findFastControl("button", "Logs");
   expect(screen.getByLabelText("Terminal input")).toBe(keyboard);
-  click(await findFastControl("button", "Logs"));
+  click(await findFastControl("button", "New"));
   click(await findFastControl("menuitem", "New terminal"));
   await waitFor(() => {
     expect(requests).toStrictEqual([

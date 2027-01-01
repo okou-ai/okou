@@ -5860,6 +5860,7 @@
     "memory": "Memory",
     "moreOptions": "More options for {{name}}",
     "name": "Device name",
+    "new": "New",
     "newDesktop": "New desktop",
     "noAgents": "No local agents",
     "noConnections": "No connections",
@@ -5875,6 +5876,7 @@
     "renameDevice": "Rename device",
     "retry": "Retry",
     "revocationPending": "Revocation pending. Retry to confirm that the connections have closed.",
+    "running": "Running",
     "save": "Save",
     "saveFailed": "Could not save the device change.",
     "serviceLabels": {

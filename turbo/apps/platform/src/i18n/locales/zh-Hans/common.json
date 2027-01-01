@@ -5838,6 +5838,7 @@
     "memory": "内存",
     "moreOptions": "{{name}} 的更多选项",
     "name": "设备名称",
+    "new": "新建",
     "newDesktop": "新建桌面",
     "noAgents": "暂无本地 Agent",
     "noConnections": "暂无连接",
@@ -5853,6 +5854,7 @@
     "renameDevice": "重命名设备",
     "retry": "重试",
     "revocationPending": "撤销待确认。请重试以确认连接已断开。",
+    "running": "运行中",
     "save": "保存",
     "saveFailed": "无法保存设备更改。",
     "serviceLabels": {

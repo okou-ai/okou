@@ -5860,6 +5860,7 @@
     "memory": "Speicher",
     "moreOptions": "Weitere Optionen für {{name}}",
     "name": "Gerätename",
+    "new": "Neu",
     "newDesktop": "Neuer Desktop",
     "noAgents": "Keine lokalen Agenten",
     "noConnections": "Keine Verbindungen",
@@ -5875,6 +5876,7 @@
     "renameDevice": "Gerät umbenennen",
     "retry": "Erneut versuchen",
     "revocationPending": "Widerruf ausstehend. Versuche es erneut, um die Trennung zu bestätigen.",
+    "running": "Aktiv",
     "save": "Speichern",
     "saveFailed": "Die Änderung am Gerät konnte nicht gespeichert werden.",
     "serviceLabels": {
