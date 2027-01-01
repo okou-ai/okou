@@ -3161,10 +3161,17 @@ mod tests {
         fs::write(&second, &bytes).unwrap();
         let old = statat(CWD, &first, AtFlags::SYMLINK_NOFOLLOW).unwrap();
         let next = statat(CWD, &second, AtFlags::SYMLINK_NOFOLLOW).unwrap();
-        assert!(can_reuse_basis(block::MAX_BYTES / 8, Some(&old)));
+        let source = Stamp {
+            size: block::MAX_BYTES / 8,
+            ..Stamp::from(&old)
+        };
+        assert_eq!(
+            Plan::for_file(source, Some(ExistingFile::from(&old)), true),
+            Plan::Reuse
+        );
         let readable = fs::File::open(&first).is_ok();
         let specs = vec![
-            (first, old, block::MAX_BYTES / 8),
+            (first, old, source.size),
             (second, next, bytes.len() as u64),
         ];
         for workers in [1, 2] {
