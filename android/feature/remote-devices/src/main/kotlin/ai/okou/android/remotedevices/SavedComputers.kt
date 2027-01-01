@@ -4,8 +4,10 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceSyncPage
 import ai.okou.android.cache.WorkspaceSnapshot
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 /** The workspace lease owns the file. The directory model serializes reads for both consumers. */
 class SavedComputers(
@@ -49,7 +51,12 @@ class SavedComputers(
         SavedComputer(it.id, it.displayName, it.osVersion)
     }
 
-    internal suspend fun clear() = cache.write(serializer, null)
+    internal suspend fun clear() {
+        // Finish an accepted eviction even if the screen closes while waiting for the file lock.
+        // The lease still checks ownership. A cancelled sync must not proceed to list devices.
+        withContext(NonCancellable) { cache.write(serializer, null) }
+        currentCoroutineContext().ensureActive()
+    }
 
     internal suspend fun read(
         service: RemoteDeviceDirectoryService,

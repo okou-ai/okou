@@ -10,6 +10,7 @@ import ai.okou.android.cache.WorkspaceSnapshot
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Rule
@@ -58,6 +59,7 @@ internal class SavedComputersTest {
     private val service = RemoteDeviceDirectoryFixture.FakeService()
     private var sync: suspend (Long?) -> RemoteDeviceSyncPage? = { null }
     private var authorized = true
+    private val snapshotLock = Mutex()
     private lateinit var cache: WorkspaceSnapshot
     private lateinit var model: RemoteDeviceDirectoryModel
     private val ui
@@ -69,7 +71,7 @@ internal class SavedComputersTest {
             WorkspaceSnapshot(
                 AuthorizedSnapshotFile(temporary.root, "computers.json", "computers", "member") {},
                 dispatcher,
-                Mutex(),
+                snapshotLock,
             )
         val directory =
             object : RemoteDeviceDirectoryService by service {
@@ -257,6 +259,27 @@ internal class SavedComputersTest {
         assertNull(ui.devices)
         assertTrue(ui.savedComputers.isEmpty())
         assertNull(cache.read(serializer))
+    }
+
+    @Test
+    fun closingDuringEvictionCannotRestoreDeniedTitlesOrStartAListRequest() = withDirectory {
+        for (status in listOf(403, 404)) {
+            cache.write(serializer, initial)
+            val response = CompletableDeferred<RemoteDeviceSyncPage>()
+            sync = { response.await() }
+            runStep { model.setOpen(true) }
+            assertEquals("Studio", ui.savedComputers.single().displayName)
+
+            // Another directory holds the lease's file lock when the response arrives.
+            snapshotLock.withLock {
+                runStep { response.completeExceptionally(httpError(status)) }
+                assertTrue(ui.savedComputers.isEmpty())
+                runStep { model.setOpen(false) }
+            }
+            runCurrent()
+            assertNull(cache.read(serializer))
+            assertEquals(0, service.listCalls)
+        }
     }
 
     @Test
