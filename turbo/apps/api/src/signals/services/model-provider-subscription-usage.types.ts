@@ -1,3 +1,5 @@
+import type { GrokUsageReport } from "@okouai/api-contracts/contracts/grok-usage";
+
 export interface SubscriptionUsageWindowMetadata {
   readonly usedPercent: number | null;
   readonly remainingPercent: number | null;
@@ -23,6 +25,7 @@ export interface SubscriptionCreditsMetadata {
 
 export interface ObservedSubscription {
   readonly observedAtMs: number;
+  readonly grokUsage?: GrokUsageReport;
   readonly subscriptionUsage?: SubscriptionUsageMetadata | null;
   readonly planType?: string | null;
   readonly workspaceName?: string | null;

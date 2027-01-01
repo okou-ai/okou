@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.249.1](https://github.com/okou-ai/okou/compare/android-v0.249.0...android-v0.249.1) (2027-01-01)
+
+
+### Refactoring
+
+* **android:** move workspace credentials and shared reverification into core auth ([#62094](https://github.com/okou-ai/okou/issues/62094)) ([0464d79](https://github.com/okou-ai/okou/commit/0464d7971210df6951d706056a58e3bf6f1045ac))
+
+## [0.249.0](https://github.com/okou-ai/okou/compare/android-v0.248.0...android-v0.249.0) (2027-01-01)
+
+
+### Features
+
+* **api:** store and serve per-account grok plan usage ([#62076](https://github.com/okou-ai/okou/issues/62076)) ([d607cf2](https://github.com/okou-ai/okou/commit/d607cf2410094c7b5979a45f014d1c5cd9cd0e28))
+
+
+### Bug Fixes
+
+* **android:** keep saved computer titles in sync after confirmed changes ([#62072](https://github.com/okou-ai/okou/issues/62072)) ([528752a](https://github.com/okou-ai/okou/commit/528752a39cb3ca6ae7a7035a99fe4159b5eeab29))
+* **android:** refresh computer mention suggestions after reconnect ([#62069](https://github.com/okou-ai/okou/issues/62069)) ([43974a6](https://github.com/okou-ai/okou/commit/43974a6589fe705b025174771d82d9b9e15368a5))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.248.0](https://github.com/okou-ai/okou/compare/android-v0.247.2...android-v0.248.0) (2027-01-01)
+
+
+### Features
+
+* unify global event sourcing sync frontier across clients ([#62053](https://github.com/okou-ai/okou/issues/62053)) ([86fba54](https://github.com/okou-ai/okou/commit/86fba54776b878e7df471e1f25a10ab0ef5a6c74))
+
+
+### Refactoring
+
+* **android:** move saved computer replay into remote devices ([#62040](https://github.com/okou-ai/okou/issues/62040)) ([69c65a7](https://github.com/okou-ai/okou/commit/69c65a7311acfdfee32908de86bc8405bd50a76d))
+
 ## [0.247.2](https://github.com/okou-ai/okou/compare/android-v0.247.1...android-v0.247.2) (2027-01-01)
 
 

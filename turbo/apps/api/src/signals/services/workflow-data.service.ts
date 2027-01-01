@@ -4,10 +4,7 @@ import {
 } from "./workflow-visibility";
 import { command, computed, type Computed } from "ccstate";
 import type { WorkflowAttachments } from "@okouai/db/jsonb-contracts/workflow";
-import type {
-  WorkflowImportSource,
-  WorkflowSummary,
-} from "@okouai/api-contracts/contracts/workflows";
+import type { WorkflowSummary } from "@okouai/api-contracts/contracts/workflows";
 import { workflows } from "@okouai/db/schema/workflow";
 import { and, asc, desc, eq, sql, type SQL } from "drizzle-orm";
 
@@ -34,7 +31,6 @@ export interface WorkflowRow {
   readonly description: string | null;
   readonly officialDefinitionName: string | null;
   readonly archivedOfficialSnapshot: (typeof workflows.$inferSelect)["archivedOfficialSnapshot"];
-  readonly importSource: WorkflowImportSource | null;
   readonly createdBy: string;
   readonly updatedBy: string;
   readonly createdAt: Date;
@@ -50,7 +46,6 @@ type WorkflowSummaryRow = Pick<
   | "displayName"
   | "description"
   | "officialDefinitionName"
-  | "importSource"
   | "createdAt"
 >;
 
@@ -71,7 +66,6 @@ export function workflowSummaryColumns() {
     displayName: workflows.displayName,
     description: workflows.description,
     officialDefinitionName: workflows.officialDefinitionName,
-    importSource: workflows.importSource,
     createdAt: workflows.createdAt,
   };
 }
@@ -186,7 +180,6 @@ export function workflowSummary(args: {
             readOnly: true,
           },
     shadowedBy: args.shadowedBy ?? null,
-    importSource: args.workflow.importSource,
   };
 }
 

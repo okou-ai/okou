@@ -122,6 +122,7 @@ export interface ApiTestMocks {
   };
   readonly clerk: {
     readonly directoryHttp: Mock<(endpoint: ClerkHttpEndpoint) => boolean>;
+    readonly useRealMcpReporting: Mock<() => boolean>;
     readonly sessions: { readonly getSession: AsyncMock };
     readonly authenticateRequest: AsyncMock;
     readonly verifyWebhook: AsyncMock;
@@ -320,6 +321,7 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
 
   const clerk = {
     directoryHttp: vi.fn<(endpoint: ClerkHttpEndpoint) => boolean>(),
+    useRealMcpReporting: vi.fn<() => boolean>(),
     sessions: { getSession: vi.fn<(...args: unknown[]) => Promise<unknown>>() },
     authenticateRequest: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     verifyWebhook: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -1019,6 +1021,25 @@ vi.mock("@clerk/backend", async (importOriginal) => {
   };
 });
 
+vi.mock("@clerk/mcp-tools/hono", async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import("@clerk/mcp-tools/hono")>();
+  // Clerk batches reports across requests. Only enqueue them when the case
+  // captures the HTTP request and awaits the SDK's waitUntil work.
+  const clerkInstrumentHandler: typeof original.clerkInstrumentHandler = (
+    handler,
+    options,
+  ) => {
+    return original.clerkInstrumentHandler(
+      handler,
+      apiTestMocks.clerk.useRealMcpReporting()
+        ? options
+        : { ...options, reporting: false },
+    );
+  };
+  return { ...original, clerkInstrumentHandler };
+});
+
 vi.mock("@clerk/backend/webhooks", () => {
   return {
     verifyWebhook: (...args: unknown[]): Promise<unknown> => {
@@ -1388,6 +1409,7 @@ export function resetApiTestMocks(): void {
   apiTestMocks.axiomLogging.error.mockReset();
   apiTestMocks.axiomLogging.flush.mockReset();
   apiTestMocks.clerk.directoryHttp.mockReset();
+  apiTestMocks.clerk.useRealMcpReporting.mockReset().mockReturnValue(false);
   apiTestMocks.clerk.sessions.getSession.mockReset();
   apiTestMocks.clerk.authenticateRequest.mockReset();
   apiTestMocks.clerk.verifyWebhook.mockReset();

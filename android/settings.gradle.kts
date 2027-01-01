@@ -133,3 +133,5 @@ include(":feature:sign-in")
 include(":feature:updates")
 
 include(":feature:workflows")
+
+include(":feature:workspace-selection")

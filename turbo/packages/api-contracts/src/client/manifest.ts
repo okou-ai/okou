@@ -718,10 +718,6 @@ export const clientDescriptorManifest = [
     contracts: ["sharedThreadsContract"],
   },
   {
-    module: "skill-import",
-    contracts: ["skillImportSessionsContract", "skillImportSkillsContract"],
-  },
-  {
     module: "slack-channels",
     contracts: ["slackChannelsContract"],
   },

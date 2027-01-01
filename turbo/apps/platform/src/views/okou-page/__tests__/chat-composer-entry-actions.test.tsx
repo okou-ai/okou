@@ -271,23 +271,6 @@ test("chat-composer-create-002 queuing a presentation keeps the member's typed i
   await screen.findByText(text);
 });
 
-test("chat-composer-add-menu-002 follows the workflow link from skill import", async () => {
-  await setupPage({ context, path: "/" });
-  await clickComposerAddMenuItem("Import skills");
-  const dialog = await screen.findByRole("dialog", {
-    name: "Import your skills",
-  });
-  expect(
-    within(dialog).getByText("Copy prompt").closest("button"),
-  ).toBeEnabled();
-  click(within(dialog).getByText("View workflows"));
-  await expect(
-    screen.findByRole("heading", { name: "Workflows", level: 1 }),
-  ).resolves.toBeInTheDocument();
-  expect(location.pathname).toBe("/workflows");
-  expect(dialog).not.toBeInTheDocument();
-});
-
 test("chat-composer-add-menu-004 accepts the file returned by the Attach picker", async () => {
   const file = new File(["Draft"], "brief.txt", { type: "text/plain" });
   const id = "30000000-0000-4000-8000-000000000022";
@@ -436,7 +419,6 @@ test("The add menu opens each home capability and restores its own trigger only 
     "Research",
     "Create",
     "Workflow",
-    "Import skills",
   ]);
   await userEvent.keyboard("{Escape}");
 
@@ -459,13 +441,6 @@ test("The add menu opens each home capability and restores its own trigger only 
   await waitFor(() => {
     expect(labelled(card, "Remove Workflow")).toBeInTheDocument();
   });
-  await expectComposerFocusedWithDraft();
-
-  await chooseAddItem("Import skills");
-  await expect(
-    findPopup("dialog", "Import your skills"),
-  ).resolves.toBeInTheDocument();
-  await userEvent.keyboard("{Escape}");
   await expectComposerFocusedWithDraft();
 
   // Attach hands off to the browser's file picker; the draft stays.

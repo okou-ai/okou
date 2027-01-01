@@ -1,3 +1,4 @@
+import { grokUsageAt } from "@okouai/api-contracts/contracts/grok-usage";
 import type { GrokAccount } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { command } from "ccstate";
 import type { ModelProviderListResponse } from "@okouai/api-contracts/contracts/model-providers";
@@ -33,7 +34,7 @@ export const readPersonalSubscriptions$ = command(
     signal.throwIfAborted();
     const nowMs = now();
     return {
-      grokAccounts: rows.flatMap(({ account }) => {
+      grokAccounts: rows.flatMap(({ account, shared }) => {
         if (account.type !== "grok" || !account.externalAccountId) {
           return [];
         }
@@ -42,6 +43,13 @@ export const readPersonalSubscriptions$ = command(
             id: account.id,
             label: account.accountEmail ?? account.externalAccountId,
             isActive: account.isActive,
+            needsReconnect: account.needsReconnect,
+            planType: shared?.subscriptionUsageCache.planType ?? null,
+            ...grokUsageAt(
+              shared?.subscriptionUsageCache.subscriptionUsage,
+              shared?.subscriptionUsageCachedAt,
+              nowMs,
+            ),
           },
         ];
       }),

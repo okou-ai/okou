@@ -97,98 +97,129 @@ pub(super) async fn copy(
     Ok(size)
 }
 
+const PROBE_SAMPLE: usize = 16 * 1024;
+
+enum PreparedChunk {
+    Raw,
+    Compressed(usize),
+}
+
 // Keep only the outgoing frame and one incoming chunk. A dropped transfer can
-// leave one bounded read/probe on the blocking pool, never a producer loop.
+// leave one bounded read/encode on the blocking pool, never a producer loop.
 pub async fn send_chunks(
     mut file: impl std::io::Read + Send + 'static,
     mut left: u64,
     writer: &mut (impl AsyncWrite + Unpin),
 ) -> Result<u64, TransferError> {
     let mut raw = vec![0; CHUNK];
-    let mut wire = Vec::with_capacity(CHUNK);
+    let mut outgoing = vec![0; CHUNK];
+    let mut compressed = Vec::new();
+    let mut probe = Vec::with_capacity(PROBE_SAMPLE);
     let mut encoder = zstd::bulk::Compressor::new(1)?;
-    let mut payload = 0;
-    let mut logical = 0;
+    let mut payload = 0u64;
+    let mut outgoing_len = 0usize;
+    let mut outgoing_logical = 0u64;
+
     loop {
-        payload += wire.len() as u64;
-        let write = write_chunk(writer, wire, logical);
+        payload += outgoing_len as u64;
+        let write = write_chunk(writer, outgoing, outgoing_len, outgoing_logical);
         if left == 0 {
             write.await?;
             return Ok(payload);
         }
 
-        logical = left.min(CHUNK as u64);
+        let logical = left.min(CHUNK as u64);
         left -= logical;
         let len = logical as usize;
-        // Small compressed frames often fit immediately. Keep the whole read
-        // and encode on one worker whenever the output slot is already free.
-        tokio::pin!(write);
-        let probed = match futures_util::poll!(&mut write) {
-            std::task::Poll::Ready(sent) => {
-                wire = sent?;
-                false
+        let prepare = tokio::task::spawn_blocking(move || {
+            let prepared = prepare_chunk(
+                &mut file,
+                &mut encoder,
+                &mut raw,
+                &mut probe,
+                &mut compressed,
+                len,
+            )?;
+            Ok::<_, io::Error>((file, encoder, raw, probe, compressed, prepared))
+        });
+        let prepared;
+        (outgoing, (file, encoder, raw, probe, compressed, prepared)) =
+            tokio::try_join!(write, async { prepare.await.map_err(io::Error::other)? })?;
+        match prepared {
+            PreparedChunk::Raw => {
+                std::mem::swap(&mut outgoing, &mut raw);
+                outgoing_len = len;
             }
-            std::task::Poll::Pending => {
-                let read = tokio::task::spawn_blocking(move || {
-                    let compress = read_chunk(&mut file, &mut encoder, &mut raw, len)?;
-                    Ok::<_, io::Error>((file, encoder, raw, compress))
-                });
-                let compress;
-                (wire, (file, encoder, raw, compress)) =
-                    tokio::try_join!(write, async { read.await.map_err(io::Error::other)? })?;
-                if !compress {
-                    std::mem::swap(&mut raw, &mut wire);
-                    continue;
-                }
-                true
+            PreparedChunk::Compressed(written) => {
+                std::mem::swap(&mut outgoing, &mut compressed);
+                outgoing_len = written;
             }
-        };
-        (file, encoder, raw, wire) = tokio::task::spawn_blocking(move || {
-            let compress = probed || read_chunk(&mut file, &mut encoder, &mut raw, len)?;
-            wire.clear();
-            if !compress || !compress_chunk(&mut encoder, &raw, &mut wire)? {
-                std::mem::swap(&mut raw, &mut wire);
-            }
-            Ok::<_, io::Error>((file, encoder, raw, wire))
-        })
-        .await
-        .map_err(io::Error::other)??;
+        }
+        outgoing_logical = logical;
     }
 }
 
 async fn write_chunk(
     writer: &mut (impl AsyncWrite + Unpin),
     wire: Vec<u8>,
+    len: usize,
     logical: u64,
 ) -> io::Result<Vec<u8>> {
-    if block::packed(logical) {
-        writer.write_u32(wire.len() as u32).await?;
+    if len == 0 {
+        return Ok(wire);
     }
-    writer.write_all(&wire).await?;
+    if block::packed(logical) {
+        writer.write_u32(len as u32).await?;
+    }
+    let slice = wire
+        .get(..len)
+        .ok_or_else(|| io::Error::other("Transfer chunk slice out of bounds"))?;
+    writer.write_all(slice).await?;
     Ok(wire)
 }
 
-fn read_chunk(
+fn prepare_chunk(
     file: &mut impl std::io::Read,
     encoder: &mut zstd::bulk::Compressor<'_>,
-    buf: &mut Vec<u8>,
+    raw: &mut Vec<u8>,
+    probe: &mut Vec<u8>,
+    compressed: &mut Vec<u8>,
     len: usize,
-) -> io::Result<bool> {
-    const SAMPLE: usize = 16 * 1024;
-    buf.resize(CHUNK, 0);
-    if len < SAMPLE {
-        buf.truncate(len);
-        file.read_exact(buf)?;
-        return Ok(block::packed(len as u64));
+) -> io::Result<PreparedChunk> {
+    if raw.len() < len {
+        raw.resize(CHUNK, 0);
     }
-    // Borrow the unread part of this slot for the probe, even when the other
-    // slot is entirely occupied by an incompressible chunk.
-    let (sample, rest) = buf.split_at_mut(SAMPLE);
-    file.read_exact(sample)?;
-    let compress = encoder.compress_to_buffer(sample, rest)? < SAMPLE;
-    file.read_exact(rest.split_at_mut(len - SAMPLE).0)?;
-    buf.truncate(len);
-    Ok(compress)
+    let data = raw
+        .get_mut(..len)
+        .ok_or_else(|| io::Error::other("Transfer read buffer unavailable"))?;
+    file.read_exact(data)?;
+    if !block::packed(len as u64) {
+        return Ok(PreparedChunk::Raw);
+    }
+    if len < PROBE_SAMPLE {
+        probe.clear();
+        if compress_chunk(encoder, data, probe)? {
+            compressed.clear();
+            compressed.extend_from_slice(probe);
+            return Ok(PreparedChunk::Compressed(compressed.len()));
+        }
+        return Ok(PreparedChunk::Raw);
+    }
+    if let Some(sample) = data.get(..PROBE_SAMPLE) {
+        probe.clear();
+        if !compress_chunk(encoder, sample, probe)? {
+            return Ok(PreparedChunk::Raw);
+        }
+    }
+    compressed.clear();
+    if compressed.capacity() < CHUNK {
+        compressed.reserve_exact(CHUNK);
+    }
+    if compress_chunk(encoder, data, compressed)? {
+        Ok(PreparedChunk::Compressed(compressed.len()))
+    } else {
+        Ok(PreparedChunk::Raw)
+    }
 }
 
 fn compress_chunk(

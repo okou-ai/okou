@@ -223,7 +223,6 @@ internal fun ViewModelStore.workspaceEntries(
                                 workflows.realtimeChanged(
                                     automationThreads = changes.automationThreads,
                                     workflowThreads = changes.workflowThreads,
-                                    skillImport = changes.skillImport,
                                     connectorSlugs = changes.connectorSlugs,
                                     accountAccessChanged = changes.connectorAccountAccess,
                                     resync = changes.resync,

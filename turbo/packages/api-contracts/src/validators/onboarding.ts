@@ -69,7 +69,6 @@ const onboardingDraftStepSchema = zEnum([
   "industry",
   "sources",
   "experience",
-  "skills",
   "slack",
   "capabilities",
   "ready",
@@ -94,9 +93,6 @@ const onboardingStartingPromptOutputSchema = object({
 
 const onboardingDraftAnswersSchema = object({
   flow: zEnum(["source_first", "developer"]).optional(),
-  /** Stable across refreshes. Never store the upload credential or prompt. */
-  skillImportKey: uuid().optional(),
-  skillImportOutcome: zEnum(["imported", "skipped"]).optional(),
   industry: onboardingIndustrySchema.nullable(),
   experienced: boolean().nullable(),
   provider: onboardingSubscriptionProviderSchema.nullable(),

@@ -3430,6 +3430,20 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
       await expect(
         publishUsage(agyRun.execution.firewallToken, {
           accountId: agyAccountA,
+          endpoint: "grok_usage",
+          observedAtMs: now(),
+          httpStatus: 200,
+          responseBody: JSON.stringify({
+            status: "ok",
+            plan: "Pro",
+            period: "monthly",
+            usedPercent: 100,
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+      await expect(
+        publishUsage(agyRun.execution.firewallToken, {
+          accountId: agyAccountA,
           endpoint: "codex_usage",
           observedAtMs: now(),
           httpStatus: 200,

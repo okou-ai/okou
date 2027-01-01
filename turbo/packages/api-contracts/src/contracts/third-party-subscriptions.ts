@@ -8,15 +8,29 @@ import {
 } from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
-import { modelProviderResponseSchema } from "./model-providers";
+import {
+  modelProviderResponseSchema,
+  modelProviderSubscriptionUsageSchema,
+} from "./model-providers";
 
 const c = initContract();
 
-// An identity in the preview has no runnable framework or verified plan.
+const grokUsage = modelProviderSubscriptionUsageSchema
+  .pick({ weekly: true, monthly: true })
+  .partial({ weekly: true });
+
+// The session-only preview can also be served by an identity-only API.
 const grokAccount = object({
   id: uuid(),
   label: string(),
   isActive: boolean(),
+  needsReconnect: boolean().optional(),
+  planType: string().nullable().optional(),
+  subscriptionUsage: grokUsage.nullable().optional(),
+  subscriptionUsageCachedAt: string().nullable().optional(),
+  subscriptionUsageBeforeReset: grokUsage
+    .extend({ observedAt: string() })
+    .optional(),
 });
 export type GrokAccount = zInfer<typeof grokAccount>;
 

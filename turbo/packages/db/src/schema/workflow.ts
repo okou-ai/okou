@@ -30,8 +30,6 @@ export type { WorkflowAutomationEventConfig } from "@okouai/db/jsonb-contracts/w
  */
 export type WorkflowVisibility = "public" | "private";
 export type WorkflowOrganizationRole = "viewer" | "editor";
-/** The local tool a skill-imported workflow came from. */
-export type WorkflowImportSource = "claudeCode" | "codex";
 export type OfficialWorkflowReconciliationStatus =
   "current" | "needs_reconfiguration" | "failed";
 
@@ -62,12 +60,9 @@ function workflowRecordColumns() {
       "archived_official_snapshot",
     ).$type<OfficialWorkflowArchivedSnapshot>(),
     officialDefinitionName: varchar("official_definition_name", { length: 64 }),
-    // Set once by the skill import when it creates the workflow; null for a
-    // workflow made in Okou or imported by a session that named no tool.
-    importSource: varchar("import_source", {
-      length: 32,
-    }).$type<WorkflowImportSource>(),
-    // Attribution is written with the workflow, never inferred from its date.
+    // Retired skill-import columns kept in the physical schema until outgoing
+    // API workers drain and a follow-up migration drops them.
+    importSource: varchar("import_source", { length: 32 }),
     importSessionId: uuid("import_session_id"),
     createdBy: text("created_by").notNull(),
     updatedBy: text("updated_by").notNull(),

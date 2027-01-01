@@ -148,7 +148,7 @@
       },
       "recents": "Letzte Chats",
       "recentsEmpty": "Keine aktuellen Chats",
-      "resizeAgents": "Höhe des Agent-Bereichs ändern",
+      "resizeAgents": "Höhe des Bereichs für Agent-Sitzungen ändern",
       "resizeChatList": "Größe der Chatliste ändern",
       "resizeRecents": "Höhe der zuletzt geöffneten Chats ändern",
       "searchWorkspace": "Arbeitsbereich durchsuchen",
@@ -165,7 +165,7 @@
         "newProject": "Neues Projekt",
         "open": "Seitenleiste einblenden",
         "openInNewTab": "In neuem Tab öffnen",
-        "searchAgents": "Sitzungen suchen",
+        "searchAgents": "Agent-Sitzungen suchen",
         "searchChats": "Chats durchsuchen",
         "searchConnectors": "Konnektoren suchen",
         "skills": "Skills",
@@ -790,10 +790,10 @@
     "loading": "Authentifizierung wird geladen",
     "mcp": {
       "agents": {
-        "prompt": "Verbinde meinen Mac mini über Okou und prüfe, woran der Coding-Agent in meinem Shop-Projekt gerade arbeitet.",
-        "tab": "Agenten",
-        "target": "Remote-Agent",
-        "title": "Den Fortschritt eines Agenten prüfen"
+        "prompt": "Verbinde meinen Mac mini über Okou und prüfe, woran die Agent-Sitzung in meinem Shop-Projekt gerade arbeitet.",
+        "tab": "Agent-Sitzungen",
+        "target": "Agent-Sitzung",
+        "title": "Eine Agent-Sitzung prüfen"
       },
       "apps": {
         "prompt": "Verbinde Vercel über Okou und prüfe, ob mein letztes Produktions-Deployment erfolgreich war.",
@@ -808,6 +808,7 @@
         "target": "Mac mini",
         "title": "Deinen anderen Computer steuern"
       },
+      "copyError": "Der Prompt konnte nicht kopiert werden.",
       "examples": "Beispielaufgaben",
       "files": {
         "prompt": "Verbinde meinen Mac mini über Okou und liste die drei neuesten Screenshots auf dem Schreibtisch auf.",
@@ -1793,7 +1794,7 @@
       "followupAcceptLabel": "Übernehmen",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "Verwenden",
-      "mentionComputersHint": "Chats, Artefakte und Computer suchen…",
+      "mentionComputersHint": "Chats, Artefakte, Geräte und Agent-Sitzungen suchen…",
       "message": "Nachricht",
       "modelForThisChat": "Modell für diesen Chat",
       "presentationFormat": {
@@ -4798,28 +4799,35 @@
   "localAgent": {
     "alreadyInstalled": "Schon installiert?",
     "blocked": "Eingabe nötig",
-    "change": "Ändern",
     "check": "Erneut prüfen",
     "choose": "Wähle einen Agenten für {{computer}} aus.",
+    "codingAgents": "Coding-Agenten",
+    "computer": "Computer",
     "confirm": "{{name}} auf diesem Computer beenden? Laufende Aufgaben werden unterbrochen.",
-    "create": "Neue Sitzung",
+    "create": "Neue Agent-Sitzung",
     "cwd": "Arbeitsordner",
     "done": "Bereit",
-    "empty": "Starte eine Sitzung oder setze eine im Agent-Menü fort.",
-    "end": "Sitzung beenden",
+    "empty": "Starte eine Agent-Sitzung oder setze eine beendete Sitzung fort.",
+    "end": "Agent-Sitzung beenden",
     "error": "Fehler",
     "format": "Mit einem Kleinbuchstaben beginnen. Erlaubt sind a–z, Ziffern, - und _. Namen wie t1 sind reserviert.",
-    "history": "Beendete Sitzungen",
+    "highlightAgentsDescription": "Starte Codex, Claude Code oder Antigravity an einem Ort.",
+    "highlightAgentsTitle": "Jeder Coding-Agent",
+    "highlightControlDescription": "Starte, überwache und setze lokale Sitzungen von jedem Gerät aus fort.",
+    "highlightControlTitle": "Dein Rechner, überall",
+    "highlightMcpDescription": "Nutze Workspace-Connectoren und Cloud-Tools in lokalen Sitzungen.",
+    "highlightMcpTitle": "Ein MCP, über 6.000 Apps",
+    "history": "Beendete Agent-Sitzungen",
     "home": {
       "all": "Alle anzeigen",
       "explore": "Funktionen entdecken",
       "failed": "Nicht synchronisiert",
       "hide": "Ausblenden",
       "less": "Einklappen",
-      "noResults": "Keine passenden Sitzungen",
+      "noResults": "Keine passenden Agent-Sitzungen",
       "offline": "Offline",
       "pending": "{{n}} offen",
-      "search": "Sitzungen, Computer, Ordner oder Tools suchen",
+      "search": "Agent-Sitzungen, Geräte, Ordner oder Tools suchen",
       "syncing": "Synchronisierung…",
       "title": "Agent-Sitzungen",
       "unknown": "Unbekannt",
@@ -4828,19 +4836,28 @@
     "idle": "Inaktiv",
     "install": "Installiere Codex, Claude Code oder Antigravity auf diesem Computer.",
     "installAgent": "{{agent}} installieren",
-    "installAnother": "Weiteren Agenten installieren",
     "installButton": "Installieren",
     "installed": "Installiert",
     "installFailed": "Installation fehlgeschlagen",
     "installing": "Wird installiert…",
-    "launchFailed": "Sitzung konnte nicht geöffnet werden. Prüfe Computer, Sitzungsname und Ordner.",
+    "launchFailed": "Agent-Sitzung konnte nicht geöffnet werden. Prüfe Computer, Sitzungsname und Ordner.",
     "name": "Sitzungsname",
-    "pickComputer": "Wähle einen Computer für deinen Agenten aus.",
+    "noAgentsInstalled": "Keine Coding-Agenten installiert",
+    "noComputersDescription": "Verbinde deinen Mac oder Linux-Rechner, um Codex, Claude Code oder Antigravity mit lokalen Dateien, über 6.000 Apps und Cloud-Computern zu starten.",
+    "noComputersTitle": "Coding-Agents auf deinem Computer ausführen",
+    "noOnlineComputers": "Keine Online-Computer.",
+    "notInstalled": "Nicht installiert",
+    "openSession": "Agent-Sitzung öffnen",
     "resume": "{{name}} fortsetzen",
+    "session": "Agent-Sitzung",
+    "sessions": "Sitzungen",
     "setup": "Coding-Agent einrichten",
+    "setupAction": "Agent einrichten",
+    "setupBannerDescription": "Ein-Klick-Installation für Codex, Claude Code oder Antigravity – bereit für deine lokalen Repos und Okou-Connectoren.",
+    "setupBannerTitle": "Installiere einen Coding-Agent, um loszulegen",
     "start": "Sitzung starten",
     "title": "Agent",
-    "unavailable": "Sitzung konnte nicht geöffnet werden. Prüfe das Agent-Menü vor einem erneuten Versuch.",
+    "unavailable": "Diese Agent-Sitzung konnte nicht geöffnet werden. Prüfe ihren Status unter „Agent-Sitzungen“, bevor du es erneut versuchst.",
     "working": "In Arbeit"
   },
   "markdown": {
@@ -4945,7 +4962,6 @@
         "experience": "Wähle, wie du starten möchtest",
         "industry": "Bereich wählen",
         "ready": "Deine erste Aufgabe",
-        "skills": "Skills importieren",
         "sources": "Ein Tool verbinden"
       },
       "experience": {
@@ -5022,21 +5038,16 @@
         "channelsCopy": "Arbeite hier weiter oder verbinde jetzt eine Chat-App.",
         "channelsTitle": "Chat-App wählen",
         "connect": "Verbinden",
-        "copyImportPrompt": "Import-Prompt kopieren",
         "existingPlan": "Meinen {{provider}}-Tarif nutzen",
         "experienceTitle": "Start auswählen",
         "industryCopy": "Wir schlagen eine passende erste Aufgabe vor.",
         "industryTitle": "Arbeitsbereich wählen",
-        "instructions": "Anleitung",
         "newCopy": "Hilfe bei deiner ersten Aufgabe.",
         "newTitle": "Mit Okou starten",
-        "pasteIntoProvider": "In {{provider}} einfügen und senden.",
         "permissionsLabel": "Berechtigungen und Datenschutz",
         "planCopy": "Aufgaben mit deinem Abo ausführen.",
         "promptTitle": "Was möchtest du erledigen?",
         "readyTitle": "Erste Aufgabe starten",
-        "skillsCopy": "Hast du Skills in {{provider}}? Importiere sie von deinem Computer oder erledige das später.",
-        "skillsTitle": "Skills importieren",
         "sourcesCopy": "Verbinde ein Tool oder überspringe den Schritt und hole es später nach.",
         "startTask": "Aufgabe starten"
       },
@@ -5219,57 +5230,6 @@
         "tooLong": "Kürze deinen Prompt oder hebe die Auswahl des Ausgabeformats auf, um fortzufahren. Die Grenze umfasst auch Ausgabeanweisungen.",
         "tooManyFiles": "Du kannst bis zu {{max}} Dateien anhängen. Dein eingefügter Text bleibt im Prompt.",
         "uploadFailed": "{{filename}} konnte nicht hochgeladen werden. Dein eingefügter Text bleibt als Anhang erhalten. Versuche es erneut oder entferne den Anhang, bevor du fortfährst."
-      },
-      "skills": {
-        "copied": "Kopiert",
-        "copy": "Wenn du Skills in {{provider}} gespeichert hast, importiere sie, damit Okou deine Arbeitsweise übernehmen kann. Du kannst diesen Schritt auch überspringen und sie später importieren.",
-        "copyError": "Der Prompt konnte nicht kopiert werden.",
-        "copyPrompt": "Prompt kopieren",
-        "guide": {
-          "claudeCode": {
-            "openApp": "Öffne die Claude-App und wechsle zum Tab {{control}}",
-            "openAppNote": "Code läuft auf deinem Computer und kann deine Skill-Ordner lesen.",
-            "stayLocal": "Lass die Sitzung auf {{control}}",
-            "stayLocalNote": "Chat und Cloud-Sitzungen sehen keine Dateien auf deinem Computer."
-          },
-          "codex": {
-            "keepOpen": "Lass Codex geöffnet, bis deine Skills unten erscheinen",
-            "openApp": "Öffne die Codex-App und starte einen {{control}}",
-            "openAppNote": "Nutze die App auf deinem Computer, damit sie deine Skill-Ordner lesen kann."
-          },
-          "controls": {
-            "codeTab": "Code",
-            "local": "Local",
-            "newChat": "New chat"
-          },
-          "copy": "Kopiere den Prompt",
-          "label": "Wo du den Prompt ausführst",
-          "paste": "Prompt einfügen und senden",
-          "scene": {
-            "claudeArtifacts": "Artifacts",
-            "claudeCustomize": "Customize",
-            "claudeNew": "New",
-            "claudeProjects": "Projects",
-            "codexNoProjects": "No projects",
-            "codexProjects": "Projects"
-          }
-        },
-        "hideFullPrompt": "Vollständigen Prompt ausblenden",
-        "importedCopy": "Als Okou-Workflow importiert.",
-        "importedCount_one": "{{count}} importiert · Warten auf weitere",
-        "importedCount_other": "{{count}} importiert · Warten auf weitere",
-        "importedLabel": "Importierte Skills",
-        "importedTitle": "Deine Skills sind in Okou",
-        "loadingResults": "Importierte Skills werden geladen …",
-        "preparing": "Deine Import-Sitzung wird geöffnet…",
-        "promptCopy": "Der Prompt liest die Skills auf deinem Computer aus und importiert sie in Okou.",
-        "promptLabel": "Prompt für den Skill-Import",
-        "promptTitle": "Führe diesen Prompt in {{provider}} aus",
-        "resultsError": "Importierte Skills konnten nicht geladen werden.",
-        "showFullPrompt": "Vollständigen Prompt anzeigen",
-        "startError": "Die Import-Sitzung konnte nicht geöffnet werden.",
-        "title": "Bring deine vorhandenen Skills zu Okou",
-        "waiting": "Hier siehst du importierte Skills."
       },
       "slack": {
         "add": "Zu Slack hinzufügen",
@@ -5848,14 +5808,14 @@
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "Remote-Geräte konnten nicht geladen werden.",
-    "localAgents": "Lokale Agenten",
+    "localAgents": "Agent-Sitzungen",
     "mac": "Mac",
     "memory": "Speicher",
     "moreOptions": "Weitere Optionen für {{name}}",
     "name": "Gerätename",
     "new": "Neu",
     "newDesktop": "Neuer Desktop",
-    "noAgents": "Keine lokalen Agenten",
+    "noAgents": "Keine Agent-Sitzungen",
     "noConnections": "Keine Verbindungen",
     "noConnectionsHelp": "Füge eine Verbindung hinzu, um dieses Gerät zu erreichen.",
     "noMatches": "Keine passenden Geräte",
@@ -7212,10 +7172,6 @@
         },
         "title": "Skills"
       },
-      "skillImport": {
-        "description": "Führe diesen Prompt dort aus, wo deine Skills gespeichert sind. Importierte Skills sind zunächst privat.",
-        "viewWorkflows": "Skills ansehen"
-      },
       "workspace": {
         "copyDescription": "Erstelle deinen eigenen privaten Skill in diesem Workspace. Nur deine Automatisierungen werden kopiert.",
         "copyExists": "Du hast bereits einen privaten Skill mit diesem Namen. Öffne ihn, um weiterzuarbeiten.",
@@ -7785,7 +7741,6 @@
       },
       "filter": "Workflows filtern",
       "filters": "Filter",
-      "importedSkillCopy": "Als privater Skill importiert.",
       "noResults": "Keine passenden Workflows",
       "noWorkflows": "Keine Workflows",
       "open": "Öffnen Sie {{title}}",
@@ -7807,18 +7762,6 @@
       "withAutomations": "Mit Automatisierungen",
       "withoutAutomations": "Ohne Automatisierungen",
       "workspaceShared": "Im Arbeitsbereich geteilt"
-    },
-    "skillImport": {
-      "action": "Skills importieren",
-      "description": "Führe diesen Prompt in der App aus, in der du deine Skills gespeichert hast. Aus jedem Skill wird ein privater Workflow.",
-      "emptyAction": "Aus Claude Code oder Codex importieren",
-      "providerLabel": "Importieren aus",
-      "source": {
-        "claudeCode": "Aus Claude Code importiert",
-        "codex": "Aus Codex importiert"
-      },
-      "title": "Deine Skills importieren",
-      "viewWorkflows": "Workflows ansehen"
     },
     "workspace": {
       "copyDescription": "Erstelle deinen eigenen privaten Workflow in diesem Workspace. Nur deine Automatisierungen werden kopiert.",

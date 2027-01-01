@@ -91,7 +91,7 @@ See the [Okou Node setup guide →](https://www.okou.ai/en/docs/connectors/remot
 Connect your Mac or Linux computers once with `okou-node`. No SSH port forwarding, no VNC setup, no Tailscale ACLs.
 
 - **Remote Terminal, Desktop, Files & Browser** on your own hardware, with your existing repos, toolchains, and credentials intact.
-- **Local Agents**: drive Codex, Claude Code, or Antigravity running on another machine.
+- **Agent sessions**: drive Codex, Claude Code, or Antigravity running on another machine.
 - **Free and unlimited devices** for connecting your own computers.
 
 ### 2. 6,000+ Apps & Any API (Free, Zero Context Bloat)

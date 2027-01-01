@@ -35,7 +35,7 @@ export interface PreparedWorkflowAttachments {
 }
 
 /** Only attachment preparation/provider failures; database publication is separate. */
-export class WorkflowAttachmentError extends Error {
+class WorkflowAttachmentError extends Error {
   constructor(cause: unknown) {
     super(
       cause instanceof Error

@@ -1,0 +1,156 @@
+import { describe, expect, it } from "vitest";
+import { grokUsageAt, grokUsageReportSchema } from "../grok-usage";
+import { modelProviderSubscriptionUsageSchema } from "../model-providers";
+import { thirdPartySubscriptionsMainContract } from "../third-party-subscriptions";
+
+const observedAt = new Date("2026-06-01T12:00:00Z");
+const preview = {
+  id: "dd5cd00c-399f-4d4b-a49c-093855ff3f43",
+  label: "member@example.com",
+  isActive: true,
+};
+const response = thirdPartySubscriptionsMainContract.list.responses[200];
+
+function readAccount(input: unknown, nowMs = observedAt.getTime()) {
+  const report = grokUsageReportSchema.parse(input);
+  const usage = modelProviderSubscriptionUsageSchema
+    .nullable()
+    .parse(report.subscriptionUsage);
+  const account = {
+    ...preview,
+    planType: report.planType,
+    ...grokUsageAt(usage, observedAt, nowMs),
+  };
+  const result = response.parse({ subscriptions: [], grokAccounts: [account] });
+  return result.grokAccounts?.[0];
+}
+
+describe("Grok account usage", () => {
+  it("keeps the CLI's weekly allowance and capture time across a stale list read", () => {
+    // The account example from Grok CLI 2.0.31, with unrelated billing data.
+    const account = readAccount(
+      {
+        status: "ok",
+        plan: "Pro",
+        period: "weekly",
+        usedPercent: 42.5,
+        resetsAt: "2026-06-08T00:00:00Z",
+        payAsYouGo: { mode: "limited", usedCents: 50, limitCents: 100 },
+        partialFailure: null,
+      },
+      Date.parse("2026-06-03T00:00:00Z"),
+    );
+    expect(account).toStrictEqual({
+      ...preview,
+      planType: "Pro",
+      subscriptionUsageCachedAt: observedAt.toISOString(),
+      subscriptionUsage: {
+        weekly: {
+          usedPercent: 42.5,
+          remainingPercent: 57.5,
+          resetAt: "2026-06-08T00:00:00.000Z",
+          windowSeconds: 604_800,
+        },
+      },
+    });
+  });
+
+  it("can read the identity-only preview before a quota-aware API deploys", () => {
+    const oldList = { subscriptions: [], grokAccounts: [preview] };
+    expect(response.parse(oldList)).toStrictEqual(oldList);
+  });
+
+  it("moves exhausted monthly usage to the prior window exactly at reset", () => {
+    const plan = "Professional subscription (annual billing)";
+    const input = {
+      status: "ok",
+      plan,
+      period: "monthly",
+      usedPercent: 100,
+      resetsAt: "2026-07-01T00:00:00+00:00",
+    };
+    const reset = Date.parse("2026-07-01T00:00:00Z");
+    const monthly = {
+      usedPercent: 100,
+      remainingPercent: 0,
+      resetAt: "2026-07-01T00:00:00.000Z",
+      windowSeconds: null,
+    };
+    const account = {
+      ...preview,
+      planType: plan,
+      subscriptionUsageCachedAt: observedAt.toISOString(),
+    };
+    expect(readAccount(input, reset - 1)).toStrictEqual({
+      ...account,
+      subscriptionUsage: { monthly },
+    });
+    expect(readAccount(input, reset)).toStrictEqual({
+      ...account,
+      subscriptionUsage: null,
+      subscriptionUsageBeforeReset: {
+        monthly,
+        observedAt: observedAt.toISOString(),
+      },
+    });
+  });
+
+  it("preserves a partial plan without assigning an unscoped percentage to either window", () => {
+    expect(
+      readAccount({
+        status: "ok",
+        plan: "Pro",
+        period: null,
+        usedPercent: 100,
+        partialFailure: "usage",
+      }),
+    ).toStrictEqual({
+      ...preview,
+      planType: "Pro",
+      subscriptionUsageCachedAt: observedAt.toISOString(),
+      subscriptionUsage: null,
+    });
+  });
+
+  it("distinguishes unknown usage from zero within a known period", () => {
+    const report = { status: "ok", period: "monthly" };
+    expect(
+      readAccount({ ...report, usedPercent: null })?.subscriptionUsage,
+    ).toStrictEqual({
+      monthly: {
+        usedPercent: null,
+        remainingPercent: null,
+        resetAt: null,
+        windowSeconds: null,
+      },
+    });
+    expect(
+      readAccount({ ...report, usedPercent: 0 })?.subscriptionUsage,
+    ).toStrictEqual({
+      monthly: {
+        usedPercent: 0,
+        remainingPercent: 100,
+        resetAt: null,
+        windowSeconds: null,
+      },
+    });
+  });
+
+  it("ignores non-account, unavailable and invalid readings", () => {
+    for (const input of [
+      { status: "modelEndpoint" },
+      { status: "noBillingData" },
+      { status: "managedByTeam", usedPercent: 100 },
+      { sessionId: "example", session: { inputTokens: 1000 }, turns: [] },
+      { status: "ok", payAsYouGo: { mode: "unlimited", usedCents: 100 } },
+      { status: "ok", usedPercent: 42.5 },
+      { status: "ok", period: "weekly", usedPercent: -1 },
+      { status: "ok", period: "monthly", usedPercent: 101 },
+      { status: "ok", period: "daily" },
+      { status: "ok", resetsAt: "2026-06-08" },
+      { status: "ok", resetsAt: "2026-06-08T00:00:00+08:00" },
+    ]) {
+      expect(grokUsageReportSchema.safeParse(input).success).toBe(false);
+    }
+  });
+});

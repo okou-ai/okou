@@ -148,7 +148,7 @@
       },
       "recents": "最近對話",
       "recentsEmpty": "目前沒有最近的對話",
-      "resizeAgents": "調整 Agent 區域的高度",
+      "resizeAgents": "調整 Agent 工作階段區域的高度",
       "resizeChatList": "調整聊天列表寬度",
       "resizeRecents": "調整最近開啟區域的高度",
       "searchWorkspace": "搜尋工作區",
@@ -165,7 +165,7 @@
         "newProject": "新增專案",
         "open": "展開側邊欄",
         "openInNewTab": "在新分頁開啟",
-        "searchAgents": "搜尋工作階段",
+        "searchAgents": "搜尋 Agent 工作階段",
         "searchChats": "搜尋聊天",
         "searchConnectors": "搜尋連接器",
         "skills": "技能",
@@ -790,10 +790,10 @@
     "loading": "正在載入身份驗證",
     "mcp": {
       "agents": {
-        "prompt": "用 Okou 連接我的 Mac mini，看看商店專案裡的程式設計代理正在做什麼。",
-        "tab": "代理程式",
-        "target": "遠端代理程式",
-        "title": "查看遠端代理程式的進度"
+        "prompt": "用 Okou 連接我的 Mac mini，看看商店專案裡的 Agent 工作階段正在做什麼。",
+        "tab": "Agent 工作階段",
+        "target": "Agent 工作階段",
+        "title": "查看 Agent 工作階段的進度"
       },
       "apps": {
         "prompt": "用 Okou 連接 Vercel，看看最近一次正式環境部署是否成功。",
@@ -808,6 +808,7 @@
         "target": "Mac mini",
         "title": "遠端控制另一台電腦"
       },
+      "copyError": "無法複製提示詞。",
       "examples": "任務範例",
       "files": {
         "prompt": "用 Okou 連接我的 Mac mini，列出桌面上最新的三張螢幕截圖。",
@@ -1791,7 +1792,7 @@
       "followupAcceptLabel": "採用",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "使用",
-      "mentionComputersHint": "搜尋聊天、產物或電腦…",
+      "mentionComputersHint": "搜尋聊天、產物、裝置或 Agent 工作階段…",
       "message": "訊息",
       "modelForThisChat": "本次對話使用的模型",
       "presentationFormat": {
@@ -4781,28 +4782,35 @@
   "localAgent": {
     "alreadyInstalled": "已經安裝了嗎？",
     "blocked": "等待輸入",
-    "change": "更換",
     "check": "重新偵測",
     "choose": "選擇要在 {{computer}} 上使用的 Agent。",
+    "codingAgents": "程式設計 Agent",
+    "computer": "電腦",
     "confirm": "要在這台電腦上結束 {{name}} 嗎？執行中的工作會中斷。",
-    "create": "新增工作階段",
+    "create": "新增 Agent 工作階段",
     "cwd": "工作目錄",
     "done": "已就緒",
-    "empty": "新增工作階段，或從 Agent 選單繼續之前的工作階段。",
-    "end": "結束工作階段",
+    "empty": "新增 Agent 工作階段，或繼續已結束的工作階段。",
+    "end": "結束 Agent 工作階段",
     "error": "錯誤",
     "format": "以小寫字母開頭，可用小寫字母、數字、連字號和底線。不能用 t1 這類保留名稱。",
-    "history": "已結束的工作階段",
+    "highlightAgentsDescription": "在同一處啟動 Codex、Claude Code 或 Antigravity。",
+    "highlightAgentsTitle": "任意程式開發 Agent",
+    "highlightControlDescription": "隨時從任何裝置啟動、查看並恢復本機工作階段。",
+    "highlightControlTitle": "你的電腦，隨處掌控",
+    "highlightMcpDescription": "在本機工作階段中直接使用工作區連接器與雲端工具。",
+    "highlightMcpTitle": "單一 MCP，連接 6,000+ 應用",
+    "history": "已結束的 Agent 工作階段",
     "home": {
       "all": "查看全部",
       "explore": "探索功能",
       "failed": "尚未同步",
       "hide": "收起功能",
       "less": "收起",
-      "noResults": "沒有相符的工作階段",
+      "noResults": "沒有相符的 Agent 工作階段",
       "offline": "離線",
       "pending": "{{n}} 個待處理",
-      "search": "搜尋工作階段、電腦、資料夾或工具",
+      "search": "搜尋 Agent 工作階段、裝置、資料夾或工具",
       "syncing": "同步中…",
       "title": "Agent 工作階段",
       "unknown": "狀態不明",
@@ -4811,19 +4819,28 @@
     "idle": "閒置",
     "install": "請在這台電腦上安裝 Codex、Claude Code 或 Antigravity。",
     "installAgent": "安裝 {{agent}}",
-    "installAnother": "安裝其他 Agent",
     "installButton": "安裝",
     "installed": "已安裝",
     "installFailed": "安裝失敗",
     "installing": "安裝中…",
-    "launchFailed": "無法開啟工作階段。請檢查電腦、工作階段名稱及資料夾。",
+    "launchFailed": "無法開啟 Agent 工作階段。請檢查電腦、工作階段名稱及資料夾。",
     "name": "工作階段名稱",
-    "pickComputer": "選擇要在哪部電腦上執行 Agent。",
+    "noAgentsInstalled": "尚未安裝程式設計 Agent",
+    "noComputersDescription": "連接你的 Mac 或 Linux 電腦，即可啟動 Codex、Claude Code 或 Antigravity，串聯本機檔案、6,000+ 應用與雲端電腦。",
+    "noComputersTitle": "在你的電腦上執行程式開發 Agent",
+    "noOnlineComputers": "暫無線上電腦。",
+    "notInstalled": "未安裝",
+    "openSession": "開啟 Agent 工作階段",
     "resume": "繼續 {{name}}",
+    "session": "Agent 工作階段",
+    "sessions": "工作階段",
     "setup": "設定程式設計 Agent",
+    "setupAction": "設定 Agent",
+    "setupBannerDescription": "一鍵安裝 Codex、Claude Code 或 Antigravity，立即搭配本機程式碼庫與 Okou 連接器使用。",
+    "setupBannerTitle": "先安裝一個程式開發 Agent",
     "start": "啟動工作階段",
     "title": "Agent",
-    "unavailable": "無法開啟工作階段。請先在 Agent 選單中查看狀態，再試一次。",
+    "unavailable": "無法開啟此 Agent 工作階段。請先在 Agent 工作階段中查看狀態，再試一次。",
     "working": "執行中"
   },
   "markdown": {
@@ -4926,7 +4943,6 @@
         "experience": "選擇開始方式",
         "industry": "選擇你的領域",
         "ready": "你的第一個任務",
-        "skills": "匯入你的技能",
         "sources": "連接常用工具"
       },
       "experience": {
@@ -5003,21 +5019,16 @@
         "channelsCopy": "繼續在這裡工作，或現在連接聊天工具。",
         "channelsTitle": "選擇聊天工具",
         "connect": "連接",
-        "copyImportPrompt": "複製匯入提示詞",
         "existingPlan": "使用我的 {{provider}} 訂閱",
         "experienceTitle": "選擇開始方式",
         "industryCopy": "我們會推薦適合你的第一個任務。",
         "industryTitle": "選擇你的工作領域",
-        "instructions": "操作說明",
         "newCopy": "讓 Okou 幫你完成第一個任務。",
         "newTitle": "直接使用 Okou",
-        "pasteIntoProvider": "貼到 {{provider}} 並傳送。",
         "permissionsLabel": "權限與隱私",
         "planCopy": "用現有訂閱執行任務。",
         "promptTitle": "你想完成什麼？",
         "readyTitle": "開始你的第一個任務",
-        "skillsCopy": "你可以從電腦匯入儲存在 {{provider}} 裡的技能，也可以稍後再匯入。",
-        "skillsTitle": "匯入你的技能",
         "sourcesCopy": "先連接一個工具，也可以略過，稍後再連接。",
         "startTask": "開始任務"
       },
@@ -5200,56 +5211,6 @@
         "tooLong": "請縮短提示詞或取消選取輸出格式後繼續。輸出指示也會計入字元數上限。",
         "tooManyFiles": "最多可新增 {{max}} 個檔案。貼上的文字仍保留在提示詞中。",
         "uploadFailed": "無法上傳 {{filename}}。貼上的文字已保留為附件。請重試或移除該附件後繼續。"
-      },
-      "skills": {
-        "copied": "已複製",
-        "copy": "將儲存在 {{provider}} 裡的技能匯入 Okou，就能沿用你熟悉的工作方式。你也可以先略過這個步驟，之後再匯入。",
-        "copyError": "無法複製提示詞。",
-        "copyPrompt": "複製提示詞",
-        "guide": {
-          "claudeCode": {
-            "openApp": "開啟 Claude 應用程式，切換到 {{control}} 分頁",
-            "openAppNote": "Code 在你的電腦上執行，所以能讀取你的技能資料夾。",
-            "stayLocal": "確認工作階段已設為 {{control}}",
-            "stayLocalNote": "使用 Chat 或雲端工作階段時，Claude 無法讀取你電腦上的檔案。"
-          },
-          "codex": {
-            "keepOpen": "下方顯示匯入的技能前，請勿關閉 Codex",
-            "openApp": "開啟 Codex 應用程式，點選 {{control}}",
-            "openAppNote": "請使用 Codex 桌面版，才能讀取電腦上的技能資料夾。"
-          },
-          "controls": {
-            "codeTab": "Code",
-            "local": "Local",
-            "newChat": "New chat"
-          },
-          "copy": "複製提示詞",
-          "label": "在哪裡執行提示詞",
-          "paste": "貼上提示詞並送出",
-          "scene": {
-            "claudeArtifacts": "Artifacts",
-            "claudeCustomize": "Customize",
-            "claudeNew": "New",
-            "claudeProjects": "Projects",
-            "codexNoProjects": "No projects",
-            "codexProjects": "Projects"
-          }
-        },
-        "hideFullPrompt": "收合完整提示詞",
-        "importedCopy": "已儲存為 Okou 工作流。",
-        "importedCount_other": "已匯入 {{count}} 個技能 · 等待後續匯入",
-        "importedLabel": "已匯入的技能",
-        "importedTitle": "技能已匯入 Okou",
-        "loadingResults": "正在載入已匯入的技能…",
-        "preparing": "正在準備匯入…",
-        "promptCopy": "執行後，應用程式會讀取電腦上的技能並匯入 Okou。",
-        "promptLabel": "技能匯入提示詞",
-        "promptTitle": "在 {{provider}} 中執行這段提示詞",
-        "resultsError": "無法載入已匯入的技能。",
-        "showFullPrompt": "查看完整提示詞",
-        "startError": "無法開始匯入。",
-        "title": "將現有技能匯入 Okou",
-        "waiting": "匯入的技能會逐一顯示在這裡。"
       },
       "slack": {
         "add": "新增到 Slack",
@@ -5826,14 +5787,14 @@
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "無法載入遠端裝置。",
-    "localAgents": "本機 Agent",
+    "localAgents": "Agent 工作階段",
     "mac": "Mac",
     "memory": "記憶體",
     "moreOptions": "{{name}} 的更多選項",
     "name": "裝置名稱",
     "new": "新增",
     "newDesktop": "新增桌面",
-    "noAgents": "尚無本機 Agent",
+    "noAgents": "尚無 Agent 工作階段",
     "noConnections": "沒有連線",
     "noConnectionsHelp": "新增連線即可存取此裝置。",
     "noMatches": "沒有符合的裝置",
@@ -7186,10 +7147,6 @@
         },
         "title": "技能"
       },
-      "skillImport": {
-        "description": "在儲存技能的應用程式中執行這段提示詞。匯入的技能預設只有你能查看。",
-        "viewWorkflows": "查看技能"
-      },
       "workspace": {
         "copyDescription": "在此工作區建立你自己的私有技能。只會複製你自己的自動化。",
         "copyExists": "你已有同名私有技能，可開啟它繼續編輯。",
@@ -7759,7 +7716,6 @@
       },
       "filter": "篩選工作流程",
       "filters": "篩選",
-      "importedSkillCopy": "已匯入為私人技能。",
       "noResults": "沒有符合的工作流程",
       "noWorkflows": "沒有工作流",
       "open": "開啟{{title}}",
@@ -7781,18 +7737,6 @@
       "withAutomations": "有自動化",
       "withoutAutomations": "無自動化",
       "workspaceShared": "工作區共享"
-    },
-    "skillImport": {
-      "action": "匯入技能",
-      "description": "在儲存技能的應用程式中執行這段提示詞。每個技能都會在 Okou 中儲存為一個私有工作流。",
-      "emptyAction": "從 Claude Code 或 Codex 匯入",
-      "providerLabel": "匯入來源",
-      "source": {
-        "claudeCode": "匯入自 Claude Code",
-        "codex": "匯入自 Codex"
-      },
-      "title": "匯入你的技能",
-      "viewWorkflows": "查看工作流"
     },
     "workspace": {
       "copyDescription": "在此工作區建立你自己的私有工作流程。只會複製你自己的自動化。",

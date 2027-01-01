@@ -1261,8 +1261,7 @@ descriptor. New directories and existing
 directories requiring mutations open lazily during descriptor-bounded
 publication waves—rechecking each existing directory's identity and full
 version before writing—stay pinned through their writes and permission cleanup,
-and close bottom-up as soon as their last operation finishes (on macOS, volume
-`sync_all` barriers run once per batch after all waves complete).
+and close bottom-up as soon as their last operation finishes.
 The native filesystem sender keeps only directory cursors for the current traversal stack.
 During packed reuse, up to four workers can each open one source file at a
 time. Extra workers on both endpoints use only spare descriptor slots.
@@ -1391,17 +1390,17 @@ during writes.
 
 Check skipped versions on both ends at the first commit of a window, before
 any replacements. The receiver holds a decoded block in memory until commit.
-For each published file, flush the stage, set its modification time, sync it,
-and check the pinned parent. Apply the source mode subject to creation defaults
-(umask or inherited permissions) before exclusive creation, retain existing
-access rules on version-checked replacement as in PUT, and leave skipped files
-untouched. On Linux, grouped buffered writes can start writeback with
-`sync_file_range`. Each staged file must still pass `fsync` before the group
-starts publishing. This checks for write errors before replacement without
-requesting a mount-wide flush. It does not guarantee that a new directory
-entry survives power loss. Where available on Linux, create new buffered
-files as unnamed inodes in the destination directory and link them exclusively
-after sync. Other files use private named stages. Recheck each directory and
+For each published file, flush the stage's userspace buffers, set its
+modification time, and check the pinned parent. Apply the source mode subject to
+creation defaults (umask or inherited permissions) before exclusive creation,
+retain existing access rules on version-checked replacement as in PUT, and leave
+skipped files untouched. Unlike standalone PUT—which calls `sync_all` before
+publishing—bulk tree transfers publish atomically via staged `linkat`/`renameat`
+without per-file `fsync` or volume `F_FULLFSYNC`, matching default `rsync`
+writeback durability while guaranteeing no partially written file is exposed at
+the destination path. Where available on Linux, create new buffered files as
+unnamed inodes in the destination directory and link them exclusively. Other
+files use private named stages. Recheck each directory and
 its links on the sender before the commit that publishes or closes it, and
 finish any remaining open-ancestor links and directory times at the last commit,
 after the files. Keep existing directory modes and apply ordinary creation

@@ -2,7 +2,6 @@ import { discardRetiredTaskLink$ } from "../prompt-page/retired-task-link.ts";
 import { startPasskeyCheck$ } from "./onboarding-passkey.ts";
 import { command, computed, type Command } from "ccstate";
 import { createElement, type ComponentType } from "react";
-import { OnboardingSkillsPage } from "../../views/onboarding-sources-first/onboarding-import-pages.tsx";
 import { OnboardingSlackPage } from "../../views/onboarding-sources-first/onboarding-chat-channels-page.tsx";
 import { OnboardingComputerPage } from "../../views/onboarding-sources-first/onboarding-computer-page.tsx";
 import { OnboardingReadyPage } from "../../views/onboarding-sources-first/onboarding-ready-page.tsx";
@@ -38,7 +37,6 @@ import {
   setupOnboardingPromptPage$,
   setupOnboardingPrefillPage$,
 } from "./onboarding-page-setup.ts";
-import { watchOnboardingSkillImport$ } from "./onboarding-skill-import.ts";
 import { watchOnboardingRecommendation$ } from "./onboarding-recommendation.ts";
 import {
   claimSourcesFirstStartEvent$,
@@ -106,16 +104,10 @@ function resolveStep({
   readonly resume: SourcesFirstStep | null;
   readonly hasPlanChoice: boolean;
 }): SourcesFirstStep {
-  // Only the entry route resumes. Old developer drafts and bookmarks used
-  // Skills as the final step, which is now computer setup.
+  // Only the entry route resumes.
   const requested = step === "industry" && resume ? resume : step;
-  if (developer) {
-    if (!hasPlanChoice) {
-      return "experience";
-    }
-    if (requested === "skills") {
-      return "ready";
-    }
+  if (developer && !hasPlanChoice) {
+    return "experience";
   }
   if (steps.includes(requested)) {
     return requested;
@@ -273,17 +265,6 @@ export const setupOnboardingExperiencePage$ = createSourcesFirstPageSetup({
     });
   },
   Page: OnboardingExperiencePage,
-});
-
-export const setupOnboardingSkillsPage$ = createSourcesFirstPageSetup({
-  step: "skills",
-  title: () => {
-    return i18n.t(($) => {
-      return $.onboarding.sourcesFirst.documentTitles.skills;
-    });
-  },
-  Page: OnboardingSkillsPage,
-  watch: [watchOnboardingSkillImport$],
 });
 
 /** Close any prior phone connect dialog before entering the inline step. */

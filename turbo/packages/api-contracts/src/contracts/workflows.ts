@@ -25,14 +25,7 @@ import {
   officialWorkflowParameterBindingSchema,
 } from "./official-workflow-bindings";
 
-import { workflowImportSourceSchema } from "./workflow-import-source";
-
 export { GMAIL_LABEL_NOT_FOUND_ERROR_CODE } from "../validators/workflows";
-
-export {
-  workflowImportSourceSchema,
-  type WorkflowImportSource,
-} from "./workflow-import-source";
 
 const c = initContract();
 
@@ -1301,7 +1294,6 @@ export const workflowSummarySchema = object({
   })
     .nullable()
     .optional(),
-  importSource: workflowImportSourceSchema.nullable(),
 });
 
 const workflowDetailResponseSchema = workflowSummarySchema.extend({

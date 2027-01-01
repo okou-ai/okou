@@ -148,7 +148,7 @@
       },
       "recents": "Terbaru",
       "recentsEmpty": "Belum ada obrolan terbaru",
-      "resizeAgents": "Ubah tinggi area agen",
+      "resizeAgents": "Ubah tinggi area sesi agen",
       "resizeChatList": "Ubah ukuran daftar chat",
       "resizeRecents": "Ubah tinggi obrolan terbaru",
       "searchWorkspace": "Cari ruang kerja",
@@ -165,7 +165,7 @@
         "newProject": "Proyek baru",
         "open": "Tampilkan bilah sisi",
         "openInNewTab": "Buka di tab baru",
-        "searchAgents": "Cari sesi",
+        "searchAgents": "Cari sesi agen",
         "searchChats": "Cari obrolan",
         "searchConnectors": "Cari konektor",
         "skills": "Keahlian",
@@ -790,10 +790,10 @@
     "loading": "Memuat autentikasi",
     "mcp": {
       "agents": {
-        "prompt": "Gunakan Okou untuk menghubungkan Mac mini saya dan periksa apa yang sedang dikerjakan agen pemrograman di proyek toko saya.",
-        "tab": "Agen",
-        "target": "Agen jarak jauh",
-        "title": "Pantau agen dari jarak jauh"
+        "prompt": "Gunakan Okou untuk menghubungkan Mac mini saya dan periksa apa yang sedang dikerjakan sesi agen di proyek toko saya.",
+        "tab": "Sesi agen",
+        "target": "Sesi agen",
+        "title": "Pantau sesi agen"
       },
       "apps": {
         "prompt": "Gunakan Okou untuk menghubungkan Vercel dan periksa apakah deployment produksi terakhir saya berhasil.",
@@ -808,6 +808,7 @@
         "target": "Mac mini",
         "title": "Kendalikan komputer lain"
       },
+      "copyError": "Prompt tidak dapat disalin.",
       "examples": "Contoh tugas",
       "files": {
         "prompt": "Gunakan Okou untuk menghubungkan Mac mini saya dan tampilkan tiga tangkapan layar terbaru di desktopnya.",
@@ -1791,7 +1792,7 @@
       "followupAcceptLabel": "Terima",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "Gunakan",
-      "mentionComputersHint": "Cari chat, artefak, dan komputer…",
+      "mentionComputersHint": "Cari chat, artefak, perangkat, dan sesi agen…",
       "message": "Pesan",
       "modelForThisChat": "Model untuk chat ini",
       "presentationFormat": {
@@ -4781,28 +4782,35 @@
   "localAgent": {
     "alreadyInstalled": "Sudah terinstal?",
     "blocked": "Perlu masukan",
-    "change": "Ubah",
     "check": "Periksa lagi",
     "choose": "Pilih agen untuk {{computer}}.",
+    "codingAgents": "Agen pemrograman",
+    "computer": "Komputer",
     "confirm": "Akhiri {{name}} di komputer ini? Tugas yang sedang berjalan akan terhenti.",
-    "create": "Sesi baru",
+    "create": "Sesi agen baru",
     "cwd": "Folder kerja",
     "done": "Siap",
-    "empty": "Mulai sesi atau lanjutkan sesi dari menu Agen.",
-    "end": "Akhiri sesi",
+    "empty": "Mulai sesi agen atau lanjutkan sesi yang sudah berakhir.",
+    "end": "Akhiri sesi agen",
     "error": "Kesalahan",
     "format": "Awali dengan huruf kecil. Gunakan a-z, angka, - atau _. Nama seperti t1 sudah dicadangkan.",
-    "history": "Sesi yang berakhir",
+    "highlightAgentsDescription": "Jalankan Codex, Claude Code, atau Antigravity dari satu tempat.",
+    "highlightAgentsTitle": "Agen coding apa saja",
+    "highlightControlDescription": "Mulai, pantau, dan lanjutkan sesi lokal dari perangkat mana saja.",
+    "highlightControlTitle": "Komputer Anda, di mana saja",
+    "highlightMcpDescription": "Gunakan konektor ruang kerja dan alat cloud di dalam sesi lokal.",
+    "highlightMcpTitle": "Satu MCP, 6.000+ aplikasi",
+    "history": "Sesi agen yang berakhir",
     "home": {
       "all": "Lihat semua",
       "explore": "Jelajahi fitur",
       "failed": "Belum disinkronkan",
       "hide": "Sembunyikan fitur",
       "less": "Ciutkan",
-      "noResults": "Tidak ada sesi yang cocok",
+      "noResults": "Tidak ada sesi agen yang cocok",
       "offline": "Offline",
       "pending": "{{n}} perlu ditangani",
-      "search": "Cari sesi, komputer, folder, atau alat",
+      "search": "Cari sesi agen, perangkat, folder, atau alat",
       "syncing": "Menyinkronkan…",
       "title": "Sesi agen",
       "unknown": "Tidak diketahui",
@@ -4811,19 +4819,28 @@
     "idle": "Diam",
     "install": "Instal Codex, Claude Code, atau Antigravity di komputer ini.",
     "installAgent": "Instal {{agent}}",
-    "installAnother": "Instal agen lain",
     "installButton": "Instal",
     "installed": "Terinstal",
     "installFailed": "Instalasi gagal",
     "installing": "Menginstal…",
-    "launchFailed": "Sesi tidak dapat dibuka. Periksa komputer, nama sesi, dan folder.",
+    "launchFailed": "Sesi agen tidak dapat dibuka. Periksa komputer, nama sesi, dan folder.",
     "name": "Nama sesi",
-    "pickComputer": "Pilih komputer untuk menjalankan agen Anda.",
+    "noAgentsInstalled": "Belum ada agen pemrograman yang terinstal",
+    "noComputersDescription": "Hubungkan komputer Mac atau Linux Anda untuk menjalankan Codex, Claude Code, atau Antigravity dengan file lokal, 6.000+ aplikasi, dan komputer cloud.",
+    "noComputersTitle": "Jalankan agen coding di komputer Anda",
+    "noOnlineComputers": "Tidak ada komputer yang online.",
+    "notInstalled": "Belum terinstal",
+    "openSession": "Buka sesi agen",
     "resume": "Lanjutkan {{name}}",
+    "session": "Sesi agen",
+    "sessions": "Sesi",
     "setup": "Siapkan agen pemrograman",
+    "setupAction": "Siapkan agen",
+    "setupBannerDescription": "Instal satu klik untuk Codex, Claude Code, atau Antigravity — siap untuk repo lokal dan konektor Okou Anda.",
+    "setupBannerTitle": "Instal agen coding untuk memulai",
     "start": "Mulai sesi",
     "title": "Agen",
-    "unavailable": "Sesi tidak dapat dibuka. Periksa menu Agen sebelum mencoba lagi.",
+    "unavailable": "Sesi agen ini tidak dapat dibuka. Periksa statusnya di Sesi agen sebelum mencoba lagi.",
     "working": "Bekerja"
   },
   "markdown": {
@@ -4926,7 +4943,6 @@
         "experience": "Pilih cara memulai",
         "industry": "Pilih bidang Anda",
         "ready": "Tugas pertama Anda",
-        "skills": "Impor skill Anda",
         "sources": "Hubungkan alat kerja"
       },
       "experience": {
@@ -5003,21 +5019,16 @@
         "channelsCopy": "Tetap bekerja di sini, atau hubungkan aplikasi chat sekarang.",
         "channelsTitle": "Pilih aplikasi chat",
         "connect": "Hubungkan",
-        "copyImportPrompt": "Salin prompt impor",
         "existingPlan": "Gunakan paket {{provider}} saya",
         "experienceTitle": "Pilih cara memulai",
         "industryCopy": "Kami akan menyarankan tugas pertama yang sesuai.",
         "industryTitle": "Pilih bidang kerja",
-        "instructions": "Petunjuk",
         "newCopy": "Dapatkan bantuan untuk tugas pertama.",
         "newTitle": "Mulai dengan Okou",
-        "pasteIntoProvider": "Tempel di {{provider}} lalu kirim.",
         "permissionsLabel": "Izin dan privasi",
         "planCopy": "Jalankan tugas dengan langganan Anda.",
         "promptTitle": "Apa yang ingin diselesaikan?",
         "readyTitle": "Mulai tugas pertama",
-        "skillsCopy": "Punya skill di {{provider}}? Impor dari komputer Anda, atau lakukan nanti.",
-        "skillsTitle": "Impor skill Anda",
         "sourcesCopy": "Hubungkan satu alat, atau lewati dan hubungkan nanti.",
         "startTask": "Mulai tugas"
       },
@@ -5200,56 +5211,6 @@
         "tooLong": "Persingkat prompt atau hapus pilihan format output untuk melanjutkan. Batas ini mencakup instruksi output.",
         "tooManyFiles": "Anda dapat melampirkan hingga {{max}} file. Teks yang Anda tempel tetap ada di prompt.",
         "uploadFailed": "{{filename}} tidak dapat diunggah. Teks yang Anda tempel tetap tersedia sebagai lampiran. Coba lagi atau hapus lampiran sebelum melanjutkan."
-      },
-      "skills": {
-        "copied": "Tersalin",
-        "copy": "Jika Anda telah menyimpan skill di {{provider}}, impor agar Okou dapat mengikuti cara kerja Anda. Anda bisa melewati langkah ini dan mengimpornya nanti.",
-        "copyError": "Prompt tidak dapat disalin.",
-        "copyPrompt": "Salin prompt",
-        "guide": {
-          "claudeCode": {
-            "openApp": "Buka aplikasi Claude dan beralih ke tab {{control}}",
-            "openAppNote": "Code berjalan di komputer Anda, jadi bisa membaca folder skill Anda.",
-            "stayLocal": "Tetap gunakan sesi {{control}}",
-            "stayLocalNote": "Chat dan sesi cloud tidak bisa melihat file di komputer Anda."
-          },
-          "codex": {
-            "keepOpen": "Biarkan Codex tetap terbuka hingga skill Anda muncul di bawah ini",
-            "openApp": "Buka aplikasi Codex dan mulai {{control}}",
-            "openAppNote": "Gunakan aplikasi di komputer Anda agar bisa membaca folder skill Anda."
-          },
-          "controls": {
-            "codeTab": "Code",
-            "local": "Local",
-            "newChat": "New chat"
-          },
-          "copy": "Salin prompt",
-          "label": "Tempat menjalankan prompt",
-          "paste": "Tempel prompt lalu kirim",
-          "scene": {
-            "claudeArtifacts": "Artifacts",
-            "claudeCustomize": "Customize",
-            "claudeNew": "New",
-            "claudeProjects": "Projects",
-            "codexNoProjects": "No projects",
-            "codexProjects": "Projects"
-          }
-        },
-        "hideFullPrompt": "Sembunyikan prompt lengkap",
-        "importedCopy": "Disimpan sebagai alur kerja di Okou.",
-        "importedCount_other": "{{count}} diimpor · menunggu skill lain",
-        "importedLabel": "Skill yang diimpor",
-        "importedTitle": "Skill Anda sudah ada di Okou",
-        "loadingResults": "Memuat skill yang diimpor…",
-        "preparing": "Membuka sesi impor Anda…",
-        "promptCopy": "Prompt ini membaca skill yang tersimpan di komputer Anda dan mengimpornya ke Okou.",
-        "promptLabel": "Prompt impor skill",
-        "promptTitle": "Jalankan prompt ini di {{provider}}",
-        "resultsError": "Skill yang diimpor tidak dapat dimuat.",
-        "showFullPrompt": "Tampilkan prompt lengkap",
-        "startError": "Sesi impor tidak dapat dibuka.",
-        "title": "Impor skill Anda ke Okou",
-        "waiting": "Skill yang diimpor muncul di sini."
       },
       "slack": {
         "add": "Tambahkan ke Slack",
@@ -5826,14 +5787,14 @@
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "Perangkat jarak jauh tidak dapat dimuat.",
-    "localAgents": "Agen lokal",
+    "localAgents": "Sesi agen",
     "mac": "Mac",
     "memory": "Memori",
     "moreOptions": "Opsi lainnya untuk {{name}}",
     "name": "Nama perangkat",
     "new": "Baru",
     "newDesktop": "Desktop baru",
-    "noAgents": "Tidak ada agen lokal",
+    "noAgents": "Tidak ada sesi agen",
     "noConnections": "Tidak ada koneksi",
     "noConnectionsHelp": "Tambahkan koneksi untuk menjangkau perangkat ini.",
     "noMatches": "Tidak ada perangkat yang cocok",
@@ -7186,10 +7147,6 @@
         },
         "title": "Skill"
       },
-      "skillImport": {
-        "description": "Jalankan prompt ini di aplikasi tempat Anda menyimpan skill. Secara default, skill yang diimpor bersifat pribadi.",
-        "viewWorkflows": "Lihat skill"
-      },
       "workspace": {
         "copyDescription": "Buat skill pribadi Anda di ruang kerja ini. Hanya otomatisasi Anda yang disalin.",
         "copyExists": "Anda sudah memiliki skill pribadi dengan nama ini. Buka untuk melanjutkan.",
@@ -7759,7 +7716,6 @@
       },
       "filter": "Filter alur kerja",
       "filters": "Filter",
-      "importedSkillCopy": "Diimpor sebagai skill pribadi.",
       "noResults": "Tidak ada alur kerja yang cocok",
       "noWorkflows": "Tidak ada alur kerja",
       "open": "Buka {{title}}",
@@ -7781,18 +7737,6 @@
       "withAutomations": "Dengan otomatisasi",
       "withoutAutomations": "Tanpa otomatisasi",
       "workspaceShared": "Dibagikan di ruang kerja"
-    },
-    "skillImport": {
-      "action": "Impor skill",
-      "description": "Jalankan prompt ini di aplikasi tempat Anda menyimpan skill. Setiap skill akan menjadi alur kerja pribadi.",
-      "emptyAction": "Impor dari Claude Code atau Codex",
-      "providerLabel": "Impor dari",
-      "source": {
-        "claudeCode": "Diimpor dari Claude Code",
-        "codex": "Diimpor dari Codex"
-      },
-      "title": "Impor skill Anda",
-      "viewWorkflows": "Lihat alur kerja"
     },
     "workspace": {
       "copyDescription": "Buat alur kerja pribadi Anda di ruang kerja ini. Hanya otomatisasi Anda yang disalin.",

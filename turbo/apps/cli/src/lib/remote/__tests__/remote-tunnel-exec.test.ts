@@ -16,6 +16,7 @@ import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { startTunnelSession } from "@okouai/core/node-tunnel/session";
 import type { IrohV3Dial } from "@okouai/core/node-tunnel/v3/local";
+import { createRemoteCommand } from "../../../commands/remote";
 import {
   desktop,
   tickets,
@@ -610,7 +611,7 @@ exec /bin/cat
     });
     const result = await run("read", "--name", "home");
     expect(result.code).toBe(1);
-    expect(result.stderr).toContain("changed");
+    expect(result.stderr).toContain("Agent session changed");
     expect(result.stdout).toBe("");
   });
 
@@ -622,8 +623,26 @@ exec /bin/cat
     });
     const result = await run("send", "--name", "home", "--text", "hi");
     expect(result.code).toBe(1);
-    expect(result.stderr).toContain("blocked");
+    expect(result.stderr).toContain("Agent session home is blocked");
     expect(input).toEqual([]);
+  });
+
+  it("describes remote agent commands and missing targets using agent session wording", async () => {
+    const agent = createRemoteCommand().commands.find((cmd) => {
+      return cmd.name() === "agent";
+    });
+    expect(agent?.helpInformation()).toContain("live agent sessions");
+    const run = await localAgent(() => {
+      return { ...home, name: "other" };
+    });
+    const invalid = await run("status", "--name", "/bad/path");
+    expect(invalid.code).toBe(1);
+    expect(invalid.stderr).toContain("Supply an exact agent session name");
+    const missing = await run("status", "--name", "home");
+    expect(missing.code).toBe(1);
+    expect(missing.stderr).toContain(
+      "No matching live agent session named home.",
+    );
   });
 
   it("does not repeat a send when the connection drops after input", async () => {

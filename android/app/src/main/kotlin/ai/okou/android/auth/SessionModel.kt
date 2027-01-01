@@ -5,7 +5,6 @@ import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.WorkspaceForYouResponses
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.InterruptibleRetryWait
-import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.api.readWithBoundedRetry
@@ -76,8 +75,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 enum class SessionStage {
     Restoring,
@@ -230,8 +227,8 @@ enum class SessionEntryFailure {
 }
 
 private sealed interface WorkspaceEntry {
-    // Creation has no target ID until the server returns it.
-    data object Creating : WorkspaceEntry
+    // Hold external launches until the opening or a picker action has a target.
+    data object Resolving : WorkspaceEntry
 }
 
 private class EntrySelection(
@@ -245,11 +242,6 @@ private class EntrySelection(
             current.sessionId == session.sessionId &&
             current.userId == session.userId &&
             current.workspaceId == workspaceId
-}
-
-private class SessionWorkspaceSetupState(val sessionKey: Pair<String, String>) {
-    var pendingCreatedWorkspace: WorkspaceMembership? = null
-    var creationDenied: Boolean = false
 }
 
 private class WorkspaceActionEffect(
@@ -323,7 +315,7 @@ class SessionModel(
     private var presentation: ViewModelStore? = null
     private var requiredUpdate = false
     private var workspaceEntry: WorkspaceEntry? = null
-    private var workspaceSetup: SessionWorkspaceSetupState? = null
+    private val workspaceSelection = WorkspaceSelection(authentication, defaultWorkspaceName)
     private var workspaceSwitchJob: Job? = null
     private val externalSwitches =
         ExternalWorkspaceSwitches(
@@ -479,7 +471,7 @@ class SessionModel(
                 is InitialWorkspaceEntry -> entry.route(activation)
                 // Let a picker action finish before checking a chat against its result.
                 is EntrySelection,
-                WorkspaceEntry.Creating -> Unit
+                WorkspaceEntry.Resolving -> Unit
                 null -> activation.start()
             }
         }
@@ -701,7 +693,7 @@ class SessionModel(
         observed = snapshot
         if (resetWorkspaceMemory) {
             clearWorkspaceMemory()
-            workspaceSetup = null
+            workspaceSelection.resetSignIn()
         }
         retire(retainWorkspaceMemory = !resetWorkspaceMemory)
         when {
@@ -878,7 +870,7 @@ class SessionModel(
                 ) ?: return
             val memberships = selected.memberships
             val role = selected.role
-            if (checkingFrom != null) sessionSetup(session)?.creationDenied = false
+            if (checkingFrom != null) workspaceSelection.accessRechecked(session)
             membershipsComplete = !selected.hasPermissions
             if (identity != null && role == null && checkingFrom == null) {
                 returnToPickerAfterRemoval(snapshot, memberships)
@@ -893,7 +885,11 @@ class SessionModel(
                 val invitations = authentication.pendingInvitations(session)
                 preparation.ensureCurrent()
                 resolveWorkspaceEntry(
-                    EntryWorkspaces(memberships, invitations, canCreateWorkspace(session)),
+                    EntryWorkspaces(
+                        memberships,
+                        invitations,
+                        workspaceSelection.canCreateWorkspace(session),
+                    ),
                 )
                 return
             }
@@ -917,42 +913,111 @@ class SessionModel(
         private suspend fun resolveWorkspaceEntry(entry: EntryWorkspaces) {
             val automaticEntryAllowed = startup?.allowsAutomaticEntry() == true
             preparation.ensureCurrent()
-            workspaceEntry = null
             // Signing out also releases the chat wait. Keep progress or rejection visible.
             val state = mutable.value
             val entryFeedback = state.entryFailure?.takeIf { it == SessionEntryFailure.SignOut }
-            val decision =
-                WorkspaceEntryPolicy.initial(
-                    entry,
-                    automaticEntryAllowed,
-                    signingOut = state.signingOut,
-                    signOutFailed = entryFeedback != null,
-                    pendingCreatedWorkspace = sessionSetup(session)?.pendingCreatedWorkspace,
-                )
-            when (decision) {
-                WorkspaceEntryPolicy.ShowPicker ->
+            workspaceEntry = WorkspaceEntry.Resolving
+            val choice =
+                try {
+                    workspaceSelection.resolve(
+                        session,
+                        entry,
+                        automaticEntryAllowed,
+                        signingOut = state.signingOut,
+                        signOutFailed = entryFeedback != null,
+                        isCurrent = { generation == ticket },
+                    )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    setupFailed(error, null)
+                    return
+                }
+            when (choice) {
+                is WorkspaceChoice.Picker -> {
+                    workspaceEntry = null
+                    if (choice.afterConflict) {
+                        reconcile(authentication.state.value)
+                        if (!acceptsAction(ticket)) return
+                        retire()
+                    }
                     publishSessionState(
                         SessionUiState(
-                            ticket,
+                            generation,
                             SessionStage.ChooseWorkspace,
-                            memberships = entry.memberships,
-                            invitations = entry.invitations,
-                            canCreateWorkspace = entry.canCreateWorkspace,
+                            memberships = choice.entry.memberships,
+                            invitations = choice.entry.invitations,
+                            canCreateWorkspace = choice.entry.canCreateWorkspace,
                             entryFailure = selection?.failure ?: entryFeedback,
-                            entryPageGeneration = checkingFrom?.entryPageGeneration ?: ticket,
+                            entryPageGeneration = checkingFrom?.entryPageGeneration ?: generation,
                         ),
                     )
-                is WorkspaceEntryPolicy.Select ->
-                    autoSelectInitialWorkspace(
+                }
+                is WorkspaceChoice.Activate -> activateInitialWorkspace(choice, entry)
+            }
+        }
+
+        private suspend fun activateInitialWorkspace(
+            choice: WorkspaceChoice.Activate,
+            entry: EntryWorkspaces,
+        ) {
+            val picker =
+                SessionUiState(
+                    ticket,
+                    SessionStage.ChooseWorkspace,
+                    memberships = listOf(choice.membership),
+                    canCreateWorkspace =
+                        if (choice.fromSetup) workspaceSelection.canCreateWorkspace(choice.session)
+                        else entry.canCreateWorkspace,
+                    entryPageGeneration = ticket,
+                )
+            val failure =
+                if (choice.fromSetup) SessionEntryFailure.Create else SessionEntryFailure.Selection
+            try {
+                activateEntryWorkspace(
+                    ticket,
+                    choice.session,
+                    choice.membership.id,
+                    picker,
+                    failure,
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (choice.fromSetup) {
+                    setupFailed(error, choice.membership)
+                } else {
+                    if (generation == ticket) reconcile(authentication.state.value)
+                    if (acceptsAction(ticket)) restoreEntryPicker(picker, failure)
+                }
+            }
+        }
+
+        private fun setupFailed(error: Exception, target: WorkspaceMembership?) {
+            if (generation == ticket) reconcile(authentication.state.value)
+            if (!acceptsAction(ticket)) return
+            if (error is WorkspaceCreationForbiddenException) {
+                workspaceSelection.creationDenied(session)
+                retire()
+                publishSessionState(
+                    SessionUiState(
+                        generation,
+                        SessionStage.ChooseWorkspace,
+                        canCreateWorkspace = false,
+                        entryPageGeneration = generation,
+                    ),
+                )
+            } else {
+                restoreEntryPicker(
+                    SessionUiState(
                         ticket,
-                        session,
-                        decision.membership,
-                        entry.canCreateWorkspace,
-                    )
-                WorkspaceEntryPolicy.Create ->
-                    setUpInitialWorkspace(ticket, session, pending = null)
-                is WorkspaceEntryPolicy.ResumeCreation ->
-                    setUpInitialWorkspace(ticket, session, decision.membership)
+                        SessionStage.ChooseWorkspace,
+                        memberships = listOfNotNull(target),
+                        canCreateWorkspace = workspaceSelection.canCreateWorkspace(session),
+                        entryPageGeneration = ticket,
+                    ),
+                    SessionEntryFailure.Create,
+                )
             }
         }
 
@@ -1021,7 +1086,7 @@ class SessionModel(
                     stage = SessionStage.LoadingWorkspace,
                     working = true,
                     memberships = memberships,
-                    canCreateWorkspace = canCreateWorkspace(session),
+                    canCreateWorkspace = workspaceSelection.canCreateWorkspace(session),
                     opening = opened,
                     checkingWorkspace = false,
                 ),
@@ -1073,44 +1138,15 @@ class SessionModel(
         snapshot: AuthenticationState,
         verification: CompletableDeferred<Unit>? = null,
     ): WorkspaceSession {
-        val session = checkNotNull(snapshot.session)
-        val reverification = SessionReverification(viewModelScope)
-        return factory
-            .create(
-                identity,
-                object : WorkspaceTokenProvider {
-                    private val renewal = Mutex()
-
-                    override suspend fun reverify(required: suspend () -> Boolean) {
-                        verification?.await()
-                        requireCurrent(ticket, snapshot)
-                        val needsVerification = required()
-                        requireCurrent(ticket, snapshot)
-                        if (needsVerification) reverification.verify(authentication, session)
-                        currentCoroutineContext().ensureActive()
-                        requireCurrent(ticket, snapshot)
-                    }
-
-                    override suspend fun token(): String? = whileCurrent {
-                        authentication.token(session)
-                    }
-
-                    override suspend fun renew(rejectedToken: String): String? = renewal.withLock {
-                        token()?.takeIf { it != rejectedToken }
-                            ?: whileCurrent { authentication.renewToken(session) }
-                    }
-
-                    private suspend fun whileCurrent(read: suspend () -> String?): String? {
-                        verification?.await()
-                        requireCurrent(ticket, snapshot)
-                        val credential = read()
-                        currentCoroutineContext().ensureActive()
-                        requireCurrent(ticket, snapshot)
-                        return credential
-                    }
-                },
+        val credentials =
+            WorkspaceCredentials(
+                authentication = authentication,
+                session = checkNotNull(snapshot.session),
+                scope = viewModelScope,
+                verification = verification,
+                requireCurrent = { requireCurrent(ticket, snapshot) },
             )
-            .also { workspace = it }
+        return factory.create(identity, credentials).also { workspace = it }
     }
 
     private fun ViewModelStore.chatModels(
@@ -1221,146 +1257,11 @@ class SessionModel(
                     EntryWorkspaces(
                         memberships = resolvedMemberships,
                         invitations = resolvedInvitations,
-                        canCreateWorkspace = canCreateWorkspace(session),
+                        canCreateWorkspace = workspaceSelection.canCreateWorkspace(session),
                     )
                 }
             },
         ) ?: throw CancellationException("Workspace entry retired")
-    }
-
-    private suspend fun autoSelectInitialWorkspace(
-        ticket: Long,
-        session: NativeSession,
-        target: WorkspaceMembership,
-        canCreateWorkspace: Boolean,
-    ) {
-        val picker =
-            SessionUiState(
-                ticket,
-                SessionStage.ChooseWorkspace,
-                memberships = listOf(target),
-                canCreateWorkspace = canCreateWorkspace,
-                entryPageGeneration = ticket,
-            )
-        try {
-            activateEntryWorkspace(
-                ticket,
-                session,
-                target.id,
-                picker,
-                SessionEntryFailure.Selection,
-            )
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            if (generation == ticket) reconcile(authentication.state.value)
-            if (acceptsAction(ticket)) restoreEntryPicker(picker, SessionEntryFailure.Selection)
-        }
-    }
-
-    private suspend fun setUpInitialWorkspace(
-        ticket: Long,
-        session: NativeSession,
-        pending: WorkspaceMembership?,
-    ) {
-        workspaceEntry = WorkspaceEntry.Creating
-        val setup = requireSessionSetup(session)
-        var target = pending
-        try {
-            target = target ?: createInitialWorkspace(ticket, session, setup) ?: return
-            val liveSession = currentEntrySession(ticket, session) ?: return
-            val picker =
-                SessionUiState(
-                    ticket,
-                    SessionStage.ChooseWorkspace,
-                    memberships = listOf(target),
-                    canCreateWorkspace = canCreateWorkspace(liveSession),
-                    entryPageGeneration = ticket,
-                )
-            activateEntryWorkspace(
-                ticket,
-                liveSession,
-                target.id,
-                picker,
-                SessionEntryFailure.Create,
-            )
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            if (generation == ticket) reconcile(authentication.state.value)
-            if (acceptsAction(ticket)) {
-                if (error is WorkspaceCreationForbiddenException) {
-                    setup.creationDenied = true
-                    retire()
-                    publishSessionState(
-                        SessionUiState(
-                            generation,
-                            SessionStage.ChooseWorkspace,
-                            canCreateWorkspace = false,
-                            entryPageGeneration = generation,
-                        ),
-                    )
-                } else {
-                    val liveSession = observed?.session
-                    restoreEntryPicker(
-                        SessionUiState(
-                            ticket,
-                            SessionStage.ChooseWorkspace,
-                            memberships = listOfNotNull(target),
-                            canCreateWorkspace = liveSession?.let(::canCreateWorkspace) ?: true,
-                            entryPageGeneration = ticket,
-                        ),
-                        SessionEntryFailure.Create,
-                    )
-                }
-            }
-        }
-    }
-
-    private suspend fun createInitialWorkspace(
-        ticket: Long,
-        session: NativeSession,
-        setup: SessionWorkspaceSetupState,
-    ): WorkspaceMembership? {
-        suspend fun create(expected: NativeSession, deterministicSlug: Boolean) =
-            authentication
-                .createWorkspace(expected, defaultWorkspaceName(), deterministicSlug)
-                .also { setup.pendingCreatedWorkspace = it }
-
-        try {
-            return create(session, deterministicSlug = true)
-        } catch (_: WorkspaceSlugConflictException) {
-            val liveSession = currentEntrySession(ticket, session) ?: return null
-            val memberships = authentication.memberships(liveSession)
-            val current = currentEntrySession(ticket, session) ?: return null
-            return when (val decision = WorkspaceEntryPolicy.afterSlugConflict(memberships)) {
-                is WorkspaceEntryPolicy.Select -> decision.membership
-                WorkspaceEntryPolicy.CreateWithRandomSlug ->
-                    create(current, deterministicSlug = false)
-                WorkspaceEntryPolicy.ShowPicker -> {
-                    reconcile(authentication.state.value)
-                    if (!acceptsAction(ticket)) return null
-                    val canCreate = canCreateWorkspace(current)
-                    retire()
-                    publishSessionState(
-                        SessionUiState(
-                            generation,
-                            SessionStage.ChooseWorkspace,
-                            memberships = memberships,
-                            canCreateWorkspace = canCreate,
-                            entryPageGeneration = generation,
-                        ),
-                    )
-                    null
-                }
-            }
-        }
-    }
-
-    private suspend fun currentEntrySession(ticket: Long, session: NativeSession): NativeSession? {
-        currentCoroutineContext().ensureActive()
-        if (generation != ticket) return null
-        return authentication.state.value.session?.takeIf { it.sameSignIn(session) }
     }
 
     private fun NativeSession.workspaceIdentity() = workspaceId?.let {
@@ -1412,7 +1313,7 @@ class SessionModel(
                     setUiState(
                         mutable.value.copy(
                             memberships = memberships,
-                            canCreateWorkspace = canCreateWorkspace(session),
+                            canCreateWorkspace = workspaceSelection.canCreateWorkspace(session),
                         ),
                     )
                     if (includeInvitations) {
@@ -1474,7 +1375,7 @@ class SessionModel(
                 mutable.value.copy(
                     stage = SessionStage.ChooseWorkspace,
                     invitations = invitations,
-                    canCreateWorkspace = canCreateWorkspace(session),
+                    canCreateWorkspace = workspaceSelection.canCreateWorkspace(session),
                     working = false,
                 ),
             )
@@ -1602,7 +1503,7 @@ class SessionModel(
                 onFailure,
             )
         val sharing = store.workspaceSharing(owner, opened.history, authorized, onFailure)
-        workspaceSetup?.pendingCreatedWorkspace = null
+        workspaceSelection.workspaceReady()
         setUiState(
             mutable.value.copy(
                 stage = SessionStage.Ready,
@@ -1664,20 +1565,6 @@ class SessionModel(
             },
             retryStartup = retryStartup,
         )
-
-    private fun sessionSetup(session: NativeSession): SessionWorkspaceSetupState? =
-        workspaceSetup?.takeIf {
-            it.sessionKey == (session.userId to session.sessionId)
-        }
-
-    private fun requireSessionSetup(session: NativeSession): SessionWorkspaceSetupState {
-        val key = session.userId to session.sessionId
-        return workspaceSetup?.takeIf { it.sessionKey == key }
-            ?: SessionWorkspaceSetupState(key).also { workspaceSetup = it }
-    }
-
-    private fun canCreateWorkspace(session: NativeSession): Boolean =
-        sessionSetup(session)?.creationDenied != true && authentication.canCreateWorkspace(session)
 
     private fun current(ticket: Long, snapshot: AuthenticationState): Boolean =
         ticket == generation &&
@@ -1975,7 +1862,7 @@ class SessionModel(
                     val current = mutable.value
                     val canCreate =
                         if (error is WorkspaceCreationForbiddenException) {
-                            requireSessionSetup(session).creationDenied = true
+                            workspaceSelection.creationDenied(session)
                             false
                         } else current.canCreateWorkspace
                     val failedWorkspaceId =
@@ -2009,7 +1896,7 @@ class SessionModel(
         retire()
         val ticket = generation
         workspaceEntry =
-            if (workspaceId == null) WorkspaceEntry.Creating
+            if (workspaceId == null) WorkspaceEntry.Resolving
             else EntrySelection(session, workspaceId, previous, failure)
         setUiState(SessionUiState(generation, SessionStage.LoadingWorkspace, working = true))
         launchOperation {
@@ -2036,7 +1923,7 @@ class SessionModel(
                 if (acceptsAction(ticket)) {
                     val canCreate =
                         if (error is WorkspaceCreationForbiddenException) {
-                            requireSessionSetup(session).creationDenied = true
+                            workspaceSelection.creationDenied(session)
                             false
                         } else previous.canCreateWorkspace
                     restoreEntryPicker(

@@ -1535,11 +1535,6 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
-    module: "skill-import",
-    contracts: ["skillImportSessionsContract", "skillImportSkillsContract"],
-    bindings: [],
-  },
-  {
     module: "slack-channels",
     contracts: ["slackChannelsContract"],
     bindings: [],
@@ -1752,11 +1747,6 @@ export const clientContractImportManifest = [
         name: "GMAIL_LABEL_NOT_FOUND_ERROR_CODE",
         source: "validators/workflows",
         imported: "GMAIL_LABEL_NOT_FOUND_ERROR_CODE",
-      },
-      {
-        name: "workflowImportSourceSchema",
-        source: "contracts/workflow-import-source",
-        imported: "workflowImportSourceSchema",
       },
     ],
   },

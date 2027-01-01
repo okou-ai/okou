@@ -490,7 +490,6 @@ private fun String.ruleIdFromEditorFocusKey(): String? = takeIf {
 
 @Composable
 private fun WorkflowCatalogHeaderRow(
-    onImport: () -> Unit,
     @StringRes heading: Int,
     canCreate: Boolean,
     canNavigate: Boolean,
@@ -523,12 +522,6 @@ private fun WorkflowCatalogHeaderRow(
         )
         // Keep the heading at the start and trailing actions at the end, even on a wrapped line.
         Spacer(Modifier.weight(1f))
-        OkouActionButton(
-            label = stringResource(R.string.workflow_import),
-            onClick = onImport,
-            enabled = actionEnabled,
-            treatment = OkouActionTreatment.Text,
-        )
         OkouActionButton(
             label = stringResource(R.string.workflow_new),
             onClick = onCreate,
@@ -632,7 +625,6 @@ fun WorkflowCatalogBody(
     filterFocus: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
-    if (model != null) key(model) { WorkflowImportDialog(model.imports) }
     val inputEnabled = state.editing == null
     val restoreRow = returnFocus.pending?.rowKey
     val resumed = rememberDestinationResumed()
@@ -736,7 +728,6 @@ fun WorkflowCatalogBody(
             rows.isNotEmpty()
     val headerRow: @Composable () -> Unit = {
         WorkflowCatalogHeaderRow(
-            onImport = { model?.imports?.open() },
             heading = leadingHeading,
             canCreate = canCreate,
             canNavigate = canNavigate,

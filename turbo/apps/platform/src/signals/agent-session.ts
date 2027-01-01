@@ -10,6 +10,10 @@ type Installation = { agent: Agent; status: "pending" | "failed" };
 
 export type Catalog = AgentCatalog & { latency?: number };
 
+function isConnectedPhase(phase: AgentPhase) {
+  return phase === "empty" || phase === "ready" || phase === "unavailable";
+}
+
 export function createAgentCatalog(
   catalog$: State<Catalog>,
   phase$: State<AgentPhase> | Computed<AgentPhase>,
@@ -25,7 +29,7 @@ export function createAgentCatalog(
   const requestInstall$ = command(({ get, set }, agent: Agent) => {
     const catalog = get(catalog$);
     if (
-      get(phase$) !== "empty" ||
+      !isConnectedPhase(get(phase$)) ||
       !catalog.canInstall ||
       get(operation$) === "checking" ||
       get(installation$)?.status === "pending"
@@ -48,7 +52,9 @@ export function createAgentCatalog(
         operation$,
         done ? null : { agent: installation.agent, status: "failed" },
       );
-      return done && get(phase$) === "empty" ? installation.agent : undefined;
+      return done && isConnectedPhase(get(phase$))
+        ? installation.agent
+        : undefined;
     },
   );
 
@@ -84,7 +90,7 @@ export function createAgentCatalog(
     requestInstall$,
     checkAgents$: command(({ get, set }) => {
       if (
-        get(phase$) === "empty" &&
+        isConnectedPhase(get(phase$)) &&
         get(operation$) !== "checking" &&
         get(installation$)?.status !== "pending"
       ) {

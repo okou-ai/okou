@@ -325,10 +325,7 @@ function SubscriptionPlanCard({
   );
 }
 
-/**
- * One question for both halves of the same decision: an answer names the plan
- * the work should run on, and whether this person has skills to bring over.
- */
+/** Names the plan the work should run on. */
 export function OnboardingExperiencePage() {
   const { t } = useTranslation();
   const answerExperience = useSet(answerSourcesFirstExperience$);

@@ -312,30 +312,6 @@ fn preserve_access(target: &Path, stage: BorrowedFd<'_>, old: &rustix::fs::Stat)
     apply_preserved_mode(stage, &new, old)
 }
 
-/// Apply access preservation against the inspected destination before `fsync()`
-/// on Linux tree overwrites so `fchmod` is flushed in the same journal commit.
-/// Final publication still rechecks the full `FileVersion` (including `ctime`)
-/// under `PUBLICATION`.
-#[cfg(target_os = "linux")]
-pub(super) fn preserve_access_for_tree(
-    target: &Path,
-    stage: BorrowedFd<'_>,
-    old: &rustix::fs::Stat,
-) -> Result<()> {
-    let new = check_stage_and_owner(stage, old)?;
-    match rustix::fs::lgetxattr_query(target, "system.posix_acl_access") {
-        Err(rustix::io::Errno::NOENT) => {
-            return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
-        }
-        other => require_no_acl(other)?,
-    }
-    require_no_acl(rustix::fs::fgetxattr_query(
-        stage,
-        "system.posix_acl_access",
-    ))?;
-    apply_preserved_mode(stage, &new, old)
-}
-
 enum PublishTarget<'a> {
     Create,
     Replace,
@@ -385,6 +361,16 @@ fn publish_entry(
         },
         Err(err) => return Err(err.into()),
     };
+    match mode {
+        PublishTarget::IfToken(expected) if FileVersion::from(&meta).token() != expected => {
+            return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
+        }
+        #[cfg(not(target_os = "android"))]
+        PublishTarget::IfVersion(expected) if &FileVersion::from(&meta) != expected => {
+            return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
+        }
+        _ => {}
+    }
     preserve_access(target, file.as_fd(), &meta)?;
     let _guard = PUBLICATION.lock().unwrap_or_else(|err| err.into_inner());
     match mode {
@@ -459,31 +445,6 @@ pub(super) fn publish_tree(
         Some(expected) => PublishTarget::IfVersion(expected),
     };
     publish_entry(Some(directory), source, file, target, publish_mode)
-}
-
-/// Publish a Linux tree overwrite whose stage has already had
-/// `preserve_access_for_tree` applied and synced before publication.
-#[cfg(target_os = "linux")]
-pub(super) fn publish_tree_prepared(
-    directory: BorrowedFd<'_>,
-    source: &Path,
-    target: &Path,
-    expected: &FileVersion,
-) -> Result<()> {
-    let name = target
-        .file_name()
-        .ok_or(Error::BadRequest("Expected a file name"))?;
-    let destination = Path::new(name);
-    let _guard = PUBLICATION.lock().unwrap_or_else(|err| err.into_inner());
-    match statat(directory, destination, AtFlags::SYMLINK_NOFOLLOW) {
-        Ok(current)
-            if FileType::from_raw_mode(current.st_mode) == FileType::RegularFile
-                && &FileVersion::from(&current) == expected => {}
-        Err(e) if e != rustix::io::Errno::NOENT => return Err(e.into()),
-        _ => return Err(Error::PreconditionFailed(Conflict::VersionMismatch)),
-    }
-    renameat(directory, source, directory, destination)?;
-    Ok(())
 }
 
 /// Update `mtime` in place on an existing non-hardlinked regular file once its

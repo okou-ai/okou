@@ -9,13 +9,16 @@ import {
   PopoverTrigger,
   TooltipTrigger,
 } from "@okouai/ui";
-import { useLastResolved, useSet } from "ccstate-react";
-import { X, ChevronRight } from "lucide-react";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
+import { Bot, X, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import type { AgentSessionSignals } from "../../signals/agent-device.ts";
 import { openThreadRemote$ } from "../../signals/chat-page/panel-coordinator.ts";
 import { canOpenBrowserPanel } from "../../signals/remote-device-directory.ts";
 import { deviceAccessAllowed } from "../../signals/remote-devices.ts";
+import { AgentStatus } from "../okou-page/agent-status.tsx";
+import { AgentIcon } from "../okou-page/remote-agent.tsx";
 import { ServiceChoices } from "../okou-page/remote-service-permissions.tsx";
 import {
   useDeviceOnline,
@@ -33,6 +36,9 @@ interface Props {
   readonly inline?: boolean;
   readonly onRemove?: () => void;
   readonly chromeProfiles?: ReactNode;
+  readonly agentSession?: {
+    readonly session?: AgentSessionSignals;
+  };
   readonly accessOnly?: boolean;
 }
 
@@ -69,6 +75,97 @@ export function FolderDeviceMenu({
   );
 }
 
+function LiveAgentSessionMenuItem({
+  session,
+  deviceId,
+  projectId,
+  threadId,
+}: {
+  readonly session: AgentSessionSignals;
+  readonly deviceId: string;
+  readonly projectId?: string;
+  readonly threadId: string | undefined;
+}) {
+  const { t } = useTranslation();
+  const open = useSet(openThreadRemote$);
+  const row = useGet(session.row$);
+  return (
+    <PopoverClose
+      render={<PopoverItem />}
+      onClick={() => {
+        open(threadId, {
+          deviceId,
+          projectId,
+          type: "agent",
+          agentSession: session.name,
+        });
+      }}
+    >
+      <AgentIcon agent={row.agent} />
+      <span className="min-w-0 flex-1 truncate">
+        {t(($) => {
+          return $.localAgent.openSession;
+        })}
+      </span>
+      <AgentStatus session={row} />
+    </PopoverClose>
+  );
+}
+
+function AgentSessionMenuItem({
+  agentSession,
+  device,
+  paired,
+  projectId,
+  threadId,
+}: {
+  readonly agentSession?: Props["agentSession"];
+  readonly device: RemoteDirectoryDevice;
+  readonly paired: RemoteDirectoryDevice["connections"][number];
+  readonly projectId?: string;
+  readonly threadId: string | undefined;
+}) {
+  const { t } = useTranslation();
+  const open = useSet(openThreadRemote$);
+  if (
+    !agentSession ||
+    device.sharedWithMe ||
+    !paired.supportsAgent ||
+    !paired.supportsTerminal
+  ) {
+    return null;
+  }
+  if (agentSession.session) {
+    return (
+      <LiveAgentSessionMenuItem
+        session={agentSession.session}
+        deviceId={paired.id}
+        projectId={projectId}
+        threadId={threadId}
+      />
+    );
+  }
+  return (
+    <PopoverClose
+      render={<PopoverItem />}
+      onClick={() => {
+        open(threadId, {
+          deviceId: paired.id,
+          projectId,
+          type: "agent",
+        });
+      }}
+    >
+      <Bot />
+      <span className="min-w-0 flex-1 truncate">
+        {t(($) => {
+          return $.remoteDevices.localAgents;
+        })}
+      </span>
+    </PopoverClose>
+  );
+}
+
 function DeviceMenuContent({
   device,
   threadId,
@@ -77,6 +174,7 @@ function DeviceMenuContent({
   projectId,
   onRemove,
   chromeProfiles,
+  agentSession,
   accessOnly,
 }: Props) {
   const { t } = useTranslation();
@@ -131,6 +229,13 @@ function DeviceMenuContent({
         <>
           {!offline && paired && (
             <div className="mb-1 border-b border-divider pb-1 empty:hidden">
+              <AgentSessionMenuItem
+                agentSession={agentSession}
+                device={device}
+                paired={paired}
+                projectId={projectId}
+                threadId={threadId}
+              />
               <NodeActions device={device} connection={paired} time={time}>
                 {(tab, Icon, label) => {
                   return (
