@@ -1,14 +1,16 @@
 package ai.okou.android
 
 import ai.okou.android.remotedevices.NodeProbe
+import android.content.ContentProvider
 import android.content.ContentResolver
+import android.content.ContentValues
 import android.content.pm.ProviderInfo
 import android.database.MatrixCursor
-import android.os.CancellationSignal
+import android.net.Uri
+import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
-import android.provider.DocumentsProvider
 import android.system.Os
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
@@ -82,7 +84,8 @@ class NativeNodeTest {
     }
 }
 
-private class LocalTree(private val root: File) : DocumentsProvider() {
+// ContentResolver.wrap keeps the test grant local to this call without requiring MANAGE_DOCUMENTS.
+private class LocalTree(private val root: File) : ContentProvider() {
     override fun onCreate() = true
 
     private fun resolve(documentId: String): File {
@@ -107,59 +110,69 @@ private class LocalTree(private val root: File) : DocumentsProvider() {
             .add(Document.COLUMN_LAST_MODIFIED, file.lastModified())
     }
 
-    override fun queryRoots(projection: Array<out String>?) =
-        MatrixCursor(requireNotNull(projection))
-
-    override fun isChildDocument(parentDocumentId: String, documentId: String) =
-        documentId.startsWith("$parentDocumentId/")
-
-    override fun queryDocument(documentId: String, projection: Array<out String>?) =
-        MatrixCursor(requireNotNull(projection)).apply {
-            val file = resolve(documentId)
-            if (!file.exists()) throw FileNotFoundException(documentId)
-            addFile(documentId, file)
-        }
-
-    override fun queryChildDocuments(
-        parentDocumentId: String,
+    override fun query(
+        uri: Uri,
         projection: Array<out String>?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
         sortOrder: String?,
     ) =
         MatrixCursor(requireNotNull(projection)).apply {
-            val parent = resolve(parentDocumentId)
-            if (!parent.isDirectory) throw FileNotFoundException(parentDocumentId)
-            for (child in checkNotNull(parent.listFiles())) {
-                addFile("$parentDocumentId/${child.name}", child)
+            val id = DocumentsContract.getDocumentId(uri)
+            val file = resolve(id)
+            if (uri.lastPathSegment == "children") {
+                if (!file.isDirectory) return@apply
+                for (child in checkNotNull(file.listFiles())) {
+                    addFile("$id/${child.name}", child)
+                }
+            } else if (file.exists()) {
+                addFile(id, file)
             }
         }
 
-    override fun createDocument(
-        parentDocumentId: String,
-        mimeType: String,
-        displayName: String,
-    ): String {
-        val parent = resolve(parentDocumentId)
-        val created = parent.resolve(displayName)
-        if (mimeType == Document.MIME_TYPE_DIR) {
-            if (!created.mkdir()) throw IllegalStateException("Cannot create dir")
-        } else {
-            if (!created.createNewFile()) throw IllegalStateException("Cannot create file")
+    @Suppress("DEPRECATION")
+    private fun Bundle.parcelUri(key: String): Uri = requireNotNull(getParcelable(key))
+
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
+        val input = requireNotNull(extras)
+        return when (method) {
+            "android:isChildDocument" -> {
+                val parentId = DocumentsContract.getDocumentId(input.parcelUri("uri"))
+                val childId =
+                    DocumentsContract.getDocumentId(
+                        input.parcelUri("android.content.extra.TARGET_URI"),
+                    )
+                Bundle().apply { putBoolean("result", childId.startsWith("$parentId/")) }
+            }
+            "android:createDocument" -> {
+                val parentUri = input.parcelUri("uri")
+                val parentId = DocumentsContract.getDocumentId(parentUri)
+                val mimeType = requireNotNull(input.getString(Document.COLUMN_MIME_TYPE))
+                val displayName = requireNotNull(input.getString(Document.COLUMN_DISPLAY_NAME))
+                val created = resolve(parentId).resolve(displayName)
+                if (mimeType == Document.MIME_TYPE_DIR) {
+                    if (!created.mkdir()) throw IllegalStateException("Cannot create dir")
+                } else {
+                    if (!created.createNewFile()) throw IllegalStateException("Cannot create file")
+                }
+                val createdUri =
+                    DocumentsContract.buildDocumentUriUsingTree(parentUri, "$parentId/$displayName")
+                Bundle().apply { putParcelable("uri", createdUri) }
+            }
+            "android:deleteDocument" -> {
+                val targetId = DocumentsContract.getDocumentId(input.parcelUri("uri"))
+                if (!resolve(targetId).deleteRecursively())
+                    throw IllegalStateException("Cannot delete")
+                Bundle()
+            }
+            else -> throw UnsupportedOperationException(method)
         }
-        return "$parentDocumentId/$displayName"
     }
 
-    override fun deleteDocument(documentId: String) {
-        val file = resolve(documentId)
-        if (!file.deleteRecursively()) throw IllegalStateException("Cannot delete")
-    }
-
-    override fun openDocument(
-        documentId: String,
-        mode: String,
-        signal: CancellationSignal?,
-    ): ParcelFileDescriptor {
-        val file = resolve(documentId)
-        if (!file.exists() || file.isDirectory) throw FileNotFoundException(documentId)
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        val id = DocumentsContract.getDocumentId(uri)
+        val file = resolve(id)
+        if (!file.exists() || file.isDirectory) throw FileNotFoundException(id)
         val pfdMode =
             when (mode) {
                 "r" -> ParcelFileDescriptor.MODE_READ_ONLY
@@ -169,4 +182,17 @@ private class LocalTree(private val root: File) : DocumentsProvider() {
             }
         return ParcelFileDescriptor.open(file, pfdMode)
     }
+
+    override fun getType(uri: Uri): String? = null
+
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
+
+    override fun update(
+        uri: Uri,
+        values: ContentValues?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+    ) = 0
 }
