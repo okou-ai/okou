@@ -31,7 +31,10 @@ their display names and icons. Keep the service slug out of the title. Wait
 for the account overview before placing a custom service in an unconnected
 group or concluding that the workspace has no connected accounts. If the
 overview fails, keep available service details accessible with a chevron.
-Show the add indicator only for a confirmed empty account list.
+Show the add indicator only for a confirmed empty account list. If access to
+the overview or a built-in account list is denied, discard the saved checkpoint
+so reopening the app cannot restore those accounts. Only a sync started after
+the denial can save the checkpoint again.
 
 Combine scope with `Any category` and sorted built-in categories in the
 [secondary filter](../shared/components.md#search-bars-and-filters). Selecting

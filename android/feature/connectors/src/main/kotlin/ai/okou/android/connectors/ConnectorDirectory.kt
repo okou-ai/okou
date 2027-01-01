@@ -21,10 +21,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** The workspace owns one serial refresh loop. A write during a read wakes the next pass. */
 internal class ConnectorDirectory(
@@ -39,12 +42,12 @@ internal class ConnectorDirectory(
 
     // Directory slugs fetch branding only. A denied account read invalidates the
     // checkpoint for account display until a later sync confirms membership.
-    private var accountRejection: Any? = null
+    private val accountRejection = MutableStateFlow<Any?>(null)
     val currentAccounts
-        get() = current?.takeIf { accountRejection == null }
+        get() = current?.takeIf { accountRejection.value == null }
 
     fun rejectAccounts() {
-        accountRejection = Any()
+        accountRejection.value = Any()
     }
 
     private var pending: CompletableDeferred<Unit>? = null
@@ -64,10 +67,12 @@ internal class ConnectorDirectory(
         beginRead()
         scope.launch {
             val serializer = ConnectorSyncPage.serializer()
+            // Order refresh and eviction before switching to the disk dispatcher.
+            val writes = Mutex()
             // A disk failure belongs to this checkpoint, never to a newer read barrier.
             suspend fun persist(snapshot: ConnectorSyncPage?) {
                 try {
-                    cache.write(serializer, snapshot)
+                    writes.withLock { cache.write(serializer, snapshot) }
                 } catch (error: IOException) {
                     currentCoroutineContext().ensureActive()
                     if (authorized()) onFailure(error)
@@ -76,6 +81,8 @@ internal class ConnectorDirectory(
 
             val restored = cache.read(serializer)
             if (!authorized()) return@launch
+            // An access rejection must retire the checkpoint even during a slow refresh.
+            launch { accountRejection.filterNotNull().collect { persist(null) } }
             if (
                 restored != null &&
                     restored.accounts.reset &&
@@ -126,7 +133,7 @@ internal class ConnectorDirectory(
                         return@collect
                     }
                     onChanged()
-                    persist(snapshot)
+                    if (accountRejection.value == null) persist(snapshot)
                 }
         }
     }
@@ -172,7 +179,7 @@ internal class ConnectorDirectory(
     ): ConnectorSyncPage? {
         val decision = frontier?.takeConnectors()
         val base = saved?.takeIf { it.userId == userId && it.orgId == orgId }
-        val rejection = accountRejection
+        val rejection = accountRejection.value
         if (
             rejection == null &&
                 decision != null &&
@@ -189,8 +196,9 @@ internal class ConnectorDirectory(
         if (!canInstall()) return null
         require(result.userId == userId && result.orgId == orgId)
         val next = result.applyingTo(base)
-        if (accountRejection === rejection) accountRejection = null
-        return if (install(next)) next else null
+        // Recreate an evicted checkpoint even when the new read has no changes.
+        val reauthorized = rejection != null && accountRejection.compareAndSet(rejection, null)
+        return if (install(next) || reauthorized) next else null
     }
 
     suspend fun policies(slug: String): Map<String, ConnectorMemberPolicy> =

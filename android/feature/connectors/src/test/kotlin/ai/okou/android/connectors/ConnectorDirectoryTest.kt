@@ -14,7 +14,6 @@ import ai.okou.android.api.generated.connectors.ConnectorSyncPagePermissionsUpse
 import ai.okou.android.state.ConnectorDirectoryScope
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.TestTimeSource
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -244,24 +243,6 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
             val verified = model.await { it.connected.data != null }
             assertEquals(2, verified.directoryAccounts(calendarTarget)?.size)
         }
-    }
-
-    @Test
-    fun onlyASyncStartedAfterDenialRestoresAccountReplay() = runBlocking {
-        val gate = CompletableDeferred<Unit>()
-        val directory = ConnectorDirectory { _, _ ->
-            gate.await()
-            initial
-        }
-        directory.install(initial)
-        val earlier =
-            async(start = CoroutineStart.UNDISPATCHED) { directory.refresh("user", "org") { true } }
-        directory.rejectAccounts()
-        gate.complete(Unit)
-        earlier.await()
-        assertNull(directory.accountSnapshot())
-        directory.refresh("user", "org") { true }
-        assertEquals(initial, directory.accountSnapshot())
     }
 
     @Test

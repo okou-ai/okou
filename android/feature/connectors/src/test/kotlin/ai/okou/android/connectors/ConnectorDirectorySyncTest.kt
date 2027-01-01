@@ -148,6 +148,34 @@ internal class ConnectorDirectorySyncTest {
         assertEquals(invalid.map { initial }, waiting.awaitAll())
     }
 
+    @Test
+    fun accountDenialEvictsBeforeAnOlderSyncReturnsAndWaitsForAFreshCheckpoint() = runTest {
+        val cache = cache()
+        cache.write(serializer, initial)
+        val old = CompletableDeferred<ConnectorSyncPage>()
+        val next = initial.copy(accounts = initial.accounts.copy(throughSeq = 3))
+        val directory = start(cache) { if (reads.size == 1) old.await() else next }
+        runCurrent()
+        assertEquals(initial, directory.accountSnapshot())
+        directory.rejectAccounts()
+        runCurrent()
+        assertNull(directory.accountSnapshot())
+        assertNull(cache.read(serializer))
+
+        old.complete(next)
+        runCurrent()
+        assertNull(directory.accountSnapshot())
+        assertNull(cache.read(serializer))
+        assertEquals(next, directory.snapshot())
+
+        changes.emit(ChatChanges(resync = true))
+        runCurrent()
+        assertEquals(listOf(2L to 7L, 3L to 7L), reads)
+        assertEquals(next, directory.accountSnapshot())
+        assertEquals(next, cache.read(serializer))
+        assertTrue(failures.isEmpty())
+    }
+
     @Test fun unauthorizedEvictsAndReportsSessionFailure() = checkEviction(401)
 
     @Test fun forbiddenEvictsAndReportsAccessFailure() = checkEviction(403)
