@@ -11,10 +11,9 @@ import {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { setupPage, startPage } from "../../../__tests__/page-helper.ts";
 import { queryBootstrapSkeleton } from "../../../test/bootstrap-skeleton.ts";
-import { mockMonotonicNow, mockNow } from "../../../lib/time.ts";
+import { mockNow } from "../../../lib/time.ts";
 import {
   chatEventRowsResponse,
-  createTestRuntime,
   testContext,
 } from "../../../signals/__tests__/test-helpers.ts";
 import {
@@ -457,7 +456,7 @@ test.each(["workspace", "account"])(
   },
 );
 
-test("Realtime startup consumes a prefetched Ably JWT and shares only overlapping renewals", async () => {
+test("Realtime startup consumes a prefetched Ably JWT and fetches a fresh token on renewal", async () => {
   const workspace = fixture();
   const { bootstrapScript, prefetchedJwt } = prefetchRealtimeToken(
     workspace.pageOptions.auth.user.id,
@@ -480,89 +479,36 @@ test("Realtime startup consumes a prefetched Ably JWT and shares only overlappin
     prefetchedJwt,
   ]);
 
-  const renewed = await Promise.all([
-    context.mocks.ably.triggerReauth(),
-    context.mocks.ably.triggerReauth(),
-  ]);
-  expect(renewed).toStrictEqual([renewedJwt, renewedJwt]);
+  await expect(context.mocks.ably.triggerReauth()).resolves.toBe(renewedJwt);
   await expect(context.mocks.ably.triggerReauth()).resolves.toBe(nextJwt);
 });
 
-test("An Ably reconnect during renewal shares a transport failure and a fresh token restores live updates", async () => {
+test("A failed Ably token renewal rejects and a subsequent fresh token restores live updates", async () => {
   const workspace = fixture();
-  const started = context.mocks.deferred<void>();
-  const disconnect = context.mocks.deferred<void>();
   const freshJwt = "mock-ably-jwt.recovered.sig";
-  let renewing = false;
+  let attempt = 0;
   // A transport failure has no HTTP status to return through the typed contract.
-  context.mocks.http.get(
-    "*" + platformRealtimeTokenContract.get.path,
-    async () => {
-      if (!renewing) {
-        return HttpResponse.json({ token: "mock-ably-jwt.initial.sig" });
-      }
-      if (started.settled()) {
-        return HttpResponse.json({ token: freshJwt });
-      }
-      started.resolve();
-      await disconnect.promise;
+  context.mocks.http.get("*" + platformRealtimeTokenContract.get.path, () => {
+    attempt += 1;
+    if (attempt === 1) {
+      return HttpResponse.json({ token: "mock-ably-jwt.initial.sig" });
+    }
+    if (attempt === 2) {
       return HttpResponse.error();
-    },
-  );
+    }
+    return HttpResponse.json({ token: freshJwt });
+  });
 
   await setupPage({ context, ...workspace.pageOptions, path: "/" });
   expect(screen.getByText("Launch")).toBeInTheDocument();
 
-  renewing = true;
-  const renewal = context.mocks.ably.triggerReauth();
-  await started.promise;
-  context.mocks.ably.triggerConnectionState("disconnected", { code: 40_142 });
-  const reconnect = context.mocks.ably.triggerReauth();
-  const results = Promise.allSettled([renewal, reconnect]);
-  disconnect.resolve();
-  await expect(results).resolves.toMatchObject([
-    { status: "rejected", reason: { message: "Failed to fetch" } },
-    { status: "rejected", reason: { message: "Failed to fetch" } },
-  ]);
-
+  await expect(context.mocks.ably.triggerReauth()).rejects.toThrow(
+    "Failed to fetch",
+  );
   await expect(context.mocks.ably.triggerReauth()).resolves.toBe(freshJwt);
+  context.mocks.ably.triggerConnectionState("suspended");
   context.mocks.ably.triggerReconnect();
   workspace.renameProject("Back online");
   context.mocks.ably.trigger("threadListChanged");
   await expect(screen.findByText("Back online")).resolves.toBeInTheDocument();
-});
-
-test("Ably can retry after its callback expires while the token read is still pending", async () => {
-  mockMonotonicNow(0, context.signal);
-  const workspace = fixture();
-  const stalled = context.mocks.deferred<AbortSignal>();
-  const freshJwt = "mock-ably-jwt.after-timeout.sig";
-  let renewing = false;
-  context.mocks.api(
-    platformRealtimeTokenContract.get,
-    ({ respond, never, request }) => {
-      if (!renewing) {
-        return respond(200, { token: "mock-ably-jwt.initial.sig" });
-      }
-      if (!stalled.settled()) {
-        stalled.resolve(request.signal);
-        return never();
-      }
-      return respond(200, { token: freshJwt });
-    },
-  );
-
-  await setupPage({ context, ...workspace.pageOptions, path: "/" });
-  expect(screen.getByText("Launch")).toBeInTheDocument();
-
-  renewing = true;
-  // Ably stops listening for this callback without cancelling our HTTP read.
-  const attempt = createTestRuntime(context);
-  const renewal = context.mocks.ably.triggerReauth(attempt.signal);
-  const previous = await stalled.promise;
-  mockMonotonicNow(10_000, context.signal);
-  attempt.dispose();
-  await expect(renewal).rejects.toMatchObject({ name: "AbortError" });
-  await expect(context.mocks.ably.triggerReauth()).resolves.toBe(freshJwt);
-  expect(previous.aborted).toBeTruthy();
 });

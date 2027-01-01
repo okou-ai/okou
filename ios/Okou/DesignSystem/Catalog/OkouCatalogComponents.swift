@@ -115,19 +115,24 @@
         OkouCatalogSection("Attachment cards") {
           VStack(alignment: .leading, spacing: OkouSpace.sm) {
             OkouAttachmentCard {
-              HStack(spacing: OkouSpace.sm) {
-                OkouAttachmentLabel(
-                  title: Text(verbatim: "Quarterly review"), detail: Text("Presentation template"),
-                  pictureWidth: OkouControl.attachmentCoverWidth
+              HStack(spacing: OkouSpace.xs) {
+                OkouComposerItemLabel(
+                  title: Text(verbatim: "Quarterly review"),
+                  pictureWidth: OkouControl.composerItemWideCoverWidth
                 ) { OkouColor.stateHover }
                 OkouAttachmentRemoveButton(name: "Quarterly review") {}
               }
             }
-            OkouAttachmentCard {
-              OkouAttachmentLabel(
-                title: Text(verbatim: "Missing template"),
-                detail: Text(verbatim: "No longer available"), isProblem: true
-              ) { OkouColor.stateHover }
+            OkouAttachmentCard(isProblem: true) {
+              HStack(spacing: OkouSpace.xs) {
+                OkouComposerItemLabel(
+                  title: Text(verbatim: "No longer available"), isProblem: true
+                ) {
+                  OkouIcon("circle-alert", size: OkouIconSize.badge)
+                    .foregroundStyle(OkouColor.destructive)
+                }
+                OkouAttachmentRemoveButton(name: "Missing template", isProblem: true) {}
+              }
             }
           }
         }

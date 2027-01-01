@@ -949,16 +949,20 @@ ownership.
   through links. During recursive removal they check that the requested
   path still names the open directory before each deletion. A detected
   move or replacement stops the operation with `409 directory_changed`.
-  The last check and deletion are separate system calls. Android checks
-  provider permissions for each child.
+  The last check and deletion are separate system calls. Android deletes
+  through SAF `deleteDocument`, checking that a directory is empty before
+  non-recursive removal (leaving only the inherent SAF TOCTOU window with
+  external writers) and verifying each child's delete flag and tree boundary
+  during recursive removal.
 - `POST /v1/fs/rename?source=%2Fwork%2Fnote&destination=%2Fwork%2Fout%2Fnote`
-  → `204`. Atomically move one entry on the same filesystem. Both paths
-  need write access, including moves between two selected Android folders.
-  Android verifies both grants and both local parent descriptors. Never
-  fall back to copying and deleting. An occupied destination returns `409`
-  by default. `overwrite=true` requires `renameOverwrite` and only accepts
-  regular files. Existing targets must have matching owner, group and mode
-  and no unsupported access rules. Never merge or replace directories.
+  → `204`. Move or rename one entry within the same filesystem or SAF tree.
+  Never fall back to copying and deleting. An occupied destination returns
+  `409` by default. `overwrite=true` requires `renameOverwrite` and only
+  accepts regular files; existing targets must have matching owner, group and
+  mode and no unsupported access rules. Never merge or replace directories.
+  Android uses SAF `renameDocument` and `moveDocument` within the same tree,
+  omits `renameOverwrite` from `fsFeatures`, and returns `501 unsupported`
+  for `overwrite=true` and cross-tree moves.
 - Each POST option defaults to `false` and accepts a single `true` or
   `false`. Check the specific extended feature before opening a stream
   with `true`. Do not retry as the basic operation. Creating ancestors and
@@ -1064,9 +1068,15 @@ ownership.
   fails with `400 bad_request` before rename.
   Replacement preserves ordinary permission and executable bits. Refuse
   replacement if ownership or access restrictions cannot be preserved.
-  Android uses exact local operations only where a pinned parent directory
-  and local write access are available. Cancelling before commit discards
-  the temporary file.
+  Android stages uploads in app-private cache so cancelled, disconnected, or
+  revoked uploads never truncate existing files or leave temporary files in
+  shared folders. On commit, Android creates exact-named SAF documents
+  (cleaning up provider collision renames and MIME-suffix drift) or overwrites
+  existing documents in place (`wt`, or `rw` with `fstat` verification before
+  truncation when `expectedVersion` is supplied). Because SAF has no atomic
+  replace primitive, a crash or out-of-space error mid-copy after truncation
+  can leave a partial overwrite and reports `error.partial: true`. Cancelling
+  before commit discards the private staged file.
 
 Every committed change, including partial progress on a failed operation,
 invalidates affected search snapshots and directory windows. This covers
@@ -1219,22 +1229,22 @@ batch per window. Stream listed lengths directly and verify the byte count
 at EOF. When neither the listing nor the descriptor supplies a length,
 measure that one stream in an unlinked private file and reuse it for any
 digest and copy. Coarse or missing timestamps require content comparison
-before a skip. Android can upload into a writable local folder with
-a pinned directory. Use the existing version at replacement or exclusive
-creation for a new file. Each commit authorizes publication of its files
-and creation of their missing parent directories. Resolve existing directories
-through SAF. Open newly created children directly under their pinned parent
-without following links, and check their identity on reopen. At the window's last
-commit, verify or create the empty directories closed in that window.
-Preserve unrelated children and set file modification times. A read-only
-file can be skipped on a match. Before
-requesting content, reject writes to read-only files or to multiple names
-of the same inode in a window, including after digest comparison.
-If the receiver verifies identical content for a
-single-link file, update only its modification time after checking the
-pinned version. SAF supplies no portable Unix mode or directory time
-contract. A failed batch can leave already published entries in place.
-Report the error without replaying the operation.
+before a skip. Android uploads directly into any writable SAF folder using
+provider document operations and private cache staging for files larger than
+8 MiB. Each commit authorizes publication of its files and creation of missing
+parent directories via SAF `createDocument`, verifying exact document names
+and rejecting concurrent collisions. For delta reuse, Android passes a
+detached SAF read descriptor (`detachFd`) directly to the native receiver when
+the document is a seekable regular file, falling back to literal transfer
+otherwise. At the window's last commit, verify or create empty directories
+closed in that window. Preserve unrelated children. A read-only file can be
+skipped on a match; writes to read-only files are rejected before streaming
+content. Because SAF provides no portable API to set modification times,
+Android does not preserve source `mtime`: repeat uploads of identical files
+negotiate whole-file reuse (`PACKED_UNCHANGED`), verify the target is
+unchanged, and skip rewriting the file. SAF supplies no portable Unix mode or
+directory time contract. A failed batch can leave already published entries in
+place. Report the error without replaying the operation.
 
 #### Desktop, standalone and Sandbox storage
 
@@ -1819,9 +1829,9 @@ rights on that instance's channel. Presence never grants tunnel access.
 `POST /api/node-tunnel/v3/connect?service=sandbox` accepts `threadId` and one
 service in `target`. Browser sessions can request only `svc:agent:context`.
 A different eligible Run owned by the same user and organization can request
-`svc:network` or an agent service. With peer services enabled and
-`computer-use:shell:write`, the calling Run can also request `svc:fs` or
-`svc:exec` and connect directly to the target's loopback ports. The API checks presence
+`svc:network` or an agent service. With `computer-use:shell:write`, the calling
+Run can also request `svc:fs` or `svc:exec` and connect directly to the target's
+loopback ports. The API checks presence
 and rechecks the Run assignments before signing. Tickets last at most 60
 seconds and bind `aud` to the Thread ID, `runId` to the target Run, `eid` to
 its endpoint and `scope` to one service. They grant no device access.

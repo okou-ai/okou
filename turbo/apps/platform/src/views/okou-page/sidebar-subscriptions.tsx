@@ -1,8 +1,6 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   useGet,
   useLastLoadable,
-  useLastResolved,
   useLoadableState,
   useSet,
 } from "ccstate-react";
@@ -34,7 +32,6 @@ import {
 } from "../../signals/okou-page/settings/personal-model-providers.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import {
   numberFormat$,
   percentFormat$,
@@ -103,17 +100,9 @@ export function AccountMenuSubscriptionsPanel({
 }
 
 function AccountMenuSubscriptionsSkeleton() {
-  const antigravityEnabled =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.GeminiAntigravity] ===
-    true;
-  const providers = antigravityEnabled
-    ? ACCOUNT_MENU_SUBSCRIPTION_PROVIDERS
-    : ACCOUNT_MENU_SUBSCRIPTION_PROVIDERS.filter((provider) => {
-        return provider.type !== "antigravity";
-      });
   return (
     <div className="flex flex-col gap-1" aria-hidden="true">
-      {providers.map((provider) => {
+      {ACCOUNT_MENU_SUBSCRIPTION_PROVIDERS.map((provider) => {
         return (
           <div
             key={provider.type}

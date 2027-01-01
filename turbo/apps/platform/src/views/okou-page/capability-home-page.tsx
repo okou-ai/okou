@@ -36,7 +36,7 @@ import { GetStartedEntry } from "./get-started-entry.tsx";
 import { CapabilityArt } from "./capability-illustrations.tsx";
 import {
   CREATE_TASKS,
-  useBuilderHome,
+  isBuilderHome,
   WORKFLOW_KINDS,
 } from "./composer-capabilities.ts";
 import {
@@ -363,7 +363,7 @@ function CapabilityCards({ signals }: { readonly signals: ComposerSignals }) {
   );
   const swap = useHomeSwap(signals);
   const setCreateCard = useSet(signals.taskChips.home.cards.create.ref$);
-  const showBuild = useBuilderHome(signals);
+  const showBuild = isBuilderHome(signals);
   const createButtonClass = showBuild ? "@2xl:px-2" : undefined;
   return (
     <div

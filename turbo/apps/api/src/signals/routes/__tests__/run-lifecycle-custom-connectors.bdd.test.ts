@@ -3324,9 +3324,10 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       );
       expect(mergedEnv.GITLAB_TOKEN).toBe("fixture-gitlab-token");
       expect(execution.secretConnectorMap?.GITLAB_TOKEN).toBe("gitlab");
-      expect(execution.secretConnectorMetadataMap?.GITLAB_TOKEN?.sourceId).toBe(
-        gitlabConn.body.connectionId,
-      );
+      expect(execution.secretConnectorMetadataMap?.GITLAB_TOKEN).toStrictEqual({
+        sourceType: "connector",
+        sourceId: gitlabConn.body.connectionId,
+      });
       expect(mergedEnv.GITLAB_HOST).toBe("gitlab.example.com");
       expect(execution.vars?.GITLAB_HOST).toBe("gitlab.example.com");
 

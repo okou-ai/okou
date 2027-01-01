@@ -1,22 +1,22 @@
 use super::super::{apply_change, check_status};
-use super::{Operation, Saf, changed, open, unavailable};
+use super::{Operation, Saf, changed, unavailable};
 use hyper::body::Bytes;
 use okou_node::node::{
     files::{
         self, Error,
+        local::FileVersion,
         transfer::{
-            self, ExistingFile, Plan, Stamp, TransferError,
+            ExistingFile, Plan, Stamp, TransferError,
             delta::{self, Packed, Signature},
             wire::{self, Entry, Requests},
         },
     },
     frame,
 };
-use serde_json::{Value, json};
+use serde_json::json;
 use std::{
     fs::File,
     io::{self, Read, Seek},
-    path::Path,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio_util::sync::CancellationToken;
@@ -33,20 +33,20 @@ impl Target {
         self.existing.as_ref().is_some_and(|old| old.single_link)
     }
 
-    // The in-process provider returns a child of a pinned directory for this
-    // manifest index. Verify the open file against the same publication version.
+    // Open the SAF document descriptor directly via the in-process provider
+    // and confirm it is still a seekable regular file matching the planned size.
     fn basis(&self, owner: &impl Operation) -> files::Result<Option<File>> {
         let old = self.existing.as_ref().ok_or_else(unavailable)?;
-        let reply = open(owner, json!({"op":"treeBasis","index":self.index}))?
-            .body
-            .ok_or_else(unavailable)?;
-        let path = reply
-            .get("path")
-            .and_then(Value::as_str)
-            .ok_or_else(unavailable)?;
-        let Some(mut file) = transfer::open_basis_sync(Path::new(path), old.version)? else {
+        let Some(mut file) = owner.open_basis(self.index)? else {
             return Ok(None);
         };
+        let meta = file.metadata()?;
+        if !meta.is_file() || meta.len() != Stamp::from(&old.version).size {
+            return Err(changed());
+        }
+        if old.version.identity() != (0, 0) && FileVersion::from(&meta) != old.version {
+            return Err(changed());
+        }
         match file.stream_position() {
             Ok(_) => Ok(Some(file)),
             Err(e) if e.kind() == io::ErrorKind::NotSeekable => Ok(None),

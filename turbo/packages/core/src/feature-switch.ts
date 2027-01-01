@@ -51,23 +51,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.UnifiedBuildHome]: {
-    maintainer: "ming@okou.ai",
-    description:
-      "Show Research, Create and Build on every Home visit. Find customers is in Research, and Workflow is in the Add menu.",
-    enabled: true,
-  },
   [FeatureSwitchKey.SessionRestore]: {
     maintainer: "liangyou@okou.ai",
     description:
       "Download the previous CLI session from a backup when the Runner cannot reuse it locally.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.LocalCodingAgents]: {
-    maintainer: "ethan@okou.ai",
-    description: "Show Agent sessions above the home composer.",
-    enabled: true,
   },
   [FeatureSwitchKey.WorkspaceMode]: {
     maintainer: "ethan@okou.ai",
@@ -76,22 +65,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.CustomShortcuts]: {
-    maintainer: "ethan@okou.ai",
-    description: "Customize keyboard shortcuts in installed desktop apps.",
-    enabled: true,
-  },
   [FeatureSwitchKey.ThreadRecents]: {
     maintainer: "ethan@okou.ai",
     description:
       "Show chats below the chat list in order of when their last run ended.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.RealtimeDrafts]: {
-    maintainer: "ethan@okou.ai",
-    description: "Sync chat drafts across devices while typing.",
-    enabled: true,
   },
   [FeatureSwitchKey.ArtifactMentionRanking]: {
     maintainer: "bingjie@okou.ai",
@@ -100,30 +79,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.QwenImage35]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Use Qwen Image 3.5 for image generation and editing in place of Qwen Image 3.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.ApprovalPresentation]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Include task context written by the agent in approval details.",
-    enabled: true,
-  },
   [FeatureSwitchKey.ImageModelGuidance]: {
     maintainer: "bingjie@okou.ai",
     description:
       "Show what each image model is best for and explain when subscriptions can still generate images if Okou’s tool is off.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ChallengeTemplates]: {
-    maintainer: "scarlettx@okou.ai",
-    description:
-      "Open Campaign in Create to customize and download event sites, judge cards and invitations.",
-    enabled: true,
   },
   [FeatureSwitchKey.ChatForms]: {
     maintainer: "bingjie@okou.ai",
@@ -136,12 +97,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Quote images and website cards in chat replies.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ImagePreviewMode]: {
-    maintainer: "ming@okou.ai",
-    description:
-      "Choose whether images in chat messages open in a dialog or the sidebar.",
-    enabled: true,
   },
   [FeatureSwitchKey.ChatRunActivity]: {
     maintainer: "ethan@okou.ai",
@@ -188,12 +143,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "After sign-in, open chat as the main window on Mac. Turn this off to keep the Status window and open chat in your browser.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.SandboxPeerServices]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Allow your running sandboxes to exchange files, run commands and connect to local ports in your other active chats.",
-    enabled: true,
   },
   [FeatureSwitchKey.DesktopComputers]: {
     maintainer: "lancy@okou.ai",
@@ -305,12 +254,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.GooglePostmasterConnector]: {
-    maintainer: "ming@okou.ai",
-    description:
-      "Enable read-only access to Gmail delivery statistics and sender compliance through Google Postmaster Tools.",
-    enabled: true,
-  },
   [FeatureSwitchKey.PayPalConnector]: {
     maintainer: "yuma@okou.ai",
     description: "Enable the PayPal payments connector",
@@ -380,11 +323,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Send preview chat runs through real agent CLIs instead of preview mock runners.",
     enabled: false,
   },
-  [FeatureSwitchKey.GeminiAntigravity]: {
-    maintainer: "lancy@okou.ai",
-    description: "Allow adding a personal Google AI subscription.",
-    enabled: true,
-  },
   [FeatureSwitchKey.GrokSubscription]: {
     maintainer: "liangyou@okou.ai",
     description: "Allow adding a personal Grok subscription.",
@@ -420,12 +358,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Rename Credit usage to Usage and show personal subscription token usage charts.",
     enabled: false,
-  },
-  [FeatureSwitchKey.SubscriptionUsageReminder]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Ask the agent to wrap up when subscription quota is running low.",
-    enabled: true,
   },
 };
 

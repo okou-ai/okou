@@ -4093,12 +4093,13 @@ describe("Email integration runs", () => {
       expect(runContext).not.toContain(login.connectionId);
       expect(runContext).toContain(other.connectionId);
       expect(runContext).toContain(outlook.connectionId);
-      expect(next.secretConnectorMetadataMap?.GMAIL_TOKEN?.sourceId).toBe(
-        other.connectionId,
-      );
-      expect(
-        next.secretConnectorMetadataMap?.OUTLOOK_MAIL_TOKEN?.sourceId,
-      ).toBe(outlook.connectionId);
+      expect(next.secretConnectorMetadataMap).toMatchObject({
+        GMAIL_TOKEN: { sourceType: "connector", sourceId: other.connectionId },
+        OUTLOOK_MAIL_TOKEN: {
+          sourceType: "connector",
+          sourceId: outlook.connectionId,
+        },
+      });
     },
   );
 
@@ -4152,9 +4153,10 @@ describe("Email integration runs", () => {
       expect(run.prompt).toContain(sent.messageId);
       expect(run.prompt).toContain(parent);
       expect(reads).toBe(0);
-      expect(run.secretConnectorMetadataMap?.OUTLOOK_MAIL_TOKEN?.sourceId).toBe(
-        account.connectionId,
-      );
+      expect(run.secretConnectorMetadataMap?.OUTLOOK_MAIL_TOKEN).toStrictEqual({
+        sourceType: "connector",
+        sourceId: account.connectionId,
+      });
       const runContext = run.platformEnvironment.OKOU_RUN_CONTEXT;
       expect(runContext).toContain(`Verified sender: "${admin.email}"`);
       expect(runContext).toContain(

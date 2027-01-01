@@ -22,8 +22,6 @@ export interface SettingsFacts {
   readonly brandName: string;
   readonly isAdmin: boolean;
   readonly languages: boolean;
-  readonly imagePreview: boolean;
-  readonly antigravity: boolean;
   readonly grok: boolean;
   readonly families: readonly DataRouterFamily[];
   readonly hasShortcut: (action: ShortcutAction) => boolean;
@@ -184,7 +182,7 @@ const myOkou: PageSettings = (t: TFunction<"common">) => {
   ];
 };
 
-const chat: PageSettings = (t: TFunction<"common">, _locale, facts) => {
+const chat: PageSettings = (t: TFunction<"common">) => {
   return [
     {
       id: "default-model",
@@ -208,7 +206,7 @@ const chat: PageSettings = (t: TFunction<"common">, _locale, facts) => {
         }),
       ],
     },
-    facts.imagePreview && {
+    {
       id: "image-preview",
       title: t(($) => {
         return $.settings.preferences.chat.imagePreview.title;
@@ -481,15 +479,11 @@ const model: PageSettings = (t: TFunction<"common">, _locale, facts) => {
     }),
     personalProviderTitle("claude-code-oauth-token", t),
     personalProviderTitle("codex-oauth-token", t),
+    personalProviderTitle("antigravity", t),
+    "Antigravity",
+    "agy",
+    "Gemini",
   ];
-  if (facts.antigravity) {
-    terms.push(
-      personalProviderTitle("antigravity", t),
-      "Antigravity",
-      "agy",
-      "Gemini",
-    );
-  }
   if (facts.grok) {
     terms.push(personalProviderTitle("grok", t));
   }

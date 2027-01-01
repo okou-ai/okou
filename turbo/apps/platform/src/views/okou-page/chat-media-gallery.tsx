@@ -30,7 +30,6 @@ import {
   type ChatMediaRow,
 } from "../../signals/chat-page/chat-media-gallery.ts";
 import { openMessageAttachment$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
-import { imagePreviewModeEnabled$ } from "../../signals/external/feature-switch.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { shouldUseNativeAnchorNavigation } from "./attachment-preview.tsx";
@@ -242,35 +241,29 @@ function MediaActions({
 
 function ImagePreviewAction({ onOpen }: { onOpen: () => void }) {
   const { t } = useTranslation();
-  const previewEnabled = useGet(imagePreviewModeEnabled$);
   return (
     <>
       {/* The preview indicator passes clicks through to the image link,
           including modified clicks that open the original in another tab. */}
       <span
         aria-hidden="true"
-        className={cn(
-          "grid size-8 shrink-0 place-items-center bg-overlay/50 text-on-filled group-hover/quote:bg-overlay/70",
-          previewEnabled && "xl:hidden",
-        )}
+        className="grid size-8 shrink-0 place-items-center bg-overlay/50 text-on-filled group-hover/quote:bg-overlay/70 xl:hidden"
       >
         <Eye size={16} />
       </span>
-      {previewEnabled && (
-        <Button
-          type="button"
-          variant="quiet"
-          size="icon-sm"
-          className="pointer-events-auto hidden bg-overlay/50 text-on-filled hover:bg-overlay/70 hover:text-on-filled xl:inline-flex"
-          showTooltip
-          aria-label={t(($) => {
-            return $.artifacts.actions.viewImage;
-          })}
-          onClick={onOpen}
-        >
-          <Eye />
-        </Button>
-      )}
+      <Button
+        type="button"
+        variant="quiet"
+        size="icon-sm"
+        className="pointer-events-auto hidden bg-overlay/50 text-on-filled hover:bg-overlay/70 hover:text-on-filled xl:inline-flex"
+        showTooltip
+        aria-label={t(($) => {
+          return $.artifacts.actions.viewImage;
+        })}
+        onClick={onOpen}
+      >
+        <Eye />
+      </Button>
     </>
   );
 }

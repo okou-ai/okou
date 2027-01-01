@@ -2,7 +2,6 @@ package ai.okou.android.remotedevices
 
 import android.os.CancellationSignal
 import android.provider.DocumentsContract
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonArray
@@ -75,8 +74,6 @@ internal class PhoneTreeTargetTest : PhoneFileFixture() {
                     """{"directory":["d$it",[0,0,0,493]]},{"file":["f",[1,0,0,420]]},"leave""""
                 }
             val entries = """[{"directory":["",[0,0,0,493]]},$siblings,"leave"]"""
-            // Drive the same commit boundaries as 32 small files or 32 separate 5 MiB
-            // batches. The provider only needs one byte per file to measure cursor work.
             for (perBatch in listOf(32, 1)) {
                 val parent = root.resolve("target-$perBatch").apply { mkdir() }
                 val keep = parent.resolve("keep").apply { writeText("original") }
@@ -111,80 +108,6 @@ internal class PhoneTreeTargetTest : PhoneFileFixture() {
                 )
                 upload.cancel()
             }
-        }
-
-    @Test
-    fun treeRejectsAReplacedDestinationBeforeTheFirstOffer() =
-        withWritableFolder { root, session, mount ->
-            val cases =
-                listOf(
-                    "/$mount" to """[{"directory":["",[0,0,0,493]]},"leave"]""",
-                    "/$mount/note" to """[{"file":["",[4,0,0,420]]}]""",
-                )
-            for ((path, entries) in cases) {
-                directoryLocation = { it.path }
-                val upload = session.transfer()
-                assertEquals(200, upload.open("treeUpload", path).status)
-                // A fresh lookup can report the same device and inode. Only the original
-                // descriptor can report that its directory was unlinked.
-                directoryLocation = { "${it.path} (deleted)" }
-                val conflict = upload.prepareTree(entries)
-                assertEquals(409, conflict.status)
-                assertEquals("directory_changed", conflict.getValue("reason").jsonPrimitive.content)
-                assertFalse(root.resolve("note").exists())
-                upload.cancel()
-            }
-        }
-
-    @Test
-    fun treeKeepsTheRootPinnedAcrossStagedFilesAndWindows() =
-        withWritableFolder { root, session, mount ->
-            val upload = session.transfer()
-            assertEquals(200, upload.open("treeUpload", "/$mount").status)
-            val first = """[{"directory":["",[0,0,0,493]]},{"file":["first",[1,0,0,420]]}]"""
-            assertEquals(200, upload.prepareTree(first).status)
-            assertEquals(200, upload.open("treeStage") { put("index", 0) }.status)
-            assertEquals(200, upload.write(byteArrayOf(1)))
-            assertEquals(200, upload.commitTree("[[0,1,null]]").status)
-            directoryLocation = { "${it.path} (deleted)" }
-            val next = """[{"file":["next",[1,0,0,420]]},"leave"]"""
-            assertEquals(409, upload.prepareTree(next).status)
-            assertArrayEquals(byteArrayOf(1), root.resolve("first").readBytes())
-            upload.cancel()
-        }
-
-    @Test
-    fun cancellationDuringTreeOpenClosesTheDestination() = withWritableFolder { _, session, mount ->
-        val upload = session.transfer()
-        val closed = CompletableDeferred<Unit>()
-        onDirectoryClosed = { closed.complete(Unit) }
-        directoryLocation = {
-            upload.cancel()
-            it.path
-        }
-        assertEquals(403, upload.open("treeUpload", "/$mount").status)
-        assertTrue(closed.isCompleted)
-    }
-
-    @Test
-    fun aDirectoryCreatedInAnEarlierWindowCannotBeRedirected() =
-        withWritableFolder { root, session, mount ->
-            val upload = session.transfer()
-            assertEquals(200, upload.open("treeUpload", "/$mount/new").status)
-            val first = """[{"directory":["",[0,0,0,493]]},{"file":["first",[1,0,0,420]]}]"""
-            assertEquals(200, upload.prepareTree(first).status)
-            assertEquals(200, upload.write(byteArrayOf(1)))
-            assertEquals(200, upload.commitTree("[[0,1,null]]").status)
-            val original = root.resolve("new")
-            val moved = root.resolve("moved")
-            assertTrue(original.renameTo(moved))
-            assertTrue(original.mkdir())
-            directoryLocation = { if (it == original) moved.path else it.path }
-            val next = """[{"file":["next",[1,0,0,420]]},"leave"]"""
-            assertEquals(409, upload.prepareTree(next).status)
-            assertFalse(original.resolve("next").exists())
-            assertArrayEquals(byteArrayOf(1), moved.resolve("first").readBytes())
-            upload.cancel()
         }
 
     @Test
@@ -251,24 +174,32 @@ internal class PhoneTreeTargetTest : PhoneFileFixture() {
         }
 
     @Test
-    fun treeSkipAndTimestampUpdateRejectAMovedParentEvenWhenThePinnedFileStillMatches() =
+    fun treeSkipAndTouchRejectConcurrentlyModifiedFilesAndSkipUnchangedWithoutRewrite() =
         withWritableFolder { root, session, mount ->
             val note = root.resolve("note").apply { writeText("keep") }
             val entries =
                 """[{"directory":["",[0,0,0,493]]},{"file":["note",[4,1725000000,0,420]]},"leave"]"""
+            // Unchanged touch succeeds without modifying file or marking changed.
+            val unchanged = session.transfer()
+            assertEquals(200, unchanged.open("treeUpload", "/$mount").status)
+            assertEquals(200, unchanged.prepareTree(entries).status)
+            val reply = unchanged.commitTree("[]", touches = "[0]")
+            assertEquals(200, reply.status)
+            assertFalse("changed" in reply)
+            assertEquals("keep", note.readText())
+            unchanged.cancel()
+
             for (touch in listOf(false, true)) {
-                directoryLocation = { it.path }
+                note.writeText("keep")
                 val upload = session.transfer()
                 assertEquals(200, upload.open("treeUpload", "/$mount").status)
                 assertEquals(200, upload.prepareTree(entries).status)
-                // Like /proc/self/fd, the handle keeps working while readlink reports a new path.
-                directoryLocation = { root.resolveSibling("moved").path }
+                note.writeText("concurrently-edited")
                 val conflict =
                     if (touch) upload.commitTree("[]", touches = "[0]")
                     else upload.commitTree("[]", skips = "[0]")
-                assertEquals(409, conflict.status)
-                assertEquals("directory_changed", conflict.getValue("reason").jsonPrimitive.content)
-                assertEquals("keep", note.readText())
+                assertEquals(412, conflict.status)
+                assertEquals("concurrently-edited", note.readText())
                 upload.cancel()
             }
         }
@@ -299,7 +230,7 @@ internal class PhoneTreeTargetTest : PhoneFileFixture() {
     }
 
     @Test
-    fun treeBindsTheBasisAndDiscardsAnUncommittedStageOnRevocation() =
+    fun treeStagesInPrivateCacheAndDiscardsUncommittedStageOnRevocation() =
         withWritableFolder { root, session, mount ->
             val target = root.resolve("note.txt").apply { writeText("old") }
             val upload = session.transfer()
@@ -316,17 +247,50 @@ internal class PhoneTreeTargetTest : PhoneFileFixture() {
                     .jsonPrimitive
                     .long,
             )
-            val basis = upload.open("treeBasis") { put("index", 0) }.body
-            assertEquals(target.path, basis.getValue("path").jsonPrimitive.content)
+            // Staging writes to private cache, never polluting the user's shared folder.
             assertEquals(200, upload.open("treeStage") { put("index", 0) }.status)
             assertEquals(200, upload.write("edit".encodeToByteArray()))
-            val closed = CompletableDeferred<Unit>()
-            onDirectoryClosed = { closed.complete(Unit) }
-            session.owner.setReadOnly(mount, true)
-            assertEquals(403, upload.commitTree("""[[0,4,"stale"]]""").status)
-            closed.await()
             assertEquals(listOf(target), root.listFiles()?.toList())
             assertEquals("old", target.readText())
+            session.owner.setReadOnly(mount, true)
+            assertEquals(403, upload.commitTree("""[[0,4,"stale"]]""").status)
+            assertEquals(listOf(target), root.listFiles()?.toList())
+            assertEquals("old", target.readText())
+        }
+
+    @Test
+    fun treeOverwritesExistingFileThroughStageAndRejectsConcurrentChange() =
+        withWritableFolder { root, session, mount ->
+            val target =
+                root.resolve("note.txt").apply {
+                    writeText("old")
+                    setLastModified(1_725_000_000_456L)
+                }
+            val upload = session.transfer()
+            assertEquals(200, upload.open("treeUpload", "/$mount/note.txt").status)
+            val prepared = upload.prepareTree("""[{"file":["",[4,1725000000,0,420]]}]""")
+            assertEquals(200, prepared.status)
+            val existing = prepared.body.getValue("versions").jsonArray.single().jsonObject
+            assertEquals(1_725_000_000L, existing.getValue("mtime").jsonPrimitive.long)
+            assertEquals(0L, existing.getValue("mtime_ns").jsonPrimitive.long)
+            assertEquals(200, upload.open("treeStage") { put("index", 0) }.status)
+            assertEquals(200, upload.write("edit".encodeToByteArray()))
+            // Staged commits must accept 64-bit declared lengths (> 2 GiB) without Int overflow.
+            assertEquals(200, upload.commitTree("""[[0,3000000000,"existing"]]""").status)
+            assertEquals("edit", target.readText())
+            upload.cancel()
+
+            val conflicting = session.transfer()
+            assertEquals(200, conflicting.open("treeUpload", "/$mount/note.txt").status)
+            assertEquals(
+                200,
+                conflicting.prepareTree("""[{"file":["",[4,1725000000,0,420]]}]""").status,
+            )
+            assertEquals(200, conflicting.write("lost".encodeToByteArray()))
+            target.writeText("concurrent")
+            assertEquals(412, conflicting.commitTree("""[[0,4,"existing"]]""").status)
+            assertEquals("concurrent", target.readText())
+            conflicting.cancel()
         }
 
     @Test
@@ -363,7 +327,7 @@ internal class PhoneTreeTargetTest : PhoneFileFixture() {
         }
 
     @Test
-    fun treeRejectsAMovedEmptyDirectoryBeforePublishingItsSibling() =
+    fun treeRejectsRemovedEmptyDirectoryBeforePublishingItsSibling() =
         withWritableFolder { root, session, mount ->
             val empty = root.resolve("empty").apply { mkdir() }
             val upload = session.transfer()
@@ -375,9 +339,7 @@ internal class PhoneTreeTargetTest : PhoneFileFixture() {
             """
             assertEquals(200, upload.prepareTree(entries).status)
             assertEquals(200, upload.write("note".encodeToByteArray()))
-            val moved = root.resolve("moved")
-            assertTrue(empty.renameTo(moved))
-            directoryLocation = { if (it == empty) moved.path else it.path }
+            assertTrue(empty.delete())
             val conflict = upload.commitTree("[[0,4,null]]")
             assertEquals(409, conflict.status)
             assertEquals("directory_changed", conflict.getValue("reason").jsonPrimitive.content)
@@ -410,7 +372,7 @@ internal class PhoneTreeTargetTest : PhoneFileFixture() {
         }
 
     @Test
-    fun treeConflictsAndInvalidNamesKeepExistingContent() =
+    fun treeConflictsAndInvalidNamesKeepExistingContentWithoutAutoRename() =
         withWritableFolder { root, session, mount ->
             val upload = session.transfer()
             assertEquals(200, upload.open("treeUpload", "/$mount/other").status)
@@ -419,6 +381,7 @@ internal class PhoneTreeTargetTest : PhoneFileFixture() {
             assertEquals(200, upload.write("edit".encodeToByteArray()))
             assertEquals(409, upload.commitTree("[[0,4,null]]").status)
             assertEquals("concurrent", root.resolve("other").readText())
+            assertFalse(root.resolve("other (1)").exists())
             upload.cancel()
             val bad = session.transfer()
             assertEquals(200, bad.open("treeUpload", "/$mount").status)

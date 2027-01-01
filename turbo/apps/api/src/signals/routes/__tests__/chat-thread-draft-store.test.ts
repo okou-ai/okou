@@ -1,4 +1,3 @@
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { randomUUID } from "node:crypto";
 import type { input } from "zod";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
@@ -59,18 +58,6 @@ function readDraft(member: Member, threadId: string) {
   });
 }
 
-function saveDraft(
-  member: Member,
-  threadId: string,
-  body: input<typeof chatThreadDraftContract.saveComposer.body>,
-) {
-  return threadsClient(member)(chatThreadDraftContract).saveComposer({
-    headers: sessionHeaders,
-    params: { id: threadId },
-    body,
-  });
-}
-
 async function draftTransitions(member: Member, threadId: string) {
   const result = await accept(
     threadsClient(member)(chatThreadsContract).events({
@@ -102,14 +89,12 @@ async function draftThreadIds(member: Member): Promise<string[]> {
 describe("thread drafts", () => {
   it("chat-thread-draft-store-001 saves, replaces and clears a draft with its attachment and preset", async () => {
     const owner = newMember();
-    await updateFeatureSwitchesForUser(context, owner, {
-      realtimeDrafts: false,
-    });
     const threadId = await createThread(owner);
 
-    await expect(readDraft(owner, threadId)).resolves.toMatchObject({
-      status: 200,
-      body: { draftUserMessage: null, draftAttachments: null },
+    const initial = await accept(readDraft(owner, threadId), [200]);
+    expect(initial.body).toMatchObject({
+      draftUserMessage: null,
+      draftAttachments: null,
     });
     await expect(draftThreadIds(owner)).resolves.not.toContain(threadId);
 
@@ -120,6 +105,16 @@ describe("thread drafts", () => {
       contentType: "application/pdf",
       size: 2048,
     };
+    const file = {
+      type: "file" as const,
+      fileId: attachment.id,
+      filenameSnapshot: attachment.filename,
+      contentType: attachment.contentType,
+    };
+    const draftWithAttachment: UserMessageInputDocument = {
+      version: 1,
+      parts: [{ type: "text", text: "Summarize the attached brief" }, file],
+    };
     const suggestionPreset = {
       suggestion_id: randomUUID(),
       impression_id: randomUUID(),
@@ -127,39 +122,47 @@ describe("thread drafts", () => {
       option_position: 2,
     };
     await accept(
-      saveDraft(owner, threadId, {
-        draftUserMessage: textDocument("Summarize the attached brief"),
+      syncDraft(owner, threadId, {
+        sync: initial.body.sync,
+        draftUserMessage: draftWithAttachment,
         draftAttachments: [attachment],
         suggestionPreset,
       }),
-      [204],
+      [200],
     );
     const saved = await accept(readDraft(owner, threadId), [200]);
 
-    expect(saved.body).toStrictEqual({
-      draftUserMessage: textDocument("Summarize the attached brief"),
+    expect(saved.body).toMatchObject({
+      draftUserMessage: draftWithAttachment,
       draftAttachments: [attachment],
       suggestionPreset,
     });
     await expect(draftThreadIds(owner)).resolves.toContain(threadId);
 
     await accept(
-      saveDraft(owner, threadId, {
+      syncDraft(owner, threadId, {
+        sync: saved.body.sync,
         draftUserMessage: textDocument("Just the text now"),
       }),
-      [204],
+      [200],
     );
     const replaced = await accept(readDraft(owner, threadId), [200]);
 
-    expect(replaced.body).toStrictEqual({
+    expect(replaced.body).toMatchObject({
       draftUserMessage: textDocument("Just the text now"),
       draftAttachments: null,
     });
 
-    await accept(saveDraft(owner, threadId, { draftUserMessage: null }), [204]);
+    await accept(
+      syncDraft(owner, threadId, {
+        sync: replaced.body.sync,
+        draftUserMessage: null,
+      }),
+      [200],
+    );
     const cleared = await accept(readDraft(owner, threadId), [200]);
 
-    expect(cleared.body).toStrictEqual({
+    expect(cleared.body).toMatchObject({
       draftUserMessage: null,
       draftAttachments: null,
     });
@@ -235,34 +238,47 @@ describe("thread drafts", () => {
   it("chat-thread-draft-store-004 keeps drafts separate per thread and per member", async () => {
     const owner = newMember();
     const peer = newMember(owner.orgId);
-    await updateFeatureSwitchesForUser(context, owner, {
-      realtimeDrafts: false,
-    });
-    await updateFeatureSwitchesForUser(context, peer, {
-      realtimeDrafts: false,
-    });
     const clearedThreadId = await createThread(owner);
     const savedThreadId = await createThread(owner);
 
+    const clearedInitial = await accept(
+      readDraft(owner, clearedThreadId),
+      [200],
+    );
+    const savedInitial = await accept(readDraft(owner, savedThreadId), [200]);
     await accept(
-      saveDraft(owner, clearedThreadId, { draftUserMessage: null }),
-      [204],
+      syncDraft(owner, clearedThreadId, {
+        sync: clearedInitial.body.sync,
+        draftUserMessage: null,
+      }),
+      [200],
     );
     await accept(
-      saveDraft(owner, savedThreadId, {
+      syncDraft(owner, savedThreadId, {
+        sync: savedInitial.body.sync,
         draftUserMessage: textDocument("Owner's private note"),
       }),
-      [204],
+      [200],
     );
 
     // A legacy peer can save a private draft without changing the owner's list.
-    await accept(
-      threadsClient(peer)(chatThreadByIdContract).patch({
+    const peerInitial = await accept(
+      threadsClient(peer)(chatThreadDraftContract).get({
         headers: sessionHeaders,
         params: { id: clearedThreadId },
-        body: { draftUserMessage: textDocument("Peer note") },
       }),
-      [204],
+      [200],
+    );
+    await accept(
+      threadsClient(peer)(chatThreadDraftContract).sync({
+        headers: sessionHeaders,
+        params: { id: clearedThreadId },
+        body: {
+          sync: peerInitial.body.sync,
+          draftUserMessage: textDocument("Peer note"),
+        },
+      }),
+      [200],
     );
     await expect(
       draftTransitions(owner, clearedThreadId),
@@ -286,28 +302,31 @@ describe("thread drafts", () => {
   it("chat-thread-draft-store-006 hides another member's private thread from draft writes", async () => {
     const owner = newMember();
     const peer = newMember(owner.orgId);
-    await updateFeatureSwitchesForUser(context, owner, {
-      realtimeDrafts: false,
-    });
-    await updateFeatureSwitchesForUser(context, peer, {
-      realtimeDrafts: false,
-    });
     const threadId = await createThread(owner);
-    await accept(
-      saveDraft(owner, threadId, {
+    const initial = await accept(readDraft(owner, threadId), [200]);
+    const saved = await accept(
+      syncDraft(owner, threadId, {
+        sync: initial.body.sync,
         draftUserMessage: textDocument("Original owner draft"),
       }),
-      [204],
+      [200],
     );
 
+    await expect(readDraft(peer, threadId)).resolves.toMatchObject({
+      status: 404,
+    });
     await expect(
-      saveDraft(peer, threadId, {
+      syncDraft(peer, threadId, {
+        sync: saved.body.sync,
         draftUserMessage: textDocument("Peer overwrite"),
       }),
-    ).resolves.toMatchObject({ status: 404 });
+    ).resolves.toMatchObject({ status: 400 });
     await expect(
-      saveDraft(peer, threadId, { draftUserMessage: null }),
-    ).resolves.toMatchObject({ status: 404 });
+      syncDraft(peer, threadId, {
+        sync: saved.body.sync,
+        draftUserMessage: null,
+      }),
+    ).resolves.toMatchObject({ status: 400 });
 
     const ownerDraft = await accept(readDraft(owner, threadId), [200]);
 
@@ -318,15 +337,14 @@ describe("thread drafts", () => {
 
   it("chat-thread-draft-store-008 removes the draft together with its deleted thread", async () => {
     const owner = newMember();
-    await updateFeatureSwitchesForUser(context, owner, {
-      realtimeDrafts: false,
-    });
     const threadId = await createThread(owner);
-    await accept(
-      saveDraft(owner, threadId, {
+    const initial = await accept(readDraft(owner, threadId), [200]);
+    const saved = await accept(
+      syncDraft(owner, threadId, {
+        sync: initial.body.sync,
         draftUserMessage: textDocument("Draft before deletion"),
       }),
-      [204],
+      [200],
     );
     await expect(draftThreadIds(owner)).resolves.toContain(threadId);
 
@@ -339,10 +357,14 @@ describe("thread drafts", () => {
     );
 
     const read = await readDraft(owner, threadId);
-    const lateSave = await saveDraft(owner, threadId, {
+    const lateSave = await syncDraft(owner, threadId, {
+      sync: saved.body.sync,
       draftUserMessage: textDocument("Late draft"),
     });
-    const clear = await saveDraft(owner, threadId, { draftUserMessage: null });
+    const clear = await syncDraft(owner, threadId, {
+      sync: saved.body.sync,
+      draftUserMessage: null,
+    });
 
     expect(read).toMatchObject({
       status: 404,
@@ -360,10 +382,8 @@ describe("thread drafts", () => {
 describe("sends and drafts", () => {
   it("chat-thread-draft-store-010 keeps the saved draft after a send until the client clears it", async () => {
     const owner = newMember();
-    await updateFeatureSwitchesForUser(context, owner, {
-      realtimeDrafts: false,
-    });
     const threadId = await createThread(owner);
+    const initial = await accept(readDraft(owner, threadId), [200]);
     const attachment = {
       id: randomUUID(),
       url: "https://cdn.example.test/artifacts/notes.txt",
@@ -372,11 +392,12 @@ describe("sends and drafts", () => {
       size: 12,
     };
     await accept(
-      saveDraft(owner, threadId, {
+      syncDraft(owner, threadId, {
+        sync: initial.body.sync,
         draftUserMessage: textDocument("Unsent follow-up"),
         draftAttachments: [attachment],
       }),
-      [204],
+      [200],
     );
 
     signIn(owner);
@@ -399,10 +420,16 @@ describe("sends and drafts", () => {
       textDocument("Unsent follow-up"),
     );
 
-    await accept(saveDraft(owner, threadId, { draftUserMessage: null }), [204]);
+    await accept(
+      syncDraft(owner, threadId, {
+        sync: afterSend.body.sync,
+        draftUserMessage: null,
+      }),
+      [200],
+    );
     const cleared = await accept(readDraft(owner, threadId), [200]);
 
-    expect(cleared.body).toStrictEqual({
+    expect(cleared.body).toMatchObject({
       draftUserMessage: null,
       draftAttachments: null,
     });

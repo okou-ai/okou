@@ -612,55 +612,46 @@ test("Expired Google AI accounts without live usage are omitted from sidebar sub
   ).toBeNull();
 });
 
-test.each([
-  { antigravityEnabled: false, expectedCards: 2 },
-  { antigravityEnabled: true, expectedCards: 3 },
-])(
-  "Account menu subscription skeleton renders $expectedCards rows when GeminiAntigravity is $antigravityEnabled",
-  async ({ antigravityEnabled, expectedCards }) => {
-    const staffOrg = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
-    context.mocks.data.onboardingStatus({
-      needsOnboarding: true,
-      onboardingComplete: false,
-    });
-    const pendingList = context.mocks.deferred<void>();
-    context.mocks.api(
-      thirdPartySubscriptionsMainContract.list,
-      async ({ respond }) => {
-        await pendingList.promise;
-        return respond(200, { subscriptions: [] });
+test("Account menu subscription skeleton renders 3 rows", async () => {
+  const staffOrg = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
+  context.mocks.data.onboardingStatus({
+    needsOnboarding: true,
+    onboardingComplete: false,
+  });
+  const pendingList = context.mocks.deferred<void>();
+  context.mocks.api(
+    thirdPartySubscriptionsMainContract.list,
+    async ({ respond }) => {
+      await pendingList.promise;
+      return respond(200, { subscriptions: [] });
+    },
+  );
+  await setupPage({
+    context,
+    path: "/onboarding",
+    auth: {
+      user: { id: "user_antigravity_pilot", fullName: "Test User" },
+      organization: {
+        activeOrg: { id: staffOrg, name: "Staff" },
+        memberships: [{ id: staffOrg }],
       },
-    );
-    await setupPage({
-      context,
-      path: "/onboarding",
-      featureSwitches: {
-        [FeatureSwitchKey.GeminiAntigravity]: antigravityEnabled,
-      },
-      auth: {
-        user: { id: "user_antigravity_pilot", fullName: "Test User" },
-        organization: {
-          activeOrg: { id: staffOrg, name: "Staff" },
-          memberships: [{ id: staffOrg }],
-        },
-      },
-    });
-    click(await action("Test User"));
-    const menu = await screen.findByRole("menu");
-    const container = await within(menu).findByTestId(
-      "account-menu-subscriptions",
-    );
-    const skeletonList = container.firstElementChild;
-    expect(skeletonList).toHaveAttribute("aria-hidden", "true");
-    expect(skeletonList?.children).toHaveLength(expectedCards);
-    pendingList.resolve();
-    await waitFor(() => {
-      return expect(
-        within(menu).queryByTestId("account-menu-subscriptions"),
-      ).toBeNull();
-    });
-  },
-);
+    },
+  });
+  click(await action("Test User"));
+  const menu = await screen.findByRole("menu");
+  const container = await within(menu).findByTestId(
+    "account-menu-subscriptions",
+  );
+  const skeletonList = container.firstElementChild;
+  expect(skeletonList).toHaveAttribute("aria-hidden", "true");
+  expect(skeletonList?.children).toHaveLength(3);
+  pendingList.resolve();
+  await waitFor(() => {
+    return expect(
+      within(menu).queryByTestId("account-menu-subscriptions"),
+    ).toBeNull();
+  });
+});
 
 test("Claude model-scoped weekly limit renders a dedicated meter and tooltip without lowering overall sidebar summary", async () => {
   mockNow(new Date(timestamp), context.signal);

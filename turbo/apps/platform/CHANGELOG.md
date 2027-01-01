@@ -15,6 +15,36 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.27.0](https://github.com/okou-ai/okou/compare/app-v1.26.0...app-v1.27.0) (2027-01-01)
+
+
+### Features
+
+* **app:** add Okou scenario illustrations for cloud browser states ([#62107](https://github.com/okou-ai/okou/issues/62107)) ([23fa8ea](https://github.com/okou-ai/okou/commit/23fa8ea61d26aa018f37127e365eedce62ac8c7c))
+* unify composer input item chips across web, ios, and android ([#62104](https://github.com/okou-ai/okou/issues/62104)) ([9645c1b](https://github.com/okou-ai/okou/commit/9645c1bc24cb8d7c06a58d60e02ba643992133c2))
+
+
+### Bug Fixes
+
+* **platform:** skip non-advancing snapshot rebases and debounce realtime drafts ([#62108](https://github.com/okou-ai/okou/issues/62108)) ([fda22e9](https://github.com/okou-ai/okou/commit/fda22e9e0cd8e86713c94f41622693c771d8e611))
+* preserve mounted editors and attachments during realtime draft sync ([#62103](https://github.com/okou-ai/okou/issues/62103)) ([e715e5a](https://github.com/okou-ai/okou/commit/e715e5a5d4e1160a44f5c4f377ad141df2d2b292))
+
+
+### Refactoring
+
+* **platform:** remove frontend expiry refresh timers ([#62106](https://github.com/okou-ai/okou/issues/62106)) ([1ff2579](https://github.com/okou-ai/okou/commit/1ff2579f377077adca708e602de2096958b50b16))
+* remove skill import flow across api, app, onboarding, and android ([#62097](https://github.com/okou-ai/okou/issues/62097)) ([70f33b8](https://github.com/okou-ai/okou/commit/70f33b827a062d58e5bbc50f19b17a8851753197))
+* retire twelve fully rolled out feature switches ([#62109](https://github.com/okou-ai/okou/issues/62109)) ([df60f03](https://github.com/okou-ai/okou/commit/df60f03026786afec5ab0d2b1db828d4d5bc1c90))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.6.1
+    * @okouai/core bumped to 8.1083.10
+    * @okouai/ui bumped to 1.43.2
+
 ## [1.26.0](https://github.com/okou-ai/okou/compare/app-v1.25.0...app-v1.26.0) (2027-01-01)
 
 

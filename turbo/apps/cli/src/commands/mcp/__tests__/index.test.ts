@@ -898,11 +898,6 @@ describe("okou mcp command", () => {
       file,
       "--json",
     ];
-    server.use(
-      http.get("*/api/feature-switches/enabled", () => {
-        return HttpResponse.json({ enabled: ["approvalPresentation"] });
-      }),
-    );
     const presentation = { title: "Upload the weekly report" };
     await mcpCommand.parseAsync([
       ...command,

@@ -1081,18 +1081,6 @@ async function chatWithImageActions(
   return await screen.findByAltText("first.png");
 }
 
-test("the gallery keeps its original link without the image preview switch", async () => {
-  const image = await chatWithImageActions({
-    [FeatureSwitchKey.ImagePreviewMode]: false,
-  });
-  expect(queryNamedButton("View image")).toBeNull();
-  click(image);
-  await screen.findByRole("group", { name: "first.png preview" });
-  expect(
-    screen.queryByRole("dialog", { name: "first.png preview" }),
-  ).toBeNull();
-});
-
 test("copying a photo link keeps the default sidebar available for the hover preview", async () => {
   await chatWithImageActions({ [FeatureSwitchKey.ChatMediaQuote]: true });
   const actions = await screen.findByRole("group", { name: "first.png" });
@@ -1279,19 +1267,6 @@ test("a delayed setting applies immediately to the hover preview and persists ac
   await expect(
     within(restored).findByRole("radio", { name: "Sidebar" }),
   ).resolves.toHaveAttribute("aria-checked", "true");
-});
-
-test("Chat settings hide the image preview choice when the switch is off", async () => {
-  await setupPage({
-    context,
-    path: "/?settings=chat",
-    featureSwitches: { [FeatureSwitchKey.ImagePreviewMode]: false },
-  });
-  const settings = await screen.findByRole("dialog", { name: "Settings" });
-  await expect(
-    within(settings).findByRole("radio", { name: "Enter" }),
-  ).resolves.toBeInTheDocument();
-  expect(within(settings).queryByText("Image preview")).toBeNull();
 });
 
 test("a library image always opens in the panel with Dialog selected for chat", async () => {

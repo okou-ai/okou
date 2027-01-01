@@ -18,7 +18,6 @@ import { slackEventsContract } from "@okouai/api-contracts/contracts/slack-event
 import { slackInteractiveContract } from "@okouai/api-contracts/contracts/slack-interactive";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import { VOICE_TRANSCRIPTION_MODEL } from "@okouai/api-contracts/contracts/voice-clips";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
 import { array, object, string, unknown as zUnknown } from "zod";
@@ -51,10 +50,6 @@ import {
   executionEnvironment,
   requireOrgId,
 } from "./helpers/chat-events-fixture";
-import {
-  deleteFeatureSwitchesForUser,
-  updateFeatureSwitchesForUser,
-} from "./helpers/feature-switches";
 import { setPaidToolDisabled } from "./helpers/paid-tools";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { channelsPublishedTo } from "./helpers/realtime-publications";
@@ -165,10 +160,7 @@ function prepareAntigravityMember(
   const orgId = requireOrgId(actor);
   const owner = publicRunOwner(context, actor, {
     restoreEnvironment: options.restoreEnvironment,
-    afterRuns: async () => {
-      await options.afterRuns?.();
-      await deleteFeatureSwitchesForUser(context, { ...actor, orgId });
-    },
+    afterRuns: options.afterRuns,
   });
   let connectedAccountId = "";
   const provision = async () => {
@@ -176,11 +168,6 @@ function prepareAntigravityMember(
       fixture.api.configureRunnerGroup(),
       fixture.api.grantProEntitlement(actor, { stripeTransport: "http" }),
     ]);
-    await updateFeatureSwitchesForUser(
-      context,
-      { ...actor, orgId },
-      { [FeatureSwitchKey.GeminiAntigravity]: true },
-    );
     connectedAccountId = await connectGoogleAccount(orgId, actor.userId);
     return runnerGroup;
   };
@@ -213,13 +200,6 @@ describe("Antigravity execution", () => {
         prepareAntigravityMember();
       await owner.run(async () => {
         await provision();
-        await updateFeatureSwitchesForUser(
-          context,
-          { ...actor, orgId },
-          {
-            [FeatureSwitchKey.GeminiAntigravity]: false,
-          },
-        );
         const run = await fixture.sendChatRun(actor, {
           model: "gemini-4-neon",
           prompt: "say hello from Gemini",

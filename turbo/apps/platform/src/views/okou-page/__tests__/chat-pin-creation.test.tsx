@@ -3,7 +3,6 @@ import {
   chatThreadPinContract,
   chatThreadUnpinContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
@@ -33,7 +32,7 @@ function togglePin() {
   });
 }
 
-async function startChat(realtime: boolean) {
+async function startChat() {
   const creating = context.mocks.deferred<string>();
   const create = context.mocks.deferred<boolean>();
   const sent = context.mocks.deferred<void>();
@@ -78,7 +77,6 @@ async function startChat(realtime: boolean) {
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: realtime },
   });
   await fill(await findComposerEditor(), "Review the shipment");
   click(await findEnabledButton("Send"));
@@ -90,29 +88,26 @@ async function startChat(realtime: boolean) {
   return { id, writes, create, sent };
 }
 
-test.each([false, true])(
-  "pinning during creation waits for the new chat with realtime drafts %s",
-  async (realtime) => {
-    const { id, writes, create } = await startChat(realtime);
-    try {
-      togglePin();
-      await waitFor(() => {
-        expect(sidebarThreadLinks()[0]).toHaveAccessibleName(/Pinned/);
-      });
-      expect(writes).toStrictEqual([]);
-    } finally {
-      create.resolve(true);
-    }
+test("pinning during creation waits for the new chat", async () => {
+  const { id, writes, create } = await startChat();
+  try {
+    togglePin();
     await waitFor(() => {
-      expect(writes).toStrictEqual(["created", "pin " + id]);
+      expect(sidebarThreadLinks()[0]).toHaveAccessibleName(/Pinned/);
     });
-  },
-);
+    expect(writes).toStrictEqual([]);
+  } finally {
+    create.resolve(true);
+  }
+  await waitFor(() => {
+    expect(writes).toStrictEqual(["created", "pin " + id]);
+  });
+});
 
 test.each([false, true])(
   "only the last toggle before creation is applied (pinned %s)",
   async (pinned) => {
-    const { id, writes, create, sent } = await startChat(false);
+    const { id, writes, create, sent } = await startChat();
     try {
       togglePin();
       await waitFor(() => {
@@ -144,7 +139,7 @@ test.each([false, true])(
 );
 
 test("a failed creation releases the pending pin and keeps the message retryable", async () => {
-  const { writes, create, sent } = await startChat(false);
+  const { writes, create, sent } = await startChat();
   togglePin();
   create.resolve(false);
   const retry = await findEnabledButton("Retry sending message");

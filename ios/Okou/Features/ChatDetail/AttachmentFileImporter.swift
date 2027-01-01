@@ -1,3 +1,4 @@
+import AVFoundation
 import ChatData
 import ChatDomain
 import CoreTransferable
@@ -40,8 +41,14 @@ actor AttachmentFileImporter {
     self.temporaryDirectory = temporaryDirectory
   }
 
-  func copy(_ source: URL) throws -> ImportedAttachmentFile {
-    try Self.copyFile(source, temporaryDirectory: temporaryDirectory)
+  func copy(_ source: URL) async throws -> ImportedAttachmentFile {
+    let copied = try Self.copyFile(source, temporaryDirectory: temporaryDirectory)
+    guard copied.thumbnail == nil, copied.contentType.hasPrefix("video/") else { return copied }
+    let thumbnail = await Self.makeVideoThumbnail(copied.url, maximumPixelSize: 160)
+    try Task.checkCancellation()
+    return ImportedAttachmentFile(
+      url: copied.url, filename: copied.filename, contentType: copied.contentType,
+      size: copied.size, thumbnail: thumbnail)
   }
 
   func canUpload(_ file: ImportedAttachmentFile) -> Bool {
@@ -164,10 +171,12 @@ actor AttachmentFileImporter {
         return Int(count)
       }
       try Task.checkCancellation()
+      let thumbnail = await Self.makeVideoThumbnail(url, maximumPixelSize: 160)
+      try Task.checkCancellation()
       return ImportedAttachmentFile(
         url: url, filename: filename,
         contentType: contentType.preferredMIMEType ?? "application/octet-stream", size: size,
-        thumbnail: nil)
+        thumbnail: thumbnail)
     } catch {
       try? FileManager.default.removeItem(at: directory)
       throw error
@@ -388,5 +397,36 @@ actor AttachmentFileImporter {
     else { return nil }
     CGImageDestinationAddImage(destination, image, nil)
     return CGImageDestinationFinalize(destination) ? data as Data : nil
+  }
+
+  private nonisolated static func makeVideoThumbnail(
+    _ url: URL, maximumPixelSize: Int
+  ) async -> Data? {
+    let request = VideoThumbnailGenerator(url, maximumPixelSize: maximumPixelSize)
+    guard
+      let result = try? await withTaskCancellationHandler(
+        operation: {
+          try await request.generator.image(at: CMTime(seconds: 0, preferredTimescale: 600))
+        },
+        onCancel: { request.generator.cancelAllCGImageGeneration() }
+      )
+    else { return nil }
+    let data = NSMutableData()
+    guard
+      let destination = CGImageDestinationCreateWithData(
+        data, UTType.jpeg.identifier as CFString, 1, nil)
+    else { return nil }
+    CGImageDestinationAddImage(destination, result.image, nil)
+    return CGImageDestinationFinalize(destination) ? data as Data : nil
+  }
+}
+
+private final class VideoThumbnailGenerator: @unchecked Sendable {
+  let generator: AVAssetImageGenerator
+  init(_ url: URL, maximumPixelSize: Int) {
+    let asset = AVURLAsset(url: url, options: [AVURLAssetHTTPCookiesKey: [HTTPCookie]()])
+    generator = AVAssetImageGenerator(asset: asset)
+    generator.appliesPreferredTrackTransform = true
+    generator.maximumSize = CGSize(width: maximumPixelSize, height: maximumPixelSize)
   }
 }

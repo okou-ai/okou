@@ -40,9 +40,8 @@
     <string name="phone_files_reading">正在讀取檔案</string>
     <string name="phone_files_writing">正在寫入檔案</string>
     <string name="phone_files_read_note">Agent 可瀏覽和讀取檔案，無法寫入。</string>
-    <string name="phone_files_write_note">Agent 可以讀取、編輯和取代檔案，新增和重新命名檔案與資料夾，在可寫入的資料夾之間移動內容，也可以永久刪除檔案和整個資料夾。</string>
+    <string name="phone_files_write_note">Agent 可以讀取、編輯和取代檔案，在此資料夾內新增、重新命名和移動檔案與資料夾，也可以永久刪除檔案和整個資料夾。</string>
     <string name="phone_files_system">此儲存位置僅授予讀取權限。</string>
-    <string name="phone_files_unsafe">此儲存位置無法安全取代檔案。</string>
     <string name="phone_files_lost">授權失效</string>
     <string name="phone_files_unavailable">儲存位置暫時無法使用</string>
     <string name="phone_files_restore">重新選擇</string>

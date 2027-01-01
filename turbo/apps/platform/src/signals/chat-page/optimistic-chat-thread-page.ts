@@ -25,7 +25,6 @@ import { findUserModel, userModels$ } from "../external/user-models.ts";
 import { logger } from "../log.ts";
 import {
   type WorkspaceDraftEntry,
-  clearComposerDraft$,
   ensureDraft$,
 } from "../okou-page/workspace-draft.ts";
 import {
@@ -375,7 +374,6 @@ const clearSubmittedNewThreadDraft$ = command(
     args: {
       readonly request: SendNewThreadMessageRequest;
       readonly draft: DraftSignals;
-      readonly realtime: boolean;
       readonly snapshot: DraftSnapshot;
     },
     signal: AbortSignal,
@@ -386,12 +384,9 @@ const clearSubmittedNewThreadDraft$ = command(
     }
     set(draft.clear$);
     if (!request.forward && !request.preserveWorkspaceDraft) {
-      if (args.realtime) {
-        const entry = await set(ensureDraft$, signal);
-        set(entry.cancelDraftSync$);
-        return entry;
-      }
-      await set(clearComposerDraft$, signal);
+      const entry = await set(ensureDraft$, signal);
+      set(entry.cancelDraftSync$);
+      return entry;
     }
     return undefined;
   },
@@ -539,7 +534,6 @@ const sendNewThreadMessage$ = command(
       {
         request,
         draft,
-        realtime: features[FeatureSwitchKey.RealtimeDrafts],
         snapshot,
       },
       signal,

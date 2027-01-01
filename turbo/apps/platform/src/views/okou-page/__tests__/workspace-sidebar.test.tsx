@@ -400,13 +400,7 @@ test("The new chat button and creation menu follow remapped and cleared Mac shor
     timezone: "UTC",
     shortcuts: { mac: { newChat: "mod+j", newProject: null } },
   });
-  await setupPage({
-    ...page,
-    featureSwitches: {
-      ...page.featureSwitches,
-      [FeatureSwitchKey.CustomShortcuts]: true,
-    },
-  });
+  await setupPage(page);
   const link = await findFastControl("link", "New chat");
   await waitFor(() => {
     expect(link).toHaveAttribute("aria-keyshortcuts", "Meta+J Control+J");

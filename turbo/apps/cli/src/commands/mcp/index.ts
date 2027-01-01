@@ -1,6 +1,5 @@
 import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
 import {
-  approvalFields,
   requestChatAction,
   trustedActionUrl,
 } from "../../lib/api/domains/chat-actions";
@@ -601,11 +600,10 @@ async function callAccountTool(
     throw new Error("A saved confirmation already identifies its MCP server");
   checkFileRoute(routes, toolName, options);
   const upload = await readUpload(options.uploadFile, signal);
-  const { presentation } = await approvalFields(options.approval);
   const result = await prepareAccountTool(
     routes,
     toolName,
-    { ...options, approval: presentation },
+    options,
     upload,
     signal,
   );
@@ -684,7 +682,7 @@ async function callAccountTool(
       slug: route.slug,
       connectionId: route.connectionId,
       toolName,
-      presentation,
+      presentation: options.approval,
       action: "confirm",
       arguments: upload ? result.arguments : outcome.value.input,
       server: result.server,

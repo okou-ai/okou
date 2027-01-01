@@ -153,6 +153,27 @@ const enabledFeatureSwitchesResponse$ = command(
         "connectorLocalSync",
       );
     }
+    if (clientType === CLIENT_TYPE_APP) {
+      // Old Web -> new API: open tabs interpret missing membership as disabled.
+      // Remove these entries once the replacement Web build is live and the
+      // enforced Web floor excludes all earlier readers.
+      enabled.push(
+        "challengeTemplates",
+        "customShortcuts",
+        "geminiAntigravity",
+        "imagePreviewMode",
+        "localCodingAgents",
+        "qwenImage35",
+        "realtimeDrafts",
+        "unifiedBuildHome",
+      );
+    }
+    if (clientType === CLIENT_TYPE_CLI) {
+      // Old CLI -> new API: draining sandboxes check enabled membership before
+      // sending approval presentation copy. Remove after the replacement Runner
+      // and CLI roll out and draining sandboxes exit.
+      enabled.push("approvalPresentation");
+    }
     if (clientType === CLIENT_TYPE_IOS) {
       // Keep the startup keys in sync with the iOS Lab refresh above.
       enabled.push("composerImageCategories", "presentationColorThemes");

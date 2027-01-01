@@ -169,9 +169,6 @@ describe("okou wallet", () => {
   it("uses integer cents, an explicit stable intent and test mode without exposing extra provider fields", async () => {
     let requestBody: unknown;
     server.use(
-      http.get(`${origin}/api/feature-switches/enabled`, () => {
-        return HttpResponse.json({ enabled: ["approvalPresentation"] });
-      }),
       http.post(`${origin}/api/wallet/spend`, async ({ request }) => {
         requestBody = await request.json();
         return HttpResponse.json({
@@ -263,9 +260,6 @@ describe("okou wallet", () => {
       const url = new URL(spend.approvalUrl);
       let body: unknown;
       server.use(
-        http.get(`${origin}/api/feature-switches/enabled`, () => {
-          return HttpResponse.json({ enabled: [] });
-        }),
         http.post(`${origin}/api/wallet/connect`, async ({ request }) => {
           body = await request.json();
           return HttpResponse.json({
@@ -284,7 +278,9 @@ describe("okou wallet", () => {
             ]
           : ["connect"],
       );
-      expect(body).toStrictEqual({});
+      expect(body).toStrictEqual(
+        json ? { presentation: { title: "Review access" } } : {},
+      );
       if (json) {
         expect(JSON.parse(String(output.mock.calls[0]?.[0]))).toStrictEqual({
           url: url.toString(),

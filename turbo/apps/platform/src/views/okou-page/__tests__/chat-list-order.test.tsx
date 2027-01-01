@@ -1,14 +1,7 @@
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { draftSyncFor } from "../../../mocks/handlers/api-chat-threads.ts";
 import { screen, waitFor, within } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
-import {
-  chatThreadsById$,
-  threadListStructure$,
-} from "../../../signals/chat-page/chat-thread-event-sourcing.ts";
-import { mainTabChatTitles$ } from "../../../signals/chat-page/main-tabs.ts";
-import { threeColumnSidebarChatThreadScrollSignals } from "../../../signals/chat-page/sidebar-chat-thread-scroll.ts";
-import { sidebarUnreadThreadIds$ } from "../../../signals/chat-page/sidebar-unread-threads.ts";
+import { expect, test } from "vitest";
 import {
   click,
   setupPage,
@@ -507,7 +500,7 @@ test.each([
   },
 );
 
-test("A single thread's draft or rename update leaves list structure, tabs, and sibling rows untouched", async () => {
+test("A remote draft and rename preserve the focused title edit in another conversation", async () => {
   const first = chatListThread(1, "First");
   const second = chatListThread(2, "Second");
   const third = chatListThread(3, "Third");
@@ -524,88 +517,35 @@ test("A single thread's draft or rename update leaves list structure, tabs, and 
     );
   });
 
-  const list = context.store.get(
-    threeColumnSidebarChatThreadScrollSignals.list$,
-  );
-  const secondEntity = context.store.get(chatThreadsById$).get(second.id);
-  const thirdEntity = context.store.get(chatThreadsById$).get(third.id);
-  if (!secondEntity || !thirdEntity) {
-    throw new Error("Expected chat thread entities to be registered");
-  }
-  const thirdRow = document.querySelector(
-    `[data-sidebar-chat-thread-row-id="${third.id}"]`,
-  );
-  if (!thirdRow) {
-    throw new Error("Expected sibling sidebar row to be mounted");
-  }
+  const user = userEvent.setup({ delay: null });
+  await user.dblClick(await findFastControl("link", "First"));
+  const editor = await screen.findByRole("textbox", { name: "Rename chat" });
+  await fill(editor, "First revision");
 
-  // Warm lazy async readers before watching so initial resolution is excluded.
-  await context.store.get(sidebarUnreadThreadIds$);
-  await context.store.get(mainTabChatTitles$);
-
-  const entityMapChanges = vi.fn<() => void>();
-  const structureChanges = vi.fn<() => void>();
-  const rowsChanges = vi.fn<() => void>();
-  const windowChanges = vi.fn<() => void>();
-  const unreadChanges = vi.fn<() => void>();
-  const tabTitlesChanges = vi.fn<() => void>();
-  const secondTitleChanges = vi.fn<() => void>();
-  const secondPinnedChanges = vi.fn<() => void>();
-  const thirdMetaChanges = vi.fn<() => void>();
-  const thirdRowMutations = vi.fn<MutationCallback>();
-
-  const observer = new MutationObserver(thirdRowMutations);
-  observer.observe(thirdRow, {
-    attributes: true,
-    characterData: true,
-    childList: true,
-    subtree: true,
+  const draft = chatListEvent(860, 2, "sort_touched", second.id, {
+    hasDraft: true,
   });
-  const stopWatching = [
-    context.store.watch(chatThreadsById$, entityMapChanges),
-    context.store.watch(threadListStructure$, structureChanges),
-    context.store.watch(list.rows$, rowsChanges),
-    context.store.watch(list.window$, windowChanges),
-    context.store.watch(sidebarUnreadThreadIds$, unreadChanges),
-    context.store.watch(mainTabChatTitles$, tabTitlesChanges),
-    context.store.watch(secondEntity.title$, secondTitleChanges),
-    context.store.watch(secondEntity.pinned$, secondPinnedChanges),
-    context.store.watch(thirdEntity.meta$, thirdMetaChanges),
-  ];
-
-  using _cleanup = {
-    [Symbol.dispose]() {
-      observer.disconnect();
-      for (const stop of stopWatching) {
-        stop();
-      }
-    },
-  };
-
-  stream.setEvents([
-    chatListEvent(860, 2, "sort_touched", second.id, { hasDraft: true }),
-  ]);
+  stream.setEvents([draft]);
   context.mocks.ably.trigger("threadListChanged");
   await waitFor(() => {
     expect(sidebarThreadLinks()[1]).toHaveAccessibleName(/Second.*Draft/);
   });
-
-  expect(entityMapChanges).not.toHaveBeenCalled();
-  expect(structureChanges).not.toHaveBeenCalled();
-  expect(rowsChanges).not.toHaveBeenCalled();
-  expect(windowChanges).not.toHaveBeenCalled();
-  expect(unreadChanges).not.toHaveBeenCalled();
-  expect(tabTitlesChanges).not.toHaveBeenCalled();
-  expect(secondTitleChanges).not.toHaveBeenCalled();
-  expect(secondPinnedChanges).not.toHaveBeenCalled();
-  expect(thirdMetaChanges).not.toHaveBeenCalled();
-  expect(thirdRowMutations).not.toHaveBeenCalled();
+  expect(editor).toHaveFocus();
+  expect(editor).toHaveValue("First revision");
 
   stream.setEvents([
-    chatListEvent(860, 2, "sort_touched", second.id, { hasDraft: true }),
+    draft,
     chatListEvent(860, 3, "renamed", second.id, { title: "Second renamed" }),
   ]);
   context.mocks.ably.trigger("threadListChanged");
+  await waitFor(() => {
+    expect(sidebarThreadLinks()[1]).toHaveAccessibleName(
+      /Second renamed.*Draft/,
+    );
+  });
+  expect(editor).toHaveFocus();
+  expect(editor).toHaveValue("First revision");
+  await user.keyboard("{Escape}");
   await waitFor(() => {
     expect(sidebarThreadTitles()).toStrictEqual([
       "Third",
@@ -613,15 +553,7 @@ test("A single thread's draft or rename update leaves list structure, tabs, and 
       "First",
     ]);
   });
-
-  expect(entityMapChanges).not.toHaveBeenCalled();
-  expect(structureChanges).not.toHaveBeenCalled();
-  expect(rowsChanges).not.toHaveBeenCalled();
-  expect(windowChanges).not.toHaveBeenCalled();
-  expect(unreadChanges).not.toHaveBeenCalled();
-  expect(tabTitlesChanges).not.toHaveBeenCalled();
-  expect(secondTitleChanges).toHaveBeenCalledTimes(1);
-  expect(secondPinnedChanges).not.toHaveBeenCalled();
-  expect(thirdMetaChanges).not.toHaveBeenCalled();
-  expect(thirdRowMutations).not.toHaveBeenCalled();
+  expect(screen.getByTestId("chat-thread-header-title")).toHaveTextContent(
+    "First",
+  );
 });

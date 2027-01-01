@@ -63,7 +63,6 @@ import {
   openPersonalSignIn$,
   personalAccountAction$,
   PERSONAL_SUBSCRIPTION_PROVIDERS,
-  SUBSCRIPTION_PROVIDERS,
   type SubscriptionLinkingProvider,
   type AccountAddition,
 } from "../../../../signals/okou-page/subscription-linking.ts";
@@ -155,9 +154,6 @@ function OAuthAccountGroupsSection() {
       <TooltipProvider delay={100}>
         {PERSONAL_SUBSCRIPTION_PROVIDERS.map((type) => {
           const card = groups[type];
-          if (!card) {
-            return null;
-          }
           const { accounts } = card;
           const globalResetAt = accounts.find((account) => {
             return account.globalResetAt;
@@ -243,7 +239,7 @@ function AutoPersonalAccountsReadState({
           })}
           className="flex flex-col gap-3"
         >
-          {SUBSCRIPTION_PROVIDERS.map((type) => {
+          {PERSONAL_SUBSCRIPTION_PROVIDERS.map((type) => {
             return (
               <div
                 key={type}

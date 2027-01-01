@@ -1925,7 +1925,7 @@ function createThreadDraftPersistence(threadId: string, draft: DraftSignals) {
   return {
     ...sync,
     loadDraft$: sync.withRealtime(
-      createThreadDraftLoad(sync.readInitial$, draft, sync.queueDraftSync$),
+      createThreadDraftLoad(draft, sync.queueDraftSync$),
     ),
   };
 }

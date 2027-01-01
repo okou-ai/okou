@@ -67,17 +67,11 @@ export const chatReplyLayout$ = computed((get) => {
 export const mailReviewRecovery$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.GoogleOAuthRemediation];
 });
-export const customShortcutsEnabled$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.CustomShortcuts];
-});
 export const threadRecentsEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ThreadRecents];
 });
 export const workspaceModeEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.WorkspaceMode];
-});
-export const imagePreviewModeEnabled$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ImagePreviewMode];
 });
 export const artifactOpenInGoogleDrive$ = computed((get) => {
   return get(loadedFeatureSwitches$)[
@@ -86,12 +80,6 @@ export const artifactOpenInGoogleDrive$ = computed((get) => {
 });
 export const artifactMentionRanking$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ArtifactMentionRanking];
-});
-export const unifiedBuildHome$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.UnifiedBuildHome];
-});
-export const localCodingAgentsEnabled$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.LocalCodingAgents];
 });
 export const loadFeatureSwitches$ = command(
   async ({ get, set }, signal: AbortSignal) => {

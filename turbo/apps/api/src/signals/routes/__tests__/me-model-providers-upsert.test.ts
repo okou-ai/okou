@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { cronRefreshCodexTokensContract } from "@okouai/api-contracts/contracts/cron";
 import {
@@ -20,7 +19,6 @@ import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { meModelProvidersResetSubscriptionRoutes } from "../me-model-providers-reset-subscription";
 import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import { createRouteMocks } from "./helpers/route-test";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { credentials, headers, jwt } from "./helpers/codex-reset-credit-expiry";
 
 const context = testContext();
@@ -614,9 +612,6 @@ test("imports, updates, and adds personal Antigravity subscriptions from local r
     userId: `user_${randomUUID()}`,
     orgId: `org_${randomUUID()}`,
   };
-  await updateFeatureSwitchesForUser(context, actor, {
-    [FeatureSwitchKey.GeminiAntigravity]: false,
-  });
   mocks.clerk.session(actor.userId, actor.orgId);
   const client = setupApp({ context, routes })(
     personalModelProvidersMainContract,

@@ -10,7 +10,6 @@ import {
   Search,
 } from "lucide-react";
 import { Button, cn, Input, ScrollArea, ScrollBar } from "@okouai/ui";
-import { localCodingAgentsEnabled$ } from "../../signals/external/feature-switch.ts";
 import { developerGuideVisible$ } from "../../signals/onboarding/onboarding-computer.ts";
 import { pathname$ } from "../../signals/route.ts";
 import {
@@ -31,11 +30,9 @@ export function HomeAgentSessions({
 }: {
   readonly children: ReactNode;
 }) {
-  // Choose the wrapper on the first render so the capability cards stay mounted.
-  const enabled = useGet(localCodingAgentsEnabled$);
   const root = useGet(pathname$) === "/";
   const guide = useGet(developerGuideVisible$);
-  if (!enabled || !root || guide) {
+  if (!root || guide) {
     return children;
   }
   return <SessionList>{children}</SessionList>;

@@ -29,8 +29,8 @@ use crate::directories::DirectoryBrowser;
 /// Serve one file request within the app's current selection. Keep resources
 /// in the future so revocation or a peer cancelling its response releases them.
 pub trait Files: Send + Sync {
-    fn supports_tree(&self) -> bool {
-        false
+    fn supports_feature(&self, feature: &str) -> bool {
+        feature != "tree"
     }
 
     fn serve(

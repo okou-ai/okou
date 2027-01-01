@@ -74,7 +74,7 @@ export async function buildExecutionContext(args: {
     featureFlags: preparedFeatureFlags,
     ...runnerContext
   } = args.preparedContext;
-  const { agentLiveProgress, subscriptionUsageReminder } = preparedFeatureFlags;
+  const { agentLiveProgress } = preparedFeatureFlags;
   const { modelProvider, modelProviderId } = args.run;
   const publisher = !args.run.threadHidden
     ? await createSessionOutputPublisher(
@@ -92,10 +92,9 @@ export async function buildExecutionContext(args: {
   const featureFlags = {
     ...(!publisher && { skipSessionOutput: true }),
     ...(skipSuggestionHints && { skipSuggestionHints: true }),
-    ...(modelProviderId &&
-      subscriptionUsageReminder && {
-        subscriptionUsageReminder: true,
-      }),
+    ...(modelProviderId && {
+      subscriptionUsageReminder: true,
+    }),
     ...(preparedFeatureFlags.sessionRestore ? { sessionRestore: true } : {}),
     ...(agentLiveProgress ? { agentLiveProgress: true } : {}),
   };

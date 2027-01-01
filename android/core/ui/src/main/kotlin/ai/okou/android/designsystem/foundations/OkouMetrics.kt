@@ -29,6 +29,7 @@ object OkouRadius {
     val inline = 4.dp
     val thumbnail = 6.dp
     val small = 8.dp
+    val chip = 10.dp
     val control = 14.dp
     val chat = 16.dp
     val card = 20.dp
@@ -74,6 +75,9 @@ object OkouControl {
     val emptyStateMark = 52.dp
     val emptyStateWidth = 300.dp
     val chipHeight = 36.dp
+    val composerItemHeight = chipHeight
+    val composerItemThumbnail = 24.dp
+    val composerItemMaxWidth = 220.dp
     val segmentHeight = 48.dp
     val logoTile = 44.dp
     val logoTileLarge = 64.dp

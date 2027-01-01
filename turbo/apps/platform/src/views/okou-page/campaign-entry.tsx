@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   Button,
   Dialog,
@@ -7,10 +6,8 @@ import {
   DialogTrigger,
   useMediaQuery,
 } from "@okouai/ui";
-import { useLastResolved } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "./sidebar-breakpoint.ts";
 
 export function CampaignEntry({
@@ -18,12 +15,8 @@ export function CampaignEntry({
 }: {
   readonly className: string | undefined;
 }) {
-  const switches = useLastResolved(featureSwitches$);
   const { t } = useTranslation();
   const desktop = useMediaQuery(SIDEBAR_DESKTOP_MEDIA_QUERY);
-  if (switches?.[FeatureSwitchKey.ChallengeTemplates] !== true) {
-    return null;
-  }
   const title = t(($) => {
     return $.chat.capabilityHome.create.campaign;
   });

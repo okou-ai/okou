@@ -42,9 +42,8 @@
     <string name="phone_files_reading">Lendo arquivos</string>
     <string name="phone_files_writing">Gravando arquivos</string>
     <string name="phone_files_read_note">Os agentes podem explorar e ler arquivos.</string>
-    <string name="phone_files_write_note">Os agentes podem ler, editar e substituir arquivos, criar e renomear arquivos e pastas, movê-los entre pastas com permissão de gravação e excluir permanentemente arquivos e pastas inteiras.</string>
+    <string name="phone_files_write_note">Os agentes podem ler, editar e substituir arquivos, criar, renomear e mover arquivos e pastas dentro desta pasta e excluir permanentemente arquivos e pastas inteiras.</string>
     <string name="phone_files_system">Este local só permite leitura.</string>
-    <string name="phone_files_unsafe">Não é possível substituir arquivos com segurança aqui.</string>
     <string name="phone_files_lost">Acesso perdido</string>
     <string name="phone_files_unavailable">Armazenamento indisponível</string>
     <string name="phone_files_restore">Selecionar novamente</string>

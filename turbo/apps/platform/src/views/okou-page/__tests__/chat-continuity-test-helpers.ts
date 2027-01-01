@@ -8,7 +8,6 @@ import {
   type ChatEventRow,
 } from "@okouai/api-contracts/contracts/chat-event-rows";
 import {
-  chatThreadByIdContract,
   chatThreadDraftContract,
   chatThreadEventsContract,
   chatThreadMetadataContract,
@@ -340,22 +339,6 @@ export function installContinuityWorkspace(
         sync: next,
       });
       return respond(200, { sync: next, refresh: false });
-    },
-  );
-  context.mocks.api(
-    chatThreadByIdContract.patch,
-    ({ body, params, respond }) => {
-      const patch: ContinuityDraftPatch = {
-        threadId: params.id,
-        draftUserMessage: body.draftUserMessage,
-        draftAttachments: body.draftAttachments ?? null,
-      };
-      draftPatches.push(patch);
-      drafts.set(params.id, {
-        ...readStoredDraftMessage(patch.draftUserMessage),
-        draftAttachments: patch.draftAttachments,
-      });
-      return respond(204);
     },
   );
   context.mocks.api(webFilesContract.fileUrl, async ({ query, respond }) => {

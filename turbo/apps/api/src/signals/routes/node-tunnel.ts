@@ -619,12 +619,7 @@ const connectThread$ = authRoute(
     const direct =
       (control || body.data.target === "svc:network") &&
       auth.tokenType === "agent" &&
-      auth.capabilities.includes("computer-use:shell:write") &&
-      isFeatureEnabled(
-        FeatureSwitchKey.SandboxPeerServices,
-        await get(features$),
-      );
-    signal.throwIfAborted();
+      auth.capabilities.includes("computer-use:shell:write");
     if (control && !direct) {
       return notFound("No matching Thread node");
     }

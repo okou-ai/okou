@@ -75,10 +75,7 @@ function startRoute(provider: DeviceProvider): RouteEntry {
       return body.response;
     }
     const { mode, modelProviderId } = body.data;
-    if (
-      (provider === "antigravity" || provider === "grok") &&
-      mode !== "reconnect"
-    ) {
+    if (provider === "grok" && mode !== "reconnect") {
       const featureSwitches = await set(
         loadUserFeatureSwitchContext$,
         orgId,
@@ -86,12 +83,7 @@ function startRoute(provider: DeviceProvider): RouteEntry {
         signal,
       );
       if (
-        !isFeatureEnabled(
-          provider === "grok"
-            ? FeatureSwitchKey.GrokSubscription
-            : FeatureSwitchKey.GeminiAntigravity,
-          featureSwitches,
-        )
+        !isFeatureEnabled(FeatureSwitchKey.GrokSubscription, featureSwitches)
       ) {
         return notFound("Resource not found");
       }

@@ -6,7 +6,6 @@ import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import { workflowsCollectionContract } from "@okouai/api-contracts/contracts/workflows";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   chatThreadDraftContract,
   chatThreadsContract,
@@ -134,7 +133,6 @@ test.each([
       context: app,
       host: "app.okou.ai",
       path,
-      featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: false },
     });
     await page.content;
     const request = await started.promise;
