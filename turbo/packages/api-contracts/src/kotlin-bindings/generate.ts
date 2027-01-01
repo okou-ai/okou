@@ -25,8 +25,10 @@ import {
   CLIENT_VERSION_HEADER,
   CLIENT_SESSION_ID_HEADER,
   CLIENT_REQUEST_ID_HEADER,
+  FIREBASE_TEST_LAB_HEADER,
 } from "../contracts/client-headers";
 import { desktopUpdatesContract } from "../contracts/desktop-updates";
+import { chatEventsContract } from "../contracts/chat-event-send";
 import { webFilesContract } from "../contracts/web-files";
 import { connectorNativeCallbackSchema } from "../validators/connectors";
 import {
@@ -286,8 +288,10 @@ function renderKotlinApiHeaders(packageName = defaultKotlinPackage): string {
     VERSION_HEADER: CLIENT_VERSION_HEADER,
     SESSION_HEADER: CLIENT_SESSION_ID_HEADER,
     REQUEST_HEADER: CLIENT_REQUEST_ID_HEADER,
+    FIREBASE_TEST_LAB_HEADER,
     NATIVE_CONNECTOR_CALLBACK_ANDROID:
       connectorNativeCallbackSchema.enum["android-https"],
+    CHAT_EVENTS_PATH: chatEventsContract.send.path,
     CHAT_UPLOADED_FILE_PATH: webFilesContract.fileUrl.path,
     // Android copies this link for the Mac. The phone never requests the installer.
     DESKTOP_DMG_PATH: desktopUpdatesContract.dmgDownload.path

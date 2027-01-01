@@ -21,6 +21,7 @@ export type PickedThreadInputEvent = Readonly<
     | "requiredOfficialWorkflowIds"
     | "modelSelection"
     | "sourceNodeAccess"
+    | "firebaseTestLab"
     | "autonomyBudget"
   > &
     Pick<typeof chatThreads.$inferSelect, "userId"> & {

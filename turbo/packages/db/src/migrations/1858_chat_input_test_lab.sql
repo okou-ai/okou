@@ -1,0 +1,1 @@
+ALTER TABLE "chat_events" ADD COLUMN "firebase_test_lab" boolean;

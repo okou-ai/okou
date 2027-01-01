@@ -86,6 +86,7 @@ class ApiTransport(
     private val onUpdateRequired: (RequiredUpdate) -> Unit = {},
     allowLoopbackCleartext: Boolean = false,
     readTimeout: Duration? = null,
+    isTestLab: () -> Boolean = { false },
 ) : Closeable {
     class Service<S : Any> internal constructor(internal val reads: S, internal val writes: S)
 
@@ -125,6 +126,13 @@ class ApiTransport(
                             .header(ApiHeaders.SESSION_HEADER, sessionId)
                             .header(ApiHeaders.REQUEST_HEADER, UUID.randomUUID().toString())
                             .apply {
+                                if (
+                                    request.method == "POST" &&
+                                        request.url.encodedPath == ApiHeaders.CHAT_EVENTS_PATH &&
+                                        isTestLab()
+                                ) {
+                                    header(ApiHeaders.FIREBASE_TEST_LAB_HEADER, "true")
+                                }
                                 if (request.header("Accept") == null) {
                                     header("Accept", "application/json")
                                 }
