@@ -37,7 +37,7 @@ const dialog = createPersonalDeviceDialog<
   boolean,
   Pending,
   { status: "error"; message: string }
->(grokDeviceAuthContract);
+>(grokDeviceAuthContract, "grok");
 export const grokDialog$ = dialog.dialogState$;
 export const grokFlow$ = dialog.flowState$;
 export const grokOperation$ = dialog.operation$;

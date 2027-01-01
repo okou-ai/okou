@@ -27,6 +27,7 @@ export type ClaudeCodeDeviceAuthFlowState =
 
 const dialog = createPersonalDeviceDialog<void, Pending, Expired>(
   claudeCodeDeviceAuthContract,
+  "claude-code-oauth-token",
 );
 
 export const claudeCodeDeviceAuthDialogStatePersonal$ = dialog.dialogState$;

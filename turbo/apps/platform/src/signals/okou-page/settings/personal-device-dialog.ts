@@ -6,7 +6,9 @@ import { command, computed, state, type Command } from "ccstate";
 import { accept } from "../../../lib/accept.ts";
 import { apiClient$ } from "../../api-client.ts";
 import { reloadThirdPartySubscriptions$ } from "../../external/third-party-subscriptions.ts";
+import { subscriptionReload$ } from "../../external/user-models.ts";
 import { resetSignal } from "../../utils.ts";
+import type { SubscriptionLinkingProvider } from "../subscription-linking.ts";
 
 export type PersonalDeviceAuthArgs =
   | { readonly mode: "connect"; readonly showPlanUsageNotice?: boolean }
@@ -24,6 +26,7 @@ export function createPersonalDeviceDialog<
     | typeof claudeCodeDeviceAuthContract
     | typeof codexDeviceAuthContract
     | typeof grokDeviceAuthContract,
+  provider: SubscriptionLinkingProvider,
 ) {
   const dialog$ = state<PersonalDeviceAuthArgs | null>(null);
   const flow$ = state<{ readonly status: "idle" } | Pending | Failure>({
@@ -56,10 +59,13 @@ export function createPersonalDeviceDialog<
     const flow = get(flow$);
     set(reset$);
     set(clear$);
+    // Approval can race with dismissal. Recheck this provider without
+    // blocking an immediate sign-in with a different one.
     if (flow.status !== "pending" || !flow.sessionToken) {
-      set(reloadThirdPartySubscriptions$);
+      set(reloadThirdPartySubscriptions$, provider);
       return;
     }
+    const beforeCancel = get(subscriptionReload$);
     const client = get(apiClient$)(contract);
     await accept(
       client.cancel({
@@ -68,7 +74,9 @@ export function createPersonalDeviceDialog<
       }),
       [200],
     ).finally(() => {
-      set(reloadThirdPartySubscriptions$);
+      // A later sign-in may already be refreshing other accounts.
+      const unchanged = get(subscriptionReload$) === beforeCancel;
+      set(reloadThirdPartySubscriptions$, unchanged ? provider : undefined);
     });
     signal.throwIfAborted();
   });

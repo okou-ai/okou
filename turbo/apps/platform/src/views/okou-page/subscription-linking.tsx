@@ -18,10 +18,16 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@okouai/ui";
-import { useGet, useLastResolved, useResolved, useSet } from "ccstate-react";
+import {
+  useGet,
+  useLastResolved,
+  useLoadableState,
+  useSet,
+} from "ccstate-react";
 import { ChevronRight, Cpu } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { grokAccounts$ } from "../../signals/okou-page/settings/grok-device-auth.ts";
+import { thirdPartySubscriptions$ } from "../../signals/external/third-party-subscriptions.ts";
+import { subscriptionReload$ } from "../../signals/external/user-models.ts";
 import {
   connectSubscriptionLinkingProvider$,
   linkableSubscriptions$,
@@ -50,14 +56,26 @@ export function useConnectProvider(source: SubscriptionLinkingSource) {
   const connect = useSet(connectSubscriptionLinkingProvider$);
   const pageSignal = useGet(pageSignal$);
   const marks = useLastResolved(linkableSubscriptions$) ?? [];
-  // Keep the trigger stable, but never queue a Grok click behind an account
-  // refresh. Another provider's dialog could be open by the time it resolves.
-  const grokAccounts = useResolved(grokAccounts$);
+  // Keep known accounts out of the menu while reloading. A model can
+  // appear later than its account, and Grok has no model in the preview.
+  const accounts = useLastResolved(thirdPartySubscriptions$);
+  const loading = useLoadableState(thirdPartySubscriptions$) === "loading";
+  const { onlyProvider } = useGet(subscriptionReload$);
   return {
     marks,
     providers: marks.filter((type) => {
-      return type !== "grok" || grokAccounts?.length === 0;
+      if (type === "grok") {
+        return (
+          !loading && accounts !== undefined && !accounts.grokAccounts?.length
+        );
+      }
+      return !accounts?.subscriptions.some((account) => {
+        return account.type === type;
+      });
     }),
+    disabled: (type: SubscriptionLinkingProvider) => {
+      return loading && (!onlyProvider || onlyProvider === type);
+    },
     title: personalProviderTitle,
     detail: (type: SubscriptionLinkingProvider) => {
       if (type === "grok") {
@@ -137,9 +155,8 @@ export function SubscriptionLinkingComposerMenu({
 }) {
   const { t } = useTranslation();
   const trackOpened = useSet(trackSubscriptionLinkingOpened$);
-  const { marks, providers, title, detail, connect } = useConnectProvider(
-    "composer_model_slot",
-  );
+  const { marks, providers, title, detail, connect, disabled } =
+    useConnectProvider("composer_model_slot");
   const label = t(($) => {
     return $.settings.models.personal.autoTitle;
   });
@@ -223,6 +240,7 @@ export function SubscriptionLinkingComposerMenu({
               <DropdownMenuItem
                 key={type}
                 label={title(type)}
+                disabled={disabled(type)}
                 aria-label={title(type)}
                 aria-describedby={detailId}
                 className="pr-2"
@@ -256,7 +274,7 @@ export function SubscriptionLinkingProviderItems({
 }: {
   source: "account_menu" | "me_page";
 }) {
-  const { providers, title, connect } = useConnectProvider(source);
+  const { providers, title, connect, disabled } = useConnectProvider(source);
   return (
     <>
       {providers.map((type) => {
@@ -264,6 +282,7 @@ export function SubscriptionLinkingProviderItems({
           <DropdownMenuItem
             key={type}
             className="gap-3 px-3"
+            disabled={disabled(type)}
             onClick={() => {
               connect(type);
             }}

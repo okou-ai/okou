@@ -27,10 +27,15 @@ import { accept } from "../../lib/accept.ts";
 import { modelsV2Contract } from "@okouai/api-contracts/client/models";
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedIdentity$, authenticatedSessionKey$ } from "../auth.ts";
+import type { SubscriptionLinkingProvider } from "../okou-page/subscription-linking.ts";
 import { setAblyLoop$, setAblyPayloadLoop$ } from "../realtime.ts";
 
 const internalReloadUserModels$ = state(0);
-const reloadSubscriptions$ = state(0);
+// Every invalidation gets a fresh token, even for two successive changes
+// to the same provider. A general refresh can affect any account.
+const reloadSubscriptions$ = state<{
+  onlyProvider?: SubscriptionLinkingProvider;
+}>({});
 export const subscriptionReload$ = computed((get) => {
   return get(reloadSubscriptions$);
 });
@@ -62,15 +67,15 @@ export const observeSubscriptionUsage$ = command(
   },
 );
 
-export const invalidateSubscriptions$ = command(({ get, set }) => {
-  set(reloadSubscriptions$, (value) => {
-    return value + 1;
-  });
-  const clock = get(usageClock$);
-  if (clock) {
-    set(clock.schedule$, clock.signal);
-  }
-});
+export const invalidateSubscriptions$ = command(
+  ({ get, set }, onlyProvider?: SubscriptionLinkingProvider) => {
+    set(reloadSubscriptions$, { onlyProvider });
+    const clock = get(usageClock$);
+    if (clock) {
+      set(clock.schedule$, clock.signal);
+    }
+  },
+);
 
 const refreshedUserModels$ = state<{
   readonly sessionKey: string | null;

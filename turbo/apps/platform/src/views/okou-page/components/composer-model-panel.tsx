@@ -384,7 +384,7 @@ function ComposerModelPlanActions({
   model: ComposerSignals["model"];
 }) {
   const { t } = useTranslation();
-  const { providers, title, detail } = useConnectProvider(
+  const { providers, title, detail, disabled } = useConnectProvider(
     "composer_model_panel",
   );
   const choose = useSet(chooseModelSubscription$);
@@ -408,9 +408,10 @@ function ComposerModelPlanActions({
               <button
                 type="button"
                 aria-label={title(providerType)}
+                disabled={disabled(providerType)}
                 aria-describedby={detailId}
                 className={cn(
-                  "relative flex w-full shrink-0 cursor-default select-none items-center gap-2 rounded-lg px-2 text-left font-normal text-foreground outline-none transition-colors hover:bg-state-hover focus-visible:bg-state-hover",
+                  "relative flex w-full shrink-0 cursor-default select-none items-center gap-2 rounded-lg px-2 text-left font-normal text-foreground outline-none transition-colors hover:bg-state-hover focus-visible:bg-state-hover disabled:pointer-events-none disabled:opacity-50",
                   MENU_ROW_HEIGHT_CLASS,
                 )}
                 onClick={() => {

@@ -35,6 +35,7 @@ const CODEX_DEVICE_AUTH_MIN_POLL_MS = 1000;
 
 const dialog = createPersonalDeviceDialog<boolean, Pending, Failure>(
   codexDeviceAuthContract,
+  "codex-oauth-token",
 );
 
 export const codexDeviceAuthDialogStatePersonal$ = dialog.dialogState$;
