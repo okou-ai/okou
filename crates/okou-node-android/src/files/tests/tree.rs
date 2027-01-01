@@ -125,12 +125,6 @@ impl Operation for Provider {
                     .collect();
                 Some(json!({"versions":versions}))
             }
-            "treeBasis" => {
-                assert!(self.readable);
-                *self.basis_opens.lock().unwrap() += 1;
-                let targets = self.targets.lock().unwrap();
-                Some(json!({"path":targets[req["index"].as_u64().unwrap() as usize]}))
-            }
             "treeStage" => {
                 *self.stages.lock().unwrap() += 1;
                 None
@@ -172,6 +166,16 @@ impl Operation for Provider {
     }
     fn write(&self, bytes: &[u8]) -> io::Result<i32> {
         self.docs.write(bytes)
+    }
+    fn open_basis(&self, index: usize) -> files::Result<Option<fs::File>> {
+        assert!(self.readable);
+        *self.basis_opens.lock().unwrap() += 1;
+        let targets = self.targets.lock().unwrap();
+        match fs::File::open(&targets[index]) {
+            Ok(file) => Ok(Some(file)),
+            Err(err) if err.kind() == io::ErrorKind::PermissionDenied => Ok(None),
+            Err(err) => Err(err.into()),
+        }
     }
 }
 
@@ -509,7 +513,6 @@ async fn a_packed_batch_separates_skips_timestamps_and_file_data() {
 
 #[tokio::test]
 async fn timestamp_only_changes_do_not_stage_or_rewrite_identical_files() {
-    use okou_node::node::files::transfer::touch_basis;
     let tmp = tempfile::tempdir().unwrap();
     let local = tmp.path().join("src");
     for len in [2048, 524288, 8 * 1024 * 1024 + 19] {
@@ -517,24 +520,11 @@ async fn timestamp_only_changes_do_not_stage_or_rewrite_identical_files() {
         let bytes = content(len);
         save(&local, &bytes, 1725000123);
         save(&phone.path, &bytes, 1725000000);
-        let initial = phone.path.metadata().unwrap();
-        let version = FileVersion::from(&initial);
         transfer(phone.clone(), Upload, &local).await.unwrap();
         let commits = phone.commits.lock().unwrap();
         assert_eq!(commits[0]["touches"], json!([0]));
         assert_eq!(commits[0]["copies"], json!([]));
         assert_eq!(*phone.stages.lock().unwrap(), 0);
         assert!(phone.docs.written.lock().unwrap().is_empty());
-        touch_basis(&phone.path, &version, 1725000123, 0).unwrap();
-        let touched = phone.path.metadata().unwrap();
-        assert_eq!(
-            (touched.ino(), touched.mtime()),
-            (initial.ino(), 1725000123)
-        );
-        fs::write(&phone.path, b"concurrent").unwrap();
-        assert!(matches!(
-            touch_basis(&phone.path, &FileVersion::from(&touched), 1725000124, 0),
-            Err(Error::PreconditionFailed(_))
-        ));
     }
 }

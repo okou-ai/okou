@@ -40,9 +40,8 @@
     <string name="phone_files_reading">파일 읽는 중</string>
     <string name="phone_files_writing">파일 쓰는 중</string>
     <string name="phone_files_read_note">에이전트가 파일을 탐색하고 읽을 수 있습니다.</string>
-    <string name="phone_files_write_note">에이전트는 파일을 읽고 편집하거나 교체하고, 파일과 폴더를 만들거나 이름을 바꾸고, 쓰기 권한이 있는 폴더 간에 이동할 수 있습니다. 파일이나 폴더 전체를 영구 삭제할 수도 있습니다.</string>
+    <string name="phone_files_write_note">에이전트는 파일을 읽고 편집하거나 교체하고, 이 폴더 안에서 파일과 폴더를 만들거나 이름을 바꾸고 이동할 수 있습니다. 파일이나 폴더 전체를 영구 삭제할 수도 있습니다.</string>
     <string name="phone_files_system">이 위치에서는 읽기만 허용됩니다.</string>
-    <string name="phone_files_unsafe">이 위치에서는 파일을 안전하게 교체할 수 없습니다.</string>
     <string name="phone_files_lost">접근 권한 만료</string>
     <string name="phone_files_unavailable">저장소를 사용할 수 없음</string>
     <string name="phone_files_restore">다시 선택</string>

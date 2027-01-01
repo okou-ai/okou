@@ -19,7 +19,7 @@ import kotlinx.serialization.json.jsonObject
 object NodeProbe {
     private external fun start(callback: Any): Long
 
-    /** Exercise the real directory descriptors and JNI publication against a test provider. */
+    /** Exercise SAF tree publication against a test DocumentsProvider. */
     fun publishTree(
         context: Context,
         resolver: ContentResolver,
@@ -29,19 +29,27 @@ object NodeProbe {
         commit: String,
         beforeCommit: () -> Unit,
     ): Int {
-        NodeTransport.install(context)
-        val tree = DocumentTree(resolver, uri, CancellationSignal(), ::pinPhoneDirectory)
-        PhoneTreeTarget(tree, emptyList(), {}, { it() }).use { target ->
-            target.prepare(Json.parseToJsonElement(entries).jsonArray)
-            target.write(data)
-            beforeCommit()
-            return try {
-                target.publish(Json.parseToJsonElement(commit).jsonObject)
-                200
-            } catch (failure: FileOperationFailure) {
-                failure.status
+        val tree = DocumentTree(resolver, uri, CancellationSignal())
+        PhoneTreeTarget(
+                tree,
+                emptyList(),
+                { context.cacheDir },
+                {},
+                { _, block -> block() },
+                { it() },
+                {},
+            )
+            .use { target ->
+                target.prepare(Json.parseToJsonElement(entries).jsonArray)
+                target.write(data)
+                beforeCommit()
+                return try {
+                    target.publish(Json.parseToJsonElement(commit).jsonObject)
+                    200
+                } catch (failure: FileOperationFailure) {
+                    failure.status
+                }
             }
-        }
     }
 
     suspend fun roundTrip(context: Context): String =

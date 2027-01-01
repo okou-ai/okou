@@ -40,9 +40,8 @@
     <string name="phone_files_reading">ファイルを読み込み中</string>
     <string name="phone_files_writing">ファイルを書き込み中</string>
     <string name="phone_files_read_note">エージェントはファイルの閲覧と読み取りができます。</string>
-    <string name="phone_files_write_note">エージェントはファイルの読み取り、編集、置き換え、ファイルやフォルダの作成と名前の変更、書き込み可能なフォルダ間での移動ができます。ファイルやフォルダを中身ごと完全に削除することもできます。</string>
+    <string name="phone_files_write_note">エージェントはファイルの読み取り、編集、置き換え、このフォルダ内でのファイルやフォルダの作成、名前の変更、移動ができます。ファイルやフォルダを中身ごと完全に削除することもできます。</string>
     <string name="phone_files_system">この保存先では読み取りのみ許可されています。</string>
-    <string name="phone_files_unsafe">この保存先ではファイルを安全に置き換えられません。</string>
     <string name="phone_files_lost">アクセス権が無効</string>
     <string name="phone_files_unavailable">ストレージを利用できません</string>
     <string name="phone_files_restore">選び直す</string>
