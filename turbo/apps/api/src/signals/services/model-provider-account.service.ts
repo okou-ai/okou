@@ -491,7 +491,7 @@ interface PreparedPersonalAccountPublication {
   readonly userId: string;
   readonly type: PersonalSubscriptionProviderType;
   readonly providerId: string | null;
-  readonly plan: ReturnType<typeof planAccountMutation>;
+  readonly plan: PlannedPersonalAccountMutation;
   readonly identities: readonly {
     readonly id: string;
     readonly values: ReturnType<typeof claudeAccountIdentityValues>;
@@ -523,18 +523,20 @@ function preparedPersonalAccountPublication(
     identities.push({ id: account.id, values });
     return { ...account, ...values };
   });
+  const plan = planAccountMutation({ ...args, accounts: hydrated });
+  if ("status" in plan) {
+    return plan;
+  }
   return {
-    publication: {
-      orgId: args.orgId,
-      userId: args.userId,
-      type: args.type,
-      providerId: provider?.id ?? null,
-      plan: planAccountMutation({ ...args, accounts: hydrated }),
-      identities,
-      encryptedSecrets: args.encryptedSecrets,
-      ...(args.authSession ? { authSession: args.authSession } : {}),
-    } satisfies PreparedPersonalAccountPublication,
-  };
+    orgId: args.orgId,
+    userId: args.userId,
+    type: args.type,
+    providerId: provider?.id ?? null,
+    plan,
+    identities,
+    encryptedSecrets: args.encryptedSecrets,
+    ...(args.authSession ? { authSession: args.authSession } : {}),
+  } satisfies PreparedPersonalAccountPublication;
 }
 
 function personalAccountIdentityPublicationValue(
@@ -606,8 +608,7 @@ function personalAccountOtherPublicationPlan(
   providerId: SQL,
   retiredAt: Date,
 ) {
-  const mutation = "status" in args.plan ? null : args.plan;
-  const retiring = mutation?.retiring ?? null;
+  const { selected, retiring } = args.plan;
   const isTarget = retiring
     ? eq(modelProviderAccounts.id, retiring.id)
     : sql`false`;
@@ -644,9 +645,7 @@ function personalAccountOtherPublicationPlan(
     },
     condition: and(
       eq(modelProviderAccounts.modelProviderId, providerId),
-      mutation?.selected
-        ? ne(modelProviderAccounts.id, mutation.selected.id)
-        : undefined,
+      selected ? ne(modelProviderAccounts.id, selected.id) : undefined,
       or(
         retiring
           ? and(retirementTarget([retiring.id]), hasLiveAccountRun(args))
@@ -892,9 +891,7 @@ function personalProviderPublicationPlan(
   args: PreparedPersonalAccountPublication,
 ) {
   const adding =
-    !("status" in args.plan) &&
-    !args.plan.retiring &&
-    args.plan.selected?.disconnectedAt !== null;
+    !args.plan.retiring && args.plan.selected?.disconnectedAt !== null;
   return {
     adding,
     values: logicalProviderIdentityValues(args),
@@ -964,10 +961,6 @@ const commitPersonalAccountPublication$ = command(
           .where(otherPlan.condition)
           .returning({ id: modelProviderAccounts.id }),
       );
-    if ("status" in args.plan) {
-      await db.with(provider, others).select().from(provider);
-      return args.plan;
-    }
     const mutation = args.plan;
     const deleted = db
       .$with("personal_publication_retired_account")
@@ -1114,10 +1107,10 @@ export const storePersonalAccount$ = command(
       provider,
       accounts,
     );
-    const result = await set(
-      commitPersonalAccountPublication$,
-      prepared.publication,
-    );
+    if ("status" in prepared) {
+      return prepared;
+    }
+    const result = await set(commitPersonalAccountPublication$, prepared);
     signal.throwIfAborted();
     if (!("status" in result)) {
       await set(publishPersonalModelProvidersChangedSafely$, args);

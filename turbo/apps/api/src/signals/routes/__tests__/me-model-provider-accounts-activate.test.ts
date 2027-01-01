@@ -138,25 +138,34 @@ async function connect(actor: Owner, kind: Kind) {
     }
     return completed.body.provider;
   }
+  const complete = await startClaudeSignIn();
+  const completed = await accept(complete(), [200]);
+  return completed.body.provider;
+}
+
+async function startClaudeSignIn(accountId?: string) {
   const claude = setupApp({ context, routes: claudeCodeDeviceAuthRoutes })(
     claudeCodeDeviceAuthContract,
   );
   const started = await accept(
-    claude.start({ headers, body: { scope: "personal", mode: "add" } }),
+    claude.start({
+      headers,
+      body: accountId
+        ? { scope: "personal", mode: "reconnect", modelProviderId: accountId }
+        : { scope: "personal", mode: "add" },
+    }),
     [200],
   );
   const state = new URL(started.body.browserUrl).searchParams.get("state");
-  const completed = await accept(
-    claude.complete({
+  return () => {
+    return claude.complete({
       headers,
       body: {
         sessionToken: started.body.sessionToken,
         authorizationCode: `code-${randomUUID()}#${state ?? ""}`,
       },
-    }),
-    [200],
-  );
-  return completed.body.provider;
+    });
+  };
 }
 
 async function list(actor: Owner) {
@@ -268,6 +277,31 @@ async function promotesOldestSibling(kind: Kind) {
   const replacement = await connect(member, kind);
   return { first, replacement };
 }
+
+test("a rejected reconnect leaves the remaining account's profile unchanged", async () => {
+  providers();
+  const member = owner();
+  const target = await connect(member, "claude");
+  let profileAvailable = false;
+  server.use(
+    http.get("https://api.anthropic.com/api/oauth/profile", () => {
+      return profileAvailable
+        ? undefined
+        : new HttpResponse(null, { status: 503 });
+    }),
+  );
+  const remaining = await connect(member, "claude");
+  const complete = await startClaudeSignIn(target.id);
+  await disconnect(member, target.id);
+  const before = await list(member);
+  expect(before).toMatchObject([
+    { id: remaining.id, isActive: true, accountEmail: null },
+  ]);
+
+  profileAvailable = true;
+  await accept(complete(), [404]);
+  await expect(list(member)).resolves.toStrictEqual(before);
+});
 
 test.each(["to", "away from"])(
   "keeps one active account when another tab switches %s the account being disconnected",
