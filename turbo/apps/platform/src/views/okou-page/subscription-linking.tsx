@@ -69,7 +69,12 @@ export function useConnectProvider(source: SubscriptionLinkingSource) {
           !loading && accounts !== undefined && !accounts.grokAccounts?.length
         );
       }
-      return !accounts?.subscriptions.some((account) => {
+      if (accounts === undefined) {
+        // Only the first-account menus have already checked that the list
+        // was empty. A reopened model panel has no previous snapshot.
+        return loading && source !== "composer_model_panel";
+      }
+      return !accounts.subscriptions.some((account) => {
         return account.type === type;
       });
     }),

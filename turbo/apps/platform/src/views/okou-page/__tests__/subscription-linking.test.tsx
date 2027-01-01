@@ -480,6 +480,66 @@ function servePendingGrokLogin() {
   });
 }
 
+test("the model panel keeps linked accounts out of Connect when a Grok cancellation refresh fails", async () => {
+  const codex = linked();
+  const google = antigravityAccount();
+  context.mocks.data.personalModelProviders([codex, google]);
+  servePendingGrokLogin();
+  await home({
+    [FeatureSwitchKey.GrokSubscription]: true,
+    [FeatureSwitchKey.GeminiAntigravity]: true,
+  });
+  async function openPanel() {
+    click(await composerModelTrigger("Okou"));
+    const panel = within(
+      await screen.findByRole("dialog", { name: "Chat models" }),
+    );
+    await panel.findByText("Your ChatGPT plan");
+    return panel;
+  }
+  const panel = await openPanel();
+  const grok = await panel.findByLabelText("Grok", { selector: "button" });
+  expect(panel.queryByLabelText("Google AI")).toBeNull();
+  click(grok);
+  const dialog = await screen.findByRole("dialog", { name: "Connect Grok" });
+  await within(dialog).findByText(grokSession.verificationCode);
+
+  const fail = context.mocks.deferred<void>();
+  context.mocks.api(
+    thirdPartySubscriptionsMainContract.list,
+    async ({ respond }) => {
+      await fail.promise;
+      return respond(500, {
+        error: {
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Accounts unavailable",
+        },
+      });
+    },
+  );
+  click(getAction("button", "Close", dialog));
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  const reopened = await openPanel();
+  expect(reopened.queryByLabelText("Google AI")).toBeNull();
+  fail.resolve();
+  await screen.findByText("Accounts unavailable");
+  expect(reopened.queryByLabelText("Google AI")).toBeNull();
+
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    return respond(200, { subscriptions: [codex, google] });
+  });
+  context.mocks.ably.trigger("runModelsChanged");
+  await expect(
+    reopened.findByLabelText("Grok", { selector: "button" }),
+  ).resolves.toBeEnabled();
+  expect(
+    reopened.getByLabelText("Claude", { selector: "button" }),
+  ).toBeEnabled();
+  expect(reopened.queryByLabelText("Google AI")).toBeNull();
+});
+
 async function cancelGrokAndHoldRefresh() {
   servePendingGrokLogin();
   await home({ [FeatureSwitchKey.GrokSubscription]: true });
