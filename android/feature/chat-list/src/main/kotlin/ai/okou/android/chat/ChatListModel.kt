@@ -625,13 +625,16 @@ class ChatListModel(
     private var indicatorsJob: Job? = null
     private var indicatorRefreshJob: Job? = null
     private val indicatorRetry = ContinuousReadRetry()
-    // A Mark all as read confirmation can span several ordinary indicator attempts.
-    private var unreadConfirmationScope: Any? = null
 
     private val writes = Mutex()
 
+    private enum class ListRefresh {
+        Automatic,
+        Manual,
+    }
+
     private class ListReadBatch {
-        var refresh = false
+        var refresh: ListRefresh? = null
         val confirmations = mutableListOf<ListConfirmation>()
     }
 
@@ -642,7 +645,7 @@ class ChatListModel(
 
     private class IndicatorWriteRead(
         val verifyPendingRead: ((String) -> Boolean)?,
-        val confirmationScope: Any?,
+        val confirmationScope: ListFeedbackScope?,
         val done: CompletableDeferred<Unit>,
     )
 
@@ -669,8 +672,23 @@ class ChatListModel(
         get() = listIsVisible && listInForeground
 
     // A conversation can keep list reads active after the list pane leaves the screen.
-    private var listFeedbackScope: Any? = Any()
-    private val visibleListFeedbackScope: Any?
+    private class ListFeedbackScope {
+        var unreadConfirmation: UnreadConfirmation? = null
+
+        fun beginUnreadRetry(): Boolean {
+            if (unreadConfirmation != UnreadConfirmation.RetryRequested) return false
+            unreadConfirmation = UnreadConfirmation.Pending
+            return true
+        }
+    }
+
+    private enum class UnreadConfirmation {
+        Pending,
+        RetryRequested,
+    }
+
+    private var listFeedbackScope: ListFeedbackScope? = ListFeedbackScope()
+    private val visibleListFeedbackScope: ListFeedbackScope?
         get() = listFeedbackScope.takeIf { needsListRead }
 
     // A delete can target the next visible destination when it leaves a conversation.
@@ -803,6 +821,19 @@ class ChatListModel(
                 }
             }
         }
+    }
+
+    internal fun retryUnreadConfirmation(order: Long) {
+        if (
+            !current() ||
+                !remoteAccessVerified() ||
+                order != mutable.value.indicatorsRefreshFailureOrder
+        )
+            return
+        val scope = visibleListFeedbackScope ?: return
+        // An in-flight read can still confirm the command before the worker runs this retry.
+        scope.unreadConfirmation = UnreadConfirmation.RetryRequested
+        indicatorRequests.trySend(Unit)
     }
 
     internal fun dismissMarkAllReadFailure(failure: ChatMarkAllReadFailure) =
@@ -1371,7 +1402,7 @@ class ChatListModel(
 
     fun listPaneVisibilityChanged(visible: Boolean) {
         if (visible == (listFeedbackScope != null)) return
-        listFeedbackScope = if (visible) Any() else null
+        listFeedbackScope = if (visible) ListFeedbackScope() else null
         if (!visible && current()) {
             inboxDeleteFeedbackVisit++
             val state =
@@ -1383,13 +1414,13 @@ class ChatListModel(
 
     private fun endListReadScope() {
         listReadScope = Any()
-        if (listFeedbackScope != null) listFeedbackScope = Any()
+        if (listFeedbackScope != null) listFeedbackScope = ListFeedbackScope()
         val listRefresh = listRefreshJob
         val indicatorRefresh = indicatorRefreshJob
         val stopIndicators = indicatorRefresh != null || indicatorRetry.isScheduled
         listRebaseJob?.cancel()
         readyListRebase = null
-        pendingListRead?.refresh = false
+        pendingListRead?.refresh = null
         // A visit owns the jobs and ordinary backoff. Server waits belong to the workspace.
         listRetry.reset(keepServerDelay = true)
         indicatorRetry.reset(keepServerDelay = true)
@@ -1475,19 +1506,14 @@ class ChatListModel(
     fun refreshList() = requestListRead()
 
     /** An explicit retry starts immediately, even during backoff. */
-    fun retryListReads(failureOrder: Long? = null) {
+    fun retryListReads() {
         if (!current() || !remoteAccessVerified()) return
         // A failure from an in-flight read must not put the user's request back on hold.
         listReadScope = Any()
-        listRetry.seedManualRetry()
-        requestListRead()
+        listRetry.reset()
+        requestListRead(refresh = ListRefresh.Manual)
         refreshMetadata()
-        if (failureOrder != null && failureOrder == mutable.value.indicatorsRefreshFailureOrder) {
-            unreadConfirmationScope = visibleListFeedbackScope
-            indicatorRetry.seedManualRetry()
-        } else {
-            indicatorRetry.reset()
-        }
+        indicatorRetry.reset()
         requestIndicators(immediate = true)
     }
 
@@ -1563,7 +1589,10 @@ class ChatListModel(
     // Search can need a catch-up while the list timer is stopped.
     private fun canRefreshList() = listRetry.canStartAutomaticRead()
 
-    private fun requestListRead(resetCompletedActivity: Boolean = false) {
+    private fun requestListRead(
+        resetCompletedActivity: Boolean = false,
+        refresh: ListRefresh = ListRefresh.Automatic,
+    ) {
         if (!current()) return
         if (resetCompletedActivity) completedActivityReconciliation = Any()
         if (!needsListRead || listRetry.isScheduled) return
@@ -1583,7 +1612,7 @@ class ChatListModel(
             return
         }
         val batch = listReadBatch()
-        batch.refresh = true
+        if (batch.refresh != ListRefresh.Manual) batch.refresh = refresh
         listReadRequests.trySend(Unit)
     }
 
@@ -1610,11 +1639,11 @@ class ChatListModel(
         // earlier read settled its event IDs; cursorless refresh signals still need a read.
         if (batch != null) {
             if (unconfirmed.isNotEmpty()) {
-                completeListBatch(unconfirmed)
+                batch.completeListBatch(unconfirmed)
                 return
             }
-            if (batch.refresh && needsListRead && canRefreshList()) {
-                runListRefresh { completeListBatch(unconfirmed) }
+            if (batch.refresh != null && needsListRead && canRefreshList()) {
+                runListRefresh { batch.completeListBatch(unconfirmed) }
                 return
             }
         }
@@ -1657,18 +1686,18 @@ class ChatListModel(
         }
     }
 
-    private suspend fun completeListBatch(pending: List<ListConfirmation>) {
+    private suspend fun ListReadBatch.completeListBatch(pending: List<ListConfirmation>) {
         listRebaseJob?.cancel()
         readyListRebase = null
         try {
-            val succeeded = readList()
+            val succeeded = readList(manualRetry = refresh == ListRefresh.Manual)
             pending.forEach { it.done.complete(succeeded) }
         } finally {
             pending.forEach { it.done.cancel() }
         }
     }
 
-    private suspend fun readList(): Boolean {
+    private suspend fun readList(manualRetry: Boolean): Boolean {
         restoreJob?.join()
         requireCurrent()
         // Explicit readbacks can outlive the visit that started them.
@@ -1733,7 +1762,8 @@ class ChatListModel(
                         listReadFailure = ChatListReadFailure.Retrying,
                         listRetryProgressVisible =
                             state.confirmedAt != null &&
-                                (state.listRetryProgressVisible ||
+                                (manualRetry ||
+                                    state.listRetryProgressVisible ||
                                     listRetry.failures >= listRetryProgressThreshold),
                     )
                 } else {
@@ -1810,11 +1840,6 @@ class ChatListModel(
             deadline = if (keepServerDelay) deadline?.serverOnly(monotonicMillis()) else null
             failures = 0
             retryIndex = 0
-        }
-
-        fun seedManualRetry() {
-            reset()
-            failures = listRetryProgressThreshold - 1
         }
 
         fun recordFailure(delayMillis: Long, retryAfterSeconds: Long?, onReady: () -> Unit) {
@@ -2027,7 +2052,7 @@ class ChatListModel(
         if (!needsListRead || !current() || !remoteAccessVerified()) return
         if (
             indicatorsJob?.isCompleted != false &&
-                !hasPendingIndicatorWriteReads() &&
+                !hasPendingIndicatorVerification() &&
                 armPendingIndicatorRetry(verifyReadCursors)
         ) {
             return
@@ -2038,9 +2063,10 @@ class ChatListModel(
         indicatorRequests.trySend(Unit)
     }
 
-    private fun hasPendingIndicatorWriteReads(): Boolean {
+    private fun hasPendingIndicatorVerification(): Boolean {
         pendingIndicatorWriteReads.removeAll { !it.done.isActive }
-        return pendingIndicatorWriteReads.isNotEmpty()
+        return pendingIndicatorWriteReads.isNotEmpty() ||
+            visibleListFeedbackScope?.unreadConfirmation == UnreadConfirmation.RetryRequested
     }
 
     private fun armPendingIndicatorRetry(verifyReadCursors: Boolean): Boolean {
@@ -2062,16 +2088,12 @@ class ChatListModel(
 
     private suspend fun drainIndicatorRequests() {
         while (true) {
-            if (hasPendingIndicatorWriteReads()) {
-                awaitIndicatorRead()
-                if (!hasPendingIndicatorWriteReads()) continue
+            awaitIndicatorRead()
+            if (hasPendingIndicatorVerification()) {
                 requireCurrent()
-                readIndicators(afterWrite = true)
-                indicatorsJob?.join()
+                readIndicators(afterWrite = pendingIndicatorWriteReads.isNotEmpty())
                 continue
             }
-            awaitIndicatorRead()
-            if (hasPendingIndicatorWriteReads()) continue
             if (!indicatorsInvalidated || !needsListRead || !current()) return
             if (armPendingIndicatorRetry(verifyReadCursors = readCursorChanged)) {
                 indicatorsInvalidated = false
@@ -2082,19 +2104,18 @@ class ChatListModel(
                 indicatorsStartedAt?.let { (it + 1_000 - monotonicMillis()).coerceAtLeast(0) } ?: 0
             if (!immediateIndicators && remaining > 0) {
                 withTimeoutOrNull(remaining) {
-                    // New status demand does not postpone the deadline. A write readback or
-                    // read-cursor signal wakes it immediately and cannot be downgraded.
+                    // Verification and read-cursor signals wake the worker immediately.
                     while (
-                        needsListRead && !immediateIndicators && !hasPendingIndicatorWriteReads()
+                        needsListRead && !immediateIndicators && !hasPendingIndicatorVerification()
                     ) {
                         indicatorRequests.receive()
                     }
                 }
             }
-            if (hasPendingIndicatorWriteReads()) continue
+            if (hasPendingIndicatorVerification()) continue
             // A refresh may have covered this demand while the worker was throttled.
             awaitIndicatorRead()
-            if (hasPendingIndicatorWriteReads()) continue
+            if (hasPendingIndicatorVerification()) continue
             if (!indicatorsInvalidated || !needsListRead || !current()) return
             if (armPendingIndicatorRetry(verifyReadCursors = readCursorChanged)) {
                 indicatorsInvalidated = false
@@ -2102,7 +2123,6 @@ class ChatListModel(
                 return
             }
             readIndicators()
-            indicatorsJob?.join()
         }
     }
 
@@ -2114,7 +2134,7 @@ class ChatListModel(
 
     private suspend fun readIndicatorsAfterWrite(
         verifyPendingRead: ((String) -> Boolean)? = null,
-        confirmationScope: Any? = null,
+        confirmationScope: ListFeedbackScope? = null,
     ) {
         requireCurrent()
         val completion = CompletableDeferred<Unit>(currentCoroutineContext()[Job])
@@ -2129,7 +2149,7 @@ class ChatListModel(
         if (!needsListRead || !remoteAccessVerified()) return
         val read = indicatorsJob
         if (read?.isCompleted != false) {
-            if (hasPendingIndicatorWriteReads()) {
+            if (hasPendingIndicatorVerification()) {
                 readCursorChanged = true
                 indicatorRequests.trySend(Unit)
             } else if (!armPendingIndicatorRetry(verifyReadCursors = true)) {
@@ -2142,10 +2162,11 @@ class ChatListModel(
     }
 
     private fun unreadConfirmationFailureOrder(state: ChatListUiState): Long? {
-        val scope = unreadConfirmationScope
-        unreadConfirmationScope = null
-        return if (scope != null && scope === visibleListFeedbackScope) nextPaneFeedbackOrder()
-        else state.indicatorsRefreshFailureOrder
+        val scope = visibleListFeedbackScope
+        if (scope?.unreadConfirmation != UnreadConfirmation.Pending)
+            return state.indicatorsRefreshFailureOrder
+        scope.unreadConfirmation = null
+        return nextPaneFeedbackOrder()
     }
 
     private fun readIndicators(
@@ -2156,6 +2177,7 @@ class ChatListModel(
         indicatorRetry.cancelTimer()
         val retryScope = listReadScope.takeIf { needsListRead }
         val feedbackScope = visibleListFeedbackScope
+        val manualRetry = feedbackScope?.beginUnreadRetry() == true
         val verifyInvalidatedCursors = verifyAllCursors || (needsListRead && readCursorChanged)
         if (needsListRead) {
             indicatorsInvalidated = false
@@ -2184,9 +2206,10 @@ class ChatListModel(
                         pendingIndicatorWriteReads.clear()
                         if (
                             feedbackScope != null &&
+                                feedbackScope.unreadConfirmation == null &&
                                 writeReads.any { it.confirmationScope === feedbackScope }
                         ) {
-                            unreadConfirmationScope = feedbackScope
+                            feedbackScope.unreadConfirmation = UnreadConfirmation.Pending
                         }
                         verifyRead = { id ->
                             writeReads.any { it.verifyPendingRead?.invoke(id) == true }
@@ -2208,7 +2231,7 @@ class ChatListModel(
                     val (reconciled, settled, confirmedUnread) =
                         readMutations.reconcileIndicators(eligible, result, checkedCursors)
                     indicatorRetry.reset()
-                    unreadConfirmationScope = null
+                    feedbackScope?.unreadConfirmation = null
                     mutable.publish(
                         state.copy(
                             indicators = reconciled,
@@ -2256,7 +2279,10 @@ class ChatListModel(
                                 indicatorsPhase = ChatReadPhase.Loading,
                                 indicatorsNonRetryableFailure = false,
                                 indicatorsRefreshFailureOrder =
-                                    if (indicatorRetry.failures >= listRetryProgressThreshold)
+                                    if (
+                                        manualRetry ||
+                                            indicatorRetry.failures >= listRetryProgressThreshold
+                                    )
                                         unreadConfirmationFailureOrder(state)
                                     else state.indicatorsRefreshFailureOrder,
                             )

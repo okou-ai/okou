@@ -101,7 +101,11 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
     fun markAllReadConfirmationCanBeRetriedBeforeTheFirstChatListLoads() {
         val app = chatApp
         val writes = AtomicInteger()
-        app.fixture.events = { httpStatusResponse(400) }
+        val listReads = AtomicInteger()
+        app.fixture.events = {
+            listReads.incrementAndGet()
+            httpStatusResponse(400)
+        }
         app.fixture.commandResponse = { request ->
             if (request.requestUrl?.encodedPath == "/api/chat-thread-unreads/mark-read") {
                 writes.incrementAndGet()
@@ -116,12 +120,14 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
         val failure = listFeedback(str(ChatListR.string.chat_refresh_failed))
         awaitMatch(failure).assertIsDisplayed()
         text(ChatListR.string.chat_first_load_failed).assertIsDisplayed()
+        val readsBeforeRetry = listReads.get()
         app.fixture.indicators = { """{"threads":{},"unreadAt":{}}""".toJsonResponse() }
         node(listFeedback("Retry")).performClick()
         waitList {
             it.indicatorsPhase == ChatReadPhase.Ready && it.listPhase == ChatReadPhase.Failed
         }
         node(failure).assertDoesNotExist()
+        assertEquals(readsBeforeRetry, listReads.get())
         assertEquals(1, writes.get())
     }
 

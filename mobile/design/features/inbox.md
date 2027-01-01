@@ -222,7 +222,8 @@ one, visible without a notice when background refreshes fail together.
   missing project information. In any filter, offer `Retry` if the app
   cannot refresh unread status after a successful `Mark all as read`.
   Keep that offer across filter changes until dismissal, recovery or leaving
-  the list. If the action itself fails, show only its error.
+  the list. This `Retry` checks only unread status. If the check fails again,
+  offer `Retry` immediately. If the action itself fails, show only its error.
 - **iOS** also recovers automatic read receipts silently. If Projects fail to
   load and no snapshot is available, show `Couldn’t load projects` and `Retry`
   below For you or in the picker.
@@ -272,3 +273,5 @@ for confirmed changes.
 - Fail chat, Project and unread refreshes together with populated and empty
   results. Verify quiet recovery and that a failed action still gets feedback.
   Undo disappears when the corresponding change no longer applies.
+- On Android, retry unread status while the chat list is waiting to recover.
+  Check that the badges update independently and the list keeps its place.

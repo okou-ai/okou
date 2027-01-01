@@ -291,14 +291,9 @@ fun ChatListPaneFeedback(
     val batchError = list.markAllReadFailures.firstOrNull()?.takeIf { showChatList }
     val listUndo = list.rowUndo?.takeIf { showChatList }
 
-    fun retryError(order: Long, @StringRes messageId: Int) =
+    fun retryError(order: Long, @StringRes messageId: Int, retry: () -> Unit) =
         PaneFeedbackError(order) {
-            PaneFeedbackRetry(
-                listSnackbar,
-                order,
-                stringResource(messageId),
-                retry = { chats.retryListReads(order) },
-            ) {
+            PaneFeedbackRetry(listSnackbar, order, stringResource(messageId), retry) {
                 chats.dismissListRefreshFailure(order)
             }
         }
@@ -334,14 +329,20 @@ fun ChatListPaneFeedback(
                 // Mark all as read can run as soon as indicators arrive, even before the list.
                 list.indicatorsRefreshFailureOrder
                     ?.takeIf { showChatList }
-                    ?.let { retryError(it, R.string.chat_refresh_failed) },
+                    ?.let { order ->
+                        retryError(order, R.string.chat_refresh_failed) {
+                            chats.retryUnreadConfirmation(order)
+                        }
+                    },
                 list.projectList.refreshFailureOrder
                     ?.takeIf {
                         showChatList &&
                             list.hasUsableList &&
                             !list.needsProjectsToConfirmEmptyInbox(list.acceptedNewChats)
                     }
-                    ?.let { retryError(it, R.string.chat_metadata_unavailable) },
+                    ?.let {
+                        retryError(it, R.string.chat_metadata_unavailable, chats::retryListReads)
+                    },
                 list.projectList.organizationFailure
                     ?.takeIf { showChatList }
                     ?.let { order ->

@@ -219,9 +219,10 @@ Mark all as read sends one workspace command and refreshes indicators to
 update the badges. After a successful command, a terminal failure or three
 consecutive indicator failures offer one Retry in the originating pane.
 Switching filters preserves the pending confirmation and its notice.
-Retry reads the latest state without repeating the command. If the command
-fails, show its error once and reconcile indicators silently in case the
-response was lost.
+Retry checks only indicators through the same read queue. It preserves the
+chat list's `Retry-After` deadline and leaves Projects alone. If this check
+fails, offer Retry again immediately. If the command fails, show its error
+once and reconcile indicators silently in case the response was lost.
 
 Conversation history shares this cache and its workspace authorization lease.
 The Kotlin/JVM `:core:chat` module decodes history events, validates checkpoints
