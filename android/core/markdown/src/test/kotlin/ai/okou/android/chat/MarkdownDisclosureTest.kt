@@ -13,6 +13,24 @@ import org.junit.Test
 
 class MarkdownDisclosureImageTest {
     @Test
+    fun aBacktickInALiteralHeaderCannotReachIntoANestedListOrQuote() {
+        val header = "<details><summary>Key `</summary>"
+        val body = "See ![Actual](live.png)[^b] `end`"
+        for (content in listOf("> - $header\n>   - $body", "- > $header\n  > > $body")) {
+            val source =
+                "<details><summary>Outer</summary>\n$content\n</details>\n</details>\n" +
+                    "<details><summary>Next</summary>Done</details>\n\n[^b]: Real"
+            val document = parseSearchMarkdown(source)
+            assertEquals(source, "live.png", document.markdownImages().single().destination)
+            assertEquals(source, "b", document.footnoteReferences().single().label)
+            val blocks = markdownBlocks(source, foldSections = true)
+            val buttons =
+                blocks.filterIsInstance<MarkdownBlock.Paragraph>().filter { it.disclosure != null }
+            assertEquals(source, "Next", buttons.single().text.text)
+        }
+    }
+
+    @Test
     fun aCodeSpanAcrossAnApparentTitleEndKeepsItsExampleLiteral() {
         val image = "![Example](example.png)[^a]"
         val example = "<details><summary><b>Use</b> `</summary>\nand $image or <details>` here"

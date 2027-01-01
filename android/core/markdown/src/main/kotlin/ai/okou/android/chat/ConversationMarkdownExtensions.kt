@@ -203,8 +203,12 @@ internal fun parseDisclosureParagraph(
     source: String,
     inlineParser: InlineContentParserFactory? = null,
     summaryEnd: Int = 0,
-): Node =
-    workspaceSearchMarkdownParsers.parse(source, inlineParser, disclosureParagraphStart(summaryEnd))
+    containers: List<Node> = emptyList(),
+): Node {
+    val start = disclosureParagraphStart(summaryEnd, containers)
+    val document = workspaceSearchMarkdownParsers.parse(source, inlineParser, start)
+    return if (containers.isEmpty()) document else document.firstChild
+}
 
 fun parseWorkspaceSearchMarkdownDocument(source: String): Node =
     workspaceSearchMarkdownParsers.parse(source)
@@ -307,11 +311,11 @@ internal data class MarkdownLinePosition(val line: String, val index: Int, val c
 // Stop before the next disclosure marker and return its offset. A block parser can
 // finish earlier (e.g. at a blank line for HTML or a matching delimiter for math).
 internal inline fun String.scanBlockLines(
-    firstEnd: Int,
+    first: SourceSpan,
     boundaries: DisclosureBoundaries?,
     visit: (Int, String) -> Unit,
 ): Int? {
-    var end = firstEnd
+    var end = first.inputIndex + first.length
     while (end < length) {
         val start = end + if (startsWith("\r\n", end)) 2 else 1
         end = Characters.findLineBreak(this, start).let { if (it < 0) length else it }

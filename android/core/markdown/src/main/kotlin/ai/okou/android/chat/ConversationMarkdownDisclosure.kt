@@ -12,6 +12,8 @@ import org.commonmark.internal.IndentedCodeBlockParser
 import org.commonmark.internal.ListBlockParser
 import org.commonmark.internal.ParagraphParser
 import org.commonmark.node.AbstractVisitor
+import org.commonmark.node.Block
+import org.commonmark.node.CustomBlock
 import org.commonmark.node.CustomNode
 import org.commonmark.node.Document
 import org.commonmark.node.HtmlBlock
@@ -96,21 +98,9 @@ internal class DisclosureBoundaries(private val source: String) {
     fun accepts(offset: Int) = !replay || offset in confirmed
 
     // Check the original paragraph even when replay has split an inline closer.
-    fun titleParagraph(start: Int, end: Int, nested: MatchedBlockParser?): String {
+    fun titleParagraph(start: Int, end: Int): String {
         val next = titleBreak.findAll(source, end).firstOrNull { !source.isEscaped(it.range.first) }
-        val paragraph = source.substring(start, next?.range?.first ?: source.length)
-        val containers = nested?.markdownContainers().orEmpty()
-        if (containers.isEmpty()) return paragraph
-
-        // Keep source offsets while checking the paragraph inside a list or quote.
-        val firstEnd = Characters.findLineBreak(paragraph, 0)
-        if (firstEnd < 0) return paragraph
-        val text = StringBuilder(paragraph)
-        paragraph.scanBlockLines(firstEnd, null) { from, line ->
-            val content = line.containerContent(containers) ?: return text.substring(0, from)
-            for (i in 0 until content.index) text[from + i] = ' '
-        }
-        return text.toString()
+        return source.substring(start, next?.range?.first ?: source.length)
     }
 
     fun recordTitleCodeSpan(start: Int, first: SourceSpan, last: SourceSpan) {
@@ -341,19 +331,41 @@ private class HtmlBeforeCode(private val html: BlockParser, private val end: Int
         else html.tryContinue(state)
 }
 
+// Lookahead starts after the container markers on the first line. Consume them
+// on subsequent lines so they never count as indentation inside the paragraph.
+private class TitleContainer(private val containers: List<Node>) : AbstractBlockParser() {
+    private val node = object : CustomBlock() {}
+
+    override fun getBlock() = node
+
+    override fun isContainer() = true
+
+    override fun canContain(childBlock: Block) = true
+
+    override fun tryContinue(state: ParserState): BlockContinue {
+        val content = state.line.content.toString().containerContent(containers)
+        return if (content == null) BlockContinue.finished()
+        else BlockContinue.atColumn(content.column)
+    }
+}
+
 // Start in the original paragraph. Keep standalone title styles inline even
 // after a blank line so CommonMark can recognize code in the candidate.
-internal fun disclosureParagraphStart(summaryEnd: Int) = BlockParserFactory { state, matched ->
-    val span = checkNotNull(state.line.sourceSpan)
-    val start = state.nextNonSpaceIndex
-    val titleTag =
-        span.inputIndex + start < summaryEnd &&
-            state.indent < 4 &&
-            state.line.content.getOrNull(start) == '<' &&
-            matched.matchedBlockParser.block !is Paragraph
-    if (span.lineIndex == 0 || titleTag) BlockStart.of(ParagraphParser()).atIndex(start)
-    else BlockStart.none()
-}
+internal fun disclosureParagraphStart(summaryEnd: Int, containers: List<Node>) =
+    BlockParserFactory { state, matched ->
+        val span = checkNotNull(state.line.sourceSpan)
+        val start = state.nextNonSpaceIndex
+        if (span.lineIndex == 0 && containers.isNotEmpty())
+            return@BlockParserFactory BlockStart.of(TitleContainer(containers), ParagraphParser())
+                .atIndex(start)
+        val titleTag =
+            span.inputIndex + start < summaryEnd &&
+                state.indent < 4 &&
+                state.line.content.getOrNull(start) == '<' &&
+                matched.matchedBlockParser.block !is Paragraph
+        if (span.lineIndex == 0 || titleTag) BlockStart.of(ParagraphParser()).atIndex(start)
+        else BlockStart.none()
+    }
 
 // Parser state is local to a pass. Only the boundary decisions survive a replay.
 internal class DisclosureBlockFactory(
@@ -502,7 +514,7 @@ internal class DisclosureBlockFactory(
         val paragraphStart = BlockStart.of(paragraph).atIndex(state.nextNonSpaceIndex)
         if (line.inputIndex > inlineHtmlThrough) {
             inlineHtmlThrough =
-                source.scanBlockLines(line.inputIndex + line.length, boundaries) { offset, text ->
+                source.scanBlockLines(line, boundaries) { offset, text ->
                     if (Characters.isBlank(text)) return html
                     if (boundaries.startsTitleCode(offset)) {
                         val prefix = HtmlBeforeCode(html.blockParsers.single(), offset)
