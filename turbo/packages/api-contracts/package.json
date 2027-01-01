@@ -44,7 +44,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "oxlint && oxlint --type-aware -c ../../.oxlintrc.typeaware.json && eslint . --max-warnings 0",
-    "check-types": "tsc -p tsconfig.contracts.json --noEmit && tsc -p tsconfig.client.json --noEmit && tsc -p tsconfig.client-transforms.json --noEmit && tsc -p tsconfig.python-bindings.json --noEmit && tsc -p tsconfig.rust-bindings.json --noEmit && tsc -p tsconfig.runtime-api-schema.json --noEmit && tsc -p tsconfig.swift-bindings.json --noEmit && tsc -p tsconfig.kotlin-bindings.json --noEmit"
+    "check-types": "tsc --noEmit --checkers 1"
   },
   "dependencies": {
     "@okouai/connectors": "workspace:*",
