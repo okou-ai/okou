@@ -34,6 +34,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -198,6 +199,56 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
         waitIdle { found }
         text("Matched reply").assertIsDisplayed()
         text(str(R.string.conversation_find_unavailable)).assertDoesNotExist()
+    }
+
+    @Test
+    fun retryPositionsANotificationRunBeyondTheVisibleHistory() {
+        val earlier =
+            testHistoryEvent(
+                eventId(1),
+                1,
+                payload = """{"content":"Earlier reply"}""",
+                run = eventId(50),
+            )
+        val service = TestHistoryService(rowsRead = singlePageRowsRead { earlier })
+        val (model, _) = createIsolatedModel(service, dispatcher = Dispatchers.Main.immediate)
+        val feedback = SnackbarHostState()
+        val target = ConversationFindTarget(HISTORY_RUN, null, isRun = true)
+        var position by mutableStateOf<ConversationLinkPosition?>(null)
+        var unavailable = false
+        compose.setOkouContent {
+            ConversationRoute(
+                model,
+                CHAT_PERSONAL,
+                EmptyConversationThreadState,
+                feedback = feedback,
+                linkPosition = position,
+                onNotificationRunUnavailable = { unavailable = true },
+            )
+        }
+        onIdle { model.open(testConfirmedChat()) }
+        awaitLabel("Earlier reply").assertIsDisplayed()
+        onIdle {
+            service.rowsRead = { _, _ -> throw httpError(400) }
+            model.open(testConfirmedChat(), refreshIfSame = true)
+            position = ConversationLinkPosition(destination = target)
+        }
+        awaitLabel(str(R.string.history_failed)).assertIsDisplayed()
+        text("Earlier reply").assertIsDisplayed()
+        assertFalse(target.positioned)
+        assertFalse(unavailable)
+
+        val reply = testHistoryEvent(eventId(2), 2, payload = """{"content":"Notified reply"}""")
+        onIdle {
+            service.rowsRead = { _, cursor ->
+                if (cursor.seqId == 1L) historyPage(reply) else emptyHistoryPage(cursor)
+            }
+        }
+        text(str(UiR.string.recovery_retry)).performClick()
+        waitIdle { target.positioned }
+        text("Notified reply").assertIsDisplayed()
+        text(str(R.string.history_failed)).assertDoesNotExist()
+        assertFalse(unavailable)
     }
 
     @Test

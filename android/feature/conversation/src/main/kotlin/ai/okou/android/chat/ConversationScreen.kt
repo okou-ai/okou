@@ -442,36 +442,6 @@ fun ConversationRoute(
                 remember(transcript, searchMessageAnchor) {
                     searchMessageAnchor?.let { transcript?.searchMessage(it.sequence) }
                 }
-            // A visible timeline can lack the first transcript or the requested search result.
-            val loadFailure =
-                when {
-                    thread == null || !hasContent -> null
-                    transcript == null -> R.string.history_failed
-                    searchMessageAnchor != null && searchMessage == null ->
-                        R.string.conversation_find_unavailable
-                    else -> null
-                }
-            if (
-                loadFailure != null &&
-                    feedback != null &&
-                    (state.phase == HistoryPhase.Failed || state.consecutiveReadFailures >= 3)
-            ) {
-                var notice by
-                    remember(model, threadId, searchMessageAnchor) { mutableStateOf<Any?>(Any()) }
-                notice?.let { shown ->
-                    PaneFeedbackRetry(
-                        feedback,
-                        shown,
-                        stringResource(loadFailure),
-                        retry = {
-                            // The next read can fail before Compose draws a loading frame.
-                            notice = Any()
-                            onRetryLoad()
-                        },
-                        onDismissed = { if (notice === shown) notice = null },
-                    )
-                }
-            }
             val linkTarget = linkPosition?.destination
             val requestedSearchTarget =
                 if (searchMessage != null && searchMessageAnchor != null) {
@@ -527,6 +497,44 @@ fun ConversationRoute(
                                 ?.firstMessageId
                     }
                 }
+            val missingNotificationRun =
+                onNotificationRunUnavailable != null &&
+                    linkTarget != null &&
+                    readingTarget === linkTarget &&
+                    targetMessageId == null &&
+                    !linkTarget.positioned
+            // A visible timeline can still lack the content the user opened.
+            val loadFailure =
+                when {
+                    thread == null || !hasContent -> null
+                    transcript == null || missingNotificationRun -> R.string.history_failed
+                    searchMessageAnchor != null && searchMessage == null ->
+                        R.string.conversation_find_unavailable
+                    else -> null
+                }
+            if (
+                loadFailure != null &&
+                    feedback != null &&
+                    (state.phase == HistoryPhase.Failed || state.consecutiveReadFailures >= 3)
+            ) {
+                var notice by
+                    remember(model, threadId, searchMessageAnchor, linkTarget) {
+                        mutableStateOf<Any?>(Any())
+                    }
+                notice?.let { shown ->
+                    PaneFeedbackRetry(
+                        feedback,
+                        shown,
+                        stringResource(loadFailure),
+                        retry = {
+                            // The next read can fail before Compose draws a loading frame.
+                            notice = Any()
+                            onRetryLoad()
+                        },
+                        onDismissed = { if (notice === shown) notice = null },
+                    )
+                }
+            }
             key(model, threadId) {
                 val position = rememberLazyListState()
                 val sendMotion = LocalSendMotion.current.takeIf { interactive }
@@ -607,7 +615,12 @@ fun ConversationRoute(
                             ReadingPosition(model.restoreReadingAnchor(threadId))
                     }
                 }
-                var positioned by remember(linkPosition, searchTarget) { mutableStateOf(false) }
+                // Restoring cached rows does not finish a notification jump. Position again
+                // when the requested run arrives.
+                var positioned by
+                    remember(linkPosition, searchTarget, missingNotificationRun) {
+                        mutableStateOf(false)
+                    }
                 var transcriptShown by remember { mutableStateOf(false) }
                 var findViewport by remember { mutableStateOf<LayoutCoordinates?>(null) }
                 val previewId = content.lastOrNull()?.preview?.eventId
@@ -856,7 +869,13 @@ fun ConversationRoute(
                         }
                     }
                 }
-                if (interactive && positioned && pendingFind != null && jumpIndex < 0) {
+                if (
+                    interactive &&
+                        positioned &&
+                        pendingFind != null &&
+                        jumpIndex < 0 &&
+                        !missingNotificationRun
+                ) {
                     LaunchedEffect(pendingFind) { pendingFind.finishPositioning() }
                 }
                 if (onLinkUnavailable != null) {
