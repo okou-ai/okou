@@ -36,9 +36,6 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-@Volatile var entryDisplayVariant = 1
-@Volatile var entryHold: kotlinx.coroutines.CompletableDeferred<Unit>? = null
-
 enum class HistoryPhase {
     Loading,
     Ready,
@@ -258,11 +255,7 @@ class ConversationHistoryModel(
     }
 
     private suspend fun loadReadingPosition(threadId: String): ReadingPosition {
-        android.os.Trace.beginSection("entry:position-start")
-        android.os.Trace.endSection()
         val stored = cache.loadReadingAnchor(threadId)
-        android.os.Trace.beginSection("entry:position-return")
-        android.os.Trace.endSection()
         currentCoroutineContext().ensureActive()
         // A scroll or loss of access during the read takes precedence over disk.
         return reading[threadId] ?: cacheReadingAnchor(threadId, stored)
@@ -417,8 +410,7 @@ class ConversationHistoryModel(
         // Start the independent position read alongside history, before the route is mounted.
         readingLoad?.cancel()
         readingLoad =
-            if (entryDisplayVariant == 0 || thread.id in reading) null
-            else scope.launch { loadReadingPosition(thread.id) }
+            if (thread.id in reading) null else scope.launch { loadReadingPosition(thread.id) }
         publish(
             ConversationUiState(
                 thread = thread,
@@ -681,8 +673,6 @@ class ConversationHistoryModel(
     ) {
         val retained = confirmed?.history
         val pending = dirty[threadId]
-        entryHold?.await()
-        android.os.Trace.beginAsyncSection("entry:restore", attempt.toInt())
         val saved =
             try {
                 cache.restoreHistory(threadId, retained, pending)
@@ -692,16 +682,12 @@ class ConversationHistoryModel(
                 requireCurrentRead(ticket, attempt)
                 Log.w("ConversationHistory", "Could not read the conversation history cache")
                 pending?.history
-            } finally {
-                android.os.Trace.endAsyncSection("entry:restore", attempt.toInt())
             }
         requireCurrentRead(ticket, attempt)
         if (saved == null || saved === retained) return
         val currentThread = mutable.value.thread?.takeIf { it.id == threadId } ?: return
         val timeline = projectTimeline(currentThread, saved)
         requireCurrentRead(ticket, attempt)
-        android.os.Trace.beginSection("entry:publish")
-        android.os.Trace.endSection()
         if (pending != null && saved !== pending.history) dirty.remove(threadId)
         acceptTimeline(timeline)
         val state = mutable.value
@@ -746,14 +732,10 @@ class ConversationHistoryModel(
                 cost += row.estimatedRetentionCost(limit - cost)
                 if (cost >= limit) break
             }
-            android.os.Trace.beginSection("entry:history")
             val transcript = projectHistory(history.checkpoint, allowCreditAdvice)
-            android.os.Trace.endSection()
             ensureActive()
             // Finish the first display on this dispatcher before publishing or retaining it.
-            android.os.Trace.beginSection("entry:rows")
             transcript.savedConversation
-            android.os.Trace.endSection()
             ConfirmedTimeline(thread, history, transcript, cost)
         }
 
