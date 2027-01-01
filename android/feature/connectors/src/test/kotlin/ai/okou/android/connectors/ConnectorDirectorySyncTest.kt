@@ -9,6 +9,8 @@ import ai.okou.android.api.httpError
 import ai.okou.android.cache.AuthorizedSnapshotFile
 import ai.okou.android.cache.WorkspaceSnapshot
 import ai.okou.android.chat.ChatChanges
+import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -51,16 +53,11 @@ internal class ConnectorDirectorySyncTest {
     private val reads = mutableListOf<Pair<Long?, Long?>>()
     private val published = mutableListOf<ConnectorSyncPage?>()
 
-    private fun TestScope.cache() =
+    private fun TestScope.cache(directory: File = temporary.newFolder(), lock: Mutex = Mutex()) =
         WorkspaceSnapshot(
-            AuthorizedSnapshotFile(
-                temporary.newFolder(),
-                "connectors.json",
-                "connectors",
-                "member",
-            ) {},
+            AuthorizedSnapshotFile(directory, "connectors.json", "connectors", "member") {},
             StandardTestDispatcher(testScheduler),
-            Mutex(),
+            lock,
         )
 
     private fun TestScope.start(
@@ -184,6 +181,60 @@ internal class ConnectorDirectorySyncTest {
         assertEquals(listOf(2L to 7L, null to null), reads)
         assertEquals(initial, directory.snapshot())
         assertEquals(initial, cache.read(serializer))
+    }
+
+    @Test
+    fun failedEvictionStillRoutesTheDenialAndAllowsRecovery() = runTest {
+        val folder = temporary.newFolder()
+        val cache = cache(folder)
+        val blocked = folder.resolve("connectors.json")
+        assertTrue(blocked.mkdir())
+        val child = blocked.resolve("child")
+        child.writeText("occupied")
+        val denial = httpError(401)
+        val directory =
+            start(cache) {
+                if (reads.size == 1) throw denial
+                initial
+            }
+        val waiting = async(start = CoroutineStart.UNDISPATCHED) { directory.snapshot() }
+        runCurrent()
+        assertNull(waiting.await())
+        assertTrue(failures.first() is IOException)
+        assertSame(denial, failures.last())
+
+        assertTrue(child.delete())
+        assertTrue(blocked.delete())
+        changes.emit(ChatChanges(resync = true))
+        runCurrent()
+        assertEquals(initial, directory.snapshot())
+        assertEquals(initial, cache.read(serializer))
+    }
+
+    @Test
+    fun failedPersistenceCannotFailReadersWaitingForANewerWrite() = runTest {
+        val lock = Mutex()
+        val cache = cache(temporary.newFile(), lock)
+        val first = CompletableDeferred<ConnectorSyncPage>()
+        val followUp = CompletableDeferred<ConnectorSyncPage>()
+        val directory = start(cache) { if (reads.size == 1) first.await() else followUp.await() }
+        runCurrent()
+        lock.lock()
+        first.complete(initial)
+        runCurrent()
+        assertEquals(initial, directory.snapshot())
+        directory.invalidate()
+        val waiting = async(start = CoroutineStart.UNDISPATCHED) { directory.snapshot() }
+        lock.unlock()
+        runCurrent()
+        assertTrue(failures.single() is IOException)
+        assertFalse(waiting.isCompleted)
+
+        val updated = initial.copy(permissions = initial.permissions.copy(throughSeq = 8))
+        followUp.complete(updated)
+        runCurrent()
+        assertEquals(updated, waiting.await())
+        assertEquals(listOf(null to null, 2L to 7L), reads)
     }
 
     @Test

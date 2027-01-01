@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.connectors.ConnectorSyncPage
 import ai.okou.android.api.generated.connectors.ConnectorSyncPagePermissionsUpsertsItemAction
 import ai.okou.android.cache.WorkspaceSnapshot
 import ai.okou.android.chat.ChatChanges
+import java.io.IOException
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
@@ -50,6 +51,16 @@ internal class ConnectorDirectory(
         beginRead()
         scope.launch {
             val serializer = ConnectorSyncPage.serializer()
+            // A disk failure belongs to this checkpoint, never to a newer read barrier.
+            suspend fun persist(snapshot: ConnectorSyncPage?) {
+                try {
+                    cache.write(serializer, snapshot)
+                } catch (error: IOException) {
+                    currentCoroutineContext().ensureActive()
+                    if (authorized()) onFailure(error)
+                }
+            }
+
             val restored = cache.read(serializer)
             if (!authorized()) return@launch
             if (
@@ -80,7 +91,7 @@ internal class ConnectorDirectory(
                     try {
                         val snapshot = refresh(userId, workspaceId, authorized) ?: return@collect
                         onChanged()
-                        cache.write(serializer, snapshot)
+                        persist(snapshot)
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {
@@ -88,8 +99,8 @@ internal class ConnectorDirectory(
                         if (!authorized()) return@collect
                         if (error is ApiFailure.Http && error.status in setOf(401, 403, 404)) {
                             if (install(null)) onChanged()
-                            cache.write(serializer, null)
-                            if (error.status == 404) return@collect
+                            persist(null)
+                            if (error.status == 404 || !authorized()) return@collect
                         } else {
                             pending?.completeExceptionally(error)
                         }
