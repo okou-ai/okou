@@ -228,6 +228,73 @@ async fn large_file_chunks_require_an_exact_final_tail() {
 }
 
 #[tokio::test]
+async fn double_buffered_read_data_streams_mixed_chunks_and_cleans_up_on_midstream_abort() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("big.bin");
+    fs::write(&path, b"original").unwrap();
+
+    // 10 MiB + 1234 B mixing raw (incompressible) and compressed chunks.
+    let mut source = vec![0u8; 10 * CHUNK + 1234];
+    for (i, chunk) in source.as_chunks_mut::<CHUNK>().0.iter_mut().enumerate() {
+        if i % 2 == 0 {
+            aws_lc_rs::rand::fill(chunk).unwrap();
+        } else {
+            chunk.fill((i as u8).wrapping_mul(17));
+        }
+    }
+    let tail_start = 10 * CHUNK;
+    aws_lc_rs::rand::fill(&mut source[tail_start..]).unwrap();
+
+    let total_len = source.len() as u64;
+
+    // Happy path: full double-buffered read_data + finish produces exact bytes.
+    let (mut writer, mut reader) = duplex(64 * 1024);
+    let src_clone = source.clone();
+    let send = async move {
+        send_chunks(io::Cursor::new(src_clone), total_len, &mut writer)
+            .await
+            .unwrap()
+    };
+    let mut upload = stage(&path).await;
+    let receive = async {
+        read_data(&mut reader, &mut upload, total_len)
+            .await
+            .unwrap()
+    };
+    let (sent, received) = tokio::join!(send, receive);
+    assert_eq!(sent, received);
+    upload.finish(Some(ATTRIBUTES)).await.unwrap();
+    assert_eq!(fs::read(&path).unwrap(), source);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+
+    // Mid-stream truncation after 3 chunks fails read_data, refuses finish, and cleans up stage.
+    let (mut writer, mut reader) = duplex(64 * 1024);
+    let trunc_src = source.clone();
+    let truncated_send = async move {
+        for chunk in trunc_src.chunks(CHUNK).take(3) {
+            writer.write_u32(chunk.len() as u32).await.unwrap();
+            writer.write_all(chunk).await.unwrap();
+        }
+        writer.write_u32(CHUNK as u32).await.unwrap();
+        writer
+            .write_all(&trunc_src[3 * CHUNK..3 * CHUNK + 4096])
+            .await
+            .unwrap();
+        writer.shutdown().await.unwrap();
+    };
+    let mut abort_upload = stage(&path).await;
+    let ((), result) = tokio::join!(
+        truncated_send,
+        read_data(&mut reader, &mut abort_upload, total_len)
+    );
+    assert!(result.is_err());
+    // File handle was not restored after error; attempting finish must fail closed and unlink stage.
+    assert!(abort_upload.finish(Some(ATTRIBUTES)).await.is_err());
+    assert_eq!(fs::read(&path).unwrap(), source);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
+#[tokio::test]
 async fn download_cannot_move_to_a_new_parent_while_waiting_for_the_offer() {
     let dir = tempfile::tempdir().unwrap();
     let parent = dir.path().join("dest");

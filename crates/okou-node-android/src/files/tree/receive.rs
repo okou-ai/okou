@@ -182,6 +182,7 @@ impl<T: Operation> Saf<T> {
         &self,
         io: &mut (impl AsyncRead + AsyncWrite + Unpin),
         decoder: &mut wire::Decoder,
+        sig_encoder: &mut delta::SignatureEncoder,
         batch: Vec<Target>,
     ) -> Result<Publication, TransferError> {
         let size: u64 = batch.iter().map(|f| f.size).sum();
@@ -194,7 +195,7 @@ impl<T: Operation> Saf<T> {
                     .await?)
             })
             .await?;
-            delta::write_signature_frame(io, &raw, &mut None).await?;
+            delta::write_signature_frame(io, raw, sig_encoder).await?;
             if size > wire::MAX_BYTES {
                 let basis = bases.pop().ok_or_else(unavailable)?;
                 let item = batch.first().ok_or_else(unavailable)?;
@@ -227,15 +228,10 @@ impl<T: Operation> Saf<T> {
             let mut scratch = std::mem::take(decoder);
             let (publication, returned) = self
                 .call(move |file| {
-                    let decoded;
                     let bytes = if wire_len == raw_len {
                         scratch.wire_slice(wire_len).ok_or_else(unavailable)?
                     } else {
-                        decoded = scratch.decompress_wire(wire_len, raw_len)?;
-                        if decoded.len() != raw_len {
-                            return Err(Error::BadRequest("Incorrect packed reuse batch length"));
-                        }
-                        &decoded
+                        scratch.decompress_wire_slice(wire_len, raw_len)?
                     };
                     let publication = reconstruct(file, batch, bases, size, bytes)?;
                     Ok((publication, scratch))
@@ -315,6 +311,7 @@ impl<T: Operation> Saf<T> {
     ) -> Result<(), TransferError> {
         let mut manifest = wire::ManifestDecoder::new()?;
         let mut decoder = wire::Decoder::default();
+        let mut sig_encoder = delta::SignatureEncoder::default();
         let mut depth = 0;
         loop {
             let frames = manifest.window(io, &mut depth).await?;
@@ -347,7 +344,9 @@ impl<T: Operation> Saf<T> {
             let count = batches.len();
             for (pos, batch) in batches.into_iter().enumerate() {
                 let last = pos + 1 == count;
-                let publication = self.receive_batch(io, &mut decoder, batch).await?;
+                let publication = self
+                    .receive_batch(io, &mut decoder, &mut sig_encoder, batch)
+                    .await?;
                 if frame::read_json::<String>(io).await? != wire::COMMIT {
                     return Err(Error::BadRequest("Expected commit").into());
                 }

@@ -26,7 +26,7 @@ use super::block;
 #[cfg(test)]
 use super::block::MAX_BYTES;
 use super::{
-    Error, FileVersion, Native, Offer, REUSE, SHA256, TransferError, delta, native, stream,
+    BLAKE3, Error, FileVersion, Native, Offer, REUSE, TransferError, delta, native, stream,
     verify_version,
 };
 use crate::activity_log::{PipeActivityRecord, append_activity_record, now_iso8601};
@@ -661,7 +661,7 @@ pub(super) async fn accept(
         result.map(|_| ()).map_err(io::Error::other)
     });
     let headers: &[(hyper::header::HeaderName, hyper::header::HeaderValue)] =
-        if reuse { &[(REUSE, SHA256)] } else { &[] };
+        if reuse { &[(REUSE, BLAKE3)] } else { &[] };
     Ok(http::upgrade_response(PROTOCOL, headers))
 }
 
@@ -678,7 +678,7 @@ fn request(
         .header("Upgrade", PROTOCOL)
         .header("Content-Type", "application/json");
     if offer_reuse {
-        builder = builder.header(REUSE, SHA256);
+        builder = builder.header(REUSE, BLAKE3);
     }
     Ok(builder
         .body(Full::new(Bytes::from(body)))
@@ -705,7 +705,7 @@ async fn run(
     }
     let reuse = match response.headers().get(REUSE) {
         None => false,
-        Some(value) if value == SHA256 && offer_reuse => true,
+        Some(value) if value == BLAKE3 && offer_reuse => true,
         _ => {
             return Err(TransferError::Rejected(
                 "Invalid tree reuse negotiation".into(),

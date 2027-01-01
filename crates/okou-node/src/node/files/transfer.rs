@@ -32,7 +32,7 @@ use crate::node::{
 };
 
 pub const REUSE: HeaderName = HeaderName::from_static("okou-reuse");
-pub const SHA256: HeaderValue = HeaderValue::from_static("sha256");
+pub const BLAKE3: HeaderValue = HeaderValue::from_static("blake3");
 
 /// The same destination metadata comes from a native stat or the Android provider.
 #[derive(Clone, Copy, Deserialize)]
@@ -290,7 +290,7 @@ pub(in crate::node) async fn handle(
     upgrade: http::UpgradeSlot,
     host: Native<'_>,
 ) -> Response {
-    let peer_reuse = req.headers().get(REUSE) == Some(&SHA256);
+    let peer_reuse = req.headers().get(REUSE) == Some(&BLAKE3);
     let (request, on_upgrade) = match open(req).await {
         Ok(opened) => opened,
         Err(response) => return *response,
