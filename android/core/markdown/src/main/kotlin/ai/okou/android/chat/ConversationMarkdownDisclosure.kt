@@ -61,6 +61,7 @@ private val closingTag = Regex("""</details\s*>""", RegexOption.IGNORE_CASE)
 private val summaryStart = Regex("""<summary[ \t]*>""", RegexOption.IGNORE_CASE)
 
 private val blankLine = Regex("""^[ \t]*$""", RegexOption.MULTILINE)
+private val htmlEndOrBlank = Regex("""-->|\]\]>|\?>|${blankLine.pattern}""", RegexOption.MULTILINE)
 
 // A bare opening tag in a literal block cannot start a section without a summary.
 private val paragraphBreak =
@@ -92,6 +93,8 @@ internal class DisclosureBoundaries(private val source: String) {
     private val confirmed = mutableSetOf<Int>()
     private val splits = mutableListOf<Int>()
     private val summaries = mutableMapOf<Int, SummaryHeader>()
+    private var htmlParagraph = IntRange.EMPTY
+    private val htmlEnds = mutableMapOf<String, Int>()
     // A rejected opener can disappear on replay. Keep the exact lines where
     // CommonMark found code in the title, even if HTML now starts earlier.
     private val titleCodeLines = mutableSetOf<Int>()
@@ -155,6 +158,24 @@ internal class DisclosureBoundaries(private val source: String) {
     }
 
     fun endsAtBlank(offset: Int) = offset in source.indices && blankLine.matchesAt(source, offset)
+
+    // A missing terminator is common in a partial reply. Scan the rest of this
+    // paragraph once, even when several sections contain the same opener.
+    fun hasHtmlEnd(from: Int, token: String): Boolean {
+        if (from !in htmlParagraph) {
+            htmlEnds.clear()
+            var end = source.length
+            for (match in htmlEndOrBlank.findAll(source, from)) {
+                if (match.value.isBlank()) {
+                    end = match.range.first
+                    break
+                }
+                htmlEnds[match.value] = match.range.first
+            }
+            htmlParagraph = from until end
+        }
+        return (htmlEnds[token] ?: -1) >= from
+    }
 
     // Only an inline code span crossing the end of a compact section can borrow
     // a later backtick. Nested examples such as `<details>Sample</details>` cannot

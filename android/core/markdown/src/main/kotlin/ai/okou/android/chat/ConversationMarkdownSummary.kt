@@ -82,11 +82,7 @@ private val titleBlocks =
         IndentedCodeBlock::class.java,
     )
 
-// Only a special HTML token or a quoted attribute can contain the next '<'.
-// A comparison such as p<0.05 cannot change when a later section arrives.
-private val continuingHtml = Regex("""<(?:[!?]|[A-Za-z][^<"']*["'])""")
-
-private class SummaryMarkers(private val source: String, private val content: Int) :
+private class SummaryMarkers(private val content: Int, private val canContinue: (Text) -> Boolean) :
     AbstractVisitor() {
     var wrapper: HtmlInline? = null
     var containerEnd: Int? = null
@@ -105,17 +101,7 @@ private class SummaryMarkers(private val source: String, private val content: In
     }
 
     override fun visit(node: Text) {
-        if (wrapper != null || unfinishedInline) return
-        // CommonMark decodes entities and escapes in Text. Only a source opener
-        // can make a later section part of this HTML token or code span.
-        unfinishedInline =
-            node.sourceSpans.any { span ->
-                span.inputRange.any {
-                    (source[it] == '`' ||
-                        (source[it] == '<' && continuingHtml.matchesAt(source, it))) &&
-                        !source.isEscaped(it)
-                }
-            }
+        if (wrapper == null && !unfinishedInline) unfinishedInline = canContinue(node)
     }
 
     override fun visit(node: Code) {
@@ -143,7 +129,7 @@ internal class SummaryReader(
 
     fun read(start: Int, text: String, atSection: Boolean = false): SummaryHeader? {
         if (text.isBlank()) return null
-        val markers = titleMarkers(text, content - start, atSection) ?: return null
+        val markers = titleMarkers(text, start, atSection) ?: return null
         for (code in markers.codeSpans) {
             val first = code.sourceSpans.first()
             boundaries.recordTitleCodeSpan(start, first, code.sourceSpans.last())
@@ -168,18 +154,39 @@ internal class SummaryReader(
         return SummaryHeader(offset + span.length, (content until offset).takeUnless { quoted })
     }
 
-    private fun titleMarkers(text: String, from: Int, atSection: Boolean): SummaryMarkers? {
-        val markers = parseMarkers(text, from)
+    private fun titleMarkers(text: String, start: Int, atSection: Boolean): SummaryMarkers? {
+        val markers = parseMarkers(text, start, atSection)
         for (code in markers.codeSpans) {
             if (!summaryEnd.containsMatchIn(code.literal)) continue
             val end = boundaries.compactTitleEnd(text, code.sourceSpans, containers) ?: continue
-            return parseMarkers(text.substring(0, end), from)
+            return parseMarkers(text.substring(0, end), start)
         }
         return markers.takeUnless { atSection && it.needsMoreInput }
     }
 
-    private fun parseMarkers(text: String, from: Int): SummaryMarkers {
-        val markers = SummaryMarkers(text, from)
+    // A section always starts with '<' after indentation. Only an open quoted
+    // value, a delimited HTML construct or a code span can consume that marker.
+    private fun String.canContinue(offset: Int, end: Int): Boolean {
+        val marker = this[offset]
+        if ((marker != '<' && marker != '`') || isEscaped(offset)) return false
+        return when {
+            marker == '`' -> true
+            startsWith("<!--", offset) -> boundaries.hasHtmlEnd(end, "-->")
+            startsWith("<![CDATA[", offset) -> boundaries.hasHtmlEnd(end, "]]>")
+            startsWith("<?", offset) -> boundaries.hasHtmlEnd(end, "?>")
+            else -> endsInQuotedHtmlAttribute(offset)
+        }
+    }
+
+    private fun parseMarkers(text: String, start: Int, atSection: Boolean = false): SummaryMarkers {
+        // Check the source spans because CommonMark decodes escapes and entities in Text.
+        val markers =
+            SummaryMarkers(content - start) { node ->
+                atSection &&
+                    node.sourceSpans.any { span ->
+                        span.inputRange.any { text.canContinue(it, start + text.length) }
+                    }
+            }
         val parser =
             Parser.builder()
                 .enabledBlockTypes(titleBlocks)

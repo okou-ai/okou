@@ -89,6 +89,8 @@ class MarkdownDisclosureImageTest {
                 "`</summary>` and <!--\n</details>\n-->",
                 "<i title=\"before\n</summary>\nafter\">Note</i>",
                 "<i title='</summary>\n</details>\nmore'>Note</i>",
+                "<custom-label\n data-id=1 title = \"</summary>\n</details>\nmore\">Note</custom-label>",
+                "<i title='first' data-info=\"</summary>\n</details>\nmore\">Note</i>",
                 "<?value </summary>\n</details>\n?>",
                 "<![CDATA[ </summary>\n</details>\n]]>",
             )) {
@@ -106,7 +108,7 @@ class MarkdownDisclosureImageTest {
     fun comparisonsInLiteralTitlesLeaveTheNextSectionIndependent() {
         val example = "![Example](example.png)[^a]"
         val sections =
-            listOf("Latency < 5 ms", "p<0.05", "x<y").joinToString("\n") {
+            listOf("Latency < 5 ms", "p<0.05", "x<y", "\"x<y\"", "x<y 'A'").joinToString("\n") {
                 "<details><summary>$it\n<code>$example</code></summary>Body</details>"
             }
         assertLiteralExample(sections, example)
@@ -386,6 +388,26 @@ class MarkdownDisclosureImageTest {
 }
 
 class MarkdownDisclosureTest {
+    @Test
+    fun independentTitlesNeedOnlyTheirOwnSectionAsParserInput() {
+        val opening = "<details>"
+        for (label in listOf("\"x<y\"", "x<y 'A'", "x<y = 'A'", "<?xml", "<!--", "<![CDATA[")) {
+            val title = "<summary>$label\n<code>app</code></summary>"
+            val input = "${title}Ready</details>\n"
+            val section = opening + input
+            val paragraph = section.repeat(36)
+            val boundaries = DisclosureBoundaries("$paragraph\n?> --> ]]>")
+            // Each title must resolve with only its own section as input, even when
+            // a delimiter in a later paragraph could appear to finish it.
+            for (offset in 0 until paragraph.length - section.length step section.length) {
+                val start = offset + opening.length
+                val reader = SummaryReader(start + "<summary>".length, emptyList(), boundaries)
+                val result = reader.read(start, input, atSection = true)
+                assertEquals(label, start + title.length, result?.end)
+            }
+        }
+    }
+
     @Test
     fun rawHtmlExamplesKeepTheirOwnDisclosureTagsLiteral() {
         val sample = "<details><summary>Example</summary>Code</details>"

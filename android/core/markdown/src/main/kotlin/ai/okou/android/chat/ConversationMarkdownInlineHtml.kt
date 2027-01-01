@@ -59,6 +59,46 @@ private val isoInstant =
         """([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]+))?(Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])""",
     )
 
+// Links and disclosure titles can both encounter a tag before CommonMark has
+// enough input to recognize it. Only a quoted value may contain another '<'.
+internal enum class HtmlAttributeState {
+    Attributes,
+    AfterEquals,
+    SingleQuoted,
+    DoubleQuoted,
+    Closed;
+
+    val isQuoted: Boolean
+        get() = this == SingleQuoted || this == DoubleQuoted
+
+    fun scan(text: CharSequence, start: Int = 0): HtmlAttributeState {
+        var state = this
+        for (index in start until text.length) {
+            state = state.advance(text[index])
+            if (state == Closed) break
+        }
+        return state
+    }
+
+    private fun advance(character: Char): HtmlAttributeState =
+        when {
+            this == SingleQuoted -> if (character == '\'') Attributes else SingleQuoted
+            this == DoubleQuoted -> if (character == '"') Attributes else DoubleQuoted
+            character == '<' || character == '>' -> Closed
+            character == '=' -> AfterEquals
+            character == '\'' && this == AfterEquals -> SingleQuoted
+            character == '"' && this == AfterEquals -> DoubleQuoted
+            character.isWhitespace() -> this
+            else -> Attributes
+        }
+}
+
+internal fun String.endsInQuotedHtmlAttribute(start: Int): Boolean {
+    val tag = tagPrefix.matchAt(this, start) ?: return false
+    if (tag.groupValues[1].isNotEmpty()) return false
+    return HtmlAttributeState.Attributes.scan(this, tag.range.last + 1).isQuoted
+}
+
 internal object ConversationLineBreakBlockFactory : AbstractBlockParserFactory() {
     override fun tryStart(state: ParserState, matchedBlockParser: MatchedBlockParser): BlockStart? {
         val start = state.nextNonSpaceIndex

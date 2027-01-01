@@ -325,46 +325,20 @@ private fun readInlineHtmlTag(scanner: Scanner): InlineHtmlTag? {
 
 /** Tracks a possible unfinished tag as CommonMark advances through the surrounding prose. */
 private class InlineHtmlTag(private var scannedTo: Position) {
-    private enum class State {
-        Attributes,
-        AfterEquals,
-        SingleQuoted,
-        DoubleQuoted,
-        Closed,
-    }
-
-    private var state = State.Attributes
+    private var state = HtmlAttributeState.Attributes
 
     val isClosed: Boolean
-        get() = state == State.Closed
+        get() = state == HtmlAttributeState.Closed
 
     fun isQuotedAt(scanner: Scanner, end: Position): Boolean {
         if (end < scannedTo) return false
         val region = scanner.getSource(scannedTo, end)
         scannedTo = end
         for (line in region.lines) {
-            for (character in line.content) {
-                advance(character)
-                if (isClosed) return false
-            }
+            state = state.scan(line.content)
+            if (isClosed) return false
         }
-        return state == State.SingleQuoted || state == State.DoubleQuoted
-    }
-
-    private fun advance(character: Char) {
-        state =
-            when {
-                state == State.SingleQuoted ->
-                    if (character == '\'') State.Attributes else State.SingleQuoted
-                state == State.DoubleQuoted ->
-                    if (character == '"') State.Attributes else State.DoubleQuoted
-                character == '<' || character == '>' -> State.Closed
-                character == '=' -> State.AfterEquals
-                character == '\'' && state == State.AfterEquals -> State.SingleQuoted
-                character == '"' && state == State.AfterEquals -> State.DoubleQuoted
-                character.isWhitespace() -> state
-                else -> State.Attributes
-            }
+        return state.isQuoted
     }
 }
 
