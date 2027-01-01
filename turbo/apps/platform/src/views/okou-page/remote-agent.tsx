@@ -486,7 +486,7 @@ function AgentSelectorRow({
             });
   if (installed) {
     return (
-      <label className="flex cursor-pointer items-center gap-3 py-2.5">
+      <label className="flex items-center gap-3 py-2.5">
         <Radio value={agent} />
         <AgentIcon agent={agent} size={20} />
         <div className="min-w-0 flex-1">
