@@ -117,7 +117,9 @@ class ConnectorModel(
             if (cleared) permissions.syncAccountAccess()
         }
         if (canLoad()) {
-            if (confirmed) refreshDirectory(browse = false, custom = false)
+            // Even the first overview can already hold accounts while awaiting branding.
+            if (cleared && connectedRead.running) connectedRead.replace()
+            else if (confirmed) refreshDirectory(browse = false, custom = false)
             val target = mutableState.value.target
             if (target is ConnectorTarget.Builtin) refreshAccounts(target, invalidate = true)
         }

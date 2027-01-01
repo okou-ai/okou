@@ -1059,6 +1059,28 @@ internal class ConnectorOverviewReadTest : ConnectorModelTestFixture() {
         }
 
     @Test
+    fun syncDenialSupersedesTheFirstOverviewWhileBrandingIsPending() =
+        withSingleThreadMainModel { fixture, model ->
+            val overview = LatchGate()
+            releaseLatches(overview.release) {
+                fixture.overviewReplyStarted = overview.started
+                fixture.overviewReplyGate = overview.release
+                model.setOpen(true)
+                overview.started.awaitReady()
+                assertNull(model.uiState.value.connected.data)
+
+                fixture.denyAccountReads = true
+                fixture.service.directory.install(null)
+                model.directoryChanged()
+                overview.release.countDown()
+
+                val settled = model.await { it.connected.isConfirmed }
+                assertEquals(ConnectorReadFailure.Unavailable, settled.connected.failure)
+                assertNull(settled.directoryAccounts(calendarTarget))
+            }
+        }
+
+    @Test
     fun lateOverviewDenialKeepsOnlyTheServiceVerifiedBeforeReturningToTheList() =
         withModel("slack", awaitOverviewFirst = true) { fixture, model ->
             val overview = LatchGate()
