@@ -227,9 +227,10 @@ class ProjectSync(
                     state = ProjectCheckpoint(archive).also { it.validate() }
                     needsTail = frontier.hasTail != false
                 } else if (frontier.hasTail == false) {
-                    state = ProjectCheckpoint(ProjectArchive(emptyList(), null, 0L)).also {
-                        it.validate()
-                    }
+                    state =
+                        ProjectCheckpoint(ProjectArchive(emptyList(), null, 0L)).also {
+                            it.validate()
+                        }
                     needsTail = false
                 } else {
                     state = snapshot()

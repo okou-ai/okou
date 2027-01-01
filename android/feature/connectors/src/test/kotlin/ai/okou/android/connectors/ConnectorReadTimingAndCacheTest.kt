@@ -613,7 +613,8 @@ internal class ConnectorPermissionReadTest : ConnectorModelTestFixture() {
             assertAllNull(recovered.permissions.failure, recovered.permissionGrants.failure)
             val next = if (fails) 19_000L else 18_000L
             assertEquals(budget + listOf(next, next), attempts)
-            // Grants reach HTTP on a successful third attempt and on the fresh read via connector-sync.
+            // Grants reach HTTP on a successful third attempt and on the fresh read via
+            // connector-sync.
             assertEquals(syncBefore + if (fails) 1 else 2, fixture.syncReads.size)
             assertTrue(fixture.firewallReads.isEmpty())
         }

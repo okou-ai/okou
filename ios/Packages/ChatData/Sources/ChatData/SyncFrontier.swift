@@ -51,7 +51,8 @@ extension ChatSync {
     }
     if let storedConnectors = try? await storedConnectors() {
       query.append(
-        URLQueryItem(name: "connectorAccounts", value: String(storedConnectors.accounts.throughSeq)))
+        URLQueryItem(
+          name: "connectorAccounts", value: String(storedConnectors.accounts.throughSeq)))
       query.append(
         URLQueryItem(
           name: "connectorPermissions", value: String(storedConnectors.permissions.throughSeq)))

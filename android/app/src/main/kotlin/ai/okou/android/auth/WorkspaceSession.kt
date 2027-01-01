@@ -163,6 +163,7 @@ class CanonicalWorkspaceSession(
 
     override suspend fun readSyncFrontier(cursors: SyncFrontierCursors): SyncFrontierResponse =
         api.syncFrontier(cursors)
+
     override val settings =
         CanonicalWorkspaceSettingsService(
             transport,

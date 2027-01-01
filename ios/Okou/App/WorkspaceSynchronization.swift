@@ -516,7 +516,9 @@ final class WorkspaceSynchronization {
       await list.refreshIndicators(waitForSubscriptions: !immediate)
     }
   }
+}
 
+extension WorkspaceSynchronization {
   private func refreshProjects(_ batch: Set<ChatInvalidation>) async {
     let generation = refreshGeneration
     let recovery =

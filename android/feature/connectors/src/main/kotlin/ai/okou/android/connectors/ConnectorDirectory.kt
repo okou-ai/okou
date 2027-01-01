@@ -42,7 +42,9 @@ internal constructor(
     internal suspend fun snapshot(): ConnectorSyncPage {
         pending?.await()
         if (observed) {
-            current?.let { return it }
+            current?.let {
+                return it
+            }
         }
         return read(null, null).applyingTo(null)
     }

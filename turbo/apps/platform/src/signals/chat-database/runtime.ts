@@ -778,11 +778,18 @@ export class ChatDatabaseRuntime {
       return asReplacement(await source.snapshot(signal), true);
     }
     if (!hasValidCache) {
-      const snapshot =
-        frontier?.action === "delta"
-          ? source.emptySnapshot()
-          : await source.snapshot(signal);
-      return asReplacement(snapshot, true);
+      if (frontier?.action === "delta" && cached.snapshot !== null) {
+        return {
+          state: {
+            result: cached,
+            replacement: false,
+            cursorFromServerSnapshot: false,
+            newEvents: [],
+          },
+          needsTail: true,
+        };
+      }
+      return asReplacement(await source.snapshot(signal), true);
     }
     return {
       state: {

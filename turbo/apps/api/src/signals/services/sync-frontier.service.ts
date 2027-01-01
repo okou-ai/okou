@@ -116,61 +116,72 @@ function connectorStreamDecision(
   return { action: "delta", headSeq };
 }
 
-function ctCursorCheckSql(userId: string, orgId: string, ctSince: number) {
+function ctCursorCheckSql(ctSince: number) {
   if (ctSince === 0) {
-    return sql`COALESCE((SELECT latest_event_seq_id FROM chat_thread_snapshots WHERE user_id=${userId} AND org_id=${orgId}), 0) = 0`;
+    return sql`COALESCE(cts.latest_event_seq_id, 0) = 0`;
   }
   return sql`(
-    EXISTS(SELECT 1 FROM chat_thread_events WHERE user_id=${userId} AND org_id=${orgId} AND seq_id=${ctSince})
-    OR EXISTS(SELECT 1 FROM chat_thread_snapshots WHERE user_id=${userId} AND org_id=${orgId} AND latest_event_seq_id=${ctSince})
+    COALESCE(cts.latest_event_seq_id = ${ctSince}, false)
+    OR EXISTS(SELECT 1 FROM chat_thread_events WHERE user_id=s.u AND org_id=s.o AND seq_id=${ctSince})
   )`;
 }
 
 function frontierSql(scope: SyncFrontierScope, ctSince: number | undefined) {
   const { userId, orgId } = scope;
   const ctCursorCheck =
-    ctSince === undefined
-      ? sql`false`
-      : ctCursorCheckSql(userId, orgId, ctSince);
+    ctSince === undefined ? sql`false` : ctCursorCheckSql(ctSince);
   return sql`
     SELECT
       GREATEST(
-        COALESCE((SELECT seq_id FROM chat_thread_events WHERE user_id=${userId} AND org_id=${orgId} ORDER BY seq_id DESC LIMIT 1), 0),
-        COALESCE((SELECT latest_event_seq_id FROM chat_thread_snapshots WHERE user_id=${userId} AND org_id=${orgId}), 0)
+        COALESCE((SELECT seq_id FROM chat_thread_events WHERE user_id=s.u AND org_id=s.o ORDER BY seq_id DESC LIMIT 1), 0),
+        COALESCE(cts.latest_event_seq_id, 0)
       )::float8 AS "ctHead",
-      (SELECT object_key FROM chat_thread_snapshots WHERE user_id=${userId} AND org_id=${orgId}) AS "ctSnapKey",
-      (SELECT latest_event_id FROM chat_thread_snapshots WHERE user_id=${userId} AND org_id=${orgId}) AS "ctSnapEventId",
-      (SELECT latest_event_seq_id::float8 FROM chat_thread_snapshots WHERE user_id=${userId} AND org_id=${orgId}) AS "ctSnapSeq",
+      cts.object_key AS "ctSnapKey",
+      cts.latest_event_id AS "ctSnapEventId",
+      cts.latest_event_seq_id::float8 AS "ctSnapSeq",
       ${ctCursorCheck} AS "ctCursorValid",
 
       GREATEST(
-        COALESCE((SELECT seq_id FROM project_events WHERE user_id=${userId} AND org_id=${orgId} ORDER BY seq_id DESC LIMIT 1), 0),
-        COALESCE((SELECT latest_event_seq_id FROM project_snapshots WHERE user_id=${userId} AND org_id=${orgId}), 0)
+        COALESCE((SELECT seq_id FROM project_events WHERE user_id=s.u AND org_id=s.o ORDER BY seq_id DESC LIMIT 1), 0),
+        COALESCE(ps.latest_event_seq_id, 0)
       )::float8 AS "pHead",
-      (SELECT seq_id::float8 FROM project_events WHERE user_id=${userId} AND org_id=${orgId} ORDER BY seq_id ASC LIMIT 1) AS "pOldest",
-      (SELECT object_key FROM project_snapshots WHERE user_id=${userId} AND org_id=${orgId}) AS "pSnapKey",
-      (SELECT latest_event_id FROM project_snapshots WHERE user_id=${userId} AND org_id=${orgId}) AS "pSnapEventId",
-      (SELECT latest_event_seq_id::float8 FROM project_snapshots WHERE user_id=${userId} AND org_id=${orgId}) AS "pSnapSeq",
-      EXISTS(SELECT 1 FROM projects WHERE user_id=${userId} AND org_id=${orgId}) AS "pHasRows",
+      (SELECT seq_id FROM project_events WHERE user_id=s.u AND org_id=s.o ORDER BY seq_id ASC LIMIT 1)::float8 AS "pOldest",
+      ps.object_key AS "pSnapKey",
+      ps.latest_event_id AS "pSnapEventId",
+      ps.latest_event_seq_id::float8 AS "pSnapSeq",
+      (ps.object_key IS NULL AND EXISTS(SELECT 1 FROM projects WHERE user_id=s.u AND org_id=s.o)) AS "pHasRows",
 
-      COALESCE((SELECT last_seq_id FROM artifact_event_sequences WHERE user_id=${userId} AND org_id=${orgId}), 0)::float8 AS "aHead",
-      (SELECT seq_id::float8 FROM artifact_events WHERE user_id=${userId} AND org_id=${orgId} ORDER BY seq_id ASC LIMIT 1) AS "aOldest",
-      (SELECT object_key FROM artifact_snapshots WHERE user_id=${userId} AND org_id=${orgId}) AS "aSnapKey",
-      (SELECT through_seq::float8 FROM artifact_snapshots WHERE user_id=${userId} AND org_id=${orgId}) AS "aSnapSeq",
+      COALESCE(aes.last_seq_id, 0)::float8 AS "aHead",
+      (SELECT seq_id FROM artifact_events WHERE user_id=s.u AND org_id=s.o ORDER BY seq_id ASC LIMIT 1)::float8 AS "aOldest",
+      asn.object_key AS "aSnapKey",
+      asn.through_seq::float8 AS "aSnapSeq",
 
-      COALESCE((SELECT last_seq_id FROM user_artifact_event_sequences WHERE user_id=${userId} AND org_id=${orgId}), 0)::float8 AS "fHead",
-      (SELECT seq_id::float8 FROM user_artifact_events WHERE user_id=${userId} AND org_id=${orgId} ORDER BY seq_id ASC LIMIT 1) AS "fOldest",
-      (SELECT through_seq::float8 FROM user_artifact_snapshots WHERE user_id=${userId} AND org_id=${orgId}) AS "fSnapSeq",
+      COALESCE(uaes.last_seq_id, 0)::float8 AS "fHead",
+      (SELECT seq_id FROM user_artifact_events WHERE user_id=s.u AND org_id=s.o ORDER BY seq_id ASC LIMIT 1)::float8 AS "fOldest",
+      uas.through_seq::float8 AS "fSnapSeq",
 
-      COALESCE((SELECT last_seq_id FROM connector_event_sequences WHERE user_id=${userId} AND org_id=${orgId}), 0)::float8 AS "caHead",
-      COALESCE((SELECT through_seq FROM connector_snapshots WHERE user_id=${userId} AND org_id=${orgId}), 0)::float8 AS "caCheckpoint",
+      COALESCE(ces.last_seq_id, 0)::float8 AS "caHead",
+      COALESCE(cs.through_seq, 0)::float8 AS "caCheckpoint",
 
-      COALESCE((SELECT last_seq_id FROM connector_permission_event_sequences WHERE user_id=${userId} AND org_id=${orgId}), 0)::float8 AS "cpHead",
-      COALESCE((SELECT through_seq FROM connector_permission_snapshots WHERE user_id=${userId} AND org_id=${orgId}), 0)::float8 AS "cpCheckpoint",
+      COALESCE(cpes.last_seq_id, 0)::float8 AS "cpHead",
+      COALESCE(cps.through_seq, 0)::float8 AS "cpCheckpoint",
 
-      COALESCE((SELECT last_seq_id FROM remote_device_event_sequences WHERE user_id=${userId} AND org_id=${orgId}), 0)::float8 AS "dHead",
-      (SELECT seq_id::float8 FROM remote_device_events WHERE user_id=${userId} AND org_id=${orgId} ORDER BY seq_id ASC LIMIT 1) AS "dOldest",
-      (SELECT through_seq::float8 FROM remote_device_snapshots WHERE user_id=${userId} AND org_id=${orgId}) AS "dSnapSeq"
+      COALESCE(rdes.last_seq_id, 0)::float8 AS "dHead",
+      (SELECT seq_id FROM remote_device_events WHERE user_id=s.u AND org_id=s.o ORDER BY seq_id ASC LIMIT 1)::float8 AS "dOldest",
+      rds.through_seq::float8 AS "dSnapSeq"
+    FROM (VALUES (${userId}::text, ${orgId}::text)) AS s(u, o)
+    LEFT JOIN chat_thread_snapshots cts ON cts.user_id = s.u AND cts.org_id = s.o
+    LEFT JOIN project_snapshots ps ON ps.user_id = s.u AND ps.org_id = s.o
+    LEFT JOIN artifact_event_sequences aes ON aes.user_id = s.u AND aes.org_id = s.o
+    LEFT JOIN artifact_snapshots asn ON asn.user_id = s.u AND asn.org_id = s.o
+    LEFT JOIN user_artifact_event_sequences uaes ON uaes.user_id = s.u AND uaes.org_id = s.o
+    LEFT JOIN user_artifact_snapshots uas ON uas.user_id = s.u AND uas.org_id = s.o
+    LEFT JOIN connector_event_sequences ces ON ces.user_id = s.u AND ces.org_id = s.o
+    LEFT JOIN connector_snapshots cs ON cs.user_id = s.u AND cs.org_id = s.o
+    LEFT JOIN connector_permission_event_sequences cpes ON cpes.user_id = s.u AND cpes.org_id = s.o
+    LEFT JOIN connector_permission_snapshots cps ON cps.user_id = s.u AND cps.org_id = s.o
+    LEFT JOIN remote_device_event_sequences rdes ON rdes.user_id = s.u AND rdes.org_id = s.o
+    LEFT JOIN remote_device_snapshots rds ON rds.user_id = s.u AND rds.org_id = s.o
   `;
 }
 

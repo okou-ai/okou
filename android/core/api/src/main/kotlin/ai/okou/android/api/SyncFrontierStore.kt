@@ -15,8 +15,8 @@ data class SyncFrontierCursors(
 )
 
 /**
- * Coordinates one consolidated `GET /api/sync/frontier` response across all member
- * event-sourcing streams on startup and reconnect. Each reader consumes its decision once.
+ * Coordinates one consolidated `GET /api/sync/frontier` response across all member event-sourcing
+ * streams on startup and reconnect. Each reader consumes its decision once.
  */
 class SyncFrontierStore {
     private val lock = Any()

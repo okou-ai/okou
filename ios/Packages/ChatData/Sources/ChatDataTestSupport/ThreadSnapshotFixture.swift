@@ -31,10 +31,10 @@ extension ChatHTTPFixture {
       let response: ChatHTTPResponse
       do {
         response = try await handler(request)
-      } catch let error as URLError
-        where error.code == .unsupportedURL && request.httpMethod == "GET"
-          && url.path == "/api/sync/frontier"
-      {
+      } catch let error as URLError {
+        guard error.code == .unsupportedURL, request.httpMethod == "GET",
+          url.path == "/api/sync/frontier"
+        else { throw error }
         return try Self.defaultSyncFrontierResponse(for: url)
       }
       guard let cursor = response.threadCursor else { return response }

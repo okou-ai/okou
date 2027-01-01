@@ -611,9 +611,10 @@ class ConnectorService(
     frontier: SyncFrontierStore? = null,
 ) {
     private val service = transport.createService<ConnectorsApi>()
-    val directory = ConnectorDirectory(frontier) { accountsSince, permissionsSince ->
-        transport.read(service) { syncConnectors(it, accountsSince, permissionsSince) }
-    }
+    val directory =
+        ConnectorDirectory(frontier) { accountsSince, permissionsSince ->
+            transport.read(service) { syncConnectors(it, accountsSince, permissionsSince) }
+        }
     internal val firewall = ConnectorPermissionService(transport, service, reverify, directory)
 
     suspend fun discover(keyword: String?, category: String?): ConnectorBrowse {
@@ -957,22 +958,24 @@ class ConnectorService(
 
     internal suspend fun accountPolicies(
         target: ConnectorTarget,
-    ): Map<String, ConnectorMemberPolicy> {
-        if (target is ConnectorTarget.Builtin) {
-            return directory.policies(target.slug)
+    ): Map<String, ConnectorMemberPolicy> =
+        when (target) {
+            is ConnectorTarget.Builtin -> directory.policies(target.slug)
+            is ConnectorTarget.Custom ->
+                transport
+                    .read(service) {
+                        connectorAccountPolicies(
+                            it,
+                            ConnectorAccountPoliciesQueryVariant2(
+                                ConnectorAccountPoliciesQueryVariant2Kind.CUSTOM,
+                                target.id,
+                            ),
+                        )
+                    }
+                    .associate {
+                        it.connectionId to memberPolicy(it.allowed, it.enabled, it.expiresAt)
+                    }
         }
-        return transport
-            .read(service) {
-                connectorAccountPolicies(
-                    it,
-                    ConnectorAccountPoliciesQueryVariant2(
-                        ConnectorAccountPoliciesQueryVariant2Kind.CUSTOM,
-                        target.id,
-                    ),
-                )
-            }
-            .associate { it.connectionId to memberPolicy(it.allowed, it.enabled, it.expiresAt) }
-    }
 
     suspend fun setAccountPolicy(
         slug: String,

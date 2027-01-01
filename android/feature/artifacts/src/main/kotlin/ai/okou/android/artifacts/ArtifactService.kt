@@ -8,7 +8,6 @@ import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.SignedTransferHttpException
 import ai.okou.android.api.SyncFrontierStore
 import ai.okou.android.api.generated.SyncFrontierStreamAction
-import ai.okou.android.api.generated.artifacts.ArtifactSyncPageUpsertsItem
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItem
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant1
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2
@@ -26,6 +25,7 @@ import ai.okou.android.api.generated.artifacts.ArtifactFavoriteRequestVariant1
 import ai.okou.android.api.generated.artifacts.ArtifactReference
 import ai.okou.android.api.generated.artifacts.ArtifactReferenceTargetKind
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPage
+import ai.okou.android.api.generated.artifacts.ArtifactSyncPageUpsertsItem
 import ai.okou.android.api.generated.artifacts.ArtifactsApi
 import ai.okou.android.api.generated.artifacts.FavoriteArtifactDetail
 import ai.okou.android.api.generated.artifacts.FavoriteArtifactDetailVariant1

@@ -167,7 +167,11 @@ extension ChatSync {
     let baseline: ChatCacheCursor?
     var needsTail = true
     if frontier?.action == .snapshot {
-      baseline = cached?.cursor ?? (try? await cache?.threadListCursor())
+      if let cursor = cached?.cursor {
+        baseline = cursor
+      } else {
+        baseline = try? await cache?.threadListCursor()
+      }
       if let url = frontier?.url {
         state = try await downloadThreadSnapshot(
           url: url,

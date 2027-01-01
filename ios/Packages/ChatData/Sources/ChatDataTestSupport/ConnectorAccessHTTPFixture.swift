@@ -424,6 +424,7 @@ public final class ConnectorAccessHTTPFixture: Sendable {
         "setup": ["scopeMismatch": false]
       ]
     }
-    return ChatHTTPResponse(body: try JSONSerialization.string(withJSONObject: ["results": results]))
+    return ChatHTTPResponse(
+      body: try JSONSerialization.string(withJSONObject: ["results": results]))
   }
 }

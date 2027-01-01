@@ -70,33 +70,33 @@ private suspend fun readCachedFrontierCursors(
     }
     val artifacts = async {
         runCatching {
-                cache.artifactDirectory.read(ArtifactSyncPage.serializer())?.takeIf {
-                    it.reset &&
-                        !it.more &&
-                        it.userId == identity.userId &&
-                        it.orgId == identity.workspaceId &&
-                        it.favorites?.let { fav -> fav.reset && !fav.more } != false
-                }
+            cache.artifactDirectory.read(ArtifactSyncPage.serializer())?.takeIf {
+                it.reset &&
+                    !it.more &&
+                    it.userId == identity.userId &&
+                    it.orgId == identity.workspaceId &&
+                    it.favorites?.let { fav -> fav.reset && !fav.more } != false
             }
+        }
             .getOrNull()
     }
     val connectors = async {
         runCatching {
-                cache.connectorDirectory.read(ConnectorSyncPage.serializer())?.takeIf {
-                    it.accounts.reset &&
-                        it.permissions.reset &&
-                        it.userId == identity.userId &&
-                        it.orgId == identity.workspaceId
-                }
+            cache.connectorDirectory.read(ConnectorSyncPage.serializer())?.takeIf {
+                it.accounts.reset &&
+                    it.permissions.reset &&
+                    it.userId == identity.userId &&
+                    it.orgId == identity.workspaceId
             }
+        }
             .getOrNull()
     }
     val devices = async {
         runCatching {
-                cache.computerDirectory.read(RemoteDeviceSyncPage.serializer())?.takeIf {
-                    it.reset && !it.more && it.forMember(identity)
-                }
+            cache.computerDirectory.read(RemoteDeviceSyncPage.serializer())?.takeIf {
+                it.reset && !it.more && it.forMember(identity)
             }
+        }
             .getOrNull()
     }
     val artifactPage = artifacts.await()
