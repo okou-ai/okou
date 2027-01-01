@@ -115,17 +115,21 @@ internal class ChatListModelTest : ChatListTestFixture() {
         assertRetryAfterArchive(serverWaitSeconds = 9)
 
     @Test
+    fun nonRetryableArchiveVerificationPreservesTheServerWaitOnReturn() =
+        assertRetryAfterArchive(serverWaitSeconds = 9, verificationStatus = 400)
+
+    @Test
     fun leavingDiscardsOnlyTheLongerLocalBackoffAfterArchive() =
         assertRetryAfterArchive(serverWaitSeconds = 3)
 
-    private fun assertRetryAfterArchive(serverWaitSeconds: Long) =
+    private fun assertRetryAfterArchive(serverWaitSeconds: Long, verificationStatus: Int = 503) =
         refreshedModelTest(ArchiveService()) { service, model ->
             val starts = mutableListOf<Long>()
             service.beforeEvents = {
                 starts.add(currentTime)
                 when (starts.size) {
                     1 -> throw httpError(429, retryAfter = serverWaitSeconds)
-                    2 -> throw httpError(503)
+                    2 -> throw httpError(verificationStatus)
                 }
             }
             refreshList(model)
@@ -854,6 +858,37 @@ internal class ChatListReadMutationModelTest : ChatListTestFixture() {
             advanceAndRun(8_999)
             assertTrue(model.isUnread())
             advanceAndRun(1)
+            assertFalse(model.isUnread())
+            assertNull(model.state.indicatorsRefreshFailureOrder)
+        }
+
+    @Test
+    fun unreadRetryReturning400PreservesTheServerWaitForRealtimeRefresh() =
+        markAllReadTest { service, model ->
+            service.statusRead = { throw httpError(400) }
+            runStep { model.markAllRead() }
+            val failure = checkNotNull(model.state.indicatorsRefreshFailureOrder)
+
+            val starts = mutableListOf<Long>()
+            service.statusRead = {
+                starts.add(currentTime)
+                when (starts.size) {
+                    1 -> throw httpError(429, retryAfter = 9)
+                    2 -> throw httpError(400)
+                    else -> EmptyIndicators
+                }
+            }
+            refreshIndicators(model)
+            advanceAndRun(1_000)
+            runStep {
+                model.retryUnreadConfirmation(failure)
+                model.dismissListRefreshFailure(failure)
+            }
+            assertNotEquals(failure, checkNotNull(model.state.indicatorsRefreshFailureOrder))
+
+            runStep { model.requestIndicators(immediate = true, verifyReadCursors = true) }
+            advanceAndRun(8_000)
+            assertEquals(listOf(0L, 1_000L, 9_000L), starts)
             assertFalse(model.isUnread())
             assertNull(model.state.indicatorsRefreshFailureOrder)
         }

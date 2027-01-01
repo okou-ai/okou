@@ -1745,7 +1745,7 @@ class ChatListModel(
                 val failed = state.copy(listPhase = ChatReadPhase.Failed)
                 if (retryDelay == null) {
                     if (!needsListRead || retryScope === listReadScope) {
-                        listRetry.reset()
+                        listRetry.reset(keepServerDelay = true)
                     }
                     if (needsListRead && retryScope !== listReadScope) {
                         inactiveListFailureState(state)
@@ -2256,7 +2256,7 @@ class ChatListModel(
                     fail(error) { state ->
                         if (retryDelay == null) {
                             if (!needsListRead || retryScope === listReadScope) {
-                                indicatorRetry.reset()
+                                indicatorRetry.reset(keepServerDelay = true)
                             }
                             if (needsListRead && retryScope !== listReadScope) {
                                 if (verifyInvalidatedCursors) readCursorChanged = true
