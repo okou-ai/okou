@@ -2,6 +2,7 @@ import { command, computed } from "ccstate";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 
 import { thirdPartySubscriptions$ } from "../external/third-party-subscriptions.ts";
+import { personalAccountChanges$ } from "../okou-page/personal-accounts.ts";
 import {
   claudeCodeDeviceAuthDialogStatePersonal$,
   claudeCodeDeviceAuthFlowStatePersonal$,
@@ -86,6 +87,11 @@ export const onboardingSubscriptionStatus$ = computed(
     const { provider } = get(sourcesFirstDraft$);
     if (provider === null) {
       return "idle";
+    }
+    if (
+      get(personalAccountChanges$).cancelling.includes(PROVIDER_TYPES[provider])
+    ) {
+      return "connecting";
     }
     // Subscribe to session changes before awaiting the account read.
     const dialogOpen =

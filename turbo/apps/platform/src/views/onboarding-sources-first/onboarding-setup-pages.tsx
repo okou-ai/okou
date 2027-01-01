@@ -240,7 +240,8 @@ function SubscriptionConnect({
           : accountStatus;
   const providerName = useProviderName(provider);
   const connected = status === "connected";
-  const connecting = status === "connecting";
+  const connecting =
+    status === "connecting" || statusLoadable.state === "loading";
 
   return (
     // Spans the answer grid above it, so the action shares the cards' edges.

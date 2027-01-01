@@ -65,10 +65,9 @@ export const openPersonalSignIn$ = command(
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    if (
-      get(signInOpen$) ||
-      get(personalAccountChanges$).cancelling.includes(provider)
-    ) {
+    // Addition eligibility belongs to the entry that read the account list.
+    // A reconnect already names its account and can supersede a closing session.
+    if (get(signInOpen$)) {
       return;
     }
     await set(signIn[provider], args, signal);

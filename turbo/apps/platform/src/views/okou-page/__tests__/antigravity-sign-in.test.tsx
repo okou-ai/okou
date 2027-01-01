@@ -232,7 +232,7 @@ test("closing the dialog ignores an outstanding clipboard read", async () => {
   expect(calls.complete).toStrictEqual([]);
 });
 
-test("closing the dialog cancels the pending sign-in", async () => {
+test("closing before submitting the Google redirect keeps retry available with the account list offline", async () => {
   const calls = serveSignIn();
   await openModels(true);
   const group = await providerGroup("Google AI");
@@ -241,11 +241,20 @@ test("closing the dialog cancels the pending sign-in", async () => {
     name: "Connect your Gemini plan",
   });
   await findAction("link", "Continue with Google", dialog);
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    return respond(500, {
+      error: { code: "INTERNAL_SERVER_ERROR", message: "Accounts unavailable" },
+    });
+  });
   click(getAction("button", "Close", dialog));
   await waitFor(() => {
     return expect(calls.cancel).toBe(1);
   });
   expect(dialog).not.toBeInTheDocument();
+  click(group.button("Connect account"));
+  await expect(
+    screen.findByRole("dialog", { name: "Connect your Gemini plan" }),
+  ).resolves.toBeInTheDocument();
 });
 
 test("hides the Google AI group without an account or permission to add one", async () => {

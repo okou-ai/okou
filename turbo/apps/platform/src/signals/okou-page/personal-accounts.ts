@@ -79,7 +79,7 @@ const cancellationRefresh$ = state<{
 } | null>(null);
 
 // Dismissing the dialog does not tell us whether approval already committed.
-// Hold the provider until the cancellation settles and a new list confirms it.
+// Hold additions until the cancellation settles and a new list confirms it.
 export const cancelPersonalSignIn$ = command(
   async (
     { get, set },
@@ -103,8 +103,10 @@ export const cancelPersonalSignIn$ = command(
         revision: get(subscriptionReload$),
       });
       set(cancelling$, (providers) => {
-        return providers.filter((type) => {
-          return type !== provider;
+        // Two explicit reconnects can leave two cancellations for one provider.
+        const finished = providers.indexOf(provider);
+        return providers.filter((_, index) => {
+          return index !== finished;
         });
       });
     });

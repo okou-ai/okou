@@ -20,6 +20,7 @@ interface SignInSession {
   readonly sessionToken: string;
   readonly browserUrl: string;
   readonly expiresAtMs: number;
+  readonly submitted: boolean;
 }
 
 const internalDialog$ = state<SignInDialog | null>(null);
@@ -96,6 +97,7 @@ const startSession$ = command(
       sessionToken: started.body.sessionToken,
       browserUrl: started.body.browserUrl,
       expiresAtMs: now() + started.body.expiresIn * 1000,
+      submitted: false,
     });
   },
 );
@@ -222,6 +224,8 @@ const completeSignIn$ = command(
     }
     set(internalAddress$, address);
     set(internalError$, null);
+    const submitted = { ...session, submitted: true };
+    set(internalSession$, submitted);
     const client = get(apiClient$)(antigravityDeviceAuthContract);
     const completed = await accept(
       client.complete({
@@ -241,7 +245,7 @@ const completeSignIn$ = command(
     ) {
       set(reloadThirdPartySubscriptions$);
     }
-    if (get(internalSession$) !== session) {
+    if (get(internalSession$) !== submitted) {
       return;
     }
     if (completed.status !== 200) {
@@ -278,6 +282,11 @@ export const closeAntigravitySignIn$ = command(
     const session = get(internalSession$);
     set(clearSignIn$);
     if (!session) {
+      return;
+    }
+    // Only submitting a valid redirect can have changed the account list.
+    if (!session.submitted) {
+      await set(cancelSession$, session.sessionToken, signal);
       return;
     }
     await set(

@@ -19,6 +19,11 @@ import {
 
 const context = testContext();
 const browserUrl = "https://accounts.x.ai/device";
+const second = Object.freeze({
+  id: "da000062-0000-4000-8000-000000000072",
+  label: "second@example.com",
+  isActive: false,
+});
 function openModels(enabled: boolean) {
   return setupPage({
     context,
@@ -244,6 +249,53 @@ test("grok-sign-in-003 allows reconnect, cancel and removal of an existing ident
   });
 });
 
+test("reconnecting a second Grok account works while the first cancellation is pending", async () => {
+  const cancel = context.mocks.deferred<void>();
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    const first = cancel.settled()
+      ? { ...account, label: "updated@example.com" }
+      : account;
+    return respond(200, { subscriptions: [], grokAccounts: [first, second] });
+  });
+  context.mocks.api(grokDeviceAuthContract.start, ({ body, respond }) => {
+    const id = body.modelProviderId;
+    return respond(200, {
+      sessionToken: `session-${id}`,
+      browserUrl,
+      verificationCode: id === second.id ? "SECOND" : "FIRST",
+      expiresIn: 120,
+      interval: 5,
+    });
+  });
+  context.mocks.api(grokDeviceAuthContract.complete, ({ never }) => {
+    return never();
+  });
+  context.mocks.api(grokDeviceAuthContract.cancel, async ({ respond }) => {
+    await cancel.promise;
+    return respond(200, { status: "cancelled" });
+  });
+  await openModels(false);
+  const group = await providerGroup("Grok");
+  async function reconnect(index: number) {
+    click(group.getAllByLabelText("More options")[index]!);
+    click(
+      await within(await screen.findByRole("menu")).findByText("Reconnect"),
+    );
+    return screen.findByRole("dialog", { name: "Reconnect Grok" });
+  }
+  const first = await reconnect(0);
+  await within(first).findByText("FIRST");
+  click(getAction("button", "Close", first));
+  await waitFor(() => {
+    expect(first).not.toBeInTheDocument();
+  });
+  const next = await reconnect(1);
+  await within(next).findByText("SECOND");
+  cancel.resolve();
+  await group.findByText("updated@example.com");
+  expect(within(next).getByText("SECOND")).toBeInTheDocument();
+});
+
 test("grok-sign-in-004 retries a failed poll with a new sign-in and shows a subsequent denial", async () => {
   let attempt = 0;
   const polls: unknown[] = [];
@@ -344,10 +396,6 @@ test("grok-sign-in-006 shows the same expiry message when the server ends sign-i
 });
 
 test("grok-sign-in-007 switching a linked account confirms the new selection with the switch off", async () => {
-  const second = {
-    id: "da000062-0000-4000-8000-000000000072",
-    label: "second@example.com",
-  };
   let activeId: string = account.id;
   context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
     return respond(200, {
