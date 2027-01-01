@@ -37,6 +37,16 @@ internal class ConnectorDirectory(
     val current
         get() = saved?.takeIf { loadedRevision == revision.value }
 
+    // Directory slugs fetch branding only. A denied account read invalidates the
+    // checkpoint for account display until a later sync confirms membership.
+    private var accountRejection: Any? = null
+    val currentAccounts
+        get() = current?.takeIf { accountRejection == null }
+
+    fun rejectAccounts() {
+        accountRejection = Any()
+    }
+
     private var pending: CompletableDeferred<Unit>? = null
 
     fun startSync(
@@ -125,12 +135,20 @@ internal class ConnectorDirectory(
         if (pending?.isActive != true) pending = CompletableDeferred()
     }
 
+    suspend fun accountSnapshot(): ConnectorSyncPage? {
+        pending?.await()
+        return currentAccounts
+    }
+
     suspend fun snapshot(): ConnectorSyncPage? {
         pending?.await()
         return current
     }
 
-    suspend fun requireSnapshot(): ConnectorSyncPage =
+    suspend fun requireAccountSnapshot(): ConnectorSyncPage =
+        accountSnapshot() ?: read(null, null).applyingTo(null)
+
+    private suspend fun requireSnapshot(): ConnectorSyncPage =
         snapshot() ?: read(null, null).applyingTo(null)
 
     fun install(snapshot: ConnectorSyncPage?): Boolean {
@@ -154,8 +172,10 @@ internal class ConnectorDirectory(
     ): ConnectorSyncPage? {
         val decision = frontier?.takeConnectors()
         val base = saved?.takeIf { it.userId == userId && it.orgId == orgId }
+        val rejection = accountRejection
         if (
-            decision != null &&
+            rejection == null &&
+                decision != null &&
                 decision.first.action == SyncFrontierStreamAction.UPTODATE &&
                 decision.second.action == SyncFrontierStreamAction.UPTODATE &&
                 base != null &&
@@ -169,6 +189,7 @@ internal class ConnectorDirectory(
         if (!canInstall()) return null
         require(result.userId == userId && result.orgId == orgId)
         val next = result.applyingTo(base)
+        if (accountRejection === rejection) accountRejection = null
         return if (install(next)) next else null
     }
 

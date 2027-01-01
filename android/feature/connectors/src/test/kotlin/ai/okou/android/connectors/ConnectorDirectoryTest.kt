@@ -1,6 +1,7 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.CONNECTOR_CALENDAR
+import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
 import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.FixtureCustomConnector
@@ -13,6 +14,7 @@ import ai.okou.android.api.generated.connectors.ConnectorSyncPagePermissionsUpse
 import ai.okou.android.state.ConnectorDirectoryScope
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.TestTimeSource
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -201,10 +203,20 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
             fixture.service.directory.install(savedCalendar())
             model.directoryChanged()
             assertNull(model.uiState.value.connected.data?.get(calendarTarget))
+            assertNotNull(model.uiState.value.connected.data?.get(slackTarget))
             clock += 1.hours
             model.enterDirectoryTab(ConnectorDirectoryScope.Connected)
             assertNull(model.uiState.value.connected.data?.get(calendarTarget))
             assertNull(model.uiState.value.directoryAccounts(calendarTarget))
+
+            fixture.denyAccountReads = false
+            fixture.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
+            model.resume()
+            val verified = model.await { it.connected.confirmedAt != null }
+            assertEquals(
+                listOf(CONNECTOR_CALENDAR_PRIMARY),
+                verified.directoryAccounts(calendarTarget)?.map { it.id },
+            )
         }
     }
 
@@ -226,7 +238,30 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
                 model.uiState.value.connectorCatalog(ConnectorDirectoryScope.Connected, null, "")
             assertEquals(ConnectorReadFailure.Unavailable, catalog.failure)
             assertNull(catalog.sections)
+
+            fixture.rejectOverviewStatus = null
+            model.resume()
+            val verified = model.await { it.connected.data != null }
+            assertEquals(2, verified.directoryAccounts(calendarTarget)?.size)
         }
+    }
+
+    @Test
+    fun onlyASyncStartedAfterDenialRestoresAccountReplay() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        val directory = ConnectorDirectory { _, _ ->
+            gate.await()
+            initial
+        }
+        directory.install(initial)
+        val earlier =
+            async(start = CoroutineStart.UNDISPATCHED) { directory.refresh("user", "org") { true } }
+        directory.rejectAccounts()
+        gate.complete(Unit)
+        earlier.await()
+        assertNull(directory.accountSnapshot())
+        directory.refresh("user", "org") { true }
+        assertEquals(initial, directory.accountSnapshot())
     }
 
     @Test

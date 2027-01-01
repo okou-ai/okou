@@ -1098,10 +1098,15 @@ fun ConnectorUiState.connectorCatalog(
             else if (scope == ConnectorDirectoryScope.All) add(browse)
         }
     val pending = reads.any { it.data == null && it.failure == null }
+    // On the unfiltered landing page only custom definitions can still be missing here.
+    val builtinsReady =
+        scope == ConnectorDirectoryScope.All &&
+            filter == null &&
+            connected.data != null &&
+            browse.data != null
     return ConnectorCatalog(
         matches =
-            // A slow custom list need not hide resolved built-in accounts.
-            if (pending && !includePartial && connected.data == null) null
+            if (pending && !includePartial && !builtinsReady) null
             else connectorDirectorySections(this, scope, category, filtered, query, customList),
         hasAllData =
             reads.all { it.data != null } && (!needsOverview || connected.confirmedAt != null),

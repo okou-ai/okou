@@ -78,11 +78,13 @@ class ConnectorModel(
 
     internal fun directoryChanged() {
         if (!authorized()) return
-        val saved = savedOverview()
+        val saved = service.directory.currentAccounts?.overview()
         val confirmed = mutableState.value.connected.isConfirmed
         mutableState.update { state ->
             val existing = state.connected
             if (existing.failure == ConnectorReadFailure.Unavailable) return@update state
+            // An older sync cannot replace the other services still visible after a denial.
+            if (saved == null && service.directory.current != null) return@update state
             val custom = existing.data.orEmpty().filterKeys { it is ConnectorTarget.Custom }
             val builtins =
                 saved.orEmpty().mapValues { (key, entry) ->
@@ -111,18 +113,12 @@ class ConnectorModel(
         permissions.invalidate()
     }
 
-    private fun savedOverview(): Map<ConnectorTarget, ConnectedService>? {
-        val saved = service.directory.current?.overview() ?: return null
-        val unavailable = mutableState.value.unavailableAccountTargets
-        return if (unavailable.isEmpty()) saved else saved - unavailable
-    }
-
     private fun ConnectorRead<Map<ConnectorTarget, ConnectedService>>.forDirectoryEntry():
         ConnectorRead<Map<ConnectorTarget, ConnectedService>> {
         if (failure == ConnectorReadFailure.Unavailable) return this
         val live = forEntry()
         if (live.isConfirmed || !authorized()) return live
-        return live.copy(data = savedOverview())
+        return live.copy(data = service.directory.currentAccounts?.overview())
     }
 
     var renameEditor by mutableStateOf<ConnectorRenameEditor?>(null)
@@ -366,6 +362,7 @@ class ConnectorModel(
                 val read =
                     error.toConnectorRead<Map<ConnectorTarget, ConnectedService>>(snapshotClock)
                 if (denied) {
+                    service.directory.rejectAccounts()
                     inspectionRead.cancel()
                     memberPolicies.clearAll()
                     clearRecentServiceAccounts()
@@ -2155,6 +2152,7 @@ class ConnectorModel(
     }
 
     private fun evictServiceAccounts(target: ConnectorTarget) {
+        if (target is ConnectorTarget.Builtin) service.directory.rejectAccounts()
         invalidateRename(target)
         permissions.forgetGrants(target)
         overviewAttempt?.updates?.set(target, null)
