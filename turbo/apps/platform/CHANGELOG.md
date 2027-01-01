@@ -15,6 +15,13 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.23.3](https://github.com/okou-ai/okou/compare/app-v1.23.2...app-v1.23.3) (2027-01-01)
+
+
+### Documentation
+
+* rotate api and platform changelogs for 2027-01 ([#62030](https://github.com/okou-ai/okou/issues/62030)) ([7dec48e](https://github.com/okou-ai/okou/commit/7dec48eeda3073a1abb6bdc8d8dabbd43ee67877))
+
 ## [1.23.2](https://github.com/okou-ai/okou/compare/app-v1.23.1...app-v1.23.2) (2027-01-01)
 
 
