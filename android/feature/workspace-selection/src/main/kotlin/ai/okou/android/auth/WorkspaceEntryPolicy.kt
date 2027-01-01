@@ -1,6 +1,6 @@
 package ai.okou.android.auth
 
-internal data class EntryWorkspaces(
+data class EntryWorkspaces(
     val memberships: List<WorkspaceMembership>,
     val invitations: List<WorkspaceInvitation>,
     val canCreateWorkspace: Boolean,
