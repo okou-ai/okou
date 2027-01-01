@@ -2,13 +2,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <application>
-        <!-- Clerk requires this component at startup even when shared sessions are disabled. -->
+        <!-- Clerk needs the disabled provider at startup. AGP processes this library before
+             merging the SDK manifest, so the exported override has no match until app assembly. -->
         <provider
             android:name="com.clerk.api.sharedsession.SharedSessionSyncProvider"
             android:authorities="${applicationId}.clerk.shared-session-sync"
             android:enabled="false"
             android:exported="false"
             android:grantUriPermissions="false"
+            tools:ignore_warning="true"
             tools:replace="android:exported" />
     </application>
 </manifest>
