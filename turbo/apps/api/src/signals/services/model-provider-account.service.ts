@@ -31,7 +31,6 @@ import {
   desc,
   eq,
   exists,
-  gte,
   inArray,
   isNull,
   ne,
@@ -1276,7 +1275,6 @@ interface PreparedPersonalAccountDisconnection {
     string,
     PersonalProviderAccountMetadata
   > | null;
-  readonly promoteReplacement: boolean;
 }
 
 function retainedAccountValues(
@@ -1348,6 +1346,8 @@ const commitPersonalAccountDisconnection$ = command(
         )
         .returning({ id: modelProviderAccounts.id }),
     );
+    // The active account can change during profile lookup. Rank the survivors
+    // in this statement, keeping the current selection ahead of any replacement.
     const replacement = db.$with("replacement_account").as(
       db
         .select({ id: modelProviderAccounts.id })
@@ -1356,15 +1356,18 @@ const commitPersonalAccountDisconnection$ = command(
           and(
             eq(modelProviderAccounts.modelProviderId, providerId),
             isNull(modelProviderAccounts.disconnectedAt),
-            notInArray(modelProviderAccounts.id, ids),
-            // Consume both writes before acquiring the active-account index entry.
-            gte(
-              sql`${db.select({ count: count() }).from(retained)} + ${db.select({ count: count() }).from(deleted)}`,
-              0,
+            notInArray(
+              modelProviderAccounts.id,
+              db.select({ id: retained.id }).from(retained),
+            ),
+            notInArray(
+              modelProviderAccounts.id,
+              db.select({ id: deleted.id }).from(deleted),
             ),
           ),
         )
         .orderBy(
+          desc(modelProviderAccounts.isActive),
           asc(modelProviderAccounts.needsReconnect),
           asc(modelProviderAccounts.createdAt),
           asc(modelProviderAccounts.id),
@@ -1377,12 +1380,11 @@ const commitPersonalAccountDisconnection$ = command(
         .set({ isActive: true, updatedAt: disconnectedAt })
         .where(
           and(
-            input.promoteReplacement
-              ? inArray(
-                  modelProviderAccounts.id,
-                  db.select({ id: replacement.id }).from(replacement),
-                )
-              : sql`false`,
+            inArray(
+              modelProviderAccounts.id,
+              db.select({ id: replacement.id }).from(replacement),
+            ),
+            eq(modelProviderAccounts.isActive, false),
             isNull(modelProviderAccounts.disconnectedAt),
           ),
         )
@@ -1479,8 +1481,6 @@ export const disconnectPersonalModelProviderAccounts$ = command(
         accounts,
         identities,
         providerId,
-        promoteReplacement:
-          args.selection.kind !== "provider" && first.isActive,
       },
       signal,
     );

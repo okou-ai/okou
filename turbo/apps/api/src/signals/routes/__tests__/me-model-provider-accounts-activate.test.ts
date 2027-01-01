@@ -8,11 +8,12 @@ import {
   personalModelProvidersMainContract,
 } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import { testContext, accept } from "../../../__tests__/test-context";
 import { mockNow } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { createDeferredPromise } from "../../utils";
 import {
   claudeCodeDeviceAuthRoutes,
   codexDeviceAuthRoutes,
@@ -267,6 +268,55 @@ async function promotesOldestSibling(kind: Kind) {
   const replacement = await connect(member, kind);
   return { first, replacement };
 }
+
+test.each(["to", "away from"])(
+  "keeps one active account when another tab switches %s the account being disconnected",
+  async (direction) => {
+    providers();
+    const member = owner();
+    const first = await connect(member, "claude");
+    const other = await connect(member, "claude");
+    // A missing profile makes disconnect refresh the identity before writing.
+    const profile = "https://api.anthropic.com/api/oauth/profile";
+    server.use(
+      http.get(
+        profile,
+        () => {
+          return new HttpResponse(null, { status: 503 });
+        },
+        { once: true },
+      ),
+    );
+    const target = await connect(member, "claude");
+    if (direction === "away from") {
+      await activate(member, target.id);
+    }
+    const started = createDeferredPromise<void>(context.signal);
+    const release = createDeferredPromise<void>(context.signal);
+    server.use(
+      http.get(profile, async () => {
+        started.resolve();
+        await release.promise;
+        return HttpResponse.json({});
+      }),
+    );
+
+    const client = accounts();
+    const deleting = client.delete({ headers, params: { id: target.id } });
+    await started.promise;
+    const id = direction === "to" ? target.id : other.id;
+    await accept(client.select({ headers, params: { id }, body: {} }), [204]);
+    release.resolve();
+    await accept(deleting, [204]);
+
+    const [active, inactive] =
+      direction === "to" ? [first, other] : [other, first];
+    await expect(list(member)).resolves.toMatchObject([
+      { id: active.id, isActive: true },
+      { id: inactive.id, isActive: false },
+    ]);
+  },
+);
 
 describe("POST /api/me/model-provider-accounts/:id/activate", () => {
   it("me-model-provider-accounts-activate-005 rejects a disconnected account without changing the active sibling", async () => {
