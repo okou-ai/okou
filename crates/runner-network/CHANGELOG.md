@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.13](https://github.com/okou-ai/okou/compare/runner-network-v0.16.12...runner-network-v0.16.13) (2027-01-01)
+
+
+### Refactoring
+
+* **api:** remove subscription ownership from connector metadata ([#62080](https://github.com/okou-ai/okou/issues/62080)) ([b5f5b82](https://github.com/okou-ai/okou/commit/b5f5b82c52730aca93b7d8a9000b4827bb1ac894))
+
 ## [0.16.12](https://github.com/okou-ai/okou/compare/runner-network-v0.16.11...runner-network-v0.16.12) (2026-12-31)
 
 ## [0.16.11](https://github.com/okou-ai/okou/compare/runner-network-v0.16.10...runner-network-v0.16.11) (2026-12-31)

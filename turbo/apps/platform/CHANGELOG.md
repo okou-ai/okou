@@ -15,6 +15,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.27.1](https://github.com/okou-ai/okou/compare/app-v1.27.0...app-v1.27.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **app:** keep composer height stable during voice recording ([#62123](https://github.com/okou-ai/okou/issues/62123)) ([c7d8e43](https://github.com/okou-ai/okou/commit/c7d8e43f2ffc33c1df4a9e7eefb888170150d91b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.6.2
+    * @okouai/core bumped to 8.1083.11
+    * @okouai/ui bumped to 1.43.3
+
 ## [1.27.0](https://github.com/okou-ai/okou/compare/app-v1.26.0...app-v1.27.0) (2027-01-01)
 
 

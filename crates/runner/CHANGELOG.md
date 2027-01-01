@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.288.64](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.63...runner-rs-v0.288.64) (2027-01-01)
+
+
+### Refactoring
+
+* **api:** remove subscription ownership from connector metadata ([#62080](https://github.com/okou-ai/okou/issues/62080)) ([b5f5b82](https://github.com/okou-ai/okou/commit/b5f5b82c52730aca93b7d8a9000b4827bb1ac894))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.288.63](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.62...runner-rs-v0.288.63) (2027-01-01)
 
 ### Release Dependencies
