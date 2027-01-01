@@ -88,7 +88,8 @@ function fixture(t) {
     write(root, file, "export {};\n");
   }
   write(root, "src/production-bootstrap.ts", 'import "./signals/route";\n');
-  write(root, "src/signals/route.ts", "export {};\n");
+  write(root, "src/signals/route.ts", 'import "./routes";\nexport {};\n');
+  write(root, "src/signals/routes/index.ts", "export {};\n");
   write(root, "src/lib/db.ts", "export {};\n");
   write(
     root,
@@ -481,12 +482,39 @@ test("Worker roots are isolated from Node programs and production bootstrap acce
   prepare(root);
   accepted(guard(root));
   const worker = config(root, "tsconfig.worker.json");
+  const tests = config(root, "tsconfig.tests.json");
+  assert.equal(worker.options.composite, true);
+  assert.equal(worker.options.declaration, true);
+  assert.equal(worker.options.emitDeclarationOnly, true);
   assert.deepEqual(worker.options.types, ["node", "vitest/globals"]);
   assert.equal(worker.options.disableSourceOfProjectReferenceRedirect, true);
   assert.deepEqual(worker.options.paths["@cloudflare/workers-types"], [
     "./node_modules/@cloudflare/workers-types/index.ts",
   ]);
   assert.ok(worker.fileNames.includes(join(root, "src/worker.ts")));
+  assert.ok(
+    worker.fileNames.includes(join(root, "src/__tests__/worker-host.ts")),
+  );
+  assert.ok(
+    !worker.fileNames.includes(
+      join(root, "src/__tests__/worker-lifecycle.test.ts"),
+    ),
+  );
+  assert.ok(
+    tests.fileNames.includes(
+      join(root, "src/__tests__/worker-lifecycle.test.ts"),
+    ),
+  );
+  assert.ok(
+    tests.fileNames.includes(
+      join(root, "src/signals/routes/__tests__/android-push-delivery.test.ts"),
+    ),
+  );
+  assert.ok(
+    tests.projectReferences.some((ref) => {
+      return ref.path === join(root, "tsconfig.worker.json");
+    }),
+  );
   for (const name of [
     "tsconfig.foundation.json",
     "tsconfig.admission.json",
@@ -511,6 +539,21 @@ test("Worker roots are isolated from Node programs and production bootstrap acce
     /Unexpected import boundary for src\/production-bootstrap/,
   );
   write(root, "src/lib/example.ts", "export {};\n");
+  write(
+    root,
+    "src/__tests__/alpha.test.ts",
+    'import "@okouai/pi-agent-runtime/node";\n',
+  );
+  rejected(
+    guard(root),
+    /API modules must use the declaration-isolated Pi API entrypoint/,
+  );
+  write(root, "src/__tests__/alpha.test.ts", 'import "../signals/routes";\n');
+  rejected(
+    guard(root),
+    /Unexpected import boundary for src\/signals\/routes\/index\.ts/,
+  );
+  write(root, "src/__tests__/alpha.test.ts", "export {};\n");
   changeConfig(root, "tsconfig.worker.json", (value) => {
     value.include = value.include.filter((file) => {
       return file !== "src/worker.ts";

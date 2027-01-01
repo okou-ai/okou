@@ -8,7 +8,8 @@
     "noEmit": false,
     "rootDir": "./src",
     "outDir": "./.typecheck/gateways",
-    "tsBuildInfoFile": "./.typecheck/gateways.tsbuildinfo"
+    "tsBuildInfoFile": "./.typecheck/gateways.tsbuildinfo",
+    "types": ["node"]
   },
   "include": [
     "src/lib/apns-transport.ts",

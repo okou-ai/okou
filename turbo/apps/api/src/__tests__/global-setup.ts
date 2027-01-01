@@ -2,7 +2,7 @@ import { restoreGlobalSetupEnvironment } from "./global-setup-env";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { TestProject } from "vitest/node";
+import type { ProvidedContext } from "vitest";
 import {
   createApiDatabaseSnapshot,
   type ApiDatabaseSnapshot,
@@ -15,7 +15,14 @@ import { onRejection, settleIncludingAbort } from "../signals/utils";
 
 import { API_DATABASE_SNAPSHOT } from "./database-snapshot";
 
-export async function setup(project: TestProject) {
+interface GlobalSetupProject {
+  provide<K extends keyof ProvidedContext>(
+    key: K,
+    value: ProvidedContext[K],
+  ): void;
+}
+
+export async function setup(project: GlobalSetupProject) {
   const directory = await mkdtemp(join(tmpdir(), "okou-api-database-"));
   let snapshot: ApiDatabaseSnapshot | undefined;
   const cleanup = async () => {

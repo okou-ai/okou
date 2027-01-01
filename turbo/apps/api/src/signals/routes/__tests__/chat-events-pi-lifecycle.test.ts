@@ -10,10 +10,8 @@ import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads
 import { DISABLED_PAID_TOOLS_ENV_VAR } from "@okouai/api-contracts/contracts/paid-tools";
 import { proactiveSuggestionsContract } from "@okouai/api-contracts/contracts/proactive-suggestions";
 import type { ExecutionContext } from "@okouai/api-contracts/contracts/runners";
-import {
-  materializePiAgentModelConfig,
-  runPiSubagent,
-} from "@okouai/pi-agent-runtime/node";
+import { materializePiAgentModelConfig } from "@okouai/pi-agent-runtime";
+import { runPiSubagent } from "@okouai/pi-agent-runtime/api";
 import { http, HttpResponse } from "msw";
 import { Header, x as extractTar } from "tar";
 import { describe, expect, it, onTestFinished } from "vitest";

@@ -28,12 +28,7 @@ import {
 } from "../signals/routes/__tests__/helpers/openrouter";
 import { createRunCompletionFixture } from "../signals/routes/__tests__/helpers/run-completion-fixture";
 import { createDeferredPromise } from "../signals/utils";
-import worker from "../worker";
-import {
-  captureCompletionPushes,
-  localHyperdrive,
-  workerHost,
-} from "./worker-host";
+import { captureCompletionPushes, workerHost } from "./worker-host";
 import { testContext } from "./test-context";
 
 const context = testContext();
@@ -47,7 +42,7 @@ const iosWalletHeaders = {
 } as const;
 
 test("iOS Wallet status reads return 403 without a business database or realtime publication", async () => {
-  const missing = new URL(localHyperdrive().connectionString);
+  const missing = new URL(env("DATABASE_URL"));
   missing.pathname = `/missing_${randomUUID()}`;
   mockEnv("DATABASE_URL", missing.toString());
   const publications = captureAblyPublications(context);
@@ -159,7 +154,7 @@ test("worker-lifecycle-011 keeps database checkout failures private on reads and
   mockEnv("WECHAT_GATEWAY_SECRET", secret);
   // Use the local PostgreSQL server with a missing database. The Worker still
   // runs the real pg pool and HTTP handler with an untraced local binding.
-  const missing = new URL(localHyperdrive().connectionString);
+  const missing = new URL(env("DATABASE_URL"));
   missing.pathname = `/missing_${randomUUID()}`;
   mockEnv("DATABASE_URL", missing.toString());
   const host = workerHost();
@@ -468,7 +463,7 @@ test("chat tail generates the title and Auto estimate only after the Web respons
   expect(run.calls).toStrictEqual([]);
   await Promise.all([run.deliver(), run.deliver()]);
   await run.deliver();
-  expect(run.calls.toSorted()).toStrictEqual(["estimate", "title"]);
+  expect([...run.calls].sort()).toStrictEqual(["estimate", "title"]);
   await expect(run.readThread()).resolves.toMatchObject({
     title: "Quarterly review",
   });
@@ -498,7 +493,7 @@ test("the Auto estimate tail leaves a short prompt's title for completion", asyn
   await expect(run.readThread()).resolves.toMatchObject({
     title: "Quarterly review",
   });
-  expect(run.calls.toSorted()).toStrictEqual(["estimate", "title"]);
+  expect([...run.calls].sort()).toStrictEqual(["estimate", "title"]);
 });
 
 test("a rejected Runner cancellation fails the request without rolling back the cancellation", async () => {
@@ -1036,7 +1031,7 @@ test("worker-lifecycle-008 dispatches only due jobs and reports a failure withou
   const paths: string[] = [];
   const successes: string[] = [];
   let retry = true;
-  const tick = worker.scheduled(
+  const tick = host.scheduled(
     {
       cron: "*/5 * * * *",
       scheduledTime: now(),
@@ -1044,28 +1039,21 @@ test("worker-lifecycle-008 dispatches only due jobs and reports a failure withou
         retry = false;
       },
     },
-    { HYPERDRIVE: localHyperdrive() },
-    {
-      exports: {
-        default: {
-          async fetch(input, init) {
-            const request = new Request(input, init);
-            const path = new URL(request.url).pathname;
-            paths.push(path);
-            if (path === "/api/cron/process-get-started-tasks") {
-              return new Response(null, { status: 503 });
-            }
-            const response = await host.request(path, {
-              method: request.method,
-              headers: request.headers,
-            });
-            if (response.ok) {
-              successes.push(path);
-            }
-            return response;
-          },
-        },
-      },
+    async (input, init) => {
+      const request = new Request(input, init);
+      const path = new URL(request.url).pathname;
+      paths.push(path);
+      if (path === "/api/cron/process-get-started-tasks") {
+        return new Response(null, { status: 503 });
+      }
+      const response = await host.request(path, {
+        method: request.method,
+        headers: request.headers,
+      });
+      if (response.ok) {
+        successes.push(path);
+      }
+      return response;
     },
   );
   await expect(tick).rejects.toMatchObject({
@@ -1082,23 +1070,17 @@ test("worker-lifecycle-008 dispatches only due jobs and reports a failure withou
 });
 
 test("the minute Cron runs the chat queue monitor once and awaits its HTTP result", async () => {
+  const host = workerHost();
   const calls: string[] = [];
   const monitor = "/api/cron/monitor-chat-event-queue";
-  const tick = worker.scheduled(
+  const tick = host.scheduled(
     { cron: "* * * * *", scheduledTime: now(), noRetry() {} },
-    { HYPERDRIVE: localHyperdrive() },
-    {
-      exports: {
-        default: {
-          fetch(input, init) {
-            const path = new URL(new Request(input, init).url).pathname;
-            calls.push(path);
-            return Promise.resolve(
-              new Response(null, { status: path === monitor ? 503 : 200 }),
-            );
-          },
-        },
-      },
+    (input, init) => {
+      const path = new URL(new Request(input, init).url).pathname;
+      calls.push(path);
+      return Promise.resolve(
+        new Response(null, { status: path === monitor ? 503 : 200 }),
+      );
     },
   );
   await expect(tick).rejects.toMatchObject({
