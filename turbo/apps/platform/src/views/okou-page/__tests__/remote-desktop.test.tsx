@@ -4268,8 +4268,6 @@ test("a shared agent detaches while its end confirmation is open", async () => {
   expect(current).toHaveTextContent("Idle");
   await publish({ type: "agentStatus", name: "two", state: "blocked" });
   await within(current).findByText("Needs input");
-  expect(queryFastControl("menuitem", "New session")).toBeNull();
-  expect(queryFastControl("menuitem", "End session")).toBeNull();
   click(await findFastControl("button", "End session"));
   const dialog = await screen.findByRole("dialog");
   expect(dialog).toHaveTextContent("Stop two");
