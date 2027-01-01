@@ -24,7 +24,7 @@ internal class SummaryLabel(val content: Node, val literal: String)
 internal class SummaryHeader(val end: Int, val label: SummaryLabel? = null)
 
 private val summaryStart = Regex("""<summary[ \t]*>""", RegexOption.IGNORE_CASE)
-private val possibleBlockCode = Regex("""~~~|^ {4}|^ {0,3}\t""")
+private val possibleBlockCode = Regex("""~~~|^ {4}|^ {0,3}\t""", RegexOption.MULTILINE)
 private val summaryPart = Regex("""<(/?)([A-Za-z]+)[ \t]*>|[^<\r\n]+|\r\n?|\n""")
 
 // A backtick in a key or code label cannot open a Markdown span. Let CommonMark
@@ -48,6 +48,11 @@ private class LiteralBackticks : InlineContentParserFactory {
     }
 }
 
+private class TitleCode {
+    var quotedTag = false
+    var blockStart: Int? = null
+}
+
 // A code span can close after the apparent end of the title. Keep the full
 // range for literal examples even if the title is rejected for another reason.
 private fun DisclosureBoundaries.inspectTitleCode(
@@ -57,7 +62,7 @@ private fun DisclosureBoundaries.inspectTitleCode(
     closed: Boolean,
     literals: LiteralBackticks?,
     nested: MatchedBlockParser?,
-): Boolean {
+): TitleCode {
     val summaryEnd = end - start
     val containers = nested?.markdownContainers().orEmpty()
     val document =
@@ -67,25 +72,27 @@ private fun DisclosureBoundaries.inspectTitleCode(
             summaryEnd,
             containers,
         )
-    var invalid = false
+    val result = TitleCode()
     var continuationLine = -1
     fun record(node: Node) {
         val spans = node.sourceSpans
         val first = spans.first()
         if (first.inputIndex >= summaryEnd && first.lineIndex != continuationLine) return
-        if (node is Code) {
-            // The literal reader consumes whole lines. A second span can start on
-            // the line that finished the first.
-            val last = spans.last()
-            recordTitleCodeSpan(start, first, last)
-            if (last.inputIndex + last.length > summaryEnd) continuationLine = last.lineIndex
-            if ('<' !in node.literal) return
+        val lineStart = start + first.inputIndex - first.columnIndex
+        if (node !is Code) {
+            // Stop before the whole line, including any list or quote marker.
+            if (nested == null) recordTitleCodeLine(lineStart)
+            if (result.blockStart == null) result.blockStart = lineStart
+            return
         }
-        // The lookahead can rule out a quoted wrapper after a bad style.
-        // Only code inside the parsed prefix can interrupt that prefix.
-        if (nested != null || start + first.inputIndex >= scanned) return
-        if (node !is Code || closed) recordTitleCodeLine(start, first)
-        invalid = true
+        // The literal reader consumes whole lines. A second span can start on
+        // the line that finished the first.
+        val last = spans.last()
+        recordTitleCodeSpan(start, first, last)
+        if (last.inputIndex + last.length > summaryEnd) continuationLine = last.lineIndex
+        if (nested != null || start + first.inputIndex >= scanned || '<' !in node.literal) return
+        if (closed) recordTitleCodeLine(lineStart)
+        result.quotedTag = true
     }
     document.accept(
         object : AbstractVisitor() {
@@ -96,7 +103,7 @@ private fun DisclosureBoundaries.inspectTitleCode(
             override fun visit(node: IndentedCodeBlock) = record(node)
         },
     )
-    return invalid
+    return result
 }
 
 // Read just the inert HTML allowed inside the button. A Markdown inline parser would also
@@ -167,7 +174,7 @@ internal fun String.readSummary(
                         if (literals == null) literals = LiteralBackticks()
                         literals.positions.set(from - start.range.first, offset - start.range.first)
                     }
-                } else if (nested == null && possibleBlockCode.containsMatchIn(raw)) {
+                } else if (possibleBlockCode.containsMatchIn(raw)) {
                     mayContainCode = true
                 }
                 val trimmed = raw.trim()
@@ -190,10 +197,23 @@ internal fun String.readSummary(
     // first apparent boundary in the same CommonMark pass.
     val limit =
         if (closed || offset == length) offset
-        else maxOf(offset, boundaries.nextWrapper(from)?.range?.first ?: offset)
-    val inCode =
-        (mayContainCode || (limit > offset && '`' in subSequence(offset, limit))) &&
+        else
+            maxOf(
+                offset,
+                boundaries.nextWrapper(from)?.range?.first ?: boundaries.paragraphEnd(offset),
+            )
+    if (limit > offset && !mayContainCode) {
+        val tail = subSequence(offset, limit)
+        mayContainCode = '`' in tail || possibleBlockCode.containsMatchIn(tail)
+    }
+    val code =
+        if (mayContainCode)
             boundaries.inspectTitleCode(from, offset, limit, closed, literals, nested)
+        else null
+    code?.blockStart?.let {
+        return SummaryHeader(it)
+    }
+    val inCode = code?.quotedTag == true
     if (!closed || inCode) return literalSummary(from, offset, inCode, boundaries)
     space?.unlink()
     return SummaryHeader(offset, SummaryLabel(root, text.toString()))

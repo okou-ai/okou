@@ -117,7 +117,7 @@ class MarkdownDisclosureImageTest {
             val body = "$header\n![Live](live.png)\n</details>"
             val document = parseHistoryMarkdownDocument(body)
             assertEquals(body, "live.png", document.markdownImages().single().destination)
-            assertTrue(body, example in conversationMarkdownForCopy(body, "Image"))
+            assertTrue(body, example in document.markdownForCopy(MarkdownCopyHooks("Image")))
             for (end in header.indexOf(example) + example.length..header.length) {
                 val partial = header.take(end)
                 assertTrue(partial, parseHistoryMarkdownDocument(partial).markdownImages().none())

@@ -6,7 +6,6 @@ import org.commonmark.ext.gfm.tables.TablesExtension
 import org.commonmark.ext.gfm.tables.internal.TableBlockParser
 import org.commonmark.internal.BlockStartImpl
 import org.commonmark.internal.DocumentBlockParser
-import org.commonmark.internal.FencedCodeBlockParser
 import org.commonmark.internal.HtmlBlockParser
 import org.commonmark.internal.IndentedCodeBlockParser
 import org.commonmark.internal.ListBlockParser
@@ -140,8 +139,8 @@ internal class DisclosureBoundaries(private val source: String) {
         titleCodeSpans.set(start + first.inputIndex, start + last.inputIndex + last.length)
     }
 
-    fun recordTitleCodeLine(start: Int, first: SourceSpan) {
-        titleCodeLines.add(start + first.inputIndex - first.columnIndex)
+    fun recordTitleCodeLine(offset: Int) {
+        titleCodeLines.add(offset)
     }
 
     fun inTitleCode(offset: Int) = titleCodeSpans[offset]
@@ -406,7 +405,6 @@ internal class DisclosureBlockFactory(
     val boundaries: DisclosureBoundaries,
 ) : BlockParserFactory {
     private val htmlBlocks = HtmlBlockParser.Factory()
-    private val fences = FencedCodeBlockParser.Factory()
     private var inlineHtmlThrough = -1
     private var nextParagraph: Int? = null
     private val paragraphClosers = mutableSetOf<Int>()
@@ -430,7 +428,6 @@ internal class DisclosureBlockFactory(
             // Only the remaining indentation inside the container can start code.
             if (!state.isBlank && state.indent >= 4 && lines.lines.last().content.isBlank())
                 return BlockContinue.none()
-            if (fences.tryStart(state, matched) != null) return BlockContinue.none()
             return BlockContinue.atIndex(state.index)
         }
 

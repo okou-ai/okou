@@ -44,6 +44,33 @@ class MarkdownSummaryTest {
     }
 
     @Test
+    fun aCodeBlockInAListOrQuoteEndsTheTitleBeforeItsContainer() {
+        val image = "![Example](image.png)"
+        val next = "<details><summary>Next</summary>Ready</details>"
+        for ((marker, indent, path) in
+            listOf(Triple("- ", "  ", "1/0/0"), Triple("> ", "> ", "1/0"))) {
+            for (fence in listOf("```", "~~~")) {
+                val example = "</code></summary>\nVisible\n</details>\n"
+                val body = (example + fence).prependIndent(indent)
+                val source =
+                    "<details><summary>Report\n<code>$image\n$marker${fence}html\n$body\n" +
+                        "</details>\nAfter\n$next"
+                val blocks = markdownBlocks(source, foldSections = true, showCode = true)
+                val code = ConversationCodeSource("html", example, closed = true)
+                assertEquals(source, code, blocks.codeAt(path)?.source)
+                assertEquals(source, code, conversationMarkdownCode(source, path))
+                assertTrue(source, parseHistoryMarkdownDocument(source).markdownImages().none())
+                val buttons =
+                    blocks.filterIsInstance<MarkdownBlock.Paragraph>().filter {
+                        it.disclosure != null
+                    }
+                assertEquals(source, "Next", buttons.single().text.text)
+                assertTrue(source, blocks.markdownFindPassages().any { it.text == "After" })
+            }
+        }
+    }
+
+    @Test
     fun standaloneTitleStylesCannotHideAFollowingCodeExample() {
         val example = "</summary>\n\nVisible\n</details>"
         for (gap in listOf("\n", "\n\n")) {
@@ -93,7 +120,10 @@ class MarkdownSummaryTest {
                 "<details><summary>Next</summary>Ready</details>"
         val document = parseHistoryMarkdownDocument(source)
         assertTrue(document.markdownImages().none())
-        assertEquals("$example\n\ntext\n", conversationMarkdownCode(source, "2")?.text)
+        val blocks = markdownBlocks(source, foldSections = true, showCode = true)
+        val code = ConversationCodeSource("html", "$example\n\ntext\n", closed = true)
+        assertEquals(code, blocks.codeAt("1")?.source)
+        assertEquals(code, conversationMarkdownCode(source, "1"))
         val sections =
             generateSequence(document.firstChild) { it.next }.filterIsInstance<MarkdownSummary>()
         assertEquals("Next", sections.single().label.literal)
