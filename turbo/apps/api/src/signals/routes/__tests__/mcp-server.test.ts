@@ -873,9 +873,11 @@ describe("Clerk MCP tools and analytics", () => {
         },
       },
     );
-    expect(response.status).toBe(200);
-    await expect(response.text()).resolves.toContain("chatThreads");
+    // Drain Clerk's reports before an assertion can end the case on an auth error.
+    const body = await response.text();
     await Promise.all(pending);
+    expect(response.status).toBe(200);
+    expect(body).toContain("chatThreads");
     expect(reports).toMatchObject([
       {
         events: [
