@@ -179,6 +179,7 @@ type InputPromptEvent = ChatEventIdentity &
     readonly eventType: "input.prompt";
     readonly modelSelection?: ChatInputModelSelection;
     readonly sourceNodeAccess?: boolean;
+    readonly firebaseTestLab?: boolean;
     readonly autonomyBudget?: number | null;
     readonly content?: null;
     readonly contextType?: "web" | "agent_run";
@@ -500,6 +501,8 @@ function canonicalChatEventValues(
     orgId: values.orgId,
     sourceNodeAccess:
       "sourceNodeAccess" in values ? values.sourceNodeAccess : undefined,
+    firebaseTestLab:
+      values.eventType === "input.prompt" ? values.firebaseTestLab : undefined,
     autonomyBudget:
       "autonomyBudget" in values ? values.autonomyBudget : undefined,
     runId:

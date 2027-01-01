@@ -42,6 +42,11 @@ import {
 import type { ConnectorOAuthSettings, ProviderEnv } from "./provider-env";
 import { authorizationScopesFromUrl } from "./oauth/scope";
 import {
+  CONNECTOR_GENERIC_AUTH_CAPABILITY_VERSIONS,
+  type ConnectorAuthProviderRegistrationCapability,
+  type ConnectorAuthProviderRegistryCapability,
+} from "./registration-capability";
+import {
   CONNECTOR_AUTH_PROVIDER_METHOD_REGISTRATIONS,
   type ConnectorAuthProviderAuthMethodId,
   type ConnectorAuthProviderAuthMethodIdByAccessKind,
@@ -240,25 +245,11 @@ type RuntimeAuthProviderRegistry = ReadonlyMap<
   PreparedRuntimeAuthProviderRegistration
 >;
 
-export type ConnectorAuthProviderRegistryCapability = {
-  readonly grant?: RuntimeGrantProvider["kind"];
-  readonly access?: RuntimeRefreshTokenAccessProvider["kind"];
-  readonly revoke?: RuntimeTokenRevokeProvider["kind"];
+export {
+  CONNECTOR_GENERIC_AUTH_CAPABILITY_VERSIONS,
+  type ConnectorAuthProviderRegistrationCapability,
+  type ConnectorAuthProviderRegistryCapability,
 };
-
-export const CONNECTOR_GENERIC_AUTH_CAPABILITY_VERSIONS = {
-  manualGrant: 1,
-  staticAccess: 1,
-  noneRevoke: 1,
-} as const;
-
-export interface ConnectorAuthProviderRegistrationCapability {
-  readonly connectorSlug: string;
-  readonly authMethodId: string;
-  readonly handlers: ConnectorAuthProviderRegistryCapability;
-  readonly contract: ConnectorAuthProviderMethodContract;
-  readonly requiredConfigurationNames: readonly string[];
-}
 
 function compareCapabilityStrings(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;

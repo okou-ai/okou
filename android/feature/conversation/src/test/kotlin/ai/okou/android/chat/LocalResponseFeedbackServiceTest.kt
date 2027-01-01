@@ -45,6 +45,34 @@ internal class LocalResponseFeedbackServiceTest {
     }
 
     @Test
+    fun testLabKeepsLocalRatingsWithoutUploadingFeedback() = runTest {
+        val storage =
+            PreferenceDataStoreFactory.create(scope = backgroundScope) {
+                folder.root.resolve("feedback.preferences_pb")
+            }
+        MockWebServer().use { server ->
+            repeat(3) { server.enqueue(MockResponse()) }
+            val reporter =
+                PostHogResponseFeedback(
+                    this,
+                    "phc_test",
+                    server.url("/capture/"),
+                    isTestLab = { true },
+                )
+            val service =
+                LocalResponseFeedbackService(owner, { storage }) { thread, run, feedback ->
+                    reporter.capture(owner, thread, run, feedback)
+                }
+            for (feedback in listOf(up, down, null)) {
+                service.update("thread", "run", feedback)
+                assertEquals(feedback?.rating, service.ratings("thread")["run"])
+            }
+            yield()
+            assertEquals(0, server.requestCount)
+        }
+    }
+
+    @Test
     fun committedActionsSendOnlyTheirOwnDetailsAndAnAnalyticsFailureDoesNotUndoTheRating() =
         runTest {
             val storage =

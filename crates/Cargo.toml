@@ -133,8 +133,9 @@ js-sys = { version = "0.3", default-features = false }
 libc = { version = "0.2", default-features = false }
 log = { version = "0.4", default-features = false }
 netlink-packet-core = { version = "0.9", default-features = false }
-netlink-packet-route = { version = "0.34", default-features = false }
-netlink-proto = { version = "0.14", default-features = false }
+# Match netwatch/netdev (pulled by iroh) to avoid compiling two netlink-packet-route/netlink-proto trees.
+netlink-packet-route = { version = "0.33", default-features = false }
+netlink-proto = { version = "0.13", default-features = false }
 nix = { version = "0.32", default-features = false }
 noq-proto = { version = "1.7", default-features = false }
 nucleo-matcher = { version = "0.3", default-features = false }
@@ -184,7 +185,8 @@ ureq = { version = "3", default-features = false }
 url = { version = "2", default-features = false }
 uuid = { version = "1", default-features = false }
 vt100 = { version = "0.18", default-features = false }
-walkdir = { version = "3", default-features = false }
+# Match ignore (pulled by okou-node) to avoid compiling two walkdir trees.
+walkdir = { version = "2", default-features = false }
 wasm-bindgen = { version = "0.2.130", default-features = false }
 wasm-bindgen-futures = { version = "0.4.80", default-features = false }
 webpki-roots = { version = "1", default-features = false }

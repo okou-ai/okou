@@ -9,7 +9,8 @@
     "noEmit": false,
     "rootDir": "./src",
     "outDir": "./.typecheck/core",
-    "tsBuildInfoFile": "./.typecheck/core.tsbuildinfo"
+    "tsBuildInfoFile": "./.typecheck/core.tsbuildinfo",
+    "types": ["node"]
   },
   "include": [
     "src/*.ts",

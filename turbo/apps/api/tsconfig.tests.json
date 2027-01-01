@@ -14,21 +14,13 @@
     "src/**/*.suite.ts",
     "src/**/*.test.ts"
   ],
-  "exclude": [
-    "node_modules",
-    "dist",
-    "src/__tests__/worker-lifecycle.test.ts",
-    "src/__tests__/worker-host.ts",
-    "src/signals/routes/__tests__/global-cron-effect.test.ts",
-    "src/signals/routes/__tests__/artifact-drive-view-authorization.test.ts",
-    "src/signals/routes/__tests__/private-artifact-uploads.test.ts",
-    "src/signals/routes/__tests__/android-push-delivery.test.ts"
-  ],
+  "exclude": ["node_modules", "dist", "src/__tests__/worker-host.ts"],
   "references": [
     { "path": "./tsconfig.gateways.json" },
     { "path": "./tsconfig.foundation.json" },
     { "path": "./tsconfig.admission.json" },
     { "path": "./tsconfig.core.json" },
-    { "path": "./tsconfig.routes.json" }
+    { "path": "./tsconfig.routes.json" },
+    { "path": "./tsconfig.worker.json" }
   ]
 }

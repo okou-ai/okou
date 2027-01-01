@@ -6,6 +6,8 @@ export const CLIENT_TYPE_HEADER = "X-Client-Type";
 export const CLIENT_DISTRIBUTION_HEADER = "X-Client-Distribution";
 export const CLIENT_SESSION_ID_HEADER = "X-Client-Session-Id";
 export const CLIENT_REQUEST_ID_HEADER = "X-Client-Request-Id";
+// Android analytics hint only. Never use this value for access or admission.
+export const FIREBASE_TEST_LAB_HEADER = "X-Okou-Firebase-Test-Lab";
 export const CLIENT_FORCE_UPGRADE_STATUS = 426;
 // Request only. The initiating app can receive an external browser return
 // without moving its web proof cookie or selecting a mobile SDK callback.

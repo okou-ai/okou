@@ -9,7 +9,8 @@
     "noEmit": false,
     "rootDir": "./src",
     "outDir": "./.typecheck/bootstrap",
-    "tsBuildInfoFile": "./.typecheck/bootstrap.tsbuildinfo"
+    "tsBuildInfoFile": "./.typecheck/bootstrap.tsbuildinfo",
+    "types": ["node"]
   },
   "include": [
     "src/production-bootstrap.ts",

@@ -3,6 +3,9 @@ import type {
   PiPreheatedResourceSnapshot,
   PiPreheatedSkill,
   PiSessionInspection,
+  PiSubagentApiEvent,
+  PiSubagentToolExecutionEndEvent,
+  RunPiSubagentApiArgs,
 } from "./api-types";
 import { UnsupportedPiSessionVersionError } from "./errors";
 import type {
@@ -15,6 +18,7 @@ import {
   startPiPreparationObservation,
 } from "./preparation-timing";
 import { MemoryPiSession } from "./session-memory";
+import { runPiSubagent as runNativePiSubagent } from "./subagent";
 export {
   measurePiPreparation,
   measurePiPreparationSync,
@@ -28,7 +32,34 @@ export type {
   PiPreparationObservation,
   PiPreparationObserver,
   PiSessionInspection,
+  PiSubagentApiEvent,
+  PiSubagentToolExecutionEndEvent,
+  RunPiSubagentApiArgs,
 };
+
+/** Run one child Pi subagent through a declaration-isolated API boundary. */
+export async function runPiSubagent(
+  args: RunPiSubagentApiArgs,
+  signal: AbortSignal,
+): Promise<void> {
+  await runNativePiSubagent(
+    {
+      ...args,
+      onEvent(event) {
+        if (event.type === "tool_execution_end") {
+          args.onEvent({
+            type: "tool_execution_end",
+            toolName: event.toolName,
+            isError: event.isError,
+          });
+          return;
+        }
+        args.onEvent({ type: "other", rawType: event.type });
+      },
+    },
+    signal,
+  );
+}
 
 /** Create the canonical empty native Pi history for a new sandbox launch. */
 export function createPiSessionJsonl(args: {

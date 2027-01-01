@@ -25,6 +25,7 @@ type TemplateUsage = {
   readonly threadId: string;
   readonly runId: string;
   readonly sourceEventId: string;
+  readonly firebaseTestLab: boolean | null;
   readonly dispatchPath: "queued-claim" | "active-input";
   readonly templates: readonly LiveGenerationTemplate[];
 };
@@ -104,7 +105,7 @@ export async function captureTemplateUsage(
   signal: AbortSignal,
 ): Promise<void> {
   const key = env("POSTHOG_KEY");
-  if (env("ENV") !== "production" || !key) {
+  if (input.firebaseTestLab || env("ENV") !== "production" || !key) {
     return;
   }
   signal.throwIfAborted();

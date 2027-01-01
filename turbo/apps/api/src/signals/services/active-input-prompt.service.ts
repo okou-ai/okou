@@ -124,6 +124,7 @@ export function activeInputSourceFields() {
     eventType: chatEvents.eventType,
     contextType: chatEvents.contextType,
     contextId: chatEvents.contextId,
+    firebaseTestLab: chatEvents.firebaseTestLab,
     userMessage: canonicalChatEventUserMessage(),
     modelSelection: canonicalChatInputModelSelection(),
     autonomyBudget: chatEvents.autonomyBudget,

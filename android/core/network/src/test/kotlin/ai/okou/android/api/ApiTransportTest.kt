@@ -29,6 +29,9 @@ private interface PrimaryTransportTestService {
     @POST("/items")
     suspend fun createItem(@Header("Authorization") auth: String): Response<JsonObject>
 
+    @POST("/api/chat/events")
+    suspend fun sendInput(@Header("Authorization") auth: String): Response<JsonObject>
+
     @POST("/items/empty")
     suspend fun writeEmpty(@Header("Authorization") auth: String): Response<Unit>
 
@@ -47,6 +50,7 @@ class ApiTransportTest {
     private fun transportFor(
         server: MockWebServer,
         tokens: WorkspaceTokenProvider = WorkspaceTokenProvider { "token" },
+        isTestLab: () -> Boolean = { false },
         onUpdateRequired: (RequiredUpdate) -> Unit = {},
     ): ApiTransport =
         ApiTransport(
@@ -54,6 +58,7 @@ class ApiTransportTest {
             tokens,
             version = "1.2.3",
             onUpdateRequired = onUpdateRequired,
+            isTestLab = isTestLab,
             allowLoopbackCleartext = true,
         )
 
@@ -69,6 +74,25 @@ class ApiTransportTest {
         MockWebServer().use { server ->
             transportFor(server, tokens).use { transport ->
                 block(server, transport, transport.createService<PrimaryTransportTestService>())
+            }
+        }
+    }
+
+    @Test
+    fun testLabHeaderOnlyAccompaniesChatSendsFromTestDevices() = runTest {
+        MockWebServer().use { server ->
+            for (testLab in listOf(false, true)) {
+                transportFor(server, isTestLab = { testLab }).use { transport ->
+                    val service = transport.createService<PrimaryTransportTestService>()
+                    repeat(2) { server.enqueue(MockResponse().setResponseCode(201).setBody("{}")) }
+                    transport.write(service, success = 201) { sendInput(it) }
+                    assertEquals(
+                        if (testLab) "true" else null,
+                        server.requireRequest().getHeader("X-Okou-Firebase-Test-Lab"),
+                    )
+                    transport.write(service, success = 201) { createItem(it) }
+                    assertNull(server.requireRequest().getHeader("X-Okou-Firebase-Test-Lab"))
+                }
             }
         }
     }

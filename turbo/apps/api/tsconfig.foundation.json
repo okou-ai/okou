@@ -9,7 +9,8 @@
     "noEmit": false,
     "rootDir": "./src",
     "outDir": "./.typecheck/foundation",
-    "tsBuildInfoFile": "./.typecheck/foundation.tsbuildinfo"
+    "tsBuildInfoFile": "./.typecheck/foundation.tsbuildinfo",
+    "types": ["node"]
   },
   "include": [
     "src/signals/services/audit-event-sql.ts",

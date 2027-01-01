@@ -148,6 +148,7 @@ function buildPreparationTables(
             "model_selection",
           ),
         sourceNodeAccess: chatEvents.sourceNodeAccess,
+        firebaseTestLab: chatEvents.firebaseTestLab,
         autonomyBudget: sql`${chatEvents.autonomyBudget}`
           .mapWith(nullableDriverValueDecoder(chatEvents.autonomyBudget))
           .as("event_autonomy_budget"),
@@ -598,6 +599,7 @@ export function materializeEnqueuedChatPreparation(
           id: input.id,
           eventType: "input.prompt",
           sourceNodeAccess: input.sourceNodeAccess ?? null,
+          firebaseTestLab: input.firebaseTestLab ?? null,
           autonomyBudget: input.sourceAutonomyBudget ?? null,
           userMessage: null,
           modelSelection: null,

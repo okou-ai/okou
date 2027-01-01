@@ -49,7 +49,7 @@ const untraced: Readonly<Tracing> = {
 };
 
 /** The Hyperdrive binding for the local database; the pg pool connects over TCP itself. */
-export function localHyperdrive(): Hyperdrive {
+function localHyperdrive(): Hyperdrive {
   const connectionString = env("DATABASE_URL");
   const url = new URL(connectionString);
   return {
@@ -77,11 +77,37 @@ function bindApns(ctx: ExecutionContext, provider: HttpHandler) {
   };
 }
 
+export interface WorkerDiagnosticsChannelEvent {
+  readonly channel: string;
+  readonly message: unknown;
+  readonly timestamp: number;
+}
+
+export interface WorkerTraceItem {
+  readonly scriptName: string | null;
+  readonly diagnosticsChannelEvents: WorkerDiagnosticsChannelEvent[];
+}
+
+export interface WorkerCronController {
+  readonly cron: string;
+  readonly scheduledTime: number;
+  noRetry(): void;
+}
+
+export interface WorkerHost {
+  tail(traces: readonly WorkerTraceItem[]): Promise<void>;
+  request(path: string, init: RequestInit): Promise<Response>;
+  scheduled(
+    controller: WorkerCronController,
+    fetch: typeof globalThis.fetch,
+  ): Promise<void>;
+}
+
 export function workerHost(options?: {
   readonly apnsProvider?: HttpHandler;
   readonly media?: RequestRuntime["storage"]["MEDIA"];
   readonly gcpMtls?: RequestRuntime["gcpMtls"];
-}) {
+}): WorkerHost {
   // Local TCP connections outlive the invocation, unlike Hyperdrive sockets.
   // Retire idle clients before pools from successive fetches and tails pile up.
   mockEnv("DB_POOL_IDLE_TIMEOUT_MS", 250);
@@ -103,7 +129,7 @@ export function workerHost(options?: {
     ...(options?.gcpMtls ? { GCP_MTLS: options.gcpMtls } : {}),
   };
   return {
-    tail(traces: Parameters<typeof worker.tail>[0]) {
+    tail(traces: readonly WorkerTraceItem[]) {
       return worker.tail(traces, {
         ...bindings,
         CHAT_LAUNCH_PRODUCER: "api-test",
@@ -116,6 +142,14 @@ export function workerHost(options?: {
         { ...bindings, CHAT_LAUNCH_CONSUMER: "api-test-chat-tail" },
         executionContext,
       );
+    },
+    scheduled(
+      controller: WorkerCronController,
+      fetch: typeof globalThis.fetch,
+    ): Promise<void> {
+      return worker.scheduled(controller, bindings, {
+        exports: { default: { fetch } },
+      });
     },
   };
 }
