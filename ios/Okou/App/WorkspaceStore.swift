@@ -12,7 +12,7 @@ final class WorkspaceStore {
   var residentConversations: WorkspaceConversations { conversations }
 
   private lazy var synchronization = WorkspaceSynchronization(
-    workspace: self, client: client, resources: resources,
+    workspace: self, client: client, sync: sync, resources: resources,
     list: list, projects: projects, modelStore: modelStore, conversations: conversations,
     createRealtime: createRealtime,
     lifecycleTasks: lifecycleTasks, conversationLimit: conversationLimit,

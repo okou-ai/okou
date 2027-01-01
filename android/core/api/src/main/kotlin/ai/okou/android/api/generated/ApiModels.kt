@@ -423,6 +423,36 @@ data class ChatActionHandoff(
 )
 
 @Serializable
+enum class SyncFrontierStreamAction {
+    @SerialName("upToDate") UPTODATE,
+    @SerialName("delta") DELTA,
+    @SerialName("snapshot") SNAPSHOT,
+}
+
+@Serializable
+data class SyncFrontierStream(
+    val `action`: SyncFrontierStreamAction,
+    val `headSeq`: Long,
+    val `url`: String? = null,
+    val `throughSeq`: Long? = null,
+    val `latestEventId`: String? = null,
+    val `hasTail`: Boolean? = null,
+)
+
+@Serializable
+data class SyncFrontierResponse(
+    val `userId`: String,
+    val `orgId`: String,
+    val `chatThreads`: SyncFrontierStream,
+    val `projects`: SyncFrontierStream,
+    val `artifacts`: SyncFrontierStream,
+    val `artifactFavorites`: SyncFrontierStream,
+    val `connectorAccounts`: SyncFrontierStream,
+    val `connectorPermissions`: SyncFrontierStream,
+    val `devices`: SyncFrontierStream,
+)
+
+@Serializable
 data class ConversationShareCreated(
     val `id`: String,
 )

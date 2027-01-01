@@ -3,8 +3,11 @@ package ai.okou.android.artifacts
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.FALLBACK_BINARY_MIME_TYPE
+import ai.okou.android.api.OkouJson
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.SignedTransferHttpException
+import ai.okou.android.api.SyncFrontierStore
+import ai.okou.android.api.generated.SyncFrontierStreamAction
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItem
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant1
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2
@@ -22,6 +25,7 @@ import ai.okou.android.api.generated.artifacts.ArtifactFavoriteRequestVariant1
 import ai.okou.android.api.generated.artifacts.ArtifactReference
 import ai.okou.android.api.generated.artifacts.ArtifactReferenceTargetKind
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPage
+import ai.okou.android.api.generated.artifacts.ArtifactSyncPageUpsertsItem
 import ai.okou.android.api.generated.artifacts.ArtifactsApi
 import ai.okou.android.api.generated.artifacts.FavoriteArtifactDetail
 import ai.okou.android.api.generated.artifacts.FavoriteArtifactDetailVariant1
@@ -40,6 +44,7 @@ import ai.okou.android.api.withoutImageSignature
 import ai.okou.android.cache.WorkspaceSnapshot
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.TrustedPlatformUrls
+import ai.okou.android.chat.downloadChatArchive
 import ai.okou.android.chat.threadShareUrl
 import android.content.Context
 import android.graphics.Bitmap
@@ -57,6 +62,9 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.decodeFromStream
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -331,6 +339,14 @@ interface ArtifactWorkspaceResources {
     suspend fun resolveChatUpload(fileId: String): ChatUploadGrant
 }
 
+@Serializable
+private data class ArtifactSnapshotArchive(
+    val userId: String,
+    val orgId: String,
+    val throughSeq: Long,
+    val rows: List<ArtifactSyncPageUpsertsItem>,
+)
+
 class ArtifactService(
     private val transport: ApiTransport,
     private val workspaceResources: ArtifactWorkspaceResources,
@@ -339,6 +355,7 @@ class ArtifactService(
     private val context: () -> Context,
     private val webOrigin: String = TrustedPlatformUrls.defaultWebOrigin,
     private val parseMarkdown: (String) -> ArtifactMarkdownContent? = { null },
+    private val frontier: SyncFrontierStore? = null,
 ) {
     private val service = transport.createService<ArtifactsApi>()
     val links = ArtifactLinkAccess(transport, service)
@@ -385,6 +402,16 @@ class ArtifactService(
 
     fun closeDirectory() = directorySource.close()
 
+    suspend fun cachedDirectoryCursors(
+        userId: String,
+        workspaceId: String,
+        cache: WorkspaceSnapshot,
+    ): Pair<Long, Long?>? =
+        cache
+            .read(ArtifactSyncPage.serializer())
+            ?.takeIf { it.canRestore(userId, workspaceId) }
+            ?.let { it.throughSeq to it.favorites?.throughSeq }
+
     /** Run once in the workspace scope. All catalogs and search read this service's directory. */
     suspend fun observeDirectory(
         userId: String,
@@ -426,13 +453,55 @@ class ArtifactService(
         return authorized() && directorySource.install(directory)
     }
 
+    @OptIn(ExperimentalSerializationApi::class)
     suspend fun refreshDirectory(
         owner: String,
         workspace: String,
         authorized: () -> Boolean,
     ): Boolean {
+        val decision = frontier?.takeArtifacts()
         val previous = directorySource.current?.snapshot
+        if (
+            decision != null &&
+                decision.first.action == SyncFrontierStreamAction.UPTODATE &&
+                decision.second.action == SyncFrontierStreamAction.UPTODATE &&
+                previous != null &&
+                previous.favorites != null
+        ) {
+            return false
+        }
         var next = previous
+        if (
+            decision != null &&
+                decision.first.action == SyncFrontierStreamAction.SNAPSHOT &&
+                decision.first.url != null
+        ) {
+            val archive =
+                transfers.downloadChatArchive(checkNotNull(decision.first.url)) {
+                    OkouJson.decodeFromStream<ArtifactSnapshotArchive>(it)
+                }
+            if (archive.userId != owner || archive.orgId != workspace || archive.throughSeq < 0L) {
+                throw ApiFailure.IncompatibleResponse()
+            }
+            next =
+                ArtifactSyncPage(
+                    userId = archive.userId,
+                    orgId = archive.orgId,
+                    reset = true,
+                    throughSeq = archive.throughSeq,
+                    more = false,
+                    upserts = archive.rows,
+                    deletes = emptyList(),
+                    favorites = previous?.favorites,
+                )
+            if (
+                decision.first.hasTail == false &&
+                    decision.second.action == SyncFrontierStreamAction.UPTODATE &&
+                    next.favorites != null
+            ) {
+                return installDirectory(next, authorized)
+            }
+        }
         do {
             val page =
                 transport.read(service) {

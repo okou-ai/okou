@@ -38,7 +38,6 @@ class AblyRealtimeConnectionTest {
 
             val chatChanges =
                 ChatChanges(
-                    resync = true,
                     mailConnectorSlugs = setOf("gmail"),
                     connectorSlugs = setOf("github", "gmail", "custom:$customId"),
                     connectorPermissions = true,
@@ -235,7 +234,7 @@ class AblyRealtimeConnectionTest {
 
             remote.fail(orgChannel)
             val failed = sdk.state.first { it.phase == Phase.Unavailable }
-            sdk.assertChanges(ChatChanges(resync = true))
+            sdk.assertChanges(ChatChanges())
             remote.attach(userOrgChannel)
             sdk.state.first { it.revision > failed.revision }
             sdk.assertChanges(ChatChanges(resync = true))
@@ -361,7 +360,11 @@ class AblyRealtimeConnectionTest {
                         workspaceId = "org-a",
                         target = target,
                         output = { selected, signal -> outputDelta.complete(selected to signal) },
-                        observe = { if (it.changes != ChatChanges()) changes.send(it) },
+                        observe = {
+                            if (it.changes != ChatChanges() || it.phase == Phase.Connected) {
+                                changes.send(it)
+                            }
+                        },
                         clientFactory = remote::client,
                         token = remote::jwt,
                     )
@@ -383,7 +386,7 @@ class AblyRealtimeConnectionTest {
                     remote.attach(userOrgChannel)
                     val ready = changes.receive()
                     assertEquals(Phase.Connected, ready.phase)
-                    assertEquals(ChatChanges(resync = true), ready.changes)
+                    assertEquals(ChatChanges(), ready.changes)
                     target.value = outputTarget
                     assertEquals(outputChannel, remote.attachments.receive())
                     remote.attach(outputChannel)

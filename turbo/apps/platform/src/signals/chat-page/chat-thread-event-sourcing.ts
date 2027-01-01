@@ -22,6 +22,7 @@ import { accept } from "../../lib/accept.ts";
 import { nowDate } from "../../lib/time.ts";
 import { captureChatThreadMetadataShortcut$ } from "../../lib/posthog.ts";
 import { resetSignal, createDeferredPromise } from "../utils.ts";
+import type { SyncFrontierStream } from "@okouai/api-contracts/contracts/sync-frontier";
 import type { ChatThreadEventQueryResult } from "../chat-database/types.ts";
 import type {
   OptimisticChatThreadEvent,
@@ -232,8 +233,8 @@ const applyPersistedChatThreadEventResult$ = command(
   },
 );
 
-const hydrateChatThreadEventCache$ = command(
-  async ({ get, set }, signal: AbortSignal): Promise<void> => {
+export const hydrateChatThreadEventCache$ = command(
+  async ({ get, set }, signal: AbortSignal): Promise<number | undefined> => {
     signal.throwIfAborted();
     const session = get(threadEventSession$);
     const cached = await set(
@@ -247,23 +248,30 @@ const hydrateChatThreadEventCache$ = command(
     );
     signal.throwIfAborted();
     if (session !== get(threadEventSession$)) {
-      return;
+      return undefined;
     }
     // A realtime catch-up can finish before the older IndexedDB read.
-    if (!session.canonical.settled()) {
+    if (!session.canonical.settled() && !session.hydrated.settled()) {
       set(applyPersistedChatThreadEventResult$, cached, signal);
     }
     if (!session.hydrated.settled()) {
       session.hydrated.resolve();
     }
+    return cached.snapshot === null
+      ? undefined
+      : (metadataEventCursor(cached) ?? 0);
   },
 );
 
 // Each caller runs its own catch-up: a mutation can commit after an older sync
 // has already read its result, so sharing one in-flight refresh would serve a
 // stale answer. Failure remains a rejection, never authoritative not-found.
-export const catchUpChatThreadEventSource$ = command(
-  async ({ get, set }, signal: AbortSignal): Promise<void> => {
+const catchUpChatThreadsInternal$ = command(
+  async (
+    { get, set },
+    frontier: SyncFrontierStream | undefined,
+    signal: AbortSignal,
+  ): Promise<void> => {
     signal.throwIfAborted();
     const session = get(threadEventSession$);
     const currentSeqId = metadataEventCursor(get(chatThreadEventState$));
@@ -273,6 +281,7 @@ export const catchUpChatThreadEventSource$ = command(
         dataKey: { kind: "chat-thread-event" },
         afterSeqId: currentSeqId,
         consistency: "catch-up",
+        frontier,
       },
       signal,
     );
@@ -301,10 +310,32 @@ export const catchUpChatThreadEventSource$ = command(
   },
 );
 
-export const initializeChatThreadEventSource$ = command(
+export const catchUpChatThreadEventSource$ = command(
   async ({ set }, signal: AbortSignal): Promise<void> => {
-    await set(hydrateChatThreadEventCache$, signal);
-    await set(catchUpChatThreadEventSource$, signal);
+    await set(catchUpChatThreadsInternal$, undefined, signal);
+  },
+);
+
+export const catchUpChatThreadEventSourceWithFrontier$ = command(
+  async (
+    { set },
+    frontier: SyncFrontierStream,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    await set(catchUpChatThreadsInternal$, frontier, signal);
+  },
+);
+
+export const initializeChatThreadEventSourceWithFrontier$ = command(
+  async (
+    { get, set },
+    frontier: SyncFrontierStream,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    if (!get(threadEventSession$).hydrated.settled()) {
+      await set(hydrateChatThreadEventCache$, signal);
+    }
+    await set(catchUpChatThreadsInternal$, frontier, signal);
   },
 );
 

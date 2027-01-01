@@ -32,7 +32,10 @@ extension ChatComposerAccess {
   public func accountPolicies(target: ChatConnectorTarget) async throws
     -> [ChatConnectorAccountPolicy]
   {
-    if let slug = target.connectorSlug, let directory = try await localConnectors() {
+    if let slug = target.connectorSlug {
+      guard let directory = try await localConnectors() else {
+        throw APIClientError.invalidResponse
+      }
       let now = Date()
       return directory.accounts(for: slug).map {
         ChatConnectorAccountPolicy(

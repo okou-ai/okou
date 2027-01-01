@@ -72,7 +72,7 @@ final class LiveWorkspaceTests: XCTestCase {
   func testHistoryCatchUpStartsOnceEvenWhenMemberDataIsAvailableFirst() async throws {
     try await connect()
     live.start()
-    XCTAssertEqual(changes, [.initialSubscriptions])
+    XCTAssertEqual(changes, [])
     XCTAssertTrue(live.hasContinuousSubscription)
     live.stop()
     XCTAssertFalse(live.hasContinuousSubscription)
@@ -85,7 +85,7 @@ final class LiveWorkspaceTests: XCTestCase {
     live.setForeground(true)
     await fulfillment(of: [visible], timeout: 3)
     XCTAssertTrue(live.hasContinuousSubscription)
-    XCTAssertEqual(changes, [.initialSubscriptions])
+    XCTAssertEqual(changes, [])
   }
 
   func testMemberPreferenceUpdateReachesTheNextChat() async throws {
@@ -128,7 +128,7 @@ final class LiveWorkspaceTests: XCTestCase {
     live.setForeground(true)
     await fulfillment(of: [repaired], timeout: 3)
     XCTAssertTrue(live.hasContinuousSubscription)
-    XCTAssertEqual(changes, [.initialSubscriptions, .reconnected])
+    XCTAssertEqual(changes, [.reconnected])
   }
 
   func testSDKRecoveryTriggersOneCatchUpWithoutForegroundingOrManualRetry() async throws {
@@ -140,7 +140,7 @@ final class LiveWorkspaceTests: XCTestCase {
     try wire.disconnect()
     await fulfillment(of: [restored], timeout: 3)
     XCTAssertTrue(live.hasContinuousSubscription)
-    XCTAssertEqual(changes, [.initialSubscriptions, .reconnected])
+    XCTAssertEqual(changes, [.reconnected])
   }
 
   func testManualReconnectRecoversTheThreadListAfterTransportLoss() async throws {
@@ -158,7 +158,7 @@ final class LiveWorkspaceTests: XCTestCase {
     received = { if $0 == .threadList { update.fulfill() } }
     try wire.notify("threadListChanged", channel: wire.workspaceChannel)
     await fulfillment(of: [update], timeout: 3)
-    XCTAssertEqual(changes, [.initialSubscriptions, .reconnected, .threadList])
+    XCTAssertEqual(changes, [.reconnected, .threadList])
     XCTAssertTrue(live.hasContinuousSubscription)
   }
 }

@@ -12,6 +12,7 @@ private struct RealtimeTokenEnvelope: Decodable, Sendable {
 final class WorkspaceSynchronization {
   private weak var workspace: WorkspaceStore?
   private let client: APIClient
+  private let sync: ChatSync
   private let resources: WorkspaceResources
   private let list: ThreadListStore
   private let projects: ChatProjectStore
@@ -30,7 +31,7 @@ final class WorkspaceSynchronization {
   private var selectedConversation: ConversationStore? { workspace?.selectedConversation }
 
   init(
-    workspace: WorkspaceStore, client: APIClient, resources: WorkspaceResources,
+    workspace: WorkspaceStore, client: APIClient, sync: ChatSync, resources: WorkspaceResources,
     list: ThreadListStore, projects: ChatProjectStore, modelStore: ChatModelStore,
     conversations: WorkspaceConversations,
     createRealtime: RealtimeService.ClientFactory?,
@@ -42,6 +43,7 @@ final class WorkspaceSynchronization {
   ) {
     self.workspace = workspace
     self.client = client
+    self.sync = sync
     self.resources = resources
     self.list = list
     self.projects = projects
@@ -76,6 +78,9 @@ final class WorkspaceSynchronization {
   private var pending: [Resource: Set<ChatInvalidation>] = [:]
   private var workers: [Resource: Task<Void, Never>] = [:]
   private var inFlight: [Resource: Set<ChatInvalidation>] = [:]
+  private var frontierWorker: Task<Void, Never>?
+  private var pendingFrontierRefresh = false
+  private var pendingArtifactDirectoryRefresh = false
   private(set) var refreshGeneration = UUID()
   private(set) var refreshSuspended = false
   private var historyWarmingPending = false
@@ -168,6 +173,7 @@ final class WorkspaceSynchronization {
       refreshSuspended = true
       refreshGeneration = UUID()
       // Resume interrupted invalidations only. An uninterrupted subscription needs no reload.
+      if frontierWorker != nil { pendingFrontierRefresh = true }
       for (resource, batch) in inFlight { pending[resource, default: []].formUnion(batch) }
       cancelWorkers()
       historyWarmingPending = false
@@ -193,7 +199,7 @@ final class WorkspaceSynchronization {
 
   func requestRefresh(_ invalidation: ChatInvalidation = .reconnected) {
     guard !closed, !needsUpgrade else { return }
-    if invalidation == .reconnected || invalidation == .initialSubscriptions {
+    if invalidation == .reconnected {
       workspace?.newComposer.recoverDraftSubscription()
       for conversation in conversations.values { conversation.composer.recoverDraftSubscription() }
     }
@@ -208,8 +214,9 @@ final class WorkspaceSynchronization {
     switch change {
     case .artifactDirectory:
       workspace?.settingsResources.artifactDirectory.refresh()
-    case .startup, .initialSubscriptions, .reconnected:
-      workspace?.settingsResources.artifactDirectory.refresh()
+    case .startup, .reconnected:
+      pendingFrontierRefresh = true
+      pendingArtifactDirectoryRefresh = true
       for resource in Resource.allCases { add(resource) }
     case .draft(let id, let version): workspace?.refreshDraft(id, version: version)
     case .threadList:
@@ -230,14 +237,53 @@ final class WorkspaceSynchronization {
   }
 
   private func cancelWorkers() {
+    frontierWorker?.cancel()
+    frontierWorker = nil
     for task in workers.values { task.cancel() }
     workers.removeAll()
     inFlight.removeAll()
   }
 
+  private func primeSyncFrontier(generation: UUID) async {
+    do {
+      _ = try await sync.refreshSyncFrontier()
+    } catch is CancellationError {
+      return
+    } catch {
+      if canRefresh(generation) { didFail(error) }
+    }
+  }
+
   private func startWorkers() {
     guard !closed, !needsUpgrade, !refreshSuspended else { return }
     let generation = refreshGeneration
+    if pendingFrontierRefresh {
+      guard frontierWorker == nil else { return }
+      pendingFrontierRefresh = false
+      let refreshArtifacts = pendingArtifactDirectoryRefresh
+      pendingArtifactDirectoryRefresh = false
+      let task = Task { [weak self, weak workspace = workspace] in
+        guard let self, let workspace else { return }
+        defer { withExtendedLifetime(workspace) {} }
+        defer {
+          if refreshGeneration == generation { frontierWorker = nil }
+        }
+        await primeSyncFrontier(generation: generation)
+        guard canRefresh(generation) else { return }
+        if refreshArtifacts {
+          workspace.settingsResources.artifactDirectory.refresh()
+        }
+        startResourceWorkers(generation: generation)
+      }
+      frontierWorker = task
+      lifecycleTasks.track(task)
+      return
+    }
+    guard frontierWorker == nil else { return }
+    startResourceWorkers(generation: generation)
+  }
+
+  private func startResourceWorkers(generation: UUID) {
     for resource in Resource.allCases where pending[resource] != nil && workers[resource] == nil {
       let worker = Task { [weak self, weak workspace = workspace] in
         guard let self, let workspace else { return }
@@ -281,9 +327,12 @@ final class WorkspaceSynchronization {
   func resumePendingRefresh() -> Task<Void, Never>? {
     guard !closed, !needsUpgrade, !refreshSuspended else { return nil }
     startWorkers()
+    let frontier = frontierWorker
     let active = Array(workers.values)
-    guard !active.isEmpty else { return nil }
+    guard frontier != nil || !active.isEmpty else { return nil }
     return Task {
+      await frontier?.value
+      for worker in self.workers.values { await worker.value }
       for worker in active { await worker.value }
     }
   }
@@ -296,6 +345,11 @@ final class WorkspaceSynchronization {
       return
     }
     let generation = refreshGeneration
+    if batch.contains(where: \.requiresFullRefresh) {
+      await primeSyncFrontier(generation: generation)
+      guard canRefresh(generation) else { return }
+      workspace?.settingsResources.artifactDirectory.refresh()
+    }
     async let models: Void = refreshModels(batch)
     async let projectList: Void = refreshProjects(batch)
     async let integrations: Void = refreshIntegrations(batch)
@@ -366,7 +420,6 @@ final class WorkspaceSynchronization {
     guard canRefresh(generation) else { return }
     if notificationRevision() == observedNotificationRevision,
       batch.contains(.indicators) || batch.contains(.readCursor)
-        || batch.contains(.initialSubscriptions)
         || batch.contains(.reconnected)
     {
       // These signals can affect receipts outside the sidebar or leave unreadAt unchanged.
@@ -430,12 +483,12 @@ final class WorkspaceSynchronization {
       await list.refreshIndicators()
     }
   }
+}
 
+extension WorkspaceSynchronization {
   private func refreshProjects(_ batch: Set<ChatInvalidation>) async {
     guard projects.active else { return }
-    if batch.contains(.threadList) || batch.contains(.reconnected)
-      || batch.contains(.initialSubscriptions)
-    {
+    if batch.contains(.threadList) || batch.contains(.reconnected) {
       await projects.refresh()
     } else if batch.contains(.startup) {
       await projects.activate()

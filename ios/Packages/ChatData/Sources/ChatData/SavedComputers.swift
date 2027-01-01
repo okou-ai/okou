@@ -115,11 +115,16 @@ extension ChatSync {
   public func refreshComputers(
     publish: @MainActor @Sendable ([SavedComputer]) throws -> Void
   ) async throws -> [ChatRemoteDevice]? {
+    let frontier = pendingDevicesFrontier
+    pendingDevicesFrontier = nil
     guard let member = client.member else { return nil }
     let saved = try await cache?.loadComputers()
     var checkpoint = saved?.belongs(to: member) == true ? saved : nil
     try Task.checkCancellation()
     try await publish(checkpoint?.computers ?? [])
+    if frontier?.action == .upToDate, let checkpoint, checkpoint.rows.isEmpty {
+      return []
+    }
     while true {
       try Task.checkCancellation()
       var query = [URLQueryItem(name: "live", value: "1")]

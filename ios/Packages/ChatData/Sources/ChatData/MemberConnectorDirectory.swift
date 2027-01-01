@@ -110,14 +110,10 @@ extension ChatSync {
     let task = Task {
       do {
         return try await readConnectorDirectory(revision: revision)
-      } catch let error as APIClientError where [401, 403, 404].contains(error.statusCode ?? 0) {
+      } catch let error as APIClientError where [401, 403].contains(error.statusCode ?? 0) {
         if revision == connectorRevision {
-          let replaced = connectorDirectory != nil
           connectorDirectory = nil
           try await cache?.saveConnectorDirectory(nil)
-          // API 3.142.0 can disable sync. Refresh visible lists online until
-          // every rollback target serves the member directory unconditionally.
-          if error.statusCode == 404 { return replaced }
         }
         throw error
       }
@@ -130,8 +126,16 @@ extension ChatSync {
   }
 
   private func readConnectorDirectory(revision: Int) async throws -> Bool {
+    let frontier = pendingConnectorsFrontier
+    pendingConnectorsFrontier = nil
     guard let member = client.member else { return false }
     let base = try await storedConnectors()
+    if let frontier, frontier.accounts.action == .upToDate,
+      frontier.permissions.action == .upToDate, base != nil
+    {
+      loadedConnectorRevision = max(revision, loadedConnectorRevision)
+      return false
+    }
     let query =
       base.map {
         [

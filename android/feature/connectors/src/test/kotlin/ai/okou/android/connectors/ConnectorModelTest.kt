@@ -221,8 +221,8 @@ internal abstract class ConnectorModelTestFixture {
         accountsFor(slug).single { it.id == id }
 
     protected fun ConnectorApiFixture.scopedAccountReads(slug: String = CONNECTOR_CALENDAR) =
-        chatConnectorReads.count {
-            it == "/api/connector-accounts/connections" to slug
+        setupInspectionReads.count {
+            it == slug
         }
 }
 

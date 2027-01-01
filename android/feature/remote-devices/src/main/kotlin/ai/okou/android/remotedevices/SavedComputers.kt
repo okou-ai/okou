@@ -1,6 +1,8 @@
 package ai.okou.android.remotedevices
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.SyncFrontierStore
+import ai.okou.android.api.generated.SyncFrontierStreamAction
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceSyncPage
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceSyncPageUpsertsItem
 import ai.okou.android.cache.WorkspaceSnapshot
@@ -16,9 +18,13 @@ class SavedComputers(
     private val ownerId: String,
     private val workspaceId: String,
     private val cache: WorkspaceSnapshot,
+    private val frontier: SyncFrontierStore? = null,
 ) {
     private val serializer = RemoteDeviceSyncPage.serializer()
     private var canRestore = true
+
+    suspend fun cachedCursor(): Long? =
+        cache.read(serializer)?.takeIf { it.reset && !it.more && it.forMember() }?.throughSeq
 
     private fun RemoteDeviceSyncPage.forMember() =
         userId == ownerId && orgId == workspaceId && throughSeq >= 0
@@ -100,6 +106,14 @@ class SavedComputers(
                 cache.read(serializer)?.takeIf { it.reset && !it.more && it.forMember() }
             else null
         if (saved != null) publish(saved.titles())
+        val decision = frontier?.takeDevices()
+        if (
+            decision?.action == SyncFrontierStreamAction.UPTODATE &&
+                saved != null &&
+                saved.upserts.isEmpty()
+        ) {
+            return emptyList()
+        }
         var checkpoint = saved
         try {
             while (true) {

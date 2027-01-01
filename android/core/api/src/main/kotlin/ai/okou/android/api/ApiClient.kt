@@ -37,6 +37,7 @@ import ai.okou.android.api.generated.SaveThreadDraft
 import ai.okou.android.api.generated.SaveWorkspaceDraft
 import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.SetThreadModelRequest
+import ai.okou.android.api.generated.SyncFrontierResponse
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
 import ai.okou.android.api.generated.historyRows
 import ai.okou.android.api.generated.orgMembers
@@ -120,6 +121,19 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
     suspend fun chatSnapshot(): ChatSnapshot = read { chatSnapshot(it) }
 
     suspend fun chatEvents(since: Long?): ChatEvents = read { chatEvents(it, since) }
+
+    suspend fun syncFrontier(cursors: SyncFrontierCursors): SyncFrontierResponse = read {
+        syncFrontier(
+            it,
+            queryChatThreads = cursors.chatThreads,
+            queryProjects = cursors.projects,
+            queryArtifacts = cursors.artifacts,
+            queryArtifactFavorites = cursors.artifactFavorites,
+            queryConnectorAccounts = cursors.connectorAccounts,
+            queryConnectorPermissions = cursors.connectorPermissions,
+            queryDevices = cursors.devices,
+        )
+    }
 
     suspend fun indicators(): Indicators = read { indicators(it) }
 

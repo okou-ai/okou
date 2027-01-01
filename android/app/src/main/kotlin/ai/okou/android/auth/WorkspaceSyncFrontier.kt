@@ -1,0 +1,104 @@
+package ai.okou.android.auth
+
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.SyncFrontierCursors
+import ai.okou.android.api.SyncFrontierStore
+import ai.okou.android.chat.ChatCacheStore
+import ai.okou.android.chat.ChatChanges
+import ai.okou.android.remotedevices.SavedComputers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+
+internal suspend fun observeSyncFrontier(
+    owner: WorkspaceSession,
+    frontier: SyncFrontierStore,
+    identity: WorkspaceIdentity,
+    cache: ChatCacheStore.Lease,
+    savedComputers: SavedComputers,
+    changes: Flow<ChatChanges>,
+    foreground: StateFlow<Boolean>,
+    authorized: () -> Boolean,
+    onFailure: (Exception) -> Unit,
+) {
+    merge(
+            foreground.filter { it }.map { Unit },
+            changes.filter { it.resync }.map { Unit },
+        )
+        .conflate()
+        .collect {
+            if (!foreground.value || !authorized()) {
+                frontier.release()
+                return@collect
+            }
+            frontier.begin()
+            try {
+                val cursors = readCachedFrontierCursors(owner, identity, cache, savedComputers)
+                val response = owner.readSyncFrontier(cursors)
+                if (response == null) {
+                    frontier.release()
+                    return@collect
+                }
+                if (response.userId != identity.userId || response.orgId != identity.workspaceId) {
+                    throw ApiFailure.IncompatibleResponse()
+                }
+                frontier.publish(response)
+            } catch (error: CancellationException) {
+                frontier.release()
+                throw error
+            } catch (error: Exception) {
+                frontier.release()
+                onFailure(error)
+            }
+        }
+}
+
+private suspend fun readCachedFrontierCursors(
+    owner: WorkspaceSession,
+    identity: WorkspaceIdentity,
+    cache: ChatCacheStore.Lease,
+    savedComputers: SavedComputers,
+): SyncFrontierCursors = coroutineScope {
+    val chatThreads = async { runCatching { cache.load()?.checkpoint?.cursor?.seqId }.getOrNull() }
+    val projects = async {
+        runCatching { cache.loadProjects()?.checkpoint?.cursor?.seqId }.getOrNull()
+    }
+    val artifacts = async {
+        runCatching {
+            owner.artifacts.cachedDirectoryCursors(
+                identity.userId,
+                identity.workspaceId,
+                cache.artifactDirectory,
+            )
+        }
+            .getOrNull()
+    }
+    val connectors = async {
+        runCatching {
+            owner.connectors?.cachedDirectoryCursors(
+                identity.userId,
+                identity.workspaceId,
+                cache.connectorDirectory,
+            )
+        }
+            .getOrNull()
+    }
+    val devices = async { runCatching { savedComputers.cachedCursor() }.getOrNull() }
+    val artifactCursors = artifacts.await()
+    val connectorCursors = connectors.await()
+    SyncFrontierCursors(
+        chatThreads = chatThreads.await(),
+        projects = projects.await(),
+        artifacts = artifactCursors?.first,
+        artifactFavorites = artifactCursors?.second,
+        connectorAccounts = connectorCursors?.first,
+        connectorPermissions = connectorCursors?.second,
+        devices = devices.await(),
+    )
+}

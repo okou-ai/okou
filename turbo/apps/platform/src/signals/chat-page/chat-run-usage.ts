@@ -111,7 +111,6 @@ export function createChatRunUsageSignals({
           scope: "member",
           topic: chatThreadEstimatesChangedEvent(threadId),
           invalidations: [reloadEstimates$],
-          reconcile: true,
         },
         signal,
       );

@@ -68,21 +68,18 @@ extension ChatComposerAccess {
 
   public func permissions(slug: String) async throws -> ChatConnectorPermissionState {
     let service = ChatPermissions(client: client)
-    let result: ChatPermissionSnapshot
-    if let directory = try await localConnectors() {
-      guard !directory.accounts(for: slug).isEmpty else {
-        throw APIClientError.http(status: 404, message: "Connector is no longer connected.")
-      }
-      result = try await ChatPermissionSnapshot(
-        metadata: service.metadata(slug: slug), grants: directory.grants(for: slug))
-    } else {
-      result = try await service.connectorPermissions(slug: slug)
+    guard let directory = try await localConnectors() else {
+      throw APIClientError.invalidResponse
     }
-    guard let metadata = result.metadata else {
+    guard !directory.accounts(for: slug).isEmpty else {
+      throw APIClientError.http(status: 404, message: "Connector is no longer connected.")
+    }
+    let metadata = try await service.metadata(slug: slug)
+    guard let metadata else {
       throw APIClientError.http(
         status: 404, message: "Connector permission metadata is unavailable.")
     }
-    return ChatConnectorPermissionState(metadata: metadata, grants: result.grants)
+    return ChatConnectorPermissionState(metadata: metadata, grants: directory.grants(for: slug))
   }
 
   public func savePermissions(

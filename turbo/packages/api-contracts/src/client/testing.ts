@@ -657,6 +657,8 @@ import { slackOauthCallbackContract as OriginalSlackOauthCallbackContract } from
 import { slackOauthCallbackContract } from "./slack-oauth-callback";
 import { slackOauthContract as OriginalSlackOauthContract } from "../contracts/slack-oauth";
 import { slackOauthContract } from "./slack-oauth";
+import { syncFrontierContract as OriginalSyncFrontierContract } from "../contracts/sync-frontier";
+import { syncFrontierContract } from "./sync-frontier";
 import { teamsBotContract as OriginalTeamsBotContract } from "../contracts/teams-bot";
 import { teamsBotContract } from "./teams-bot";
 import { teamsBrowserConnectContract as OriginalTeamsBrowserConnectContract } from "../contracts/teams-browser-connect";
@@ -1252,6 +1254,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [slackInteractiveContract, OriginalSlackInteractiveContract],
   [slackOauthCallbackContract, OriginalSlackOauthCallbackContract],
   [slackOauthContract, OriginalSlackOauthContract],
+  [syncFrontierContract, OriginalSyncFrontierContract],
   [teamsBotContract, OriginalTeamsBotContract],
   [teamsBrowserConnectContract, OriginalTeamsBrowserConnectContract],
   [teamsConnectContract, OriginalTeamsConnectContract],

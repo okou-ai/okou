@@ -153,6 +153,29 @@ internal fun ViewModelStore.workspaceEntries(
             authorized = authorized,
         )
     }
+    val savedComputers =
+        SavedComputers(
+            identity.userId,
+            identity.workspaceId,
+            cache.computerDirectory,
+            owner.syncFrontierStore,
+        )
+    owner.syncFrontierStore?.let { frontier ->
+        frontier.begin()
+        artifacts.viewModelScope.launch {
+            observeSyncFrontier(
+                owner = owner,
+                frontier = frontier,
+                identity = identity,
+                cache = cache,
+                savedComputers = savedComputers,
+                changes = realtime.changes,
+                foreground = foreground,
+                authorized = authorized,
+                onFailure = onFailure,
+            )
+        }
+    }
     artifacts.viewModelScope.launch {
         owner.artifacts.observeDirectory(
             identity.userId,
@@ -231,12 +254,7 @@ internal fun ViewModelStore.workspaceEntries(
                 RemoteDeviceDirectoryModel(
                     service = service,
                     phone = owner.thisPhone,
-                    savedComputers =
-                        SavedComputers(
-                            identity.userId,
-                            identity.workspaceId,
-                            cache.computerDirectory,
-                        ),
+                    savedComputers = savedComputers,
                     authorized = authorized,
                     realtimeInvalidations =
                         realtime.changes.mapNotNull { it.directoryInvalidation() },

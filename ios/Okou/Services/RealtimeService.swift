@@ -116,7 +116,7 @@ final class RealtimeService {
         @unknown default: connectionAvailability = .connecting
         }
         if state == .connected {
-          if restored { catchUpPending = true }
+          if restored, initialSubscriptionsReported { catchUpPending = true }
           reconcilePresence()
         }
         reportAvailability()
@@ -147,8 +147,9 @@ final class RealtimeService {
             channelAvailability[name] = .unavailable
           @unknown default: channelAvailability[name] = .unavailable
           }
-          // This also covers SDK updates when an attached channel loses continuity.
-          if continuityLost { catchUpPending = true }
+          // This also covers SDK updates when an attached channel loses continuity
+          // after initial startup subscriptions are established.
+          if continuityLost && initialSubscriptionsReported { catchUpPending = true }
           reportAvailability()
           log(failure)
         }
@@ -208,13 +209,15 @@ final class RealtimeService {
 
   private func reportAvailability() {
     let attached = channelNames.allSatisfy({ channelAvailability[$0] == .connected })
-    // A transport restoration and both channel attachments share one catch-up.
-    if connectionAvailability == .connected, attached, catchUpPending {
-      catchUpPending = false
-      let change: ChatInvalidation =
-        initialSubscriptionsReported ? .reconnected : .initialSubscriptions
-      initialSubscriptionsReported = true
-      onChange(change)
+    // Establish initial subscriptions silently; emit .reconnected only on subsequent recovery.
+    if connectionAvailability == .connected, attached {
+      if !initialSubscriptionsReported {
+        initialSubscriptionsReported = true
+        catchUpPending = false
+      } else if catchUpPending {
+        catchUpPending = false
+        onChange(.reconnected)
+      }
     }
     switch connectionAvailability {
     case .disconnected:

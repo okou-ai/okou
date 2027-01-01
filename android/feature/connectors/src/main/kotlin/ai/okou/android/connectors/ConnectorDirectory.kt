@@ -1,6 +1,8 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.SyncFrontierStore
+import ai.okou.android.api.generated.SyncFrontierStreamAction
 import ai.okou.android.api.generated.connectors.ConnectorSyncPage
 import ai.okou.android.api.generated.connectors.ConnectorSyncPagePermissionsUpsertsItemAction
 import ai.okou.android.cache.WorkspaceSnapshot
@@ -26,6 +28,7 @@ import kotlinx.coroutines.launch
 
 /** The workspace owns one serial refresh loop. A write during a read wakes the next pass. */
 internal class ConnectorDirectory(
+    private val frontier: SyncFrontierStore? = null,
     private val read: suspend (Long?, Long?) -> ConnectorSyncPage,
 ) {
     private val revision = MutableStateFlow(0L)
@@ -127,6 +130,9 @@ internal class ConnectorDirectory(
         return current
     }
 
+    suspend fun requireSnapshot(): ConnectorSyncPage =
+        snapshot() ?: read(null, null).applyingTo(null)
+
     fun install(snapshot: ConnectorSyncPage?): Boolean {
         val changed = saved != snapshot
         saved = snapshot
@@ -146,7 +152,18 @@ internal class ConnectorDirectory(
         orgId: String,
         canInstall: () -> Boolean,
     ): ConnectorSyncPage? {
-        val base = saved
+        val decision = frontier?.takeConnectors()
+        val base = saved?.takeIf { it.userId == userId && it.orgId == orgId }
+        if (
+            decision != null &&
+                decision.first.action == SyncFrontierStreamAction.UPTODATE &&
+                decision.second.action == SyncFrontierStreamAction.UPTODATE &&
+                base != null &&
+                loadedRevision == revision.value
+        ) {
+            if (canInstall()) install(base)
+            return null
+        }
         val result = read(base?.accounts?.throughSeq, base?.permissions?.throughSeq)
         currentCoroutineContext().ensureActive()
         if (!canInstall()) return null
@@ -155,8 +172,13 @@ internal class ConnectorDirectory(
         return if (install(next)) next else null
     }
 
-    suspend fun policies(slug: String): Map<String, ConnectorMemberPolicy>? {
-        val snapshot = snapshot() ?: return null
+    suspend fun policies(slug: String): Map<String, ConnectorMemberPolicy> =
+        policies(requireSnapshot(), slug)
+
+    fun policies(
+        snapshot: ConnectorSyncPage,
+        slug: String,
+    ): Map<String, ConnectorMemberPolicy> {
         val now = Clock.System.now()
         return snapshot.accounts.upserts
             .filter { it.connectorSlug == slug }
@@ -167,8 +189,8 @@ internal class ConnectorDirectory(
             }
     }
 
-    suspend fun grants(slug: String): Map<String, ConnectorPermissionGrant>? {
-        val snapshot = snapshot() ?: return null
+    suspend fun grants(slug: String): Map<String, ConnectorPermissionGrant> {
+        val snapshot = requireSnapshot()
         if (snapshot.accounts.upserts.none { it.connectorSlug == slug }) {
             throw ApiFailure.Http(404, null, null, null)
         }
