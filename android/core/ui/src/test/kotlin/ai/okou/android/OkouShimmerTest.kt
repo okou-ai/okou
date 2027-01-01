@@ -32,6 +32,33 @@ internal class OkouShimmerTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
 
     @Test
+    fun chatDrawsStaticAvatarBlocksBeforeShimmerWithoutResizing() = compose.withManualClock {
+        val time = TestTimeSource()
+        var avatars by mutableStateOf(true)
+        val clock = compose.setAnimationContent {
+            OkouChatSkeleton(
+                contentDescription = "Loading chat",
+                showReplyAvatars = avatars,
+                shimmer = rememberContentPresentationSkeleton(remember { time.markNow() }),
+            )
+        }
+        val chat = compose.onNodeWithContentDescription("Loading chat").assertIsDisplayed()
+        val reserved = chat.getUnclippedBoundsInRoot()
+        // The first 28 dp avatar follows the 40 dp bubble and 24 dp gap at mdpi.
+        val avatar = chat.captureToImage().toPixelMap()[14, 78]
+        assertEquals(OkouLightColors.tokens.skeleton, avatar)
+        compose.advanceAndSettle(ContentReadFeedbackDelayMillis / 2)
+        clock.assertSubscribers(0)
+        compose.advanceAndSettle(ContentReadFeedbackDelayMillis / 2 + 48)
+        assertTrue(clock.active.value)
+        assertEquals(reserved, chat.getUnclippedBoundsInRoot())
+        stepSnapshot { motion.state.floatValue = 0f }
+        clock.assertSubscribers(0)
+        stepSnapshot { avatars = false }
+        chat.assertHeightIsEqualTo(reserved.bottom - reserved.top - 72.dp)
+    }
+
+    @Test
     fun onlyReadsThatReachRevealJoinTheShimmerClock() = compose.withManualClock {
         val time = TestTimeSource()
         var reading by mutableStateOf(true)

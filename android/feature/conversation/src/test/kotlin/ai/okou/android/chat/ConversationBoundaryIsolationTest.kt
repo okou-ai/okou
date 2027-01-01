@@ -74,6 +74,42 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
     }
 
     @Test
+    fun firstFrameShowsLoadingOnAColdOpenAndTheReplyAvatarOnARetainedOpen() {
+        val gate = CompletableDeferred<Unit>()
+        val reply = testHistoryEvent(eventId(1), 1, payload = """{"content":"Saved reply"}""")
+        val (model, _) = createIsolatedModel(IsolatedConversationService(listOf(reply), gate))
+        var mounted by mutableStateOf(false)
+        compose.setOkouContent {
+            if (mounted) ConversationRoute(model, CHAT_PERSONAL, EmptyConversationThreadState)
+        }
+        val loading = desc(str(R.string.history_loading))
+        val avatar = unmergedTag("conversation_reply_avatar")
+        try {
+            compose.runWithManualClock {
+                onIdle {
+                    model.open(testConfirmedChat())
+                    mounted = true
+                }
+                compose.mainClock.advanceTimeByFrame()
+                loading.assertIsDisplayed()
+                avatar.assertDoesNotExist()
+            }
+        } finally {
+            gate.complete(Unit)
+        }
+        awaitLabel("Saved reply").assertIsDisplayed()
+        avatar.assertIsDisplayed()
+        onIdle { mounted = false }
+        compose.waitForIdle()
+        compose.runWithManualClock {
+            onIdle { mounted = true }
+            compose.mainClock.advanceTimeByFrame()
+            avatar.assertIsDisplayed()
+            loading.assertDoesNotExist()
+        }
+    }
+
+    @Test
     fun pendingAndRejectedLocalMessagesDeduplicateByEventIdAndRetryOnlyWhenInteractive() {
         val localId = eventId(10)
         val service = IsolatedConversationService(initialEvents = emptyList())
