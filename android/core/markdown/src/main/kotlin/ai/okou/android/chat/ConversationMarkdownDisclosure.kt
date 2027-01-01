@@ -115,14 +115,22 @@ internal class DisclosureBoundaries(private val source: String) {
         val reader = SummaryReader(content, containers, this)
         var offset = start
         while (offset < source.length) {
-            // A possible wrapper only bounds lookahead. If the next section
-            // interrupts an inline token, let CommonMark finish its paragraph.
-            var end = if (hint == null) source.length else paragraphEnd(hint.range.last + 1)
-            if (end < source.length && !blankLine.matchesAt(source, end)) {
-                reader.read(offset, source.substring(offset, end), atSection = true)?.let {
+            // A wrapper can interrupt an inline token. Grow the lookahead geometrically
+            // at section boundaries, without crossing a blank line.
+            var end = source.length
+            var inspected = 0
+            val from = hint?.let { it.range.last + 1 } ?: source.length
+            for (boundary in paragraphBreak.findAll(source, from)) {
+                val limit = boundary.range.first
+                if (blankLine.matchesAt(source, limit)) {
+                    end = limit
+                    break
+                }
+                if (limit - offset < 2L * inspected) continue
+                reader.read(offset, source.substring(offset, limit), atSection = true)?.let {
                     return it
                 }
-                end = blankLine.find(source, end)?.range?.first ?: source.length
+                inspected = limit - offset
             }
             reader.read(offset, source.substring(offset, end))?.let {
                 return it

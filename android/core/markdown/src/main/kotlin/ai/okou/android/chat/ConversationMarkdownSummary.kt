@@ -63,8 +63,8 @@ private class LiteralBackticks(private val source: String) : InlineContentParser
             if (tag != null) depth = if (tag.value[1] == '/') maxOf(0, depth - 1) else depth + 1
         } else if (depth > 0) {
             scanner.matchMultiple('`')
-            val run = scanner.getSource(start, scanner.position())
-            return@InlineContentParser ParsedInline.of(Text(run.content), scanner.position())
+            // A literal key is complete even if the paragraph continues.
+            return@InlineContentParser ParsedInline.of(object : CustomNode() {}, scanner.position())
         }
         ParsedInline.none()
     }
@@ -88,10 +88,10 @@ private class SummaryMarkers(private val content: Int) : AbstractVisitor() {
     var lastHtmlLine = -1
     val codeSpans = mutableListOf<Code>()
     val blocks = mutableListOf<Int>()
-    private var unfinishedHtml = false
+    private var unfinishedInline = false
 
     val needsMoreInput: Boolean
-        get() = containerEnd == null && blocks.isEmpty() && (wrapper == null || unfinishedHtml)
+        get() = containerEnd == null && blocks.isEmpty() && (wrapper == null || unfinishedInline)
 
     override fun visit(node: HtmlInline) {
         if (wrapper != null || node.sourceSpans.first().inputIndex < content) return
@@ -100,8 +100,8 @@ private class SummaryMarkers(private val content: Int) : AbstractVisitor() {
     }
 
     override fun visit(node: Text) {
-        // A truncated comment or attribute leaves its opening '<' in plain text.
-        if (wrapper == null && '<' in node.literal) unfinishedHtml = true
+        // A truncated HTML token or code span leaves its opener in plain text.
+        if (wrapper == null && ('<' in node.literal || '`' in node.literal)) unfinishedInline = true
     }
 
     override fun visit(node: Code) {
@@ -129,8 +129,7 @@ internal class SummaryReader(
 
     fun read(start: Int, text: String, atSection: Boolean = false): SummaryHeader? {
         if (text.isBlank()) return null
-        val markers = titleMarkers(text, content - start)
-        if (atSection && markers.needsMoreInput) return null
+        val markers = titleMarkers(text, content - start, atSection) ?: return null
         for (code in markers.codeSpans) {
             val first = code.sourceSpans.first()
             boundaries.recordTitleCodeSpan(start, first, code.sourceSpans.last())
@@ -155,14 +154,14 @@ internal class SummaryReader(
         return SummaryHeader(offset + span.length, (content until offset).takeUnless { quoted })
     }
 
-    private fun titleMarkers(text: String, from: Int): SummaryMarkers {
+    private fun titleMarkers(text: String, from: Int, atSection: Boolean): SummaryMarkers? {
         val markers = parseMarkers(text, from)
         for (code in markers.codeSpans) {
             if (!summaryEnd.containsMatchIn(code.literal)) continue
             val end = boundaries.compactTitleEnd(text, code.sourceSpans, containers) ?: continue
             return parseMarkers(text.substring(0, end), from)
         }
-        return markers
+        return markers.takeUnless { atSection && it.needsMoreInput }
     }
 
     private fun parseMarkers(text: String, from: Int): SummaryMarkers {

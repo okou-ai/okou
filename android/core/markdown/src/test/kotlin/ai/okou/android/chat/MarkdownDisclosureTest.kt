@@ -132,6 +132,21 @@ class MarkdownDisclosureImageTest {
     }
 
     @Test
+    fun aStandaloneWrapperCannotInterruptAnInlineTitleExample() {
+        val example = "![Example](example.png)[^a]"
+        for (wrapper in
+            listOf(
+                "</details>",
+                "  </details>",
+                "<details><summary>Sample</summary>",
+                "<details><summary>Sample</summary>Demo</details>",
+            )) {
+            val title = "Use `</summary> or\n$wrapper\nand $example` here"
+            assertLiteralExample("<details><summary>$title</summary>\nKeep\n</details>", example)
+        }
+    }
+
+    @Test
     fun aQuotedDetailsEndAtTheLineBreakKeepsTheCodeExampleLiteral() {
         val image = "![Example](example.png)[^a]"
         val start = "<details><summary><b>Use</b> `"
