@@ -51,44 +51,57 @@ class WorkspaceConnectorPermissionsTest : SessionModelTestFixture() {
 
     @Test
     fun cachedStartupRefreshesOncePerRemoteChangeAndStopsOnWorkspaceSwitch() =
-        workspaceTest { session, resources, api ->
-            val first = session.readyWorkspace()
-            val realtime = resources.single().realtime
-            val editor = first.openPermissions()
-            assertEquals(null to null, api.syncReads.first())
-            val initial = api.syncReads.size
-            api.setFirewallGrant(CONNECTOR_CALENDAR, calendar, "deny")
-            realtime.invalidate(ChatChanges(connectorPermissions = true))
-            editor.awaitCalendar(false)
-            assertEquals(initial + 1, api.syncReads.size)
-            assertTrue(api.firewallReads.isEmpty())
+        ConnectorApiFixture().use { nextApi ->
+            nextApi.syncOrgId = "org-b"
+            nextApi.setFirewallGrant(CONNECTOR_CALENDAR, calendar, "deny")
+            workspaceTest(nextApi = nextApi) { session, resources, api ->
+                val first = session.readyWorkspace()
+                val realtime = resources.single().realtime
+                val editor = first.openPermissions()
+                assertEquals(null to null, api.syncReads.first())
+                val initial = api.syncReads.size
+                api.setFirewallGrant(CONNECTOR_CALENDAR, calendar, "deny")
+                realtime.invalidate(ChatChanges(connectorPermissions = true))
+                editor.awaitCalendar(false)
+                assertEquals(initial + 1, api.syncReads.size)
+                assertTrue(api.firewallReads.isEmpty())
 
-            api.setFirewallGrant(CONNECTOR_CALENDAR, calendar, "allow")
-            realtime.invalidate(ChatChanges(resync = true))
-            editor.awaitCalendar(true)
-            assertEquals(initial + 2, api.syncReads.size)
-            assertTrue(api.firewallReads.isEmpty())
+                api.setFirewallGrant(CONNECTOR_CALENDAR, calendar, "allow")
+                realtime.invalidate(ChatChanges(resync = true))
+                editor.awaitCalendar(true)
+                assertEquals(initial + 2, api.syncReads.size)
+                assertTrue(api.firewallReads.isEmpty())
 
-            api.syncOrgId = "org-b"
-            runStep { session.chooseWorkspace("org-b", session.uiState.value.generation) }
-            val second = session.readyWorkspace()
-            assertEquals("org-b", second.identity.workspaceId)
-            runStep { second.updates.foreground(true) }
-            val nextEditor = second.openPermissions()
-            val syncAfterSwitch = api.syncReads.size
-            api.setFirewallGrant(CONNECTOR_CALENDAR, calendar, "deny")
-            realtime.invalidate()
-            runStep {}
-            assertEquals(syncAfterSwitch, api.syncReads.size)
-            assertTrue(api.firewallReads.isEmpty())
-            resources.last().realtime.invalidate(ChatChanges(connectorPermissions = true))
-            nextEditor.awaitCalendar(false)
-            assertEquals(syncAfterSwitch + 1, api.syncReads.size)
-            assertTrue(api.firewallReads.isEmpty())
+                val retiredReads = api.syncReads.size
+                runStep { session.chooseWorkspace("org-b", session.uiState.value.generation) }
+                val second = session.readyWorkspace()
+                assertEquals("org-b", second.identity.workspaceId)
+                val nextEditor = second.openPermissions(allowed = false)
+
+                // The session is already foregrounded. Starting realtime requests another sync.
+                nextApi.setFirewallGrant(CONNECTOR_CALENDAR, calendar, "allow")
+                runStep { second.updates.foreground(true) }
+                nextEditor.awaitCalendar(true)
+                val syncAfterSwitch = nextApi.syncReads.size
+
+                nextApi.setFirewallGrant(CONNECTOR_CALENDAR, calendar, "deny")
+                runStep { realtime.invalidate() }
+                assertEquals(retiredReads, api.syncReads.size)
+                assertEquals(syncAfterSwitch, nextApi.syncReads.size)
+                assertTrue(api.firewallReads.isEmpty())
+                assertTrue(nextApi.firewallReads.isEmpty())
+
+                resources.last().realtime.invalidate(ChatChanges(connectorPermissions = true))
+                nextEditor.awaitCalendar(false)
+                assertEquals(syncAfterSwitch + 1, nextApi.syncReads.size)
+                assertEquals(retiredReads, api.syncReads.size)
+                assertTrue(nextApi.firewallReads.isEmpty())
+            }
         }
 
     private fun workspaceTest(
         syncPage: String? = null,
+        nextApi: ConnectorApiFixture? = null,
         exercise: suspend TestScope.(SessionModel, List<Resource>, ConnectorApiFixture) -> Unit,
     ) {
         val verification = CompletableDeferred<Unit>()
@@ -98,7 +111,12 @@ class WorkspaceConnectorPermissionsTest : SessionModelTestFixture() {
             api.setFirewallGrant(CONNECTOR_CALENDAR, calendar, "allow")
             check(
                 auth,
-                configure = { resource -> resource.connectors = api.service },
+                configure = { resource ->
+                    resource.connectors =
+                        if (resource.identity.workspaceId == "org-b") {
+                            requireNotNull(nextApi).service
+                        } else api.service
+                },
                 extraScopes = { jobs },
             ) { session, resources ->
                 runCurrent()
@@ -113,13 +131,13 @@ class WorkspaceConnectorPermissionsTest : SessionModelTestFixture() {
         }
     }
 
-    private suspend fun ReadyWorkspace.openPermissions(): ConnectorModel {
+    private suspend fun ReadyWorkspace.openPermissions(allowed: Boolean = true): ConnectorModel {
         val editor = checkNotNull(connectors)
         jobs += editor.viewModelScope.coroutineContext.job
         editor.setOpen(true, loadBrowse = false)
         editor.select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
         editor.showPermissions()
-        editor.awaitCalendar(true)
+        editor.awaitCalendar(allowed)
         return editor
     }
 
