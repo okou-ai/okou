@@ -341,7 +341,7 @@ fun ChatListPaneFeedback(
                             !list.needsProjectsToConfirmEmptyInbox(list.acceptedNewChats)
                     }
                     ?.let {
-                        retryError(it, R.string.chat_metadata_unavailable, chats::retryListReads)
+                        retryError(it, R.string.chat_metadata_unavailable, chats::refreshMetadata)
                     },
                 list.projectList.organizationFailure
                     ?.takeIf { showChatList }

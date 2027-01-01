@@ -218,8 +218,8 @@ one, visible without a notice when background refreshes fail together.
 
 - **Android** continues automatic retries for recoverable failures. Keep the
   first-load error when the active filter lacks required data. If personal
-  chats are visible but Projects have never loaded, offer `Retry` for the
-  missing project information. In any filter, offer `Retry` if the app
+  chats are visible but project information is unavailable, offer `Retry`
+  to reload only Projects. In any filter, offer `Retry` if the app
   cannot refresh unread status after a successful `Mark all as read`.
   Keep that offer across filter changes until dismissal, recovery or leaving
   the list. This `Retry` checks only unread status. If the check fails again,

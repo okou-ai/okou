@@ -98,6 +98,39 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
     }
 
     @Test
+    fun retryingMissingProjectsPreservesChatAndUnreadServerWaits() {
+        val fixture = startList().fixture
+        val projectEvents = fixture.projectEvents
+        val listReads = AtomicInteger()
+        val indicatorReads = AtomicInteger()
+        fixture.events = {
+            listReads.incrementAndGet()
+            httpStatusResponse(429, retryAfter = "60")
+        }
+        fixture.indicators = {
+            indicatorReads.incrementAndGet()
+            httpStatusResponse(429, retryAfter = "60")
+        }
+        fixture.projectEvents = { httpStatusResponse(404) }
+        refreshWorkspaceChats()
+        waitList {
+            it.listReadFailure == ChatListReadFailure.Retrying &&
+                it.projectsPhase == ChatReadPhase.Failed &&
+                indicatorReads.get() > 0
+        }
+        val failure = listFeedback(str(ChatListR.string.chat_metadata_unavailable))
+        awaitMatch(failure).assertIsDisplayed()
+
+        fixture.projectEvents = projectEvents
+        node(listFeedback("Retry")).performClick()
+        waitList { it.projectsPhase == ChatReadPhase.Ready }
+        text("Research").assertIsDisplayed()
+        node(failure).assertDoesNotExist()
+        assertEquals(1, listReads.get())
+        assertEquals(1, indicatorReads.get())
+    }
+
+    @Test
     fun markAllReadConfirmationCanBeRetriedBeforeTheFirstChatListLoads() {
         val app = chatApp
         val writes = AtomicInteger()

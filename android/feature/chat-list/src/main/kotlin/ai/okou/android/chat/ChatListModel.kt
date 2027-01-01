@@ -1981,7 +1981,7 @@ class ChatListModel(
     }
 
     fun refreshMetadata() {
-        if (!current()) return
+        if (!current() || !remoteAccessVerified()) return
         projectOwner.refresh()
     }
 
