@@ -142,10 +142,7 @@ export function modelProviderPermissionManifest(
   }
 
   const firewalls = [firewall];
-  if (
-    providerType === "claude-code-oauth-token" &&
-    modelProvider.subscriptionAccountId
-  ) {
+  if (modelProvider.type === "claude-code-oauth-token") {
     firewalls.push(CLAUDE_CODE_USAGE_FIREWALL);
   }
   const networkPolicies: NetworkPolicies = {};

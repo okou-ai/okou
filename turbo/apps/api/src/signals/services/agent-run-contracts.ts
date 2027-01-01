@@ -14,7 +14,6 @@ import type { BuiltInModelRuntimeRoute } from "./built-in-model-runtime-route.se
 
 export interface ResolvedModelProviderEnvironment {
   readonly piModelConfig?: PiModelConfig;
-  readonly subscriptionAccountId: string | null;
   readonly codexMemberDigest?: string;
   readonly type: ModelProviderType;
   readonly concreteType?: ModelProviderType;

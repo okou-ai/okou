@@ -100,7 +100,6 @@ export function prepareSubscriptionModelEnvironment(
     environment,
   });
   return {
-    subscriptionAccountId: source.identity.accountId,
     ...(source.identity.codexMemberDigest
       ? { codexMemberDigest: source.identity.codexMemberDigest }
       : {}),
@@ -153,7 +152,6 @@ export function prepareManagedModelEnvironment(
     environment,
   });
   return {
-    subscriptionAccountId: null,
     type: "built-in",
     concreteType: route.providerType,
     environment,

@@ -65,6 +65,10 @@ describe("Runner built-in and personal dispatch", () => {
       const execution = await owner.executionInput(run.runId);
 
       expect(execution.cliAgentType).toBe("pi");
+      expect(execution.subscriptionUsageIdentity).toStrictEqual({
+        userId: actor.userId,
+        orgId: actor.orgId,
+      });
       expect(execution.piModelConfig).toMatchObject({
         provider: "openrouter",
         model: AUTO_RUN_UPSTREAM_MODEL,
@@ -121,14 +125,12 @@ describe("Runner built-in and personal dispatch", () => {
         {
           ...managedAuthBody,
           secretConnectorMap: {
-            OPENROUTER_API_KEY: "codex-oauth-token",
+            OPENROUTER_API_KEY: "github",
           },
           secretConnectorMetadataMap: {
             OPENROUTER_API_KEY: {
-              sourceType: "model-provider",
-              sourceUserId: actor.userId,
+              sourceType: "connector",
               sourceId: randomUUID(),
-              metadataKey: "codex-oauth-token",
             },
           },
         },
