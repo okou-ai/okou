@@ -820,7 +820,8 @@ test("Sustained status failures are reported once and incomplete snapshots prese
     }
     return HttpResponse.error();
   };
-  window.dispatchEvent(new Event("online"));
+  visibility.changeTo("hidden");
+  visibility.changeTo("visible");
   await stillOffline.promise;
   respond = () => {
     return HttpResponse.json({
@@ -834,7 +835,8 @@ test("Sustained status failures are reported once and incomplete snapshots prese
       },
     });
   };
-  window.dispatchEvent(new Event("online"));
+  visibility.changeTo("hidden");
+  visibility.changeTo("visible");
   await screen.findByText("Payments delayed");
   expect(sentry.reports).toHaveLength(1);
   visibility.changeTo("hidden");

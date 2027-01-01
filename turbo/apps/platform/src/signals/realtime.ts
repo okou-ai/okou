@@ -5,7 +5,7 @@ import {
   sessionOutputChannelName,
 } from "@okouai/api-contracts/validators/realtime";
 import { serviceStatusChannel } from "@okouai/api-contracts/validators/service-status";
-import type { ChannelStateChange, InboundMessage, RealtimeChannel } from "ably";
+import type { InboundMessage, RealtimeChannel } from "ably";
 import { command, computed, state, type Command } from "ccstate";
 import {
   createAblyAuthCallback,
@@ -221,22 +221,6 @@ function setupForegroundPresence(
   const onVisibility = () => {
     sync(document.visibilityState === "visible");
   };
-  const onAttached = (change: ChannelStateChange) => {
-    if (
-      change.current === "attached" &&
-      document.visibilityState === "visible"
-    ) {
-      sync(true);
-    }
-  };
-  channel.on(onAttached);
-  signal.addEventListener(
-    "abort",
-    () => {
-      channel.off(onAttached);
-    },
-    { once: true },
-  );
   document.addEventListener("visibilitychange", onVisibility, { signal });
   window.addEventListener("pageshow", onVisibility, { signal });
   window.addEventListener(

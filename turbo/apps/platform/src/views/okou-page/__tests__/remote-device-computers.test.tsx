@@ -110,7 +110,6 @@ async function savePersonalComputer() {
       if (query.since === 1) {
         await resumed.promise;
       }
-      removed = query.since === 2;
       return respond(200, {
         userId: "test-user-123",
         orgId: "org_default",
@@ -137,28 +136,35 @@ async function savePersonalComputer() {
   await findFastControl("link", /Studio Mac.*Online/);
   first.dispose();
   cleanup();
-  return { path, requests, resumed };
+  return {
+    path,
+    requests,
+    resumed,
+    replaceComputer() {
+      removed = true;
+      context.mocks.ably.trigger("remoteDevicesChanged");
+    },
+  };
 }
 
 test("personal titles survive a restart, replay renames, and require a current connection", async () => {
-  const { path, requests, resumed } = await savePersonalComputer();
+  const { path, replaceComputer, resumed } = await savePersonalComputer();
   await setupPage({ context, path });
   const saved = await screen.findByText("Studio Mac");
   expect(saved.closest("a,button")).toBeNull();
   resumed.resolve();
   await findFastControl("link", /Office Mac.*Online/);
-  fireEvent(window, new Event("online"));
+  replaceComputer();
   await waitFor(() => {
-    expect(requests).toStrictEqual([undefined, 1, 2]);
+    expect(screen.queryByText("Office Mac")).not.toBeInTheDocument();
   });
-  context.mocks.ably.trigger("computerUseHostsChanged");
   click(await findFastControl("tab", /Shared with me\s*1/));
   await screen.findByText("Team Mac");
   expect(screen.queryByText("Office Mac")).not.toBeInTheDocument();
 });
 
 test.each(["readonly", "readwrite"] as const)(
-  "reconnecting replays the rename after an interrupted %s device transaction",
+  "a device notification replays the rename after an interrupted %s device transaction",
   async (mode) => {
     const interrupted = context.mocks.deferred<void>();
     const transaction = IDBDatabase.prototype.transaction;
@@ -184,18 +190,18 @@ test.each(["readonly", "readwrite"] as const)(
     const { path, requests, resumed } = await savePersonalComputer();
     interrupt = true;
     await setupPage({ context, path });
-    async function reconnect() {
+    async function notifyAfterInterruption() {
       await interrupted.promise;
-      fireEvent(window, new Event("online"));
+      context.mocks.ably.trigger("remoteDevicesChanged");
     }
     if (mode === "readonly") {
-      await reconnect();
+      await notifyAfterInterruption();
     }
     const saved = await screen.findByText("Studio Mac");
     expect(saved.closest("a,button")).toBeNull();
     resumed.resolve();
     if (mode === "readwrite") {
-      await reconnect();
+      await notifyAfterInterruption();
     }
     await findFastControl("link", /Office Mac.*Online/);
     expect(requests).toStrictEqual(

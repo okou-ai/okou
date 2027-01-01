@@ -186,7 +186,6 @@ export const setupServiceStatus$ = command(
     const refresh = onDomEventFn(async () => {
       await set(refreshServiceStatus$, signal);
     });
-    window.addEventListener("online", refresh, { signal });
     window.addEventListener(
       "pageshow",
       (event) => {

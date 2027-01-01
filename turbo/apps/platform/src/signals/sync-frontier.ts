@@ -12,7 +12,6 @@ import {
 import { chatDatabaseReady$ } from "./chat-database/signals.ts";
 import { startChatEventWarming$ } from "./chat-database/realtime.ts";
 import {
-  catchUpChatThreadEventSourceWithFrontier$,
   hydrateChatThreadEventCache$,
   initializeChatThreadEventSourceWithFrontier$,
 } from "./chat-page/chat-thread-event-sourcing.ts";
@@ -30,15 +29,8 @@ import {
 import {
   hydrateProjectEventCache$,
   initializeProjectEventSourceWithFrontier$,
-  syncProjectsWithFrontier$,
 } from "./projects/projects.ts";
-import {
-  detach,
-  onDomEventFn,
-  Reason,
-  resetSignal,
-  throwIfAbort,
-} from "./utils.ts";
+import { throwIfAbort } from "./utils.ts";
 
 interface FrontierCursors {
   readonly chatThreads?: number;
@@ -73,7 +65,6 @@ function buildFrontierQuery(cursors: FrontierCursors) {
 }
 
 const activeStartupFrontier$ = state<Promise<void> | null>(null);
-const resetOnlineRecheck$ = resetSignal();
 
 interface ReadCursorsResult {
   readonly cursors: FrontierCursors;
@@ -139,30 +130,19 @@ const applyFrontier$ = command(
   async (
     { set },
     frontier: SyncFrontierResponse,
-    mode: "initial" | "recheck",
     computersReady: boolean,
     signal: AbortSignal,
   ): Promise<void> => {
-    const chatSync =
-      mode === "initial"
-        ? set(
-            initializeChatThreadEventSourceWithFrontier$,
-            frontier.chatThreads,
-            signal,
-          )
-        : set(
-            catchUpChatThreadEventSourceWithFrontier$,
-            frontier.chatThreads,
-            signal,
-          );
-    const projectSync =
-      mode === "initial"
-        ? set(
-            initializeProjectEventSourceWithFrontier$,
-            frontier.projects,
-            signal,
-          )
-        : set(syncProjectsWithFrontier$, frontier.projects, signal);
+    const chatSync = set(
+      initializeChatThreadEventSourceWithFrontier$,
+      frontier.chatThreads,
+      signal,
+    );
+    const projectSync = set(
+      initializeProjectEventSourceWithFrontier$,
+      frontier.projects,
+      signal,
+    );
     set(applyConnectorFrontier$, {
       accounts: frontier.connectorAccounts,
       permissions: frontier.connectorPermissions,
@@ -183,20 +163,6 @@ const applyFrontier$ = command(
       ),
     ]);
     signal.throwIfAborted();
-  },
-);
-
-const recheckSyncFrontier$ = command(
-  async ({ set }, parent: AbortSignal): Promise<void> => {
-    const signal = set(resetOnlineRecheck$, parent);
-    const { cursors, computersReady } = await set(readCursors$, signal);
-    signal.throwIfAborted();
-    const frontier = await set(fetchFrontier$, cursors, signal);
-    signal.throwIfAborted();
-    if (!frontier) {
-      return;
-    }
-    await set(applyFrontier$, frontier, "recheck", computersReady, signal);
   },
 );
 
@@ -221,13 +187,13 @@ export const runSyncFrontier$ = command(
       set(retireComputers$);
       return;
     }
-    await set(applyFrontier$, frontier, "initial", computersReady, signal);
+    await set(applyFrontier$, frontier, computersReady, signal);
     signal.throwIfAborted();
     set(startChatEventWarming$, signal);
   },
 );
 
-/** Run one unified startup sync frontier check and recheck on browser reconnect. */
+/** Share one startup sync frontier check across readers for the active member. */
 export const startSyncFrontier$ = command(
   ({ set }, member: Promise<boolean>, signal: AbortSignal): Promise<void> => {
     const run = (async (): Promise<void> => {
@@ -238,18 +204,6 @@ export const startSyncFrontier$ = command(
         return;
       }
       await set(runSyncFrontier$, signal);
-      signal.throwIfAborted();
-      window.addEventListener(
-        "online",
-        onDomEventFn(() => {
-          detach(
-            set(recheckSyncFrontier$, signal),
-            Reason.Daemon,
-            "sync frontier reconnect",
-          );
-        }),
-        { signal },
-      );
     })();
     set(activeStartupFrontier$, run);
     signal.addEventListener(
