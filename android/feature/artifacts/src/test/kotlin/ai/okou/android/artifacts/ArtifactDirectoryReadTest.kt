@@ -3,9 +3,12 @@ package ai.okou.android.artifacts
 import ai.okou.android.RequestBarrier
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.OkouJson
+import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2
+import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2Kind
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPage
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPageFavorites
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPageFavoritesUpsertsItem
+import ai.okou.android.api.generated.artifacts.ArtifactSyncPageUpsertsItem
 import ai.okou.android.cache.AuthorizedSnapshotFile
 import ai.okou.android.cache.WorkspaceSnapshot
 import ai.okou.android.requireRequest
@@ -46,18 +49,26 @@ class ArtifactDirectoryReadTest {
     private val serializer = ArtifactSyncPage.serializer()
     private val path = "/api/artifacts/sync"
     private val id = "10000000-1000-4000-8000-000000000010"
+    private val otherId = "10000000-1000-4000-8000-000000000011"
     private val favorites = ArtifactSyncPageFavorites(true, 0, false, emptyList(), emptyList())
     private val photo =
-        OkouJson.decodeFromString<ArtifactSyncPage>(
-            """{"userId":"me","orgId":"org","reset":true,"more":false,"throughSeq":1,
-            "upserts":[{"threadId":"$TEST_CHAT_PERSONAL","artifact":{
-            "id":"$id","kind":"file","title":"Photo","thumbnail":null,
-            "createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z"}}],
-            "deletes":[]}""",
-        )
+        ArtifactSyncPage("me", "org", true, 1, false, listOf(fileRow(id, "Photo")), emptyList())
     private val foreground = MutableStateFlow(true)
     private val invalidations = MutableSharedFlow<Unit>()
     private val published = Channel<Unit>(Channel.UNLIMITED)
+
+    private fun fileRow(id: String, title: String) =
+        ArtifactSyncPageUpsertsItem(
+            TEST_CHAT_PERSONAL,
+            ArtifactCatalogArtifactsItemVariant2(
+                id = id,
+                kind = ArtifactCatalogArtifactsItemVariant2Kind.FILE,
+                title = title,
+                thumbnail = null,
+                createdAt = "2026-04-01T12:00:00.000Z",
+                updatedAt = "2026-04-01T12:00:00.000Z",
+            ),
+        )
 
     private fun ArtifactSyncPage.response() =
         OkouJson.encodeToString(serializer, this).toJsonResponse()
@@ -102,6 +113,7 @@ class ArtifactDirectoryReadTest {
                             ArtifactMentionContext(mapOf(TEST_CHAT_PERSONAL to "Personal"))
                         }
                     }
+                val notes = fileRow(otherId, "Notes")
                 val last = RequestBarrier()
                 api.onPath(path) { request ->
                     if (request.requestUrl?.queryParameter("since") == null) {
@@ -112,7 +124,7 @@ class ArtifactDirectoryReadTest {
                             .copy(
                                 reset = false,
                                 throughSeq = 2,
-                                upserts = emptyList(),
+                                upserts = listOf(notes),
                                 favorites = favorites.copy(reset = false),
                             )
                             .response()
@@ -126,7 +138,10 @@ class ArtifactDirectoryReadTest {
                         assertNull(cache.read(serializer))
                     }
                     published.receive()
-                    assertEquals("Photo", list.await().items.single().title)
+                    assertEquals(
+                        listOf("Notes", "Photo"),
+                        list.await().items.map { it.title }.sorted(),
+                    )
                     assertEquals("Personal", mentions.await().single().sourceChatTitle)
                     assertTrue(
                         service
@@ -136,7 +151,11 @@ class ArtifactDirectoryReadTest {
                     val stale = runCatching { service.page(ArtifactQuery(), "old-server-cursor") }
                     assertTrue(stale.exceptionOrNull() is ApiFailure.IncompatibleResponse)
                     assertEquals(
-                        photo.copy(throughSeq = 2, favorites = favorites),
+                        photo.copy(
+                            throughSeq = 2,
+                            upserts = photo.upserts + notes,
+                            favorites = favorites,
+                        ),
                         cache.read(serializer),
                     )
                     api.server.requireRequest("GET", "$path?favoritesSince=-1")
@@ -196,7 +215,7 @@ class ArtifactDirectoryReadTest {
                 val delta = photo.copy(reset = false, upserts = emptyList())
                 val relations = favorites.copy(reset = false)
                 val shared =
-                    ArtifactSyncPageFavoritesUpsertsItem("shared", "2026-12-01T00:00:00.000000Z")
+                    ArtifactSyncPageFavoritesUpsertsItem(otherId, "2026-12-01T00:00:00.000000Z")
                 val star = ArtifactSyncPageFavoritesUpsertsItem(id, "2026-12-02T00:00:00.000000Z")
                 api.onPath(path) { request ->
                     val page =
