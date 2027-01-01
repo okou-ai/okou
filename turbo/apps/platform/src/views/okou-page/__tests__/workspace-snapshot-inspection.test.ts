@@ -149,3 +149,171 @@ test("A reopened workspace shows its downloaded conversation before a later rena
   expect(renamed.getAttribute("href")).toContain(thread.id);
   expect(queryFastControl("link", thread.title!)).toBeNull();
 });
+
+function timedChatListEvent(
+  caseId: number,
+  sequence: number,
+  kind: "created" | "renamed",
+  threadId: string,
+  title: string,
+) {
+  return chatListEvent(caseId, sequence, kind, threadId, {
+    title,
+    createdAt: new Date(Date.UTC(2026, 7, 1, 1, 0, sequence)).toISOString(),
+  });
+}
+
+test("A long thread event log without a server snapshot skips full replay and repeated snapshot probes", async () => {
+  const thread = chatListThread(61, "Field log 1");
+  const events = [
+    timedChatListEvent(861, 1, "created", thread.id, "Field log 1"),
+    ...Array.from({ length: 100 }, (_, index) => {
+      const seqId = index + 2;
+      return timedChatListEvent(
+        861,
+        seqId,
+        "renamed",
+        thread.id,
+        `Field log ${seqId}`,
+      );
+    }),
+  ];
+  let snapshotCalls = 0;
+  const eventCursors: (number | undefined)[] = [];
+  installChatListStream(context, { caseId: 861, snapshot: [] });
+  context.mocks.api(chatThreadsContract.snapshot, ({ respond }) => {
+    snapshotCalls += 1;
+    return respond(200, {
+      chatThreads: [],
+      latestEventId: null,
+      latestSeqId: null,
+    });
+  });
+  context.mocks.api(chatThreadsContract.events, ({ query, respond }) => {
+    eventCursors.push(query.sinceSeqId);
+    const sinceSeqId = query.sinceSeqId ?? 0;
+    return respond(200, {
+      events: events.filter((event) => {
+        return event.seqId > sinceSeqId;
+      }),
+      hasMore: false,
+    });
+  });
+  await setupPage({ context, path: "/" });
+  await expect(
+    findFastControl("link", "Field log 101"),
+  ).resolves.toBeInTheDocument();
+  expect(snapshotCalls).toBe(1);
+  expect(eventCursors).toStrictEqual([undefined]);
+
+  events.push(
+    timedChatListEvent(861, 102, "renamed", thread.id, "Field log 102"),
+  );
+  context.mocks.ably.trigger("threadListChanged");
+  await expect(
+    findFastControl("link", "Field log 102"),
+  ).resolves.toBeInTheDocument();
+  expect(snapshotCalls).toBe(2);
+  expect(eventCursors).toStrictEqual([undefined, 101]);
+
+  events.push(
+    timedChatListEvent(861, 103, "renamed", thread.id, "Field log 103"),
+  );
+  context.mocks.ably.trigger("threadListChanged");
+  await expect(
+    findFastControl("link", "Field log 103"),
+  ).resolves.toBeInTheDocument();
+  expect(snapshotCalls).toBe(2);
+  expect(eventCursors).toStrictEqual([undefined, 101, 102]);
+});
+
+test("A long thread event log skips unchanged snapshot archives and rebases when a newer snapshot arrives", async () => {
+  const thread = chatListThread(62, "Coast log 1");
+  const archiveV1 =
+    "https://r2.example.com/snapshot/coast-v1.json?signature=v1";
+  const archiveV2 =
+    "https://r2.example.com/snapshot/coast-v2.json?signature=v2";
+  let serverSnapshot = {
+    url: archiveV1,
+    latestSeqId: 1,
+    latestEventId: crypto.randomUUID(),
+  };
+  const events = Array.from({ length: 100 }, (_, index) => {
+    const seqId = index + 2;
+    return timedChatListEvent(
+      862,
+      seqId,
+      "renamed",
+      thread.id,
+      `Coast log ${seqId}`,
+    );
+  });
+  const archiveFetches: string[] = [];
+  const eventCursors: (number | undefined)[] = [];
+  installChatListStream(context, { caseId: 862, snapshot: [] });
+  context.mocks.api(chatThreadsContract.snapshot, ({ respond }) => {
+    return respond(200, {
+      ...serverSnapshot,
+      expiresInSeconds: 300,
+    });
+  });
+  context.mocks.http.get(archiveV1.split("?")[0]!, () => {
+    archiveFetches.push("v1");
+    return Response.json({ chatThreads: [thread] });
+  });
+  context.mocks.http.get(archiveV2.split("?")[0]!, () => {
+    archiveFetches.push("v2");
+    return Response.json({
+      chatThreads: [{ ...thread, title: "Compacted log 205" }],
+    });
+  });
+  context.mocks.api(chatThreadsContract.events, ({ query, respond }) => {
+    eventCursors.push(query.sinceSeqId);
+    const sinceSeqId = query.sinceSeqId ?? 0;
+    return respond(200, {
+      events: events.filter((event) => {
+        return event.seqId > sinceSeqId;
+      }),
+      hasMore: false,
+    });
+  });
+  await setupPage({ context, path: "/" });
+  await expect(
+    findFastControl("link", "Coast log 101"),
+  ).resolves.toBeInTheDocument();
+  expect(archiveFetches).toStrictEqual(["v1"]);
+  expect(eventCursors).toStrictEqual([1]);
+
+  events.push(
+    timedChatListEvent(862, 102, "renamed", thread.id, "Coast log 102"),
+  );
+  context.mocks.ably.trigger("threadListChanged");
+  await expect(
+    findFastControl("link", "Coast log 102"),
+  ).resolves.toBeInTheDocument();
+  expect(archiveFetches).toStrictEqual(["v1"]);
+  expect(eventCursors).toStrictEqual([1, 101]);
+
+  for (let seqId = 103; seqId <= 206; seqId += 1) {
+    events.push(
+      timedChatListEvent(
+        862,
+        seqId,
+        "renamed",
+        thread.id,
+        `Compacted log ${seqId}`,
+      ),
+    );
+  }
+  serverSnapshot = {
+    url: archiveV2,
+    latestSeqId: 205,
+    latestEventId: crypto.randomUUID(),
+  };
+  context.mocks.ably.trigger("threadListChanged");
+  await expect(
+    findFastControl("link", "Compacted log 206"),
+  ).resolves.toBeInTheDocument();
+  expect(archiveFetches).toStrictEqual(["v1", "v2"]);
+  expect(eventCursors).toStrictEqual([1, 101, 102, 205]);
+});

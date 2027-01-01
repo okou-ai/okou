@@ -115,8 +115,9 @@ internal fun Modifier.okouSkeletonSurface(
     fill: Color,
     cornerRadius: Dp,
     ground: Color = MaterialTheme.colorScheme.background,
+    shimmer: Boolean = true,
 ): Modifier {
-    val animate = rememberAnimationActive()
+    val animate = shimmer && rememberAnimationActive()
     return this.then(
         OkouShimmerElement(
             ground = ground,
