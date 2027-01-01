@@ -12,6 +12,13 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [4.5.8](https://github.com/okou-ai/okou/compare/api-v4.5.7...api-v4.5.8) (2027-01-01)
+
+
+### Bug Fixes
+
+* **api:** raise the web app minimum version to 1.17.0 ([#62037](https://github.com/okou-ai/okou/issues/62037)) ([c89ed23](https://github.com/okou-ai/okou/commit/c89ed23beb319d6b011085a04155d86835e39415))
+
 ## [4.5.7](https://github.com/okou-ai/okou/compare/api-v4.5.6...api-v4.5.7) (2027-01-01)
 
 
