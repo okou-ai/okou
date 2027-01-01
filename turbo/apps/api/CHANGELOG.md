@@ -12,6 +12,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [4.7.2](https://github.com/okou-ai/okou/compare/api-v4.7.1...api-v4.7.2) (2027-01-01)
+
+
+### Refactoring
+
+* **api:** remove subscription ownership from connector metadata ([#62080](https://github.com/okou-ai/okou/issues/62080)) ([b5f5b82](https://github.com/okou-ai/okou/commit/b5f5b82c52730aca93b7d8a9000b4827bb1ac894))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.6.2
+    * @okouai/core bumped to 8.1083.11
+    * @okouai/db bumped to 3.66.23
+    * @okouai/pi-agent-runtime bumped to 1.59.140
+
 ## [4.7.1](https://github.com/okou-ai/okou/compare/api-v4.7.0...api-v4.7.1) (2027-01-01)
 
 

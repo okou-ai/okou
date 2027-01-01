@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.61.1](https://github.com/okou-ai/okou/compare/okou-node-v1.61.0...okou-node-v1.61.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **okou-node:** make local_desktop pass strict clippy on non-linux ([#62122](https://github.com/okou-ai/okou/issues/62122)) ([9eecdb9](https://github.com/okou-ai/okou/commit/9eecdb9ebc65343c53c0cfc507321f503f330b3f)) [#61853](https://github.com/okou-ai/okou/issues/61853)
+
 ## [1.61.0](https://github.com/okou-ai/okou/compare/okou-node-v1.60.2...okou-node-v1.61.0) (2027-01-01)
 
 

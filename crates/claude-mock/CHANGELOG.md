@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.23.57](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.56...claude-mock-v0.23.57) (2027-01-01)
+
 ## [0.23.56](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.55...claude-mock-v0.23.56) (2026-12-31)
 
 ## [0.23.55](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.54...claude-mock-v0.23.55) (2026-12-31)
