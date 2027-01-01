@@ -13,6 +13,7 @@ import { updateDocumentTitle$ } from "../document-title.ts";
 import { updatePage$ } from "../react-router.ts";
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import { subscribeBuiltinConnectorChanges$ } from "../external/connectors.ts";
+import { syncComputersPagePresence$ } from "../okou-page/settings/connector-directory-route.ts";
 import { openLinkedCustomConnector$ } from "../okou-page/settings/custom-connectors.ts";
 
 const onStandalonePresence$ = command(
@@ -58,6 +59,8 @@ const showConnectors$ = command(({ get, set }, signal: AbortSignal) => {
   const standaloneDeviceId = terminal ?? agent ?? desktop;
   if (standaloneDeviceId) {
     set(standalonePresence.watch$, standaloneDeviceId, signal);
+  } else {
+    set(syncComputersPagePresence$, signal);
   }
   if (terminal) {
     set(standaloneTerminal.open$, terminal, signal);

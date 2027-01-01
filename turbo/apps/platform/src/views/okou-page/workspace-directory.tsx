@@ -22,6 +22,7 @@ import {
   useLastLoadable,
   useLastResolved,
   useLoadable,
+  useLoadableState,
   useSet,
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -39,7 +40,10 @@ import {
 import { ComputerPresenceBadge } from "./computer-identity.tsx";
 import { controlPolicy } from "../../signals/remote-devices.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
-import { computerUpdates$ } from "../../signals/computer-updates.ts";
+import {
+  computerUpdates$,
+  type ComputerUpdate,
+} from "../../signals/computer-updates.ts";
 import { ComputerUpdatesDialog } from "./computer-updates-dialog.tsx";
 import { WorkspaceConnectorPicker } from "./workspace-connector-picker.tsx";
 import {
@@ -451,12 +455,12 @@ function SharedDevicesSection({
 }) {
   const filter = useGet(directoryFilter$);
   const { t } = useTranslation();
-  const load = useLoadable(sharedDevices$);
+  const status = useLoadableState(sharedDevices$);
   const devices = useLastResolved(sharedDevices$);
   if (filter !== "all" && filter !== "shared" && filter !== "unpaired") {
     return null;
   }
-  if (load.state === "loading" && !devices) {
+  if (status === "loading" && !devices) {
     return (
       <div
         role="status"
@@ -484,7 +488,7 @@ function SharedDevicesSection({
       </div>
     );
   }
-  if (load.state === "hasError" && !devices) {
+  if (status === "hasError" && !devices) {
     return filter === "shared" ? <DirectoryUnavailable /> : null;
   }
   const items = (devices ?? []).filter((item) => {
@@ -542,9 +546,11 @@ function filterOwnedRows(
 function OwnedDevicesSection({
   term,
   open,
+  updates,
 }: {
   readonly term: string;
   readonly open: (resource: DirectoryResource) => void;
+  readonly updates: ReadonlyMap<string, ComputerUpdate> | undefined;
 }) {
   const filter = useGet(directoryFilter$);
   const { t } = useTranslation();
@@ -552,7 +558,6 @@ function OwnedDevicesSection({
   const ownedLoad = useLastLoadable(ownedLiveById$);
   const ownedLive = useLastResolved(ownedLiveById$);
   const onlineMap = useGet(deviceSidebarPresence.onlineMap$);
-  const updateList = useLastLoadable(computerUpdates$);
   if (filter === "shared") {
     return null;
   }
@@ -567,7 +572,6 @@ function OwnedDevicesSection({
   if (ownedLoad.state === "hasError" && (ownedAuthError || !savedRows.length)) {
     return <DirectoryUnavailable />;
   }
-  const updates = updateList.state === "hasData" ? updateList.data : undefined;
   const ownedItems = filterOwnedRows(savedRows, {
     filter,
     term,
@@ -633,9 +637,10 @@ function DeviceRows() {
       <DirectorySkeleton variant="devices" />
     );
   }
+  const updates = updateList.state === "hasData" ? updateList.data : undefined;
   return (
     <DirectoryScroll>
-      <OwnedDevicesSection term={term} open={open} />
+      <OwnedDevicesSection term={term} open={open} updates={updates} />
       <SharedDevicesSection term={term} open={open} />
     </DirectoryScroll>
   );

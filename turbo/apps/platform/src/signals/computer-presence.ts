@@ -4,12 +4,8 @@ import type {
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { command, computed, state, type Command } from "ccstate";
 import { setAblyPresenceLoop$ } from "./realtime.ts";
-import {
-  registerOwnedComputersListener$,
-  syncedComputers$,
-} from "./owned-computers.ts";
-import { authenticatedSessionKey$ } from "./auth.ts";
-import { detach, onDomEventFn, onRef, Reason, resetSignal } from "./utils.ts";
+import { registerOwnedComputersListener$ } from "./owned-computers.ts";
+import { onDomEventFn, resetSignal } from "./utils.ts";
 
 function sameTarget(
   a: RemotePresenceTarget | null,
@@ -99,20 +95,6 @@ function findDevicePresenceTarget(
   })?.presence;
 }
 
-function createInitialSync(
-  reconcile$: Command<void, [readonly RemoteDirectoryDevice[], AbortSignal]>,
-) {
-  return command(async ({ get, set }, signal: AbortSignal) => {
-    const read = get(syncedComputers$);
-    if (!read || read.key !== get(authenticatedSessionKey$)) {
-      return;
-    }
-    const devices = await read.result;
-    signal.throwIfAborted();
-    set(reconcile$, devices, signal);
-  });
-}
-
 /**
  * Independent Ably Presence pool owned by one device list surface (e.g. the
  * Device sidebar, Computers page, or Computers panel). Subscribes only while
@@ -177,8 +159,6 @@ export function createDevicePresenceScope() {
     },
   );
 
-  const syncInitial$ = createInitialSync(reconcile$);
-
   const onVisibility$ = command(({ get, set }, parent: AbortSignal) => {
     if (document.hidden) {
       set(suspended$, true);
@@ -232,14 +212,7 @@ export function createDevicePresenceScope() {
       { signal },
     );
     set(registerOwnedComputersListener$, reconcile$, signal);
-    detach(set(syncInitial$, signal), Reason.Daemon, "device presence sync");
   });
-
-  const mountRef$ = onRef(
-    command(({ set }, _el: HTMLElement, signal: AbortSignal) => {
-      set(start$, signal);
-    }),
-  );
 
   const onlineMap$ = computed((get): ReadonlyMap<string, boolean | null> => {
     const map = new Map<string, boolean | null>();
@@ -249,7 +222,7 @@ export function createDevicePresenceScope() {
     return map;
   });
 
-  return { onlineMap$, start$, mountRef$ };
+  return { onlineMap$, start$ };
 }
 
 function createSingleDeviceChannel(onOnline$: Command<void, [boolean | null]>) {
@@ -362,8 +335,6 @@ export function createSingleDevicePresence(
     },
   );
 
-  const syncInitial$ = createInitialSync(reconcile$);
-
   const resetState$ = command(({ set }) => {
     set(channel.reset$);
     set(deviceId$, undefined);
@@ -410,11 +381,6 @@ export function createSingleDevicePresence(
         { signal },
       );
       set(registerOwnedComputersListener$, reconcile$, signal);
-      detach(
-        set(syncInitial$, signal),
-        Reason.Daemon,
-        "single device presence sync",
-      );
     },
   );
 

@@ -1,6 +1,6 @@
 import { useDeviceAccessTime } from "./device-access-expiry.tsx";
 import { ApiError } from "../../lib/api-error.ts";
-import { createDevicePresenceScope } from "../../signals/computer-presence.ts";
+import { computersPagePresence } from "../../signals/okou-page/settings/connector-directory-route.ts";
 import type { RemoteDeviceRow } from "@okouai/api-contracts/contracts/remote-device-sync";
 import { SIDEBAR_MENU_REVEAL_CLASS } from "./sidebar-surface.ts";
 import { workspaceModeEnabled$ } from "../../signals/external/feature-switch.ts";
@@ -83,6 +83,7 @@ import {
   useLastLoadable,
   useLastResolved,
   useLoadable,
+  useLoadableState,
   useSet,
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -207,8 +208,6 @@ export function remoteDeviceAccessUntilText(expiresAt: string): string {
     },
   );
 }
-
-const computersPagePresence = createDevicePresenceScope();
 
 export function sharingIconForScope(scope: RemoteAudience["scope"]) {
   return sharingIcons[scope];
@@ -1756,9 +1755,9 @@ function isClientAuthError(error: unknown) {
 
 export function useSplitComputerLists(term: string) {
   const savedRows = useGet(ownedComputerRows$);
-  const ownedLoad = useLoadable(ownedLiveById$);
+  const ownedLoad = useLastLoadable(ownedLiveById$);
   const ownedLive = useLastResolved(ownedLiveById$);
-  const sharedLoad = useLoadable(sharedDevices$);
+  const sharedStatus = useLoadableState(sharedDevices$);
   const sharedList = useLastResolved(sharedDevices$) ?? [];
   const ownedAuthError =
     ownedLoad.state === "hasError" && isClientAuthError(ownedLoad.error);
@@ -1778,13 +1777,13 @@ export function useSplitComputerLists(term: string) {
   });
   const ownedLoading =
     ownedLoad.state === "loading" && !ownedLive && !savedRows.length;
-  const sharedLoading = sharedLoad.state === "loading" && !sharedList.length;
+  const sharedLoading = sharedStatus === "loading" && !sharedList.length;
   const hasOwnedFallbackError =
     ownedLoad.state === "hasError" && !ownedAuthError && savedRows.length > 0;
   return {
     ownedLive,
     ownedLoad,
-    sharedLoad,
+    sharedStatus,
     sharedList,
     ownedDevices,
     visibleOwned,
@@ -1798,7 +1797,6 @@ export function useSplitComputerLists(term: string) {
 export function RemoteDeviceDirectory() {
   const unified = useGet(workspaceModeEnabled$);
   const { t } = useTranslation();
-  const mountPresence = useSet(computersPagePresence.mountRef$);
   const onlineMap = useGet(computersPagePresence.onlineMap$);
   const search = useGet(connectorsSearch$);
   const term = search.trim().toLocaleLowerCase();
@@ -1806,7 +1804,7 @@ export function RemoteDeviceDirectory() {
   const {
     ownedLive,
     ownedLoad,
-    sharedLoad,
+    sharedStatus,
     sharedList,
     ownedDevices,
     visibleOwned,
@@ -1824,7 +1822,6 @@ export function RemoteDeviceDirectory() {
   const showGroups = visibleCount > 0 || !term || sharedLoading;
   return (
     <section
-      ref={mountPresence}
       className="grid gap-4"
       aria-label={t(($) => {
         return $.remoteDevices.title;
@@ -1842,7 +1839,7 @@ export function RemoteDeviceDirectory() {
           mine={visibleOwned}
           shared={visibleShared}
           sharedLoading={sharedLoading}
-          sharedError={sharedLoad.state === "hasError"}
+          sharedError={sharedStatus === "hasError"}
           ownedError={hasOwnedFallbackError}
           surface="directory"
           searching={!!term}

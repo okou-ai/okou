@@ -98,6 +98,7 @@ import {
   setupComputersPage$,
   setupConnectorsPage$,
 } from "./connectors-page/connectors-page-setup.ts";
+import { syncComputersPagePresence$ } from "./okou-page/settings/connector-directory-route.ts";
 import { setupForYouPage$ } from "./okou-page/for-you-page-setup.ts";
 import { setupBrowserSessionPage$ } from "./browser-session/browser-session-page-setup.ts";
 import { panelSession$ } from "./chat-page/panel-location.ts";
@@ -364,6 +365,10 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.connectors,
     ...workspacePanelRoute,
+    onNavigate$: command(({ set }, signal: AbortSignal) => {
+      set(syncComputersPagePresence$, signal);
+      return set(syncChannelDetail$, signal);
+    }),
     setup: setupAuthSidebarPageWrapper(setupConnectorsPage$),
   },
   {

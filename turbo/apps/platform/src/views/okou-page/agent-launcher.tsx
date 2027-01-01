@@ -21,7 +21,7 @@ import {
   hasSidebarAgentContent$,
   searchAgents$,
 } from "../../signals/agent-catalog.ts";
-import { computerCatalog$ } from "../../signals/remote-device-directory.ts";
+import { ownedComputerCatalog$ } from "../../signals/remote-device-directory.ts";
 import {
   AgentChoices,
   AgentIcon,
@@ -106,7 +106,7 @@ export function AgentEmpty() {
 function AgentWelcome() {
   const { t } = useTranslation();
   const show = useSet(agentLauncher.show$);
-  const devices = useLastLoadable(computerCatalog$);
+  const devices = useLastLoadable(ownedComputerCatalog$);
   if (devices.state === "loading") {
     return <Skeleton className="m-3 h-9" />;
   }
@@ -202,7 +202,7 @@ function ComputerRow({
   );
 }
 function ComputerPicker() {
-  const devices = useLastLoadable(computerCatalog$);
+  const devices = useLastLoadable(ownedComputerCatalog$);
   if (devices.state === "loading") {
     return <Skeleton className="h-12" />;
   }

@@ -174,7 +174,7 @@ const directoryItems$ = command(
     { get, set },
     liveOnly: boolean,
     signal: AbortSignal,
-    includeShared = true,
+    includeShared: boolean = true,
   ) => {
     const owner = get(organizationAuthContext$);
     const devices = await set(

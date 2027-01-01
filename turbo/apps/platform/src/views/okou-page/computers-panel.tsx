@@ -10,7 +10,6 @@ import {
   cn,
 } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
-import { createDevicePresenceScope } from "../../signals/computer-presence.ts";
 import {
   ChevronDown,
   ChevronRight,
@@ -20,7 +19,10 @@ import {
   Smartphone,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
+import {
+  computersPanelPresence,
+  type ToolPanel,
+} from "../../signals/chat-page/tool-panel.ts";
 import { createComputerUseGuideSignals } from "../../signals/computer-use-setup.ts";
 import { OKOU_DESKTOP_DOWNLOAD_URL } from "../../signals/okou-page/computer-use-hosts.ts";
 import { ComputerUseDownloadDialog } from "./computer-use-download-dialog.tsx";
@@ -42,8 +44,6 @@ import {
   RemoteDeviceLoadError,
   useSplitComputerLists,
 } from "./remote-device-directory.tsx";
-
-const computersPanelPresence = createDevicePresenceScope();
 
 function DeviceDetails({ device }: { readonly device: RemoteDirectoryDevice }) {
   const { t } = useTranslation();
@@ -181,14 +181,14 @@ function DeviceList({
 }) {
   const { t } = useTranslation();
   const { time } = useComposerDevices();
-  const mountPresence = useSet(computersPanelPresence.mountRef$);
+  const onlineMap = useGet(computersPanelPresence.onlineMap$);
   const panel = thread.panel.computers;
   const id = useGet(panel.deviceId$);
   const toggle = useSet(panel.toggleDevice$);
   const term = search.trim().toLocaleLowerCase();
   const {
     ownedLoad,
-    sharedLoad,
+    sharedStatus,
     sharedList,
     visibleOwned,
     visibleShared,
@@ -213,6 +213,7 @@ function DeviceList({
           device={device}
           threadId={thread.threadId || undefined}
           time={time}
+          onlineMap={device.sharedWithMe ? undefined : onlineMap}
         />
       );
     }
@@ -227,7 +228,7 @@ function DeviceList({
     );
   };
   return (
-    <section ref={mountPresence}>
+    <section>
       {ownedLoading && sharedLoading ? (
         <Skeleton className="h-20 w-full" />
       ) : showHardError ? (
@@ -244,7 +245,7 @@ function DeviceList({
             mine={visibleOwned}
             shared={visibleShared}
             sharedLoading={sharedLoading}
-            sharedError={sharedLoad.state === "hasError"}
+            sharedError={sharedStatus === "hasError"}
             ownedError={hasOwnedFallbackError}
             surface="panel"
             searching={!!term}

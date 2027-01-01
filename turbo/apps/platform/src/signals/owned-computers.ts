@@ -36,6 +36,10 @@ interface OwnedComputersListenerEntry {
 const ownedListeners$ = state<ReadonlySet<OwnedComputersListenerEntry>>(
   new Set(),
 );
+const latestOwned$ = state<{
+  readonly key: string;
+  readonly devices: readonly RemoteDirectoryDevice[];
+} | null>(null);
 
 export const registerOwnedComputersListener$ = command(
   ({ get, set }, listener: OwnedComputersListener, signal: AbortSignal) => {
@@ -56,11 +60,16 @@ export const registerOwnedComputersListener$ = command(
       },
       { once: true },
     );
+    const latest = get(latestOwned$);
+    if (latest && latest.key === get(authenticatedSessionKey$)) {
+      set(listener, latest.devices, signal);
+    }
   },
 );
 
 const notifyOwnedComputers$ = command(
-  ({ get, set }, devices: readonly RemoteDirectoryDevice[]) => {
+  ({ get, set }, key: string, devices: readonly RemoteDirectoryDevice[]) => {
+    set(latestOwned$, { key, devices });
     for (const entry of get(ownedListeners$)) {
       if (!entry.signal.aborted) {
         set(entry.listener, devices, entry.signal);
@@ -158,6 +167,7 @@ export const retireComputers$ = command(({ get, set }) => {
   const owner = get(current$);
   set(current$, null);
   set(read$, null);
+  set(latestOwned$, null);
   if (owner?.cache) {
     detach(owner.cache.retire(), Reason.Daemon, "clear saved computers");
   }
@@ -215,7 +225,7 @@ const refresh$ = command(async ({ get, set }, signal: AbortSignal) => {
         query: { since: checkpoint?.throughSeq, live: liveParam },
         fetchOptions: { signal },
       }),
-      [200, 400, 401, 403, 404],
+      liveParam === "owned" ? [200, 400, 401, 403, 404] : [200, 401, 403, 404],
       signal,
       { showErrorToast: false },
     );
@@ -332,7 +342,10 @@ const readDirectory$ = command(async ({ get, set }, parent: AbortSignal) => {
       .map(readDirectoryItem);
   }
   set(scheduleAccessExpiry$, devices, parent);
-  set(notifyOwnedComputers$, devices);
+  const owner = get(active$);
+  if (owner) {
+    set(notifyOwnedComputers$, owner.key, devices);
+  }
   return devices;
 });
 

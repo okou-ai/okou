@@ -154,6 +154,14 @@ export function canOpenBrowserPanel(
   );
 }
 
+export const ownedComputerCatalog$ = computed(async (get) => {
+  const names = get(naturalCollator$);
+  const devices = await get(ownedLiveDevices$);
+  return [...devices].sort((a, b) => {
+    return compareComputerNames(names, a, b);
+  });
+});
+
 export const computerCatalog$ = computed(async (get) => {
   const names = get(naturalCollator$);
   const devices = await get(remoteDeviceDirectory$);
