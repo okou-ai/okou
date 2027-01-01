@@ -33,7 +33,7 @@ const INITIAL_VOICE_LEVEL_SAMPLES: readonly VoiceLevelSample[] = Array.from(
   },
 );
 
-interface VoiceDraftCapture {
+export interface VoiceDraftCapture {
   readonly pcm: Awaited<ReturnType<typeof startVoiceDraftPcmCapture>>;
   readonly monitor: Awaited<ReturnType<typeof startAudioActivityMonitor>>;
   readonly startedAt: number;

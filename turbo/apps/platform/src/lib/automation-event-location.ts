@@ -1,7 +1,7 @@
 const UUID_PATH_SEGMENT =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
-interface AutomationEventDestination {
+export interface AutomationEventDestination {
   readonly directory: "skills" | "workflows";
   readonly workflowId: string;
   readonly automationId: string;

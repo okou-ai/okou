@@ -1,5 +1,16 @@
 {
   "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "composite": true,
+    "declaration": true,
+    "declarationMap": false,
+    "emitDeclarationOnly": true,
+    "noEmit": false,
+    "rootDir": "./src",
+    "outDir": "./.typecheck/production",
+    "tsBuildInfoFile": "./.typecheck/production.tsbuildinfo"
+  },
+  "include": ["src", "src/i18n/locales/en-US/common.json"],
   "exclude": [
     "node_modules",
     "dist",

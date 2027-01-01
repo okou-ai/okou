@@ -1,6 +1,8 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
+    "disableSourceOfProjectReferenceRedirect": true,
+    "rootDir": ".",
     "types": ["vite/client", "vitest/globals"]
   },
   "include": [
@@ -13,5 +15,6 @@
     "src/**/*.test.tsx",
     "src/**/*.spec.ts",
     "src/**/*.spec.tsx"
-  ]
+  ],
+  "references": [{ "path": "./tsconfig.production.json" }]
 }

@@ -2,7 +2,7 @@ import { command, computed, state, type Computed, type State } from "ccstate";
 import type { ViewerNavigation, NavigationReceipt } from "../viewer/types.ts";
 import type { ViewerIntent } from "../viewer/lifecycle.ts";
 
-interface AddressSubmission {
+export interface AddressSubmission {
   readonly targetId: string | null;
   readonly selection: object;
   readonly scope: object;

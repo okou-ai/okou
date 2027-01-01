@@ -201,21 +201,21 @@ function createSuggestionEntry(
 }
 export type AgentSuggestionEntry = ReturnType<typeof createSuggestionEntry>;
 
-interface SuggestionFeedbackOutcome {
+export interface SuggestionFeedbackOutcome {
   readonly type: "feedback";
   readonly id: string;
   readonly undoId: string;
   readonly impression: SuggestionImpression;
   readonly kind: FeedbackKind;
 }
-interface SuggestionSentOutcome {
+export interface SuggestionSentOutcome {
   readonly type: "sent";
   /** Null until the new thread is published. */
   readonly threadId: string | null;
 }
 type SuggestionOutcome = SuggestionFeedbackOutcome | SuggestionSentOutcome;
 
-interface SettledSuggestion {
+export interface SettledSuggestion {
   readonly entry: AgentSuggestionEntry;
   readonly outcome: SuggestionOutcome;
 }

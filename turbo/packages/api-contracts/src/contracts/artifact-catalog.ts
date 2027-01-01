@@ -54,7 +54,7 @@ export const ARTIFACT_CATALOG_CATEGORIES = [
 export type ArtifactCatalogCategory =
   (typeof ARTIFACT_CATALOG_CATEGORIES)[number];
 
-interface ArtifactThumbnail {
+export interface ArtifactThumbnail {
   url: string;
 }
 
@@ -145,7 +145,7 @@ interface PresentationArtifactDetail extends ArtifactDetailCommon {
   site: ArtifactHostedSite;
 }
 
-interface SharedThreadArtifactDetail extends ArtifactDetailCommon {
+export interface SharedThreadArtifactDetail extends ArtifactDetailCommon {
   kind: "shared-thread";
   sharedThreadId: string;
   sharedThread: { id: string };

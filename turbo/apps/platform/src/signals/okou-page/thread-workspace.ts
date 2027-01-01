@@ -14,7 +14,7 @@ export interface DirectoryFailure {
   readonly code: WorkspaceDirectoryBrowseErrorCode;
 }
 
-interface Directory {
+export interface Directory {
   readonly deviceId: string;
   readonly listing: WorkspaceDirectoryListing | null;
   readonly failure?: DirectoryFailure;
