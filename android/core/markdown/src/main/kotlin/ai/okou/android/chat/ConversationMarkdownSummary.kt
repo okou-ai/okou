@@ -35,14 +35,7 @@ internal class SummaryHeader(val end: Int, private val content: IntRange? = null
 private val summaryEnd = Regex("""</summary[ \t]*>""", RegexOption.IGNORE_CASE)
 private const val SummaryTagPattern = """(/?)([A-Za-z]+)[ \t]*>"""
 private val summaryPart = Regex("""<$SummaryTagPattern|[^<\r\n]+|\r\n?|\n""")
-private val requiresMarkdown = Regex("""[`\r\n]|<(?!$SummaryTagPattern)""")
-
-// Single-line text with only bare tags cannot hide a wrapper inside code or attributes.
-internal fun String.simpleSummary(content: Int, limit: Int): SummaryHeader? {
-    val close = summaryEnd.matchAt(this, limit) ?: return null
-    if (requiresMarkdown.containsMatchIn(subSequence(content, limit))) return null
-    return SummaryHeader(close.range.last + 1, content until limit)
-}
+private val requiresLookahead = Regex("""`|\]:|<(?!$SummaryTagPattern)""")
 
 // Only a real <code> or <kbd> inline tag changes how a backtick is read. A span
 // starting outside the tag still consumes its own closing backtick normally.
@@ -127,9 +120,21 @@ internal class SummaryReader(
 ) {
     private var quoted = false
 
-    fun read(start: Int, text: String, atSection: Boolean = false): SummaryHeader? {
+    // Leave code, complex HTML and possible reference definitions to the paragraph reader.
+    // For wrapped titles and inline links, try CommonMark without including the body.
+    fun readCandidate(source: String, start: Int, limit: Int): SummaryHeader? {
+        val close = summaryEnd.matchAt(source, limit) ?: return null
+        val title = source.subSequence(content, limit)
+        if (requiresLookahead.containsMatchIn(title)) return null
+        val end = close.range.last + 1
+        if ('\n' !in title && '\r' !in title && "](" !in title)
+            return SummaryHeader(end, content until limit)
+        return read(start, source.substring(start, end), truncated = true)
+    }
+
+    fun read(start: Int, text: String, truncated: Boolean = false): SummaryHeader? {
         if (text.isBlank()) return null
-        val markers = titleMarkers(text, start, atSection) ?: return null
+        val markers = titleMarkers(text, start, truncated) ?: return null
         for (code in markers.codeSpans) {
             val first = code.sourceSpans.first()
             boundaries.recordTitleCodeSpan(start, first, code.sourceSpans.last())
@@ -154,23 +159,22 @@ internal class SummaryReader(
         return SummaryHeader(offset + span.length, (content until offset).takeUnless { quoted })
     }
 
-    private fun titleMarkers(text: String, start: Int, atSection: Boolean): SummaryMarkers? {
-        val markers = parseMarkers(text, start, atSection)
+    private fun titleMarkers(text: String, start: Int, truncated: Boolean): SummaryMarkers? {
+        val markers = parseMarkers(text, start, truncated)
         for (code in markers.codeSpans) {
             if (!summaryEnd.containsMatchIn(code.literal)) continue
             val end = boundaries.compactTitleEnd(text, code.sourceSpans, containers) ?: continue
             return parseMarkers(text.substring(0, end), start)
         }
-        return markers.takeUnless { atSection && it.needsMoreInput }
+        return markers.takeUnless { truncated && it.needsMoreInput }
     }
 
-    // A section always starts with '<' after indentation. Only an open quoted
-    // value, a delimited HTML construct or a code span can consume that marker.
-    private fun String.canContinue(offset: Int, end: Int): Boolean {
+    private fun String.canContinue(offset: Int, end: Int, link: Lazy<Boolean>): Boolean {
         val marker = this[offset]
-        if ((marker != '<' && marker != '`') || isEscaped(offset)) return false
+        if ((marker != '<' && marker != '`' && marker != ']') || isEscaped(offset)) return false
         return when {
             marker == '`' -> true
+            marker == ']' -> startsWith("](", offset) && link.value
             startsWith("<!--", offset) -> boundaries.hasHtmlEnd(end, "-->")
             startsWith("<![CDATA[", offset) -> boundaries.hasHtmlEnd(end, "]]>")
             startsWith("<?", offset) -> boundaries.hasHtmlEnd(end, "?>")
@@ -178,13 +182,20 @@ internal class SummaryReader(
         }
     }
 
-    private fun parseMarkers(text: String, start: Int, atSection: Boolean = false): SummaryMarkers {
+    private fun parseMarkers(text: String, start: Int, truncated: Boolean = false): SummaryMarkers {
+        // CommonMark consumes ]( for a complete link. If it remains text, a link
+        // can still span the candidate </summary> or a subsequent section boundary.
+        val end = start + text.length
+        val link =
+            lazy(LazyThreadSafetyMode.NONE) {
+                text.endsWith('>') || boundaries.canFinishLinkTitle(text, end)
+            }
         // Check the source spans because CommonMark decodes escapes and entities in Text.
         val markers =
             SummaryMarkers(content - start) { node ->
-                atSection &&
+                truncated &&
                     node.sourceSpans.any { span ->
-                        span.inputRange.any { text.canContinue(it, start + text.length) }
+                        span.inputRange.any { text.canContinue(it, end, link) }
                     }
             }
         val parser =

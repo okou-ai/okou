@@ -79,10 +79,14 @@ class MarkdownDisclosureImageTest {
     }
 
     @Test
-    fun aTagInsideAnHtmlCommentOrAttributeCannotEndATitle() {
+    fun aTagInsideHtmlOrAMarkdownLinkCannotEndATitle() {
         val example = "![Example](example.png)[^a]"
-        for (html in
+        for (markup in
             listOf(
+                "[Docs](guide \"</summary>\")",
+                "[Docs](guide \"</summary>\n</details>\nmore\")",
+                "[Docs](guide (</summary>\n</details>\nmore))",
+                "![Icon](</summary>)",
                 "<!-- </summary> -->",
                 "<i title=\"</summary>\">Note</i>",
                 "<!--\n</details>\n-->",
@@ -94,7 +98,7 @@ class MarkdownDisclosureImageTest {
                 "<?value </summary>\n</details>\n?>",
                 "<![CDATA[ </summary>\n</details>\n]]>",
             )) {
-            val header = "<details><summary>Use $html\n<code>$example</code></summary>"
+            val header = "<details><summary>Use $markup\n<code>$example</code></summary>"
             assertLiteralExample("$header\nKeep\n</details>", example)
             for (end in header.indexOf(example) + example.length..header.length) {
                 val partial = header.take(end)
@@ -389,11 +393,35 @@ class MarkdownDisclosureImageTest {
 
 class MarkdownDisclosureTest {
     @Test
+    fun aLinkTitleCannotSupplyAMissingSummaryEnd() {
+        val next = "<details><summary>Next</summary>Done</details>"
+        for (prefix in listOf("", "\n  ")) {
+            val link = "[Docs](https://example.org \"</summary>\")"
+            val source = "<details><summary>$prefix$link\nVisible\n</details>\n$next"
+            val blocks = markdownBlocks(source, foldSections = true, interactiveLinks = true)
+            val buttons =
+                blocks.filterIsInstance<MarkdownBlock.Paragraph>().filter { it.disclosure != null }
+            assertEquals(source, listOf("Next"), buttons.map { it.text.text })
+            assertTrue(source, blocks.markdownFindPassages().any { "Visible" in it.text })
+        }
+    }
+
+    @Test
     fun independentTitlesNeedOnlyTheirOwnSectionAsParserInput() {
         val opening = "<details>"
-        for (label in listOf("\"x<y\"", "x<y 'A'", "x<y = 'A'", "<?xml", "<!--", "<![CDATA[")) {
+        for (label in
+            listOf(
+                "\"x<y\"",
+                "x<y 'A'",
+                "x<y = 'A'",
+                "<?xml",
+                "<!--",
+                "<![CDATA[",
+                "[Docs](guide",
+                "[Docs](guide \"unfinished",
+            )) {
             val title = "<summary>$label\n<code>app</code></summary>"
-            val input = "${title}Ready</details>\n"
+            val input = "$title[Guide](help \"read\")</details>\n"
             val section = opening + input
             val paragraph = section.repeat(36)
             val boundaries = DisclosureBoundaries("$paragraph\n?> --> ]]>")
@@ -402,7 +430,7 @@ class MarkdownDisclosureTest {
             for (offset in 0 until paragraph.length - section.length step section.length) {
                 val start = offset + opening.length
                 val reader = SummaryReader(start + "<summary>".length, emptyList(), boundaries)
-                val result = reader.read(start, input, atSection = true)
+                val result = reader.read(start, input, truncated = true)
                 assertEquals(label, start + title.length, result?.end)
             }
         }

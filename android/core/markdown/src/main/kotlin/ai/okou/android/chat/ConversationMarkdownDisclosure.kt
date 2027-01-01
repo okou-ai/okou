@@ -61,6 +61,8 @@ private val closingTag = Regex("""</details\s*>""", RegexOption.IGNORE_CASE)
 private val summaryStart = Regex("""<summary[ \t]*>""", RegexOption.IGNORE_CASE)
 
 private val blankLine = Regex("""^[ \t]*$""", RegexOption.MULTILINE)
+private val linkTitleStart = Regex("""\s["'(]""")
+private val linkEnd = Regex("""\s*\)""")
 private val htmlEndOrBlank = Regex("""-->|\]\]>|\?>|${blankLine.pattern}""", RegexOption.MULTILINE)
 
 // A bare opening tag in a literal block cannot start a section without a summary.
@@ -114,11 +116,12 @@ internal class DisclosureBoundaries(private val source: String) {
 
     private fun readSummary(start: Int, content: Int, containers: List<Node>): SummaryHeader {
         var hint = disclosureTag.findUnescaped(source, content)
-        if (hint != null)
-            source.simpleSummary(content, hint.range.first)?.let {
+        val reader = SummaryReader(content, containers, this)
+        if (hint != null) {
+            reader.readCandidate(source, start, hint.range.first)?.let {
                 return it
             }
-        val reader = SummaryReader(content, containers, this)
+        }
         var offset = start
         while (offset < source.length) {
             // A wrapper can interrupt an inline token. Grow the lookahead geometrically
@@ -133,7 +136,7 @@ internal class DisclosureBoundaries(private val source: String) {
                     break
                 }
                 if (limit - offset < 2L * inspected) continue
-                reader.read(offset, source.substring(offset, limit), atSection = true)?.let {
+                reader.read(offset, source.substring(offset, limit), truncated = true)?.let {
                     return it
                 }
                 inspected = limit - offset
@@ -158,6 +161,20 @@ internal class DisclosureBoundaries(private val source: String) {
     }
 
     fun endsAtBlank(offset: Int) = offset in source.indices && blankLine.matchesAt(source, offset)
+
+    // A destination cannot span a line break. In a multiline link title, the first
+    // unescaped delimiter must close the link. A later link has its own delimiters.
+    fun canFinishLinkTitle(text: String, end: Int): Boolean {
+        val openers = linkTitleStart.findAll(text).map { it.value.last() }.distinct()
+        return openers.any { opener ->
+            val delimiters = if (opener == '(') charArrayOf('(', ')') else charArrayOf(opener)
+            var next = source.indexOfAny(delimiters, end)
+            while (next >= 0 && source.isEscaped(next)) {
+                next = source.indexOfAny(delimiters, next + 1)
+            }
+            next >= 0 && source[next] != '(' && linkEnd.matchesAt(source, next + 1)
+        }
+    }
 
     // A missing terminator is common in a partial reply. Scan the rest of this
     // paragraph once, even when several sections contain the same opener.
