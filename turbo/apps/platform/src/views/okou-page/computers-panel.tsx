@@ -19,7 +19,10 @@ import {
   Smartphone,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
+import {
+  computersPanelPresence,
+  type ToolPanel,
+} from "../../signals/chat-page/tool-panel.ts";
 import { createComputerUseGuideSignals } from "../../signals/computer-use-setup.ts";
 import { OKOU_DESKTOP_DOWNLOAD_URL } from "../../signals/okou-page/computer-use-hosts.ts";
 import { ComputerUseDownloadDialog } from "./computer-use-download-dialog.tsx";
@@ -38,9 +41,8 @@ import {
   DeviceListIdentity,
   useDeviceRow,
   deviceLink,
-  matchesRemoteDevice,
   RemoteDeviceLoadError,
-  SavedComputers,
+  useSplitComputerLists,
 } from "./remote-device-directory.tsx";
 
 function DeviceDetails({ device }: { readonly device: RemoteDirectoryDevice }) {
@@ -178,15 +180,31 @@ function DeviceList({
   readonly search: string;
 }) {
   const { t } = useTranslation();
-  const { devices, load, time } = useComposerDevices();
+  const { time } = useComposerDevices();
+  const onlineMap = useGet(computersPanelPresence.onlineMap$);
   const panel = thread.panel.computers;
   const id = useGet(panel.deviceId$);
   const toggle = useSet(panel.toggleDevice$);
   const term = search.trim().toLocaleLowerCase();
-  const matches =
-    devices?.filter((device) => {
-      return matchesRemoteDevice(device, term);
-    }) ?? [];
+  const {
+    ownedLoad,
+    sharedStatus,
+    sharedList,
+    visibleOwned,
+    visibleShared,
+    ownedLoading,
+    sharedLoading,
+    hasOwnedFallbackError,
+  } = useSplitComputerLists(term);
+  const showHardError =
+    ownedLoad.state === "hasError" &&
+    !hasOwnedFallbackError &&
+    !sharedList.length;
+  const showEmpty =
+    !ownedLoading &&
+    !sharedLoading &&
+    !visibleOwned.length &&
+    !visibleShared.length;
   const renderDevice = (device: RemoteDirectoryDevice) => {
     if (device.connections.length > 0) {
       return (
@@ -195,6 +213,7 @@ function DeviceList({
           device={device}
           threadId={thread.threadId || undefined}
           time={time}
+          onlineMap={device.sharedWithMe ? undefined : onlineMap}
         />
       );
     }
@@ -210,28 +229,29 @@ function DeviceList({
   };
   return (
     <section>
-      {load.state === "hasError" && (
-        <SavedComputers error={load.error} term={term}>
-          <RemoteDeviceLoadError />
-        </SavedComputers>
-      )}
-      {load.state === "loading" && !devices && (
-        <SavedComputers term={term}>
-          <Skeleton className="h-20 w-full" />
-        </SavedComputers>
-      )}
-      {load.state === "hasData" && !matches.length && (
+      {ownedLoading && sharedLoading ? (
+        <Skeleton className="h-20 w-full" />
+      ) : showHardError ? (
+        <RemoteDeviceLoadError />
+      ) : showEmpty ? (
         <p className="p-2 text-sm text-muted-foreground">
           {t(($) => {
             return term ? $.remoteDevices.noMatches : $.remoteDevices.empty;
           })}
         </p>
-      )}
-      {load.state !== "hasError" && matches.length > 0 && (
+      ) : (
         <div className="min-w-0">
-          <ComputerGroups devices={matches} surface="panel" searching={!!term}>
-            {renderDevice}
-          </ComputerGroups>
+          <ComputerGroups
+            mine={visibleOwned}
+            shared={visibleShared}
+            sharedLoading={sharedLoading}
+            sharedError={sharedStatus === "hasError"}
+            ownedError={hasOwnedFallbackError}
+            surface="panel"
+            searching={!!term}
+            renderOwned={renderDevice}
+            renderShared={renderDevice}
+          />
         </div>
       )}
     </section>

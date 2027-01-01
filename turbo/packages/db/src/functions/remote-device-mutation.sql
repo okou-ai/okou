@@ -13,6 +13,16 @@ RETURNS jsonb LANGUAGE sql STABLE STRICT PARALLEL SAFE AS $directory$
     )
   ) || CASE WHEN h.has_local_agent_session THEN '{"hasLocalAgentSession":true}'::jsonb
             ELSE '{}'::jsonb END
+    || COALESCE(
+         (SELECT CASE
+            WHEN s.organization THEN '{"sharing":{"scope":"organization"}}'::jsonb
+            ELSE jsonb_build_object('sharing', jsonb_build_object('scope', 'members', 'userIds', to_jsonb(s.members)))
+          END
+          FROM public.remote_shares s WHERE s.connection_id = h.id),
+         CASE WHEN h.host_kind = 'standalone' AND h.supported_capabilities ? 'node.team.v1'
+              THEN '{"sharing":{"scope":"private"}}'::jsonb
+              ELSE '{}'::jsonb END
+       )
 $directory$;
 --> statement-breakpoint
 -- Called in RETURNING after the write owns the host. A fresh read inside

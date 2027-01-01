@@ -428,6 +428,9 @@ export const apiConnectorsHandlers = [
   mockApi(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, { devices: [] });
   }),
+  mockApi(remoteDevicesContract.shared, ({ respond }) => {
+    return respond(200, { devices: [] });
+  }),
   mockApi(connectorCatalogContract.release, ({ respond }) => {
     return respond(200, {
       catalog: {

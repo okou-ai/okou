@@ -101,15 +101,16 @@ async function savePersonalComputer() {
     accessExpiresAt: null,
   };
   mockResourceHost();
+  let removed = false;
   context.mocks.api(
     remoteDeviceSyncContract.read,
     async ({ query, respond }) => {
       requests.push(query.since);
-      expect(query.live).toBe("1");
+      expect(query.live).toBe("owned");
       if (query.since === 1) {
         await resumed.promise;
       }
-      const removed = query.since === 2;
+      removed = query.since === 2;
       return respond(200, {
         userId: "test-user-123",
         orgId: "org_default",
@@ -125,10 +126,13 @@ async function savePersonalComputer() {
                 displayName: query.since ? "Office Mac" : "Studio Mac",
               },
             ],
-        live: { owned: [connection], shared: removed ? [shared] : [] },
+        live: { owned: [connection], shared: [] },
       });
     },
   );
+  context.mocks.api(remoteDevicesContract.shared, ({ respond }) => {
+    return respond(200, { devices: removed ? [shared] : [] });
+  });
   await setupPage({ context: first, path });
   await findFastControl("link", /Studio Mac.*Online/);
   first.dispose();
@@ -144,10 +148,13 @@ test("personal titles survive a restart, replay renames, and require a current c
   resumed.resolve();
   await findFastControl("link", /Office Mac.*Online/);
   fireEvent(window, new Event("online"));
+  await waitFor(() => {
+    expect(requests).toStrictEqual([undefined, 1, 2]);
+  });
+  context.mocks.ably.trigger("computerUseHostsChanged");
   click(await findFastControl("tab", /Shared with me\s*1/));
   await screen.findByText("Team Mac");
   expect(screen.queryByText("Office Mac")).not.toBeInTheDocument();
-  expect(requests).toStrictEqual([undefined, 1, 2]);
 });
 
 test.each(["readonly", "readwrite"] as const)(
@@ -1673,4 +1680,201 @@ test("computer presence updates live from Ably without per-host HTTP reads and r
   context.mocks.ably.trigger("computerUseHostsChanged");
   await findFastControl("button", /Build Mac.*Offline/);
   expect(hostReads).toBe(0);
+});
+
+test("device sidebar renders cached owned rows in final single-line layout while shared devices load independently", async () => {
+  const firstId = crypto.randomUUID();
+  const secondId = crypto.randomUUID();
+  const sharedId = crypto.randomUUID();
+  const syncGate = context.mocks.deferred<void>();
+  const sharedGate = context.mocks.deferred<void>();
+  let holdNextSync = false;
+  let holdShared = false;
+  const first = createTestRuntime(context, { preserveStorageOnDispose: true });
+
+  context.mocks.api(
+    remoteDeviceSyncContract.read,
+    async ({ query, respond }) => {
+      if (holdNextSync) {
+        await syncGate.promise;
+      }
+      return respond(200, {
+        userId: "test-user-123",
+        orgId: "org_default",
+        throughSeq: 1,
+        reset: query.since === undefined,
+        more: false,
+        deletes: [],
+        upserts:
+          query.since === undefined
+            ? [
+                {
+                  id: secondId,
+                  displayName: "Beta Mac",
+                  hostKind: "desktop",
+                  appVersion: "2.0.0",
+                  osVersion: "macOS 26.6.2 (Build 25G83)",
+                  supportedCapabilities: [],
+                },
+                {
+                  id: firstId,
+                  displayName: "Alpha Node",
+                  hostKind: "standalone",
+                  appVersion: "2.0.0",
+                  osVersion: "Linux 7.0.0",
+                  supportedCapabilities: ["node.team.v1"],
+                  sharing: { scope: "organization" },
+                },
+              ]
+            : [],
+        live: {
+          owned: [
+            {
+              id: firstId,
+              ownerAccess: true,
+              accessAllowed: false,
+              accessExpiresAt: null,
+              sharing: { scope: "organization" },
+              connections: [
+                {
+                  id: firstId,
+                  kind: "standalone",
+                  lastSeenAt: "2026-03-20T12:00:00.000Z",
+                  presence: null,
+                },
+              ],
+            },
+            {
+              id: secondId,
+              ownerAccess: true,
+              accessAllowed: false,
+              accessExpiresAt: null,
+              connections: [
+                {
+                  id: secondId,
+                  kind: "desktop",
+                  lastSeenAt: "2026-03-20T12:00:00.000Z",
+                  presence: null,
+                },
+              ],
+            },
+          ],
+          shared: [],
+        },
+      });
+    },
+  );
+  context.mocks.api(remoteDevicesContract.shared, async ({ respond }) => {
+    if (holdShared) {
+      await sharedGate.promise;
+    }
+    return respond(200, {
+      devices: [
+        {
+          id: sharedId,
+          displayName: "Shared Studio",
+          sharedWithMe: true,
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [
+            {
+              id: sharedId,
+              kind: "standalone",
+              displayName: "Shared Studio",
+              lastSeenAt: null,
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  await setupPage({
+    context: first,
+    path: "/?sb_type=devices",
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
+  });
+  await findFastControl("button", /Alpha Node/);
+  first.dispose();
+  cleanup();
+
+  holdNextSync = true;
+  holdShared = true;
+  await setupPage({
+    context,
+    path: "/?sb_type=devices",
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
+  });
+  // Before live sync resolves, cached owned devices render directly as single-line
+  // DirectoryRow buttons in final name order without the legacy osVersion card.
+  const alphaBtn = await findFastControl("button", /Alpha Node/);
+  const betaBtn = await findFastControl("button", /Beta Mac/);
+  expect(
+    alphaBtn.compareDocumentPosition(betaBtn) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(screen.queryByText(/Build 25G83/)).not.toBeInTheDocument();
+  expect(screen.queryByText("Shared Studio")).not.toBeInTheDocument();
+
+  // Resolving owned sync keeps the same DOM row buttons and order intact.
+  syncGate.resolve();
+  await waitFor(() => {
+    expect(
+      screen.getByLabelText("More options for Alpha Node"),
+    ).toBeInTheDocument();
+  });
+  expect(screen.queryByText("Shared Studio")).not.toBeInTheDocument();
+
+  // Resolving shared devices appends the independent Shared with me section.
+  sharedGate.resolve();
+  await findFastControl("button", /Shared Studio/);
+});
+
+test("device presence subscribes only while the device sidebar is open", async () => {
+  const clientId = "test-user-123";
+  const channelName = `computer-use-host:${clientId}:org:${deviceId}:ep-sidebar`;
+  context.mocks.ably.setPresenceMembers(channelName, [clientId]);
+  mockDeviceDirectory(context, () => {
+    return {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Sidebar Mac",
+          ownerAccess: true,
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [
+            {
+              id: deviceId,
+              kind: "desktop",
+              displayName: "Sidebar Mac",
+              lastSeenAt: "2026-03-20T12:00:00.000Z",
+              presence: { channelName, clientId },
+            },
+          ],
+        },
+      ],
+    };
+  });
+
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
+  });
+  // Opening Chats with no device panel creates zero device presence subscriptions.
+  expect(context.mocks.ably.presenceListeners(channelName)).toBe(0);
+
+  // Switching to Devices subscribes; switching back to Chats releases immediately.
+  click(await findFastControl("button", "Device"));
+  const row = await findFastControl("button", /Sidebar Mac/);
+  await waitFor(() => {
+    expect(row).toHaveAccessibleDescription("Online");
+    expect(context.mocks.ably.presenceListeners(channelName)).toBe(1);
+  });
+
+  click(await findFastControl("button", "Connector"));
+  await waitFor(() => {
+    expect(context.mocks.ably.presenceListeners(channelName)).toBe(0);
+  });
 });

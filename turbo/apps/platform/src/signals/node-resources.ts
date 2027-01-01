@@ -1,5 +1,5 @@
 import { command, computed, state } from "ccstate";
-import { registerPresenceListener$ } from "./computer-presence.ts";
+import { createSingleDevicePresence } from "./computer-presence.ts";
 import {
   setDeviceStreamLoop$,
   type DeviceStreamLoop,
@@ -31,27 +31,6 @@ export function createResourceMonitor() {
     }
   });
 
-  const watch$ = command(
-    ({ set }, id: string | undefined, owner: AbortSignal) => {
-      const signal = set(resetStream$, owner);
-      set(deviceId$, id);
-      set(loop$, undefined);
-      if (!id) {
-        set(sample$, undefined);
-        return;
-      }
-      if (document.hidden) {
-        return;
-      }
-      const subscription = set(
-        setDeviceStreamLoop$,
-        { deviceId: id, topic: "resources", loopCommand$: receive$ },
-        signal,
-      );
-      set(loop$, subscription);
-    },
-  );
-
   const onPresence$ = command(
     ({ get, set }, changedId: string, online: boolean | null) => {
       if (get(deviceId$) !== changedId) {
@@ -72,6 +51,30 @@ export function createResourceMonitor() {
     },
   );
 
+  const presence = createSingleDevicePresence(onPresence$);
+
+  const watch$ = command(
+    ({ set }, id: string | undefined, owner: AbortSignal) => {
+      const signal = set(resetStream$, owner);
+      set(deviceId$, id);
+      set(loop$, undefined);
+      set(presence.watch$, id, signal);
+      if (!id) {
+        set(sample$, undefined);
+        return;
+      }
+      if (document.hidden) {
+        return;
+      }
+      const subscription = set(
+        setDeviceStreamLoop$,
+        { deviceId: id, topic: "resources", loopCommand$: receive$ },
+        signal,
+      );
+      set(loop$, subscription);
+    },
+  );
+
   return {
     watch$,
     start$: command(async ({ get, set }, id: string, signal: AbortSignal) => {
@@ -84,6 +87,7 @@ export function createResourceMonitor() {
         signal.addEventListener(
           "abort",
           () => {
+            set(presence.clear$);
             set(deviceId$, undefined);
             set(loop$, undefined);
             set(sample$, undefined);
@@ -93,7 +97,6 @@ export function createResourceMonitor() {
         document.addEventListener("visibilitychange", onDomEventFn(follow), {
           signal,
         });
-        set(registerPresenceListener$, onPresence$, signal);
         follow();
       }
     }),

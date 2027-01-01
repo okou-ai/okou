@@ -2,7 +2,7 @@ import { panelRouter, syncRoutePanel$ } from "./route.ts";
 import { onExpiry } from "./wait-until-expiry.ts";
 import { now } from "../lib/time.ts";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type Command } from "ccstate";
 import { remoteDeviceSyncContract } from "@okouai/api-contracts/client/remote-device-sync";
 import type { RemoteDevicePage } from "@okouai/api-contracts/contracts/remote-device-sync";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
@@ -14,12 +14,6 @@ import {
   computerCache,
   type ComputerSnapshot,
 } from "./external/owned-computers-idb.ts";
-import {
-  clearComputerPresence$,
-  reconcileComputerPresence$,
-  resumeComputerPresence$,
-  suspendComputerPresence$,
-} from "./computer-presence.ts";
 import { detach, onDomEventFn, Reason, resetSignal } from "./utils.ts";
 
 interface Owner {
@@ -30,6 +24,59 @@ interface Owner {
   snapshot: ComputerSnapshot | undefined;
   signal: AbortSignal;
 }
+
+type OwnedComputersListener = Command<
+  void,
+  [readonly RemoteDirectoryDevice[], AbortSignal]
+>;
+interface OwnedComputersListenerEntry {
+  readonly listener: OwnedComputersListener;
+  readonly signal: AbortSignal;
+}
+const ownedListeners$ = state<ReadonlySet<OwnedComputersListenerEntry>>(
+  new Set(),
+);
+const latestOwned$ = state<{
+  readonly key: string;
+  readonly devices: readonly RemoteDirectoryDevice[];
+} | null>(null);
+
+export const registerOwnedComputersListener$ = command(
+  ({ get, set }, listener: OwnedComputersListener, signal: AbortSignal) => {
+    if (signal.aborted) {
+      return;
+    }
+    const entry: OwnedComputersListenerEntry = { listener, signal };
+    const next = new Set(get(ownedListeners$));
+    next.add(entry);
+    set(ownedListeners$, next);
+    signal.addEventListener(
+      "abort",
+      () => {
+        const remaining = new Set(get(ownedListeners$));
+        if (remaining.delete(entry)) {
+          set(ownedListeners$, remaining);
+        }
+      },
+      { once: true },
+    );
+    const latest = get(latestOwned$);
+    if (latest && latest.key === get(authenticatedSessionKey$)) {
+      set(listener, latest.devices, signal);
+    }
+  },
+);
+
+const notifyOwnedComputers$ = command(
+  ({ get, set }, key: string, devices: readonly RemoteDirectoryDevice[]) => {
+    set(latestOwned$, { key, devices });
+    for (const entry of get(ownedListeners$)) {
+      if (!entry.signal.aborted) {
+        set(entry.listener, devices, entry.signal);
+      }
+    }
+  },
+);
 
 function replay(
   owner: Owner,
@@ -64,7 +111,7 @@ function replay(
   return { throughSeq: page.throughSeq, rows: [...rows.values()] };
 }
 
-function joinComputers(
+function joinOwnedComputers(
   snapshot: ComputerSnapshot | undefined,
   live: NonNullable<RemoteDevicePage["live"]>,
 ): RemoteDirectoryDevice[] {
@@ -73,23 +120,25 @@ function joinComputers(
       return [device.id, device];
     }),
   );
-  const devices = (snapshot?.rows ?? []).flatMap(({ id, displayName }) => {
-    const device = access.get(id);
-    if (!device) {
-      return [];
-    }
-    return [
-      readDirectoryItem({
-        ...device,
-        displayName,
-        connections: device.connections.map((connection) => {
-          return { ...connection, displayName };
+  const devices = (snapshot?.rows ?? []).flatMap(
+    ({ id, displayName, sharing }) => {
+      const device = access.get(id);
+      if (!device) {
+        return [];
+      }
+      return [
+        readDirectoryItem({
+          ...device,
+          displayName,
+          sharing: device.sharing ?? sharing,
+          connections: device.connections.map((connection) => {
+            return { ...connection, displayName };
+          }),
         }),
-      }),
-    ];
-  });
-  // Mention limits apply to the combined directory, in name order.
-  return [...devices, ...live.shared.map(readDirectoryItem)].sort((a, b) => {
+      ];
+    },
+  );
+  return devices.sort((a, b) => {
     return (
       a.displayName.localeCompare(b.displayName) || a.id.localeCompare(b.id)
     );
@@ -118,17 +167,17 @@ export const retireComputers$ = command(({ get, set }) => {
   const owner = get(current$);
   set(current$, null);
   set(read$, null);
-  set(clearComputerPresence$);
+  set(latestOwned$, null);
   if (owner?.cache) {
     detach(owner.cache.retire(), Reason.Daemon, "clear saved computers");
   }
   set(reset$);
 });
 
-const refresh$ = command(async ({ get, set }, signal: AbortSignal) => {
+const openOwnerCache$ = command(async ({ get, set }, signal: AbortSignal) => {
   let owner = get(active$);
   if (!owner) {
-    return [];
+    return null;
   }
   const parent = owner.signal;
   const cache =
@@ -153,26 +202,43 @@ const refresh$ = command(async ({ get, set }, signal: AbortSignal) => {
     const snapshot = await cache.read();
     signal.throwIfAborted();
     if (get(active$) !== owner) {
-      return [];
+      return null;
     }
     owner = { ...owner, snapshot };
     set(current$, owner);
   }
+  return { owner, cache };
+});
+
+const refresh$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const ready = await set(openOwnerCache$, signal);
+  if (!ready) {
+    return [];
+  }
+  const { owner, cache } = ready;
   const client = get(apiClient$)(remoteDeviceSyncContract);
   let checkpoint = owner.snapshot;
+  let liveParam: "owned" | "1" = "owned";
   for (;;) {
     const response = await accept(
       client.read({
-        query: { since: checkpoint?.throughSeq, live: "1" },
+        query: { since: checkpoint?.throughSeq, live: liveParam },
         fetchOptions: { signal },
       }),
-      [200, 401, 403, 404],
+      liveParam === "owned" ? [200, 400, 401, 403, 404] : [200, 401, 403, 404],
       signal,
       { showErrorToast: false },
     );
     signal.throwIfAborted();
     if (get(active$) !== owner) {
       return [];
+    }
+    // Rollout fallback (surface: new web/app -> old API): older API versions
+    // validate live as /^1$/ and return 400 for live=owned. Remove once older
+    // API builds are excluded from rollback.
+    if (response.status === 400 && liveParam === "owned") {
+      liveParam = "1";
+      continue;
     }
     if (response.status !== 200) {
       set(current$, { ...owner, snapshot: undefined });
@@ -196,7 +262,7 @@ const refresh$ = command(async ({ get, set }, signal: AbortSignal) => {
       }
       set(current$, { ...owner, snapshot });
     }
-    return page.live ? joinComputers(snapshot, page.live) : undefined;
+    return page.live ? joinOwnedComputers(snapshot, page.live) : undefined;
   }
 });
 
@@ -269,10 +335,17 @@ const readDirectory$ = command(async ({ get, set }, parent: AbortSignal) => {
       signal,
     );
     signal.throwIfAborted();
-    devices = body.devices.map(readDirectoryItem);
+    devices = body.devices
+      .filter((device) => {
+        return !device.sharedWithMe;
+      })
+      .map(readDirectoryItem);
   }
   set(scheduleAccessExpiry$, devices, parent);
-  set(reconcileComputerPresence$, devices, parent);
+  const owner = get(active$);
+  if (owner) {
+    set(notifyOwnedComputers$, owner.key, devices);
+  }
   return devices;
 });
 
@@ -308,17 +381,6 @@ export const startComputers$ = command(
       "online",
       onDomEventFn(() => {
         set(syncComputers$);
-      }),
-      { signal },
-    );
-    document.addEventListener(
-      "visibilitychange",
-      onDomEventFn(() => {
-        if (document.hidden) {
-          set(suspendComputerPresence$);
-        } else {
-          set(resumeComputerPresence$, signal);
-        }
       }),
       { signal },
     );

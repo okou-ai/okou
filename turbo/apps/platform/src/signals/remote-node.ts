@@ -26,6 +26,7 @@ import {
 import { deviceAccessAllowed } from "./remote-devices.ts";
 import { now } from "../lib/time.ts";
 import { detach, Reason } from "./utils.ts";
+import { createSingleDevicePresence } from "./computer-presence.ts";
 import { computers$ } from "./computer-signals.ts";
 
 export interface RemotePanelTarget {
@@ -67,9 +68,35 @@ const selectedDevice$ = computed(async (get) => {
   return { device, connection };
 });
 
+const onPanelPresenceChanged$ = command(
+  ({ get, set }, id: string, _online: boolean | null) => {
+    if (
+      get(panelRouter.type$) === "node" &&
+      get(panelRouter.session$) &&
+      get(panelSearchParams$).get("pnl_deviceId") === id
+    ) {
+      set(syncRoutePanel$);
+    }
+  },
+);
+
+const panelPresence = createSingleDevicePresence(onPanelPresenceChanged$);
+
 const presence$ = computed(async (get) => {
   const id = get(deviceId$);
-  const computer = id && (await get(computers$)).get(id);
+  const liveOnline = get(panelPresence.online$);
+  const selected = await get(selectedDevice$);
+  if (!id || !selected || selected.device.sharedWithMe) {
+    return null;
+  }
+  const connection = selected.connection;
+  if (connection?.presence !== undefined) {
+    if (connection.presence === null) {
+      return false;
+    }
+    return liveOnline;
+  }
+  const computer = (await get(computers$)).get(id);
   return computer ? get(computer.online$) : null;
 });
 
@@ -545,6 +572,7 @@ export const syncNodePanel$ = command(
     if (!session) {
       return;
     }
+    set(panelPresence.watch$, get(deviceId$), parent);
     const snapshot = get(connection$);
     const node = await snapshot;
     parent.throwIfAborted();

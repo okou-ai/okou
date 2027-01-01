@@ -29,15 +29,17 @@ export function NodeShortcut({
   compact = false,
   threadId,
   time,
+  onlineMap,
 }: {
   readonly device: RemoteDirectoryDevice;
   readonly connection?: RemoteDeviceConnection;
   readonly compact?: boolean;
   readonly threadId?: string;
   readonly time: number;
+  readonly onlineMap?: ReadonlyMap<string, boolean | null>;
 }) {
   const open = useSet(openThreadRemote$);
-  const online = useDeviceOnline(paired);
+  const online = useDeviceOnline(paired, onlineMap);
   const row = useDeviceRow(device, time);
   const offline = online === false;
   function renderName(name: ReactNode, title: string) {

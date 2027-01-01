@@ -20,7 +20,7 @@ import {
   catalogHosts,
   searchAgents$,
 } from "../../signals/agent-catalog.ts";
-import { computerCatalog$ } from "../../signals/remote-device-directory.ts";
+import { ownedComputerCatalog$ } from "../../signals/remote-device-directory.ts";
 import {
   AgentChoices,
   AgentIcon,
@@ -143,7 +143,7 @@ function ComputerRow({
   );
 }
 function ComputerPicker() {
-  const devices = useLastLoadable(computerCatalog$);
+  const devices = useLastLoadable(ownedComputerCatalog$);
   if (devices.state === "loading") {
     return <Skeleton className="h-12" />;
   }

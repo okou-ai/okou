@@ -93,7 +93,7 @@ const connection = object({
   lastSeenAt: iso.datetime().nullable(),
 });
 export const REMOTE_SHARE_CAPABILITY = "node.team.v1";
-const remoteAudience = discriminatedUnion("scope", [
+export const remoteAudienceSchema = discriminatedUnion("scope", [
   object({ scope: literal("private") }).strict(),
   object({ scope: literal("organization") }).strict(),
   object({
@@ -101,12 +101,12 @@ const remoteAudience = discriminatedUnion("scope", [
     userIds: array(string().trim().min(1).max(128)).min(1).max(100),
   }).strict(),
 ]);
-export type RemoteAudience = Infer<typeof remoteAudience>;
+export type RemoteAudience = Infer<typeof remoteAudienceSchema>;
 export const REMOTE_UPDATE_CAPABILITY = "node.update.v1";
 const directoryDevice = device.extend({
   connections: array(connection),
   accessDurations: array(string()).optional(),
-  sharing: remoteAudience.optional(),
+  sharing: remoteAudienceSchema.optional(),
   sharedWithMe: boolean().optional(),
   // The viewing member's latest successful terminal or desktop grant.
   lastAccessedAt: iso.datetime().optional(),
@@ -162,6 +162,12 @@ export const remoteDevicesContract = c.router({
   list: {
     method: "GET",
     path: "/api/remote-devices/directory",
+    headers: authHeadersSchema,
+    responses: { ...errors, 200: directory },
+  },
+  shared: {
+    method: "GET",
+    path: "/api/remote-devices/shared",
     headers: authHeadersSchema,
     responses: { ...errors, 200: directory },
   },
@@ -252,7 +258,7 @@ export const remoteDevicesContract = c.router({
     path: "/api/remote-devices/:deviceId/sharing",
     pathParams: devicePath,
     headers: authHeadersSchema,
-    body: remoteAudience,
+    body: remoteAudienceSchema,
     responses: { ...errors, 204: c.noBody(), 503: apiErrorSchema },
   },
   setServiceAccess: {
