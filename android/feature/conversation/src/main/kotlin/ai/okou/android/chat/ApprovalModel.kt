@@ -226,13 +226,22 @@ class ApprovalModel(
             "wallet.approval",
             "wallet.connect" -> wallet
             "remote.access" -> remoteDevices
-            "connector.account" -> connectorAccountAccess
-            "connector.permission" -> connectorPermissions
+            "connector.account" -> connectorAccountAccess || connectorSlugs.isNotEmpty()
+            "connector.permission" ->
+                connectorPermissions ||
+                    view.request.arguments?.items.orEmpty().any {
+                        it.connectorSlug in connectorSlugs
+                    }
             "connector.connect",
             "connector.authorize" -> connectorSlugs.isNotEmpty()
             "gmail.trigger",
-            "gmail.attachment",
-            "google.workspace" -> connectorAccountAccess || "gmail" in connectorSlugs
+            "gmail.attachment" ->
+                connectorAccountAccess ||
+                    "gmail" in connectorSlugs ||
+                    "google-gmail-mcp" in connectorSlugs
+            // Workspace and Drive confirmations share this public action type.
+            "mcp.elicitation" ->
+                connectorAccountAccess || connectorPermissions || connectorSlugs.isNotEmpty()
             "email.review" -> view.request.arguments?.draftId in mailDraftIds
             "browser.authorize" -> view.threadId in browserSessionThreads
             "subscription.reset" -> runModels

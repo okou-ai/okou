@@ -46,9 +46,10 @@ private fun view(
     status: String = "pending",
     continued: Boolean = false,
     durations: String = """["1h","24h"]""",
+    arguments: String = "{}",
 ) =
     """{"schemaVersion":1,"actionId":"$action","threadId":${JsonPrimitive(source)},
-    "request":{"actionType":"$type"},"status":"$status","continued":$continued,
+    "request":{"actionType":"$type","arguments":$arguments},"status":"$status","continued":$continued,
     "dialog":{"title":"Review access","description":"Check this device","details":[],
     "reviewRequired":true,"actions":[{"id":"approve","durations":$durations},{"id":"deny"}]}}"""
 
@@ -74,6 +75,48 @@ private fun ApprovalModel.mount(action: String = id, source: String? = thread) =
 private suspend fun ApprovalModel.Card.awaitView() = state.first { it.view != null }
 
 class ApprovalReadTest {
+    private suspend fun afterConnectorChange(request: String, change: ChatChanges) =
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(request)
+            server.enqueue(errorResponse("NOT_FOUND", "Gone", 404))
+            val card = coroutineScope {
+                val owner = model(transport)
+                val card = owner.mount()
+                card.awaitView()
+                owner.onChatChanges(change)
+                card
+            }
+            card.current
+        }
+
+    @Test
+    fun connectorChangesRecheckVisibleRequestsAndClearRevokedDetails() = runTest {
+        val disconnected = ChatChanges(connectorSlugs = setOf("google-gmail-mcp"))
+        for ((type, change) in
+            listOf(
+                "mcp.elicitation" to ChatChanges(connectorAccountAccess = true),
+                "mcp.elicitation" to ChatChanges(connectorPermissions = true),
+                "mcp.elicitation" to disconnected,
+                "gmail.trigger" to disconnected,
+                "connector.account" to disconnected,
+            )) {
+            val state = afterConnectorChange(view(type = type), change)
+            assertEquals(type, ApprovalError.Unavailable, state.error)
+            assertNull(state.view)
+        }
+    }
+
+    @Test
+    fun permissionApprovalOnlyRefreshesForConnectorsInTheRequest() = runTest {
+        val items = """{"items":[{"connectorSlug":"slack","permission":"read"}]}"""
+        val request = view(type = "connector.permission", arguments = items)
+        val unrelated =
+            afterConnectorChange(request, ChatChanges(connectorSlugs = setOf("calendar")))
+        assertNotNull(unrelated.pending)
+        val revoked = afterConnectorChange(request, ChatChanges(connectorSlugs = setOf("slack")))
+        assertEquals(ApprovalError.Unavailable, revoked.error)
+    }
+
     @Test
     fun copiesAndResyncKeepTheSameServerDeadlineAndThreeAttemptBudget() = runTest {
         val times = mutableListOf<Long>()
@@ -365,6 +408,49 @@ class ApprovalReceiptTest {
 }
 
 class ApprovalModelTest {
+    @Test
+    fun lostDecisionTargetClearsEveryCopyWithoutAStatusRead() = runTest {
+        for ((code, status) in listOf("NOT_FOUND" to 404, "FORBIDDEN" to 403)) {
+            withMockApiTransport { server, transport ->
+                server.enqueueJson(view())
+                server.enqueue(errorResponse(code, "Gone", status))
+                server.enqueueJson(view())
+                val owner = model(transport)
+                val card = owner.mount()
+                val copy = owner.mount()
+                card.selectDuration(card.awaitView(), "24h")
+                val reviewed = copy.current
+                assertFalse(card.decide(reviewed, allow = false))
+                assertEquals(ApprovalError.Unavailable, copy.current.error)
+                assertNull(card.current.view)
+                assertNull(copy.current.duration)
+                assertFalse(copy.decide(reviewed, allow = false))
+                server.requireRequest("GET", readPath)
+                server.requireRequest("POST", writePath)
+                assertEquals(2, server.requestCount)
+            }
+        }
+    }
+
+    @Test
+    fun reverificationChallengeKeepsTheReadableRequestPending() = runTest {
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(view())
+            server.enqueue(errorResponse("REVERIFICATION_REQUIRED", "Verify", 403))
+            server.enqueueJson(view())
+            val card = model(transport) {}.mount()
+            val reviewed = card.awaitView()
+            assertFalse(card.decide(reviewed, allow = true))
+            assertEquals(ApprovalError.Failed, card.current.error)
+            assertNotNull(card.current.pending)
+            assertFalse(card.decide(reviewed, allow = true))
+            server.requireRequest("GET", readPath)
+            server.requireRequest("POST", writePath)
+            server.requireRequest("GET", readPath)
+            assertEquals(3, server.requestCount)
+        }
+    }
+
     @Test
     fun uncertainWriteUsesOnlyBoundedGetsAndRequiresReviewWhenStillPending() = runTest {
         withMockApiTransport { server, transport ->
