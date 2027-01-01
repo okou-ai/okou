@@ -205,7 +205,7 @@ function LockedComputer({ deviceId }: { readonly deviceId: string }) {
 function Preparation() {
   const { t } = useTranslation();
   const { phase, target, failed } = useGet(agentLauncher.view$);
-  const pick = useSet(agentLauncher.pick$);
+  const retry = useSet(agentLauncher.retry$);
   const signal = useGet(pageSignal$);
   if (!target) {
     return null;
@@ -232,9 +232,7 @@ function Preparation() {
         <Button
           variant="outline"
           onClick={() => {
-            if ("name" in target) {
-              return pick(target, signal);
-            }
+            retry(signal);
           }}
         >
           {t(($) => {

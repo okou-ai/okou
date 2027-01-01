@@ -570,7 +570,7 @@ function AgentSelector({
             return $.localAgent.title;
           })}
         </span>
-        {hasMissingAgent && <CheckAgents panel={agentLauncher} />}
+        {hasMissingAgent && <CheckAgents compact panel={agentLauncher} />}
       </div>
       <RadioGroup
         aria-label={t(($) => {
@@ -782,16 +782,19 @@ const vendors = Object.freeze({
 
 export function CheckAgents({
   panel,
+  compact = false,
 }: {
   readonly panel: Pick<AgentSignals, "checkAgents$" | "view$">;
+  readonly compact?: boolean;
 }) {
   const { t } = useTranslation();
   const { checking, installation, canInstall } = useGet(panel.view$);
   const check = useSet(panel.checkAgents$);
   return (
     <Button
-      variant={canInstall ? "quiet" : "outline"}
-      size="sm"
+      type="button"
+      variant={compact || canInstall ? "quiet" : "outline"}
+      size={compact ? "xs" : "sm"}
       pending={checking}
       disabled={installation?.status === "pending"}
       onClick={() => {

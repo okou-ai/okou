@@ -172,15 +172,20 @@ export function createAgentPanel(
     set(ending$, null);
   });
 
+  const retry$ = command(({ set }) => {
+    set(connection.retry$);
+  });
   const createSession$ = command(({ get, set }, agent?: Agent) => {
     const id = panelId ?? get(agentConnection$);
     if (id) {
       set(agentLauncher.show$, true, {
         id,
         view$: catalog.view$,
+        phase$,
         action$,
         requestInstall$: catalog.requestInstall$,
         checkAgents$: catalog.checkAgents$,
+        retry$,
         agent: agent ?? get(catalog.view$).agents[0],
         cwd: (projectCwd$ && get(projectCwd$)) ?? "~",
       });

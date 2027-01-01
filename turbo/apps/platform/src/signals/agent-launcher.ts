@@ -1,4 +1,4 @@
-import { command, computed, state, type Command } from "ccstate";
+import { command, computed, state, type Command, type Computed } from "ccstate";
 import {
   agentChannel,
   type AgentAction,
@@ -58,9 +58,11 @@ interface Draft {
 interface Preset extends Draft {
   id: string;
   view$: ReturnType<typeof createAgentCatalog>["view$"];
+  phase$: Computed<AgentPhase>;
   action$: Command<void, [SessionAction]>;
   requestInstall$: Command<void, [Agent]>;
   checkAgents$: Command<void, []>;
+  retry$: Command<void, []>;
 }
 const open$ = state(false);
 const target$ = state<Target | Preset | null>(null);
@@ -274,9 +276,17 @@ const openFromDirectory$ = command(
 const view$ = computed((get) => {
   const target = get(target$);
   const preset = target && "view$" in target ? target : null;
+  const presetPhase = preset ? get(preset.phase$) : null;
+  const effectivePhase: AgentPhase = presetPhase
+    ? presetPhase === "connecting" ||
+      presetPhase === "denied" ||
+      presetPhase === "disconnected"
+      ? presetPhase
+      : "empty"
+    : get(phase$);
   return {
     ...get(preset?.view$ ?? catalog.view$),
-    phase: preset ? ("empty" as const) : get(phase$),
+    phase: effectivePhase,
     target,
     locked: Boolean(preset),
     open: get(open$),
@@ -368,6 +378,17 @@ export const agentLauncher = Object.freeze({
       return;
     }
     set(catalog.checkAgents$);
+  }),
+  retry$: command(({ get, set }, signal: AbortSignal) => {
+    const target = get(target$);
+    if (!target) {
+      return;
+    }
+    if ("retry$" in target) {
+      set(target.retry$);
+    } else {
+      set(pick$, target, signal);
+    }
   }),
   view$,
   closeDirectory$: command(({ get, set }) => {
