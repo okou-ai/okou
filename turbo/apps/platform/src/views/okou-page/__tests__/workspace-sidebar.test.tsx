@@ -798,6 +798,11 @@ test("Section shortcuts and arrow keys retain keyboard navigation", async () => 
   fireEvent.keyDown(document, { key: "™", code: "Digit2", altKey: true });
   await expect(button("Build Mac")).resolves.toBeInTheDocument();
   fireEvent.keyDown(document, { key: "k", ctrlKey: true });
+  const agentSearch = screen.getByPlaceholderText("Search sessions");
+  await waitFor(() => {
+    expect(agentSearch).toHaveFocus();
+  });
+  fireEvent.keyDown(document, { key: "k", ctrlKey: true });
   const search = screen.getByPlaceholderText("Search devices");
   await waitFor(() => {
     expect(search).toHaveFocus();
@@ -3712,6 +3717,93 @@ test("Agents and Devices share the Device tab with independent searches", async 
     expect(queryFastControl("button", "Build Mac")).toBeNull();
   });
   await expect(button("Spare Mac")).resolves.toBeInTheDocument();
+});
+
+test("Sidebar search shortcut cycles between session search and device search", async () => {
+  await openWorkspace(threadPath + "?sb_type=devices");
+  const agentsSearch = await screen.findByPlaceholderText("Search sessions");
+  const devicesSearch = await screen.findByPlaceholderText("Search devices");
+  const agentsSection = agentsSearch.closest("[data-sidebar-agents]")!;
+  const devicesSection = devicesSearch.closest("[data-sidebar-devices]")!;
+  const shortcutBadge = (container: Element) => {
+    return container.querySelector("[data-sidebar-search-shortcut]");
+  };
+
+  // Default: shortcut hint targets Search sessions first.
+  expect(agentsSearch).toHaveAttribute("aria-keyshortcuts", "Meta+K Control+K");
+  expect(shortcutBadge(agentsSection)).toBeInTheDocument();
+  expect(devicesSearch).not.toHaveAttribute("aria-keyshortcuts");
+  expect(shortcutBadge(devicesSection)).toBeNull();
+
+  // First Ctrl+K focuses Search sessions and moves the hint to Search devices.
+  fireEvent.keyDown(document, { key: "k", ctrlKey: true });
+  await waitFor(() => {
+    expect(agentsSearch).toHaveFocus();
+  });
+  expect(agentsSearch).not.toHaveAttribute("aria-keyshortcuts");
+  expect(shortcutBadge(agentsSection)).toBeNull();
+  expect(devicesSearch).toHaveAttribute(
+    "aria-keyshortcuts",
+    "Meta+K Control+K",
+  );
+  expect(shortcutBadge(devicesSection)).toBeInTheDocument();
+
+  // Second Ctrl+K focuses Search devices and returns the hint to Search sessions.
+  fireEvent.keyDown(document, { key: "k", ctrlKey: true });
+  await waitFor(() => {
+    expect(devicesSearch).toHaveFocus();
+  });
+  expect(agentsSearch).toHaveAttribute("aria-keyshortcuts", "Meta+K Control+K");
+  expect(shortcutBadge(agentsSection)).toBeInTheDocument();
+  expect(devicesSearch).not.toHaveAttribute("aria-keyshortcuts");
+  expect(shortcutBadge(devicesSection)).toBeNull();
+
+  // Third Ctrl+K cycles back to Search sessions.
+  fireEvent.keyDown(document, { key: "k", ctrlKey: true });
+  await waitFor(() => {
+    expect(agentsSearch).toHaveFocus();
+  });
+  expect(shortcutBadge(devicesSection)).toBeInTheDocument();
+
+  // Blurring Search sessions returns the hint to Search sessions, and non-empty text hides the badge.
+  agentsSearch.blur();
+  await waitFor(() => {
+    expect(shortcutBadge(agentsSection)).toBeInTheDocument();
+  });
+  expect(shortcutBadge(devicesSection)).toBeNull();
+  await fill(agentsSearch, "alpha");
+  agentsSearch.blur();
+  await waitFor(() => {
+    expect(shortcutBadge(devicesSection)).toBeNull();
+  });
+  expect(shortcutBadge(agentsSection)).toBeNull();
+  await fill(agentsSearch, "");
+  agentsSearch.blur();
+  await waitFor(() => {
+    expect(shortcutBadge(agentsSection)).toBeInTheDocument();
+  });
+
+  // Focusing again and switching away resets the hint on return.
+  fireEvent.keyDown(document, { key: "k", ctrlKey: true });
+  await waitFor(() => {
+    expect(agentsSearch).toHaveFocus();
+  });
+  click(await button("Connector"));
+  await screen.findByPlaceholderText("Search connectors");
+  click(await button("Device"));
+  const returnedAgents = await screen.findByPlaceholderText("Search sessions");
+  const returnedDevices = await screen.findByPlaceholderText("Search devices");
+  expect(returnedAgents).toHaveAttribute(
+    "aria-keyshortcuts",
+    "Meta+K Control+K",
+  );
+  expect(
+    shortcutBadge(returnedAgents.closest("[data-sidebar-agents]")!),
+  ).toBeInTheDocument();
+  expect(returnedDevices).not.toHaveAttribute("aria-keyshortcuts");
+  expect(
+    shortcutBadge(returnedDevices.closest("[data-sidebar-devices]")!),
+  ).toBeNull();
 });
 
 test("Agents pane height snaps in discrete rows via drag, keyboard, and double-click reset", async () => {

@@ -41,7 +41,6 @@ function sessionNameFromFolder(cwd: string) {
     : `session-${name}`.slice(0, maxSessionNameLength);
 }
 
-type Intent = "new" | "history";
 type Target = { id: string; name: string };
 
 // The directory needs a verified stream after a computer is chosen.
@@ -55,7 +54,7 @@ interface Preset extends Draft {
   view$: ReturnType<typeof createAgentCatalog>["view$"];
   action$: Command<void, [SessionAction]>;
 }
-const intent$ = state<Intent | null>(null);
+const open$ = state(false);
 const target$ = state<Target | Preset | null>(null);
 const draft$ = state<Draft | null>(null);
 const folderBrowser = createDesktopFolderBrowserSignals();
@@ -64,7 +63,7 @@ const data$ = state<AgentCatalog>({ agents: [], sessions: [] });
 const input = createTerminalIO<AgentAction>();
 const catalog = createAgentCatalog(data$, phase$, input);
 const createSession$ = command(({ get, set }, agent?: Agent) => {
-  set(intent$, "new");
+  set(open$, true);
   set(failed$, false);
   const installed = agent ?? get(data$).agents[0];
   set(draft$, installed ? { agent: installed, cwd: "" } : null);
@@ -127,7 +126,7 @@ const receive$ = command(
               if (!confirmed) {
                 break;
               }
-              // A later catalog can arrive before the next start or resume.
+              // A later catalog can arrive before the next start.
               confirmed = false;
               const session = frame.sessions.find((s) => {
                 return s.name === name && s.state !== "ended";
@@ -143,7 +142,7 @@ const receive$ = command(
             set(phase$, "empty");
             if (
               (first || checking) &&
-              get(intent$) === "new" &&
+              get(open$) &&
               frame.agents.length &&
               !get(draft$)
             ) {
@@ -193,33 +192,30 @@ const resetStream$ = resetSignal();
 const closeConnection$ = command(({ set }) => {
   set(resetStream$);
 });
-const show$ = command(({ set }, intent: Intent | null, preset?: Preset) => {
+const show$ = command(({ set }, open: boolean, preset?: Preset) => {
   set(closeConnection$);
   set(folderBrowser.reset$);
   set(target$, preset ?? null);
   set(draft$, preset ? { agent: preset.agent, cwd: preset.cwd } : null);
-  set(intent$, intent);
+  set(open$, open);
 });
 const opened$ = command(({ get, set }, name: string) => {
   const target = get(target$);
   if (!target) {
     return;
   }
-  set(show$, null);
+  set(show$, false);
   set(searchAgents$, "");
   set(openCatalogSession$, { deviceId: target.id, name });
 });
 const action$ = command(({ get, set }, action: SessionAction) => {
   const target = get(target$);
   if (target && "action$" in target) {
-    set(show$, null);
+    set(show$, false);
     set(target.action$, action);
     return;
   }
-  if (
-    get(phase$) !== "empty" ||
-    (action.type !== "start" && action.type !== "resume")
-  ) {
+  if (get(phase$) !== "empty" || action.type !== "start") {
     return;
   }
   set(phase$, "pending");
@@ -235,7 +231,7 @@ const view$ = computed((get) => {
     ...get(preset?.view$ ?? catalog.view$),
     phase: preset ? ("empty" as const) : get(phase$),
     target,
-    intent: get(intent$),
+    open: get(open$),
     failed: !preset && get(failed$),
     name: undefined,
   };
@@ -245,13 +241,13 @@ export const agentLauncher = Object.freeze({
   action$,
   show$,
   createSession$,
-  intent$: computed((get) => {
-    return get(intent$);
+  open$: computed((get) => {
+    return get(open$);
   }),
   closeFor$: command(({ get, set }, source: Command<void, [SessionAction]>) => {
     const target = get(target$);
     if (target && "action$" in target && target.action$ === source) {
-      set(show$, null);
+      set(show$, false);
     }
   }),
   folderBrowser,
@@ -299,7 +295,7 @@ export const agentLauncher = Object.freeze({
   closeDirectory$: command(({ get, set }) => {
     const target = get(target$);
     if (!target || "name" in target) {
-      set(show$, null);
+      set(show$, false);
     }
   }),
   pick$: command(({ set }, target: Target, signal: AbortSignal) => {

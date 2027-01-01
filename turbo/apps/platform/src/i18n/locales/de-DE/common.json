@@ -4796,7 +4796,6 @@
     }
   },
   "localAgent": {
-    "agentMissing": "Installiere diesen Agenten, um fortzufahren.",
     "alreadyInstalled": "Schon installiert?",
     "blocked": "Eingabe nötig",
     "change": "Ändern",
@@ -4811,7 +4810,6 @@
     "error": "Fehler",
     "format": "Mit einem Kleinbuchstaben beginnen. Erlaubt sind a–z, Ziffern, - und _. Namen wie t1 sind reserviert.",
     "history": "Beendete Sitzungen",
-    "historyHint": "Wähle einen Computer aus, um frühere Sitzungen zu sehen.",
     "home": {
       "all": "Alle anzeigen",
       "explore": "Funktionen entdecken",
@@ -4837,12 +4835,8 @@
     "installing": "Wird installiert…",
     "launchFailed": "Sitzung konnte nicht geöffnet werden. Prüfe Computer, Sitzungsname und Ordner.",
     "name": "Sitzungsname",
-    "noHistory": "Keine früheren Sitzungen auf diesem Computer.",
-    "notResumable": "Keine gespeicherte Sitzung vorhanden.",
     "pickComputer": "Wähle einen Computer für deinen Agenten aus.",
     "resume": "{{name}} fortsetzen",
-    "resumeAction": "Fortsetzen",
-    "sessionHistory": "Sitzungsverlauf",
     "setup": "Coding-Agent einrichten",
     "start": "Sitzung starten",
     "title": "Agent",

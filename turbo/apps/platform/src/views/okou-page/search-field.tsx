@@ -1,4 +1,4 @@
-import { Button, Input, cn } from "@okouai/ui";
+import { Button, Input, Kbd, cn, getShortcutParts } from "@okouai/ui";
 import { Loader2, Search, X } from "lucide-react";
 import type { ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
@@ -55,7 +55,12 @@ export function SearchField({
   readonly iconSlotClassName?: string;
   readonly inputProps?: Pick<
     ComponentProps<"input">,
-    "aria-keyshortcuts" | "autoComplete" | "className" | "onKeyDown"
+    | "aria-keyshortcuts"
+    | "autoComplete"
+    | "className"
+    | "onBlur"
+    | "onFocus"
+    | "onKeyDown"
   >;
   readonly className?: string;
 }) {
@@ -100,5 +105,27 @@ export function SearchField({
         </Button>
       )}
     </div>
+  );
+}
+
+export function SidebarSearchShortcut({
+  binding,
+}: {
+  readonly binding: string;
+}) {
+  const parts = getShortcutParts(binding);
+  if (!parts.length) {
+    return null;
+  }
+  return (
+    <span
+      data-sidebar-search-shortcut=""
+      className="pointer-events-none absolute inset-y-0 right-1.5 hidden items-center gap-0.5 text-muted-foreground md:@min-[13rem]/search:flex"
+      aria-hidden
+    >
+      {parts.map((part) => {
+        return <Kbd key={part}>{part}</Kbd>;
+      })}
+    </span>
   );
 }
