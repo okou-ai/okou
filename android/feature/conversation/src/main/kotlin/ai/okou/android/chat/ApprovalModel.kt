@@ -13,6 +13,7 @@ import ai.okou.android.api.generated.ChatActionDecisionVariant2Choice
 import ai.okou.android.api.generated.ChatActionView
 import ai.okou.android.api.generated.ChatActionViewStatus
 import ai.okou.android.api.isAuthorizationLostOrNotFound
+import ai.okou.android.api.targetUnavailable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -34,11 +35,12 @@ class ApprovalService(private val transport: ApiTransport, private val verify: s
     internal suspend fun read(id: String): ChatActionView =
         transport.read(api) { getChatAction(it, id, "grouped") }
 
+    /** Returns null when the decision endpoint confirms the action is no longer accessible. */
     internal suspend fun decide(
         view: ChatActionView,
         allow: Boolean,
         duration: String?,
-    ): ChatActionView {
+    ): ChatActionView? {
         val decision: ChatActionDecision =
             if (allow) {
                 if (
@@ -59,9 +61,16 @@ class ApprovalService(private val transport: ApiTransport, private val verify: s
                         else null,
                 )
             } else ChatActionDecisionVariant2(ChatActionDecisionVariant2Choice.DENY)
-        return OkouJson.decodeFromJsonElement(
-            transport.write(api) { decideChatAction(it, view.actionId, decision) },
-        )
+        val response =
+            try {
+                transport.write(api) { decideChatAction(it, view.actionId, decision) }
+            } catch (failure: ApiFailure.Http) {
+                // A verification challenge can leave the underlying request readable.
+                if (failure.targetUnavailable() && failure.code != "REVERIFICATION_REQUIRED")
+                    return null
+                throw failure
+            }
+        return OkouJson.decodeFromJsonElement<ChatActionView>(response)
     }
 }
 
@@ -192,6 +201,11 @@ class ApprovalModel(private val service: ApprovalService, private val scope: Cor
     ): Boolean {
         try {
             val next = service.decide(pending, allow, duration)
+            if (next == null) {
+                currentCoroutineContext().ensureActive()
+                publish(key, ApprovalState(error = ApprovalError.AccessLost))
+                return false
+            }
             accept(key, next)
             return true
         } catch (cancel: CancellationException) {

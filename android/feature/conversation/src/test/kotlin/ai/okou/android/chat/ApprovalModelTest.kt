@@ -406,6 +406,25 @@ class ApprovalModelTest {
     }
 
     @Test
+    fun reverificationChallengeKeepsTheReadableRequestPending() = runTest {
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(view())
+            server.enqueue(errorResponse("REVERIFICATION_REQUIRED", "Verify", 403))
+            server.enqueueJson(view())
+            val card = model(transport) {}.mount()
+            val reviewed = card.awaitView()
+            assertFalse(card.decide(reviewed, allow = true))
+            assertEquals(ApprovalError.Failed, card.current.error)
+            assertNotNull(card.current.pending)
+            assertFalse(card.decide(reviewed, allow = true))
+            server.requireRequest("GET", readPath)
+            server.requireRequest("POST", writePath)
+            server.requireRequest("GET", readPath)
+            assertEquals(3, server.requestCount)
+        }
+    }
+
+    @Test
     fun connectorVerificationFailureKeepsTheRequestPendingWithoutWriting() = runTest {
         withMockApiTransport { server, transport ->
             for (type in listOf("connector.account", "connector.permission")) {

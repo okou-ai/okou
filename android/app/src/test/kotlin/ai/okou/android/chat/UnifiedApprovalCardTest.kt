@@ -424,6 +424,16 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             compose.onApprovalText("Allow for 1 hour").assertIsEnabled()
             repeat(3) { server.requireRequest("GET", "/api/chat/actions/$id?details=grouped") }
             assertEquals(3, server.requestCount)
+
+            // Losing access at submission must close the review without waiting for another GET.
+            server.enqueue(errorResponse("NOT_FOUND", "Approval not found", 404))
+            server.enqueueJson(grouped)
+            compose.onApprovalText("Deny").performClick()
+            compose.waitForCardText("Action unavailable")
+            waitGone(hasTestTag(ConversationApprovalSheetTag))
+            text("Build Mac").assertDoesNotExist()
+            server.requireRequest("POST", "/api/chat/actions/$id/decision")
+            assertEquals(4, server.requestCount)
         }
 
     @Test
