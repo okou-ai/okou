@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.246.3](https://github.com/okou-ai/okou/compare/android-v0.246.2...android-v0.246.3) (2027-01-01)
+
+
+### Bug Fixes
+
+* exclude firebase test lab from android feedback and template analytics ([#62024](https://github.com/okou-ai/okou/issues/62024)) ([e28b4cb](https://github.com/okou-ai/okou/commit/e28b4cb0f2f6e5778af5dc1aa61ed71182176073))
+
 ## [0.246.2](https://github.com/okou-ai/okou/compare/android-v0.246.1...android-v0.246.2) (2027-01-01)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.17](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.16...runner-executor-v0.39.17) (2027-01-01)
+
+
+### Performance Improvements
+
+* **crates:** deduplicate netlink/walkdir and slim runner build-deps ([#62025](https://github.com/okou-ai/okou/issues/62025)) ([0be30f2](https://github.com/okou-ai/okou/commit/0be30f294496b88edbd809d5c561ddcb106d6573))
+
 ## [0.39.16](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.15...runner-executor-v0.39.16) (2026-12-31)
 
 

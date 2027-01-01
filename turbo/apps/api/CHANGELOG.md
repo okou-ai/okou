@@ -11,6 +11,29 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [4.5.4](https://github.com/okou-ai/okou/compare/api-v4.5.3...api-v4.5.4) (2027-01-01)
+
+
+### Bug Fixes
+
+* exclude firebase test lab from android feedback and template analytics ([#62024](https://github.com/okou-ai/okou/issues/62024)) ([e28b4cb](https://github.com/okou-ai/okou/commit/e28b4cb0f2f6e5778af5dc1aa61ed71182176073))
+
+
+### Performance Improvements
+
+* **api:** isolate worker, bootstrap, admission, and test typecheck boundaries ([#62026](https://github.com/okou-ai/okou/issues/62026)) ([9385816](https://github.com/okou-ai/okou/commit/9385816d6a59585c2755c492b4e228094c53efc6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.5
+    * @okouai/connectors bumped to 3.43.1
+    * @okouai/core bumped to 8.1083.4
+    * @okouai/db bumped to 3.66.15
+    * @okouai/pi-agent-runtime bumped to 1.59.133
+
 ## [4.5.3](https://github.com/okou-ai/okou/compare/api-v4.5.2...api-v4.5.3) (2027-01-01)
 
 
