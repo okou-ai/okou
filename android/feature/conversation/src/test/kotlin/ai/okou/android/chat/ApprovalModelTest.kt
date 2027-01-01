@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalCoroutinesApi::class)
+
 package ai.okou.android.chat
 
 import ai.okou.android.*
@@ -31,48 +33,47 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.*
 import org.junit.Test
 
-@OptIn(ExperimentalCoroutinesApi::class)
-class ApprovalModelTest {
-    private val id = "a8c6b33e-1b2c-41c3-8b45-3fc523c23441"
-    private val thread = "10000000-0000-7000-8000-000000000001"
-    private val other = "32000000-0000-7000-8000-000000000002"
-    private val readPath = "/api/chat/actions/$id?details=grouped"
-    private val writePath = "/api/chat/actions/$id/decision"
+private val id = "a8c6b33e-1b2c-41c3-8b45-3fc523c23441"
+private val thread = "10000000-0000-7000-8000-000000000001"
+private val other = "32000000-0000-7000-8000-000000000002"
+private val readPath = "/api/chat/actions/$id?details=grouped"
+private val writePath = "/api/chat/actions/$id/decision"
 
-    private fun view(
-        action: String = id,
-        source: String? = thread,
-        type: String = "remote.access",
-        status: String = "pending",
-        continued: Boolean = false,
-        durations: String = """["1h","24h"]""",
-    ) =
-        """{"schemaVersion":1,"actionId":"$action","threadId":${JsonPrimitive(source)},
-        "request":{"actionType":"$type"},"status":"$status","continued":$continued,
-        "dialog":{"title":"Review access","description":"Check this device","details":[],
-        "reviewRequired":true,"actions":[{"id":"approve","durations":$durations},{"id":"deny"}]}}"""
+private fun view(
+    action: String = id,
+    source: String? = thread,
+    type: String = "remote.access",
+    status: String = "pending",
+    continued: Boolean = false,
+    durations: String = """["1h","24h"]""",
+) =
+    """{"schemaVersion":1,"actionId":"$action","threadId":${JsonPrimitive(source)},
+    "request":{"actionType":"$type"},"status":"$status","continued":$continued,
+    "dialog":{"title":"Review access","description":"Check this device","details":[],
+    "reviewRequired":true,"actions":[{"id":"approve","durations":$durations},{"id":"deny"}]}}"""
 
-    private fun CoroutineScope.model(
-        transport: ApiTransport,
-        allowNativeApproval: (String) -> Boolean = { true },
-        onSessionFailure: (ApiFailure) -> Unit = { throw AssertionError(it) },
-        verify: suspend () -> Unit = { error("Unexpected verification") },
-    ) =
-        ApprovalModel(
-            ApprovalService(transport, verify),
-            this,
-            allowNativeApproval,
-            onSessionFailure,
-        )
+private fun CoroutineScope.model(
+    transport: ApiTransport,
+    allowNativeApproval: (String) -> Boolean = { true },
+    onSessionFailure: (ApiFailure) -> Unit = { throw AssertionError(it) },
+    verify: suspend () -> Unit = { error("Unexpected verification") },
+) =
+    ApprovalModel(
+        ApprovalService(transport, verify),
+        this,
+        allowNativeApproval,
+        onSessionFailure,
+    )
 
-    private fun ApprovalModel.mount(action: String = id, source: String? = thread) =
-        Card(action, source).apply {
-            mount()
-            resume()
-        }
+private fun ApprovalModel.mount(action: String = id, source: String? = thread) =
+    Card(action, source).apply {
+        mount()
+        resume()
+    }
 
-    private suspend fun ApprovalModel.Card.awaitView() = state.first { it.view != null }
+private suspend fun ApprovalModel.Card.awaitView() = state.first { it.view != null }
 
+class ApprovalReadTest {
     @Test
     fun copiesAndResyncKeepTheSameServerDeadlineAndThreeAttemptBudget() = runTest {
         val times = mutableListOf<Long>()
@@ -188,6 +189,25 @@ class ApprovalModelTest {
         }
     }
 
+    @Test
+    fun sessionFailureClearsDetailsAndReturnsControlToTheWorkspace() = runTest {
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(view())
+            server.enqueue(errorResponse("UNAUTHORIZED", "Sign in", 401))
+            val failures = mutableListOf<ApiFailure>()
+            val card = model(transport, onSessionFailure = { failures.add(it) }).mount()
+            val old = card.awaitView()
+            card.refresh()
+            val lost = card.state.first { it.error != null }
+            assertNull(lost.view)
+            assertFalse(card.decide(old, allow = true))
+            assertEquals(401, (failures.single() as ApiFailure.Http).status)
+            assertEquals(2, server.requestCount)
+        }
+    }
+}
+
+class ApprovalReceiptTest {
     private fun receipt(detail: String) =
         view(type = "wallet.approval", status = "completed")
             .replace(""""details":[]""", """"details":["$detail"]""")
@@ -342,24 +362,9 @@ class ApprovalModelTest {
                 }
         }
     }
+}
 
-    @Test
-    fun sessionFailureClearsDetailsAndReturnsControlToTheWorkspace() = runTest {
-        withMockApiTransport { server, transport ->
-            server.enqueueJson(view())
-            server.enqueue(errorResponse("UNAUTHORIZED", "Sign in", 401))
-            val failures = mutableListOf<ApiFailure>()
-            val card = model(transport, onSessionFailure = { failures.add(it) }).mount()
-            val old = card.awaitView()
-            card.refresh()
-            val lost = card.state.first { it.error != null }
-            assertNull(lost.view)
-            assertFalse(card.decide(old, allow = true))
-            assertEquals(401, (failures.single() as ApiFailure.Http).status)
-            assertEquals(2, server.requestCount)
-        }
-    }
-
+class ApprovalModelTest {
     @Test
     fun uncertainWriteUsesOnlyBoundedGetsAndRequiresReviewWhenStillPending() = runTest {
         withMockApiTransport { server, transport ->
