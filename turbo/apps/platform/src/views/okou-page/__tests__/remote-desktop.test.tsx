@@ -2731,7 +2731,7 @@ test("A computer's tab follows its agent while another item is open", async () =
   await setupPage({
     context,
     path:
-      path + "?sb_type=agents&pnl_type=node&pnl_tool=agent&pnl_deviceId=" + id,
+      path + "?sb_type=devices&pnl_type=node&pnl_tool=agent&pnl_deviceId=" + id,
     featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
   });
   const panel = await screen.findByTestId("chat-thread-sidebar-pane");
@@ -3316,7 +3316,7 @@ test("opening home-2 on the dashboard then in the sidebar keeps the same viewer"
   });
   await setupPage({
     context,
-    path: `/?sb_type=agents&pnl_type=node&pnl_deviceId=${id}`,
+    path: `/?sb_type=devices&pnl_type=node&pnl_deviceId=${id}`,
     featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
   });
   const panel = await screen.findByTestId("chat-thread-sidebar-pane");

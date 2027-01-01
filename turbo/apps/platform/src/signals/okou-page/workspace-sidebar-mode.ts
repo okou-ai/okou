@@ -38,9 +38,6 @@ export function sidebarSection(params: URLSearchParams): WorkspaceSection {
   if (section === "workflows" || section === "skills") {
     return "workflows";
   }
-  if (section === "agents") {
-    return "devices";
-  }
   return (
     sidebarSections.find((value) => {
       return value === section;

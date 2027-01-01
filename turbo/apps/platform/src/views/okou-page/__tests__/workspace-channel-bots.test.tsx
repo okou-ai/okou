@@ -60,7 +60,7 @@ test.each([
   async (provider, name) => {
     const bot = installation(provider, true);
     const dialog = await openChannels(
-      chat + "?sb_type=agents&settings=channels#notes",
+      chat + "?sb_type=devices&settings=channels#notes",
       bot,
     );
     const settings = within(dialog);
@@ -102,14 +102,14 @@ test.each([
     await settings.findByRole("heading", { name: "Channels" });
     expect(card).toBeVisible();
     expect(location.pathname + location.search + location.hash).toBe(
-      chat + "?sb_type=agents&settings=channels#notes",
+      chat + "?sb_type=devices&settings=channels#notes",
     );
     click(await findAction("button", "Close", dialog));
     await waitFor(() => {
       expect(dialog).not.toBeInTheDocument();
     });
     expect(location.pathname + location.search + location.hash).toBe(
-      chat + "?sb_type=agents#notes",
+      chat + "?sb_type=devices#notes",
     );
   },
 );

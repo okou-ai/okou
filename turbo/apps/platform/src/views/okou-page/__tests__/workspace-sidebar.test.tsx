@@ -3692,8 +3692,8 @@ test("Mod+Alt+E toggles panel fullscreen from the composer, respects ownership, 
   expect(panel().querySelector("[data-panel-fullscreen]")).toBeNull();
 });
 
-test("Agents and Devices share the Device tab with independent searches and legacy sb_type=agents support", async () => {
-  await openWorkspace(threadPath + "?sb_type=agents");
+test("Agents and Devices share the Device tab with independent searches", async () => {
+  await openWorkspace(threadPath + "?sb_type=devices");
   const agentsSearch = await screen.findByPlaceholderText("Search sessions");
   const devicesSearch = await screen.findByPlaceholderText("Search devices");
   await button("Build Mac");
