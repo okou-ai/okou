@@ -215,10 +215,26 @@ fn prepares_exact_package_and_installed_bytes_without_provenance() {
         prepared.installed.entrypoint,
         "/usr/local/lib/okou-cli/9.353.0/okou.js"
     );
+    let parsed =
+        guest_contracts::okou_cli::InstalledOkouCli::parse(&prepared.installed_manifest).unwrap();
     assert_eq!(
-        InstalledOkouCli::parse(&prepared.installed_manifest).unwrap(),
-        prepared.installed
+        OKOU_CLI_LIB_ROOT,
+        guest_contracts::okou_cli::OKOU_CLI_LIB_ROOT
     );
+    assert_eq!(
+        OKOU_CLI_INSTALLED_MANIFEST_SCHEMA_VERSION,
+        guest_contracts::okou_cli::OKOU_CLI_INSTALLED_MANIFEST_SCHEMA_VERSION
+    );
+    assert_eq!(parsed.schema_version, prepared.installed.schema_version);
+    assert_eq!(parsed.entrypoint, prepared.installed.entrypoint);
+    assert_eq!(parsed.versions.cli, prepared.installed.versions.cli);
+    assert_eq!(
+        parsed.versions.pi_agent_runtime,
+        prepared.installed.versions.pi_agent_runtime
+    );
+    assert_eq!(parsed.versions.pi_sdk, prepared.installed.versions.pi_sdk);
+    assert_eq!(parsed.package.sha256, prepared.installed.package.sha256);
+    assert_eq!(parsed.package.size, prepared.installed.package.size);
     assert!(prepared.installed_manifest.ends_with(b"\n"));
     let mut provenance = baseline;
     provenance["commitSha"] = serde_json::json!("b".repeat(40));
