@@ -1,3 +1,4 @@
+import { chatThreadsById$ } from "./chat-thread-event-sourcing.ts";
 import { command, computed, state } from "ccstate";
 import {
   authenticatedSessionKey$,
@@ -382,5 +383,27 @@ export const moveMainTab$ = command(
     if (session && from !== to) {
       set(change$, { type: "move", from, to }, session.page);
     }
+  },
+);
+
+/** Titles for chat pages currently open in main tabs; ignores other threads and non-title fields. */
+export const mainTabChatTitles$ = computed(
+  async (get): Promise<ReadonlyMap<string, string | null>> => {
+    const selection = await get(mainTabs$);
+    if (!selection) {
+      return new Map();
+    }
+    const threads = get(chatThreadsById$);
+    const titles = new Map<string, string | null>();
+    for (const tab of selection.tabs) {
+      if (tab.page.type !== "chat") {
+        continue;
+      }
+      const thread = threads.get(tab.page.threadId);
+      if (thread) {
+        titles.set(tab.page.threadId, get(thread.title$));
+      }
+    }
+    return titles;
   },
 );

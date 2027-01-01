@@ -1,5 +1,5 @@
 import { command } from "ccstate";
-import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
+import { chatThreadsById$ } from "./chat-thread-event-sourcing.ts";
 import {
   applyChatThreadEmoji,
   removeChatThreadEmoji,
@@ -31,7 +31,8 @@ export const renameChatThreadFromInput$ = command(
     signal: AbortSignal,
   ) => {
     const title = input.trim();
-    const currentTitle = get(chatThreadMetaMap$).get(threadId)?.title?.trim();
+    const thread = get(chatThreadsById$).get(threadId);
+    const currentTitle = thread ? get(thread.title$)?.trim() : undefined;
     if (!title || title === currentTitle) {
       return;
     }
@@ -50,7 +51,8 @@ export const openRenameChatThreadDialogFromThreadMeta$ = command(
 
 export const openRenameChatThreadDialogForThreadId$ = command(
   ({ get, set }, threadId: string, signal: AbortSignal) => {
-    const meta = get(chatThreadMetaMap$).get(threadId) ?? null;
+    const thread = get(chatThreadsById$).get(threadId);
+    const meta = thread ? get(thread.meta$) : null;
     set(
       openRenameChatThreadDialogFromThreadMeta$,
       {
@@ -81,7 +83,8 @@ export const changeThreadEmoji$ = command(
     emoji: string | null,
     signal: AbortSignal,
   ) => {
-    const current = get(chatThreadMetaMap$).get(threadId);
+    const thread = get(chatThreadsById$).get(threadId);
+    const current = thread ? get(thread.meta$) : undefined;
     const menu = get(emojiMenu$);
     const title = current
       ? current.title

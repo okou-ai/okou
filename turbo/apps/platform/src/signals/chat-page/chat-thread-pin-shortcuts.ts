@@ -5,7 +5,7 @@ import { shortcuts$ } from "../okou-page/settings/user-preferences.ts";
 import { setupGlobalShortcut } from "../../lib/setup-global-shortcut.ts";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
 import { shouldHandleShortcutPress } from "../okou-page/nav.ts";
-import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
+import { chatThreadsById$ } from "./chat-thread-event-sourcing.ts";
 import {
   pinnedThreadReorderEnabled$,
   stepPinnedThread$,
@@ -61,8 +61,8 @@ export const setupChatThreadPinShortcuts$ = command(
       if (!threadId) {
         return false;
       }
-      const thread = get(chatThreadMetaMap$).get(threadId);
-      return thread !== undefined && thread.pinnedAt !== null;
+      const thread = get(chatThreadsById$).get(threadId);
+      return thread !== undefined && get(thread.pinned$);
     };
     const move = async (event: KeyboardEvent, direction: -1 | 1) => {
       const threadId = targetThreadId(event);

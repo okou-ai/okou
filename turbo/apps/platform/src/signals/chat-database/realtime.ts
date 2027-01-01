@@ -5,7 +5,8 @@ import { syncActiveChatEvents$ } from "../chat-page/chat-event-signal-registry.t
 import {
   canonicalProjectChatThreads$,
   catchUpChatThreadEventSource$,
-  chatThreadMetaMap$,
+  chatThreadsById$,
+  hasCanonicalChatThreads$,
 } from "../chat-page/chat-thread-event-sourcing.ts";
 import {
   chatThreadIndicators$,
@@ -63,9 +64,7 @@ function chatThreadMessageSyncThroughSeqId(
 // History warming is detached from startup. Share its lazy read with the
 // recovery notice, including a later success delivered by realtime.
 export const historyIndicators$ = computed((get) => {
-  return get(canonicalProjectChatThreads$).length
-    ? get(chatThreadIndicators$)
-    : null;
+  return get(hasCanonicalChatThreads$) ? get(chatThreadIndicators$) : null;
 });
 
 const executeCatchUpChatEvent$ = command(
@@ -161,7 +160,7 @@ const handleChatDatabaseRealtimeMessage$ = command(
     const threadId = topic.startsWith("chatThreadMessageCreated:")
       ? topic.slice("chatThreadMessageCreated:".length)
       : null;
-    if (threadId !== null && get(chatThreadMetaMap$).has(threadId)) {
+    if (threadId !== null && get(chatThreadsById$).has(threadId)) {
       const syncThroughSeqId = chatThreadMessageSyncThroughSeqId(payload);
       set(reloadThreadGit$, threadId);
       detach(

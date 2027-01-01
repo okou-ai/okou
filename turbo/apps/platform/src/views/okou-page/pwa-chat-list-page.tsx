@@ -1,5 +1,10 @@
 import { ProjectCreateButton } from "../projects/project-row.tsx";
-import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
+import {
+  useGet,
+  useLastLoadable,
+  useLastResolved,
+  useSet,
+} from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { MessageSquare, Search, SquarePen } from "lucide-react";
 import { Button } from "@okouai/ui";
@@ -172,20 +177,18 @@ function PwaChatListEmpty({
 }
 
 function PwaChatThreads({
+  count,
   listSignals,
   scrollSignals,
 }: {
+  count: number;
   listSignals: SidebarChatThreadListSignals;
   scrollSignals: SidebarChatThreadScrollSignals;
 }) {
   const { t } = useTranslation();
-  const count = useLastResolved(listSignals.count$);
   const hasHiddenArchivedThreads =
     useLastResolved(listSignals.hasHiddenArchivedThreads$) ?? false;
 
-  if (count === undefined) {
-    return null;
-  }
   if (count === 0) {
     return (
       <PwaChatListEmpty hasHiddenArchivedThreads={hasHiddenArchivedThreads} />
@@ -219,15 +222,16 @@ function PwaChatThreads({
   );
 }
 
-function PwaChatListContent() {
+function PwaChatListBody() {
   const { t } = useTranslation();
   const scrollSignals = useGet(pwaChatThreadScrollSignals$);
-  const list = useLoadable(scrollSignals.list$);
+  const listSignals = useGet(scrollSignals.list$);
+  const count = useLastLoadable(listSignals.count$);
   // The viewport measures its height when it mounts. Before the main
   // stylesheet bounds it, that height is the whole list's.
   const stylesheetLoaded = useLastResolved(mainStylesheetLoaded$) === true;
 
-  if (list.state === "loading" || !stylesheetLoaded) {
+  if (count.state === "loading" || !stylesheetLoaded) {
     return (
       <div className="space-y-3 px-4 py-3" aria-busy="true">
         {[0, 1, 2, 3, 4, 5].map((index) => {
@@ -236,7 +240,7 @@ function PwaChatListContent() {
       </div>
     );
   }
-  if (list.state === "hasError") {
+  if (count.state === "hasError") {
     return (
       <p role="alert" className="px-4 py-8 text-sm text-muted-foreground">
         {t(($) => {
@@ -246,8 +250,17 @@ function PwaChatListContent() {
     );
   }
   return (
-    <PwaChatThreads listSignals={list.data} scrollSignals={scrollSignals} />
+    <PwaChatThreads
+      count={count.data}
+      listSignals={listSignals}
+      scrollSignals={scrollSignals}
+    />
   );
+}
+
+function PwaChatListContent() {
+  const filter = useGet(chatThreadFilter$);
+  return <PwaChatListBody key={filter} />;
 }
 
 export function PwaChatListPage() {

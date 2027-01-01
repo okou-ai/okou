@@ -9,9 +9,10 @@ import {
   type ChatThreadVirtualListScrollAlign,
 } from "../okou-page/sidebar-state.ts";
 import {
-  currentChatThreadList$,
-  unreadChatThreadListSignals$,
+  chatThreadListForFilter,
+  unreadChatThreadListSignals,
   type ChatThreadListSignals,
+  type MaybeAsync,
 } from "../chat-thread-list.ts";
 import {
   listedThreadIds,
@@ -21,7 +22,10 @@ import {
 } from "./chat-thread-list-rows.ts";
 import type { SidebarChatThreadItemSignals } from "./sidebar-chat-thread-item.ts";
 import { chatListBindings$ } from "./chat-list-bindings.ts";
-import { chatThreadFilter$ } from "../okou-page/chat-thread-filter.ts";
+import {
+  chatThreadFilter$,
+  type ChatThreadFilter,
+} from "../okou-page/chat-thread-filter.ts";
 import {
   createProjectFoldMotionSignals,
   type ProjectFoldMotion,
@@ -38,6 +42,7 @@ export type SidebarChatThreadRow =
 
 export interface SidebarChatThreadWindow {
   readonly startIndex: number;
+  readonly totalCount: number;
   readonly rows: readonly SidebarChatThreadRow[];
   readonly showAllChatsRow: boolean;
   /** Sparse retained rows keep their expanded-list indices during a fold. */
@@ -46,10 +51,11 @@ export interface SidebarChatThreadWindow {
 }
 
 export interface SidebarChatThreadListSignals {
-  readonly count$: Computed<Promise<number>>;
-  readonly rows$: Computed<Promise<readonly SidebarChatThreadRow[]>>;
-  readonly currentThreadListed$: Computed<Promise<boolean>>;
-  readonly hasHiddenArchivedThreads$: Computed<Promise<boolean>>;
+  readonly count$: Computed<MaybeAsync<number>>;
+  readonly rows$: Computed<MaybeAsync<readonly ChatThreadListRow[]>>;
+  readonly window$: Computed<MaybeAsync<SidebarChatThreadWindow>>;
+  readonly currentThreadListed$: Computed<MaybeAsync<boolean>>;
+  readonly hasHiddenArchivedThreads$: Computed<MaybeAsync<boolean>>;
   readonly scrollMetrics$: Computed<SidebarChatThreadScrollMetrics>;
   readonly motion$: Computed<ProjectFoldMotion | null>;
   readonly showAllChatsRow: boolean;
@@ -73,7 +79,7 @@ interface ScrollToRowRequest {
 export interface SidebarChatThreadScrollSignals {
   readonly visibleProjects$: Computed<Promise<readonly string[]>>;
   readonly isScrolled$: Computed<boolean>;
-  readonly list$: Computed<Promise<SidebarChatThreadListSignals>>;
+  readonly list$: Computed<SidebarChatThreadListSignals>;
   /** Returns false when this viewport is not mounted/visible. */
   readonly cancelProjectFold$: Command<void, []>;
   readonly foldProject$: Command<
@@ -266,16 +272,24 @@ function attachItemSignals(
 // The sidebar's unread list is short and renders every row, so it skips the
 // virtual window and keeps its own loading state.
 export const unreadSidebarChatThreadRows$ = computed(async (get) => {
-  const list = await get(unreadChatThreadListSignals$);
-  const rows = await get(list.rows$);
+  const rows = await get(unreadChatThreadListSignals.rows$);
   return attachItemSignals(
     rows,
     get(chatListBindings$).items.reconcile(listedThreadIds(rows)),
   );
 });
 
-export function getSidebarChatThreadWindow(
-  rows: readonly SidebarChatThreadRow[],
+interface SlicedChatThreadWindow {
+  readonly startIndex: number;
+  readonly totalCount: number;
+  readonly rows: readonly ChatThreadListRow[];
+  readonly showAllChatsRow: boolean;
+  readonly indexes?: readonly number[];
+  readonly motion?: ProjectFoldMotion;
+}
+
+function sliceSidebarChatThreadWindow(
+  rows: readonly ChatThreadListRow[],
   {
     scrollTop,
     clientHeight: measuredViewportHeight,
@@ -283,7 +297,7 @@ export function getSidebarChatThreadWindow(
   motion: ProjectFoldMotion | null,
   showAllChatsRow: boolean,
   rowHeight: number,
-): SidebarChatThreadWindow {
+): SlicedChatThreadWindow {
   const rowCount = rows.length + (showAllChatsRow ? 1 : 0);
   const viewportHeight =
     measuredViewportHeight || CHAT_THREAD_VIRTUAL_FALLBACK_VIEWPORT_HEIGHT;
@@ -318,6 +332,7 @@ export function getSidebarChatThreadWindow(
     });
     return {
       startIndex: range.startIndex,
+      totalCount: rows.length,
       rows: visibleIndexes.map((index) => {
         const row = expandedRows[index];
         if (!row) {
@@ -352,6 +367,7 @@ export function getSidebarChatThreadWindow(
 
   return {
     startIndex,
+    totalCount: rows.length,
     rows: rows.slice(startIndex, Math.min(resolvedEndIndex, rows.length)),
     showAllChatsRow:
       showAllChatsRow &&
@@ -360,31 +376,58 @@ export function getSidebarChatThreadWindow(
   };
 }
 
+async function resolveSidebarWindow(
+  rowsPromise: Promise<readonly ChatThreadListRow[]>,
+  build: (rows: readonly ChatThreadListRow[]) => SidebarChatThreadWindow,
+): Promise<SidebarChatThreadWindow> {
+  return build(await rowsPromise);
+}
+
 function createSidebarChatThreadViewportSignals(
   domSignals: SidebarChatThreadDomSignals,
   list: ChatThreadListSignals,
   showAllChatsRow: boolean,
   foldMotion: ReturnType<typeof createProjectFoldMotionSignals>,
+  rowHeight: number,
 ): SidebarChatThreadListSignals {
-  const rows$ = computed(
-    async (get): Promise<readonly SidebarChatThreadRow[]> => {
-      const rows = await get(list.rows$);
-      return attachItemSignals(
+  // Attach per-row item signals only to the visible virtual slice so off-screen
+  // history does not allocate or retain sidebar UI signal graphs.
+  const window$ = computed((get): MaybeAsync<SidebarChatThreadWindow> => {
+    const rowsOrPromise = get(list.rows$);
+    const metrics = get(domSignals.scrollMetrics$);
+    const motion = get(foldMotion.motion$);
+    const bindings = get(chatListBindings$);
+    const build = (rows: readonly ChatThreadListRow[]) => {
+      const sliced = sliceSidebarChatThreadWindow(
         rows,
-        get(chatListBindings$).items.reconcile(listedThreadIds(rows)),
+        metrics,
+        motion,
+        showAllChatsRow,
+        rowHeight,
       );
-    },
-  );
+      return {
+        ...sliced,
+        rows: attachItemSignals(
+          sliced.rows,
+          bindings.items.reconcile(listedThreadIds(sliced.rows)),
+        ),
+      };
+    };
+    return rowsOrPromise instanceof Promise
+      ? resolveSidebarWindow(rowsOrPromise, build)
+      : build(rowsOrPromise);
+  });
   const motionHostRef$ = command(({ set }, host: HTMLElement | null) => {
     if (!host) {
       return;
     }
-    set(foldMotion.bindList$, rows$, showAllChatsRow);
+    set(foldMotion.bindList$, list.rows$, showAllChatsRow);
     return set(foldMotion.hostRef$, host);
   });
   return {
     count$: list.count$,
-    rows$,
+    rows$: list.rows$,
+    window$,
     currentThreadListed$: list.currentThreadListed$,
     hasHiddenArchivedThreads$: list.hasHiddenArchivedThreads$,
     scrollMetrics$: domSignals.scrollMetrics$,
@@ -444,7 +487,7 @@ function createScrollListToIndexCommand(
 
 function visibleProjectIds(
   domSignals: SidebarChatThreadDomSignals,
-  list$: Computed<Promise<SidebarChatThreadListSignals>>,
+  list$: Computed<SidebarChatThreadListSignals>,
   rowHeight: number,
 ) {
   return computed(async (get) => {
@@ -452,7 +495,7 @@ function visibleProjectIds(
     if (!get(domSignals.scrollViewport$) || clientHeight <= 0) {
       return [];
     }
-    const list = await get(list$);
+    const list = get(list$);
     const rows = await get(list.rows$);
     // Do not warm the overscan area or the initial 100-row fallback.
     const start = Math.max(0, Math.floor(scrollTop / rowHeight));
@@ -462,6 +505,43 @@ function visibleProjectIds(
     });
   });
 }
+function createViewportListsByFilter(
+  domSignals: SidebarChatThreadDomSignals,
+  foldMotion: ReturnType<typeof createProjectFoldMotionSignals>,
+  rowHeight: number,
+): Record<ChatThreadFilter, SidebarChatThreadListSignals> {
+  return {
+    unarchived: createSidebarChatThreadViewportSignals(
+      domSignals,
+      chatThreadListForFilter("unarchived"),
+      false,
+      foldMotion,
+      rowHeight,
+    ),
+    all: createSidebarChatThreadViewportSignals(
+      domSignals,
+      chatThreadListForFilter("all"),
+      false,
+      foldMotion,
+      rowHeight,
+    ),
+    muted: createSidebarChatThreadViewportSignals(
+      domSignals,
+      chatThreadListForFilter("muted"),
+      true,
+      foldMotion,
+      rowHeight,
+    ),
+    unread: createSidebarChatThreadViewportSignals(
+      domSignals,
+      chatThreadListForFilter("unread"),
+      true,
+      foldMotion,
+      rowHeight,
+    ),
+  };
+}
+
 export function createSidebarChatThreadScrollSignals({
   rowHeight = CHAT_THREAD_VIRTUAL_ROW_HEIGHT,
   restoreScrollPosition = false,
@@ -472,16 +552,13 @@ export function createSidebarChatThreadScrollSignals({
   const domSignals = createSidebarChatThreadDomSignals(restoreScrollPosition);
   const foldMotion = createProjectFoldMotionSignals(domSignals, rowHeight);
   // Share the list projection while each viewport owns its scroll and fold state.
-  const list$ = computed(async (get): Promise<SidebarChatThreadListSignals> => {
-    const filter = get(chatThreadFilter$);
-    const list = await get(currentChatThreadList$);
-    const showAllChatsRow = filter !== "all" && filter !== "unarchived";
-    return createSidebarChatThreadViewportSignals(
-      domSignals,
-      list,
-      showAllChatsRow,
-      foldMotion,
-    );
+  const listsByFilter = createViewportListsByFilter(
+    domSignals,
+    foldMotion,
+    rowHeight,
+  );
+  const list$ = computed((get): SidebarChatThreadListSignals => {
+    return listsByFilter[get(chatThreadFilter$)];
   });
   const scrollListToIndex$ = createScrollListToIndexCommand(
     domSignals,
@@ -490,7 +567,7 @@ export function createSidebarChatThreadScrollSignals({
   const scrollToRow$ = command(
     async ({ get, set }, request: ScrollToRowRequest, signal: AbortSignal) => {
       const { key, align = "top" } = request;
-      const list = await get(list$);
+      const list = get(list$);
       signal.throwIfAborted();
       if (get(foldMotion.motion$)) {
         flushSync(() => {

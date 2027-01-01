@@ -1,7 +1,7 @@
 import { computed } from "ccstate";
 
 import { sidebarUnreadThreadIds$ } from "../chat-page/sidebar-unread-threads.ts";
-import { eventDrivenChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
+import { threadListStructure$ } from "../chat-page/chat-thread-event-sourcing.ts";
 import { chatThreadFilter$ } from "./chat-thread-filter.ts";
 import { createSidebarChatThreadScrollSignals } from "../chat-page/sidebar-chat-thread-scroll.ts";
 
@@ -21,7 +21,7 @@ export const pwaChatThreadScrollSignals$ = computed((get) => {
 export const pwaHasUnreadChats$ = computed(async (get) => {
   const unread = await get(sidebarUnreadThreadIds$);
   const archived = new Set(
-    get(eventDrivenChatThreads$)
+    get(threadListStructure$)
       .filter((thread) => {
         return thread.archived;
       })

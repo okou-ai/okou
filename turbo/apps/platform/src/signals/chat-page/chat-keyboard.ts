@@ -11,7 +11,7 @@ import {
   changeThreadEmoji$,
   openRenameChatThreadDialogFromThreadMeta$,
 } from "./chat-thread-rename.ts";
-import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
+import { chatThreadsById$ } from "./chat-thread-event-sourcing.ts";
 import { CHAT_THREAD_EMOJI_OPTIONS } from "./chat-thread-title.ts";
 import { onRef } from "../utils.ts";
 import { writeToClipboard } from "../okou-page/clipboard.ts";
@@ -173,10 +173,13 @@ const setupChatPageShortcutActions$ = command(
             thread?.threadId ??
             get(currentChatThreadId$);
           if (threadId) {
-            const threadMeta =
-              thread?.threadId === threadId
-                ? get(thread.threadMeta$)
-                : (get(chatThreadMetaMap$).get(threadId) ?? null);
+            let threadMeta;
+            if (thread?.threadId === threadId) {
+              threadMeta = get(thread.threadMeta$);
+            } else {
+              const entity = get(chatThreadsById$).get(threadId);
+              threadMeta = entity ? get(entity.meta$) : null;
+            }
             await set(
               openRenameChatThreadDialogFromThreadMeta$,
               { threadId, title: threadMeta?.title },
@@ -215,10 +218,9 @@ const setupChatPageShortcutActions$ = command(
           const thread = focusedThread();
           const threadId = menuThreadId(event.target) ?? thread?.threadId;
           if (threadId) {
+            const entity = get(chatThreadsById$).get(threadId);
             await set(
-              get(chatThreadMetaMap$).get(threadId)?.pinnedAt
-                ? unpinChatThread$
-                : pinChatThread$,
+              entity && get(entity.pinned$) ? unpinChatThread$ : pinChatThread$,
               threadId,
               signal,
             );
@@ -231,11 +233,12 @@ const setupChatPageShortcutActions$ = command(
           const thread = focusedThread();
           const threadId = menuThreadId(event.target) ?? thread?.threadId;
           if (threadId) {
+            const entity = get(chatThreadsById$).get(threadId);
             await set(
               setChatThreadArchivedWithFeedback$,
               {
                 threadId,
-                archived: !get(chatThreadMetaMap$).get(threadId)?.archived,
+                archived: !(entity ? get(entity.meta$).archived : false),
               },
               rootSignal,
             );

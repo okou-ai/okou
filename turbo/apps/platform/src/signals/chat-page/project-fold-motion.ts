@@ -7,7 +7,8 @@ import {
 } from "../projects/project-expansion.ts";
 import { draggingProjectThread$ } from "../projects/project-thread-drag.ts";
 import { createDeferredPromise, onRef, resetSignal } from "../utils.ts";
-import type { SidebarChatThreadRow } from "./sidebar-chat-thread-scroll.ts";
+import type { MaybeAsync } from "../chat-thread-list.ts";
+import type { ChatThreadListRow } from "./chat-thread-list-rows.ts";
 import {
   getProjectFoldRange,
   type ProjectFoldGeometry,
@@ -17,9 +18,9 @@ import {
 export interface ProjectFoldMotion {
   readonly id: string;
   readonly projectId: string;
-  readonly logicalRows: readonly SidebarChatThreadRow[];
-  readonly rowSource: Promise<readonly SidebarChatThreadRow[]>;
-  readonly expandedRows: readonly SidebarChatThreadRow[];
+  readonly logicalRows: readonly ChatThreadListRow[];
+  readonly rowSource: MaybeAsync<readonly ChatThreadListRow[]>;
+  readonly expandedRows: readonly ChatThreadListRow[];
   readonly geometry: ProjectFoldGeometry;
   readonly range: ReturnType<typeof getProjectFoldRange>;
   readonly running: boolean;
@@ -33,7 +34,7 @@ interface FoldViewport {
   }>;
 }
 interface FoldRequest {
-  readonly rows$: Computed<Promise<readonly SidebarChatThreadRow[]>>;
+  readonly rows$: Computed<MaybeAsync<readonly ChatThreadListRow[]>>;
   readonly trailingRow: boolean;
   readonly projectId: string;
   readonly expanded: boolean;
