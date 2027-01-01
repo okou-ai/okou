@@ -2254,7 +2254,7 @@ class ChatListModel(
                                 indicatorsNonRetryableFailure = false,
                                 indicatorsRefreshFailureOrder =
                                     if (
-                                        indicatorRetry.failures == listRetryProgressThreshold &&
+                                        indicatorRetry.failures >= listRetryProgressThreshold &&
                                             state.filter == ChatListFilter.Unread
                                     )
                                         unreadConfirmationFailureOrder(state)

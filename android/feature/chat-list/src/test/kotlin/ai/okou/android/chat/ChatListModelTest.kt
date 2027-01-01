@@ -785,6 +785,29 @@ internal class ChatListUnreadModelTest : ChatListTestFixture() {
         }
 
     @Test
+    fun markAllReadAfterRepeatedBackgroundFailuresOffersOneRetryInUnread() =
+        markAllReadTest { service, model ->
+            model.selectFilter(Filter.Unread)
+            val starts = mutableListOf<Long>()
+            var writes = 0
+            service.markAllReadWrite = { writes++ }
+            service.statusRead = {
+                starts.add(currentTime)
+                throw httpError(503)
+            }
+            refreshIndicators(model)
+            advanceAndRun(6_000)
+            assertNull(model.state.indicatorsRefreshFailureOrder)
+
+            runStep { model.markAllRead() }
+            model.dismissListRefreshFailure(checkNotNull(model.state.indicatorsRefreshFailureOrder))
+            advanceAndRun(12_000)
+            assertEquals(listOf(0L, 3_000L, 6_000L, 6_000L, 18_000L), starts)
+            assertEquals(1, writes)
+            assertNull(model.state.indicatorsRefreshFailureOrder)
+        }
+
+    @Test
     fun recoveredMarkAllReadLeavesLaterRefreshFailuresQuiet() = markAllReadTest { service, model ->
         service.statusRead = { throw httpError(503) }
         runStep { model.markAllRead() }
