@@ -212,6 +212,21 @@ internal class ConnectorDirectorySyncTest {
     }
 
     @Test
+    fun syncDenialWithdrawsDirectlyReadAccountsWithoutACheckpoint() = runTest {
+        val denial = httpError(403)
+        val directory = start(cache()) { if (reads.size == 2) initial else throw denial }
+        runCurrent()
+        assertEquals(initial, directory.requireAccountSnapshot())
+        assertNull(directory.current)
+        published.clear()
+
+        changes.emit(ChatChanges(connectorPermissions = true))
+        runCurrent()
+        assertEquals(listOf<ConnectorSyncPage?>(null), published)
+        assertEquals(listOf(denial, denial), failures)
+    }
+
+    @Test
     fun failedEvictionStillRoutesTheDenialAndAllowsRecovery() = runTest {
         val folder = temporary.newFolder()
         val cache = cache(folder)

@@ -1091,6 +1091,12 @@ internal class ConnectorOverviewReadTest : ConnectorModelTestFixture() {
                 assertFalse(model.uiState.value.canChangeAccounts)
                 model.select(slackTarget)
                 assertNull(model.uiState.value.selectedAccountContent)
+
+                // A subsequent workspace sync denial withdraws even the newer preview.
+                fixture.service.directory.install(null)
+                model.directoryChanged()
+                model.select(calendarTarget)
+                assertNull(model.uiState.value.selectedAccountContent)
             }
         }
 

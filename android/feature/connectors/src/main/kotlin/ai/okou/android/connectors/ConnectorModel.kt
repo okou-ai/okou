@@ -91,11 +91,11 @@ class ConnectorModel(
         val directory = state.accountDirectory
         val overview = directory.overview
         val confirmed = overview.isConfirmed
-        // An older sync cannot replace the other services still visible after a denial.
-        if (
-            overview.failure != ConnectorReadFailure.Unavailable &&
-                (saved != null || service.directory.current == null)
-        ) {
+        // A sync denial also withdraws independent builtin reads. An older successful
+        // sync must not replace the services still visible after an overview denial.
+        val cleared = service.directory.current == null
+        if (cleared || (saved != null && overview.failure != ConnectorReadFailure.Unavailable)) {
+            if (cleared) clearRecentServiceAccountsExcept { it is ConnectorTarget.Custom }
             val custom = directory.services.filterKeys { it is ConnectorTarget.Custom }
             val builtins =
                 saved
@@ -114,6 +114,7 @@ class ConnectorModel(
                         },
                 )
             publishDirectory(directory.refreshed(custom + builtins, read, directory.denied))
+            if (cleared) permissions.syncAccountAccess()
         }
         if (canLoad()) {
             if (confirmed) refreshDirectory(browse = false, custom = false)
@@ -386,7 +387,7 @@ class ConnectorModel(
                     service.directory.rejectAccounts()
                     inspectionRead.cancel()
                     memberPolicies.clearAll()
-                    clearRecentServiceAccountsExcept(newer)
+                    clearRecentServiceAccountsExcept(newer::contains)
                     withdrawn?.let(::invalidateRename)
                 }
                 updateAccountDirectory { directory ->
@@ -2116,12 +2117,12 @@ class ConnectorModel(
         }
     }
 
-    private fun clearRecentServiceAccountsExcept(newer: Set<ConnectorTarget>) {
+    private fun clearRecentServiceAccountsExcept(keep: (ConnectorTarget) -> Boolean) {
         recentServices.retainEntries { target, snapshot ->
             snapshot.value
                 .copy(
                     accountsConfirmedAt =
-                        snapshot.value.accountsConfirmedAt.takeIf { target in newer },
+                        snapshot.value.accountsConfirmedAt.takeIf { keep(target) },
                     permissionGrants = ConnectorRead(),
                 )
                 .timed()

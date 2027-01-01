@@ -360,6 +360,13 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
 
     @Test
     fun clearingBuiltinAccountsKeepsCustomRowsWithoutInferringEmptyServices() =
+        checkClearingBuiltinAccounts(leaveDetail = false)
+
+    @Test
+    fun clearedBuiltinAccountsStayUnknownWhenReopeningTheService() =
+        checkClearingBuiltinAccounts(leaveDetail = true)
+
+    private fun checkClearingBuiltinAccounts(leaveDetail: Boolean) =
         withSingleThreadMainModel { fixture, model ->
             fixture.service.directory.install(savedCalendar())
             val target = fixture.addConnectedAcme()
@@ -368,8 +375,10 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
             model.select(calendarTarget)
             model.await { it.canChangeAccounts }
             model.pause()
+            if (leaveDetail) model.select(null)
             fixture.service.directory.install(null)
             model.directoryChanged()
+            if (leaveDetail) model.select(calendarTarget)
             val cleared = model.uiState.value
             val catalog = cleared.connectorCatalog(ConnectorDirectoryScope.Connected, null, "")
             assertEquals(target, catalog.sections?.connected?.single()?.target)

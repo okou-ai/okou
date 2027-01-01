@@ -123,7 +123,9 @@ internal class ConnectorDirectory(
                         if (!authorized()) return@collect
                         // Access loss applies even if a write superseded this read.
                         if (error is ApiFailure.Http && error.status in setOf(401, 403, 404)) {
-                            if (install(null)) onChanged()
+                            // A direct account read can populate the UI without a checkpoint.
+                            install(null)
+                            onChanged()
                             persist(null)
                             if (error.status == 404 || !authorized()) return@collect
                         } else if (isCurrentRead()) {
