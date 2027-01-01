@@ -50,7 +50,7 @@ export const SKILL_IMPORT_LIMITS = {
   maxRequestBytes: 2 * 1024 * 1024,
 } as const;
 
-export const skillImportLimitsSchema = object({
+const skillImportLimitsSchema = object({
   maxSkillsPerSession: number().int().positive(),
   maxInstructionBytes: number().int().positive(),
   maxFilesPerSkill: number().int().positive(),
@@ -64,13 +64,13 @@ export type SkillImportLimits = zInfer<typeof skillImportLimitsSchema>;
  * The tool the prompt is written for. The session records it so every skill
  * the session imports is tagged with where it came from.
  */
-export const skillImportSessionRequestSchema = object({
+const skillImportSessionRequestSchema = object({
   provider: workflowImportSourceSchema,
   /** Group uploads for the same onboarding draft across credential renewals. */
   onboardingImportKey: uuid().optional(),
 });
 
-export const skillImportSessionResponseSchema = object({
+const skillImportSessionResponseSchema = object({
   sessionId: uuid(),
   /** Absolute URL of the upload route the prompt posts each skill to. */
   uploadUrl: url(),
@@ -84,13 +84,13 @@ export const skillImportSessionResponseSchema = object({
  * The server normalizes it to `workflowNameSchema`; a value that cannot be
  * normalized into a slug is rejected as invalid.
  */
-export const skillImportNameSchema = string().min(1).max(128);
+const skillImportNameSchema = string().min(1).max(128);
 
 /**
  * Raw supplementary files are checked individually by the import route, so an
  * unusable attachment does not prevent the instruction from being imported.
  */
-export const skillImportFileSchema = object({
+const skillImportFileSchema = object({
   path: string(),
   content: string(),
 });
@@ -99,7 +99,7 @@ export const skillImportFileSchema = object({
  * One skill per request. Sizes are validated by the route rather than by this
  * schema so an oversize payload answers `413` instead of `400`.
  */
-export const skillImportRequestSchema = object({
+const skillImportRequestSchema = object({
   name: skillImportNameSchema,
   displayName: string().max(256).optional(),
   description: string().max(1024).optional(),
@@ -121,7 +121,7 @@ export type SkillImportSkippedFile = zInfer<
   typeof skillImportSkippedFileSchema
 >;
 
-export const skillImportCreatedResponseSchema = object({
+const skillImportCreatedResponseSchema = object({
   outcome: literal("created"),
   workflowId: uuid(),
   /** Normalized slug the skill was stored under. */
@@ -130,7 +130,7 @@ export const skillImportCreatedResponseSchema = object({
   skippedFiles: array(skillImportSkippedFileSchema).optional(),
 });
 
-export const skillImportSkippedResponseSchema = object({
+const skillImportSkippedResponseSchema = object({
   outcome: literal("skipped"),
   reason: literal("name_exists"),
   workflowId: uuid(),

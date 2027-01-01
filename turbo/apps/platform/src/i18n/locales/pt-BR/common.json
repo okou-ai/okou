@@ -150,6 +150,7 @@
       },
       "recents": "Recentes",
       "recentsEmpty": "Nenhuma conversa recente",
+      "resizeAgents": "Redimensionar área de agentes",
       "resizeChatList": "Redimensionar lista de conversas",
       "resizeRecents": "Redimensionar conversas recentes",
       "searchWorkspace": "Buscar no espaço de trabalho",
@@ -3456,7 +3457,7 @@
     "quantity_many": "{{count}} Computadores Okou",
     "quantity_other": "{{count}} Computadores Okou",
     "queued": "Sua tarefa está na fila e começará automaticamente quando um computador estiver disponível.",
-    "reconnect": "Confira se o dispositivo está ativo, conectado à internet e com o Okou em execução. Se o dispositivo estiver sendo atualizado, pode levar alguns minutos para voltar a ficar online.",
+    "reconnect": "Confira se o dispositivo está ativo, conectado à internet e com o Okou em execução. Se o dispositivo estiver sendo atualizado, ele voltará a ficar online automaticamente em alguns minutos.",
     "rule": "Cada tarefa usa um computador na nuvem até terminar.",
     "scopeHint": "Só aparecem as conversas ativas recentes. Outras tarefas ainda podem estar usando um computador.",
     "settings": "Computadores",
@@ -4234,12 +4235,10 @@
         "slackInstalled": "Slack instalado com sucesso",
         "slackPermissionsUpdated": "Permissões atualizadas",
         "slackUninstalled": "Workspace do Slack desinstalado",
-        "slackUpdated": "Slack atualizado",
         "teamsConnected": "Microsoft Teams conectado com sucesso",
         "teamsDisconnected": "Desconectado do Microsoft Teams",
         "teamsInstalled": "Microsoft Teams instalado com sucesso",
         "teamsUninstalled": "Integração do Microsoft Teams desinstalada",
-        "teamsUpdated": "Microsoft Teams atualizado",
         "telegramDisconnected": "Conta do Telegram desconectada"
       },
       "works": {
@@ -4844,7 +4843,6 @@
     "check": "Verificar novamente",
     "choose": "Escolha um agente para {{computer}}.",
     "confirm": "Encerrar {{name}} neste computador? As tarefas em andamento serão interrompidas.",
-    "connectHint": "Conecte um computador para executar um agente de programação.",
     "create": "Nova sessão",
     "cwd": "Pasta de trabalho",
     "done": "Pronto",
@@ -4889,9 +4887,7 @@
     "start": "Iniciar sessão",
     "title": "Agente",
     "unavailable": "Não foi possível abrir a sessão. Confira o menu Agente antes de tentar novamente.",
-    "working": "Trabalhando",
-    "workOnFiles": "Trabalhe com arquivos locais",
-    "workOnFilesHint": "Use o Codex ou o Claude Code para revisar e editar arquivos no computador."
+    "working": "Trabalhando"
   },
   "markdown": {
     "tableExport": {
@@ -6089,6 +6085,7 @@
     "memory": "Memória",
     "moreOptions": "Mais opções para {{name}}",
     "name": "Nome do dispositivo",
+    "new": "Novo",
     "newDesktop": "Nova área de trabalho",
     "noAgents": "Nenhum agente local",
     "noConnections": "Sem conexões",
@@ -6104,6 +6101,7 @@
     "renameDevice": "Renomear dispositivo",
     "retry": "Tentar novamente",
     "revocationPending": "Revogação pendente. Tente novamente para confirmar o encerramento das conexões.",
+    "running": "Em execução",
     "save": "Salvar",
     "saveFailed": "Não foi possível salvar a alteração do dispositivo.",
     "serviceLabels": {

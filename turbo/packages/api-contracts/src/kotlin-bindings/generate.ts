@@ -25,8 +25,10 @@ import {
   CLIENT_VERSION_HEADER,
   CLIENT_SESSION_ID_HEADER,
   CLIENT_REQUEST_ID_HEADER,
+  FIREBASE_TEST_LAB_HEADER,
 } from "../contracts/client-headers";
 import { desktopUpdatesContract } from "../contracts/desktop-updates";
+import { chatEventsContract } from "../contracts/chat-event-send";
 import { webFilesContract } from "../contracts/web-files";
 import { connectorNativeCallbackSchema } from "../validators/connectors";
 import {
@@ -87,7 +89,7 @@ export const generatedKotlinSettingsRelativeDirectory =
 export const generatedKotlinWorkflowsRelativeDirectory =
   "android/core/api-workflows/src/main/kotlin/ai/okou/android/api/generated/workflows";
 
-export interface KotlinDomainModuleConfig {
+interface KotlinDomainModuleConfig {
   readonly domain: Exclude<KotlinApiDomain, "common">;
   readonly directory: string;
   readonly packageName: string;
@@ -96,7 +98,7 @@ export interface KotlinDomainModuleConfig {
   readonly interfaceName: string;
 }
 
-export const kotlinDomainModules: readonly KotlinDomainModuleConfig[] = [
+const kotlinDomainModules: readonly KotlinDomainModuleConfig[] = [
   {
     domain: "core",
     directory: generatedKotlinRelativeDirectory,
@@ -278,9 +280,7 @@ function validateRouteBinding(
   return mode;
 }
 
-export function renderKotlinApiHeaders(
-  packageName = defaultKotlinPackage,
-): string {
+function renderKotlinApiHeaders(packageName = defaultKotlinPackage): string {
   const header = kotlinHeader(packageName);
   const constants = {
     CLIENT_TYPE: CLIENT_TYPE_ANDROID,
@@ -288,8 +288,10 @@ export function renderKotlinApiHeaders(
     VERSION_HEADER: CLIENT_VERSION_HEADER,
     SESSION_HEADER: CLIENT_SESSION_ID_HEADER,
     REQUEST_HEADER: CLIENT_REQUEST_ID_HEADER,
+    FIREBASE_TEST_LAB_HEADER,
     NATIVE_CONNECTOR_CALLBACK_ANDROID:
       connectorNativeCallbackSchema.enum["android-https"],
+    CHAT_EVENTS_PATH: chatEventsContract.send.path,
     CHAT_UPLOADED_FILE_PATH: webFilesContract.fileUrl.path,
     // Android copies this link for the Mac. The phone never requests the installer.
     DESKTOP_DMG_PATH: desktopUpdatesContract.dmgDownload.path

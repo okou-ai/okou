@@ -102,7 +102,7 @@ import type { RuntimeApiRouteBinding, RuntimeApiRouteLike } from "./routes";
  * Add route references when adding calls in ios/Packages/ChatData or the App.
  * Wire DTO generation is independent; this gate protects installed Codable readers.
  */
-export const iosClientContracts: readonly {
+const iosClientContracts: readonly {
   readonly id: string;
   readonly route: RuntimeApiRouteLike & {
     readonly responses: Readonly<Record<number, unknown>>;

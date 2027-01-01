@@ -58,13 +58,21 @@ async function start(
   });
 }
 
+const clientId = "test-user-123";
+
 function mockComputers(names: Readonly<Record<string, "online" | "offline">>) {
   const rows = Object.entries(names).map(([displayName, status]) => {
-    return { id: crypto.randomUUID(), displayName, status };
+    const id = crypto.randomUUID();
+    const channelName = `computer-use-host:${clientId}:org:${id}:first`;
+    context.mocks.ably.setPresenceMembers(
+      channelName,
+      status === "online" ? [clientId] : [],
+    );
+    return { id, displayName, status, presence: { channelName, clientId } };
   });
   mockDeviceDirectory(context, () => {
     return {
-      devices: rows.map(({ id, displayName }) => {
+      devices: rows.map(({ id, displayName, presence }) => {
         return {
           id,
           displayName,
@@ -76,6 +84,7 @@ function mockComputers(names: Readonly<Record<string, "online" | "offline">>) {
               kind: "desktop",
               displayName,
               lastSeenAt: null,
+              presence,
               supportsTerminal: true,
               supportsAgent: true,
             },
@@ -129,10 +138,6 @@ function mockAgentHost(initial: {
   const catalog = () => {
     return { type: "agents", agents, sessions, canInstall: true };
   };
-  const clientId = "test-user-123";
-  const channelName = `computer-use-host:${clientId}:org:${row.id}:first`;
-  const presence = { channelName, clientId };
-  context.mocks.ably.setPresenceMembers(channelName, [clientId]);
   context.mocks.browser.visibilityState("visible");
   context.mocks.api(remoteDevicesContract.agentHosts, ({ query, respond }) => {
     const reset = query.since === undefined;
@@ -141,7 +146,7 @@ function mockAgentHost(initial: {
       throughSeq: 1,
       more: false,
       upserts: reset
-        ? [{ id: row.id, displayName: row.displayName, presence }]
+        ? [{ id: row.id, displayName: row.displayName, presence: row.presence }]
         : [],
       deletes: [],
     });

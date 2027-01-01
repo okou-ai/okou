@@ -13,7 +13,6 @@ import { createRouteMocks } from "./route-test";
 interface OwnedRun {
   readonly actor: ApiTestUser;
   readonly runId: string;
-  readonly runnerGroup: string;
   sandboxToken?: string;
   acknowledged: boolean;
   readonly restoreStorage: () => void;
@@ -66,11 +65,7 @@ export function createPublicAutomationRunApi(context: TestContext) {
     }
   }
 
-  function track(
-    actor: ApiTestUser,
-    runId: string,
-    runnerGroup: string,
-  ): OwnedRun {
+  function track(actor: ApiTestUser, runId: string): OwnedRun {
     const existing = owned.get(runId);
     if (existing) {
       return existing;
@@ -82,7 +77,6 @@ export function createPublicAutomationRunApi(context: TestContext) {
     const run: OwnedRun = {
       actor,
       runId,
-      runnerGroup,
       acknowledged: false,
       restoreStorage() {
         mockEnv("R2_USER_STORAGES_BUCKET_NAME", bucket);
@@ -102,11 +96,7 @@ export function createPublicAutomationRunApi(context: TestContext) {
     return run;
   }
 
-  async function start(
-    actor: ApiTestUser,
-    automationId: string,
-    runnerGroup: string,
-  ) {
+  async function start(actor: ApiTestUser, automationId: string) {
     const response = await accept(
       setupApp({ context, routes: workflowAutomationsRoutes })(
         workflowAutomationsContract,
@@ -124,7 +114,7 @@ export function createPublicAutomationRunApi(context: TestContext) {
     if (!input?.runId) {
       throw new Error("Expected a publicly launched Automation Run");
     }
-    track(actor, input.runId, runnerGroup);
+    track(actor, input.runId);
     return { runId: input.runId, threadId: response.body.chatThreadId };
   }
 
@@ -132,9 +122,9 @@ export function createPublicAutomationRunApi(context: TestContext) {
     actor: ApiTestUser,
     runId: string,
     runnerGroup: string,
-    args: { readonly output?: string; readonly exitCode?: number } = {},
+    args: { readonly output?: string } = {},
   ): Promise<void> {
-    const run = track(actor, runId, runnerGroup);
+    const run = track(actor, runId);
     await runs.heartbeatRunner(runnerGroup);
     const execution = await runs.executionInput(runId);
     run.sandboxToken = execution.sandboxToken;
@@ -161,7 +151,7 @@ export function createPublicAutomationRunApi(context: TestContext) {
     await webhooks.requestAgentComplete(
       {
         runId,
-        exitCode: args.exitCode ?? 0,
+        exitCode: 0,
         ...(args.output === undefined ? {} : { lastEventSequence: 1 }),
         completion: {},
       },
@@ -174,8 +164,6 @@ export function createPublicAutomationRunApi(context: TestContext) {
   }
 
   return {
-    cleanup,
-    track,
     start,
     complete,
   };

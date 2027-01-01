@@ -27,7 +27,7 @@ interface SystemPromptVariables {
   readonly restrictedExplicitContent?: string;
 }
 
-export interface UserPromptVariables {
+interface UserPromptVariables {
   readonly continuationContext?: string;
   readonly turnContext?: string;
   readonly channelHistory?: string;

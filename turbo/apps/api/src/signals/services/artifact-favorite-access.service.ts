@@ -526,14 +526,14 @@ function buildReadableFileFavorite(args: {
   };
 }
 
-export interface FavoritePageRow {
+interface FavoritePageRow {
   readonly artifactId: string;
   readonly createdAt: Date;
   readonly artifact: typeof artifacts.$inferSelect | null;
   readonly sourceChatThreadId: string | null;
 }
 
-export interface HydratedFavoritePageRow {
+interface HydratedFavoritePageRow {
   readonly row: FavoritePageRow;
   readonly current: ReadableFavorite | null;
 }

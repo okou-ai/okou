@@ -87,12 +87,14 @@ function buildRunErrorProviderContext(
  * history never shows a replacement's name. Models outside the catalog are
  * shown verbatim.
  */
-async function resolveRunModelDisplayName(
+function resolveRunModelDisplayName(
   catalogSnapshot: ModelCatalog,
   selectedModel: string,
-): Promise<string> {
-  const catalog = await catalogSnapshot;
-  return catalogDisplayName(catalog, normalizeRunModelId(selectedModel.trim()));
+): string {
+  return catalogDisplayName(
+    catalogSnapshot,
+    normalizeRunModelId(selectedModel.trim()),
+  );
 }
 
 function formatRunErrorLikeWebMessage(
@@ -105,10 +107,7 @@ function formatRunErrorLikeWebMessage(
       const catalog = await get(modelCatalog$);
       // Preserve the original eager receiver read before model formatting.
       get(db$);
-      selectedModelLabel = await resolveRunModelDisplayName(
-        catalog,
-        selectedModel,
-      );
+      selectedModelLabel = resolveRunModelDisplayName(catalog, selectedModel);
     }
     return formatRunFailureForExternalSurface({
       failureReason: params.failureReason,

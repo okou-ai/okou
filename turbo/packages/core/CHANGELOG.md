@@ -17,6 +17,61 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1083.4](https://github.com/okou-ai/okou/compare/core-v8.1083.3...core-v8.1083.4) (2027-01-01)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.5
+
+## [8.1083.3](https://github.com/okou-ai/okou/compare/core-v8.1083.2...core-v8.1083.3) (2027-01-01)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.4
+
+## [8.1083.2](https://github.com/okou-ai/okou/compare/core-v8.1083.1...core-v8.1083.2) (2027-01-01)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.3
+
+## [8.1083.1](https://github.com/okou-ai/okou/compare/core-v8.1083.0...core-v8.1083.1) (2027-01-01)
+
+
+### Refactoring
+
+* remove expired deployment compatibility ([#61988](https://github.com/okou-ai/okou/issues/61988)) ([274cfec](https://github.com/okou-ai/okou/commit/274cfec84332bcc70f3c7cbf257e88846ff89950))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.2
+
+## [8.1083.0](https://github.com/okou-ai/okou/compare/core-v8.1082.0...core-v8.1083.0) (2026-12-31)
+
+
+### Features
+
+* **core:** release realtime drafts and sandbox peer services ([#61949](https://github.com/okou-ai/okou/issues/61949)) ([d4563f2](https://github.com/okou-ai/okou/commit/d4563f2b59e481131094c1f6387bf40017394b62))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.1
+
 ## [8.1082.0](https://github.com/okou-ai/okou/compare/core-v8.1081.0...core-v8.1082.0) (2026-12-31)
 
 

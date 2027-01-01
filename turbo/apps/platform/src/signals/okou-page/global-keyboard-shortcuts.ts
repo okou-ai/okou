@@ -16,7 +16,6 @@ import { onDomEventFn, waitForBrowserPaint } from "../utils.ts";
 import { chatListBindings$ } from "../chat-page/chat-list-bindings.ts";
 import {
   selectAdjacentArtifact$,
-  selectAdjacentAgent$,
   selectAdjacentDevice$,
 } from "./workspace-directory.ts";
 import { ROUTES } from "../route-paths.ts";
@@ -101,9 +100,6 @@ const moveSidebarSelection$ = command(
     switch (section) {
       case "chats": {
         return set(get(chatListBindings$).navigate$, direction, signal);
-      }
-      case "agents": {
-        return set(selectAdjacentAgent$, direction);
       }
       case "devices": {
         return set(selectAdjacentDevice$, direction);

@@ -31,7 +31,7 @@ export {
 } from "./official-workflow-bindings";
 export type { OfficialWorkflowParameterBinding } from "./official-workflow-bindings";
 
-export const officialWorkflowLifecycleSchema = zEnum(["active", "retired"]);
+const officialWorkflowLifecycleSchema = zEnum(["active", "retired"]);
 
 const officialWorkflowParameterBaseShape = {
   key: officialWorkflowParameterKeySchema,
@@ -65,14 +65,14 @@ const officialWorkflowInstallationParameterSchema = discriminatedUnion("type", [
   officialWorkflowBooleanParameterSchema,
 ]);
 
-export const officialWorkflowParameterReferenceSchema = object({
+const officialWorkflowParameterReferenceSchema = object({
   parameter: officialWorkflowParameterKeySchema,
 }).strict();
-export type OfficialWorkflowParameterReference = zInfer<
+type OfficialWorkflowParameterReference = zInfer<
   typeof officialWorkflowParameterReferenceSchema
 >;
 
-export type OfficialWorkflowTemplateJsonValue =
+type OfficialWorkflowTemplateJsonValue =
   | null
   | boolean
   | number
@@ -81,7 +81,7 @@ export type OfficialWorkflowTemplateJsonValue =
   | readonly OfficialWorkflowTemplateJsonValue[]
   | { readonly [key: string]: OfficialWorkflowTemplateJsonValue };
 
-export const officialWorkflowTemplateJsonValueSchema: ZodType<OfficialWorkflowTemplateJsonValue> =
+const officialWorkflowTemplateJsonValueSchema: ZodType<OfficialWorkflowTemplateJsonValue> =
   lazy(() => {
     return union([
       zNull(),
@@ -103,25 +103,22 @@ const templatedIntegerSchema = union([
   officialWorkflowParameterReferenceSchema,
 ]);
 
-export const officialWorkflowScheduleTemplateSchema = discriminatedUnion(
-  "type",
-  [
-    object({
-      type: literal("cron"),
-      cronExpression: templatedStringSchema,
-      timezone: templatedStringSchema.optional(),
-    }).strict(),
-    object({
-      type: literal("loop"),
-      intervalSeconds: templatedIntegerSchema,
-    }).strict(),
-    object({
-      type: literal("once"),
-      atTime: templatedStringSchema,
-      timezone: templatedStringSchema.optional(),
-    }).strict(),
-  ],
-);
+const officialWorkflowScheduleTemplateSchema = discriminatedUnion("type", [
+  object({
+    type: literal("cron"),
+    cronExpression: templatedStringSchema,
+    timezone: templatedStringSchema.optional(),
+  }).strict(),
+  object({
+    type: literal("loop"),
+    intervalSeconds: templatedIntegerSchema,
+  }).strict(),
+  object({
+    type: literal("once"),
+    atTime: templatedStringSchema,
+    timezone: templatedStringSchema.optional(),
+  }).strict(),
+]);
 
 const officialWorkflowScheduleDesiredStateSchema = object({
   kind: literal("schedule"),
@@ -136,13 +133,10 @@ const officialWorkflowEventDesiredStateSchema = object({
   autonomyBudget: templatedIntegerSchema.optional(),
 }).strict();
 
-export const officialWorkflowBlueprintDesiredStateSchema = discriminatedUnion(
-  "kind",
-  [
-    officialWorkflowScheduleDesiredStateSchema,
-    officialWorkflowEventDesiredStateSchema,
-  ],
-);
+const officialWorkflowBlueprintDesiredStateSchema = discriminatedUnion("kind", [
+  officialWorkflowScheduleDesiredStateSchema,
+  officialWorkflowEventDesiredStateSchema,
+]);
 
 const officialWorkflowBlueprintShape = {
   key: officialWorkflowBlueprintKeySchema,
@@ -150,12 +144,12 @@ const officialWorkflowBlueprintShape = {
   desiredState: officialWorkflowBlueprintDesiredStateSchema,
 };
 
-export const officialWorkflowFileSchema = object({
+const officialWorkflowFileSchema = object({
   path: string().min(1).max(256),
   content: string(),
 }).strict();
 
-export const officialWorkflowExecutableSchema = object({
+const officialWorkflowExecutableSchema = object({
   displayName: string().min(1).max(256),
   description: string().min(1).max(1024),
   instruction: string().max(5 * 1024 * 1024),
@@ -206,7 +200,7 @@ export const officialWorkflowDefinitionRevisionPayloadSchema =
     officialWorkflowDefinitionRevisionPayloadV3Schema,
   ]);
 
-export const officialWorkflowAcceptedRevisionSchema = object({
+const officialWorkflowAcceptedRevisionSchema = object({
   definition: officialWorkflowDefinitionRevisionPayloadSchema,
   contentBundle: contentBundleSchema,
 }).strict();

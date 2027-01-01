@@ -391,7 +391,7 @@ export type UsagePackSubscriptionChangePreviewResponse = zInfer<
   typeof usagePackSubscriptionChangePreviewResponseSchema
 >;
 
-export const usagePackMigrationConfigurationSchema = object({
+const usagePackMigrationConfigurationSchema = object({
   tier: zEnum(["pro", "team"]),
   memberUsagePacks: array(memberUsagePackSchema).max(1000),
   recurringAmountCents: number().int().nonnegative(),
@@ -1275,7 +1275,6 @@ export type CreditPurchasePreviewResponse = zInfer<
 export type CreditPurchaseConfirmResponse = zInfer<
   typeof creditPurchaseConfirmResponseSchema
 >;
-export type BillingInvoice = zInfer<typeof invoiceSchema>;
 export type BillingInvoicesResponse = zInfer<
   typeof billingInvoicesResponseSchema
 >;

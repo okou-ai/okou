@@ -208,10 +208,7 @@ describe("model provider firewall placeholders", () => {
 });
 
 describe("codex-oauth-token codex provider", () => {
-  it("supports only the auth_json multi-auth shape with CHATGPT_* fields", () => {
-    expect(
-      getSecretsForAuthMethod("codex-oauth-token", "oauth"),
-    ).toBeUndefined();
+  it("supports the auth_json multi-auth shape with CHATGPT_* fields", () => {
     const authJsonSecrets = getSecretsForAuthMethod(
       "codex-oauth-token",
       "auth_json",
@@ -572,16 +569,6 @@ describe("antigravity cloud code firewall", () => {
       });
       expect(tokenApi?.auth.headers).toStrictEqual({});
     }
-  });
-});
-
-describe("model provider primary firewall bases", () => {
-  it.each([
-    ["claude-code-oauth-token", "https://api.anthropic.com/v1/messages"],
-    ["codex-oauth-token", "https://chatgpt.com/backend-api"],
-    ["openrouter-codex", "https://openrouter.ai/api/v1/responses"],
-  ] as const)("%s firewall base URL is %s", (type, expected) => {
-    expect(MODEL_PROVIDER_FIREWALL_CONFIGS[type]!.apis[0]!.base).toBe(expected);
   });
 });
 

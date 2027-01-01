@@ -42,6 +42,7 @@ export interface EnqueuedChatInputFacts {
   readonly userMessage: UserMessageDocument;
   readonly modelSelection: ChatInputModelSelection;
   readonly sourceNodeAccess?: boolean;
+  readonly firebaseTestLab?: boolean;
   readonly sourceAutonomyBudget?: number;
   readonly projectReferences?: readonly ProjectReferenceRow[];
   /** Route-entry time of the `POST /api/chat/events` request. */

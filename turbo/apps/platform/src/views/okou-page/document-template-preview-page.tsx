@@ -22,7 +22,7 @@ type Props = {
   readonly signals: ComposerSignals;
   readonly item: BuiltinDocumentTemplateItem;
   readonly onSelect: (item: BuiltinDocumentTemplateItem) => void;
-  readonly onBack?: () => void;
+  readonly onBack: () => void;
 };
 
 /**
@@ -40,7 +40,6 @@ export function DocumentTemplatePreviewPage({
   onBack,
 }: Props) {
   const { t } = useTranslation();
-  const close = useSet(signals.template.closeDocumentPreview$);
   const focusBack = useSet(signals.template.focusDocumentPreviewRef$);
   const page = useGet(signals.template.documentPreviewPage$);
   const url = item.previewPages[page];
@@ -55,7 +54,7 @@ export function DocumentTemplatePreviewPage({
             ref={focusBack}
             type="button"
             className="inline-flex shrink-0 items-center p-0 leading-none text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={onBack ?? close}
+            onClick={onBack}
           >
             {t(($) => {
               return $.documentTemplates.title;

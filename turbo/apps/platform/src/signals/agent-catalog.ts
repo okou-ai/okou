@@ -53,7 +53,7 @@ export const holdCatalogOrder$ = command(
   },
 );
 
-export function rankSessions(
+function rankSessions(
   rows: readonly AgentSessionRow[],
   held: readonly string[],
 ) {
@@ -323,11 +323,10 @@ export const setupLocalAgent$ = command(({ get, set }, signal: AbortSignal) => {
     },
     { once: true },
   );
-  set(refreshLocalAgents$);
 });
 
-// Start the indexed read immediately. The authenticated realtime owner
-// reports startup failures once and registers listeners after connection.
+// Register realtime listeners after connection and let the single reconcile
+// perform the initial snapshot read without racing pre-attach startup.
 export const subscribeLocalAgents$ = command(({ set }, signal: AbortSignal) => {
   set(
     setAblyInvalidationLoop$,

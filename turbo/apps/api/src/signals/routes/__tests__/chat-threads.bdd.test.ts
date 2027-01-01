@@ -1739,7 +1739,6 @@ function previousDriveCopy(
   file: {
     readonly id: string;
     readonly mimeType: string;
-    readonly pending?: boolean;
   },
 ) {
   return {
@@ -1749,7 +1748,6 @@ function previousDriveCopy(
     appProperties: {
       vm0Artifact: "true",
       vm0FileId: fileId,
-      ...(file.pending ? { okouTextImport: "pending-v1" } : {}),
     },
   };
 }

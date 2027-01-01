@@ -461,7 +461,6 @@ interface ComposerSuggestionMenuState {
   readonly previewSuggestion: (index: number | null) => void;
   readonly workflowsLoading: boolean;
   readonly reversed: boolean;
-  readonly reverseWorkflows: boolean;
   readonly collapseWorkflows: boolean;
   readonly expandWorkflows: () => void;
   readonly showWorkflowActions: boolean;
@@ -808,8 +807,7 @@ function useComposerSuggestionMenu({
     chatThreads,
   });
   const rowCount = suggestionRowCount(rows);
-  const overviewActionCount =
-    reversedSuggestions && workflowOverview ? rows.headCount : null;
+  const overviewActionCount = reversedSuggestions ? rows.headCount : null;
   const suggestionOrder =
     actionsOverview?.order ??
     Array.from({ length: rowCount }, (_, visualIndex) => {
@@ -821,7 +819,7 @@ function useComposerSuggestionMenu({
           ? overviewActionCount + visualIndex
           : rowCount - visualIndex - 1;
       }
-      return reversedSuggestions ? rowCount - visualIndex - 1 : visualIndex;
+      return visualIndex;
     });
 
   function selectSuggestion(index: number): void {
@@ -863,7 +861,6 @@ function useComposerSuggestionMenu({
     previewSuggestion,
     workflowsLoading: workflowResult.loading,
     reversed: reversedSuggestions,
-    reverseWorkflows: reversedSuggestions && !workflowOverview,
     collapseWorkflows,
     expandWorkflows,
     showWorkflowActions: rows.workflowActions,
@@ -994,7 +991,6 @@ function ComposerSuggestionSession({
               <SlashTemplatePanel
                 actions={suggestionMenu.searchActions}
                 reversed={suggestionMenu.reversed}
-                reverseWorkflows={suggestionMenu.reverseWorkflows}
                 workflows={suggestionMenu.workflows}
                 workflowsLoading={suggestionMenu.workflowsLoading}
                 collapseWorkflows={suggestionMenu.collapseWorkflows}

@@ -1,6 +1,6 @@
 export const OKOU_RUN_MODELS = ["okou-1.0"] as const;
 
-export type OkouRunModel = (typeof OKOU_RUN_MODELS)[number];
+type OkouRunModel = (typeof OKOU_RUN_MODELS)[number];
 
 const OKOU_RUN_MODEL_SET: ReadonlySet<string> = new Set(OKOU_RUN_MODELS);
 

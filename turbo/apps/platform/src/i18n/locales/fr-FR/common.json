@@ -150,6 +150,7 @@
       },
       "recents": "Récents",
       "recentsEmpty": "Aucune discussion récente",
+      "resizeAgents": "Redimensionner la section des agents",
       "resizeChatList": "Redimensionner la liste des chats",
       "resizeRecents": "Redimensionner les discussions récentes",
       "searchWorkspace": "Rechercher dans l’espace de travail",
@@ -3456,7 +3457,7 @@
     "quantity_many": "{{count}} Ordinateurs Okou",
     "quantity_other": "{{count}} Ordinateurs Okou",
     "queued": "Votre tâche est en attente et démarrera automatiquement dès qu’un ordinateur sera disponible.",
-    "reconnect": "Vérifiez que l’appareil est éveillé, connecté à Internet et qu’Okou est en cours d’exécution. Si une mise à jour est en cours, l’appareil peut mettre quelques minutes à se reconnecter.",
+    "reconnect": "Vérifiez que l’appareil est éveillé, connecté à Internet et qu’Okou est en cours d’exécution. Si une mise à jour est en cours, l’appareil reviendra automatiquement en ligne dans quelques minutes.",
     "rule": "Chaque tâche utilise un ordinateur cloud jusqu’à sa fin.",
     "scopeHint": "Seules les discussions actives récentes sont affichées. D’autres tâches peuvent encore utiliser un ordinateur.",
     "settings": "Ordinateurs",
@@ -4234,12 +4235,10 @@
         "slackInstalled": "Slack installé avec succès",
         "slackPermissionsUpdated": "Autorisations mises à jour",
         "slackUninstalled": "Espace de travail Slack désinstallé",
-        "slackUpdated": "Slack mis à jour",
         "teamsConnected": "Microsoft Teams connecté avec succès",
         "teamsDisconnected": "Déconnecté de Microsoft Teams",
         "teamsInstalled": "Microsoft Teams installé avec succès",
         "teamsUninstalled": "Intégration Microsoft Teams désinstallée",
-        "teamsUpdated": "Microsoft Teams mis à jour",
         "telegramDisconnected": "Compte Telegram déconnecté"
       },
       "works": {
@@ -4844,7 +4843,6 @@
     "check": "Vérifier à nouveau",
     "choose": "Choisissez un agent pour {{computer}}.",
     "confirm": "Terminer {{name}} sur cet ordinateur ? Les tâches en cours seront interrompues.",
-    "connectHint": "Connectez un ordinateur pour y exécuter un agent de programmation.",
     "create": "Nouvelle session",
     "cwd": "Dossier de travail",
     "done": "Prêt",
@@ -4889,9 +4887,7 @@
     "start": "Démarrer la session",
     "title": "Agent",
     "unavailable": "Impossible d’ouvrir la session. Consultez le menu Agent avant de réessayer.",
-    "working": "En cours",
-    "workOnFiles": "Travailler sur des fichiers locaux",
-    "workOnFilesHint": "Utilisez Codex ou Claude Code pour vérifier et modifier les fichiers de votre ordinateur."
+    "working": "En cours"
   },
   "markdown": {
     "tableExport": {
@@ -6089,6 +6085,7 @@
     "memory": "Mémoire",
     "moreOptions": "Plus d’options pour {{name}}",
     "name": "Nom de l’appareil",
+    "new": "Nouveau",
     "newDesktop": "Nouveau bureau",
     "noAgents": "Aucun agent local",
     "noConnections": "Aucune connexion",
@@ -6104,6 +6101,7 @@
     "renameDevice": "Renommer l’appareil",
     "retry": "Réessayer",
     "revocationPending": "Révocation en attente. Réessayez pour confirmer la fermeture des connexions.",
+    "running": "En cours",
     "save": "Enregistrer",
     "saveFailed": "Impossible d’enregistrer la modification de l’appareil.",
     "serviceLabels": {

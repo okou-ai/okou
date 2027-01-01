@@ -1,6 +1,6 @@
 [package]
 name = "runner"
-version = "0.288.51"
+version = "0.288.56"
 edition.workspace = true
 
 [dependencies]
@@ -51,12 +51,11 @@ runner-types.workspace = true
 
 [build-dependencies]
 flate2 = { workspace = true, features = ["runtime_detection", "rust_backend"] }
-guest-contracts.workspace = true
 hex = { workspace = true, features = ["std"] }
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json = { workspace = true, features = ["std"] }
 sha2 = { workspace = true }
-tar = { workspace = true, features = ["xattr"] }
+tar = { workspace = true }
 
 # Exercise the build-only native module without sharing it with Runner runtime.
 [[test]]

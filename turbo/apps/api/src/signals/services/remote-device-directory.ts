@@ -34,7 +34,10 @@ import { settle } from "../utils";
 import {
   computerUseHostAvailability$,
   hostAvailabilityFields,
+  requiredHostUpgrade,
 } from "./computer-use.service";
+import { computerUseHostRealtime } from "../external/realtime";
+import { registeredEndpointSql } from "./computer-use-endpoint";
 import type { ComputerUseHostKind } from "@okouai/api-contracts/contracts/computer-use";
 import {
   NODE_SCREEN_CAPABILITY,
@@ -298,7 +301,69 @@ function softwareFields(
   };
 }
 
+function connectionPresence(
+  owner: RemoteDeviceOwner,
+  row: {
+    id: string;
+    hostKind: ComputerUseHostKind;
+    appVersion: string;
+    capabilities: readonly string[];
+    endpointId: string | null;
+    hostStatus: typeof computerUseHosts.$inferSelect.status;
+    sessionId: string | null;
+  },
+  agentGuard: SQL | undefined,
+) {
+  if (agentGuard) {
+    return undefined;
+  }
+  if (
+    !row.endpointId ||
+    !row.sessionId ||
+    row.hostStatus !== "online" ||
+    !supportsTunnelV3(row.capabilities) ||
+    requiredHostUpgrade({
+      appVersion: row.appVersion,
+      hostKind: row.hostKind,
+    })
+  ) {
+    return null;
+  }
+  return computerUseHostRealtime({
+    ...owner,
+    deviceId: row.id,
+    hostKind: row.hostKind,
+    endpointId: row.endpointId,
+  });
+}
+
+function androidDirectoryDevice(
+  row: Pick<
+    typeof computerUseHosts.$inferSelect,
+    "id" | "displayName" | "hostKind"
+  > & {
+    capabilities: readonly string[];
+  },
+  saved: (typeof remoteServiceGrants.$inferSelect)[] | undefined,
+  connection: RemoteDirectoryDevice["connections"][number],
+): RemoteDirectoryDevice {
+  const services = servicePolicies(
+    false,
+    saved ?? [],
+    { accessAllowed: false, accessExpiresAt: null },
+    nowDate(),
+  );
+  return {
+    id: row.id,
+    displayName: row.displayName,
+    ...sessionFeatures(row.capabilities, row.hostKind),
+    ...directoryAccess(services, false),
+    connections: [connection],
+  };
+}
+
 function directoryDevice(
+  owner: RemoteDeviceOwner,
   row: Pick<
     typeof computerUseHosts.$inferSelect,
     "id" | "displayName" | "accessAllowed" | "accessExpiresAt" | "hostKind"
@@ -306,6 +371,9 @@ function directoryDevice(
     appVersion: string;
     permissions: typeof computerUseHosts.$inferSelect.permissions;
     capabilities: readonly string[];
+    endpointId: string | null;
+    hostStatus: typeof computerUseHosts.$inferSelect.status;
+    sessionId: string | null;
   },
   lastSeenAt: Date,
   {
@@ -324,26 +392,16 @@ function directoryDevice(
     share: typeof remoteShares.$inferSelect | undefined;
   },
 ): RemoteDirectoryDevice {
+  const presence = connectionPresence(owner, row, agentGuard);
   const connection = {
     id: row.id,
     displayName: row.displayName,
     kind: row.hostKind,
     lastSeenAt: lastSeenAt.toISOString(),
+    ...(presence !== undefined ? { presence } : {}),
   };
   if (row.hostKind === "android") {
-    const services = servicePolicies(
-      false,
-      saved ?? [],
-      { accessAllowed: false, accessExpiresAt: null },
-      nowDate(),
-    );
-    return {
-      id: row.id,
-      displayName: row.displayName,
-      ...sessionFeatures(row.capabilities, row.hostKind),
-      ...directoryAccess(services, false),
-      connections: [connection],
-    };
+    return androidDirectoryDevice(row, saved, connection);
   }
   const supported = supportsTunnelV3(row.capabilities);
   const supportsRemoteDesktop =
@@ -401,6 +459,9 @@ function directoryFields(includeStatus: boolean, liveOnly: boolean) {
     // The live wire projection omits both names. Do not read them from hosts.
     ...(liveOnly ? { displayName: sql`''`.mapWith(pgTextDecoder) } : {}),
     hostKind: computerUseHosts.hostKind,
+    hostStatus: computerUseHosts.status,
+    sessionId: computerUseHosts.sessionId,
+    endpointId: registeredEndpointSql,
     permissions: computerUseHosts.permissions,
     lastSeenAt: computerUseHosts.lastSeenAt,
     appVersion: computerUseHosts.appVersion,
@@ -408,6 +469,22 @@ function directoryFields(includeStatus: boolean, liveOnly: boolean) {
     ...(includeStatus ? { host: hostAvailabilityFields } : {}),
   };
 }
+
+export const readSharedDeviceDirectory$ = command(
+  async (
+    { set },
+    owner: RemoteDeviceOwner,
+    signal: AbortSignal,
+  ): Promise<RemoteDirectoryDevice[]> => {
+    const devices = await set(sharedDevices$, owner, undefined, signal, false);
+    signal.throwIfAborted();
+    return devices.sort((a, b) => {
+      return (
+        a.displayName.localeCompare(b.displayName) || a.id.localeCompare(b.id)
+      );
+    });
+  },
+);
 
 // Keep the installed clients' directory envelope until their compatibility floors advance.
 export const readRemoteDeviceDirectory$ = command(
@@ -423,8 +500,13 @@ export const readRemoteDeviceDirectory$ = command(
         }
       | undefined,
     signal: AbortSignal,
-    liveOnly?: boolean,
+    options?: {
+      readonly liveOnly?: boolean;
+      readonly includeShared?: boolean;
+    },
   ): Promise<RemoteDirectoryDevice[]> => {
+    const liveOnly = options?.liveOnly === true;
+    const includeShared = options?.includeShared !== false;
     const { active: agentGuard, inspect } = agent ?? {};
     const db = get(db$);
     const devices: RemoteDirectoryDevice[] = [];
@@ -464,7 +546,7 @@ export const readRemoteDeviceDirectory$ = command(
     const includeStatus = inspect !== undefined;
     const rows = await db
       .select({
-        ...directoryFields(includeStatus, liveOnly === true),
+        ...directoryFields(includeStatus, liveOnly),
         ...accessFields(owner, agentGuard),
       })
       .from(computerUseHosts)
@@ -472,7 +554,7 @@ export const readRemoteDeviceDirectory$ = command(
     signal.throwIfAborted();
     for (const { lastSeenAt, lastAccessedAt, host, ...row } of rows) {
       const requested = inspect === "all" || inspect === row.id;
-      const device = directoryDevice(row, lastSeenAt, {
+      const device = directoryDevice(owner, row, lastSeenAt, {
         agentGuard,
         dialer: agent?.dialer === true,
         includeDetails: !agent || requested,
@@ -490,16 +572,18 @@ export const readRemoteDeviceDirectory$ = command(
         devices.push(device);
       }
     }
-    devices.push(
-      ...(await set(
-        sharedDevices$,
-        owner,
-        agentGuard,
-        signal,
-        agent?.dialer === true,
-      )),
-    );
-    signal.throwIfAborted();
+    if (includeShared) {
+      devices.push(
+        ...(await set(
+          sharedDevices$,
+          owner,
+          agentGuard,
+          signal,
+          agent?.dialer === true,
+        )),
+      );
+      signal.throwIfAborted();
+    }
     return devices.sort((a, b) => {
       return (
         a.displayName.localeCompare(b.displayName) || a.id.localeCompare(b.id)

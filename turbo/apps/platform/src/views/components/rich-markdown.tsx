@@ -1,8 +1,5 @@
 import { useDesktopFileMenu } from "../okou-page/desktop-menu.ts";
-import {
-  MediaQuoteButton,
-  useChatMediaQuoteEnabled,
-} from "../okou-page/media-quote-button.tsx";
+import { useMediaLink } from "../okou-page/media-link.tsx";
 import { useAttachmentLink } from "../okou-page/attachment-link.ts";
 import {
   isArtifactPreviewSupported,
@@ -178,17 +175,16 @@ function MediaImage({
   const thumbnailSrc = markdownThumbnail(src);
   const markLoaded = useSet(load.loaded$);
   const markFailed = useSet(load.failed$);
-  const mediaQuoteEnabled = useChatMediaQuoteEnabled();
   const showPlaceholder = imageStatus !== "loaded";
-  const showQuoteButton =
-    Boolean(threadId) &&
-    mediaQuoteEnabled &&
-    !insideLink &&
-    imageStatus !== "error";
+  const media = useMediaLink(
+    threadId && !insideLink && imageStatus !== "error"
+      ? { kind: "image", label: alt, url, thumbnail: thumbnailSrc }
+      : undefined,
+  );
 
   const frameClassName =
     "grid aspect-[10/9] w-[200px] max-w-full grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-lg border border-foreground/10 bg-muted/30";
-  const className = showQuoteButton ? frameClassName : `my-1 ${frameClassName}`;
+  const className = media ? frameClassName : `my-1 ${frameClassName}`;
   const preview = (
     <>
       {showPlaceholder && (
@@ -251,6 +247,7 @@ function MediaImage({
     <a
       data-markdown-ui
       href={url}
+      {...media?.dragProps}
       target="_blank"
       rel="noopener noreferrer"
       className={className}
@@ -269,7 +266,7 @@ function MediaImage({
       {preview}
     </a>
   );
-  if (!showQuoteButton || !threadId) {
+  if (!media) {
     return link;
   }
   return (
@@ -278,13 +275,7 @@ function MediaImage({
       className="group/quote relative my-1 block w-fit max-w-full"
     >
       {link}
-      <MediaQuoteButton
-        threadId={threadId}
-        kind="image"
-        label={alt}
-        url={url}
-        thumbnail={thumbnailSrc}
-      />
+      {media.button}
     </span>
   );
 }
@@ -1054,9 +1045,7 @@ function MarkdownDivRenderer(props: MarkdownDivProps) {
         data-markdown-ui
         className="@container my-1.5"
       >
-        <MarkdownCardView card={data.card} occurrence={data}>
-          {children}
-        </MarkdownCardView>
+        <MarkdownCardView card={data.card} occurrence={data} />
       </div>
     );
   }
@@ -1185,21 +1174,13 @@ export function MarkdownEventBody({
  */
 export function Markdown({
   className,
-  mediaPreview = false,
   source,
 }: {
   readonly source: string;
   readonly className?: string;
-  readonly mediaPreview?: boolean;
 }) {
   const tree = parseMarkdownTree(source, {});
-  return (
-    <MarkdownTreeFrame
-      className={className}
-      mediaPreview={mediaPreview}
-      tree={tree}
-    />
-  );
+  return <MarkdownTreeFrame className={className} tree={tree} />;
 }
 
 // The signal layer loads this module as the single rich-content boundary, so

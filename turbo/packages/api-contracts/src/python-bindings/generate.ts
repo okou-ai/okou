@@ -120,7 +120,7 @@ function renderPublicDestinationPolicyContract(): string {
   return lines.join("\n");
 }
 
-export async function generatePythonBindings(): Promise<void> {
+async function generatePythonBindings(): Promise<void> {
   await mkdir(dirname(generatedPackageInitPath), { recursive: true });
   await writeFile(
     generatedPackageInitPath,

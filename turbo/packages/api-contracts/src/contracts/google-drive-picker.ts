@@ -16,7 +16,7 @@ import {
 } from "../validators/drive-review";
 import { apiErrorSchema } from "./errors";
 
-export const googleDrivePickerConfigSchema = strictObject({
+const googleDrivePickerConfigSchema = strictObject({
   clientId: string().min(1),
   appId: string().min(1),
   developerKey: string().min(1),
@@ -26,7 +26,7 @@ export type GoogleDrivePickerConfig = zInfer<
   typeof googleDrivePickerConfigSchema
 >;
 
-export const googleDrivePickerSessionSchema = discriminatedUnion("kind", [
+const googleDrivePickerSessionSchema = discriminatedUnion("kind", [
   strictObject({
     kind: literal("ready"),
     connectionId: uuid(),

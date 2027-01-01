@@ -103,10 +103,7 @@ export const resolveTeamsWriteTarget$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly runId?: string;
-      readonly tenantId?: string;
-      readonly allowSource?: boolean;
       readonly preflight?: boolean;
-      readonly recipientId?: string;
       readonly body: {
         readonly conversationId?: string;
         readonly user?: string;
@@ -116,10 +113,7 @@ export const resolveTeamsWriteTarget$ = command(
     signal: AbortSignal,
   ) => {
     const source =
-      args.allowSource !== false &&
-      args.runId &&
-      args.body.conversationId &&
-      !args.body.user
+      args.runId && args.body.conversationId && !args.body.user
         ? await set(
             sourceInstallation$,
             {
@@ -153,13 +147,6 @@ export const resolveTeamsWriteTarget$ = command(
         "NOT_FOUND",
       );
     }
-    if (args.tenantId && installation.teamsTenantId !== args.tenantId) {
-      return routeError(
-        404,
-        "No Microsoft Teams installation found for this authorized destination",
-        "NOT_FOUND",
-      );
-    }
     const target = await set(
       resolveTeamsMessageTarget$,
       {
@@ -168,7 +155,6 @@ export const resolveTeamsWriteTarget$ = command(
         userId: args.userId,
         body: args.body,
         preflight: args.preflight,
-        recipientId: args.recipientId,
       },
       signal,
     );

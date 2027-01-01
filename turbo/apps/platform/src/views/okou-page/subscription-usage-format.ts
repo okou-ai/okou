@@ -9,7 +9,6 @@ const WEEK_MS = 7 * DAY_MS;
 interface SubscriptionUsageResetFormat {
   readonly absoluteResetText: string;
   readonly absoluteText: string;
-  readonly relativeText: string;
   readonly tooltipTitle: string;
 }
 
@@ -56,7 +55,6 @@ export function formatSubscriptionUsageReset(
       { date: absoluteText },
     ),
     absoluteText,
-    relativeText,
     tooltipTitle: formatResetTooltipTitle(relativeText),
   };
 }

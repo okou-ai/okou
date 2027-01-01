@@ -29,6 +29,7 @@ import {
   developerComputers$,
   developerGuide$,
   developerInstallStarted$,
+  developerPresenceSettled$,
   developerSystem$,
   selectDeveloperComputer$,
   selectDeveloperSystem$,
@@ -232,6 +233,7 @@ function ComputerCard({
   readonly phone: boolean;
 }) {
   const { t } = useTranslation();
+  const host = useLastLoadable(row.host$);
   const { supportsAgent, supportsTerminal, kind } = row.connection;
   const unsupported = phone && !(supportsAgent && supportsTerminal);
   const available = row.online === true && !unsupported;
@@ -271,7 +273,7 @@ function ComputerCard({
           <span className="flex flex-wrap items-center gap-x-3 text-sm leading-5 text-muted-foreground">
             {note ?? (
               <>
-                {row.os}
+                {host.state === "hasData" && host.data?.osVersion}
                 <ConnectorEntryStatus
                   tone="success"
                   label={t(($) => {
@@ -355,8 +357,12 @@ export function DeveloperComputerStep() {
   const failed = computers.state === "hasError";
   const rows = computers.state === "hasData" ? computers.data : [];
   const selected = chosen.state === "hasData" ? chosen.data : undefined;
-  const loading = computers.state === "loading" || setup.state === "loading";
+  const settled = useGet(developerPresenceSettled$);
   const adding = setup.state === "hasData" && setup.data;
+  const loading =
+    computers.state === "loading" ||
+    setup.state === "loading" ||
+    (!adding && !settled);
   // With a single computer there is nothing to choose.
   const only = !adding && rows.length === 1 ? selected : undefined;
   const title = t(

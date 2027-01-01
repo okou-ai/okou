@@ -183,7 +183,7 @@ function pendingChatQueueEventConditionFor(event: QueueEventIdentityColumns) {
   );
 }
 
-export interface PendingChatInput {
+interface PendingChatInput {
   readonly id: string;
   readonly chatThreadId: string;
   readonly eventType: "input.prompt" | "input.automation" | "input.budget";

@@ -35,15 +35,12 @@ interface SubscriptionWebhookInput extends BillingWebhookFixture {
   readonly status?: string;
   readonly currentPeriodEnd: Date;
   readonly cancelAtPeriodEnd?: boolean;
-  readonly scheduleId?: string | null;
 }
 
 interface ConcurrencyWebhookLine {
   readonly slots: number;
   readonly startsAt: Date;
   readonly expiresAt: Date;
-  readonly invoiceLineId?: string;
-  readonly priceId?: string;
 }
 
 export function createBillingWebhookFixture(): BillingWebhookFixture {
@@ -153,7 +150,7 @@ function stripeSubscription(args: SubscriptionWebhookInput) {
     customer: args.customerId,
     cancel_at_period_end: args.cancelAtPeriodEnd ?? false,
     cancel_at: args.cancelAtPeriodEnd ? periodEnd : null,
-    schedule: args.scheduleId ?? null,
+    schedule: null,
     trial_end: args.status === "trialing" ? periodEnd : null,
     metadata: {},
     items: {
@@ -184,22 +181,6 @@ export async function postSubscriptionInvoicePaid(
   mocks.stripe.subscriptions.retrieve.mockResolvedValueOnce(
     stripeSubscription(args),
   );
-  if (args.scheduleId) {
-    mocks.stripe.subscriptionSchedules.retrieve.mockResolvedValueOnce({
-      id: args.scheduleId,
-      end_behavior: "cancel",
-      current_phase: {
-        start_date: periodStart,
-        end_date: periodEnd,
-      },
-      phases: [
-        {
-          start_date: periodStart,
-          end_date: periodEnd,
-        },
-      ],
-    });
-  }
 
   await postStripeEvent(signal, {
     type: "invoice.paid",
@@ -245,7 +226,6 @@ export async function postTaskInvoicePaid(
     readonly customerId?: string;
     readonly invoiceId?: string;
     readonly operationId?: string;
-    readonly sourceEventId?: string;
   },
 ) {
   configureBillingWebhookEnv();
@@ -278,7 +258,6 @@ export async function postTaskInvoicePaid(
     taskKey: rewardKey.split(":")[0],
     taskInstance: rewardKey,
     taskCompletionKey: rewardKey,
-    ...(args.sourceEventId ? { taskSourceEventId: args.sourceEventId } : {}),
   };
   await deliverSignedStripeEvent(signal, {
     type: "invoice.paid",
@@ -382,7 +361,6 @@ export async function postConcurrencyEntitlementsInvoicePaid(
   args: BillingWebhookFixture & {
     readonly customerId: string;
     readonly subscriptionId: string;
-    readonly invoiceId?: string;
     readonly lines: readonly ConcurrencyWebhookLine[];
     readonly subscriptionStatus?: string;
     readonly cancelAtPeriodEnd?: boolean;
@@ -420,7 +398,7 @@ export async function postConcurrencyEntitlementsInvoicePaid(
       data: [
         {
           price: {
-            id: subscriptionLines[0]?.priceId ?? TEST_PRICE_CONCURRENCY,
+            id: TEST_PRICE_CONCURRENCY,
           },
           quantity: subscriptionLines.reduce((sum, line) => {
             return sum + line.slots;
@@ -438,7 +416,7 @@ export async function postConcurrencyEntitlementsInvoicePaid(
     type: "invoice.paid",
     data: {
       object: {
-        id: args.invoiceId ?? `in_conc_${randomUUID().slice(0, 8)}`,
+        id: `in_conc_${randomUUID().slice(0, 8)}`,
         customer: args.customerId,
         metadata: { purpose: "concurrency_subscription" },
         subtotal: 0,
@@ -452,8 +430,8 @@ export async function postConcurrencyEntitlementsInvoicePaid(
           has_more: false,
           data: args.lines.map((line) => {
             return {
-              id: line.invoiceLineId ?? `il_conc_${randomUUID().slice(0, 8)}`,
-              price: { id: line.priceId ?? TEST_PRICE_CONCURRENCY },
+              id: `il_conc_${randomUUID().slice(0, 8)}`,
+              price: { id: TEST_PRICE_CONCURRENCY },
               quantity: line.slots,
               parent: { type: "subscription_item_details" },
               period: {

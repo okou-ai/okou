@@ -306,9 +306,8 @@ for (const root of baselineRoots) {
       admissionImports.push(`${display(root)} -> ${display(target)}`);
     }
     if (
-      !isTestRoot &&
-      (reference.specifier === "@okouai/pi-agent-runtime/node" ||
-        reference.specifier.startsWith("@earendil-works/"))
+      reference.specifier === "@okouai/pi-agent-runtime/node" ||
+      reference.specifier.startsWith("@earendil-works/")
     ) {
       const line =
         sourceFile.getLineAndCharacterOfPosition(
@@ -327,8 +326,7 @@ for (const root of baselineRoots) {
       if (
         isLowerLayer &&
         (target.startsWith(resolve(sourceRoot, "signals/routes") + "/") ||
-          target === resolve(sourceRoot, "signals/route.ts") ||
-          target === resolve(sourceRoot, "signals/e2e-routes.ts"))
+          target === resolve(sourceRoot, "signals/route.ts"))
       ) {
         lowerLayerRouteImports.push(`${display(root)} -> ${display(target)}`);
       }
@@ -414,7 +412,7 @@ if (admissionImports.length > 0) {
 }
 if (nativePiRuntimeImports.length > 0) {
   fail(
-    "API production modules must use the declaration-isolated Pi API entrypoint:",
+    "API modules must use the declaration-isolated Pi API entrypoint:",
     nativePiRuntimeImports,
   );
 }
@@ -444,6 +442,9 @@ function checkImporters(target, expectedNames) {
   }
 }
 
+checkImporters(resolve(sourceRoot, "signals/routes/index.ts"), [
+  "src/signals/route.ts",
+]);
 checkImporters(resolve(sourceRoot, "signals/route.ts"), [
   "src/production-bootstrap.ts",
 ]);
@@ -520,5 +521,5 @@ const programSummary = programConfigs
   })
   .join(", ");
 process.stdout.write(
-  `TypeScript boundaries: roots=${baselineRoots.size}; ${programSummary}; missing=0; extra=0; overlaps=0; production-json=${productionJsonRoots.size}; setupApp=${setupAppCalls}; createApp=${createAppCalls}; aggregate-importers=1; bootstrap-importers=3; drizzle-schema=erased\n`,
+  `TypeScript boundaries: roots=${baselineRoots.size}; ${programSummary}; missing=0; extra=0; overlaps=0; production-json=${productionJsonRoots.size}; setupApp=${setupAppCalls}; createApp=${createAppCalls}; aggregate-importers=1; bootstrap-importers=2; drizzle-schema=erased\n`,
 );

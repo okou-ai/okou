@@ -39,7 +39,6 @@ type HostDeleteStatus = 200 | 400 | 401 | 403 | 404 | 409 | 500;
 
 interface HostedSitesS3Capture {
   readonly puts: { readonly key: string; readonly body: string }[];
-  readonly copies: { readonly key: string; readonly copySource: string }[];
   readonly deletes: string[];
   /** Hosted-site objects written through the storage boundary. */
   readonly objects: Map<string, string>;
@@ -184,7 +183,6 @@ export function createHostBddApi(context: TestContext) {
       const objects = new Map<string, string>();
       const capture: HostedSitesS3Capture = {
         puts: [],
-        copies: [],
         deletes: [],
         objects,
       };
@@ -241,13 +239,6 @@ export function createHostBddApi(context: TestContext) {
             objects.delete(Key);
             capture.deletes.push(Key);
           }
-        }
-        if (name === "CopyObjectCommand") {
-          capture.copies.push({
-            key,
-            copySource:
-              typeof input.CopySource === "string" ? input.CopySource : "",
-          });
         }
         return Promise.resolve({});
       });

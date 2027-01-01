@@ -60,28 +60,24 @@ const read$ = command(async ({ set }, signal: AbortSignal) => {
 const update$ = command(async ({ set }, signal: AbortSignal) => {
   return await set(preferenceRoute$, "update", signal);
 });
-const readAuth = {
+const proactiveAuth = {
   accept: ["session", "agent"],
   requireOrganization: true,
-  agentAccess: true,
-} as const;
-const writeAuth = {
-  ...readAuth,
   agentAccess: true,
 } as const;
 export const proactiveSuggestionsRoutes: readonly RouteEntry[] = [
   {
     route: proactiveSuggestionsContract.get,
-    handler: authRoute(readAuth, read$),
+    handler: authRoute(proactiveAuth, read$),
   },
   {
     route: proactiveSuggestionsContract.update,
-    handler: authRoute(writeAuth, update$),
+    handler: authRoute(proactiveAuth, update$),
   },
   {
     route: proactiveSuggestionsContract.updateWithFeed,
     handler: authRoute(
-      writeAuth,
+      proactiveAuth,
       command(async ({ set }, signal: AbortSignal) => {
         return await set(preferenceRoute$, "withFeed", signal);
       }),

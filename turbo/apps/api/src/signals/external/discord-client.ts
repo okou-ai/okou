@@ -161,7 +161,6 @@ interface DiscordBotCredentials {
 interface DiscordUploadFile {
   readonly filename: string;
   readonly data: Blob;
-  readonly description?: string;
 }
 
 const rateLimitSchema = object({
@@ -340,46 +339,12 @@ const discordActionRowSchema = object({
   type: literal(1),
   components: union([array(buttonSchema).min(1).max(5), tuple([selectSchema])]),
 });
-const interactionMessageSchema = object({
-  content: string().max(2000).optional(),
-  flags: literal(64).optional(),
-  components: array(discordActionRowSchema).max(5).optional(),
-});
 const interactionResponseSchema = discriminatedUnion("type", [
-  object({ type: literal(4), data: interactionMessageSchema }),
   object({
     type: literal(5),
     data: object({ flags: literal(64).optional() }).optional(),
   }),
   object({ type: literal(6) }),
-  object({ type: literal(7), data: interactionMessageSchema }),
-  object({
-    type: literal(9),
-    data: object({
-      custom_id: string().min(1).max(100),
-      title: string().min(1).max(45),
-      components: array(
-        object({
-          type: literal(1),
-          components: tuple([
-            object({
-              type: literal(4),
-              custom_id: string().min(1).max(100),
-              style: union([literal(1), literal(2)]),
-              label: string().min(1).max(45),
-              min_length: number().int().min(0).max(4000).optional(),
-              max_length: number().int().min(1).max(4000).optional(),
-              required: boolean().optional(),
-              value: string().max(4000).optional(),
-              placeholder: string().max(100).optional(),
-            }),
-          ]),
-        }),
-      )
-        .min(1)
-        .max(5),
-    }),
-  }),
 ]);
 export type DiscordActionRow = zInfer<typeof discordActionRowSchema>;
 type DiscordInteractionResponse = zInfer<typeof interactionResponseSchema>;
@@ -590,9 +555,6 @@ export const discordClient = Object.freeze({
               return {
                 id: index,
                 filename: string().min(1).parse(file.filename),
-                ...(file.description !== undefined
-                  ? { description: file.description }
-                  : {}),
               };
             }),
           }
@@ -678,19 +640,12 @@ export const discordClient = Object.freeze({
     signal: AbortSignal,
   ): Promise<DiscordApiResult<undefined>> {
     const response = interactionResponseSchema.parse(args.response);
-    const body =
-      response.type === 4 || response.type === 7
-        ? {
-            ...response,
-            data: { ...response.data, allowed_mentions: allowedMentions },
-          }
-        : response;
     return requestDiscord(
       {
         path: `/interactions/${snowflake(args.interactionId)}/${interactionToken(args.interactionToken)}/callback`,
         method: "POST",
         schema: zUndefined(),
-        body: JSON.stringify(body),
+        body: JSON.stringify(response),
       },
       signal,
     );

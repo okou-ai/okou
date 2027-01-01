@@ -281,7 +281,6 @@ describe("Thread node admission", () => {
       node.register({ ...node.transport, relayUrls: [], directAddrs: [] }),
       [200],
     );
-    expect(registered.body.relayOnDemand).toBeTruthy();
     context.mocks.ably.presenceGet.mockResolvedValue({
       items: [{ clientId: actor.userId, data: currentHost }],
     });

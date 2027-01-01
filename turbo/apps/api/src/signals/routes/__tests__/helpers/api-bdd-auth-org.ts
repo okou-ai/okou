@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 
 import { mockClerkUsers as mockClerkDirectory } from "./clerk-users";
 
-import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import {
   cliAuthApproveContract,
   cliAuthDeviceContract,
@@ -26,13 +25,6 @@ import {
 } from "@okouai/api-contracts/contracts/onboarding";
 import { authContract } from "@okouai/api-contracts/contracts/auth";
 import {
-  customConnectorByIdContract,
-  customConnectorValuesContract,
-  customConnectorsContract,
-  type CreateCustomConnectorBody,
-  type CustomConnectorResponse,
-} from "@okouai/api-contracts/contracts/custom-connectors";
-import {
   orgContract,
   orgDeleteContract,
   orgLeaveContract,
@@ -43,11 +35,6 @@ import {
   orgMembersContract,
   orgMembershipRequestsContract,
 } from "@okouai/api-contracts/contracts/org-member-routes";
-import {
-  userPreferencesContract,
-  type UpdateUserPreferencesRequest,
-  type UserPreferences,
-} from "@okouai/api-contracts/contracts/user-preferences";
 import { HttpResponse, http } from "msw";
 
 import { createAppWithRoutes } from "../../../../app-factory-core";
@@ -57,12 +44,6 @@ import { mockEnv } from "../../../../lib/env";
 import { server } from "../../../../mocks/server";
 import { authMeRoutes } from "../../auth-me";
 import { cliAuthRoutes } from "../../cli-auth";
-import { connectorAccountRoutes } from "../../connector-accounts";
-import { customConnectorsRoutes } from "../../custom-connectors";
-import { customConnectorsCreateRoutes } from "../../custom-connectors-create";
-import { customConnectorsDeleteRoutes } from "../../custom-connectors-delete";
-import { customConnectorsGetRoutes } from "../../custom-connectors-get";
-import { customConnectorsValuesSetRoutes } from "../../custom-connectors-values-set";
 import { onboardingCompleteRoutes } from "../../onboarding-complete";
 import { onboardingStatusRoutes } from "../../onboarding-status";
 import { orgDeleteRoutes } from "../../org-delete";
@@ -71,7 +52,6 @@ import { orgLogoRoutes } from "../../org-logo";
 import { orgMembersRoutes } from "../../org-members";
 import { orgMembershipRequestsRoutes } from "../../org-membership-requests";
 import { orgReadRoutes } from "../../org-read";
-import { userPreferencesRoutes } from "../../user-preferences";
 import { createBddApi, type OnboardingBootstrapOptions } from "./api-bdd";
 import { createRouteMocks } from "./route-test";
 
@@ -112,7 +92,6 @@ interface ApiTestUserOptions {
 interface BddOrgMember {
   readonly actor: ApiTestUser;
   readonly role?: ClerkOrgRole;
-  readonly joinedAt?: number;
   readonly membershipId?: string;
 }
 
@@ -178,19 +157,12 @@ const authOrgRoutes = [
   ...cliAuthRoutes,
   ...onboardingStatusRoutes,
   ...onboardingCompleteRoutes,
-  ...userPreferencesRoutes,
   ...orgReadRoutes,
   ...orgDeleteRoutes,
   ...orgMembersRoutes,
   ...orgInviteRoutes,
   ...orgMembershipRequestsRoutes,
   ...orgLogoRoutes,
-  ...connectorAccountRoutes,
-  ...customConnectorsRoutes,
-  ...customConnectorsCreateRoutes,
-  ...customConnectorsGetRoutes,
-  ...customConnectorsDeleteRoutes,
-  ...customConnectorsValuesSetRoutes,
 ] as const;
 
 function isBearerActor(actor: LogoUploadActor): actor is BearerActor {
@@ -336,9 +308,7 @@ function stringArrayValue(source: unknown, key: string): readonly string[] {
     : [];
 }
 
-function membershipDate(member: BddOrgMember): number {
-  return member.joinedAt ?? Date.parse("2026-01-01T00:00:00.000Z");
-}
+const DEFAULT_MEMBERSHIP_CREATED_AT = Date.parse("2026-01-01T00:00:00.000Z");
 
 function invitationDate(invitation: BddPendingInvitation): number {
   return invitation.createdAt ?? Date.parse("2026-01-02T00:00:00.000Z");
@@ -530,7 +500,7 @@ export function createAuthOrgBddApi(context: TestContext) {
               role: member.role ?? member.actor.orgRole ?? "org:member",
               publicUserData: { userId: member.actor.userId },
               organization: { id: actor.orgId, slug, name },
-              createdAt: membershipDate(member),
+              createdAt: DEFAULT_MEMBERSHIP_CREATED_AT,
             };
           }),
         },
@@ -665,46 +635,35 @@ export function createAuthOrgBddApi(context: TestContext) {
       return response.body;
     },
 
-    async createCliToken(
-      actor: ApiTestUser,
-      run: <T>(operation: () => Promise<T>) => Promise<T> = (operation) => {
-        return operation();
-      },
-    ): Promise<{ token: string }> {
+    async createCliToken(actor: ApiTestUser): Promise<{ token: string }> {
       const deviceClient = setupAppWithRoutes({
         context,
         routes: authOrgRoutes,
       })(cliAuthDeviceContract);
-      const device = await run(() => {
-        return accept(deviceClient.create({ body: {} }), [200]);
-      });
+      const device = await accept(deviceClient.create({ body: {} }), [200]);
 
       const approvalClient = setupAppWithRoutes({
         context,
         routes: authOrgRoutes,
       })(cliAuthApproveContract);
-      await run(() => {
-        return accept(
-          approvalClient.approve({
-            headers: authenticate(actor),
-            body: { device_code: device.body.device_code },
-          }),
-          [200],
-        );
-      });
+      await accept(
+        approvalClient.approve({
+          headers: authenticate(actor),
+          body: { device_code: device.body.device_code },
+        }),
+        [200],
+      );
 
       const tokenClient = setupAppWithRoutes({
         context,
         routes: authOrgRoutes,
       })(cliAuthTokenContract);
-      const token = await run(() => {
-        return accept(
-          tokenClient.exchange({
-            body: { device_code: device.body.device_code },
-          }),
-          [200],
-        );
-      });
+      const token = await accept(
+        tokenClient.exchange({
+          body: { device_code: device.body.device_code },
+        }),
+        [200],
+      );
       return { token: token.body.access_token };
     },
     provisionWorkspace: createBddApi(context).provisionWorkspace,
@@ -743,31 +702,6 @@ export function createAuthOrgBddApi(context: TestContext) {
         }),
         [200],
       );
-    },
-
-    async readPreferences(actor: ApiTestUser): Promise<UserPreferences> {
-      const client = setupAppWithRoutes({ context, routes: authOrgRoutes })(
-        userPreferencesContract,
-      );
-      const response = await accept(
-        client.get({ headers: authenticate(actor) }),
-        [200],
-      );
-      return response.body;
-    },
-
-    async updatePreferences(
-      actor: ApiTestUser,
-      body: UpdateUserPreferencesRequest,
-    ): Promise<UserPreferences> {
-      const client = setupAppWithRoutes({ context, routes: authOrgRoutes })(
-        userPreferencesContract,
-      );
-      const response = await accept(
-        client.update({ headers: authenticate(actor), body }),
-        [200],
-      );
-      return response.body;
     },
 
     async readOrg(actor: ApiTestUser): Promise<OrgResponse> {
@@ -1098,116 +1032,6 @@ export function createAuthOrgBddApi(context: TestContext) {
         );
       }
       return { status: response.status, body: responseBody };
-    },
-
-    async createCustomConnector(
-      actor: ApiTestUser,
-      body: CreateCustomConnectorBody,
-    ): Promise<CustomConnectorResponse> {
-      const client = setupAppWithRoutes({ context, routes: authOrgRoutes })(
-        customConnectorsContract,
-      );
-      const response = await accept(
-        client.create({ headers: authenticate(actor), body }),
-        [201],
-      );
-      return response.body;
-    },
-
-    async requestCreateCustomConnector(
-      actor: ApiTestUser | null,
-      body: CreateCustomConnectorBody,
-      statuses: readonly (201 | 400 | 401 | 403 | 500)[],
-    ) {
-      const client = setupAppWithRoutes({ context, routes: authOrgRoutes })(
-        customConnectorsContract,
-      );
-      return await accept(
-        client.create({ headers: authenticate(actor), body }),
-        statuses,
-      );
-    },
-
-    async listCustomConnectors(actor: ApiTestUser): Promise<{
-      readonly connectors: readonly CustomConnectorResponse[];
-    }> {
-      const client = setupAppWithRoutes({ context, routes: authOrgRoutes })(
-        customConnectorsContract,
-      );
-      const response = await accept(
-        client.list({ headers: authenticate(actor) }),
-        [200],
-      );
-      return response.body;
-    },
-
-    async setCustomConnectorSecret(
-      actor: ApiTestUser,
-      connectorId: string,
-      value: string,
-    ): Promise<void> {
-      const client = setupAppWithRoutes({ context, routes: authOrgRoutes })(
-        customConnectorValuesContract,
-      );
-      await accept(
-        client.set({
-          headers: authenticate(actor),
-          params: { id: connectorId },
-          body: {
-            values: [{ key: "secret", kind: "secret", value }],
-            account: { intent: "add" },
-          },
-        }),
-        [200],
-      );
-    },
-
-    async deleteDefaultCustomConnectorAccount(
-      actor: ApiTestUser,
-      connectorId: string,
-    ): Promise<void> {
-      const client = setupAppWithRoutes({ context, routes: authOrgRoutes })(
-        connectorAccountsContract,
-      );
-      const accounts = await accept(
-        client.connections({
-          headers: authenticate(actor),
-          query: { kind: "custom", customConnectorId: connectorId },
-        }),
-        [200],
-      );
-      const account = accounts.body.connections.find((candidate) => {
-        return candidate.isDefault;
-      });
-      if (!account) {
-        return;
-      }
-      await accept(
-        client.delete({
-          params: { connectionId: account.id },
-          headers: authenticate(actor),
-          body: {
-            target: { kind: "custom", customConnectorId: connectorId },
-          },
-        }),
-        [200],
-      );
-    },
-
-    async deleteCustomConnector(
-      actor: ApiTestUser,
-      connectorId: string,
-    ): Promise<void> {
-      const client = setupAppWithRoutes({ context, routes: authOrgRoutes })(
-        customConnectorByIdContract,
-      );
-      await accept(
-        client.delete({
-          headers: authenticate(actor),
-          params: { id: connectorId },
-        }),
-        [204],
-      );
     },
   };
 }

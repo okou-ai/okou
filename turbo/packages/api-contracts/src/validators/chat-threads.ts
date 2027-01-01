@@ -209,7 +209,7 @@ export const chatThreadEventSchema = discriminatedUnion("kind", [
   }),
 ]);
 
-export const presentationGenerationTemplateRequestSchema = object({
+const presentationGenerationTemplateRequestSchema = object({
   type: literal("presentation"),
   selection: object({
     templateId: string().min(1),
@@ -236,14 +236,14 @@ const avatarVideoVoiceIdSchema = string()
  * apart would need the backfill and phasing in
  * `docs/deployment-compatibility.md` first.
  */
-export const avatarGenerationOptionsSchema = object({
+const avatarGenerationOptionsSchema = object({
   titleSnapshot: string().trim().min(1),
   previewUrl: url(),
   voiceId: avatarVideoVoiceIdSchema,
   aspectRatio: avatarVideoAspectRatioSchema,
 }).partial();
 
-export const videoGenerationTemplateRequestSchema = object({
+const videoGenerationTemplateRequestSchema = object({
   type: literal("video"),
   selection: object({
     stylePresetId: string().min(1),
@@ -282,14 +282,14 @@ const retiredIntroVideoGenerationTemplateRequestSchema = object({
   selection: zUnknown(),
 });
 
-export const illustrationGenerationTemplateRequestSchema = object({
+const illustrationGenerationTemplateRequestSchema = object({
   type: literal("illustration"),
   selection: object({
     illustrationStyleId: string().min(1),
   }),
 });
 
-export const workflowGenerationTemplateRequestSchema = object({
+const workflowGenerationTemplateRequestSchema = object({
   type: literal("workflow"),
   selection: object({
     workflowTemplateId: string().min(1),
@@ -301,7 +301,7 @@ const documentGenerationTemplateRequestSchema = object({
   selection: object({ documentTemplateId: string().min(1) }).strict(),
 });
 
-export const websiteGenerationTemplateRequestSchema = object({
+const websiteGenerationTemplateRequestSchema = object({
   type: literal("website"),
   selection: object({
     websiteTemplateId: string().min(1),

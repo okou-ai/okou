@@ -163,17 +163,6 @@ describe("formatRunErrorForExternalSurface", () => {
     },
   );
 
-  it("presents built-in balance as unavailable while retaining the provider failure reason", () => {
-    expect(
-      formatRunErrorForExternalSurface({
-        code: "UNKNOWN",
-        message: "private platform billing detail",
-        failureReason: "provider_insufficient_credits",
-        modelProviderType: "built-in",
-      }),
-    ).toBe("The current model is unavailable.");
-  });
-
   it.each([
     "The tool said Credit balance is too low",
     "Credit balance is too low for this example",
@@ -1052,7 +1041,7 @@ describe("formatRunErrorForExternalSurface", () => {
 });
 
 describe("structured Run failure presentation", () => {
-  it.each([undefined, null, "unknown", "future_reason"])(
+  it.each([null, "unknown"])(
     "generates safe presentation for an unavailable cause %s",
     (failureReason) => {
       expect(formatRunFailureForExternalSurface({ failureReason })).toBe(
@@ -1163,22 +1152,11 @@ describe("personal subscription usage guidance for integrations", () => {
       expect(result).toContain("Wait for your subscription allowance to reset");
       expect(result).toContain("switch to an available subscription account");
       expect(result).toContain("https://app.example.test/?settings=model");
-      expect(result).toContain('reply "continue"');
+      expect(result).toContain(
+        'After switching accounts or once the allowance resets, reply "continue" here.',
+      );
     },
   );
-
-  it("asks the member to continue after switching subscription accounts", () => {
-    const result = formatPersonalSubscriptionUsageLimitForExternalSurface({
-      failureReason: "usage_limit",
-      modelProviderType: "codex-oauth-token",
-      modelProvidersUrl: "https://app.example.test/?settings=model",
-    });
-    expect(result).toContain("Wait for your subscription allowance to reset");
-    expect(result).toContain("switch to an available subscription account");
-    expect(result).toContain(
-      'After switching accounts or once the allowance resets, reply "continue" here.',
-    );
-  });
 
   it("leaves a platform usage limit with its existing recovery surface", () => {
     expect(

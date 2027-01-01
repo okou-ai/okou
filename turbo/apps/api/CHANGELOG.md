@@ -11,6 +11,124 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [4.5.4](https://github.com/okou-ai/okou/compare/api-v4.5.3...api-v4.5.4) (2027-01-01)
+
+
+### Bug Fixes
+
+* exclude firebase test lab from android feedback and template analytics ([#62024](https://github.com/okou-ai/okou/issues/62024)) ([e28b4cb](https://github.com/okou-ai/okou/commit/e28b4cb0f2f6e5778af5dc1aa61ed71182176073))
+
+
+### Performance Improvements
+
+* **api:** isolate worker, bootstrap, admission, and test typecheck boundaries ([#62026](https://github.com/okou-ai/okou/issues/62026)) ([9385816](https://github.com/okou-ai/okou/commit/9385816d6a59585c2755c492b4e228094c53efc6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.5
+    * @okouai/connectors bumped to 3.43.1
+    * @okouai/core bumped to 8.1083.4
+    * @okouai/db bumped to 3.66.15
+    * @okouai/pi-agent-runtime bumped to 1.59.133
+
+## [4.5.3](https://github.com/okou-ai/okou/compare/api-v4.5.2...api-v4.5.3) (2027-01-01)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.4
+    * @okouai/core bumped to 8.1083.3
+    * @okouai/db bumped to 3.66.14
+    * @okouai/pi-agent-runtime bumped to 1.59.132
+
+## [4.5.2](https://github.com/okou-ai/okou/compare/api-v4.5.1...api-v4.5.2) (2027-01-01)
+
+
+### Refactoring
+
+* **app:** unify device presence and resource stream loops ([#61991](https://github.com/okou-ai/okou/issues/61991)) ([af70e94](https://github.com/okou-ai/okou/commit/af70e945f4511f335e443370606fd274664601ba))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.3
+    * @okouai/core bumped to 8.1083.2
+    * @okouai/db bumped to 3.66.13
+    * @okouai/pi-agent-runtime bumped to 1.59.131
+
+## [4.5.1](https://github.com/okou-ai/okou/compare/api-v4.5.0...api-v4.5.1) (2027-01-01)
+
+
+### Refactoring
+
+* **api:** drop unused MODEL_PROVIDER_PI_APIS export and restore NormalizedWireRequest typing ([#61982](https://github.com/okou-ai/okou/issues/61982)) ([325115f](https://github.com/okou-ai/okou/commit/325115ff95972e683fed87b5d54955e3d2693543))
+* **api:** prune dead m-z service branches, unused inputs, and duplicate predicates ([#61977](https://github.com/okou-ai/okou/issues/61977)) ([48472d2](https://github.com/okou-ai/okou/commit/48472d28fe2fd3812544c92eb24ca2191aa3346a))
+* **api:** remove redundant auth and multipart checks in m-z routes ([#61978](https://github.com/okou-ai/okou/issues/61978)) ([5757da4](https://github.com/okou-ai/okou/commit/5757da4b474414b864e15962026bc134250a1997))
+* remove expired deployment compatibility ([#61988](https://github.com/okou-ai/okou/issues/61988)) ([274cfec](https://github.com/okou-ai/okou/commit/274cfec84332bcc70f3c7cbf257e88846ff89950))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.2
+    * @okouai/core bumped to 8.1083.1
+    * @okouai/db bumped to 3.66.12
+    * @okouai/pi-agent-runtime bumped to 1.59.130
+
+## [4.5.0](https://github.com/okou-ai/okou/compare/api-v4.4.0...api-v4.5.0) (2026-12-31)
+
+
+### Features
+
+* **api:** renew grok credentials for run-bound firewall requests ([#61904](https://github.com/okou-ai/okou/issues/61904)) ([499f5a2](https://github.com/okou-ai/okou/commit/499f5a2cbc0bd1e533c3965cef5c8712062e757c))
+* **core:** release realtime drafts and sandbox peer services ([#61949](https://github.com/okou-ai/okou/issues/61949)) ([d4563f2](https://github.com/okou-ai/okou/commit/d4563f2b59e481131094c1f6387bf40017394b62))
+
+
+### Bug Fixes
+
+* **api:** preserve strong etags on uncompressed connector proxy responses ([#61911](https://github.com/okou-ai/okou/issues/61911)) ([f34f840](https://github.com/okou-ai/okou/commit/f34f840a876ef926d05a89d21c8cfcc54822f6a1))
+
+
+### Refactoring
+
+* **api:** internalize intra-file-only m-z service exports ([#61951](https://github.com/okou-ai/okou/issues/61951)) ([33dc059](https://github.com/okou-ai/okou/commit/33dc0590a7830727dfc4036adcc763172f77c017))
+* **api:** narrow connector and credential runtime interfaces ([#61918](https://github.com/okou-ai/okou/issues/61918)) ([66010e4](https://github.com/okou-ai/okou/commit/66010e4a242844ab4ce5733911f96b4e34803c33))
+* **api:** narrow internal artifact, chat, and hosted service exports ([#61944](https://github.com/okou-ai/okou/issues/61944)) ([396c961](https://github.com/okou-ai/okou/commit/396c961cb70e69be3ca9c27ea620e67a63c9832c))
+* **api:** prune dead oauth callback guard, unreachable uuid check, and obsolete route assertions ([#61948](https://github.com/okou-ai/okou/issues/61948)) ([1ee6f32](https://github.com/okou-ai/okou/commit/1ee6f323a9e8043e87c0d029469863a347a32b50))
+* **api:** prune dead route fallbacks and unreachable auth guards ([#61965](https://github.com/okou-ai/okou/issues/61965)) ([829c7a4](https://github.com/okou-ai/okou/commit/829c7a401092cbab4e9cef6f793f156dfca4e60f))
+* **api:** prune dead snapshot copy paths and unused service inputs ([#61940](https://github.com/okou-ai/okou/issues/61940)) ([fa23ec2](https://github.com/okou-ai/okou/commit/fa23ec29a6a9b1fcc0f41d0367284a19a0ec6b58))
+* **api:** remove obsolete stripe invoice settlement branches ([#61928](https://github.com/okou-ai/okou/issues/61928)) ([961d3ac](https://github.com/okou-ai/okou/commit/961d3ac5b497c218c3b9e4cbf89b22521ceaf572))
+* **api:** remove obsolete Telegram bot service branches ([#61915](https://github.com/okou-ai/okou/issues/61915)) ([84eebf0](https://github.com/okou-ai/okou/commit/84eebf0c5110aad3f23f8a015f1d6108adedb978))
+* **api:** remove orphaned legacy seed and narrow internal lib surface ([#61942](https://github.com/okou-ai/okou/issues/61942)) ([e74a60b](https://github.com/okou-ai/okou/commit/e74a60bef95bb3aa476907c3e3970e605e65599e))
+* **api:** remove unused discord, calendar watch, and email service inputs ([#61956](https://github.com/okou-ai/okou/issues/61956)) ([9d225e9](https://github.com/okou-ai/okou/commit/9d225e972a1473962de8e64fbb818dcf60fa1a85))
+* **api:** remove unused m-z service inputs and private collector type export ([#61962](https://github.com/okou-ai/okou/issues/61962)) ([021867e](https://github.com/okou-ai/okou/commit/021867e8881ae8b3f27b09441706fdc57e0af33c))
+* **api:** remove unused route observation, gateway, and lib branches ([#61969](https://github.com/okou-ai/okou/issues/61969)) ([b7797de](https://github.com/okou-ai/okou/commit/b7797ded58c05819833c491bfb75f09e0bcd6661))
+* **api:** remove unused telegram link status service inputs ([#61936](https://github.com/okou-ai/okou/issues/61936)) ([8187c88](https://github.com/okou-ai/okou/commit/8187c88bbac30cd61180288f0812e9e8699562c7))
+* **api:** retire the unused teams connection post ([#61920](https://github.com/okou-ai/okou/issues/61920)) ([5225912](https://github.com/okou-ai/okou/commit/52259127d43df0b11fbc52ff019d336e55cccee0))
+* **api:** trim retired workflow data and integration inputs ([#61930](https://github.com/okou-ai/okou/issues/61930)) ([d64ac5d](https://github.com/okou-ai/okou/commit/d64ac5d15d44c7db79c34b565695f69c6158a2d4))
+* **api:** trim unused SDK methods and adapter exports ([#61929](https://github.com/okou-ai/okou/issues/61929)) ([7313bc8](https://github.com/okou-ai/okou/commit/7313bc853abda7aa9e53ec84276475c2e72fc22d))
+* **app:** follow device presence for agent list subscriptions ([#61909](https://github.com/okou-ai/okou/issues/61909)) ([43f8fa4](https://github.com/okou-ai/okou/commit/43f8fa4350c0d82e299d0932298ecc4ba3ebc6e1))
+* **contracts:** remove dead helpers, redundant wrappers, and deprecated refresh query ([#61943](https://github.com/okou-ai/okou/issues/61943)) ([2660b3e](https://github.com/okou-ai/okou/commit/2660b3e778a90ca70672b452503078a8480f385e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.1
+    * @okouai/connectors bumped to 3.43.0
+    * @okouai/core bumped to 8.1083.0
+    * @okouai/db bumped to 3.66.11
+    * @okouai/pi-agent-runtime bumped to 1.59.129
+
 ## [4.4.0](https://github.com/okou-ai/okou/compare/api-v4.3.0...api-v4.4.0) (2026-12-31)
 
 

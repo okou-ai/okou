@@ -76,22 +76,45 @@ export const runConnectorDirectory$ = command(
     if (!authenticated) {
       return;
     }
-    await set(startConnectorDirectory$, signal);
+    let initialReconcilePending = true;
+    const isInitialReconcilePending = () => {
+      return initialReconcilePending;
+    };
+    await set(startConnectorDirectory$, isInitialReconcilePending, signal);
     signal.throwIfAborted();
     const topics = [
       "connector:changed",
       "connectorPermissionUpdated",
       "connectorAccountAccessChanged",
     ];
+    using _fallback = {
+      [Symbol.dispose]() {
+        if (initialReconcilePending && !signal.aborted) {
+          initialReconcilePending = false;
+          set(refreshConnectorDirectory$);
+        }
+      },
+    };
+    // All topics invalidate the same snapshot. Reconcile only once, and let
+    // that post-attach sync replace a redundant pre-attach read on warm loads.
     await Promise.all(
-      topics.map((topic) => {
+      topics.map((topic, index) => {
         return set(
           waitAblyInvalidationLoopUntil$,
           {
             scope: "member",
             topic,
             invalidations: [refreshConnectorDirectory$],
-            reconcile: true,
+            ...(index === 0
+              ? {
+                  reconcile: true,
+                  options: {
+                    onSubscribed() {
+                      initialReconcilePending = false;
+                    },
+                  },
+                }
+              : {}),
           },
           signal,
         );
@@ -121,7 +144,11 @@ function mergeDirectory(
 }
 
 const startConnectorDirectory$ = command(
-  async ({ get, set }, parent: AbortSignal) => {
+  async (
+    { get, set },
+    isInitialReconcilePending: () => boolean,
+    parent: AbortSignal,
+  ) => {
     if (get(localOwner$)) {
       return;
     }
@@ -191,7 +218,9 @@ const startConnectorDirectory$ = command(
         const stored = await cache.read();
         signal.throwIfAborted();
         if (stored) {
-          wake();
+          if (!isInitialReconcilePending()) {
+            wake();
+          }
           return { ...stored, grantsBySlug: indexGrants(stored) };
         }
         // The cold request covers hints received while opening storage.
@@ -217,9 +246,6 @@ const startConnectorDirectory$ = command(
       signal.throwIfAborted();
       if (result.status !== 200) {
         set(retireConnectorDirectory$);
-        if (result.status !== 404) {
-          signal.throwIfAborted();
-        }
         return undefined;
       }
       const next = await cache.save(base, result.body);

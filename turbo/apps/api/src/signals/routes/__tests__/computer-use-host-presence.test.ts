@@ -28,7 +28,7 @@ function deviceHost() {
   return setupApp({ context, routes: nodeTunnelRoutes })(deviceNodeContract);
 }
 
-function desktopSession(actor: ApiTestUser, status = "active") {
+function desktopSession(actor: ApiTestUser) {
   const sessionId = `sess_${actor.userId}`;
   context.mocks.clerk.authenticateRequest.mockResolvedValue({
     isAuthenticated: true,
@@ -39,7 +39,7 @@ function desktopSession(actor: ApiTestUser, status = "active") {
   context.mocks.clerk.sessions.getSession.mockResolvedValue({
     id: sessionId,
     userId: actor.userId,
-    status,
+    status: "active",
   });
   context.mocks.clerk.organizations.getOrganizationMembershipList.mockResolvedValue(
     {

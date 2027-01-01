@@ -6,10 +6,10 @@ import { initializeCaseDatabase } from "../test-fixtures/case-database";
 interface SetupRawAppOptions {
   readonly context: TestContext;
   readonly routes: readonly RouteEntry[];
-  readonly signal?: AbortSignal;
 }
 
 interface SetupAppOptions extends SetupRawAppOptions {
+  readonly signal?: AbortSignal;
   readonly isolatePg?: boolean;
   readonly baseUrl?: string;
   readonly rethrowErrors?: boolean;

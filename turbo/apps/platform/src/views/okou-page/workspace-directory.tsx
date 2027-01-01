@@ -1,19 +1,36 @@
-import { AgentEmpty } from "./agent-launcher.tsx";
+import { Separator } from "@base-ui/react/separator";
+import { AgentEmpty, AgentShortcuts } from "./agent-launcher.tsx";
 import {
-  sidebarAgentSessions$,
+  agentSearch$,
   pendingAgentHosts$,
+  searchAgents$,
+  sidebarAgentSessions$,
   verifyCatalog$,
 } from "../../signals/agent-catalog.ts";
 import type { AgentSessionSignals } from "../../signals/agent-device.ts";
 import { AgentIcon } from "./remote-agent.tsx";
 import { useAgentStatusLabel } from "./agent-status.tsx";
 import { AgentRowMenu } from "./agent-session-menu.tsx";
+import { SearchField } from "./search-field.tsx";
 import { SidebarList } from "./sidebar-list.tsx";
 import {
   SIDEBAR_INSET_CLASS,
   SIDEBAR_ICON_SLOT_CLASS,
   SIDEBAR_LINE_CLASS,
+  SIDEBAR_SEARCH_CLASS,
 } from "./sidebar-surface.ts";
+import { shouldHandleShortcutPress } from "../../signals/okou-page/nav.ts";
+import {
+  SIDEBAR_AGENT_LIST_PADDING,
+  SIDEBAR_AGENT_ROW_HEIGHT,
+  keySidebarAgentsRows$,
+  resetSidebarAgentsRows$,
+  resizeSidebarAgents$,
+  sidebarAgentsMaxRows$,
+  sidebarAgentsRows$,
+  sidebarAgentsSplitRef$,
+} from "../../signals/okou-page/sidebar-agents-split.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import { RemoteGuideButton } from "./remote-guide-button.tsx";
 import type { ReactNode } from "react";
@@ -22,10 +39,13 @@ import {
   useLastLoadable,
   useLastResolved,
   useLoadable,
+  useLoadableState,
   useSet,
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Button, cn, TooltipHint } from "@okouai/ui";
+import { Button, cn, Skeleton, TooltipHint } from "@okouai/ui";
+import { ApiError } from "../../lib/api-error.ts";
+import type { RemoteDeviceRow } from "@okouai/api-contracts/contracts/remote-device-sync";
 import {
   CircleAlert,
   Laptop,
@@ -37,7 +57,10 @@ import {
 import { ComputerPresenceBadge } from "./computer-identity.tsx";
 import { controlPolicy } from "../../signals/remote-devices.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
-import { computerUpdates$ } from "../../signals/computer-updates.ts";
+import {
+  computerUpdates$,
+  type ComputerUpdate,
+} from "../../signals/computer-updates.ts";
 import { ComputerUpdatesDialog } from "./computer-updates-dialog.tsx";
 import { WorkspaceConnectorPicker } from "./workspace-connector-picker.tsx";
 import {
@@ -58,7 +81,11 @@ import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remo
 import { now } from "../../lib/time.ts";
 import { panelCollapsed$ } from "../../signals/chat-page/panel-location.ts";
 import { panelSearchParams$ } from "../../signals/route.ts";
-import { computerCatalog$ } from "../../signals/remote-device-directory.ts";
+import {
+  ownedComputerRows$,
+  ownedLiveById$,
+  sharedDevices$,
+} from "../../signals/remote-device-directory.ts";
 import {
   displayCalendarDayFormat$,
   monthDayTimeFormat$,
@@ -68,6 +95,7 @@ import { connectedConnectorTargetKeys$ } from "../../signals/okou-page/connector
 import { matchesConnectorSearch } from "../../signals/okou-page/settings/connectors.ts";
 import {
   deviceAccessExpiry$,
+  deviceSidebarPresence,
   mountDeviceExpiry$,
   directoryCategory$,
   directoryFilter$,
@@ -93,8 +121,10 @@ import {
   DeviceOptions,
   useDeviceRow,
   matchesRemoteDevice,
-  useDeviceHost,
-  SavedComputers,
+  useDeviceOnline,
+  ownedSidebarScope,
+  pendingOwnedDevice,
+  sharingIconForScope,
 } from "./remote-device-directory.tsx";
 
 function DirectoryScroll({ children }: { readonly children: ReactNode }) {
@@ -263,7 +293,125 @@ export function useOpenDevice() {
   };
 }
 
-function DeviceRow({
+function PendingScopeBadge({
+  entry,
+}: {
+  readonly entry: Pick<RemoteDeviceRow, "hostKind" | "sharing">;
+}) {
+  const scope = ownedSidebarScope(entry);
+  const Icon = scope && sharingIconForScope(scope);
+  if (!Icon) {
+    return null;
+  }
+  return (
+    <span
+      aria-hidden
+      className="inline-flex size-7 shrink-0 items-center justify-center text-muted-foreground"
+    >
+      <Icon className="size-3.5" />
+    </span>
+  );
+}
+
+function useOwnedPresenceText(
+  paired: RemoteDirectoryDevice["connections"][number] | undefined,
+  online: boolean,
+  offline: boolean,
+) {
+  const { t } = useTranslation();
+  if (!online && !offline) {
+    return undefined;
+  }
+  return t(($) => {
+    if (!paired) {
+      return $.appShell.sidebar.workspace.unpaired;
+    }
+    return online ? $.remoteDevices.online : $.remoteDevices.offline;
+  });
+}
+
+function matchesOwnedFilter(
+  filter: string,
+  live: RemoteDirectoryDevice | undefined,
+  online: boolean,
+  offline: boolean,
+) {
+  if (filter === "online") {
+    return online;
+  }
+  if (filter === "offline") {
+    return offline;
+  }
+  if (filter === "unpaired") {
+    return Boolean(live && live.connections.length === 0);
+  }
+  return true;
+}
+
+function OwnedDeviceRow({
+  entry,
+  live,
+  onlineMap,
+  open,
+}: {
+  readonly entry: RemoteDeviceRow;
+  readonly live: RemoteDirectoryDevice | undefined;
+  readonly onlineMap: ReadonlyMap<string, boolean | null>;
+  readonly open: (resource: DirectoryResource) => void;
+}) {
+  const filter = useGet(directoryFilter$);
+  const device = live ?? pendingOwnedDevice(entry);
+  const paired = live?.connections[0];
+  const status = useDeviceOnline(paired, onlineMap);
+  const params = useGet(panelSearchParams$);
+  const collapsed = useGet(panelCollapsed$);
+  const row = useDeviceRow(device, now());
+  const grant = useDeviceGrant(device, row);
+  const online = status === true;
+  const offline = Boolean(live) && (!paired || status === false);
+  const presence = useOwnedPresenceText(paired, online, offline);
+  if (!matchesOwnedFilter(filter, live, online, offline)) {
+    return null;
+  }
+  const Icon =
+    (paired?.kind ?? entry.hostKind) === "android" ? Smartphone : Laptop;
+  return (
+    <DirectoryRow
+      id={`remote-device-${entry.id}`}
+      icon={
+        <span className="grid size-5 shrink-0 text-nav-copy" title={presence}>
+          <Icon className="col-start-1 row-start-1 self-center" aria-hidden />
+          {live && status !== null && <ComputerPresenceBadge online={online} />}
+        </span>
+      }
+      title={entry.displayName}
+      description={
+        [presence, grant?.description].filter(Boolean).join(" · ") || undefined
+      }
+      titlePrefix={live ? grant?.icon : undefined}
+      actions={
+        live ? (
+          <DeviceOptions device={live} row={row} surface="sidebar" />
+        ) : (
+          <PendingScopeBadge entry={entry} />
+        )
+      }
+      selected={
+        !collapsed &&
+        params.get("pnl_type") === "node" &&
+        params.get("pnl_deviceId") === entry.id
+      }
+      onClick={() => {
+        open({
+          type: "node",
+          deviceId: entry.id,
+        });
+      }}
+    />
+  );
+}
+
+function SharedDeviceRow({
   device,
   open,
 }: {
@@ -273,34 +421,25 @@ function DeviceRow({
   const { t } = useTranslation();
   const filter = useGet(directoryFilter$);
   const paired = device.connections[0];
-  const host = useDeviceHost(paired);
   const params = useGet(panelSearchParams$);
   const collapsed = useGet(panelCollapsed$);
   const row = useDeviceRow(device, now());
   const grant = useDeviceGrant(device, row);
-  const online = host?.status === "online";
-  const offline = !paired || host?.status === "offline";
-  if ((filter === "online" && !online) || (filter === "offline" && !offline)) {
+  if (filter === "unpaired" && device.connections.length > 0) {
     return null;
   }
   const Icon = paired?.kind === "android" ? Smartphone : Laptop;
-  const presence =
-    online || offline
-      ? t(($) => {
-          return !paired
-            ? $.appShell.sidebar.workspace.unpaired
-            : online
-              ? $.remoteDevices.online
-              : $.remoteDevices.offline;
-        })
-      : undefined;
+  const presence = !paired
+    ? t(($) => {
+        return $.appShell.sidebar.workspace.unpaired;
+      })
+    : undefined;
   return (
     <DirectoryRow
       id={`remote-device-${device.id}`}
       icon={
         <span className="grid size-5 shrink-0 text-nav-copy" title={presence}>
           <Icon className="col-start-1 row-start-1 self-center" aria-hidden />
-          {host && <ComputerPresenceBadge online={online} />}
         </span>
       }
       title={device.displayName}
@@ -312,7 +451,11 @@ function DeviceRow({
       selected={
         !collapsed &&
         params.get("pnl_type") === "node" &&
-        params.get("pnl_deviceId") === device.id
+        params.get("pnl_deviceId") === device.id &&
+        !(
+          params.get("pnl_tool") === "agent" &&
+          Boolean(params.get("pnl_agentSession"))
+        )
       }
       onClick={() => {
         open({
@@ -324,35 +467,190 @@ function DeviceRow({
   );
 }
 
+function SharedDevicesSection({
+  term,
+  open,
+}: {
+  readonly term: string;
+  readonly open: (resource: DirectoryResource) => void;
+}) {
+  const filter = useGet(directoryFilter$);
+  const { t } = useTranslation();
+  const status = useLoadableState(sharedDevices$);
+  const devices = useLastResolved(sharedDevices$);
+  if (filter !== "all" && filter !== "shared" && filter !== "unpaired") {
+    return null;
+  }
+  if (status === "loading" && !devices) {
+    return (
+      <div
+        role="status"
+        aria-label={t(($) => {
+          return $.settings.shared.loading;
+        })}
+        aria-busy="true"
+      >
+        <SidebarList aria-hidden="true">
+          <div className="flex h-8 items-center px-2">
+            <Skeleton className="h-2.5 w-20" />
+          </div>
+          {["w-1/2", "w-2/3"].map((width) => {
+            return (
+              <div
+                key={width}
+                className="flex h-8 items-center gap-2 px-2 pointer-coarse:h-11"
+              >
+                <Skeleton className="size-5" />
+                <Skeleton className={cn("h-3", width)} />
+              </div>
+            );
+          })}
+        </SidebarList>
+      </div>
+    );
+  }
+  if (status === "hasError" && !devices) {
+    return filter === "shared" ? <DirectoryUnavailable /> : null;
+  }
+  const items = (devices ?? []).filter((item) => {
+    if (filter === "unpaired" && item.connections.length > 0) {
+      return false;
+    }
+    return matchesRemoteDevice(item, term);
+  });
+  if (!items.length) {
+    return null;
+  }
+  return (
+    <SidebarList className="[&:not(:has([data-directory-item]))]:hidden">
+      <DirectoryGroupHeader>
+        {t(($) => {
+          return $.remoteDevices.sharedWithMe;
+        })}
+      </DirectoryGroupHeader>
+      {items.map((device) => {
+        return <SharedDeviceRow key={device.id} device={device} open={open} />;
+      })}
+    </SidebarList>
+  );
+}
+
+function filterOwnedRows(
+  rows: readonly RemoteDeviceRow[],
+  options: {
+    readonly filter: string;
+    readonly term: string;
+    readonly ownedLive: ReadonlyMap<string, RemoteDirectoryDevice> | undefined;
+    readonly updates:
+      ReadonlyMap<string, { readonly online: boolean | null }> | undefined;
+  },
+) {
+  const { filter, term, ownedLive, updates } = options;
+  return rows.filter((row) => {
+    if (ownedLive && !ownedLive.has(row.id)) {
+      return false;
+    }
+    if (filter === "updates" && !updates?.has(row.id)) {
+      return false;
+    }
+    const live = ownedLive?.get(row.id);
+    if (!live) {
+      return row.displayName.toLocaleLowerCase().includes(term);
+    }
+    if (filter === "unpaired" && live.connections.length > 0) {
+      return false;
+    }
+    return matchesRemoteDevice(live, term);
+  });
+}
+
+function OwnedDevicesSection({
+  term,
+  open,
+  updates,
+}: {
+  readonly term: string;
+  readonly open: (resource: DirectoryResource) => void;
+  readonly updates: ReadonlyMap<string, ComputerUpdate> | undefined;
+}) {
+  const filter = useGet(directoryFilter$);
+  const { t } = useTranslation();
+  const savedRows = useGet(ownedComputerRows$);
+  const ownedLoad = useLastLoadable(ownedLiveById$);
+  const ownedLive = useLastResolved(ownedLiveById$);
+  const onlineMap = useGet(deviceSidebarPresence.onlineMap$);
+  if (filter === "shared") {
+    return null;
+  }
+  const ownedAuthError =
+    ownedLoad.state === "hasError" &&
+    ownedLoad.error instanceof ApiError &&
+    ownedLoad.error.status >= 400 &&
+    ownedLoad.error.status < 500;
+  if (ownedLoad.state === "loading" && !ownedLive && !savedRows.length) {
+    return <DirectorySkeleton variant="devices" />;
+  }
+  if (ownedLoad.state === "hasError" && (ownedAuthError || !savedRows.length)) {
+    return <DirectoryUnavailable />;
+  }
+  const ownedItems = filterOwnedRows(savedRows, {
+    filter,
+    term,
+    ownedLive,
+    updates,
+  });
+  if (!ownedItems.length) {
+    return null;
+  }
+  const availableUpdates = ownedItems.flatMap(({ id }) => {
+    const update = updates?.get(id);
+    if (
+      !update ||
+      (filter === "online" && !update.online) ||
+      (filter === "offline" && update.online !== false)
+    ) {
+      return [];
+    }
+    return [update];
+  });
+  return (
+    <SidebarList className="[&:not(:has([data-directory-item]))]:hidden">
+      <DirectoryGroupHeader
+        action={
+          availableUpdates.length > 0 && (
+            <ComputerUpdatesDialog updates={availableUpdates} />
+          )
+        }
+      >
+        {t(($) => {
+          return $.computers.mine;
+        })}
+      </DirectoryGroupHeader>
+      {ownedItems.map((entry) => {
+        return (
+          <OwnedDeviceRow
+            key={entry.id}
+            entry={entry}
+            live={ownedLive?.get(entry.id)}
+            onlineMap={onlineMap}
+            open={open}
+          />
+        );
+      })}
+      {ownedLoad.state === "hasError" && !ownedAuthError && (
+        <DirectoryUnavailable />
+      )}
+    </SidebarList>
+  );
+}
+
 function DeviceRows() {
   const open = useOpenDevice();
   useGet(deviceAccessExpiry$);
   const filter = useGet(directoryFilter$);
-  const { t } = useTranslation();
-  const list = useLastLoadable(computerCatalog$);
   const updateList = useLastLoadable(computerUpdates$);
   const term = useGet(directorySearch$).trim().toLocaleLowerCase();
-  if (list.state !== "hasData") {
-    const fallback =
-      list.state === "hasError" ? (
-        <DirectoryUnavailable />
-      ) : (
-        <DirectorySkeleton variant="devices" />
-      );
-    if (filter !== "all" && filter !== "mine") {
-      return fallback;
-    }
-    return (
-      <DirectoryScroll>
-        <SavedComputers
-          term={term}
-          error={list.state === "hasError" ? list.error : undefined}
-        >
-          {fallback}
-        </SavedComputers>
-      </DirectoryScroll>
-    );
-  }
+
   if (filter === "updates" && updateList.state !== "hasData") {
     return updateList.state === "hasError" ? (
       <DirectoryUnavailable />
@@ -361,63 +659,10 @@ function DeviceRows() {
     );
   }
   const updates = updateList.state === "hasData" ? updateList.data : undefined;
-  const devices = list.data.filter((item) => {
-    if (
-      (filter === "mine" && item.sharedWithMe) ||
-      (filter === "shared" && !item.sharedWithMe) ||
-      (filter === "unpaired" && item.connections.length > 0) ||
-      (filter === "updates" && !updates?.has(item.id))
-    ) {
-      return false;
-    }
-    return matchesRemoteDevice(item, term);
-  });
   return (
     <DirectoryScroll>
-      {[false, true].map((shared) => {
-        const items = devices.filter((device) => {
-          return !!device.sharedWithMe === shared;
-        });
-        const available = items.flatMap(({ id }) => {
-          const update = updates?.get(id);
-          if (
-            !update ||
-            (filter === "online" && !update.online) ||
-            (filter === "offline" && update.online !== false)
-          ) {
-            return [];
-          }
-          return [update];
-        });
-        return (
-          items.length > 0 && (
-            <SidebarList
-              key={String(shared)}
-              className="[&:not(:has([data-directory-item]))]:hidden"
-            >
-              <DirectoryGroupHeader
-                action={
-                  !shared &&
-                  available.length > 0 && (
-                    <ComputerUpdatesDialog updates={available} />
-                  )
-                }
-              >
-                {t(($) => {
-                  return shared
-                    ? $.remoteDevices.sharedWithMe
-                    : $.computers.mine;
-                })}
-              </DirectoryGroupHeader>
-              {items.map((device) => {
-                return (
-                  <DeviceRow key={device.id} device={device} open={open} />
-                );
-              })}
-            </SidebarList>
-          )
-        );
-      })}
+      <OwnedDevicesSection term={term} open={open} updates={updates} />
+      <SharedDevicesSection term={term} open={open} />
     </DirectoryScroll>
   );
 }
@@ -618,7 +863,7 @@ function AgentRows() {
     return <AgentEmpty />;
   }
   return (
-    <div className="ph-no-capture flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <DirectoryScroll>
         {sessions.map((session) => {
           return <AgentRow key={session.key} session={session} />;
@@ -687,27 +932,180 @@ function AgentRows() {
   );
 }
 
-export function WorkspaceDirectory({
-  section,
+function AgentsSearchBar() {
+  const { t } = useTranslation();
+  const search = useGet(agentSearch$);
+  const update = useSet(searchAgents$);
+  return (
+    <div
+      className={cn(
+        SIDEBAR_INSET_CLASS,
+        "shrink-0 pb-2 md:border-b md:border-divider md:pt-2",
+      )}
+    >
+      <div className="@container flex items-center gap-1">
+        <div className="@container/search min-w-0 flex-1">
+          <SearchField
+            id="workspace-agent-search"
+            iconSlotClassName={SIDEBAR_ICON_SLOT_CLASS}
+            type="search"
+            label={t(($) => {
+              return $.appShell.sidebar.workspace.searchAgents;
+            })}
+            value={search}
+            onChange={update}
+            inputProps={{
+              autoComplete: "off",
+              className: cn(
+                SIDEBAR_SEARCH_CLASS,
+                "focus:bg-input focus:inset-ring focus:inset-ring-primary",
+              ),
+              onKeyDown: (event) => {
+                if (
+                  event.key === "Enter" &&
+                  shouldHandleShortcutPress(event.nativeEvent)
+                ) {
+                  event.currentTarget
+                    .closest("[data-sidebar-agents]")
+                    ?.querySelector<HTMLButtonElement>("[data-directory-item]")
+                    ?.click();
+                }
+              },
+            }}
+          />
+        </div>
+        <div className="flex shrink-0 items-center">
+          <AgentShortcuts />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AgentsDivider({
+  rows,
+  maxRows,
 }: {
-  readonly section: Exclude<SidebarSection, "chats">;
+  readonly rows: number;
+  readonly maxRows: number;
 }) {
-  const session = useGet(authenticatedSessionKey$);
-  if (section === "agents") {
-    return <AgentRows />;
-  }
-  if (section === "connectors") {
-    return <ConnectorRows />;
-  }
-  if (section === "devices") {
-    return (
-      <>
+  const { t } = useTranslation();
+  const pageSignal = useGet(pageSignal$);
+  const resize = useSet(resizeSidebarAgents$);
+  const reset = useSet(resetSidebarAgentsRows$);
+  const onKey = useSet(keySidebarAgentsRows$);
+  return (
+    <Separator
+      data-slot="resizable-handle"
+      orientation="horizontal"
+      tabIndex={0}
+      aria-label={t(($) => {
+        return $.appShell.sidebar.resizeAgents;
+      })}
+      aria-valuemin={0}
+      aria-valuemax={maxRows}
+      aria-valuenow={rows}
+      className="relative z-10 h-px w-full shrink-0 cursor-row-resize touch-none bg-divider after:absolute after:inset-x-0 after:top-1/2 after:h-3 after:-translate-y-1/2 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden mac-window:after:[app-region:no-drag]"
+      onDoubleClick={() => {
+        reset();
+      }}
+      onKeyDown={(event) => {
+        if (onKey(event.key)) {
+          event.preventDefault();
+        }
+      }}
+      onPointerDown={(event) => {
+        if (event.button === 0) {
+          event.preventDefault();
+          resize(
+            event.currentTarget,
+            {
+              pointerId: event.pointerId,
+              startY: event.clientY,
+            },
+            pageSignal,
+          );
+        }
+      }}
+    />
+  );
+}
+
+function DevicesAndAgentsDirectory({
+  session,
+  devicesHeader,
+  devicesFilter,
+}: {
+  readonly session: string | null;
+  readonly devicesHeader?: ReactNode;
+  readonly devicesFilter?: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const splitRef = useSet(sidebarAgentsSplitRef$);
+  const rows = useGet(sidebarAgentsRows$);
+  const maxRows = useGet(sidebarAgentsMaxRows$);
+  return (
+    <div ref={splitRef} className="flex min-h-0 flex-1 flex-col">
+      <section
+        data-sidebar-agents=""
+        aria-label={t(($) => {
+          return $.localAgent.title;
+        })}
+        className="ph-no-capture flex shrink-0 flex-col"
+      >
+        <AgentsSearchBar />
+        {rows > 0 && (
+          <div
+            data-sidebar-agents-list=""
+            className="flex shrink-0 flex-col overflow-hidden"
+            style={{
+              height: `${rows * SIDEBAR_AGENT_ROW_HEIGHT + SIDEBAR_AGENT_LIST_PADDING}px`,
+            }}
+          >
+            <AgentRows />
+          </div>
+        )}
+      </section>
+      <AgentsDivider rows={rows} maxRows={maxRows} />
+      <section
+        data-sidebar-devices=""
+        aria-label={t(($) => {
+          return $.agentContext.activity.computers;
+        })}
+        className="flex min-h-0 flex-1 flex-col"
+      >
+        {devicesHeader}
+        {devicesFilter}
         <DeviceRows key={session} />
         <div className={cn(SIDEBAR_INSET_CLASS, "flex justify-end py-2")}>
           <RemoteGuideButton />
         </div>
         <RemoteAccessDialogs directoryFocusId="workspace-directory-search" />
-      </>
+      </section>
+    </div>
+  );
+}
+
+export function WorkspaceDirectory({
+  section,
+  devicesHeader,
+  devicesFilter,
+}: {
+  readonly section: Exclude<SidebarSection, "chats">;
+  readonly devicesHeader?: ReactNode;
+  readonly devicesFilter?: ReactNode;
+}) {
+  const session = useGet(authenticatedSessionKey$);
+  if (section === "connectors") {
+    return <ConnectorRows />;
+  }
+  if (section === "devices") {
+    return (
+      <DevicesAndAgentsDirectory
+        session={session}
+        devicesHeader={devicesHeader}
+        devicesFilter={devicesFilter}
+      />
     );
   }
   return (

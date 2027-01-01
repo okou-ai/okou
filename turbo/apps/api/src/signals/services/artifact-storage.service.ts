@@ -44,7 +44,7 @@ const ARTIFACT_LINK_LAYOUT_METADATA_KEY = "public-brand";
 const CLOUDFLARE_IMAGE_RESIZE_PATH_PREFIX = "/cdn-cgi/image/";
 const PUBLIC_ARTIFACT_PATH_PREFIX = "/artifacts/";
 
-export interface ArtifactObjectLocation {
+interface ArtifactObjectLocation {
   readonly id: string;
   readonly key: string;
   readonly url: string;
@@ -61,7 +61,7 @@ type StoredGeneratedArtifactObject = Omit<
   readonly metadata: Readonly<Record<string, string>>;
 };
 
-export interface ResolvedArtifactObject {
+interface ResolvedArtifactObject {
   readonly etag?: string | undefined;
   readonly key: string;
   readonly url: string;

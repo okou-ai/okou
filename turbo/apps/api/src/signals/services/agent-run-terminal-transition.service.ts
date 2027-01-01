@@ -820,7 +820,7 @@ interface StaleRunTimeoutCandidate {
   readonly chatThreadId: string | null;
 }
 
-export interface StaleRunTimeoutResult extends RunnerControlRun {
+interface StaleRunTimeoutResult extends RunnerControlRun {
   readonly terminalEvent: TerminalRunCallbackSnapshot["terminalEvent"];
   readonly previousStatus: "pending" | "running";
   readonly orgId: string;

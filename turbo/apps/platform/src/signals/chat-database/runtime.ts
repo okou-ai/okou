@@ -915,14 +915,13 @@ export class ChatDatabaseRuntime {
         }),
       );
     };
-    const connection = await this.getDatabaseConnection(signal);
-    return await run(connection.database);
+    const database = await this.getDatabaseConnection(signal);
+    return await run(database);
   }
 
-  private async getDatabaseConnection(signal: AbortSignal): Promise<{
-    readonly entry: ChatDatabaseEntry;
-    readonly database: IDBPDatabase;
-  }> {
+  private async getDatabaseConnection(
+    signal: AbortSignal,
+  ): Promise<IDBPDatabase> {
     let entry = this.databaseEntry;
     if (!entry) {
       const opener = createChatIdbOpener({
@@ -962,6 +961,6 @@ export class ChatDatabaseRuntime {
         "InvalidStateError",
       );
     }
-    return { entry, database };
+    return database;
   }
 }

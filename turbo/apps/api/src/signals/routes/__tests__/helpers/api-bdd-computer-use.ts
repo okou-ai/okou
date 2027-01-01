@@ -90,12 +90,7 @@ function hostRuntimeBody(
   };
 }
 
-export function createComputerUseBddApi(
-  context: TestContext,
-  run: <T>(operation: () => Promise<T>) => Promise<T> = (operation) => {
-    return operation();
-  },
-) {
+export function createComputerUseBddApi(context: TestContext) {
   const mocks = createRouteMocks(context);
 
   function authenticate(auth: ComputerUseAuth): AuthHeaders {
@@ -167,63 +162,55 @@ export function createComputerUseBddApi(
 
   return {
     requestTunnel(auth: ComputerUseAuth, deviceId: string) {
-      return run(() => {
-        return accept(
-          setupApp({ context, routes: nodeTunnelRoutes })(
-            nodeTunnelContract,
-          ).connectV3({
-            headers: authenticate(auth),
-            query: { service: "control" },
-            body: { deviceId, services: ["svc:fs"] },
-          }),
-          [403],
-        );
-      });
+      return accept(
+        setupApp({ context, routes: nodeTunnelRoutes })(
+          nodeTunnelContract,
+        ).connectV3({
+          headers: authenticate(auth),
+          query: { service: "control" },
+          body: { deviceId, services: ["svc:fs"] },
+        }),
+        [403],
+      );
     },
 
     v3Access(connection: ComputerUseTestConnection) {
-      return run(() => {
-        return accept(
-          setupApp({ context, routes: computerUseRoutes })(
-            computerUseSessionHostsContract,
-          ).v3Access({
-            headers: authenticateHost(connection.actor),
-            params: { hostId: connection.hostId },
-            body: { endpointId: connection.endpointId },
-          }),
-          [200],
-        );
-      });
+      return accept(
+        setupApp({ context, routes: computerUseRoutes })(
+          computerUseSessionHostsContract,
+        ).v3Access({
+          headers: authenticateHost(connection.actor),
+          params: { hostId: connection.hostId },
+          body: { endpointId: connection.endpointId },
+        }),
+        [200],
+      );
     },
     async registerComputerUseHostRejected(
       actor: ApiTestUser,
       options: ComputerUseHostStartOptions = {},
     ) {
-      return await run(async () => {
-        return await accept(
-          deviceClient().register({
-            headers: authenticateHost(actor),
-            body: hostRuntimeBody(options, true),
-          }),
-          [403],
-        );
-      });
+      return await accept(
+        deviceClient().register({
+          headers: authenticateHost(actor),
+          body: hostRuntimeBody(options, true),
+        }),
+        [403],
+      );
     },
     async startComputerUseHost(
       actor: ApiTestUser,
       options: ComputerUseHostStartOptions = {},
     ) {
-      return await run(async () => {
-        const response = await accept(
-          deviceClient().register({
-            headers: authenticateHost(actor),
-            ...(options.headers ? { extraHeaders: options.headers } : {}),
-            body: hostRuntimeBody(options, true),
-          }),
-          [200],
-        );
-        return { ...response.body, connection: { ...response.body, actor } };
-      });
+      const response = await accept(
+        deviceClient().register({
+          headers: authenticateHost(actor),
+          ...(options.headers ? { extraHeaders: options.headers } : {}),
+          body: hostRuntimeBody(options, true),
+        }),
+        [200],
+      );
+      return { ...response.body, connection: { ...response.body, actor } };
     },
 
     async requestStartComputerUseHost(
@@ -232,38 +219,34 @@ export function createComputerUseBddApi(
       options: ComputerUseHostStartOptions = {},
       signal?: AbortSignal,
     ) {
-      return await run(async () => {
-        const response = await accept(
-          deviceClient(signal).register({
-            headers: authenticateHost(actor),
-            body: hostRuntimeBody(options, true),
-          }),
-          statuses,
-        );
-        if (response.status !== 200) {
-          return response;
-        }
-        if (!actor || "bearer" in actor) {
-          throw new Error("Expected a Clerk session host owner");
-        }
-        return {
-          ...response,
-          body: { ...response.body, connection: { ...response.body, actor } },
-        };
-      });
+      const response = await accept(
+        deviceClient(signal).register({
+          headers: authenticateHost(actor),
+          body: hostRuntimeBody(options, true),
+        }),
+        statuses,
+      );
+      if (response.status !== 200) {
+        return response;
+      }
+      if (!actor || "bearer" in actor) {
+        throw new Error("Expected a Clerk session host owner");
+      }
+      return {
+        ...response,
+        body: { ...response.body, connection: { ...response.body, actor } },
+      };
     },
 
     async listComputerUseHosts(
       actor: ComputerUseAuth,
       signal?: AbortSignal,
     ): Promise<ComputerUseHostListResponse> {
-      return await run(async () => {
-        const response = await accept(
-          hostsClient(signal).list({ headers: authenticate(actor) }),
-          [200],
-        );
-        return response.body;
-      });
+      const response = await accept(
+        hostsClient(signal).list({ headers: authenticate(actor) }),
+        [200],
+      );
+      return response.body;
     },
 
     async requestReadComputerUseHost<S extends 200 | 401 | 403 | 404 | 503>(
@@ -271,31 +254,27 @@ export function createComputerUseBddApi(
       hostId: string,
       statuses: readonly S[],
     ) {
-      return await run(async () => {
-        return await accept(
-          hostsClient().get({
-            headers: authenticate(actor),
-            params: { hostId },
-          }),
-          statuses,
-        );
-      });
+      return await accept(
+        hostsClient().get({
+          headers: authenticate(actor),
+          params: { hostId },
+        }),
+        statuses,
+      );
     },
 
     async readComputerUseHost(
       actor: ComputerUseAuth,
       hostId: string,
     ): Promise<ComputerUseHost> {
-      return await run(async () => {
-        const response = await accept(
-          hostsClient().get({
-            headers: authenticate(actor),
-            params: { hostId },
-          }),
-          [200],
-        );
-        return response.body;
-      });
+      const response = await accept(
+        hostsClient().get({
+          headers: authenticate(actor),
+          params: { hostId },
+        }),
+        [200],
+      );
+      return response.body;
     },
 
     async syncComputerUseHostState(
@@ -307,49 +286,43 @@ export function createComputerUseBddApi(
       readonly irohRelays?: readonly string[];
       readonly irohRelayToken?: string;
     }> {
-      return await run(async () => {
-        const baseRequest = hostRequest(connection);
-        const response = await accept(
-          deviceClient().state({
-            headers: baseRequest.headers,
-            ...(options.headers ? { extraHeaders: options.headers } : {}),
-            body: {
-              ...hostRuntimeBody(options),
-              ...baseRequest.body,
-            },
-          }),
-          [200],
-        );
-        return response.body;
-      });
+      const baseRequest = hostRequest(connection);
+      const response = await accept(
+        deviceClient().state({
+          headers: baseRequest.headers,
+          ...(options.headers ? { extraHeaders: options.headers } : {}),
+          body: {
+            ...hostRuntimeBody(options),
+            ...baseRequest.body,
+          },
+        }),
+        [200],
+      );
+      return response.body;
     },
 
     async requestComputerUseHostState(
       connection: ComputerUseTestConnection | null,
       statuses: readonly (200 | 401 | 409)[],
     ) {
-      return await run(async () => {
-        const { headers, body } = hostRequest(connection);
-        return await accept(
-          deviceClient().state({
-            headers,
-            body: { ...hostRuntimeBody(), ...body },
-          }),
-          statuses,
-        );
-      });
+      const { headers, body } = hostRequest(connection);
+      return await accept(
+        deviceClient().state({
+          headers,
+          body: { ...hostRuntimeBody(), ...body },
+        }),
+        statuses,
+      );
     },
 
     async stopComputerUseHost(
       connection: ComputerUseTestConnection,
     ): Promise<{ readonly ok: true; readonly hostId: string }> {
-      return await run(async () => {
-        const response = await accept(
-          deviceClient().unregister(hostRequest(connection)),
-          [200],
-        );
-        return response.body;
-      });
+      const response = await accept(
+        deviceClient().unregister(hostRequest(connection)),
+        [200],
+      );
+      return response.body;
     },
   };
 }

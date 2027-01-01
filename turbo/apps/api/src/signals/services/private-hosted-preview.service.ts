@@ -3,7 +3,10 @@ import { createHash, randomBytes } from "node:crypto";
 import { inArray } from "drizzle-orm";
 import { systemStoragePresignedUrlCache } from "@okouai/db/runtime/system-storage-presigned-url-cache";
 import { hostedSitePreviewGrantSchema } from "@okouai/api-contracts/contracts/hosted-site-access";
-import { PRIVATE_ARTIFACT_PREVIEW_MIN_REMAINING_MS } from "../../lib/presigned-urls";
+import {
+  PRESIGNED_URL_TTL_SECONDS,
+  PRIVATE_ARTIFACT_PREVIEW_MIN_REMAINING_MS,
+} from "../../lib/presigned-urls";
 import { db$, writeDb$ } from "../external/db";
 import { command } from "ccstate";
 import {
@@ -13,7 +16,6 @@ import {
 import { env } from "../../lib/env";
 import { hostedLinkOrigin } from "../../lib/link-layout";
 import { nowDate } from "../../lib/time";
-import { PRIVATE_ARTIFACT_PREVIEW_TTL_SECONDS } from "../../lib/private-artifact-preview";
 import { putHostedSitesS3Object } from "../external/s3";
 
 import { storagePresignedUrlCacheConflictSet } from "./system-storage-presigned-url-cache.service";
@@ -55,7 +57,7 @@ export const createHostedSitePreviewGrants$ = command(
             args.prefix,
             args.revision,
             args.immutableContent ?? false,
-            PRIVATE_ARTIFACT_PREVIEW_TTL_SECONDS,
+            PRESIGNED_URL_TTL_SECONDS,
           ]),
         )
         .digest("hex");
@@ -94,7 +96,7 @@ export const createHostedSitePreviewGrants$ = command(
       [...requests].map(async ([cacheKey, args]) => {
         const token = randomBytes(24).toString("hex");
         const expiresAt = new Date(
-          issuedAt.getTime() + PRIVATE_ARTIFACT_PREVIEW_TTL_SECONDS * 1000,
+          issuedAt.getTime() + PRESIGNED_URL_TTL_SECONDS * 1000,
         );
         const grant = hostedSitePreviewGrantSchema.parse({
           version: 2,
@@ -126,7 +128,7 @@ export const createHostedSitePreviewGrants$ = command(
             .digest("hex"),
           resolvedOrgId: null,
           publicEndpoint: true,
-          ttlSeconds: PRIVATE_ARTIFACT_PREVIEW_TTL_SECONDS,
+          ttlSeconds: PRESIGNED_URL_TTL_SECONDS,
           presignedUrl: url,
           expiresAt,
           updatedAt: issuedAt,
@@ -205,7 +207,7 @@ export const createHostedPreviewGrant$ = command(
     const segment = linkLayoutSegment(args.layout);
     const token = randomBytes(24).toString("hex");
     const expiresAt = new Date(
-      nowDate().getTime() + PRIVATE_ARTIFACT_PREVIEW_TTL_SECONDS * 1000,
+      nowDate().getTime() + PRESIGNED_URL_TTL_SECONDS * 1000,
     ).toISOString();
     const url = new URL(
       `${hostedLinkOrigin(args.layout, `${args.snapshotId ? "ps" : "pv"}-${token}`)}/`,

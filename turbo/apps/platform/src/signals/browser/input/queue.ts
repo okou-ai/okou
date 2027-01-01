@@ -59,15 +59,12 @@ export interface InputJob {
 }
 type Run = Command<void | Promise<void>, [InputJob, AbortSignal]>;
 type Read = Command<Promise<unknown>, [InputJob, AbortSignal]>;
-type Valid = Command<boolean, [InputJob]>;
 interface QueuedJob {
   readonly input: InputJob;
   readonly run: Command<unknown, [InputJob, AbortSignal]>;
   readonly move?: PointerState;
-  readonly prepare?: Run;
   readonly barrier?: boolean;
   readonly result?: DeferredPromise<unknown>;
-  readonly valid?: Valid;
 }
 interface ActiveJob {
   readonly entry: QueuedJob;
@@ -397,7 +394,6 @@ function createQueueRunner(graph: QueueGraph) {
   const canRun$ = command(({ get, set }, entry: QueuedJob): boolean => {
     return (
       set(owns$, entry.input.owner) &&
-      (!entry.valid || set(entry.valid, entry.input)) &&
       (get(active$)?.entry !== entry || !get(active$)?.cancelled)
     );
   });
@@ -421,7 +417,7 @@ function createQueueRunner(graph: QueueGraph) {
       }
       const pressured =
         !!(original.move || original.input.wheel) && get(pending$).size >= 32;
-      if (original.prepare || pressured) {
+      if (pressured) {
         const cancelled = createDeferredPromise<void>(signal);
         set(preparation$, cancelled);
         using _preparation = {
@@ -434,27 +430,18 @@ function createQueueRunner(graph: QueueGraph) {
             }
           },
         };
-        if (pressured) {
-          await Promise.race([
-            cancelled.promise,
-            Promise.race(
-              [...get(pending$).values()].map((entry) => {
-                return entry.promise;
-              }),
-            ),
-          ]);
-          signal.throwIfAborted();
-          if (!set(canRun$, original)) {
-            set(cancel$, original);
-            return;
-          }
-        }
-        if (original.prepare) {
-          await Promise.race([
-            cancelled.promise,
-            set(original.prepare, original.input, signal),
-          ]);
-          signal.throwIfAborted();
+        await Promise.race([
+          cancelled.promise,
+          Promise.race(
+            [...get(pending$).values()].map((entry) => {
+              return entry.promise;
+            }),
+          ),
+        ]);
+        signal.throwIfAborted();
+        if (!set(canRun$, original)) {
+          set(cancel$, original);
+          return;
         }
       }
       // Coalescing may replace an unstarted preedit in the active semantic slot.
@@ -628,7 +615,6 @@ function createQueueReads(graph: QueueAdmission) {
       { get, set },
       owner: InputOwner,
       run: Read,
-      valid?: Valid,
       data?: unknown,
     ): Promise<unknown> => {
       const result = createDeferredPromise<unknown>(graph.client.signal);
@@ -646,7 +632,6 @@ function createQueueReads(graph: QueueAdmission) {
         run,
         barrier: true,
         result,
-        ...(valid ? { valid } : {}),
       });
       return result.promise;
     },
@@ -661,14 +646,13 @@ function createQueueAdmission(graph: QueueAdmission) {
       { set },
       owner: InputOwner,
       run: Run,
-      ...options: [move?: PointerState, prepare?: Run, data?: unknown]
+      ...options: [move?: PointerState, data?: unknown]
     ) => {
-      const [move, prepare, data] = options;
+      const [move, data] = options;
       set(add$, {
         input: Object.freeze({ owner, data }),
         run,
         ...(move ? { move } : {}),
-        ...(prepare ? { prepare } : {}),
       });
     },
   );
@@ -732,9 +716,8 @@ function createQueueAdmission(graph: QueueAdmission) {
       owner: InputOwner,
       wheel: Wheel,
       run: Run,
-      ...options: [prepare?: Run, data?: unknown]
+      data?: unknown,
     ) => {
-      const [prepare, data] = options;
       if (!set(owns$, owner)) {
         return;
       }
@@ -775,7 +758,6 @@ function createQueueAdmission(graph: QueueAdmission) {
         set(add$, {
           input: Object.freeze({ owner, wheel, data }),
           run,
-          ...(prepare ? { prepare } : {}),
         });
       }
     },

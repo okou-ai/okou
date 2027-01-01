@@ -284,12 +284,8 @@ async function prepareEntitledMcpActor() {
   return { actor: { ...actor, orgId }, owner, oauth, token };
 }
 
-async function sendAutoRun(
-  actor: ApiTestUser,
-  token: string,
-  prompt: string,
-  clientEventId = randomUUID(),
-) {
+async function sendAutoRun(actor: ApiTestUser, token: string, prompt: string) {
+  const clientEventId = randomUUID();
   const sent = await accept(
     chatEventsClient.send({
       headers: signIn(actor),

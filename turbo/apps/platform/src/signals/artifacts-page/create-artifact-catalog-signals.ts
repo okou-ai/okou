@@ -30,7 +30,6 @@ import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { createArtifactLibraryViewport } from "./artifact-library-viewport.ts";
 
 import { authenticatedSessionKey$ } from "../auth.ts";
-import { reloadCatalog$ } from "./artifact-catalog-reload.ts";
 import { resetSignal } from "../utils.ts";
 
 export const catalogCategories: readonly ArtifactCatalogCategory[] = [
@@ -91,12 +90,12 @@ interface ResolvedCatalogQuery extends CatalogQuery {
   readonly favorites?: ReadonlyMap<string, string>;
 }
 
-interface CatalogPage {
+export interface CatalogPage {
   readonly artifacts: readonly CatalogEntry[];
   readonly nextCursor: string | null;
 }
 
-interface ArtifactCatalogQuery {
+export interface ArtifactCatalogQuery {
   readonly favoritesEnabled: boolean;
   readonly category: ArtifactCatalogCategory | null;
   readonly kind: ArtifactCatalogKind | null;
@@ -490,7 +489,6 @@ export function createArtifactCatalogSignals() {
       set(clearPages$);
       set(filters$, null);
     }),
-    reload$: reloadCatalog$,
     loadThroughArtifact$: command(
       async ({ get, set }, id: string, signal: AbortSignal) => {
         const query = get(query$);

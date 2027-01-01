@@ -100,7 +100,6 @@ async function clearTeamsThinkingReaction(
         serviceUrl: args.serviceUrl,
         conversationId: args.target.conversationId,
         activityId: args.target.activityId,
-        tenantId: args.target.tenantId,
         reactionType: TEAMS_THINKING_REACTION_TYPE,
       },
       signal,

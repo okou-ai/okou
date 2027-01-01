@@ -13,7 +13,7 @@ import { apiErrorSchema } from "./errors";
 
 const c = initContract();
 
-export const usageRecordScopeSchema = zEnum(["mine", "team"]);
+const usageRecordScopeSchema = zEnum(["mine", "team"]);
 export type UsageRecordScope = zInfer<typeof usageRecordScopeSchema>;
 
 export const usageRecordRangeSchema = zEnum([
@@ -34,7 +34,7 @@ export const usageRecordKindSchema = zEnum([
 ]);
 export type UsageRecordKind = zInfer<typeof usageRecordKindSchema>;
 
-export const usageRecordProviderBreakdownSchema = object({
+const usageRecordProviderBreakdownSchema = object({
   // Captured ledger provider for every usage kind; reporting does not rewrite billing.
   provider: string(),
   // Resolved server-side display name for model usage providers (including retired models).

@@ -3,7 +3,10 @@ import {
   type RemoteDevicePage,
   type RemoteDeviceRow,
 } from "@okouai/api-contracts/contracts/remote-device-sync";
-import type { RemoteDeviceWireItem } from "@okouai/api-contracts/contracts/remote-devices";
+import {
+  remoteDevicesContract,
+  type RemoteDeviceWireItem,
+} from "@okouai/api-contracts/contracts/remote-devices";
 import type { TestContext } from "../signals/__tests__/test-helpers.ts";
 import { mockedClerk } from "./mock-auth.ts";
 
@@ -11,39 +14,47 @@ interface Directory {
   devices: RemoteDeviceWireItem[];
 }
 
-// Page fixtures describe visible computers. Only personal rows advance the
-// cursor. A change to a grant or a share appears on the live page alone.
+// Page fixtures describe visible computers. Owned rows advance the cursor;
+// shared devices are served from GET /api/remote-devices/shared (and also
+// included on sync?live=1 for backward-compatible clients).
 export function mockDeviceDirectory(
   context: TestContext,
   read: () => Directory | Promise<Directory>,
 ) {
   let throughSeq = 0;
-  let titles = new Map<string, string>();
+  let snapshots = new Map<string, string>();
   context.mocks.api(
     remoteDeviceSyncContract.read,
     async ({ query, respond }) => {
       const { devices } = await read();
       const reset = query.since !== throughSeq;
-      const page = computerPage(devices, reset);
+      const page = computerPage(devices, reset, query.live !== "owned");
       const next = new Map(
-        page.upserts.map(({ id, displayName }) => [id, displayName]),
+        page.upserts.map((row) => [row.id, JSON.stringify(row)]),
       );
       if (!reset) {
         page.upserts = page.upserts.filter(
-          ({ id, displayName }) => titles.get(id) !== displayName,
+          (row) => snapshots.get(row.id) !== next.get(row.id),
         );
-        page.deletes = [...titles.keys()].filter((id) => !next.has(id));
+        page.deletes = [...snapshots.keys()].filter((id) => !next.has(id));
       }
-      titles = next;
+      snapshots = next;
       throughSeq += page.upserts.length + page.deletes.length;
       return respond(200, { ...page, throughSeq });
     },
   );
+  context.mocks.api(remoteDevicesContract.shared, async ({ respond }) => {
+    const { devices } = await read();
+    return respond(200, {
+      devices: devices.filter((device) => device.sharedWithMe),
+    });
+  });
 }
 
 export function computerPage(
   devices: RemoteDeviceWireItem[],
   reset: boolean,
+  includeShared = true,
 ): RemoteDevicePage {
   const userId = mockedClerk.user?.id;
   const orgId = mockedClerk.organization?.id;
@@ -54,7 +65,9 @@ export function computerPage(
   const live: NonNullable<RemoteDevicePage["live"]> = { owned: [], shared: [] };
   for (const device of devices) {
     if (device.sharedWithMe) {
-      live.shared.push(device);
+      if (includeShared) {
+        live.shared.push(device);
+      }
       continue;
     }
     const {
@@ -70,6 +83,7 @@ export function computerPage(
       appVersion: "1.0.0",
       osVersion: "macOS",
       supportedCapabilities: [],
+      ...(device.sharing ? { sharing: device.sharing } : {}),
     });
     live.owned.push({
       ...owned,

@@ -66,13 +66,8 @@ function sidebarThreadSnapshot(
 function mockChatThreadSnapshot(
   targetContext: TestContext,
   threads: () => readonly SidebarThread[],
-  activeThreadIds: () => readonly string[] = () => {
-    return [];
-  },
-  remoteGate?: Promise<void>,
 ): void {
-  targetContext.mocks.api(chatThreadsContract.snapshot, async ({ respond }) => {
-    await remoteGate;
+  targetContext.mocks.api(chatThreadsContract.snapshot, ({ respond }) => {
     return respond(
       200,
       mockChatThreadSnapshotResponse(
@@ -86,11 +81,7 @@ function mockChatThreadSnapshot(
   });
   targetContext.mocks.api(chatThreadsContract.indicators, ({ respond }) => {
     return respond(200, {
-      threads: Object.fromEntries(
-        activeThreadIds().map((threadId) => {
-          return [threadId, "active" as const];
-        }),
-      ),
+      threads: {},
       unreadAt: {},
     });
   });
@@ -187,22 +178,12 @@ export function openChatListMenu(): void {
 export function mockSidebarThreadStory(
   targetContext: TestContext,
   firstPageThreads: SidebarThread[],
-  extraThreads: SidebarThread[] = [],
-  activeThreadIds: readonly string[] = [],
-  remoteGate?: Promise<void>,
-): ChatThreadEventQueryResult {
+): void {
   let threads = [...firstPageThreads];
 
-  mockChatThreadSnapshot(
-    targetContext,
-    () => {
-      return [...threads, ...extraThreads];
-    },
-    () => {
-      return activeThreadIds;
-    },
-    remoteGate,
-  );
+  mockChatThreadSnapshot(targetContext, () => {
+    return threads;
+  });
 
   targetContext.mocks.api(chatThreadPinContract.pin, ({ params, respond }) => {
     threads = threads.map((thread) => {
@@ -283,9 +264,4 @@ export function mockSidebarThreadStory(
       return respond(204);
     },
   );
-
-  return {
-    snapshot: sidebarThreadSnapshot([...threads, ...extraThreads]),
-    events: [],
-  };
 }

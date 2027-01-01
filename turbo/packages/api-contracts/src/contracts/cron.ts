@@ -97,7 +97,7 @@ const cronCompactChatThreadSnapshotsResponseSchema = object({
   }),
 });
 
-export const cronProjectChatEventSearchResponseSchema = object({
+const cronProjectChatEventSearchResponseSchema = object({
   success: literal(true),
   threads: number(),
   indexedEvents: number(),
@@ -685,24 +685,6 @@ export const cronPruneStoragePresignedUrlsContract = c.router({
     summary: "Prune expired storage presigned URL cache entries",
   },
 });
-
-// Export schemas for reuse
-export {
-  cleanupResultSchema,
-  cronSnapshotChatEventsResponseSchema,
-  cronProcessUsageEventsResponseSchema,
-  cronReconcileBillingEntitlementsResponseSchema,
-  cronTelegramCleanupResponseSchema,
-  cronConnectorOauthStateCleanupResponseSchema,
-  cronPruneMemoryVersionsResponseSchema,
-  cronBrowserReconcileResponseSchema,
-  cronExecuteWorkflowAutomationsResponseSchema,
-  cronRenewGmailWatchesResponseSchema,
-  cronRenewGoogleFormsWatchesResponseSchema,
-  cronRenewGoogleCalendarWatchesResponseSchema,
-  cronRenewGoogleWorkspaceEventSubscriptionsResponseSchema,
-  cronPruneStoragePresignedUrlsResponseSchema,
-};
 
 /** Each invocation has a fixed budget. The handlers own their claim and retry policies. */
 export const cronProcessBackgroundJobsContract = c.router({

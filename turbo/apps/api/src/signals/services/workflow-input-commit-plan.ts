@@ -89,6 +89,7 @@ function pendingTickInputSql(
 ) {
   return sql`SELECT gen_random_uuid(), ${chatThreadId}::uuid,
     ${userId ?? null}::text, ${orgId ?? null}::text, NULL::integer, NULL::boolean,
+    NULL::boolean AS "firebaseTestLab",
     NULL::uuid, target.id, 'control.revoke', NULL::jsonb, NULL::jsonb,
     NULL::text, NULL::uuid[], target.context_type, target.context_id,
     NULL::integer, NULL::text,

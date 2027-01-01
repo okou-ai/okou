@@ -5,7 +5,8 @@ import { toast } from "@okouai/ui/components/ui/sonner";
 import { command, computed, state } from "ccstate";
 import { i18n } from "../i18n/index.ts";
 import { computers$ } from "./computer-signals.ts";
-import { computerCatalog$ } from "./remote-device-directory.ts";
+import { deviceSidebarPresence } from "./okou-page/workspace-directory.ts";
+import { ownedLiveDevices$ } from "./remote-device-directory.ts";
 import { throwIfAbort } from "./utils.ts";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
@@ -64,10 +65,10 @@ export interface ComputerUpdate extends ComputerUpdateTarget {
 }
 
 export const computerUpdates$ = computed(async (get) => {
-  const [catalog, releases, computers] = await Promise.all([
-    get(computerCatalog$),
+  const onlineMap = get(deviceSidebarPresence.onlineMap$);
+  const [catalog, releases] = await Promise.all([
+    get(ownedLiveDevices$),
     get(computerReleases$),
-    get(computers$),
   ]);
   const updates = catalog.flatMap((device) => {
     const software = device.software;
@@ -86,25 +87,42 @@ export const computerUpdates$ = computed(async (get) => {
         latest,
         product: software.product,
         supportsRemoteUpdate: software.supportsRemoteUpdate,
+        presence: device.connections[0]?.presence,
       },
     ];
   });
-  // A failed presence read must not disable the other devices.
-  const presence = await Promise.allSettled(
-    updates.map(({ deviceId }) => {
-      const computer = computers.get(deviceId);
-      return computer ? get(computer.online$) : false;
-    }),
-  );
+  const needsLegacy = updates.some((item) => {
+    return item.presence === undefined;
+  });
+  const computers = needsLegacy ? await get(computers$) : undefined;
+  const legacyPresence = needsLegacy
+    ? await Promise.allSettled(
+        updates.map(({ deviceId, presence }) => {
+          if (presence !== undefined) {
+            return null;
+          }
+          const computer = computers?.get(deviceId);
+          return computer ? get(computer.online$) : false;
+        }),
+      )
+    : undefined;
   const byDevice = new Map<string, ComputerUpdate>();
-  for (const [index, update] of updates.entries()) {
-    const status = presence[index];
-    if (status?.status === "rejected") {
-      throwIfAbort(status.reason);
+  for (const [index, { presence, ...update }] of updates.entries()) {
+    let online: boolean | null;
+    if (presence === null) {
+      online = false;
+    } else if (presence !== undefined) {
+      online = onlineMap.get(update.deviceId) ?? null;
+    } else {
+      const status = legacyPresence?.[index];
+      if (status?.status === "rejected") {
+        throwIfAbort(status.reason);
+      }
+      online = status?.status === "fulfilled" ? status.value : null;
     }
     byDevice.set(update.deviceId, {
       ...update,
-      online: status?.status === "fulfilled" ? status.value : null,
+      online,
     });
   }
   return byDevice;

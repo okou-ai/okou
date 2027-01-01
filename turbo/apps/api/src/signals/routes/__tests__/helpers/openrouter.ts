@@ -82,7 +82,6 @@ export interface OpenRouterVoiceRequest {
       readonly role: "user";
       readonly content: readonly {
         readonly type: string;
-        readonly text?: string;
         readonly input_audio?: {
           readonly format: string;
           readonly data: string;
@@ -91,7 +90,6 @@ export interface OpenRouterVoiceRequest {
     },
   ];
   readonly max_tokens: number;
-  readonly temperature: number;
   readonly response_format: {
     readonly json_schema: {
       readonly schema: { readonly required: readonly string[] };

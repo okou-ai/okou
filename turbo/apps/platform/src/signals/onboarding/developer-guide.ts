@@ -8,8 +8,9 @@ import {
   detachedNavigateTo$,
 } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
-import { remoteDeviceDirectory$ } from "../remote-device-directory.ts";
-import { subscribeRemoteDeviceStatus$ } from "../remote-devices.ts";
+import { createDevicePresenceScope } from "../computer-presence.ts";
+import { ownedLiveDevices$ } from "../remote-device-directory.ts";
+import { createRemoteHostDetail } from "../remote-devices.ts";
 import { computers$ } from "../computer-signals.ts";
 import {
   catalogComputers$,
@@ -83,30 +84,49 @@ export const connectDeveloperPlan$ = command(
   },
 );
 
-export const developerComputers$ = computed(async (get) => {
-  const [devices, computers] = await Promise.all([
-    get(remoteDeviceDirectory$),
-    get(computers$),
-  ]);
-  const owned = devices.flatMap((device) => {
-    if (device.sharedWithMe) {
-      return [];
-    }
+const guidePresence = createDevicePresenceScope();
+export const developerPresenceSettled$ = guidePresence.settled$;
+
+const readable$ = computed(() => {
+  return Promise.resolve(true);
+});
+const ownedComputers$ = computed(async (get) => {
+  return (await get(ownedLiveDevices$)).flatMap((device) => {
     const connection = device.connections.find((c) => {
       return c.id === device.id && c.kind !== "android";
     });
     return connection
-      ? [{ id: device.id, name: device.displayName, connection }]
+      ? [
+          {
+            id: device.id,
+            name: device.displayName,
+            connection,
+            // Only labels the system, so a failed read leaves the row usable.
+            host$: createRemoteHostDetail(device.id, readable$),
+          },
+        ]
       : [];
   });
+});
+
+export const developerComputers$ = computed(async (get) => {
+  const online = get(guidePresence.onlineMap$);
+  const [owned, computers] = await Promise.all([
+    get(ownedComputers$),
+    get(computers$),
+  ]);
   return Promise.all(
     owned.map(async (computer) => {
-      const signals = computers.get(computer.id);
-      const host = signals ? await get(signals.host$) : null;
+      // Older API versions omit the presence target.
+      const legacy =
+        computer.connection.presence === undefined
+          ? computers.get(computer.id)
+          : undefined;
       return {
         ...computer,
-        os: host?.osVersion ?? null,
-        online: host ? host.status === "online" : null,
+        online: legacy
+          ? await get(legacy.online$)
+          : (online.get(computer.id) ?? null),
       };
     }),
   );
@@ -561,7 +581,7 @@ export const enterDeveloperGuide$ = command(
     });
     const { stage } = get(developerGuide$);
     if (stage === "device" || stage === "sessions") {
-      set(subscribeRemoteDeviceStatus$, signal);
+      set(guidePresence.start$, signal);
     }
   },
 );

@@ -37,7 +37,19 @@ import {
 import { resolveEnqueuedChatInputModel$ } from "./chat-input-model.service";
 import { queuedChatThreadEnqueuePlan } from "./queued-chat-thread.service";
 
-const CONTEXT_TABLES = Object.freeze({
+type IntegrationRecoveryContextType =
+  | "slack"
+  | "discord"
+  | "feishu"
+  | "teams"
+  | "telegram"
+  | "agentphone"
+  | "email"
+  | "wechat";
+
+const CONTEXT_TABLES: Readonly<
+  Record<IntegrationRecoveryContextType, PgTable>
+> = Object.freeze({
   slack: chatSlackContext,
   discord: chatDiscordContext,
   feishu: chatFeishuContext,
@@ -57,13 +69,13 @@ interface IntegrationRecoveryIdentity {
 export interface IntegrationRecoveryInput extends IntegrationRecoveryIdentity {
   readonly chatThreadId: string;
   readonly selectedModel: string;
-  readonly contextType: keyof typeof CONTEXT_TABLES;
+  readonly contextType: IntegrationRecoveryContextType;
   readonly createdAt: Date;
 }
 
 function isRecoveryContextType(
   value: string,
-): value is keyof typeof CONTEXT_TABLES {
+): value is IntegrationRecoveryContextType {
   return Object.hasOwn(CONTEXT_TABLES, value);
 }
 

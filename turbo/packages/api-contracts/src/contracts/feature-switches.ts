@@ -31,7 +31,7 @@ export type EnabledFeatureSwitchesResponse = zInfer<
   typeof enabledFeatureSwitchesResponseSchema
 >;
 
-export const featureSwitchRolloutStageSchema = zEnum([
+const featureSwitchRolloutStageSchema = zEnum([
   "released",
   "beta",
   "alpha",
@@ -42,7 +42,7 @@ export type FeatureSwitchRolloutStageContract = zInfer<
   typeof featureSwitchRolloutStageSchema
 >;
 
-export const labFeatureSwitchItemSchema = object({
+const labFeatureSwitchItemSchema = object({
   key: string(),
   enabled: boolean(),
   maintainer: string(),
@@ -52,7 +52,7 @@ export const labFeatureSwitchItemSchema = object({
 
 export type LabFeatureSwitchItem = zInfer<typeof labFeatureSwitchItemSchema>;
 
-export const labFeatureSwitchesResponseSchema = object({
+const labFeatureSwitchesResponseSchema = object({
   items: array(labFeatureSwitchItemSchema),
 });
 
@@ -60,7 +60,7 @@ export type LabFeatureSwitchesResponse = zInfer<
   typeof labFeatureSwitchesResponseSchema
 >;
 
-export const updateFeatureSwitchesRequestSchema = object({
+const updateFeatureSwitchesRequestSchema = object({
   switches: record(string(), boolean()),
 });
 

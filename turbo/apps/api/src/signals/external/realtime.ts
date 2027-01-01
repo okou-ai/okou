@@ -257,13 +257,23 @@ export const requestThreadNodeRelay$ = command(
   },
 );
 
+export interface RealtimeTokenRequest {
+  capability: string;
+  clientId?: string;
+  keyName: string;
+  mac: string;
+  nonce: string;
+  timestamp: number;
+  ttl?: number;
+}
+
 export const createNodePresenceToken$ = command(
   async (
     { get },
     channelName: string,
     clientId: string,
     signal: AbortSignal,
-  ) => {
+  ): Promise<RealtimeTokenRequest> => {
     signal.throwIfAborted();
     const token = await get(ablyClient$).auth.createTokenRequest({
       capability: { [channelName]: ["subscribe", "presence"] },
@@ -309,7 +319,7 @@ export const createOAuthChatRealtimeToken$ = command(
     orgId: string,
     expiresAtMs: number,
     signal: AbortSignal,
-  ): Promise<Ably.TokenRequest | null> => {
+  ): Promise<RealtimeTokenRequest | null> => {
     signal.throwIfAborted();
     const timestamp = now();
     // Ably can redeem the signed request up to two minutes after its timestamp.
@@ -436,7 +446,7 @@ export const createPlatformRealtimeToken$ = command(
     userId: string,
     orgId: string | undefined,
     signal: AbortSignal,
-  ): Promise<Ably.TokenRequest> => {
+  ): Promise<RealtimeTokenRequest> => {
     signal.throwIfAborted();
     const capability = platformRealtimeCapability(userId, orgId);
     const tokenParams = {

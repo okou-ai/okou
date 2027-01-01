@@ -340,9 +340,8 @@ export function createWorkspaceToolsFixture(
       content: Record<string, string>,
       options?: { verifyReplay: true },
     ) => {
-      const query = { threadId: run.threadId, requestId };
       const form = await accept(
-        toolConfirmation(context, headers, query.requestId),
+        toolConfirmation(context, headers, requestId),
         [200],
       );
       const actions = setupApp({ context, routes: chatActionsRoutes })(
@@ -394,7 +393,6 @@ export function createWorkspaceToolsFixture(
       threadId: run.threadId,
       execution,
       runId: run.runId,
-      runnerGroup,
       actor,
     };
   }

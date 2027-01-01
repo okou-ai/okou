@@ -221,66 +221,81 @@ export function AgentRowMenu({
       />
     ) : null;
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            variant="quiet"
-            size="icon-sm"
-            iconSize="md"
-            highlightWhenOpen
-            className={cn(
-              "group/agent-menu shrink-0 pointer-coarse:size-11 pointer-coarse:before:inset-0",
-              !indicator && SIDEBAR_MENU_REVEAL_CLASS,
-            )}
-            aria-label={t(
-              ($) => {
-                return $.appShell.sidebar.workspace.more;
-              },
-              { name: row.name + " · " + row.computer },
-            )}
-          />
-        }
-      >
-        {indicator && (
-          <span
-            aria-hidden
-            className="flex group-hover:hidden group-focus-visible/agent-menu:hidden group-data-[popup-open]/agent-menu:hidden"
-          >
-            {indicator}
-          </span>
-        )}
-        <Ellipsis
+    <div className="relative flex items-center">
+      {row.computer && (
+        <span
           aria-hidden
-          className={
+          className={cn(
+            "pointer-events-none max-w-24 truncate text-xs text-nav-copy-muted",
             indicator
-              ? "hidden group-hover:block group-focus-visible/agent-menu:block group-data-[popup-open]/agent-menu:block"
-              : undefined
+              ? "pr-1"
+              : "pr-2 md:[@media(hover:hover)_and_(pointer:fine)]:-mr-7 md:[@media(hover:hover)_and_(pointer:fine)]:group-hover:opacity-0 md:[@media(hover:hover)_and_(pointer:fine)]:group-focus-within:opacity-0 md:[@media(hover:hover)_and_(pointer:fine)]:group-has-[[data-popup-open]]:opacity-0",
+          )}
+        >
+          {row.computer}
+        </span>
+      )}
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              variant="quiet"
+              size="icon-sm"
+              iconSize="md"
+              highlightWhenOpen
+              className={cn(
+                "group/agent-menu shrink-0 pointer-coarse:size-11 pointer-coarse:before:inset-0",
+                !indicator && SIDEBAR_MENU_REVEAL_CLASS,
+              )}
+              aria-label={t(
+                ($) => {
+                  return $.appShell.sidebar.workspace.more;
+                },
+                { name: row.name + " · " + row.computer },
+              )}
+            />
           }
-        />
-      </DropdownMenuTrigger>
-      <AgentMenuContent className="w-60">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>
-            <span className="flex items-center gap-2">
-              <span
-                dir="auto"
-                className="min-w-0 flex-1 wrap-anywhere text-sm text-foreground"
-              >
-                {row.computer}
-              </span>
-              <AgentStatus session={row} />
+        >
+          {indicator && (
+            <span
+              aria-hidden
+              className="flex group-hover:hidden group-focus-visible/agent-menu:hidden group-data-[popup-open]/agent-menu:hidden"
+            >
+              {indicator}
             </span>
-            {row.folderLabel && (
-              <span dir="auto" className="block wrap-anywhere">
-                {row.folderLabel}
+          )}
+          <Ellipsis
+            aria-hidden
+            className={
+              indicator
+                ? "hidden group-hover:block group-focus-visible/agent-menu:block group-data-[popup-open]/agent-menu:block"
+                : undefined
+            }
+          />
+        </DropdownMenuTrigger>
+        <AgentMenuContent className="w-60">
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>
+              <span className="flex items-center gap-2">
+                <span
+                  dir="auto"
+                  className="min-w-0 flex-1 wrap-anywhere text-sm text-foreground"
+                >
+                  {row.computer}
+                </span>
+                <AgentStatus session={row} />
               </span>
-            )}
-          </DropdownMenuLabel>
-          <AgentDeviceActions session={session} />
-        </DropdownMenuGroup>
-      </AgentMenuContent>
-    </DropdownMenu>
+              {row.folderLabel && (
+                <span dir="auto" className="block wrap-anywhere">
+                  {row.folderLabel}
+                </span>
+              )}
+            </DropdownMenuLabel>
+            <AgentDeviceActions session={session} />
+          </DropdownMenuGroup>
+        </AgentMenuContent>
+      </DropdownMenu>
+    </div>
   );
 }
 

@@ -3278,7 +3278,6 @@ const findUsagePackChangeForInvoice$ = command(
             "pending_payment",
             "applied",
           ]),
-          isNull(usagePackAllocationChanges.subscriptionChangeId),
           isNull(usagePackAllocationChanges.stripeInvoiceId),
         ),
       )

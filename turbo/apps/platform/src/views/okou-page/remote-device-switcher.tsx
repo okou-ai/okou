@@ -22,7 +22,7 @@ import { ComputerPresenceBadge } from "./computer-identity.tsx";
 import {
   matchesRemoteDevice,
   RemoteDeviceLoadError,
-  useDeviceHost,
+  useDeviceOnline,
 } from "./remote-device-directory.tsx";
 
 function DeviceOption({
@@ -34,10 +34,10 @@ function DeviceOption({
 }) {
   const { t } = useTranslation();
   const connection = device.connections[0];
-  const host = useDeviceHost(connection);
+  const online = useDeviceOnline(connection);
   const select = useSet(switchDevice$);
   const Icon = connection?.kind === "android" ? Smartphone : Laptop;
-  const offline = host?.status === "offline";
+  const offline = online === false;
   return (
     <CommandItem
       value={device}
@@ -56,7 +56,7 @@ function DeviceOption({
     >
       <span className="grid size-4 shrink-0 text-muted-foreground">
         <Icon size={16} className="col-start-1 row-start-1" aria-hidden />
-        {host && <ComputerPresenceBadge online={!offline} />}
+        {online !== null && <ComputerPresenceBadge online={online} />}
       </span>
       <span
         dir="auto"

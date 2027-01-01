@@ -4,6 +4,7 @@ import { panelParams } from "./panel-location.ts";
 import { createArtifactFeedback } from "./chat-thread-feedback.ts";
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { command, computed, state } from "ccstate";
+import { createDevicePresenceScope } from "../computer-presence.ts";
 import { chatArtifactCatalogChangedEvent } from "@okouai/api-contracts/validators/artifact-catalog";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
@@ -36,6 +37,8 @@ const toolLocation$ = computed((get) => {
     }
   }
 });
+
+export const computersPanelPresence = createDevicePresenceScope();
 
 // This graph never owns a transcript, a composer or a message card.
 // setupToolPanel$ creates and clears the instance for each panel session.
@@ -93,6 +96,9 @@ export const setupToolPanel$ = command(
     const { panel, threadId, headerAutomations } = owner;
     const params = get(panelSearchParams$);
     const { kind } = location;
+    if (kind === "computers") {
+      set(computersPanelPresence.start$, signal);
+    }
     if (kind === "automations") {
       set(headerAutomations.reloadAutomations$);
       set(

@@ -805,7 +805,6 @@ function createDiscoveryGraph(
     drain$,
   );
   return {
-    active$: nodes.active$,
     admitted$: nodes.admitted$,
     selectedTargetId$: nodes.selectedTargetId$,
     start$,

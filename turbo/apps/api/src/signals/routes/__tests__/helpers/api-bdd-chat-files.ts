@@ -706,15 +706,12 @@ export function createChatFilesBddApi(context: TestContext) {
       actor: ApiTestUser,
       threadId: string,
       body: {
-        readonly suggestionPreset?: ChatThreadDraft["suggestionPreset"];
         readonly draftUserMessage: UserMessageInputDocument | null;
         readonly draftAttachments?: readonly PersistedAttachment[] | null;
       },
-      expectedStatus: 200 | 404 = 200,
     ) {
       const current = await requestReadThreadDraft(actor, threadId, [200]);
       const requestBody = {
-        suggestionPreset: body.suggestionPreset,
         draftUserMessage: body.draftUserMessage,
         ...(body.draftAttachments === undefined
           ? {}
@@ -734,7 +731,7 @@ export function createChatFilesBddApi(context: TestContext) {
             sync: current.body.sync,
           },
         }),
-        [expectedStatus],
+        [200],
       );
     },
 

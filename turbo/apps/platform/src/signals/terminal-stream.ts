@@ -8,16 +8,9 @@ import { animationFrame } from "signal-timers";
 import type { ITheme, Terminal as GhosttyTerminal } from "ghostty-web";
 import type { TerminalInput } from "@okouai/core/node-tunnel/terminal";
 import { terminalTheme$ } from "./terminal-themes.ts";
-import {
-  openBrowserStream$,
-  createStreamWriter,
-} from "./open-browser-stream.ts";
-import {
-  remoteDeviceDirectory$,
-  terminalDevice,
-} from "./remote-device-directory.ts";
+import { createStreamWriter } from "./open-browser-stream.ts";
+import { openDeviceSessionStream$ } from "./device-stream.ts";
 import { createResourceMonitor } from "./node-resources.ts";
-import { reverifyWithPrompt$ } from "./reverification.ts";
 import { waitForAnimationFrame, onDomEventFn } from "./utils.ts";
 
 export const standaloneResources = createResourceMonitor();
@@ -65,42 +58,27 @@ export function createTerminalStream(
       async function open() {
         // Only standalone shells can target a host outside the directory.
         // Agent links require the same capability as the sidebar.
-        if (target === "agent" || location === "sidebar") {
-          const devices = await get(remoteDeviceDirectory$);
-          signal.throwIfAborted();
-          if (!terminalDevice(devices, deviceId)[target]) {
-            phase = "denied";
-            return;
-          }
-        }
-        const verified = await set(
-          reverifyWithPrompt$,
-          passive ? "silent" : null,
+        const opened = await set(
+          openDeviceSessionStream$,
+          {
+            deviceId,
+            target,
+            requireDirectoryCapability:
+              target === "agent" || location === "sidebar",
+            passive,
+          },
           signal,
         );
         signal.throwIfAborted();
-        if (!verified) {
-          phase = "denied";
+        if (!opened.ok) {
+          phase = opened.phase;
           return;
         }
-        const response = await set(
-          openBrowserStream$,
-          deviceId,
-          target,
-          signal,
-        );
-        if (response.status !== 200) {
-          if (response.status === 403 || response.status === 404) {
-            phase = "denied";
-          }
-          return;
-        }
-        const { close } = response.body;
-        if (signal.aborted) {
-          close();
-          return;
-        }
-        signal.addEventListener("abort", close, { once: true });
+        using _stream = {
+          [Symbol.dispose]() {
+            opened.close();
+          },
+        };
         const surface: TerminalSurface = {
           previewable: target === "terminal" && location === "sidebar",
           element,
@@ -111,7 +89,11 @@ export function createTerminalStream(
             set(openLink$, href);
           },
         };
-        const reader = set(run$, { surface, ...response.body }, signal);
+        const reader = set(
+          run$,
+          { surface, session: opened.session, stream: opened.stream },
+          signal,
+        );
         if (location === "standalone") {
           await Promise.all([
             reader,

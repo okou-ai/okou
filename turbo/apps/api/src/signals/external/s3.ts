@@ -196,14 +196,8 @@ interface DownloadS3BufferOptions {
 export interface S3DownloadFailureDiagnostics {
   readonly backend: "native_r2" | "s3_sdk";
   readonly stage: "get_object" | "read_body";
-  readonly stageDurationMs: number;
-  readonly receivedBytes: number;
-  readonly expectedBytes?: number;
   readonly providerStatus?: number;
-  readonly providerRequestId?: string;
   readonly providerAttempts?: number;
-  readonly providerRetryDelayMs?: number;
-  readonly signalAborted: boolean;
 }
 
 export class S3ObjectSizeLimitError extends Error {
@@ -211,7 +205,6 @@ export class S3ObjectSizeLimitError extends Error {
     readonly key: string,
     readonly size: number,
     readonly maxBytes: number,
-    readonly etag: string | null = null,
   ) {
     super(`S3 object is too large: ${size} bytes exceeds ${maxBytes} bytes`);
     this.name = "S3ObjectSizeLimitError";
@@ -888,11 +881,7 @@ function closeS3Body(body: unknown): void {
   if (typeof cancel === "function") {
     const result = cancel.call(body);
     if (isPromiseLike(result)) {
-      detach(
-        Promise.resolve(result),
-        Mechanism.BestEffortCleanup,
-        "s3 body cancel",
-      );
+      detach(Promise.resolve(result), Mechanism.BestEffortCleanup);
     }
   }
 }
@@ -1014,7 +1003,6 @@ async function readS3Buffer(
   signal?: AbortSignal,
 ): Promise<S3BufferResult> {
   const { bucket, key } = options;
-  const startedAt = performance.now();
   const downloaded = await settle(getObject(client, bucket, key, signal));
   if (!downloaded.ok) {
     signal?.throwIfAborted();
@@ -1024,9 +1012,6 @@ async function readS3Buffer(
         backend: "send" in client ? "s3_sdk" : "native_r2",
         ...("send" in client ? s3ErrorMetadata(downloaded.error) : {}),
         stage: "get_object",
-        stageDurationMs: Math.round(performance.now() - startedAt),
-        receivedBytes: 0,
-        signalAborted: signal?.aborted ?? false,
       },
     };
   }
@@ -1050,18 +1035,12 @@ async function readS3ObjectBodyResult(
   options: DownloadS3BufferOptions,
   signal?: AbortSignal,
 ): Promise<S3BufferResult> {
-  const startedAt = performance.now();
   let totalLength = 0;
   const expected = response.ContentLength;
 
   function checkSize(size: number) {
     if (options.maxBytes !== undefined && size > options.maxBytes) {
-      throw new S3ObjectSizeLimitError(
-        key,
-        size,
-        options.maxBytes,
-        response.ETag ?? null,
-      );
+      throw new S3ObjectSizeLimitError(key, size, options.maxBytes);
     }
     if (expected !== undefined && size > expected) {
       throw new Error(`S3 object body length mismatch for ${key}`);
@@ -1153,14 +1132,8 @@ async function readS3ObjectBodyResult(
       diagnostics: {
         backend: "nativeR2" in response ? "native_r2" : "s3_sdk",
         stage: "read_body",
-        stageDurationMs: Math.round(performance.now() - startedAt),
-        receivedBytes: totalLength,
-        expectedBytes: response.ContentLength,
         providerStatus: response.$metadata?.httpStatusCode,
-        providerRequestId: response.$metadata?.requestId,
         providerAttempts: response.$metadata?.attempts,
-        providerRetryDelayMs: response.$metadata?.totalRetryDelay,
-        signalAborted: signal?.aborted ?? false,
       },
     };
   }

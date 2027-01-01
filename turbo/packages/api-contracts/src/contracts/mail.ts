@@ -28,12 +28,7 @@ import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 import { connectorAccountMutationIntentSchema } from "./connector-accounts";
 
-export {
-  mailProviderSchema,
-  mailDraftStatusSchema,
-  mailBounceSchema,
-  mailBounceReasonSchema,
-} from "../validators/mail";
+export { mailProviderSchema, mailDraftStatusSchema } from "../validators/mail";
 
 const c = initContract();
 const gmailApprovalSchema = object({
@@ -50,14 +45,14 @@ const reviewedSendSchema = object({
 });
 export type ReviewedSend = zInfer<typeof reviewedSendSchema>;
 
-export const mailAttachmentSchema = object({
+const mailAttachmentSchema = object({
   filename: string(),
   contentType: string(),
   size: number().int().nonnegative(),
   partId: string().optional(),
 });
 
-export const mailInlineImageSchema = object({
+const mailInlineImageSchema = object({
   contentId: string().min(1),
   partId: string().min(1),
   alt: string(),
@@ -114,7 +109,7 @@ export const mailDraftSchema = discriminatedUnion("provider", [
   outlookMailDraftSchema,
 ]);
 
-export const linkMailDraftInputSchema = union([
+const linkMailDraftInputSchema = union([
   // Keep the account-bound shape distinct. An older API must reject it
   // instead of stripping the connection ID and linking the default mailbox.
   object({
@@ -230,7 +225,7 @@ const sendMailDraftsInputSchema = object({
   mailDraftIds: array(uuid()).min(1),
 });
 
-export const sendMailDraftBatchOutcomeSchema = zEnum([
+const sendMailDraftBatchOutcomeSchema = zEnum([
   "sent",
   "queued",
   "sending",

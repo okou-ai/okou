@@ -74,7 +74,6 @@ interface SlashTemplatePanelProps {
   readonly onManageWorkflows: () => void;
   /** Keep overview actions anchored nearest the composer on desktop. */
   readonly reversed: boolean;
-  readonly reverseWorkflows: boolean;
   /** Actions precede workflows in the editor's shared suggestion index. */
   readonly selectedIndex: number;
   /** The row the pointer is previewing, or null while the keyboard leads. */
@@ -113,7 +112,6 @@ function SlashPanelWorkflowList({
   loading,
   markedIndex,
   selectedIndex,
-  reversed,
   onPreview,
   onSelect,
   workflowOptionId,
@@ -121,7 +119,6 @@ function SlashPanelWorkflowList({
   readonly workflows: readonly ComposerSlashWorkflowMatch[];
   readonly loading: boolean;
   readonly selectedIndex: number;
-  readonly reversed: boolean;
   /** Relative to this list; negative while no row carries the mark. */
   readonly markedIndex: number;
   readonly onPreview: (index: number) => void;
@@ -143,65 +140,55 @@ function SlashPanelWorkflowList({
   }
   return (
     <div className="px-1">
-      {(reversed ? [...workflows].reverse() : workflows).map(
-        (workflow, visualIndex) => {
-          const index = reversed
-            ? workflows.length - 1 - visualIndex
-            : visualIndex;
-          const summary = workflow.description
-            ? workflowSummary(workflow.description)
-            : "";
-          return (
-            <button
-              key={workflow.id}
-              id={workflowOptionId(workflow.id)}
-              ref={
-                selectedIndex === index
-                  ? scrollSelectedSlashOptionOnMount
-                  : undefined
-              }
-              type="button"
-              data-active={markedIndex === index ? "true" : undefined}
-              className={cn(
-                "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors",
-                markedIndex === index
-                  ? SLASH_ROW_MARKED
-                  : "hover:bg-state-hover",
-              )}
-              onMouseMove={() => {
-                onPreview(index);
-              }}
-              onClick={() => {
-                onSelect(workflow);
-              }}
-            >
-              <Route
-                size={16}
-                className="shrink-0 text-muted-foreground"
-                aria-hidden
-              />
-              {/*
+      {workflows.map((workflow, index) => {
+        const summary = workflow.description
+          ? workflowSummary(workflow.description)
+          : "";
+        return (
+          <button
+            key={workflow.id}
+            id={workflowOptionId(workflow.id)}
+            ref={
+              selectedIndex === index
+                ? scrollSelectedSlashOptionOnMount
+                : undefined
+            }
+            type="button"
+            data-active={markedIndex === index ? "true" : undefined}
+            className={cn(
+              "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors",
+              markedIndex === index ? SLASH_ROW_MARKED : "hover:bg-state-hover",
+            )}
+            onMouseMove={() => {
+              onPreview(index);
+            }}
+            onClick={() => {
+              onSelect(workflow);
+            }}
+          >
+            <Route
+              size={16}
+              className="shrink-0 text-muted-foreground"
+              aria-hidden
+            />
+            {/*
                 One line that truncates as a whole: the name comes first, so the
                 summary is what the ellipsis eats, and the ellipsis takes this
                 span's colour, the summary's. The space keeps the two apart in
                 the row's accessible name.
               */}
-              <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">
-                <SlashWorkflowName
-                  showSource={showSource}
-                  workflow={workflow}
-                />
-                {summary && (
-                  <>
-                    {" "}
-                    <span className="ml-1">{summary}</span>
-                  </>
-                )}
-              </span>
-            </button>
-          );
-        },
-      )}
+            <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">
+              <SlashWorkflowName showSource={showSource} workflow={workflow} />
+              {summary && (
+                <>
+                  {" "}
+                  <span className="ml-1">{summary}</span>
+                </>
+              )}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -529,7 +516,6 @@ export function SlashTemplatePanel({
   onNewWorkflow,
   onManageWorkflows,
   reversed,
-  reverseWorkflows,
   selectedIndex,
   previewIndex,
   onPreview,
@@ -561,7 +547,6 @@ export function SlashTemplatePanel({
       onManageWorkflows={onManageWorkflows}
       markedIndex={markedIndex - headCount}
       selectedIndex={selectedIndex - headCount}
-      reversed={reverseWorkflows}
       onPreview={(index) => {
         onPreview(headCount + index);
       }}

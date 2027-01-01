@@ -2,7 +2,6 @@ import type { discordClient } from "../signals/external/discord-client";
 import {
   createDiscordPickerCustomId,
   type DiscordInteractionActor,
-  type DiscordPickerAction,
 } from "./discord-interaction-protocol";
 
 export type DiscordAccountMessage = Pick<
@@ -17,7 +16,6 @@ export function discordAccountMessage(content: string): DiscordAccountMessage {
 interface DiscordPickerOption {
   readonly label: string;
   readonly value: string;
-  readonly description?: string;
 }
 
 function discordAccountLabel(value: string): string {
@@ -34,9 +32,7 @@ function discordAccountLabel(value: string): string {
 export function discordAccountPicker(args: {
   readonly content: string;
   readonly placeholder: string;
-  readonly action: DiscordPickerAction;
   readonly actor: DiscordInteractionActor;
-  readonly connectionId: string;
   readonly botToken: string;
   /** Omitted when a command opens the picker on the current value's page. */
   readonly page?: number;
@@ -60,7 +56,7 @@ export function discordAccountPicker(args: {
     );
   }
   const customId = (page: number) => {
-    return createDiscordPickerCustomId({ ...args, page });
+    return createDiscordPickerCustomId({ ...args, action: "org", page });
   };
   const buttons = [
     ...(page > 0
@@ -103,9 +99,6 @@ export function discordAccountPicker(args: {
                   label: discordAccountLabel(option.label),
                   value: option.value,
                   ...(option.value === args.selected ? { default: true } : {}),
-                  ...(option.description
-                    ? { description: discordAccountLabel(option.description) }
-                    : {}),
                 };
               }),
           },

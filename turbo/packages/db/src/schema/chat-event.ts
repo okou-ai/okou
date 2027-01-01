@@ -109,6 +109,8 @@ export const chatEvents = pgTable(
     autonomyBudget: integer("autonomy_budget"),
     /** Private admission receipt for an agent-initiated prompt, preserved across queueing. */
     sourceNodeAccess: boolean("source_node_access"),
+    /** Analytics only. Attached to the original input, even when claimed later. */
+    firebaseTestLab: boolean("firebase_test_lab"),
     // Attribution only: identifies the run that consumed or produced this row.
     // A null value on an eligible current unrevoked input identifies pending state.
     runId: uuid("run_id"),

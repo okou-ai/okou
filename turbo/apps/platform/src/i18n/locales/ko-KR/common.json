@@ -149,6 +149,7 @@
       },
       "recents": "최근 채팅",
       "recentsEmpty": "최근 채팅이 없습니다",
+      "resizeAgents": "에이전트 영역 높이 조절",
       "resizeChatList": "채팅 목록 크기 조절",
       "resizeRecents": "최근 채팅 영역 높이 조절",
       "searchWorkspace": "워크스페이스 검색",
@@ -3406,7 +3407,7 @@
     "purchase": "워크스페이스에서 동시에 실행할 수 있는 작업을 늘립니다. 매월 청구됩니다.",
     "quantity_other": "{{count}} Okou 컴퓨터",
     "queued": "작업이 대기 중이며 컴퓨터가 비면 자동으로 시작됩니다.",
-    "reconnect": "기기가 깨어 있고 인터넷에 연결되어 있으며 Okou가 실행 중인지 확인하세요. 기기가 업데이트 중이면 다시 온라인 상태가 되기까지 몇 분 정도 걸릴 수 있습니다.",
+    "reconnect": "기기가 깨어 있고 인터넷에 연결되어 있으며 Okou가 실행 중인지 확인하세요. 기기가 업데이트 중이면 몇 분 후 자동으로 다시 온라인 상태가 됩니다.",
     "rule": "각 작업은 완료될 때까지 클라우드 컴퓨터 한 대를 사용합니다.",
     "scopeHint": "최근 활성 채팅만 표시됩니다. 다른 작업이 컴퓨터를 사용하고 있을 수 있습니다.",
     "settings": "컴퓨터",
@@ -4178,12 +4179,10 @@
         "slackInstalled": "Slack이 성공적으로 설치되었습니다",
         "slackPermissionsUpdated": "권한이 업데이트되었습니다",
         "slackUninstalled": "Slack 워크스페이스가 제거되었습니다",
-        "slackUpdated": "Slack이 업데이트되었습니다",
         "teamsConnected": "Microsoft Teams가 성공적으로 연결되었습니다",
         "teamsDisconnected": "Microsoft Teams 연결 해제됨",
         "teamsInstalled": "Microsoft Teams가 성공적으로 설치되었습니다",
         "teamsUninstalled": "Microsoft Teams 통합이 제거되었습니다",
-        "teamsUpdated": "Microsoft Teams가 업데이트되었습니다",
         "telegramDisconnected": "Telegram 계정 연결이 해제되었습니다"
       },
       "works": {
@@ -4787,7 +4786,6 @@
     "check": "다시 확인",
     "choose": "{{computer}}에서 사용할 에이전트를 선택하세요.",
     "confirm": "이 컴퓨터에서 {{name}} 세션을 종료할까요? 진행 중인 작업이 중단됩니다.",
-    "connectHint": "코딩 에이전트를 실행할 컴퓨터를 연결하세요.",
     "create": "새 세션",
     "cwd": "작업 폴더",
     "done": "준비됨",
@@ -4832,9 +4830,7 @@
     "start": "세션 시작",
     "title": "에이전트",
     "unavailable": "세션을 열 수 없습니다. 다시 시도하기 전에 에이전트 메뉴를 확인하세요.",
-    "working": "작업 중",
-    "workOnFiles": "로컬 파일 작업",
-    "workOnFilesHint": "Codex 또는 Claude Code로 컴퓨터의 파일을 검토하고 편집하세요."
+    "working": "작업 중"
   },
   "markdown": {
     "tableExport": {
@@ -6022,6 +6018,7 @@
     "memory": "메모리",
     "moreOptions": "{{name}} 추가 옵션",
     "name": "기기 이름",
+    "new": "새로 만들기",
     "newDesktop": "새 데스크톱",
     "noAgents": "로컬 에이전트 없음",
     "noConnections": "연결 없음",
@@ -6037,6 +6034,7 @@
     "renameDevice": "기기 이름 변경",
     "retry": "다시 시도",
     "revocationPending": "취소 확인 대기 중입니다. 다시 시도하여 연결 종료를 확인하세요.",
+    "running": "실행 중",
     "save": "저장",
     "saveFailed": "기기 변경 사항을 저장할 수 없습니다.",
     "serviceLabels": {

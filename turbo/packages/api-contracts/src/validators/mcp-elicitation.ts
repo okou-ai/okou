@@ -19,15 +19,15 @@ import { connectorSlugSchema } from "@okouai/connectors/connector-identity";
 
 export const MCP_ELICITATION_PATH_PREFIX = "/elicitation" as const;
 export const MCP_ELICITATION_MAX_URL_BYTES = 8192;
-export const MCP_ELICITATION_MAX_FIELDS = 16;
-export const MCP_ELICITATION_MAX_OPTIONS = 32;
-export const MCP_ELICITATION_MAX_KEY_LENGTH = 64;
+const MCP_ELICITATION_MAX_FIELDS = 16;
+const MCP_ELICITATION_MAX_OPTIONS = 32;
+const MCP_ELICITATION_MAX_KEY_LENGTH = 64;
 export const MCP_ELICITATION_MAX_SOURCE_LENGTH = 128;
 export const MCP_ELICITATION_MAX_TITLE_LENGTH = 128;
 export const MCP_ELICITATION_MAX_MESSAGE_LENGTH = 2000;
-export const MCP_ELICITATION_MAX_DESCRIPTION_LENGTH = 512;
-export const MCP_ELICITATION_MAX_OPTION_VALUE_LENGTH = 256;
-export const MCP_ELICITATION_MAX_OPTION_TITLE_LENGTH = 128;
+const MCP_ELICITATION_MAX_DESCRIPTION_LENGTH = 512;
+const MCP_ELICITATION_MAX_OPTION_VALUE_LENGTH = 256;
+const MCP_ELICITATION_MAX_OPTION_TITLE_LENGTH = 128;
 export const MCP_ELICITATION_MAX_STRING_VALUE_LENGTH = 2000;
 
 const stringFormats = {
@@ -114,7 +114,7 @@ const titledOptionsSchema = array(titledOptionSchema)
     );
   }, "Enum option values must be unique");
 
-export const mcpElicitationStringFormatSchema = zEnum([
+const mcpElicitationStringFormatSchema = zEnum([
   "email",
   "uri",
   "date",
@@ -315,7 +315,7 @@ const plainStringFieldSchema = object({
     }
   });
 
-export const mcpElicitationFieldSchema = union([
+const mcpElicitationFieldSchema = union([
   singleSelectOneOfFieldSchema,
   singleSelectEnumFieldSchema,
   multiSelectEnumFieldSchema,
@@ -387,7 +387,7 @@ export const WORKSPACE_SOURCE =
 export type McpElicitationPayload = zInfer<typeof mcpElicitationPayloadSchema>;
 export type McpElicitationAction = zInfer<typeof mcpElicitationActionSchema>;
 export type McpElicitationContentValue = string | number | boolean | string[];
-export type McpElicitationContent = Record<string, McpElicitationContentValue>;
+type McpElicitationContent = Record<string, McpElicitationContentValue>;
 export type McpElicitationResult =
   | { action: "accept"; content: McpElicitationContent }
   | { action: "decline" | "cancel" };
@@ -561,14 +561,14 @@ export function isChatQuestion(payload: McpElicitationPayload): boolean {
   );
 }
 
-export interface BuildElicitationActionUrlArgs {
+interface BuildElicitationActionUrlArgs {
   readonly origin: string;
   readonly requestId: string;
   readonly threadId: string;
   readonly payload: McpElicitationPayload;
 }
 
-export class ElicitationUrlTooLongError extends Error {}
+class ElicitationUrlTooLongError extends Error {}
 
 export function buildElicitationActionUrl(
   args: BuildElicitationActionUrlArgs,
@@ -970,7 +970,7 @@ export function initialElicitationContent(
   return initial;
 }
 
-export type FormatElicitationIntentMessageArgs = McpElicitationResult & {
+type FormatElicitationIntentMessageArgs = McpElicitationResult & {
   readonly elicitationId: string;
   readonly title?: string;
   readonly source?: string;

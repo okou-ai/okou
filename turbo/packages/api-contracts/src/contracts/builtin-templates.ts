@@ -13,7 +13,7 @@ import { presentationOutputFormatSchema } from "../validators/presentation-outpu
 
 const c = initContract();
 
-export const BUILTIN_DOCUMENT_TEMPLATE_CATEGORIES = [
+const BUILTIN_DOCUMENT_TEMPLATE_CATEGORIES = [
   "creative-brief",
   "contract",
   "service-agreement",
@@ -24,11 +24,11 @@ export const BUILTIN_DOCUMENT_TEMPLATE_CATEGORIES = [
   "business-record",
 ] as const;
 
-export const builtinDocumentTemplateCategorySchema = zEnum(
+const builtinDocumentTemplateCategorySchema = zEnum(
   BUILTIN_DOCUMENT_TEMPLATE_CATEGORIES,
 );
 
-export const builtinPresentationTemplateItemSchema = object({
+const builtinPresentationTemplateItemSchema = object({
   slug: string().min(1),
   title: string().min(1),
   embedUrl: string().min(1),
@@ -42,7 +42,7 @@ export const builtinPresentationTemplateItemSchema = object({
   supportedFormats: array(presentationOutputFormatSchema).optional(),
 });
 
-export const builtinDocumentTemplateItemSchema = object({
+const builtinDocumentTemplateItemSchema = object({
   id: string().min(1),
   slug: string().min(1),
   title: string().min(1),
@@ -52,7 +52,7 @@ export const builtinDocumentTemplateItemSchema = object({
   previewPages: array(string().min(1)),
 });
 
-export const builtinIllustrationTemplateItemSchema = object({
+const builtinIllustrationTemplateItemSchema = object({
   slug: string().min(1),
   title: string().min(1),
   illustrationStyleId: string().min(1),
@@ -63,7 +63,7 @@ export const builtinIllustrationTemplateItemSchema = object({
   height: number().int().positive(),
 });
 
-export const builtinWebsiteTemplateItemSchema = object({
+const builtinWebsiteTemplateItemSchema = object({
   id: string().min(1),
   slug: string().min(1),
   title: string().min(1),
@@ -74,7 +74,7 @@ export const builtinWebsiteTemplateItemSchema = object({
   previewImageUrl: string().min(1),
 });
 
-export const builtinWorkflowTemplateItemSchema = object({
+const builtinWorkflowTemplateItemSchema = object({
   id: string().min(1),
   title: string().min(1),
   description: string().min(1),

@@ -43,7 +43,7 @@ export interface ZodSchema<TOutput = unknown, TInput = unknown> {
   readonly safeParse: (input: unknown) => ZodLikeResult<TOutput>;
 }
 
-export type ContractSchema<T = unknown> =
+type ContractSchema<T = unknown> =
   ZodSchema<T> | ZodLikeSchema<T> | TypeMarker<T> | NoBodyMarker;
 
 export interface ResponseWithBody<TBody = unknown> {
@@ -51,10 +51,10 @@ export interface ResponseWithBody<TBody = unknown> {
   readonly body: ContractSchema<TBody>;
 }
 
-export type ResponseSchema<TBody = unknown> =
+type ResponseSchema<TBody = unknown> =
   ContractSchema<TBody> | ResponseWithBody<TBody>;
 
-export type ResponseMap = Record<number, ResponseSchema> & {
+type ResponseMap = Record<number, ResponseSchema> & {
   readonly default?: ResponseSchema;
 };
 
@@ -184,7 +184,7 @@ type ClientRouteInput<TSpec extends AppRouteSpec> =
     ? ClientRouteRequest<TSpec> | undefined
     : ClientRouteRequest<TSpec>;
 
-export type RouteTypeSlots<TSpec extends AppRouteSpec> = {
+type RouteTypeSlots<TSpec extends AppRouteSpec> = {
   readonly serverRequest: ServerRouteRequest<TSpec>;
   readonly clientRequest: ClientRouteInput<TSpec>;
   readonly response: ResponseUnion<TSpec["responses"]>;

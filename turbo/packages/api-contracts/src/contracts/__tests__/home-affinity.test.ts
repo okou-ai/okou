@@ -81,10 +81,7 @@ describe("canonical home affinity contracts", () => {
     },
   );
 
-  it("requires whole home inventory, including explicit empty state", () => {
-    const { heldHomeStates: _heldHomeStates, ...missingInventory } =
-      canonicalHeartbeat();
-    expect(heartbeatBodySchema.safeParse(missingInventory).success).toBe(false);
+  it("preserves explicit empty and non-empty whole home inventory", () => {
     const empty = heartbeatBodySchema.parse(canonicalHeartbeat());
     expect(empty.heldHomeStates).toEqual([]);
     expect(

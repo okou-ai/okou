@@ -9,9 +9,6 @@ export interface SlackWorkspaceConnection {
   readonly orgRole: "admin" | "member";
   readonly workspaceId: string;
   readonly slackUserId: string;
-  readonly channelId?: string;
-  readonly threadTs?: string;
-  readonly pendingPrompt?: string;
   readonly connectionIntent: "connect" | "switch";
 }
 
@@ -19,12 +16,7 @@ export type SlackWorkspaceConnectionResult =
   | { readonly kind: "not_found" | "forbidden"; readonly message: string }
   | {
       readonly kind: "ok";
-      readonly connectionId: string;
-      readonly role: "admin" | "member";
       readonly installation: Installation;
-      readonly slackUserId: string;
-      readonly channelId?: string;
-      readonly threadTs?: string;
       readonly replacedSlackUserIds: readonly string[];
     };
 
@@ -127,19 +119,12 @@ export function slackConnectionAdmission(
 }
 
 export function connectedSlackWorkspace(
-  args: SlackWorkspaceConnection,
   installation: Installation,
-  connectionId: string,
   replaced: readonly { readonly slackUserId: string }[],
 ): SlackWorkspaceConnectionResult {
   return {
     kind: "ok",
-    connectionId,
-    role: installation.orgId === null ? "admin" : args.orgRole,
     installation,
-    slackUserId: args.slackUserId,
-    channelId: args.channelId,
-    threadTs: args.threadTs,
     replacedSlackUserIds: replaced.map((connection) => {
       return connection.slackUserId;
     }),

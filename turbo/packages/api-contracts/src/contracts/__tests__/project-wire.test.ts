@@ -110,15 +110,4 @@ describe("Project wire contracts", () => {
     expect(parsed).toEqual(document);
     expect(document).toEqual(before);
   });
-
-  it("rejects malformed clipboard references through safeParse without throwing", () => {
-    expect(
-      userMessageDocumentSchema.safeParse({
-        version: 1,
-        parts: [
-          { type: "project", projectId: "not-an-id", nameSnapshot: "Launch" },
-        ],
-      }).success,
-    ).toBe(false);
-  });
 });

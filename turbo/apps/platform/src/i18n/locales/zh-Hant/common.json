@@ -149,6 +149,7 @@
       },
       "recents": "最近對話",
       "recentsEmpty": "目前沒有最近的對話",
+      "resizeAgents": "調整 Agent 區域的高度",
       "resizeChatList": "調整聊天列表寬度",
       "resizeRecents": "調整最近開啟區域的高度",
       "searchWorkspace": "搜尋工作區",
@@ -3406,7 +3407,7 @@
     "purchase": "提高工作區可同時執行的任務數，按月計費。",
     "quantity_other": "{{count}} 台 Okou 雲電腦",
     "queued": "任務已排入佇列，Okou 雲電腦空閒後會自動開始。",
-    "reconnect": "請確認裝置已喚醒、已連上網路，且 Okou 正在執行。如果裝置正在升級，可能需要幾分鐘才能重新上線。",
+    "reconnect": "請確認裝置已喚醒、已連上網路，且 Okou 正在執行。如果裝置正在升級，它會在幾分鐘後自動上線。",
     "rule": "每項任務占用一台 Okou 雲電腦，完成後自動釋放。",
     "scopeHint": "這裡只顯示最近的進行中對話，其他任務可能仍在使用 Okou 雲電腦。",
     "settings": "雲電腦",
@@ -4178,12 +4179,10 @@
         "slackInstalled": "Slack 安裝成功",
         "slackPermissionsUpdated": "權限已更新",
         "slackUninstalled": "已在 Slack 工作區解除安裝",
-        "slackUpdated": "Slack 已更新",
         "teamsConnected": "Microsoft Teams 連線成功",
         "teamsDisconnected": "已斷開與 Microsoft Teams 的連線",
         "teamsInstalled": "Microsoft Teams 安裝成功",
         "teamsUninstalled": "Microsoft Teams 整合已解除安裝",
-        "teamsUpdated": "Microsoft Teams 已更新",
         "telegramDisconnected": "Telegram 帳號已斷開連線"
       },
       "works": {
@@ -4787,7 +4786,6 @@
     "check": "重新偵測",
     "choose": "選擇要在 {{computer}} 上使用的 Agent。",
     "confirm": "要在這台電腦上結束 {{name}} 嗎？執行中的工作會中斷。",
-    "connectHint": "先連接一部電腦，就能在上面執行程式設計助理。",
     "create": "新增工作階段",
     "cwd": "工作目錄",
     "done": "已就緒",
@@ -4832,9 +4830,7 @@
     "start": "啟動工作階段",
     "title": "Agent",
     "unavailable": "無法開啟工作階段。請先在 Agent 選單中查看狀態，再試一次。",
-    "working": "執行中",
-    "workOnFiles": "處理本機檔案",
-    "workOnFilesHint": "用 Codex 或 Claude Code 查看及修改電腦上的檔案。"
+    "working": "執行中"
   },
   "markdown": {
     "tableExport": {
@@ -6022,6 +6018,7 @@
     "memory": "記憶體",
     "moreOptions": "{{name}} 的更多選項",
     "name": "裝置名稱",
+    "new": "新增",
     "newDesktop": "新增桌面",
     "noAgents": "尚無本機 Agent",
     "noConnections": "沒有連線",
@@ -6037,6 +6034,7 @@
     "renameDevice": "重新命名裝置",
     "retry": "重試",
     "revocationPending": "撤銷待確認。請重試以確認連線已中斷。",
+    "running": "執行中",
     "save": "儲存",
     "saveFailed": "無法儲存裝置變更。",
     "serviceLabels": {

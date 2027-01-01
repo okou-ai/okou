@@ -126,7 +126,7 @@ export interface InvoiceInput {
 
 export type InvoiceLineInput = InvoiceInput["lines"]["data"][number];
 
-export type GrantTier = "pro" | "team";
+type GrantTier = "pro" | "team";
 
 export interface PlanGrantInvoiceDetails {
   readonly kind: "plan";

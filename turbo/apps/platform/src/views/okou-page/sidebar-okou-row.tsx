@@ -35,8 +35,8 @@ function ShortcutHint({
   );
 }
 
-function RestingShortcutHint({ label }: { label: string | null }) {
-  return label === null ? null : (
+function RestingShortcutHint({ label }: { label: string }) {
+  return (
     <ShortcutHint
       label={label}
       className="md:[@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/okou-row:opacity-100 group-focus-visible/okou-row:opacity-100"

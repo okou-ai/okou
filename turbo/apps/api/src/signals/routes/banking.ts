@@ -29,16 +29,13 @@ import {
 import { userFeatureSwitchOverrides } from "../services/feature-switches.service";
 import { env } from "../../lib/env";
 
-function okouTokenRequired() {
-  return {
-    status: 403 as const,
-    body: {
-      error: {
-        message: "Banking gateway access requires an agent run token",
-        code: "FORBIDDEN",
-      },
-    },
-  };
+function requireAgentAuth(
+  auth: ReturnType<typeof organizationAuthContext$.read>,
+) {
+  if (auth.tokenType !== "agent") {
+    throw new Error("Expected agent auth context");
+  }
+  return auth;
 }
 
 const bankingDisabled = Object.freeze({
@@ -73,10 +70,7 @@ const saveGrantBody$ = bodyResultOf(bankingWorkspaceContract.saveGrant);
 const revokeGrantBody$ = bodyResultOf(bankingWorkspaceContract.revokeGrant);
 
 const accountsInner$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const auth = get(organizationAuthContext$);
-  if (auth.tokenType !== "agent") {
-    return okouTokenRequired();
-  }
+  const auth = requireAgentAuth(get(organizationAuthContext$));
   if (!(await set(bankingEnabled$))) {
     return bankingDisabled;
   }
@@ -92,10 +86,7 @@ const accountsInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const balancesInner$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const auth = get(organizationAuthContext$);
-  if (auth.tokenType !== "agent") {
-    return okouTokenRequired();
-  }
+  const auth = requireAgentAuth(get(organizationAuthContext$));
   if (!(await set(bankingEnabled$))) {
     return bankingDisabled;
   }
@@ -112,10 +103,7 @@ const balancesInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 
 const transactionsInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const auth = get(organizationAuthContext$);
-    if (auth.tokenType !== "agent") {
-      return okouTokenRequired();
-    }
+    const auth = requireAgentAuth(get(organizationAuthContext$));
     if (!(await set(bankingEnabled$))) {
       return bankingDisabled;
     }

@@ -135,21 +135,6 @@ export function createUserConfigBddApi(context: TestContext) {
       return await accept(client.me({ headers }), statuses);
     },
 
-    async readMe(credential: Credential): Promise<{
-      readonly userId: string;
-      readonly email: string;
-      readonly orgId: string | null;
-    }> {
-      const client = setupAppWithRoutes({ context, routes: userConfigRoutes })(
-        authContract,
-      );
-      const response = await accept(
-        client.me({ headers: authenticate(credential) }),
-        [200],
-      );
-      return response.body;
-    },
-
     async updateModelPreference(
       actor: ApiTestUser,
       body: UpdateUserModelPreferenceRequest,

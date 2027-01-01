@@ -7,7 +7,7 @@ import {
   pgTimestampWithoutTimezoneToDateSchema,
 } from "../../lib/db-raw-rows";
 
-export type ChatEventAppendConflict = "none" | "any" | "id" | "run-lifecycle";
+type ChatEventAppendConflict = "none" | "any" | "id" | "run-lifecycle";
 export interface ChatEventRelationSource {
   readonly orgId: string;
   readonly userId: string;
@@ -88,7 +88,7 @@ export function canonicalChatEventInputQueries(
   return {
     input: sql`SELECT * FROM jsonb_to_recordset(${input}::jsonb) AS event(
         id uuid, "chatThreadId" uuid, "userId" text, "orgId" text, "autonomyBudget" integer, "sourceNodeAccess" boolean,
-        "runId" uuid, "revokesEventId" uuid,
+        "firebaseTestLab" boolean, "runId" uuid, "revokesEventId" uuid,
         "eventType" text, payload jsonb, "modelSelection" jsonb, "failureReason" text,
         "requiredOfficialWorkflowIds" uuid[], "contextType" text, "contextId" uuid,
         "runEventSequenceNumber" integer, "runEventId" text,
@@ -136,7 +136,7 @@ export function canonicalChatEventInsertSql(
   return sql`
       INSERT INTO chat_events (
         id, chat_thread_id, user_id, org_id, autonomy_budget, source_node_access,
-        run_id, revokes_event_id, event_type, payload, model_selection,
+        firebase_test_lab, run_id, revokes_event_id, event_type, payload, model_selection,
         failure_reason, required_official_workflow_ids, context_type, context_id,
         run_event_sequence_number, run_event_id, seq_id, created_at
       )
@@ -144,7 +144,7 @@ export function canonicalChatEventInsertSql(
         COALESCE(input."userId", thread_owner.user_id),
         COALESCE(input."orgId", thread_owner.org_id),
         input."autonomyBudget", input."sourceNodeAccess",
-        input."runId", input."revokesEventId",
+        input."firebaseTestLab", input."runId", input."revokesEventId",
         input."eventType", input.payload, input."modelSelection", input."failureReason",
         input."requiredOfficialWorkflowIds", input."contextType", input."contextId",
         input."runEventSequenceNumber", input."runEventId",

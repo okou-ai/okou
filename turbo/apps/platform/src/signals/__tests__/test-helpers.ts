@@ -101,7 +101,7 @@ export interface TestContext {
   readonly store: Store;
 }
 
-export interface TestRuntime extends TestContext {
+interface TestRuntime extends TestContext {
   dispose(reason?: unknown): void;
 }
 

@@ -38,7 +38,7 @@ export interface ConnectorAccountMutationOptions {
   readonly useDefaultConnectorProjection?: true;
 }
 
-interface DefaultConnectorAccountMutationOptions {
+export interface DefaultConnectorAccountMutationOptions {
   readonly account: PlatformConnectorAccountMutationIntent;
   readonly useDefaultConnectorProjection: true;
 }
@@ -275,7 +275,7 @@ export const CONNECTOR_ACCOUNT_NAME_PRESETS = [
 export type ConnectorAccountNamePreset =
   (typeof CONNECTOR_ACCOUNT_NAME_PRESETS)[number];
 
-interface ConnectorAccountNamePrompt {
+export interface ConnectorAccountNamePrompt {
   readonly target: ConnectorAccountTarget;
   readonly account: ConnectorAccountConnection;
   readonly connectorLabel: string;

@@ -120,7 +120,7 @@ function applyPermissionDrawerDraftEdit(
   switch (edit.kind) {
     case "permission-policy": {
       const updated = setPermissionDraftPolicy({ ...edit, draft });
-      if (edit.policy !== "deny" || !key.grants) {
+      if (edit.policy !== "deny") {
         return updated;
       }
       const permissionName = edit.permissionName;
@@ -157,7 +157,7 @@ function applyPermissionDrawerDraftEdit(
     }
     case "unknown-policy": {
       const updated = setPermissionDraftUnknownPolicy({ ...edit, draft });
-      return edit.policy === "deny" && key.grants
+      return edit.policy === "deny"
         ? setPermissionDraftUnknownExpiration({
             draft: updated,
             expiresIn: null,

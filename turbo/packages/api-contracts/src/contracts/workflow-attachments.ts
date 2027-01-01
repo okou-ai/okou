@@ -12,7 +12,7 @@ export const WORKFLOW_ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024;
 export const WORKFLOW_ATTACHMENT_MAX_FILES = 500;
 const sha256 = string().regex(/^[a-f0-9]{64}$/u);
 
-export const workflowAttachmentFileSchema = object({
+const workflowAttachmentFileSchema = object({
   path: string().min(1).max(256),
   size: number().int().nonnegative(),
   sha256,

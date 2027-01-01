@@ -25,19 +25,19 @@ import { apiErrorSchema } from "./errors";
 const c = initContract();
 const artifactIdParams = object({ artifactId: uuid() });
 const artifactUrl = string().min(1).max(8192);
-export const artifactFavoriteCreateSchema = union([
+const artifactFavoriteCreateSchema = union([
   object({ artifactId: uuid() }).strict(),
   object({ url: artifactUrl }).strict(),
 ]);
 
-export const artifactFavoritesListQuerySchema = strictObject({
+const artifactFavoritesListQuerySchema = strictObject({
   limit: coerce.number().int().positive().max(50).optional(),
   cursor: string().max(2048).optional(),
   category: zEnum(ARTIFACT_CATALOG_CATEGORIES).optional(),
   keyword: string().trim().min(1).max(256).optional(),
 });
 
-export const artifactFavoriteSchema = object({
+const artifactFavoriteSchema = object({
   artifactId: uuid(),
   createdAt: string(),
   artifact: artifactSummarySchema.nullable(),

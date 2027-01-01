@@ -1,8 +1,6 @@
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import { command } from "ccstate";
 import { accept } from "../lib/accept.ts";
-import { authenticatedSessionKey$ } from "./auth.ts";
-import { recordComputerAccess$ } from "./remote-device-directory.ts";
 import { apiClient$ } from "./api-client.ts";
 import { tryAcquireControl$, ControlRefused } from "./node-tunnel-transport.ts";
 
@@ -14,7 +12,6 @@ export const openBrowserStream$ = command(
     signal: AbortSignal,
   ) => {
     const operation = purpose === "agentList" ? "agent" : purpose;
-    const identity = get(authenticatedSessionKey$);
     const control = await set(tryAcquireControl$, deviceId, signal);
     signal.throwIfAborted();
     if (control.kind === "error") {
@@ -46,9 +43,6 @@ export const openBrowserStream$ = command(
       signal.throwIfAborted();
       if (response.status !== 200) {
         return response;
-      }
-      if (purpose !== "agentList") {
-        set(recordComputerAccess$, identity, deviceId);
       }
       const grant = response.body;
       const target = operation === "desktop" ? "svc:screen" : "svc:terminal";

@@ -262,6 +262,12 @@ export const shareConnection$ = command(
       }
     }
     signal.throwIfAborted();
+    await set(writeDb$).execute(sql`
+      SELECT public.remote_device_mutation(h, false)
+      FROM ${hosts} h
+      WHERE h.id = ${deviceId} AND h.revoked_at IS NULL
+    `);
+    signal.throwIfAborted();
     set(publishComputerUseAccessChangedSafely$, { ...owner, ...target });
     await set(publishRemoteDevicesChangedSafely$, owner);
     signal.throwIfAborted();
@@ -303,20 +309,40 @@ export const removeMemberRemoteAccess$ = command(
       sql`${actor.userId}=ANY(${shares.members})`,
     );
     signal.throwIfAborted();
-    await db
+    const removedShares = await db
       .delete(shares)
       .where(
         or(
           inArray(shares.deviceId, owned),
           and(selected, sql`cardinality(${shares.members})=1`),
         ),
-      );
+      )
+      .returning({ deviceId: shares.deviceId });
     signal.throwIfAborted();
-    await db
+    const updatedShares = await db
       .update(shares)
       .set({ members: sql`array_remove(${shares.members},${actor.userId})` })
-      .where(selected);
+      .where(selected)
+      .returning({ deviceId: shares.deviceId });
     signal.throwIfAborted();
+    const changedShareIds = [
+      ...new Set([
+        ...removedShares.map((row) => {
+          return row.deviceId;
+        }),
+        ...updatedShares.map((row) => {
+          return row.deviceId;
+        }),
+      ]),
+    ];
+    if (changedShareIds.length) {
+      await db.execute(sql`
+        SELECT public.remote_device_mutation(h, false)
+        FROM ${hosts} h
+        WHERE ${inArray(hosts.id, changedShareIds)} AND h.revoked_at IS NULL
+      `);
+      signal.throwIfAborted();
+    }
     await db
       .delete(grants)
       .where(

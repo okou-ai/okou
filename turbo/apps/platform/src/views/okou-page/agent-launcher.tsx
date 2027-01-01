@@ -1,6 +1,6 @@
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { Bot, ChevronRight, History, Laptop, Plus } from "lucide-react";
+import { ChevronRight, History, Laptop, Plus } from "lucide-react";
 import { localAgent } from "@okouai/core/node-tunnel/agent";
 import {
   Button,
@@ -18,10 +18,9 @@ import { agentLauncher } from "../../signals/agent-launcher.ts";
 import {
   agentSearch$,
   catalogHosts,
-  hasSidebarAgentContent$,
   searchAgents$,
 } from "../../signals/agent-catalog.ts";
-import { computerCatalog$ } from "../../signals/remote-device-directory.ts";
+import { ownedComputerCatalog$ } from "../../signals/remote-device-directory.ts";
 import {
   AgentChoices,
   AgentIcon,
@@ -29,7 +28,7 @@ import {
   CheckAgents,
 } from "./remote-agent.tsx";
 import {
-  useDeviceHost,
+  useDeviceOnline,
   RemoteDeviceLoadError,
 } from "./remote-device-directory.tsx";
 import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
@@ -38,10 +37,6 @@ import { ComputerPresenceBadge } from "./computer-identity.tsx";
 export function AgentShortcuts() {
   const { t } = useTranslation();
   const show = useSet(agentLauncher.show$);
-  const visible = useGet(hasSidebarAgentContent$);
-  if (!visible) {
-    return null;
-  }
   return (
     <>
       <Button
@@ -80,14 +75,14 @@ export function AgentEmpty() {
   const query = useGet(agentSearch$);
   if (query.trim()) {
     return (
-      <div className="flex flex-col items-center gap-2 p-4 text-center text-sm">
+      <div className="flex flex-col items-center gap-1.5 px-3 py-3 text-center text-xs text-muted-foreground">
         <p role="status">
           {t(($) => {
             return $.localAgent.home.noResults;
           })}
         </p>
         <Button
-          size="sm"
+          size="xs"
           variant="outline"
           onClick={() => {
             return search("");
@@ -100,69 +95,15 @@ export function AgentEmpty() {
       </div>
     );
   }
-  return <AgentWelcome />;
-}
-
-function AgentWelcome() {
-  const { t } = useTranslation();
-  const show = useSet(agentLauncher.show$);
-  const devices = useLastLoadable(computerCatalog$);
-  if (devices.state === "loading") {
-    return <Skeleton className="m-3 h-9" />;
-  }
-  if (devices.state === "hasError") {
-    return <RemoteDeviceLoadError />;
-  }
-  const supported = devices.data.some((d) => {
-    return catalogHosts(d).length > 0;
-  });
   return (
-    <div className="flex flex-col items-center gap-2 px-4 py-8 text-center text-sm">
-      <div className="rounded-xl bg-muted p-2">
-        <Bot size={20} />
-      </div>
-      <h3 className="font-medium">
-        {t(($) => {
-          return $.localAgent.workOnFiles;
-        })}
-      </h3>
-      <p className="mb-2 text-sm text-muted-foreground">
-        {t(($) => {
-          return supported
-            ? $.localAgent.workOnFilesHint
-            : $.localAgent.connectHint;
-        })}
-      </p>
-      {supported ? (
-        <>
-          <Button
-            className="w-full"
-            onClick={() => {
-              return show("new");
-            }}
-          >
-            <Plus />
-            {t(($) => {
-              return $.localAgent.create;
-            })}
-          </Button>
-          <Button
-            variant="quiet"
-            size="sm"
-            onClick={() => {
-              return show("history");
-            }}
-          >
-            <History />
-            {t(($) => {
-              return $.localAgent.sessionHistory;
-            })}
-          </Button>
-        </>
-      ) : (
-        <AddNodeDialog trigger={<Button variant="neutral" />} />
-      )}
-    </div>
+    <p
+      role="status"
+      className="px-3 py-3 text-center text-xs text-muted-foreground"
+    >
+      {t(($) => {
+        return $.localAgent.empty;
+      })}
+    </p>
   );
 }
 
@@ -172,8 +113,8 @@ function ComputerRow({
   readonly target: ReturnType<typeof catalogHosts>[number];
 }) {
   const { t } = useTranslation();
-  const host = useDeviceHost(target.connection);
-  const offline = host?.status === "offline";
+  const online = useDeviceOnline(target.connection);
+  const offline = online === false;
   const pick = useSet(agentLauncher.pick$);
   const signal = useViewSignal();
   return (
@@ -187,10 +128,10 @@ function ComputerRow({
     >
       <span className="grid shrink-0">
         <Laptop className="col-start-1 row-start-1" />
-        {host && <ComputerPresenceBadge online={!offline} />}
+        {online !== null && <ComputerPresenceBadge online={online} />}
       </span>
       <span className="min-w-0 flex-1 truncate">{target.name}</span>
-      {host && (
+      {online !== null && (
         <span className="text-xs text-muted-foreground" aria-hidden>
           {t(($) => {
             return offline ? $.remoteDevices.offline : $.remoteDevices.online;
@@ -202,7 +143,7 @@ function ComputerRow({
   );
 }
 function ComputerPicker() {
-  const devices = useLastLoadable(computerCatalog$);
+  const devices = useLastLoadable(ownedComputerCatalog$);
   if (devices.state === "loading") {
     return <Skeleton className="h-12" />;
   }

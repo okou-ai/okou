@@ -298,7 +298,7 @@ type ReadSharedThreadMetaRoute = AppRoute<ReadSharedThreadMetaRouteTypes> & {
   >;
 };
 
-export type SharedThreadsContract = {
+type SharedThreadsContract = {
   readonly delete: AppRoute<DeleteSharedThreadRouteTypes> & {
     readonly method: "DELETE";
     readonly path: "/api/shared-threads/:id";

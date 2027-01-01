@@ -52,7 +52,7 @@ export const BROWSER_USER_ACTION_MAX_OBSERVED_FILE_BYTES = 1024 * 1024 * 1024;
 export const BROWSER_USER_ACTION_MAX_ACCEPT_LENGTH = 512;
 export const BROWSER_USER_ACTION_MAX_APPLY_BODY_BYTES = 1_500_000;
 
-export const browserUserActionStateSchema = zEnum([
+const browserUserActionStateSchema = zEnum([
   "pending",
   "applying",
   "succeeded",
@@ -139,7 +139,7 @@ const inputFieldMetadata = object({
   required: boolean(),
 }).strict();
 
-export const browserUserActionInputFieldCreateSchema = union([
+const browserUserActionInputFieldCreateSchema = union([
   inputFieldMetadata.extend({
     fieldKind: browserUserActionFieldKindSchema,
     backendNodeId,
@@ -264,7 +264,7 @@ const browserUserActionFileValueSchema = object({
       });
     }
   });
-export const browserUserActionSubmittedValueSchema = union([
+const browserUserActionSubmittedValueSchema = union([
   browserUserActionScalarValueSchema,
   browserUserActionRangeValueSchema,
   browserUserActionColorValueSchema,
@@ -404,7 +404,7 @@ export const browserUserActionResponseSchema = responseBaseSchema
   })
   .strict();
 
-export const browserUserActionCreateResponseSchema = object({
+const browserUserActionCreateResponseSchema = object({
   actionUrl: url(),
   action: browserUserActionResponseSchema,
 }).strict();

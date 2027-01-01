@@ -2,10 +2,7 @@ import { enum as zEnum } from "zod";
 import { deviceVoiceContentTypes } from "@okouai/api-contracts/contracts/voice-clips";
 import { command } from "ccstate";
 import { transcribeContract } from "@okouai/api-contracts/contracts/transcribe";
-import {
-  organizationAuthContext$,
-  requiredAuthContext$,
-} from "../auth/auth-context";
+import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { badRequestMessage, notFound } from "../../lib/error";
 import { setResHeader$ } from "../context/hono";
@@ -20,16 +17,6 @@ import { nowDate } from "../../lib/time";
 const body$ = bodyResultOf(transcribeContract.transcribe);
 const transcribe$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  if (auth.tokenType === "agent" || auth.tokenType === "sandbox") {
-    const read = await set(
-      requiredAuthContext$,
-      { requireOrganization: true, agentAccess: true },
-      signal,
-    );
-    if ("status" in read) {
-      return read;
-    }
-  }
   const parsed = await get(body$);
   signal.throwIfAborted();
   if (!parsed.ok) {
@@ -41,10 +28,7 @@ const transcribe$ = command(async ({ get, set }, signal: AbortSignal) => {
       ...parsed.data,
       orgId: auth.orgId,
       userId: auth.userId,
-      runId:
-        auth.tokenType === "sandbox" || auth.tokenType === "agent"
-          ? auth.runId
-          : undefined,
+      runId: auth.tokenType === "agent" ? auth.runId : undefined,
     },
     signal,
   );

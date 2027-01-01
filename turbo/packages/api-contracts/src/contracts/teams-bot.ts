@@ -47,52 +47,48 @@ const teamsActivityBaseSchema = object({
   idempotencyKey: string(),
 });
 
-export const teamsInboundMessageActivitySchema = teamsActivityBaseSchema.extend(
-  {
-    kind: literal("message"),
-    threadId: string(),
-    sender: teamsActorSchema,
-    recipient: teamsActorSchema.nullable(),
-    rawText: string(),
-    text: string(),
-    value: record(string(), zUnknown()).nullable(),
-    mentionsRecipient: boolean(),
-    attachments: array(teamsInboundAttachmentSchema),
-  },
-);
+const teamsInboundMessageActivitySchema = teamsActivityBaseSchema.extend({
+  kind: literal("message"),
+  threadId: string(),
+  sender: teamsActorSchema,
+  recipient: teamsActorSchema.nullable(),
+  rawText: string(),
+  text: string(),
+  value: record(string(), zUnknown()).nullable(),
+  mentionsRecipient: boolean(),
+  attachments: array(teamsInboundAttachmentSchema),
+});
 
-export const teamsConversationUpdateActivitySchema =
-  teamsActivityBaseSchema.extend({
-    kind: literal("conversation_update"),
-    action: zEnum(["members_added", "members_removed", "unknown"]),
-    sender: teamsActorSchema,
-    recipient: teamsActorSchema,
-    membersAdded: array(teamsActorSchema),
-    membersRemoved: array(teamsActorSchema),
-  });
+const teamsConversationUpdateActivitySchema = teamsActivityBaseSchema.extend({
+  kind: literal("conversation_update"),
+  action: zEnum(["members_added", "members_removed", "unknown"]),
+  sender: teamsActorSchema,
+  recipient: teamsActorSchema,
+  membersAdded: array(teamsActorSchema),
+  membersRemoved: array(teamsActorSchema),
+});
 
-export const teamsBotRemovedActivitySchema = teamsActivityBaseSchema.extend({
+const teamsBotRemovedActivitySchema = teamsActivityBaseSchema.extend({
   kind: literal("bot_removed"),
   reason: zEnum(["members_removed", "installation_remove"]),
   recipient: teamsActorSchema.nullable(),
   membersRemoved: array(teamsActorSchema),
 });
 
-export const teamsInstallationUpdateActivitySchema =
-  teamsActivityBaseSchema.extend({
-    kind: literal("installation_update"),
-    action: zEnum(["add", "unknown"]),
-    sender: teamsActorSchema,
-    recipient: teamsActorSchema.nullable(),
-  });
+const teamsInstallationUpdateActivitySchema = teamsActivityBaseSchema.extend({
+  kind: literal("installation_update"),
+  action: zEnum(["add", "unknown"]),
+  sender: teamsActorSchema,
+  recipient: teamsActorSchema.nullable(),
+});
 
-export const teamsUnsupportedActivitySchema = object({
+const teamsUnsupportedActivitySchema = object({
   kind: literal("unsupported"),
   activityType: string(),
   idempotencyKey: string().nullable(),
 });
 
-export const teamsInboundActivitySchema = discriminatedUnion("kind", [
+const teamsInboundActivitySchema = discriminatedUnion("kind", [
   teamsInboundMessageActivitySchema,
   teamsConversationUpdateActivitySchema,
   teamsBotRemovedActivitySchema,

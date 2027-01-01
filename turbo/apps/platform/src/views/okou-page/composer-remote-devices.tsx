@@ -20,7 +20,7 @@ import {
   DeviceListIdentity,
   OfflineNode,
   useDeviceRow,
-  useDeviceHost,
+  useDeviceOnline,
 } from "./remote-device-directory.tsx";
 
 export function NodeShortcut({
@@ -29,24 +29,26 @@ export function NodeShortcut({
   compact = false,
   threadId,
   time,
+  onlineMap,
 }: {
   readonly device: RemoteDirectoryDevice;
   readonly connection?: RemoteDeviceConnection;
   readonly compact?: boolean;
   readonly threadId?: string;
   readonly time: number;
+  readonly onlineMap?: ReadonlyMap<string, boolean | null>;
 }) {
   const open = useSet(openThreadRemote$);
-  const host = useDeviceHost(paired);
+  const online = useDeviceOnline(paired, onlineMap);
   const row = useDeviceRow(device, time);
-  const offline = host?.status === "offline";
+  const offline = online === false;
   function renderName(name: ReactNode, title: string) {
     if (offline) {
       return (
         <OfflineNode
           name={device.displayName}
           title={title}
-          lastSeen={host.lastSeenAt}
+          lastSeen={paired?.lastSeenAt ?? undefined}
         >
           {name}
         </OfflineNode>
@@ -75,7 +77,7 @@ export function NodeShortcut({
       connection={paired}
       compact={compact}
       row={row}
-      host={host}
+      online={online}
       renderName={actionable ? renderName : undefined}
     />
   );

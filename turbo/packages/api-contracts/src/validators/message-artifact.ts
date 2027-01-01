@@ -1,4 +1,4 @@
-export type MessageArtifactFileKind =
+type MessageArtifactFileKind =
   | "image"
   | "video"
   | "audio"

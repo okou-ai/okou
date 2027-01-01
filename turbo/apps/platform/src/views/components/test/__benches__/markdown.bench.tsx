@@ -278,7 +278,7 @@ describe("standalone Markdown (parse-in-render surfaces)", () => {
         render(
           <StoreProvider value={context.store}>
             <PageLifetime>
-              <Markdown source={REPORT_MESSAGE} mediaPreview />
+              <Markdown source={REPORT_MESSAGE} />
             </PageLifetime>
           </StoreProvider>,
         );

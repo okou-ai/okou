@@ -996,7 +996,6 @@ interface TeamsReactionArgs {
   readonly serviceUrl: string;
   readonly conversationId: string;
   readonly activityId: string;
-  readonly tenantId: string;
   readonly reactionType: string;
 }
 

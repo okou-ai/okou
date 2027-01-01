@@ -54,11 +54,7 @@ const gatewayBoundaryOptions = {
 const crossRequestStateOwners = {
   "src/lib/audit-context.ts": ["context"],
   "src/lib/connector-oauth-settings.ts": ["connectorOAuthSettings"],
-  "src/lib/db-instrumentation.ts": [
-    "scopedRuntimePoolQuerySpan",
-    "scopedPgPoolAcquisitionCapture",
-    "scopedPgQueryExecutionCapture",
-  ],
+  "src/lib/db-instrumentation.ts": ["scopedRuntimePoolQuerySpan"],
   "src/lib/db.ts": ["pool", "nodeDb"],
   "src/lib/email-markdown.ts": ["markdown"],
   "src/lib/env-schema.ts": ["apiEnvSchema"],
@@ -67,7 +63,7 @@ const crossRequestStateOwners = {
   "src/lib/request-runtime.ts": ["requestRuntime"],
   "src/lib/s3-client.ts": ["nodeS3Transport", "nodeClient"],
   "src/lib/secret-kms-client.ts": ["secretKmsClient", "testSecretKmsClient"],
-  "src/lib/time.ts": ["getMockedNow", "scopedMockNow", "getMockedMonotonicNow"],
+  "src/lib/time.ts": ["getMockedNow", "scopedMockNow"],
   "src/signals/auth/tokens.ts": ["getJwtKey"],
   "src/signals/autonomy-budget-limit.ts": ["maxAutonomyBudget"],
   "src/signals/context/request-io.ts": ["invocation"],
@@ -495,117 +491,6 @@ export default [
     },
   },
   {
-    files: ["src/signals/services/telegram-data.service.ts"],
-    rules: {
-      // #39897 needs both failed and successful readiness probes to explain
-      // different attempts. Axiom drops debug; info preserves one content-free
-      // receipt per unlinked check without warning on every transient failure.
-      "api/no-logger-info": [
-        "error",
-        { allowedMessages: ["Telegram connection readiness checked"] },
-      ],
-    },
-  },
-  {
-    files: ["src/signals/services/codex-reset-credit-expiry.service.ts"],
-    rules: {
-      // One record per provider read, which the stored expiry limits to one per
-      // account every five minutes. Axiom drops debug events, so keep it at info.
-      "api/no-logger-info": [
-        "error",
-        { allowedMessages: ["codex reset credit expiry read"] },
-      ],
-    },
-  },
-  {
-    files: [
-      "src/signals/services/model-provider-subscription-usage.service.ts",
-    ],
-    rules: {
-      // A 503 from the ChatGPT usage endpoint is a bounded, already recovered
-      // outcome — the list response still carries the stored provider row — so
-      // `warn` put every occurrence into the production error review. A
-      // sustained rate is still the real signal and the record carries the
-      // `status` and provider identity a genuine ChatGPT outage needs, so it
-      // has to survive Axiom's info default; debug would drop it entirely.
-      // Every other refresh failure, including authentication rejections,
-      // stays on the shared warn path.
-      "api/no-logger-info": [
-        "error",
-        { allowedMessages: ["codex usage unavailable upstream"] },
-      ],
-    },
-  },
-  {
-    files: ["src/signals/services/onboarding.service.ts"],
-    rules: {
-      "api/no-logger-info": [
-        "error",
-        {
-          allowedMessages: ["Morning Brief onboarding provisioning outcome"],
-        },
-      ],
-    },
-  },
-  {
-    files: ["src/signals/services/morning-brief-enrollment-worker.service.ts"],
-    rules: {
-      // Only a first attempt, a changed error, or an actual install reaches
-      // this record, so it is bounded by enrollment progress rather than by
-      // cron ticks. Axiom's default transport drops debug events, and the
-      // skipped reasons are the only evidence that enrollment ran and chose
-      // not to install.
-      "api/no-logger-info": [
-        "error",
-        { allowedMessages: ["Morning Brief enrollment changed"] },
-      ],
-    },
-  },
-  {
-    files: ["src/signals/routes/webhooks-clerk.ts"],
-    rules: {
-      // One record per organization-membership creation. Failures already
-      // reach Axiom at warn; the succeeded and skipped outcomes must survive
-      // the info default too, or a silent dataset is indistinguishable from a
-      // working one.
-      "api/no-logger-info": [
-        "error",
-        { allowedMessages: ["Morning Brief membership provisioning outcome"] },
-      ],
-    },
-  },
-  {
-    files: ["src/signals/routes/user-preferences.ts"],
-    rules: {
-      // Both records fire on the timezone initialize call, which an
-      // authenticated session invokes once. They share their details object
-      // with the warn branch beside them, so retaining them at info adds no
-      // field that Axiom does not already receive on failure.
-      "api/no-logger-info": [
-        "error",
-        {
-          allowedMessages: [
-            "Morning Brief timezone provisioning outcome",
-            "Morning Brief initialization outcome",
-          ],
-        },
-      ],
-    },
-  },
-  {
-    files: ["src/signals/routes/webhooks-built-in-generations.ts"],
-    rules: {
-      "api/no-logger-info": [
-        "error",
-        {
-          allowedMessages: [
-            "Fal built-in generation webhook reported failed generation",
-          ],
-        },
-      ],
-    },
-  },
-  {
     files: ["src/signals/services/agent-webhook-events.service.ts"],
     rules: {
       "api/no-logger-info": [
@@ -675,14 +560,7 @@ export default [
       "okou/no-abort-signal-in-object-params": [
         "error",
         {
-          allowedFunctions: [
-            "createApp",
-            "createAppWithRoutes",
-            // Workers passes its disconnect signal on the platform Request.
-            "workerFetch",
-            "remove",
-            "exec",
-          ],
+          allowedFunctions: ["createAppWithRoutes"],
         },
       ],
     },
@@ -817,8 +695,6 @@ export default [
                 "**/routes/**/*",
                 "**/signals/route",
                 "**/signals/route.ts",
-                "**/signals/e2e-routes",
-                "**/signals/e2e-routes.ts",
                 "**/production-bootstrap",
                 "**/production-bootstrap.ts",
               ],

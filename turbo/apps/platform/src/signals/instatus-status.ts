@@ -85,12 +85,10 @@ async function readSummary(url: string, signal: AbortSignal) {
     if (now() - snapshot.checkedAt < 10 * 60_000) {
       return snapshot.summary;
     }
-  } else if (cached.status !== 404 && cached.status < 500) {
+  } else if (cached.status < 500) {
     throw new Error(`Service status cache returned ${cached.status}`);
   }
-  // The new app can see 404 before the first write. Revisit once all live
-  // and rollback APIs maintain the snapshot. An outage of the API or static
-  // host still requires the independent status page.
+  // An outage of the API or static host still requires the independent status page.
   const current = await fetchStartupResource(
     serviceStatusSummaryUrl,
     read,

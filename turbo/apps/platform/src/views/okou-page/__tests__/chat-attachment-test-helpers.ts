@@ -247,7 +247,6 @@ export function mockAttachmentChat(
 export function mockPrivateUrlSequence(
   context: TestContext,
   urlsByFileId: Readonly<Record<string, readonly string[]>>,
-  publicUrlsByFileId: Readonly<Record<string, string>> = {},
 ): void {
   const calls = new Map<string, number>();
   context.mocks.api(webFilesContract.fileUrl, ({ query, respond }) => {
@@ -266,8 +265,7 @@ export function mockPrivateUrlSequence(
       ).href,
       url: urls[Math.min(call, urls.length - 1)]!,
       expiresAt: "2099-01-01T00:00:00.000Z",
-      publicUrl:
-        publicUrlsByFileId[query.file_id] ?? publicArtifactUrl(query.file_id),
+      publicUrl: publicArtifactUrl(query.file_id),
     });
   });
 }

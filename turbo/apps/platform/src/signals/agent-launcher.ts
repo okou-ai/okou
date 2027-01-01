@@ -13,12 +13,9 @@ import {
 } from "./agent-session.ts";
 import { createDesktopFolderBrowserSignals } from "./okou-page/thread-workspace.ts";
 import { folderBasename } from "./projects/project-path.ts";
-import {
-  createTerminalIO,
-  createTerminalStream,
-  type TerminalStream,
-  type StreamPhase,
-} from "./terminal-stream.ts";
+import { createTerminalIO, type StreamPhase } from "./terminal-stream.ts";
+import { openDeviceSessionStream$ } from "./device-stream.ts";
+import { detach, Reason, resetSignal } from "./utils.ts";
 
 const maxSessionNameLength = 32;
 
@@ -90,8 +87,36 @@ const reset$ = command(({ set }, phase: StreamPhase) => {
 });
 
 const receive$ = command(
-  async ({ get, set }, { stream }: TerminalStream, signal: AbortSignal) => {
-    const channel = agentChannel(stream);
+  async ({ get, set }, deviceId: string, signal: AbortSignal) => {
+    set(reset$, "connecting");
+    let phase: StreamPhase = "disconnected";
+    using _finish = {
+      [Symbol.dispose]() {
+        if (!signal.aborted) {
+          set(reset$, phase);
+        }
+      },
+    };
+    const opened = await set(
+      openDeviceSessionStream$,
+      {
+        deviceId,
+        target: "agent",
+        requireDirectoryCapability: true,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!opened.ok) {
+      phase = opened.phase;
+      return;
+    }
+    using _stream = {
+      [Symbol.dispose]() {
+        opened.close();
+      },
+    };
+    const channel = agentChannel(opened.stream);
     let confirmed = false;
     async function read() {
       set(input.send$, { type: "list" });
@@ -169,9 +194,12 @@ const receive$ = command(
   },
 );
 
-const connection = createTerminalStream("agent", "sidebar", receive$, reset$);
+const resetStream$ = resetSignal();
+const closeConnection$ = command(({ set }) => {
+  set(resetStream$);
+});
 const show$ = command(({ set }, intent: Intent | null, preset?: Preset) => {
-  set(connection.close$);
+  set(closeConnection$);
   set(folderBrowser.reset$);
   set(target$, preset ?? null);
   set(draft$, preset ? { agent: preset.agent, cwd: preset.cwd } : null);
@@ -285,6 +313,7 @@ export const agentLauncher = Object.freeze({
   }),
   pick$: command(({ set }, target: Target, signal: AbortSignal) => {
     set(target$, target);
-    set(connection.open$, target.id, signal);
+    const owner = set(resetStream$, signal);
+    detach(set(receive$, target.id, owner), Reason.Daemon, "agent launcher");
   }),
 });

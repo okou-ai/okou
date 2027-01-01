@@ -16,10 +16,10 @@ import type { TestAppCacheNode, TestContext } from "./test-context";
 interface TestAppWithRoutesOptions {
   readonly context: TestContext;
   readonly routes: readonly RouteEntry[];
-  readonly signal?: AbortSignal;
 }
 
 interface SetupAppWithRoutesOptions extends TestAppWithRoutesOptions {
+  readonly signal?: AbortSignal;
   readonly baseUrl?: string;
   readonly rethrowErrors?: boolean;
 }
@@ -106,7 +106,6 @@ function createAppFetcher({
 export function setupRawAppRequestWithRoutes({
   context,
   routes,
-  signal,
 }: TestAppWithRoutesOptions) {
   return async (
     path: string,
@@ -118,7 +117,7 @@ export function setupRawAppRequestWithRoutes({
   }> => {
     const app = createAppWithRoutes({
       captureException,
-      signal: signal ?? context.signal,
+      signal: context.signal,
       routes,
     });
     const response = await app.request(path, init);

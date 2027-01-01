@@ -22,6 +22,7 @@ import { remoteDirectoryTransforms } from "@okouai/api-contracts/client-transfor
 import { changeRemoteService$ } from "../services/remote-service-change";
 import {
   readRemoteDeviceDirectory$,
+  readSharedDeviceDirectory$,
   remoteDeviceView,
 } from "../services/remote-device-directory";
 import {
@@ -142,17 +143,12 @@ const agentHosts$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body };
 });
 
-const directoryItems$ = command(
-  async ({ get, set }, liveOnly: boolean, signal: AbortSignal) => {
-    const owner = get(organizationAuthContext$);
-    const devices = await set(
-      readRemoteDeviceDirectory$,
-      owner,
-      undefined,
-      signal,
-      liveOnly,
-    );
-    signal.throwIfAborted();
+const formatDirectoryItems$ = command(
+  async (
+    { get },
+    devices: readonly RemoteDirectoryDevice[],
+    signal: AbortSignal,
+  ) => {
     const policy = devices.some((device) => {
       return device.services;
     })
@@ -173,6 +169,37 @@ const directoryItems$ = command(
   },
 );
 
+const directoryItems$ = command(
+  async (
+    { get, set },
+    liveOnly: boolean,
+    includeShared: boolean,
+    signal: AbortSignal,
+  ) => {
+    const owner = get(organizationAuthContext$);
+    const devices = await set(
+      readRemoteDeviceDirectory$,
+      owner,
+      undefined,
+      signal,
+      { liveOnly, includeShared },
+    );
+    signal.throwIfAborted();
+    return set(formatDirectoryItems$, devices, signal);
+  },
+);
+
+const shared$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const owner = get(organizationAuthContext$);
+  const devices = await set(readSharedDeviceDirectory$, owner, signal);
+  signal.throwIfAborted();
+  return {
+    status: 200 as const,
+    body: { devices: await set(formatDirectoryItems$, devices, signal) },
+  };
+});
+
 const sync$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const owner = get(organizationAuthContext$);
@@ -182,11 +209,14 @@ const sync$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!live || body.more) {
     return { status: 200 as const, body };
   }
-  const devices = await set(directoryItems$, true, signal);
+  const includeShared = live === "1";
+  const devices = await set(directoryItems$, true, includeShared, signal);
   signal.throwIfAborted();
-  const shared = devices.filter((device) => {
-    return device.sharedWithMe;
-  });
+  const shared = includeShared
+    ? devices.filter((device) => {
+        return device.sharedWithMe;
+      })
+    : [];
   const owned = devices.flatMap(
     ({ sharedWithMe, displayName: _name, connections, ...device }) => {
       if (sharedWithMe) {
@@ -209,7 +239,7 @@ const sync$ = command(async ({ get, set }, signal: AbortSignal) => {
 
 const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "no-store");
-  const devices = await set(directoryItems$, false, signal);
+  const devices = await set(directoryItems$, false, true, signal);
   signal.throwIfAborted();
   // Installed iOS only displays Off, Always or a single deadline. A partial
   // grant must not look like Always or offer a device-wide approval.
@@ -618,6 +648,10 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
     route: remoteDevicesContract.list,
     handler: authRoute(ownerAuth, list$),
     responseTransforms: remoteDirectoryTransforms,
+  },
+  {
+    route: remoteDevicesContract.shared,
+    handler: authRoute(ownerAuth, shared$),
   },
   {
     route: remoteDevicesContract.releases,

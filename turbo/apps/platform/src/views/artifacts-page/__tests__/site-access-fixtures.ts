@@ -176,7 +176,6 @@ export async function openSharing(
       return findFastControl("button", name, dialog);
     },
     dialog,
-    trigger,
     clipboard,
     analytics,
     banner: () => {

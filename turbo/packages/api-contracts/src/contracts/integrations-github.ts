@@ -12,7 +12,7 @@ import { apiErrorSchema } from "./errors";
 
 const c = initContract();
 
-export const githubInstallationResponseSchema = object({
+const githubInstallationResponseSchema = object({
   installation: object({
     id: string(),
     installationId: string().nullable(),
@@ -31,7 +31,7 @@ export type GithubInstallationResponse = zInfer<
   typeof githubInstallationResponseSchema
 >;
 
-export const githubInstallationNotFoundResponseSchema = apiErrorSchema.extend({
+const githubInstallationNotFoundResponseSchema = apiErrorSchema.extend({
   installUrl: string().nullable(),
 });
 
@@ -39,11 +39,11 @@ export type GithubInstallationNotFoundResponse = zInfer<
   typeof githubInstallationNotFoundResponseSchema
 >;
 
-export const githubIntegrationActionResponseSchema = object({
+const githubIntegrationActionResponseSchema = object({
   ok: literal(true),
 });
 
-export const githubConnectSignatureSchema = object({
+const githubConnectSignatureSchema = object({
   installationId: string().min(1),
   githubUserId: string().min(1),
   githubUsername: string().max(255).optional(),
@@ -51,7 +51,7 @@ export const githubConnectSignatureSchema = object({
   signature: string().min(1),
 });
 
-export const githubConnectUserBodySchema = object({
+const githubConnectUserBodySchema = object({
   connectSignature: githubConnectSignatureSchema.optional(),
 }).optional();
 

@@ -1151,9 +1151,6 @@ function parseAgentPhoneWebhookEvent(
 
   const group = valueObject(data.group);
   const participantHandles = extractAgentPhoneParticipants(data);
-  const senderHandle = fields.isGroup
-    ? fields.senderIdentifier
-    : fields.fromNumber;
   return {
     kind: "event",
     event: {
@@ -1165,10 +1162,9 @@ function parseAgentPhoneWebhookEvent(
       conversationId: stringValue(data, ["conversationId"]) ?? null,
       groupId: stringValue(group, ["groupId"]) ?? null,
       isGroup: fields.isGroup,
-      participants:
-        fields.isGroup && senderHandle
-          ? [...new Set([...participantHandles, senderHandle])]
-          : participantHandles,
+      participants: fields.isGroup
+        ? [...new Set([...participantHandles, fromNumber])]
+        : participantHandles,
       senderIdentifier: fields.senderIdentifier ?? null,
       mentioned: extractAgentPhoneMentioned(body, data, messageBody),
       agentphoneAgentId,

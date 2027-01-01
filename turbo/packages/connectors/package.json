@@ -1,6 +1,6 @@
 {
   "name": "@okouai/connectors",
-  "version": "3.42.0",
+  "version": "3.43.1",
   "private": true,
   "type": "module",
   "exports": {
@@ -80,6 +80,10 @@
     "./auth-providers/provider-flow-types": {
       "import": "./src/auth-providers/provider-flow-types.ts",
       "types": "./src/auth-providers/provider-flow-types.ts"
+    },
+    "./auth-providers/registration-capability": {
+      "import": "./src/auth-providers/registration-capability.ts",
+      "types": "./src/auth-providers/registration-capability.ts"
     },
     "./auth-providers/provider-error": {
       "import": "./src/auth-providers/provider-error.ts",

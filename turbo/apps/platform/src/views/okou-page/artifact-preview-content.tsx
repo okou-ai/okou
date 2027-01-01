@@ -1,3 +1,4 @@
+import { messageArtifactKey } from "./attachment-url.ts";
 import { useDesktopFileMenu } from "./desktop-menu.ts";
 import type { TFunction } from "i18next";
 import type { ReactNode } from "react";
@@ -571,10 +572,12 @@ function ImageBody({
 }
 
 function VideoBody({
+  url,
   surface,
   filename,
   src,
 }: {
+  url: string;
   surface: Surface;
   filename: string;
   src: string | null;
@@ -595,6 +598,8 @@ function VideoBody({
       >
         {src !== null && (
           <video
+            key={url}
+            data-video-key={dialog ? undefined : messageArtifactKey(url)}
             ref={dialog ? undefined : frameRef}
             src={src}
             controls
@@ -952,7 +957,14 @@ export function ArtifactPreviewContent(props: ContentProps) {
       return <AudioBody surface={surface} filename={filename} src={mediaUrl} />;
     }
     if (kind === "video") {
-      return <VideoBody surface={surface} filename={filename} src={mediaUrl} />;
+      return (
+        <VideoBody
+          surface={surface}
+          filename={filename}
+          src={mediaUrl}
+          url={url}
+        />
+      );
     }
     if (kind === "html") {
       return (

@@ -124,6 +124,7 @@ export function activeInputSourceFields() {
     eventType: chatEvents.eventType,
     contextType: chatEvents.contextType,
     contextId: chatEvents.contextId,
+    firebaseTestLab: chatEvents.firebaseTestLab,
     userMessage: canonicalChatEventUserMessage(),
     modelSelection: canonicalChatInputModelSelection(),
     autonomyBudget: chatEvents.autonomyBudget,
@@ -336,7 +337,6 @@ const materializeActiveInputPrompt$ = command(
           .limit(1);
     signal.throwIfAborted();
     const templatePrompt = resolveThreadGenerationTemplates({
-      explicit: projection.primaryTemplate,
       explicitTemplates: projection.templates,
       workflowAsSkills: isFeatureEnabled(
         FeatureSwitchKey.WorkflowAsSkills,

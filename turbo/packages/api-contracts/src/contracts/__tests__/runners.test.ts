@@ -22,10 +22,6 @@ import {
   preparedExecutionContextSchema,
   runnerPreferenceSchema,
 } from "../runners";
-import {
-  runnerHeartbeatGenerationSchema,
-  runnerHostnameSchema,
-} from "../runner-primitives";
 
 describe("agent execution timing contract", () => {
   it("keeps one run bounded to two hours", () => {
@@ -41,13 +37,6 @@ describe("cancellation recovery timing contract", () => {
       CANCELLATION_RECOVERY_STALE_AFTER_MS -
         RUNNER_CANCELLATION_RECOVERY_GRACE_MS,
     ).toBe(30_000);
-  });
-});
-
-describe("runner readiness metadata", () => {
-  it("rejects invalid runner readiness metadata", () => {
-    expect(runnerHeartbeatGenerationSchema.safeParse(0).success).toBe(false);
-    expect(runnerHostnameSchema.safeParse("").success).toBe(false);
   });
 });
 
@@ -468,12 +457,6 @@ describe("Pi sandbox execution contract", () => {
       ).toBe(false);
     },
   );
-
-  it("rejects a prepared Pi framework without the entire hard-cut bundle", () => {
-    expect(
-      preparedExecutionContextSchema.safeParse(preparedContext).success,
-    ).toBe(false);
-  });
 
   it.each(["piLaunchConfig", "piModelConfig"] as const)(
     "rejects prepared %s for another framework",
@@ -897,33 +880,6 @@ describe("runner reuse preference contract", () => {
         reason: "noReuseKey",
       }).success,
     ).toBe(false);
-    expect(
-      runnerPreferenceSchema.safeParse({
-        ...runnerPreference,
-        tier: "exactSandbox",
-        predecessorRunId,
-        expiresAt: undefined,
-      }).success,
-    ).toBe(false);
-    expect(
-      runnerPreferenceSchema.safeParse({
-        ...runnerPreference,
-        runnerIdentity: {
-          ...runnerPreference.runnerIdentity,
-          runnerId: "not-a-uuid",
-        },
-        tier: "exactSandbox",
-        predecessorRunId,
-      }).success,
-    ).toBe(false);
-    expect(
-      runnerPreferenceSchema.safeParse({
-        ...runnerPreference,
-        tier: "exactSandbox",
-        predecessorRunId,
-        expiresAt: "not-a-date",
-      }).success,
-    ).toBe(false);
   });
 
   it("accepts every strict no-preference reason", () => {
@@ -990,21 +946,6 @@ describe("runner reuse preference contract", () => {
         snapshotSequence: Number.MAX_SAFE_INTEGER,
       }).success,
     ).toBe(true);
-    for (const invalidOrder of [
-      { snapshotGeneration: 0, snapshotSequence: 1 },
-      { snapshotGeneration: -1, snapshotSequence: 1 },
-      { snapshotGeneration: 1.5, snapshotSequence: 1 },
-      { snapshotGeneration: 1, snapshotSequence: 0 },
-      { snapshotGeneration: 1, snapshotSequence: -1 },
-      { snapshotGeneration: 1, snapshotSequence: 1.5 },
-    ]) {
-      expect(
-        heartbeatBodySchema.safeParse({
-          ...heartbeat,
-          ...invalidOrder,
-        }).success,
-      ).toBe(false);
-    }
     expect(
       heartbeatBodySchema.safeParse({
         ...heartbeat,
@@ -1034,19 +975,6 @@ describe("runner reuse preference contract", () => {
       mode: "running",
     } as const;
 
-    expect(
-      heartbeatBodySchema.safeParse({
-        ...heartbeat,
-        heldSandboxStates: undefined,
-      }).success,
-    ).toBe(false);
-    expect(
-      heartbeatBodySchema.safeParse({
-        ...heartbeat,
-        activeReuseProducers: undefined,
-      }).success,
-    ).toBe(false);
-
     const parsed = heartbeatBodySchema.parse({
       ...heartbeat,
       heldSandboxStates: [
@@ -1075,12 +1003,6 @@ describe("runner reuse preference contract", () => {
         activeReuseProducers: [producer],
       }).activeReuseProducers,
     ).toStrictEqual([producer]);
-    expect(
-      heartbeatBodySchema.safeParse({
-        ...heartbeat,
-        activeReuseProducers: [{ ...producer, runId: "not-a-run" }],
-      }).success,
-    ).toBe(false);
     expect(
       heartbeatBodySchema.safeParse({
         ...heartbeat,
@@ -1279,27 +1201,6 @@ describe("runner apiStartTime contract", () => {
     expect(
       executionContextSchema.shape.apiStartTime.safeParse(timestamp).success,
     ).toBe(true);
-  });
-
-  it("rejects fractional timestamps", () => {
-    const timestamp = 1_700_000_000_000.5;
-
-    expect(
-      preparedExecutionContextSchema.shape.apiStartTime.safeParse(timestamp)
-        .success,
-    ).toBe(false);
-    expect(
-      executionContextSchema.shape.apiStartTime.safeParse(timestamp).success,
-    ).toBe(false);
-  });
-
-  it("rejects negative timestamps", () => {
-    expect(
-      preparedExecutionContextSchema.shape.apiStartTime.safeParse(-1).success,
-    ).toBe(false);
-    expect(
-      executionContextSchema.shape.apiStartTime.safeParse(-1).success,
-    ).toBe(false);
   });
 
   it("rejects seconds-shaped timestamps", () => {

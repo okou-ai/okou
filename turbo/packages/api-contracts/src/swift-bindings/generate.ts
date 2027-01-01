@@ -1258,7 +1258,7 @@ export function renderSwiftRoutes(
   ].join("\n")}\n`;
 }
 
-export async function generateSwiftBindings(
+async function generateSwiftBindings(
   outputDirectory = generatedSwiftDirectory,
   domainDirectory = generatedSwiftDomainDirectory,
   fixtureDirectory = generatedIosFixtureDirectory,

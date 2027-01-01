@@ -797,5 +797,3 @@ test("a recipient can open the shared desktop and terminal without agent permiss
     );
   }
 });
-
-/** Its first approval fails. The directory follows `policy` as it changes. */

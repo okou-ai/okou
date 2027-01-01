@@ -1,5 +1,4 @@
 import {
-  buildGenerationTemplatePrompt,
   buildGenerationTemplatesPrompt,
   type LiveGenerationTemplate,
 } from "./generation-template-prompt";
@@ -12,19 +11,13 @@ import {
  * message that doesn't reattach a template has no guidance.
  */
 export function resolveThreadGenerationTemplates(args: {
-  readonly explicit: LiveGenerationTemplate | null | undefined;
-  readonly explicitTemplates?: readonly LiveGenerationTemplate[];
+  readonly explicitTemplates: readonly LiveGenerationTemplate[];
   readonly includeManagedImageInstructions: boolean;
   readonly workflowAsSkills: boolean;
 }): string {
-  const options = {
+  const built = buildGenerationTemplatesPrompt(args.explicitTemplates, {
     includeManagedImageInstructions: args.includeManagedImageInstructions,
     workflowAsSkills: args.workflowAsSkills,
-  };
-  const explicitTemplates = args.explicitTemplates ?? [];
-  const built =
-    explicitTemplates.length > 0
-      ? buildGenerationTemplatesPrompt(explicitTemplates, options)
-      : buildGenerationTemplatePrompt(args.explicit, options);
+  });
   return built.status === "resolved" ? built.prompt : "";
 }

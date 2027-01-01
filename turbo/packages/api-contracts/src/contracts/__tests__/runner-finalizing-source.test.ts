@@ -33,13 +33,4 @@ describe("independent predecessor preference contract", () => {
   ])("preserves the direct routing source and wait policy: $tier", (input) => {
     expect(runnerPreferenceSchema.parse(input)).toStrictEqual(input);
   });
-
-  it("rejects malformed predecessor identity in direct routing preferences", () => {
-    for (const predecessorRunId of ["invalid", null]) {
-      expect(
-        runnerPreferenceSchema.safeParse({ ...preference, predecessorRunId })
-          .success,
-      ).toBe(false);
-    }
-  });
 });

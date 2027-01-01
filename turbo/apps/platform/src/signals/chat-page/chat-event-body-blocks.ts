@@ -37,7 +37,6 @@ export function planChatEventBody(
     chatActionContext: {
       ...chatActionContext,
       eventId,
-      streaming: body.streaming,
     },
   });
 }

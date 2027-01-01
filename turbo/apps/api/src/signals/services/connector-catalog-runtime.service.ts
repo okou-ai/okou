@@ -12,10 +12,8 @@ import type {
   ConnectorAuthMethodId,
   ConnectorSlug,
 } from "@okouai/api-contracts/contracts/connector-identity";
-import {
-  getConnectorAuthProviderRegistrationCapabilities,
-  type ConnectorAuthProviderRegistrationCapability,
-} from "@okouai/connectors/auth-providers";
+import { getConnectorAuthProviderRegistrationCapabilities } from "@okouai/connectors/auth-providers";
+import type { ConnectorAuthProviderRegistrationCapability } from "@okouai/connectors/auth-providers/registration-capability";
 import {
   CONNECTOR_PLATFORM_SECRET_NAMES,
   type ConnectorAccessConfig,

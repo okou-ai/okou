@@ -2,7 +2,7 @@ import { connectorAuthCodeGrantCallbackOrigin } from "@okouai/connectors/connect
 import type { ConnectorAuthMethodRuntimeConfig } from "@okouai/connectors/connector-config";
 
 import { env } from "../../lib/env";
-import { getOAuthApiOrigin } from "../../lib/oauth-origin";
+import { getApiCallbackOrigin } from "../../lib/oauth-origin";
 
 export function getBuiltinConnectorOAuthCallbackUrlForMethod(args: {
   readonly request: Request;
@@ -27,7 +27,7 @@ export function getBuiltinConnectorOAuthCallbackUrlForMethod(args: {
   }
   return new URL(
     `/api/connectors/${encodeURIComponent(args.connectorSlug)}/callback`,
-    getOAuthApiOrigin(args.request),
+    getApiCallbackOrigin(),
   ).toString();
 }
 
@@ -38,5 +38,5 @@ export function getBuiltinConnectorOpenIdCallbackOriginForMethod(args: {
   if (args.method.grant.kind !== "openid-auth") {
     throw new Error("OpenID connector method required");
   }
-  return getOAuthApiOrigin(args.request);
+  return getApiCallbackOrigin();
 }

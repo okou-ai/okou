@@ -30,8 +30,8 @@ const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 
 function member(
   orgId = `org_${randomUUID()}`,
-  userId = `user_${randomUUID()}`,
 ): ApiTestUser & { readonly orgId: string } {
+  const userId = `user_${randomUUID()}`;
   return {
     userId,
     orgId,

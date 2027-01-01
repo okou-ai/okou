@@ -21,7 +21,7 @@ import {
 import { connectorCompletedOperationResponseSchema } from "../contracts/connector-schemas";
 import { customConnectorIconDataUrlSchema } from "./custom-connector-icon";
 
-export const CUSTOM_CONNECTOR_INJECTION_TEMPLATE_MAX_CHARS = 2_048;
+const CUSTOM_CONNECTOR_INJECTION_TEMPLATE_MAX_CHARS = 2_048;
 
 export const CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES = {
   AUTHENTICATION_RESPONSE_INVALID: "MCP_OAUTH_AUTHENTICATION_RESPONSE_INVALID",
@@ -239,14 +239,14 @@ const customConnectorAutomaticResponseSchema = object({
     }),
   );
 
-export const customConnectorHttpAuthResponseSchema = union([
+const customConnectorHttpAuthResponseSchema = union([
   customConnectorNoAuthResponseSchema,
   customConnectorManualAuthResponseSchema,
   customConnectorCustomOAuthResponseSchema,
   customConnectorManagedOAuthResponseSchema,
 ]);
 
-export const customConnectorHttpResponseCoreSchema =
+const customConnectorHttpResponseCoreSchema =
   customConnectorResponseBaseSchema.extend({
     kind: literal("http"),
     prefixTemplates: array(string()),
@@ -257,7 +257,7 @@ export const customConnectorHttpResponseSchema = intersection(
   customConnectorHttpAuthResponseSchema,
 );
 
-export const customConnectorMcpResponseCoreSchema =
+const customConnectorMcpResponseCoreSchema =
   customConnectorResponseBaseSchema.extend({
     kind: literal("mcp"),
     endpoint: string().min(1),
@@ -266,7 +266,7 @@ export const customConnectorMcpResponseCoreSchema =
     permissionBundleRef: zNull().optional(),
   });
 
-export const customConnectorMcpAuthResponseSchema = union([
+const customConnectorMcpAuthResponseSchema = union([
   customConnectorNoAuthResponseSchema,
   customConnectorManualAuthResponseSchema,
   customConnectorCustomOAuthResponseSchema,

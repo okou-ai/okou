@@ -281,9 +281,6 @@ describe("POST /api/integrations/slack/connect/switch", () => {
       [202],
     );
 
-    expect(slackConnectContract.switchAccount.path).toBe(
-      "/api/integrations/slack/connect/switch",
-    );
     const authorization = new URL(switched.body.authorizationUrl);
     expect(authorization.pathname).toBe("/api/slack/oauth/connect");
     expect(authorization.searchParams.get("connectorState")).toBeTruthy();

@@ -6,9 +6,8 @@ import { eq } from "drizzle-orm";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, queryOf } from "../context/request";
-import { request$ } from "../context/hono";
 import { db$ } from "../external/db";
-import { getOAuthApiOrigin } from "../../lib/oauth-origin";
+import { getApiCallbackOrigin } from "../../lib/oauth-origin";
 import { buildSlackConnectorOAuthStartUrl } from "../services/slack-connector-oauth-state";
 import { slackConnectStatus } from "../services/slack-connect.service";
 import { decryptPersistentSecretValue } from "../services/crypto.utils";
@@ -91,7 +90,7 @@ const startConnectorOAuth$ = command(
       status: 202 as const,
       body: {
         authorizationUrl: buildSlackConnectorOAuthStartUrl(
-          getOAuthApiOrigin(get(request$).raw),
+          getApiCallbackOrigin(),
           {
             flow: args.flow,
             orgId: auth.orgId,

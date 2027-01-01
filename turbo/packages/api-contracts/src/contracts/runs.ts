@@ -9,7 +9,6 @@ import {
 } from "zod";
 
 import {
-  runningTaskSchema,
   concurrencyMemberUsageSchema,
   concurrencyInfoSchema,
   queueResponseSchema,
@@ -17,7 +16,7 @@ import {
 
 // Stored in Postgres `integer` columns. Keep request validation aligned with
 // the DB range so malformed sandbox payloads fail as 400s instead of DB errors.
-export const MAX_EVENT_SEQUENCE_NUMBER = 2_147_483_647;
+const MAX_EVENT_SEQUENCE_NUMBER = 2_147_483_647;
 export const eventSequenceNumberSchema = number()
   .int()
   .nonnegative()
@@ -26,7 +25,7 @@ export const eventSequenceNumberSchema = number()
 /**
  * All valid run status values
  */
-export const ALL_RUN_STATUSES = [
+const ALL_RUN_STATUSES = [
   "queued",
   "pending",
   "running",
@@ -70,9 +69,6 @@ export {
   runStatusSchema,
   cancelRunResponseSchema,
   runResultSchema,
-  runningTaskSchema,
-  concurrencyMemberUsageSchema,
-  concurrencyInfoSchema,
   queueResponseSchema,
 };
 

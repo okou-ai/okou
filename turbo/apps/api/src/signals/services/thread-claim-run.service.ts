@@ -2389,6 +2389,7 @@ export function createThreadClaimRunObjects(
                 runId: result.admittedLaunch.run.id,
                 sourceEventId: context.head.id,
                 dispatchPath: "queued-claim",
+                firebaseTestLab: input.context.inputEvent.firebaseTestLab,
                 templates: record.templates,
               },
               signal,
@@ -2794,7 +2795,7 @@ interface ThreadRunPersistenceArgs {
 interface ThreadRunPersistenceContext {
   readonly provisionalTitle?: string;
   readonly inputEvent: LoadedChatEventReplacementTarget &
-    Pick<PickedThreadInputEvent, "modelSelection"> & {
+    Pick<PickedThreadInputEvent, "modelSelection" | "firebaseTestLab"> & {
       readonly userMessage: ChatEventUserMessage;
     };
   readonly content: ThreadRunContent;

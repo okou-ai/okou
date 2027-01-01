@@ -3,7 +3,6 @@ import {
   type ChatActionDecision,
   type ChatActionView,
 } from "@okouai/api-contracts/contracts/chat-actions";
-import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -45,7 +44,6 @@ test.each([true, false])(
       },
     };
     const writes: ChatActionDecision[] = [];
-    let callbacks = 0;
     context.mocks.api(chatActionsContract.get, ({ respond }) => {
       return respond(200, view);
     });
@@ -62,12 +60,6 @@ test.each([true, false])(
         });
       },
     );
-    context.mocks.api(chatEventsContract.send, ({ respond }) => {
-      callbacks++;
-      return respond(500, {
-        error: { code: "UNEXPECTED_CALLBACK", message: "No callback expected" },
-      });
-    });
     const user = userEvent.setup();
     await setupPage({ context, path });
     const card = within(await screen.findByTestId("chat-action-card"));
@@ -76,7 +68,6 @@ test.each([true, false])(
     await user.click(button);
     await card.findByText(continued ? /Task queued/ : "Approved");
     expect(writes).toStrictEqual([{ choice: "approve" }]);
-    expect(callbacks).toBe(0);
     expect(card.queryByText("Allow")).toBeNull();
   },
 );

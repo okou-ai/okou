@@ -3,7 +3,7 @@ import { observeClientOperation } from "../../lib/client-telemetry.ts";
 import { now } from "../../lib/time.ts";
 import { runIndexedDbTransaction } from "./indexeddb-client.ts";
 
-interface Owner {
+export interface Owner {
   readonly userId: string;
   readonly orgId: string;
 }

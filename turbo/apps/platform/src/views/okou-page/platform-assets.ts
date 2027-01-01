@@ -46,6 +46,9 @@ export const channelIosAppIllustrationImg = platformStaticAssetUrl(
 export const computerUseInstallIllustrationImg = pageAssetUrl(
   "assets/computer-use-install-sign-in-fc9dc6a4897f.webp",
 );
+export const deviceOfflineImg = pageAssetUrl(
+  "assets/device-offline-scene-9350aa22da01.webp",
+);
 export const noConnectorImg = pageAssetUrl(
   "assets/empty-connector-scene-84a9bc8692bb.webp",
 );

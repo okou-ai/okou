@@ -11,13 +11,8 @@ import {
 
 export {
   hostWorkspaceTargetSchema,
-  workspaceFileEntryKindSchema,
-  workspaceFileSearchItemSchema,
   workspaceFileSearchResponseSchema,
-  workspaceNameSchema,
   workspaceSkillSchema,
-  workspaceSkillScopeSchema,
-  workspaceSummarySchema,
   type HostWorkspaceTarget,
   type WorkspaceFileSearchResponse,
   type WorkspaceSkill,

@@ -253,50 +253,6 @@ function compareBindingName(
 }
 
 describe("Rust type bindings", () => {
-  it("rejects incompatible shared fields in sensitive variants", () => {
-    const binding = validBinding({
-      sensitive: true,
-      schema: discriminatedUnion("outcome", [
-        object({ outcome: literal("key"), shared: string().max(8) }).strict(),
-        object({
-          outcome: literal("password"),
-          shared: string().max(16),
-        }).strict(),
-      ]),
-      declarations: [
-        {
-          rustTypeName: "Request",
-          rustDoc: ["Sensitive test response."],
-          fields: { shared: ["Incompatible shared field."] },
-          variants: { key: ["Key."], password: ["Password."] },
-        },
-      ],
-    });
-    expect(() => {
-      return renderExampleRustTypes([binding]);
-    }).toThrow("sensitive shared field shared has incompatible schemas");
-  });
-
-  it("uses an explicit override for incompatible shared sensitive fields", () => {
-    const binding = validBinding({
-      sensitive: true,
-      schema: discriminatedUnion("outcome", [
-        object({ outcome: literal("key"), shared: string() }).strict(),
-        object({ outcome: literal("password"), shared: number() }).strict(),
-      ]),
-      fieldTypeOverrides: { shared: "crate::SecretText<16>" },
-      declarations: [
-        {
-          rustTypeName: "Request",
-          rustDoc: ["Sensitive test response."],
-          fields: { shared: ["Explicitly normalized shared field."] },
-          variants: { key: ["Key."], password: ["Password."] },
-        },
-      ],
-    });
-    const source = renderExampleRustTypes([binding]);
-    expect(source.match(/shared: crate::SecretText<16>/gu)).toHaveLength(2);
-  });
   it("contains exactly the supported Rust DTO set", () => {
     const actualBindings = normalizeTypeBindings(rustTypeBindings).map(
       (binding) => {

@@ -150,6 +150,7 @@
       },
       "recents": "Recenti",
       "recentsEmpty": "Nessuna chat recente",
+      "resizeAgents": "Ridimensiona l'area degli agenti",
       "resizeChatList": "Ridimensiona l'elenco chat",
       "resizeRecents": "Ridimensiona le chat recenti",
       "searchWorkspace": "Cerca nell'area di lavoro",
@@ -3456,7 +3457,7 @@
     "quantity_many": "{{count}} Computer Okou",
     "quantity_other": "{{count}} Computer Okou",
     "queued": "L’attività è in coda e inizierà automaticamente appena si libera un computer.",
-    "reconnect": "Verifica che il dispositivo sia attivo e connesso a Internet e che Okou sia in esecuzione. Se è in corso un aggiornamento, il dispositivo potrebbe impiegare qualche minuto per tornare online.",
+    "reconnect": "Verifica che il dispositivo sia attivo e connesso a Internet e che Okou sia in esecuzione. Se è in corso un aggiornamento, il dispositivo tornerà online automaticamente tra qualche minuto.",
     "rule": "Ogni attività usa un computer cloud fino al completamento.",
     "scopeHint": "Qui appaiono solo le chat attive recenti. Altre attività potrebbero ancora usare un computer.",
     "settings": "Computer",
@@ -4234,12 +4235,10 @@
         "slackInstalled": "Slack installato correttamente",
         "slackPermissionsUpdated": "Autorizzazioni aggiornate",
         "slackUninstalled": "Slack area di lavoro disinstallata",
-        "slackUpdated": "Slack aggiornato",
         "teamsConnected": "Microsoft Teams si è connesso correttamente",
         "teamsDisconnected": "Disconnesso da Microsoft Teams",
         "teamsInstalled": "Microsoft Teams è stato installato correttamente",
         "teamsUninstalled": "Integrazione di Microsoft Teams disinstallata",
-        "teamsUpdated": "Microsoft Teams aggiornato",
         "telegramDisconnected": "Telegram account disconnesso"
       },
       "works": {
@@ -4844,7 +4843,6 @@
     "check": "Controlla di nuovo",
     "choose": "Scegli un agente per {{computer}}.",
     "confirm": "Terminare {{name}} su questo computer? Le attività in corso verranno interrotte.",
-    "connectHint": "Collega un computer per eseguire un agente di programmazione.",
     "create": "Nuova sessione",
     "cwd": "Cartella di lavoro",
     "done": "Pronto",
@@ -4889,9 +4887,7 @@
     "start": "Avvia sessione",
     "title": "Agente",
     "unavailable": "Impossibile aprire la sessione. Controlla il menu Agente prima di riprovare.",
-    "working": "In corso",
-    "workOnFiles": "Lavora sui file locali",
-    "workOnFilesHint": "Usa Codex o Claude Code per controllare e modificare i file sul computer."
+    "working": "In corso"
   },
   "markdown": {
     "tableExport": {
@@ -6089,6 +6085,7 @@
     "memory": "Memoria",
     "moreOptions": "Altre opzioni per {{name}}",
     "name": "Nome del dispositivo",
+    "new": "Nuovo",
     "newDesktop": "Nuovo desktop",
     "noAgents": "Nessun agente locale",
     "noConnections": "Nessuna connessione",
@@ -6104,6 +6101,7 @@
     "renameDevice": "Rinomina dispositivo",
     "retry": "Riprova",
     "revocationPending": "Revoca in sospeso. Riprova per confermare la chiusura delle connessioni.",
+    "running": "In esecuzione",
     "save": "Salva",
     "saveFailed": "Impossibile salvare la modifica al dispositivo.",
     "serviceLabels": {

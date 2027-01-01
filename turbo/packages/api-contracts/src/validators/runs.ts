@@ -4,7 +4,7 @@ import { orgTierSchema } from "../contracts/orgs";
 /**
  * Running task schema — shows currently executing runs
  */
-export const runningTaskSchema = object({
+const runningTaskSchema = object({
   runId: string().nullable(),
   userEmail: string(),
   startedAt: string().nullable(),

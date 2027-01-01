@@ -61,7 +61,6 @@ import { builtinConnectorsRoutes } from "../connectors";
 import { builtinConnectorsAutomaticRoutes } from "../connectors-automatic";
 import { customConnectorsRoutes } from "../custom-connectors";
 import { customConnectorsDeleteRoutes } from "../custom-connectors-delete";
-import { customConnectorsGetRoutes } from "../custom-connectors-get";
 import { customConnectorOAuth2Routes } from "../custom-connectors-oauth2";
 import { customConnectorProposalRoutes } from "../custom-connectors-proposal";
 import { customConnectorsUpdateRoutes } from "../custom-connectors-update";
@@ -75,7 +74,6 @@ import { userModelPreferenceRoutes } from "../user-model-preference";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentFirewallAuthRoutes } from "../webhooks-agent-firewall-auth";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
-import { webhooksStripeRoutes } from "../webhooks-stripe";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
@@ -142,7 +140,6 @@ const app = setupApp({
     ...builtinConnectorsRoutes,
     ...builtinConnectorsAutomaticRoutes,
     ...customConnectorsRoutes,
-    ...customConnectorsGetRoutes,
     ...customConnectorsUpdateRoutes,
     ...customConnectorsDeleteRoutes,
     ...customConnectorsValuesSetRoutes,
@@ -157,7 +154,6 @@ const app = setupApp({
     ...webhooksAgentCompleteRoutes,
     ...webhooksAgentFirewallAuthRoutes,
     ...webhooksClerkRoutes,
-    ...webhooksStripeRoutes,
   ],
 });
 
@@ -194,38 +190,29 @@ function officialRunnerHeaders() {
   };
 }
 
-function signIn(
-  actor: ApiTestUser,
-  directoryActors: readonly ApiTestUser[] = [actor],
-) {
+function signIn(actor: ApiTestUser) {
   routeMocks.clerk.session(actor.userId, actor.orgId, actor.orgRole);
-  mockClerkUsers(
-    context,
-    directoryActors.map((member) => {
-      const emailId = `email_${member.userId}`;
-      return {
-        id: member.userId,
-        emailAddresses: [{ id: emailId, emailAddress: member.email }],
-        primaryEmailAddressId: emailId,
-        firstName: "BDD",
-        lastName: "Connector",
-      };
-    }),
-  );
-  const memberships = directoryActors.flatMap((member) => {
-    if (!member.orgId) {
-      return [];
-    }
-    return [
-      {
-        id: `membership-${member.userId}-${member.orgId}`,
-        createdAt: Date.parse("2020-01-01T00:00:00.000Z"),
-        role: member.orgRole ?? "org:admin",
-        organization: { id: member.orgId },
-        publicUserData: { userId: member.userId },
-      },
-    ];
-  });
+  const emailId = `email_${actor.userId}`;
+  mockClerkUsers(context, [
+    {
+      id: actor.userId,
+      emailAddresses: [{ id: emailId, emailAddress: actor.email }],
+      primaryEmailAddressId: emailId,
+      firstName: "BDD",
+      lastName: "Connector",
+    },
+  ]);
+  const memberships = actor.orgId
+    ? [
+        {
+          id: `membership-${actor.userId}-${actor.orgId}`,
+          createdAt: Date.parse("2020-01-01T00:00:00.000Z"),
+          role: actor.orgRole ?? "org:admin",
+          organization: { id: actor.orgId },
+          publicUserData: { userId: actor.userId },
+        },
+      ]
+    : [];
   context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
     data: memberships,
   });
@@ -245,12 +232,7 @@ function stateOf(authorizationUrl: string): string {
   return state;
 }
 
-function mockCloudflareConnectorOAuth(
-  options: {
-    readonly accountId?: string;
-    readonly email?: string;
-  } = {},
-) {
+function mockCloudflareConnectorOAuth() {
   mockOptionalEnv("CLOUDFLARE_OAUTH_CLIENT_ID", "cf-bdd-client-id");
   mockOptionalEnv("CLOUDFLARE_OAUTH_CLIENT_SECRET", "cf-bdd-client-secret");
   server.use(
@@ -265,8 +247,8 @@ function mockCloudflareConnectorOAuth(
     }),
     http.get("https://dash.cloudflare.com/oauth2/userinfo", () => {
       return HttpResponse.json({
-        sub: options.accountId ?? `cf-user-${randomUUID()}`,
-        email: options.email ?? "cloudflare@example.test",
+        sub: `cf-user-${randomUUID()}`,
+        email: "cloudflare@example.test",
         preferred_username: "cloudflare-owner",
       });
     }),
@@ -314,13 +296,9 @@ function expectCustomSyncAvailable(
     readonly target: { readonly kind: string };
     readonly firewall?: {
       readonly sourceId?: string;
-      readonly firewall: {
-        readonly apis: readonly { readonly base: string }[];
-      };
     };
   }[],
   expectedSourceId: string,
-  expectedBase?: string,
 ) {
   const result = results[0];
   expect(result?.state).toBe("available");
@@ -333,9 +311,6 @@ function expectCustomSyncAvailable(
     throw new Error("Expected available custom sync result");
   }
   expect(result.firewall.sourceId).toBe(expectedSourceId);
-  if (expectedBase !== undefined) {
-    expect(result.firewall.firewall.apis[0]?.base).toBe(expectedBase);
-  }
 }
 
 interface TrackedRun {

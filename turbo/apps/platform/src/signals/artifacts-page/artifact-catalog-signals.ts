@@ -190,7 +190,6 @@ export const cancelArtifactCatalogQuery$ = command(({ set }) => {
   set(internalPreviewTrigger$, null);
   set(pageCatalog.cancelQuery$);
 });
-export const reloadArtifactCatalog$ = pageCatalog.reload$;
 
 export const retryArtifactCatalog$ = retryDirectory$;
 

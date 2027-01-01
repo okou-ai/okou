@@ -1,10 +1,12 @@
 import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
+import { classifyMessageArtifact } from "@okouai/api-contracts/validators/message-artifact";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { resolveArtifactImageTransformOrigin } from "./platform-host.ts";
+import { authenticatedWebFile } from "./message-url.ts";
 import { isSafeMediaUrl } from "./media-url.ts";
 
 export interface MediaQuote {
-  readonly kind: "image" | "site";
+  readonly kind: "image" | "video" | "site";
   readonly label: string;
   readonly url: string;
   readonly thumbnail?: string;
@@ -44,10 +46,17 @@ export function mediaQuotes(item: {
     if (!match || !isSafeMediaUrl(match[3])) {
       return;
     }
+    const url = match[3];
+    const filename =
+      authenticatedWebFile(url)?.filename ?? url.split(/[?#]/u)[0];
     result.push({
-      kind: match[1] ? "image" : "site",
+      kind: match[1]
+        ? "image"
+        : classifyMessageArtifact({ filename }) === "video"
+          ? "video"
+          : "site",
       label: match[2],
-      url: match[3],
+      url,
     });
   }
   return result;

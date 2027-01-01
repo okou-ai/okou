@@ -28,7 +28,7 @@ export const getStartedQuestKeySchema = zEnum([
 ]);
 export type GetStartedQuestKey = zInfer<typeof getStartedQuestKeySchema>;
 
-export const getStartedClaimStatusSchema = zEnum([
+const getStartedClaimStatusSchema = zEnum([
   "pending",
   "reviewing",
   "granted",
@@ -56,7 +56,7 @@ const progressSchema = object({
 });
 export type GetStartedProgress = zInfer<typeof progressSchema>;
 
-export const getStartedStatusSchema = object({
+const getStartedStatusSchema = object({
   serverNow: iso.datetime(),
   nextResetAt: iso.datetime(),
   claimedToday: boolean(),
@@ -83,7 +83,7 @@ export const getStartedStatusSchema = object({
 });
 export type GetStartedStatus = zInfer<typeof getStartedStatusSchema>;
 
-export const dailyCheckinStatusSchema = object({
+const dailyCheckinStatusSchema = object({
   utcDay: iso.date(),
   checkedInToday: boolean(),
   streak: number().int().nonnegative(),

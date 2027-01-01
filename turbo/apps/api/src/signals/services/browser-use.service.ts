@@ -345,12 +345,12 @@ export class BrowserUseWindowHealthTimeoutError extends BrowserUseProviderError 
   }
 }
 
-export interface BrowserUseUserActionFingerprint {
+interface BrowserUseUserActionFingerprint {
   readonly tagName: "INPUT" | "TEXTAREA" | "SELECT";
   readonly inputType: string;
 }
 
-export interface BrowserUseUserActionTarget {
+interface BrowserUseUserActionTarget {
   readonly backendNodeId: number;
   readonly fingerprint: BrowserUseUserActionFingerprint;
   readonly radioMemberNodeIds?: readonly number[];
@@ -364,7 +364,7 @@ export interface BrowserUseUserActionValidation {
   readonly fields: readonly BrowserUseUserActionTarget[];
 }
 
-export type BrowserUseUserActionValidationFailureCode =
+type BrowserUseUserActionValidationFailureCode =
   | "page_target_not_found"
   | "unsupported_page"
   | "backend_node_not_found"
@@ -1187,7 +1187,7 @@ async function restoreTabUrlsOnSocket(
   );
 }
 
-export type PreparedBrowserUseWindow =
+type PreparedBrowserUseWindow =
   | { readonly kind: "ok"; readonly candidate: BrowserUseWindowCandidate }
   | {
       readonly kind: "error";
@@ -1732,7 +1732,7 @@ function httpPageUrl(value: string): URL | null {
   return url.protocol === "http:" || url.protocol === "https:" ? url : null;
 }
 
-export interface BrowserUseSelectOption {
+interface BrowserUseSelectOption {
   readonly index: number;
   readonly label: string;
   readonly value: string;
@@ -2615,7 +2615,7 @@ export async function validateBrowserUseUserAction(
   );
 }
 
-export interface BrowserUseUserActionApplyField extends BrowserUseInputNode {
+interface BrowserUseUserActionApplyField extends BrowserUseInputNode {
   readonly fingerprint: BrowserUseUserActionFingerprint;
   readonly radioMemberNodeIds?: readonly number[];
   readonly required?: boolean;

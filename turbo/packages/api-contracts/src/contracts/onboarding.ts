@@ -22,7 +22,6 @@ import {
 export {
   onboardingIndustrySchema,
   ONBOARDING_INDUSTRY_IDS,
-  onboardingSubscriptionProviderSchema,
   ONBOARDING_RECOMMENDATION_CONNECTOR_SLUGS,
   onboardingRecommendationLocaleSchema,
 } from "../validators/onboarding";
@@ -52,7 +51,7 @@ export type OnboardingRecommendationConnectorSlug =
   (typeof ONBOARDING_RECOMMENDATION_CONNECTOR_SLUGS)[number];
 
 /** Earlier API versions included this in saved recommendations and responses. */
-export const onboardingUserProfileSchema = object({
+const onboardingUserProfileSchema = object({
   overview: string().trim().min(1).max(240),
   professionalIdentity: array(string().trim().min(1).max(180)).max(3),
   communicationStyle: array(string().trim().min(1).max(180)).max(3),
@@ -75,21 +74,18 @@ const onboardingRecommendationJobSchema = object({
   jobId: uuid(),
 });
 
-export const onboardingRecommendationStatusSchema = discriminatedUnion(
-  "status",
-  [
-    onboardingRecommendationJobSchema.extend({
-      status: zEnum(["pending", "running"]),
-    }),
-    onboardingRecommendationJobSchema.extend({
-      status: literal("completed"),
-      recommendation: onboardingRecommendationSchema,
-    }),
-    onboardingRecommendationJobSchema.extend({
-      status: literal("failed"),
-    }),
-  ],
-);
+const onboardingRecommendationStatusSchema = discriminatedUnion("status", [
+  onboardingRecommendationJobSchema.extend({
+    status: zEnum(["pending", "running"]),
+  }),
+  onboardingRecommendationJobSchema.extend({
+    status: literal("completed"),
+    recommendation: onboardingRecommendationSchema,
+  }),
+  onboardingRecommendationJobSchema.extend({
+    status: literal("failed"),
+  }),
+]);
 
 export type OnboardingRecommendationStatus = zInfer<
   typeof onboardingRecommendationStatusSchema

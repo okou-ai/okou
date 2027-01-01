@@ -28,7 +28,6 @@ function workspaceApprovalPayload(
     | "google-workspace-calendar-mcp"
     | "google-workspace-people-mcp"
     | "google-gmail-mcp" = "google-drive",
-  defaultChoice?: string,
 ): ToolConfirmation["payload"] {
   const gmail = source === "google-gmail-mcp";
   const actions = {
@@ -93,7 +92,6 @@ function workspaceApprovalPayload(
         approval_choice: {
           type: "string",
           title,
-          default: defaultChoice,
           enum: persistent
             ? [
                 gmail ? "ALLOW_TOOL_ALWAYS" : "ALLOW_RESOURCE_ALWAYS",

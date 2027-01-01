@@ -42,17 +42,15 @@ export function connectedPersonalCodexProvider(
   };
 }
 
-function accountMenuTrigger(userName = "Alex Rivera"): HTMLElement {
+function accountMenuTrigger(): HTMLElement {
   return within(screen.getByTestId("labeled-nav-rail")).getByLabelText(
-    userName,
+    "Alex Rivera",
   );
 }
 
-function findAccountMenuTrigger(
-  userName = "Alex Rivera",
-): Promise<HTMLElement> {
+function findAccountMenuTrigger(): Promise<HTMLElement> {
   return waitFor(() => {
-    return accountMenuTrigger(userName);
+    return accountMenuTrigger();
   });
 }
 

@@ -7,11 +7,11 @@ import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 import { discordOauthStates } from "@okouai/db/schema/discord-oauth-state";
 import { env } from "../../lib/env";
 import { logger } from "../../lib/log";
-import { getOAuthApiOrigin } from "../../lib/oauth-origin";
+import { getApiCallbackOrigin } from "../../lib/oauth-origin";
 import { now, nowDate } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { request$, setResHeader$ } from "../context/hono";
+import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, queryOf } from "../context/request";
 import { writeDb$ } from "../external/db";
 import {
@@ -191,7 +191,7 @@ const startDiscordOauth$ = command(
     }
     const state = secret();
     const completionToken = secret();
-    const redirectUri = `${getOAuthApiOrigin(get(request$).raw)}${CALLBACK}`;
+    const redirectUri = `${getApiCallbackOrigin()}${CALLBACK}`;
     // A data-modifying CTE and the new attempt commit as one SQL statement.
     // Cleanup remains limited to this owner's expired attempts.
     const expiredAttempts = db.$with("expired_discord_oauth_attempts").as(

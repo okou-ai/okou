@@ -13,7 +13,6 @@ export function suggestionDraft(text: string) {
 
 export function buildSuggestion(
   overrides: {
-    readonly id?: string;
     readonly priority?: number;
     readonly title?: string;
     readonly rationale?: string;
@@ -25,7 +24,7 @@ export function buildSuggestion(
 ): SuggestionCreate {
   const threadId = overrides.threadId ?? null;
   return {
-    id: overrides.id ?? randomUUID(),
+    id: randomUUID(),
     type: "suggestion",
     priority: overrides.priority ?? 0,
     ...(overrides.expiresAt === undefined

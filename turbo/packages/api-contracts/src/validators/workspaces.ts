@@ -11,7 +11,7 @@ import {
 } from "zod";
 import { chatThreadWorkspacePathSchema } from "./chat-threads";
 
-export const workspaceSkillScopeSchema = zEnum(["workspace", "personal"]);
+const workspaceSkillScopeSchema = zEnum(["workspace", "personal"]);
 
 export const workspaceSkillSchema = object({
   name: string().trim().min(1).max(120),
@@ -36,9 +36,9 @@ export const workspaceSummarySchema = object({
 }).strict();
 export type WorkspaceSummary = zInfer<typeof workspaceSummarySchema>;
 
-export const workspaceFileEntryKindSchema = zEnum(["file", "directory"]);
+const workspaceFileEntryKindSchema = zEnum(["file", "directory"]);
 
-export const workspaceFileSearchItemSchema = object({
+const workspaceFileSearchItemSchema = object({
   path: string().min(1).max(4096),
   kind: workspaceFileEntryKindSchema,
 }).strict();

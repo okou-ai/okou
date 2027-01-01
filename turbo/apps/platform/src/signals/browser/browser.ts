@@ -5,7 +5,6 @@ import { CdpFault } from "./cdp/errors.ts";
 import { isImageFailure } from "./viewer/diagnostic.ts";
 import type { ClipboardRecovery } from "./input/clipboard.ts";
 import type { BrowserNavigationAction } from "./navigation/action.ts";
-import type { DisplayState } from "./display/sync.ts";
 import type { DisplaySize } from "./display/geometry.ts";
 import type { ImageRecovery } from "./viewer/image-recovery.ts";
 import type { BrowserRecoveryResult } from "./recovery.ts";
@@ -123,7 +122,6 @@ export interface BrowserSignals {
   readonly frameRate: FrameRateSignals;
   readonly transport$: Computed<ViewerTransport>;
   readonly windowSizeSync$: Computed<WindowSizeSync>;
-  readonly display$: Computed<DisplayState>;
   readonly displayRecovery$: Computed<ViewerError | null>;
   readonly clipboardRecovery$: Computed<ClipboardRecovery | null>;
   readonly tabLayout$: Computed<ReturnType<typeof layoutTabs>>;

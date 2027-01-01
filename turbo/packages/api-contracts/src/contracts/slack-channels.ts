@@ -27,5 +27,3 @@ export const slackChannelsContract = c.router({
     summary: "List Slack channels shared by connected user and bot",
   },
 });
-
-export { slackChannelSchema };

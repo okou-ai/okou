@@ -1,5 +1,60 @@
 # Changelog
 
+## [1.21.21](https://github.com/okou-ai/okou/compare/app-worker-v1.21.20...app-worker-v1.21.21) (2027-01-01)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.5
+    * @okouai/core bumped to 8.1083.4
+
+## [1.21.20](https://github.com/okou-ai/okou/compare/app-worker-v1.21.19...app-worker-v1.21.20) (2027-01-01)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.4
+    * @okouai/core bumped to 8.1083.3
+
+## [1.21.19](https://github.com/okou-ai/okou/compare/app-worker-v1.21.18...app-worker-v1.21.19) (2027-01-01)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.3
+    * @okouai/core bumped to 8.1083.2
+
+## [1.21.18](https://github.com/okou-ai/okou/compare/app-worker-v1.21.17...app-worker-v1.21.18) (2027-01-01)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.2
+    * @okouai/core bumped to 8.1083.1
+
+## [1.21.17](https://github.com/okou-ai/okou/compare/app-worker-v1.21.16...app-worker-v1.21.17) (2026-12-31)
+
+
+### Refactoring
+
+* **app:** remove obsolete worker shell branches and fixtures ([#61913](https://github.com/okou-ai/okou/issues/61913)) ([f401260](https://github.com/okou-ai/okou/commit/f401260868443627426d8639d1ae16bfd6ce1dbe))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.1
+    * @okouai/core bumped to 8.1083.0
+
 ## [1.21.16](https://github.com/okou-ai/okou/compare/app-worker-v1.21.15...app-worker-v1.21.16) (2026-12-31)
 
 

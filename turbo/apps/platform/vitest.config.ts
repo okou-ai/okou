@@ -48,7 +48,7 @@ export default defineConfig({
     css: {
       include: [
         /src\/views\/css\/index\.css\?inline$/u,
-        /(?:artifact-preview|browser-session-card|chat-relation-title|mac-popup|mac-selection|project-row|remote-device-approval|terminal-stream)-fixture\.css(?:\?.*)?$/u,
+        /(?:artifact-preview|browser-session-card|chat-relation-title|mac-popup|mac-selection|project-row|terminal-stream)-fixture\.css(?:\?.*)?$/u,
       ],
     },
     coverage: {

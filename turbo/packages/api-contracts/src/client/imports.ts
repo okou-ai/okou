@@ -239,11 +239,6 @@ export const clientContractImportManifest = [
         imported: "approvalPresentationSchema",
       },
       {
-        name: "chatActionDecisionSchema",
-        source: "validators/chat-actions",
-        imported: "chatActionDecisionSchema",
-      },
-      {
         name: "chatActionDialogSchema",
         source: "validators/chat-actions",
         imported: "chatActionDialogSchema",
@@ -293,11 +288,6 @@ export const clientContractImportManifest = [
         name: "activitySummaryResponseSchema",
         source: "validators/chat-thread-activity-summary",
         imported: "activitySummaryResponseSchema",
-      },
-      {
-        name: "thinkingMessageSchema",
-        source: "validators/chat-thread-activity-summary",
-        imported: "thinkingMessageSchema",
       },
     ],
   },
@@ -382,11 +372,6 @@ export const clientContractImportManifest = [
         imported: "chatThreadEventSchema",
       },
       {
-        name: "chatThreadServiceTierSchema",
-        source: "validators/chat-threads",
-        imported: "chatThreadServiceTierSchema",
-      },
-      {
         name: "chatThreadSnapshotArchiveSchema",
         source: "validators/chat-threads",
         imported: "chatThreadSnapshotArchiveSchema",
@@ -412,16 +397,6 @@ export const clientContractImportManifest = [
         imported: "generationTemplateRequestSchema",
       },
       {
-        name: "illustrationGenerationTemplateRequestSchema",
-        source: "validators/chat-threads",
-        imported: "illustrationGenerationTemplateRequestSchema",
-      },
-      {
-        name: "indicatorSchema",
-        source: "validators/chat-threads",
-        imported: "indicatorSchema",
-      },
-      {
         name: "indicatorsSchema",
         source: "validators/chat-threads",
         imported: "indicatorsSchema",
@@ -432,11 +407,6 @@ export const clientContractImportManifest = [
         imported: "persistedAttachmentSchema",
       },
       {
-        name: "presentationGenerationTemplateRequestSchema",
-        source: "validators/chat-threads",
-        imported: "presentationGenerationTemplateRequestSchema",
-      },
-      {
         name: "userMessageDocumentSchema",
         source: "validators/chat-threads",
         imported: "userMessageDocumentSchema",
@@ -445,26 +415,6 @@ export const clientContractImportManifest = [
         name: "userMessageInputDocumentSchema",
         source: "validators/chat-threads",
         imported: "userMessageInputDocumentSchema",
-      },
-      {
-        name: "userMessageInputPartSchema",
-        source: "validators/chat-threads",
-        imported: "userMessageInputPartSchema",
-      },
-      {
-        name: "userMessagePartSchema",
-        source: "validators/chat-threads",
-        imported: "userMessagePartSchema",
-      },
-      {
-        name: "videoGenerationTemplateRequestSchema",
-        source: "validators/chat-threads",
-        imported: "videoGenerationTemplateRequestSchema",
-      },
-      {
-        name: "websiteGenerationTemplateRequestSchema",
-        source: "validators/chat-threads",
-        imported: "websiteGenerationTemplateRequestSchema",
       },
     ],
   },
@@ -682,19 +632,9 @@ export const clientContractImportManifest = [
         imported: "CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES",
       },
       {
-        name: "CUSTOM_CONNECTOR_INJECTION_TEMPLATE_MAX_CHARS",
-        source: "validators/custom-connectors",
-        imported: "CUSTOM_CONNECTOR_INJECTION_TEMPLATE_MAX_CHARS",
-      },
-      {
         name: "INTEGRATION_MANAGED_CUSTOM_CONNECTOR_PROVIDER_ADAPTERS",
         source: "validators/custom-connectors",
         imported: "INTEGRATION_MANAGED_CUSTOM_CONNECTOR_PROVIDER_ADAPTERS",
-      },
-      {
-        name: "customConnectorFieldKindSchema",
-        source: "validators/custom-connectors",
-        imported: "customConnectorFieldKindSchema",
       },
       {
         name: "customConnectorFieldSchema",
@@ -705,16 +645,6 @@ export const clientContractImportManifest = [
         name: "customConnectorHeaderInjectionSchema",
         source: "validators/custom-connectors",
         imported: "customConnectorHeaderInjectionSchema",
-      },
-      {
-        name: "customConnectorHttpAuthResponseSchema",
-        source: "validators/custom-connectors",
-        imported: "customConnectorHttpAuthResponseSchema",
-      },
-      {
-        name: "customConnectorHttpResponseCoreSchema",
-        source: "validators/custom-connectors",
-        imported: "customConnectorHttpResponseCoreSchema",
       },
       {
         name: "customConnectorHttpResponseSchema",
@@ -732,24 +662,9 @@ export const clientContractImportManifest = [
         imported: "customConnectorManagedStatusSchema",
       },
       {
-        name: "customConnectorMcpAuthResponseSchema",
-        source: "validators/custom-connectors",
-        imported: "customConnectorMcpAuthResponseSchema",
-      },
-      {
-        name: "customConnectorMcpResponseCoreSchema",
-        source: "validators/custom-connectors",
-        imported: "customConnectorMcpResponseCoreSchema",
-      },
-      {
         name: "customConnectorMcpResponseSchema",
         source: "validators/custom-connectors",
         imported: "customConnectorMcpResponseSchema",
-      },
-      {
-        name: "customConnectorMcpTransportSchema",
-        source: "validators/custom-connectors",
-        imported: "customConnectorMcpTransportSchema",
       },
       {
         name: "customConnectorOAuthConfigSchema",
@@ -772,11 +687,6 @@ export const clientContractImportManifest = [
         imported: "customConnectorOAuthTokenEndpointAuthMethodSchema",
       },
       {
-        name: "customConnectorPermissionBundleRefSchema",
-        source: "validators/custom-connectors",
-        imported: "customConnectorPermissionBundleRefSchema",
-      },
-      {
         name: "customConnectorQueryInjectionSchema",
         source: "validators/custom-connectors",
         imported: "customConnectorQueryInjectionSchema",
@@ -785,11 +695,6 @@ export const clientContractImportManifest = [
         name: "customConnectorResponseSchema",
         source: "validators/custom-connectors",
         imported: "customConnectorResponseSchema",
-      },
-      {
-        name: "customConnectorSkillMarkdownSchema",
-        source: "validators/custom-connectors",
-        imported: "customConnectorSkillMarkdownSchema",
       },
       {
         name: "customConnectorSlugSchema",
@@ -1143,16 +1048,6 @@ export const clientContractImportManifest = [
     contracts: ["mailContract"],
     bindings: [
       {
-        name: "mailBounceReasonSchema",
-        source: "validators/mail",
-        imported: "mailBounceReasonSchema",
-      },
-      {
-        name: "mailBounceSchema",
-        source: "validators/mail",
-        imported: "mailBounceSchema",
-      },
-      {
         name: "mailDraftStatusSchema",
         source: "validators/mail",
         imported: "mailDraftStatusSchema",
@@ -1320,11 +1215,6 @@ export const clientContractImportManifest = [
         name: "onboardingRecommendationLocaleSchema",
         source: "validators/user-preferences",
         imported: "userLocaleSchema",
-      },
-      {
-        name: "onboardingSubscriptionProviderSchema",
-        source: "validators/onboarding",
-        imported: "onboardingSubscriptionProviderSchema",
       },
     ],
   },
@@ -1549,18 +1439,7 @@ export const clientContractImportManifest = [
   {
     module: "run-routes",
     contracts: ["runsCancelContract", "runsQueueContract"],
-    bindings: [
-      {
-        name: "runContextResponseSchema",
-        source: "validators/run-routes",
-        imported: "runContextResponseSchema",
-      },
-      {
-        name: "runContextStorageMountSchema",
-        source: "validators/run-routes",
-        imported: "runContextStorageMountSchema",
-      },
-    ],
+    bindings: [],
   },
   {
     module: "run-wss",
@@ -1886,39 +1765,14 @@ export const clientContractImportManifest = [
         imported: "hostWorkspaceTargetSchema",
       },
       {
-        name: "workspaceFileEntryKindSchema",
-        source: "validators/workspaces",
-        imported: "workspaceFileEntryKindSchema",
-      },
-      {
-        name: "workspaceFileSearchItemSchema",
-        source: "validators/workspaces",
-        imported: "workspaceFileSearchItemSchema",
-      },
-      {
         name: "workspaceFileSearchResponseSchema",
         source: "validators/workspaces",
         imported: "workspaceFileSearchResponseSchema",
       },
       {
-        name: "workspaceNameSchema",
-        source: "validators/workspaces",
-        imported: "workspaceNameSchema",
-      },
-      {
         name: "workspaceSkillSchema",
         source: "validators/workspaces",
         imported: "workspaceSkillSchema",
-      },
-      {
-        name: "workspaceSkillScopeSchema",
-        source: "validators/workspaces",
-        imported: "workspaceSkillScopeSchema",
-      },
-      {
-        name: "workspaceSummarySchema",
-        source: "validators/workspaces",
-        imported: "workspaceSummarySchema",
       },
     ],
   },

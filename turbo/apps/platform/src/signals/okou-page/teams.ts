@@ -95,7 +95,6 @@ export const teamsClient$ = computed(async (get) => {
   assertCurrent();
   return {
     assertCurrent,
-    identity,
     client: createClient(teamsConnectContract, {
       getTokenGuard: () => {
         assertCurrent();
@@ -161,13 +160,7 @@ function toastTeamsStatusChange(
         return $.connectors.providerSettings.toasts.teamsDisconnected;
       }),
     );
-    return;
   }
-  toast.success(
-    i18n.t(($) => {
-      return $.connectors.providerSettings.toasts.teamsUpdated;
-    }),
-  );
 }
 
 const showTeamsUninstallDialogState$ = state(false);

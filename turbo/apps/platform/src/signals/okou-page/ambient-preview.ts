@@ -7,7 +7,7 @@ const playerOrigin = new URL(PRESENTATION_EMBED_ASSET_BASE).origin;
 export type AmbientAction =
   "pause" | "background" | "previous" | "next" | "first" | "last";
 
-interface AmbientState {
+export interface AmbientState {
   readonly background: boolean;
   readonly page: number;
 }

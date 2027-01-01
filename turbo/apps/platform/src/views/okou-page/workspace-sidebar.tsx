@@ -1,4 +1,3 @@
-import { AgentShortcuts } from "./agent-launcher.tsx";
 import {
   Button,
   cn,
@@ -16,15 +15,7 @@ import {
   getShortcutParts,
 } from "@okouai/ui";
 import { useGet, useSet, useLastResolved } from "ccstate-react";
-import {
-  Bot,
-  Check,
-  ListFilter,
-  Monitor,
-  Package,
-  Plug,
-  X,
-} from "lucide-react";
+import { Check, ListFilter, Monitor, Package, Plug, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { IN_VITEST } from "../../env.ts";
 import {
@@ -93,7 +84,6 @@ import {
 
 const icons = Object.freeze({
   chats: OkouLogomark,
-  agents: Bot,
   devices: Monitor,
   connectors: Plug,
   artifacts: Package,
@@ -101,11 +91,10 @@ const icons = Object.freeze({
 
 // Inset the open tab by the collapsed switches on each side of it.
 const tabInsets = Object.freeze({
-  chats: "left-0 right-[calc(4*var(--step))]",
-  agents: "left-(--start) right-[calc(3*var(--step))]",
-  devices: "left-[calc(var(--start)+var(--step))] right-[calc(2*var(--step))]",
-  connectors: "left-[calc(var(--start)+2*var(--step))] right-(--step)",
-  artifacts: "left-[calc(var(--start)+3*var(--step))] right-0",
+  chats: "left-0 right-[calc(3*var(--step))]",
+  devices: "left-(--start) right-[calc(2*var(--step))]",
+  connectors: "left-[calc(var(--start)+var(--step))] right-(--step)",
+  artifacts: "left-[calc(var(--start)+2*var(--step))] right-0",
 });
 
 const switchMotion = "motion-safe:duration-300 motion-safe:ease-capability";
@@ -179,9 +168,6 @@ function SidebarSwitches() {
   const select = useSet(navigateSidebar$);
   const labels = {
     chats: ASSISTANT_NAME,
-    agents: t(($) => {
-      return $.localAgent.title;
-    }),
     devices: t(($) => {
       return $.agentContext.activity.computers;
     }),
@@ -301,9 +287,6 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
     chats: t(($) => {
       return $.appShell.sidebar.workspace.searchChats;
     }),
-    agents: t(($) => {
-      return $.appShell.sidebar.workspace.searchAgents;
-    }),
     connectors: t(($) => {
       return $.appShell.sidebar.workspace.searchConnectors;
     }),
@@ -359,7 +342,6 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
           "aria-keyshortcuts": shortcut.ariaKeyShortcuts,
           className: cn(
             SIDEBAR_SEARCH_CLASS,
-            section === "agents" && "ph-no-capture",
             "focus:bg-input focus:inset-ring focus:inset-ring-primary",
           ),
           onKeyDown: (event) => {
@@ -368,7 +350,7 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
               shouldHandleShortcutPress(event.nativeEvent)
             ) {
               event.currentTarget
-                .closest("aside")
+                .closest("[data-sidebar-devices], aside")
                 ?.querySelector<HTMLButtonElement>("[data-directory-item]")
                 ?.click();
             }
@@ -690,6 +672,24 @@ export function WorkspaceSidebarHeader({
   );
 }
 
+function SectionHeaderBar({ section }: { readonly section: SidebarSection }) {
+  return (
+    <div
+      className={cn(
+        SIDEBAR_INSET_CLASS,
+        "shrink-0 pb-2 md:border-b md:border-divider md:pt-2",
+      )}
+    >
+      <div className="@container flex items-center gap-1">
+        <div className="@container/search min-w-0 flex-1">
+          <SidebarSearch section={section} />
+        </div>
+        <SectionActions section={section} />
+      </div>
+    </div>
+  );
+}
+
 /** The list a switch opens arrives from the side the open tab moved to. */
 function SectionContent({ section }: { readonly section: WorkspaceSection }) {
   const { t } = useTranslation();
@@ -698,7 +698,8 @@ function SectionContent({ section }: { readonly section: WorkspaceSection }) {
     <div
       data-workspace-sidebar={section}
       className={cn(
-        "flex min-h-0 flex-1 flex-col md:pt-1",
+        "flex min-h-0 flex-1 flex-col",
+        section !== "devices" && "md:pt-1",
         direction && [
           "motion-safe:md:transition-[opacity,translate] motion-safe:md:duration-300 motion-safe:md:ease-capability motion-safe:md:starting:opacity-0",
           direction === "forward"
@@ -721,6 +722,12 @@ function SectionContent({ section }: { readonly section: WorkspaceSection }) {
           <ChatFilter />
           <SidebarChats />
         </>
+      ) : section === "devices" ? (
+        <WorkspaceDirectory
+          section="devices"
+          devicesHeader={<SectionHeaderBar section="devices" />}
+          devicesFilter={<ActiveDirectoryFilter />}
+        />
       ) : (
         <>
           <ActiveDirectoryFilter />
@@ -758,11 +765,7 @@ function SectionActions({ section }: { readonly section: SidebarSection }) {
               }
             />
           )}
-          {section === "agents" ? (
-            <AgentShortcuts />
-          ) : (
-            <DirectoryFilters section={section} />
-          )}
+          <DirectoryFilters section={section} />
         </>
       )}
     </div>
@@ -812,20 +815,8 @@ export function WorkspaceSidebar() {
           section === "chats" && "md:rounded-tl-none",
         )}
       >
-        {section !== "workflows" && (
-          <div
-            className={cn(
-              SIDEBAR_INSET_CLASS,
-              "shrink-0 pb-2 md:border-b md:border-divider md:pt-2",
-            )}
-          >
-            <div className="@container flex items-center gap-1">
-              <div className="@container/search min-w-0 flex-1">
-                <SidebarSearch section={section} />
-              </div>
-              <SectionActions section={section} />
-            </div>
-          </div>
+        {section !== "workflows" && section !== "devices" && (
+          <SectionHeaderBar section={section} />
         )}
         <SectionContent key={section} section={section} />
       </div>

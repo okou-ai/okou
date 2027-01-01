@@ -22,7 +22,6 @@ type AuthCallback = (
 ) => void;
 
 interface MockErrorInfo {
-  readonly cause?: unknown;
   readonly code?: number;
   readonly message?: string;
   readonly statusCode?: number;
@@ -42,7 +41,6 @@ interface MockConnectionStateChange {
   readonly current: MockConnectionState;
   readonly previous: MockConnectionState;
   readonly reason?: MockErrorInfo;
-  readonly retryIn?: number;
 }
 
 type ConnectionEventListener = (stateChange: MockConnectionStateChange) => void;
@@ -76,23 +74,14 @@ const MOCK_UNREACHABLE_MESSAGE = "Unable to connect (network unreachable)";
 
 let capturedAuthCallback: AuthCallback | null = null;
 let tokenBodies: AuthCallbackToken[] = [];
-let nextSubscribeError: Error | null = null;
 let presenceError: Error | null = null;
 interface SubscribeGate {
   readonly onSubscribed?: () => void;
   readonly started: ReturnType<typeof createDeferredPromise<void>>;
   readonly release: ReturnType<typeof createDeferredPromise<void>>;
 }
-let nextSubscribeGate: SubscribeGate | null = null;
 const channelSubscribeGates = new Map<string, SubscribeGate>();
 const realtimeInstances = new Set<Realtime>();
-const subscribeErrors = new Map<
-  string,
-  {
-    readonly error: Error;
-    readonly observed: ReturnType<typeof createDeferredPromise<void>>;
-  }
->();
 
 function invokeAuthCallback(
   cb: AuthCallback,
@@ -201,8 +190,7 @@ class FakeChannel {
 
   /**
    * Reattach after a drop. Ably discards channel state on suspension, so this
-   * reattach reports `resumed: false`; use `resume()` for a short interruption
-   * that Ably was able to replay.
+   * reattach reports `resumed: false`.
    */
   reconnect(): void {
     if (this.state !== "suspended") {
@@ -210,16 +198,6 @@ class FakeChannel {
     }
     this.transition("attaching");
     this.transition("attached");
-  }
-
-  /** Reattach with continuity preserved, as after a brief disconnect. */
-  resume(): void {
-    if (this.state === "attached") {
-      this.transition("attached", undefined, true);
-      return;
-    }
-    this.transition("attaching");
-    this.transition("attached", undefined, true);
   }
 
   on(callback: ChannelStateListener): void {
@@ -230,14 +208,10 @@ class FakeChannel {
     this.stateListeners.delete(callback);
   }
 
-  private transition(
-    state: MockChannelState,
-    reason?: MockErrorInfo,
-    resumed = false,
-  ): void {
+  private transition(state: MockChannelState, reason?: MockErrorInfo): void {
     const previous = this.state;
     this.state = state;
-    const stateChange = { current: state, previous, reason, resumed };
+    const stateChange = { current: state, previous, reason, resumed: false };
     for (const listener of this.stateListeners) {
       listener(stateChange);
     }
@@ -268,30 +242,14 @@ class FakeChannel {
     }
 
     const gateKey = JSON.stringify([this.name, topicOrCallback]);
-    const subscribeGate =
-      channelSubscribeGates.get(gateKey) ?? nextSubscribeGate;
-    if (channelSubscribeGates.has(gateKey)) {
+    const subscribeGate = channelSubscribeGates.get(gateKey);
+    if (subscribeGate) {
       channelSubscribeGates.delete(gateKey);
-    } else {
-      nextSubscribeGate = null;
     }
     await Promise.resolve();
     if (subscribeGate) {
       subscribeGate.started.resolve(undefined);
       await subscribeGate.release.promise;
-    }
-    if (typeof topicOrCallback === "string") {
-      const failure = subscribeErrors.get(topicOrCallback);
-      if (failure) {
-        subscribeErrors.delete(topicOrCallback);
-        failure.observed.resolve();
-        throw failure.error;
-      }
-    }
-    if (nextSubscribeError) {
-      const error = nextSubscribeError;
-      nextSubscribeError = null;
-      throw error;
     }
     if (this.attachOnSubscribe) {
       await this.attach();
@@ -479,7 +437,6 @@ export class Realtime {
   transitionTo(
     state: "connected" | "disconnected" | "suspended",
     reason: MockErrorInfo = {},
-    retryIn?: number,
   ): void {
     if (this.connection.state === "closed") {
       return;
@@ -493,7 +450,7 @@ export class Realtime {
         channel.reconnect();
       }
     }
-    this.transition(state, reason, retryIn);
+    this.transition(state, reason);
   }
 
   private connect(): void {
@@ -527,14 +484,10 @@ export class Realtime {
     return channel;
   }
 
-  private transition(
-    state: MockConnectionState,
-    reason?: MockErrorInfo,
-    retryIn?: number,
-  ): void {
+  private transition(state: MockConnectionState, reason?: MockErrorInfo): void {
     const previous = this.connection.state;
     this.connection.state = state;
-    const stateChange = { current: state, previous, reason, retryIn };
+    const stateChange = { current: state, previous, reason };
     for (const listener of this.connectionListeners) {
       listener(stateChange);
     }
@@ -664,21 +617,6 @@ export function getAuthTokenHistory(): readonly AuthCallbackToken[] {
   return tokenBodies;
 }
 
-/**
- * Reattach every channel with continuity preserved, as Ably does after a brief
- * disconnect it could replay. Subscribers must not re-read their baseline.
- */
-export function triggerAblyResume(): void {
-  for (const realtime of realtimeInstances) {
-    if (realtime.connection.state === "closed") {
-      continue;
-    }
-    for (const channel of realtime.allChannels()) {
-      channel.resume();
-    }
-  }
-}
-
 /** Fire a reconnect event on every connected Realtime instance. */
 export function triggerAblyReconnect(): void {
   for (const realtime of realtimeInstances) {
@@ -706,10 +644,8 @@ export function triggerAblyConnectionState(
   state: "connected" | "disconnected" | "suspended",
   options: {
     readonly channelName?: string;
-    readonly cause?: unknown;
     readonly code?: number;
     readonly message?: string;
-    readonly retryIn?: number;
     readonly statusCode?: number;
   } = {},
 ): void {
@@ -728,46 +664,11 @@ export function triggerAblyConnectionState(
     }
     activeRealtime = realtime;
   }
-  activeRealtime?.transitionTo(
-    state,
-    {
-      cause: options.cause,
-      code: options.code,
-      message: options.message,
-      statusCode: options.statusCode,
-    },
-    options.retryIn,
-  );
-}
-
-/**
- * Put the newest live client into Ably's terminal failed state. Connected
- * clients win, so existing callers keep selecting the same client; a suspended
- * client is still eligible, because Ably reaches `failed` from there too.
- */
-export function triggerAblyFailure(message = "connection failed"): void {
-  let connectedRealtime: Realtime | null = null;
-  let liveRealtime: Realtime | null = null;
-  for (const realtime of realtimeInstances) {
-    if (realtime.connection.state === "connected") {
-      connectedRealtime = realtime;
-    }
-    if (realtime.connection.state !== "closed") {
-      liveRealtime = realtime;
-    }
-  }
-  (connectedRealtime ?? liveRealtime)?.fail(message);
-}
-
-/** Close every active client, including its channel subscriptions. */
-export function triggerAblyConnectionClosed(): void {
-  for (const realtime of realtimeInstances) {
-    realtime.close();
-  }
-}
-
-export function rejectNextAblySubscribe(message: string): void {
-  nextSubscribeError = new Error(message);
+  activeRealtime?.transitionTo(state, {
+    code: options.code,
+    message: options.message,
+    statusCode: options.statusCode,
+  });
 }
 
 /** Reject every presence write until the returned release is called. */
@@ -784,34 +685,6 @@ export function rejectAblyPresence(
   };
   signal.addEventListener("abort", release, { once: true });
   return release;
-}
-
-export function deferNextAblySubscribe(signal: AbortSignal): {
-  readonly started: Promise<void>;
-  readonly attach: () => void;
-} {
-  if (nextSubscribeGate) {
-    throw new Error("An Ably subscribe is already deferred");
-  }
-  const started = createDeferredPromise<void>(signal);
-  const release = createDeferredPromise<void>(signal);
-  nextSubscribeGate = { started, release };
-  return {
-    started: started.promise,
-    attach: () => {
-      release.resolve(undefined);
-    },
-  };
-}
-
-export function rejectAblySubscribe(
-  topic: string,
-  message: string,
-  signal: AbortSignal,
-): Promise<void> {
-  const observed = createDeferredPromise<void>(signal);
-  subscribeErrors.set(topic, { error: new Error(message), observed });
-  return observed.promise;
 }
 
 /** Delay one external channel/topic registration without blocking other scopes. */
@@ -902,13 +775,12 @@ export function hasChannelSubscriptionOnChannel(channelName: string): boolean {
 
 /** Reset all subscriptions and captured auth state between tests. */
 export function resetAblySubscriptions(): void {
-  triggerAblyConnectionClosed();
+  for (const realtime of realtimeInstances) {
+    realtime.close();
+  }
   capturedAuthCallback = null;
   presenceMembers.clear();
   tokenBodies = [];
-  nextSubscribeError = null;
   presenceError = null;
-  nextSubscribeGate = null;
   channelSubscribeGates.clear();
-  subscribeErrors.clear();
 }

@@ -115,9 +115,7 @@ export interface UserExportSourceStep {
 }
 
 interface SourceArgs {
-  readonly bucket: string;
   readonly userId: string;
-  readonly orgId: string;
   readonly checkpoint: Record<string, unknown>;
 }
 

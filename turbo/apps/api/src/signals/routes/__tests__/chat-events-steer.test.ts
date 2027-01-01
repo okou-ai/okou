@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { http, HttpResponse } from "msw";
+import { server } from "../../../mocks/server";
 
 import {
   chatEventsContract,
@@ -113,11 +115,20 @@ function bearerHeaders(token: string) {
   return { authorization: `Bearer ${token}` };
 }
 
-function templateUserMessage(
-  prompt: string,
-  titleSnapshot: string,
-  template: GenerationTemplateRequest,
-) {
+interface TemplateInput {
+  readonly titleSnapshot: string;
+  readonly template: GenerationTemplateRequest;
+  readonly extraHeaders?: Record<string, string>;
+}
+
+function promptMessage(prompt: string, options?: TemplateInput) {
+  if (!options) {
+    return {
+      version: 1 as const,
+      parts: [{ type: "text" as const, text: prompt }],
+    };
+  }
+  const { titleSnapshot, template } = options;
   return {
     version: 1 as const,
     parts: [
@@ -204,21 +215,19 @@ function prepareRunEnvironment() {
     return runnerGroup;
   }
 
-  async function startRun(prompt: string) {
+  async function startRun(prompt: string, options?: TemplateInput) {
     const runnerGroup = resolvedRunnerGroup ?? (await awaitBootstrap());
     const clientEventId = randomUUID();
     const sent = await accept(
       chatEventsApi.send({
         headers: signIn(actor),
+        extraHeaders: options?.extraHeaders,
         body: {
           prompt,
           model: null,
           hasTextContent: true,
           clientEventId,
-          userMessage: {
-            version: 1,
-            parts: [{ type: "text", text: prompt }],
-          },
+          userMessage: promptMessage(prompt, options),
         },
       }),
       [201],
@@ -311,31 +320,20 @@ function prepareRunEnvironment() {
   async function queuePrompt(
     threadId: string,
     prompt: string,
-    options?: {
-      readonly titleSnapshot: string;
-      readonly template: GenerationTemplateRequest;
-    },
+    options?: TemplateInput,
   ): Promise<string> {
     const clientEventId = randomUUID();
     await accept(
       chatEventsApi.send({
         headers: signIn(actor),
+        extraHeaders: options?.extraHeaders,
         body: {
           threadId,
           prompt,
           model: null,
           hasTextContent: true,
           clientEventId,
-          userMessage: options
-            ? templateUserMessage(
-                prompt,
-                options.titleSnapshot,
-                options.template,
-              )
-            : {
-                version: 1,
-                parts: [{ type: "text", text: prompt }],
-              },
+          userMessage: promptMessage(prompt, options),
         },
       }),
       [201],
@@ -366,6 +364,78 @@ function prepareRunEnvironment() {
 }
 
 describe("CHAT-02: steering input prompts into a running run", () => {
+  it.each(["queued-claim", "active-input"])(
+    "chat-events-steer-011 keeps Test Lab inputs usable and counts only the real %s template",
+    async (path) => {
+      const { awaitBootstrap, startRun, queuePrompt } = prepareRunEnvironment();
+      await awaitBootstrap();
+      mockEnv("ENV", "production");
+      mockEnv("POSTHOG_KEY", "test-project");
+      mockEnv("POSTHOG_HOST", "https://analytics.example.test");
+      const batches: unknown[] = [];
+      server.use(
+        http.post(
+          "https://analytics.example.test/batch/",
+          async ({ request }) => {
+            batches.push(await request.json());
+            return new HttpResponse(null, { status: 200 });
+          },
+        ),
+      );
+      const deck: TemplateInput = {
+        titleSnapshot: "Playful Launch",
+        template: {
+          type: "presentation",
+          selection: {
+            templateId: "template:html-ppt-playful-launch",
+            colorSystemId: "color-system:carnival",
+          },
+        },
+        extraHeaders: { "X-Client-Type": "Android" },
+      };
+      const lab = {
+        ...deck,
+        extraHeaders: {
+          ...deck.extraHeaders,
+          "X-Okou-Firebase-Test-Lab": "true",
+        },
+      };
+      const firstReal = path === "queued-claim";
+      const run = await startRun("Build a deck", firstReal ? deck : lab);
+      expect(run.execution.prompt).toContain(
+        "template:html-ppt-playful-launch",
+      );
+      const eventId = await queuePrompt(
+        run.threadId,
+        "Revise the deck",
+        firstReal ? lab : deck,
+      );
+      const ack = await accept(
+        runnersSteerApi.steered({
+          headers: bearerHeaders(run.sandboxToken),
+          params: { runId: run.runId, eventId },
+          body: {},
+        }),
+        [200],
+      );
+      expect(ack.body).toStrictEqual({ outcome: "steered" });
+      expect(batches).toStrictEqual([
+        expect.objectContaining({
+          batch: [
+            expect.objectContaining({
+              event: "template_used",
+              properties: expect.objectContaining({
+                source_event_id: firstReal ? run.initialEventId : eventId,
+                dispatch_path: path,
+                template_slug: "html-ppt-playful-launch",
+              }),
+            }),
+          ],
+        }),
+      ]);
+    },
+  );
+
   it(
     "chat-events-steer-010 accepts only the run's own sandbox token",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

@@ -1,3 +1,4 @@
+import { transferredMedia$ } from "../chat-page/media-link.ts";
 import type { MediaQuote } from "../../lib/media-quote.ts";
 import { command, type Command } from "ccstate";
 import type {
@@ -188,7 +189,8 @@ export const manageWorkflowsFromSlash$ = command(
 );
 
 type FileTransfer =
-  | { kind: "select" | "drop"; files: readonly File[] }
+  | { kind: "select"; files: readonly File[] }
+  | { kind: "drop"; files: readonly File[]; mediaUrl?: string }
   | { kind: "paste"; files: readonly File[]; text: string };
 
 function allowUpload(file: File) {
@@ -219,12 +221,24 @@ function createFileTransferCommand(
       transfer: FileTransfer,
       rootSignal: AbortSignal,
       signal: AbortSignal,
-    ) => {
+    ): Promise<unknown> | undefined => {
       signal.throwIfAborted();
       let files = transfer.files;
       let text = "";
       if (transfer.kind === "drop") {
         set(draft.setDragOver$, false);
+      }
+      if (transfer.kind !== "select" && !files.length) {
+        const url =
+          transfer.kind === "paste" ? transfer.text : transfer.mediaUrl;
+        const media = url && set(transferredMedia$, transfer.kind, url);
+        if (media) {
+          set(draft.addQuotedMedia$, media);
+          if (transfer.kind === "drop") {
+            set(editor.focus$);
+          }
+          return set(saveDraft$, signal);
+        }
       }
       if (transfer.kind === "paste") {
         if (files.length === 0) {

@@ -45,7 +45,6 @@ export type VerificationOperation =
   | "deviceAccess"
   | "computerAccessLimit"
   | "serviceAccess"
-  | "connectionApproval"
   | "terminal"
   | "remoteDesktop"
   | "bankingGrant"

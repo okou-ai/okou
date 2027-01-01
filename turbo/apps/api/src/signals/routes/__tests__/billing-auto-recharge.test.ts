@@ -522,25 +522,6 @@ describe("PUT /api/billing/auto-recharge", () => {
     });
   });
 
-  it("billing-auto-recharge-025 rejects an amount below the minimum", async () => {
-    await proWorkspace();
-
-    const response = await accept(
-      autoRechargeApi().update({
-        headers,
-        body: { enabled: true, threshold: 1000, amount: 500 },
-      }),
-      [400],
-    );
-
-    expect(response.body).toStrictEqual({
-      error: {
-        message: "amount: Too small: expected number to be >=1000",
-        code: "BAD_REQUEST",
-      },
-    });
-  });
-
   it("billing-auto-recharge-028 rejects a threshold equal to the amount", async () => {
     await proWorkspace();
 

@@ -1,6 +1,13 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
+    "composite": true,
+    "declaration": true,
+    "declarationMap": false,
+    "emitDeclarationOnly": true,
+    "noEmit": false,
+    "rootDir": "./src",
+    "outDir": "./.typecheck/worker",
     "types": ["node", "vitest/globals"],
     "lib": ["ES2024"],
     "module": "Preserve",
@@ -15,12 +22,7 @@
   "include": [
     "src/apns-worker.ts",
     "src/worker.ts",
-    "src/__tests__/worker-lifecycle.test.ts",
     "src/__tests__/worker-host.ts",
-    "src/signals/routes/__tests__/global-cron-effect.test.ts",
-    "src/signals/routes/__tests__/artifact-drive-view-authorization.test.ts",
-    "src/signals/routes/__tests__/private-artifact-uploads.test.ts",
-    "src/signals/routes/__tests__/android-push-delivery.test.ts",
     "src/worker-runtime.d.ts",
     "src/worker-unsupported-*.ts"
   ],

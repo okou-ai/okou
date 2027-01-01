@@ -1,5 +1,4 @@
 import type { SharedThreadResponse } from "@okouai/api-contracts/contracts/shared-threads";
-import type { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import {
   queryAllByRoleFast,
@@ -27,7 +26,6 @@ export function setupSharedThreadPage(
     readonly host?: string;
     /** Omitted for the signed-out visitor every share link expects. */
     readonly auth?: SetupPageAuth;
-    readonly featureSwitches?: Partial<Record<FeatureSwitchKey, boolean>>;
   } = {},
 ): Promise<void> {
   return setupPage({
@@ -35,9 +33,6 @@ export function setupSharedThreadPage(
     path: `/share/threads/${SHARED_THREAD_ID}`,
     host: options.host,
     auth: options.auth ?? null,
-    ...(options.featureSwitches
-      ? { featureSwitches: options.featureSwitches }
-      : {}),
   });
 }
 

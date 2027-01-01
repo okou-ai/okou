@@ -25,7 +25,7 @@ import {
 
 export const runtimeApiSchemaFormatVersion = 1;
 
-export type JsonPrimitive = string | number | boolean | null;
+type JsonPrimitive = string | number | boolean | null;
 export type JsonValue = JsonPrimitive | JsonObject | JsonValue[];
 export interface JsonObject {
   readonly [key: string]: JsonValue;

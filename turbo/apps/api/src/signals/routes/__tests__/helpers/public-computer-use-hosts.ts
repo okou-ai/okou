@@ -27,10 +27,8 @@ export function createPublicComputerUseHosts(context: TestContext) {
       };
       connection?: ComputerUseTestConnection;
       hostId?: string;
-      stopped?: boolean;
       pendingStarts: number;
       ambiguousRegistration: boolean;
-      readonly issuedConnections: Set<ComputerUseTestConnection>;
       readonly requestedNames: Set<string>;
     }
   >();
@@ -39,10 +37,6 @@ export function createPublicComputerUseHosts(context: TestContext) {
       actor: ApiTestUser,
       run: RunOperation,
       options: HostOptions = {},
-      request?: (options: HostOptions) => Promise<{
-        readonly hostId: string;
-        readonly connection: ComputerUseTestConnection;
-      }>,
     ) {
       const installationId = options.installationId ?? randomUUID();
       const key = `${actor.orgId}:${actor.userId}:${installationId}`;
@@ -61,7 +55,6 @@ export function createPublicComputerUseHosts(context: TestContext) {
             options: requested,
             pendingStarts: 0,
             ambiguousRegistration: false,
-            issuedConnections: new Set(),
             requestedNames: new Set(),
           };
           hosts.set(key, host);
@@ -71,18 +64,14 @@ export function createPublicComputerUseHosts(context: TestContext) {
         host.pendingStarts += 1;
         host.requestedNames.add(hostName);
         host.connection = undefined;
-        host.stopped = false;
         const result = await settleIncludingAbort(async () => {
-          return request
-            ? await request(requested)
-            : await api.startComputerUseHost(actor, requested);
+          return await api.startComputerUseHost(actor, requested);
         });
         host.pendingStarts -= 1;
         if (!result.ok) {
           throw result.error;
         }
         const started = await result.value;
-        host.issuedConnections.add(started.connection);
         // Concurrent starts can commit and respond in different orders. Neither
         // response alone identifies the final endpoint for cleanup.
         if (!host.ambiguousRegistration) {
@@ -92,37 +81,9 @@ export function createPublicComputerUseHosts(context: TestContext) {
         return started;
       });
     },
-    async stop(
-      connection: {
-        readonly hostId: string;
-        readonly connection: ComputerUseTestConnection;
-      },
-      run: RunOperation,
-    ) {
-      const host = [...hosts.values()].find((item) => {
-        return (
-          item.hostId === connection.hostId &&
-          item.issuedConnections.has(connection.connection)
-        );
-      });
-      if (!host) {
-        throw new Error("Expected the current owned Computer Use connection");
-      }
-      return await run(async () => {
-        // If this response is lost, cleanup must recover the connection through
-        // public discovery; it cannot assume the old endpoint is still valid.
-        host.connection = undefined;
-        const stopped = await api.stopComputerUseHost(connection.connection);
-        host.stopped = true;
-        return stopped;
-      });
-    },
     async cleanup() {
       const errors: unknown[] = [];
       for (const host of hosts.values()) {
-        if (host.stopped) {
-          continue;
-        }
         const stopped = await settleIncludingAbort(async () => {
           let connection = host.connection;
           if (!connection) {

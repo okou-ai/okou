@@ -6,11 +6,7 @@ import {
   workflowsCollectionContract,
   type WorkflowFileEntry,
 } from "@okouai/api-contracts/contracts/workflows";
-import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
-import {
-  personalModelProvidersByTypeContract,
-  personalModelProvidersMainContract,
-} from "@okouai/api-contracts/contracts/personal-model-providers";
+import { personalModelProvidersByTypeContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import {
   userPreferencesContract,
   updateUserPreferencesRequestSchema,
@@ -21,17 +17,9 @@ import type { ApiTestUser } from "./api-bdd";
 import { createRouteMocks } from "./route-test";
 
 import { meModelProvidersDeleteRoutes } from "../../me-model-providers-delete";
-import { meModelProvidersListRoutes } from "../../me-model-providers-list";
 import { meModelProvidersResetSubscriptionRoutes } from "../../me-model-providers-reset-subscription";
-import { meModelProvidersUpsertRoutes } from "../../me-model-providers-upsert";
-import { runModelsRoutes } from "../../run-models";
 import { userPreferencesRoutes } from "../../user-preferences";
 import { workflowsRoutes } from "../../workflows";
-
-const personalModelProvidersMainTestRoutes = Object.freeze([
-  ...meModelProvidersListRoutes,
-  ...meModelProvidersUpsertRoutes,
-]);
 
 const personalModelProvidersByTypeTestRoutes = Object.freeze([
   ...meModelProvidersDeleteRoutes,
@@ -190,17 +178,6 @@ export function createMiscRoutesApi(context: TestContext) {
       );
     },
 
-    async readUninitializedPreferences(actor: ApiTestUser) {
-      return await accept(
-        setupApp({ context, routes: userPreferencesRoutes })(
-          userPreferencesContract,
-        ).get({
-          headers: authenticate(context, actor),
-        }),
-        [409],
-      );
-    },
-
     async updatePreferences<TStatus extends 200 | 400 | 401 | 500>(
       actor: ApiTestUser,
       body: UpdateUserPreferencesInput,
@@ -247,20 +224,6 @@ export function createMiscRoutesApi(context: TestContext) {
       );
     },
 
-    async listPersonalModelProviders(
-      actor: ApiTestUser | null,
-      statuses: readonly (200 | 401 | 404 | 500)[],
-    ) {
-      return await accept(
-        setupApp({ context, routes: personalModelProvidersMainTestRoutes })(
-          personalModelProvidersMainContract,
-        ).list({
-          headers: authenticate(context, actor),
-        }),
-        statuses,
-      );
-    },
-
     async deletePersonalModelProvider(
       actor: ApiTestUser | null,
       type: "claude-code-oauth-token" | "codex-oauth-token",
@@ -276,16 +239,6 @@ export function createMiscRoutesApi(context: TestContext) {
         }),
         statuses,
       );
-    },
-
-    async listRunModels(actor: ApiTestUser) {
-      const response = await accept(
-        setupApp({ context, routes: runModelsRoutes })(
-          runModelsMainContract,
-        ).list({ headers: authenticate(context, actor) }),
-        [200],
-      );
-      return response.body;
     },
   };
 }

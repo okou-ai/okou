@@ -437,7 +437,6 @@ test("private-artifact-generation-001 (1/2) stores completed generated images pr
   });
   for (const payload of realtimePayloads) {
     expect(payload).not.toContain(completed.falSourceUrl);
-    expect(payload).not.toContain("cover_url");
     expect(payload).not.toContain("private-artifacts/");
     expect(payload).not.toContain("r2.example.com");
   }

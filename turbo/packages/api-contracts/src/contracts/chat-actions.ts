@@ -12,7 +12,6 @@ export {
   approvalPresentationSchema,
   type ApprovalPresentation,
   chatActionSchema,
-  chatActionDecisionSchema,
   chatActionDialogSchema,
   chatActionViewSchema,
   type ChatAction,

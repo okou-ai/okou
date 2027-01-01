@@ -28,7 +28,7 @@ const nonblank = (limit: number) => {
   );
 };
 
-export const notifyMailSubjectSchema = nonblank(180).refine(
+const notifyMailSubjectSchema = nonblank(180).refine(
   (value) => {
     return !/[\r\n]/u.test(value);
   },
@@ -36,7 +36,7 @@ export const notifyMailSubjectSchema = nonblank(180).refine(
     message: "Subject must not contain line breaks",
   },
 );
-export const notifyMailTextSchema = nonblank(8000);
+const notifyMailTextSchema = nonblank(8000);
 const idempotencyKeySchema = string()
   .min(1)
   .max(200)
@@ -60,14 +60,14 @@ export const notifyMailBodySchema = discriminatedUnion("kind", [
   }).strict(),
 ]);
 
-export const notificationReasonSchema = zEnum([
+const notificationReasonSchema = zEnum([
   "unsubscribed",
   "suppressed",
   "no-email",
   "expired",
   "delivery-failed",
 ]);
-export const notificationResponseSchema = object({
+const notificationResponseSchema = object({
   notificationId: uuid(),
   channel: literal("mail"),
   recipient: literal("me"),

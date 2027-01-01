@@ -244,7 +244,6 @@ export const sendArchivedWechatText$ = command(
     args: WechatOwner &
       WechatTextChunk & {
         readonly generation?: string;
-        readonly contextId?: string;
       },
     signal: AbortSignal,
   ) => {

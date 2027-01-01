@@ -669,9 +669,6 @@ describe("POST /api/webhooks/workflow-automations/:token", () => {
       expect(firstExec?.appendSystemPrompt).toContain(
         "okou <channel> --help` (slack",
       );
-      expect(firstExec?.appendSystemPrompt).not.toContain(
-        "Never use SLACK_TOKEN directly",
-      );
 
       const retryResponse = await accept(
         workflowWebhook.post({

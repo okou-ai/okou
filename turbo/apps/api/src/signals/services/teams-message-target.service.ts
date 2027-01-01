@@ -175,8 +175,6 @@ export const resolveTeamsMessageTarget$ = command(
       readonly mode?: "read" | "write";
       /** Skip creating a Bot Framework personal conversation during upload init preflight. */
       readonly preflight?: boolean;
-      /** Trusted persisted DM recipient, never taken from completion input. */
-      readonly recipientId?: string;
       readonly body: {
         readonly conversationId?: string;
         readonly user?: string;
@@ -198,7 +196,7 @@ export const resolveTeamsMessageTarget$ = command(
       );
     }
     let conversationId = args.body.conversationId;
-    let memberId = args.recipientId ?? connection.teamsUserId;
+    let memberId = connection.teamsUserId;
     if (!conversationId) {
       const personal = await set(
         resolvePersonalTeamsConversation$,
@@ -252,7 +250,7 @@ export const resolveTeamsMessageTarget$ = command(
     return {
       conversationId,
       activityId: args.body.activityId,
-      recipientId: args.body.user ? memberId : args.recipientId,
+      recipientId: args.body.user ? memberId : undefined,
     };
   },
 );

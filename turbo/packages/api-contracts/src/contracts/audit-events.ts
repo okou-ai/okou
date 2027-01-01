@@ -14,12 +14,8 @@ import { computerUseHostKindSchema } from "../validators/computer-use";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 
-export const auditTypeSchema = zenum([
-  "connector",
-  "remote_device",
-  "security",
-]);
-export const auditActionSchema = zenum([
+const auditTypeSchema = zenum(["connector", "remote_device", "security"]);
+const auditActionSchema = zenum([
   "verification.checked",
   "account.connected",
   "account.reconnected",
@@ -57,8 +53,8 @@ export const auditActionSchema = zenum([
   "credential.updated",
   "credential.deleted",
 ]);
-export const auditOutcomeSchema = zenum(["success", "failure", "denied"]);
-export const auditActorTypeSchema = zenum(["user", "agent", "system"]);
+const auditOutcomeSchema = zenum(["success", "failure", "denied"]);
+const auditActorTypeSchema = zenum(["user", "agent", "system"]);
 
 // Deliberately contains no credentials, command arguments, response bodies or raw URLs.
 export const auditDetailsSchema = object({

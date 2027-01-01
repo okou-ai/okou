@@ -1135,7 +1135,6 @@ function createComposerDraftPrepend(
     draftDocument: ReturnType<typeof createDraftDocumentSignals>;
     internalAttachments$: State<ChatAttachment[]>;
     internalVoiceClipIds$: State<readonly string[]>;
-    clear$: Command<void, []>;
     seed$: Command<Promise<boolean>, [DraftSeed, AbortSignal]>;
   },
   composerDraftHandoffState$: State<{
@@ -1254,7 +1253,6 @@ function createComposerDraftHandoffSignals({
       draftDocument,
       internalAttachments$,
       internalVoiceClipIds$,
-      clear$,
       seed$,
     },
     composerDraftHandoffState$,
