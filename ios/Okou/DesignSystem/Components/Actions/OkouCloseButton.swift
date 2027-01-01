@@ -14,9 +14,12 @@ struct OkouCloseButton: View {
 /// the toolbar, after the screen's own actions. Never the leading side, so a reader always
 /// finds it in the same corner.
 struct OkouCloseToolbarItem: ToolbarContent {
+  var isDisabled = false
   let action: () -> Void
 
   var body: some ToolbarContent {
-    ToolbarItem(placement: .topBarTrailing) { OkouCloseButton(action: action) }
+    ToolbarItem(placement: .topBarTrailing) {
+      OkouCloseButton(action: action).disabled(isDisabled)
+    }
   }
 }

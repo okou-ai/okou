@@ -21,11 +21,26 @@ final class ChatApprovalStore {
 
     var activation: UUID?
     var review: Review?
-    var submitting: UUID?
-    var errorMessage: String?
+    fileprivate var submitting: UUID?
+    fileprivate var readFailed = false
+    fileprivate var decisionWarning: String?
+
+    var isSubmitting: Bool { submitting != nil }
+
+    var errorMessage: String? {
+      if readFailed {
+        return String(localized: "Unable to load this request.", table: "Approval")
+      }
+      return review != nil && !isSubmitting ? decisionWarning : nil
+    }
+
+    var inlineReview: Review? {
+      guard let review, review.view.allowsInlineApproval, decisionWarning == nil else { return nil }
+      return review
+    }
 
     var canDecide: Bool {
-      activation != nil && submitting == nil && review?.view.approval != nil
+      activation != nil && !isSubmitting && review?.view.approval != nil
     }
 
     func buttonState(for control: UUID) -> ButtonState {
@@ -101,10 +116,10 @@ final class ChatApprovalStore {
     readTask?.cancel()
     readTask = nil
     update {
-      if $0.submitting == nil {
-        $0 = Presentation()
-      } else {
+      if $0.isSubmitting {
         $0.activation = nil
+      } else {
+        $0 = Presentation(decisionWarning: $0.decisionWarning)
       }
     }
   }
@@ -121,7 +136,7 @@ final class ChatApprovalStore {
   /// Recheck pending requests on mount and foreground, sharing any read already in flight.
   func load() async {
     let state = current
-    guard state.activation != nil, state.submitting == nil, !Task.isCancelled,
+    guard state.activation != nil, !state.isSubmitting, !Task.isCancelled,
       state.review == nil || state.review?.view.status == "pending"
     else { return }
     do {
@@ -133,7 +148,7 @@ final class ChatApprovalStore {
       readTask = nil
       publish(try result.get())
     } catch {
-      unavailable()
+      publish(nil)
     }
   }
 
@@ -152,15 +167,12 @@ final class ChatApprovalStore {
     readTask?.cancel()
     readTask = nil
     retain(self)
-    update {
-      $0.submitting = control
-      $0.errorMessage = nil
-    }
+    update { $0.submitting = control }
     let task = Task { @MainActor [self] in
       defer {
         operation = nil
         release()
-        if !closed { update { $0.submitting = nil } }
+        if Task.isCancelled, !closed { update { $0.submitting = nil } }
       }
       do {
         try Task.checkCancellation()
@@ -180,34 +192,30 @@ final class ChatApprovalStore {
   }
 
   private func reconcile(_ failure: Error) async {
+    let response: ChatActionView?
     do {
-      let response = try await api.read()
-      guard !closed, !Task.isCancelled else { return }
-      publish(response, failure: failure)
+      response = try await api.read()
     } catch {
-      guard !closed, !Task.isCancelled else { return }
-      unavailable()
+      response = nil
     }
+    guard !closed, !Task.isCancelled else { return }
+    publish(response, failure: failure)
   }
 
-  private func publish(_ response: ChatActionView, failure: Error? = nil) {
-    update {
-      $0.review = Review(response, selected: $0.review?.duration)
-      if let failure, response.status == "pending" {
-        $0.errorMessage =
+  private func publish(_ response: ChatActionView?, failure: Error? = nil) {
+    update { state in
+      state.submitting = nil
+      state.readFailed = response == nil
+      state.review = response.map { Review($0, selected: state.review?.duration) }
+      // A pending read from another row cannot acknowledge a failed decision for the user.
+      if let response, response.status != "pending" {
+        state.decisionWarning = nil
+      } else if let failure {
+        state.decisionWarning =
           (failure as? APIClientError)?.statusCode == 409
           ? String(localized: "Options changed. Review before approving.", table: "Approval")
           : String(localized: "Decision unconfirmed. Check the request status.", table: "Approval")
-      } else {
-        $0.errorMessage = nil
       }
-    }
-  }
-
-  private func unavailable() {
-    update {
-      $0.review = nil
-      $0.errorMessage = String(localized: "Unable to load this request.", table: "Approval")
     }
   }
 

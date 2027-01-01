@@ -5,6 +5,7 @@ import SwiftUI
 struct OkouApprovalSheet<Content: View, Footer: View>: View {
   let title: String
   var detents: Set<PresentationDetent> = [.medium, .large]
+  var dismissDisabled = false
   @ViewBuilder let content: () -> Content
   @ViewBuilder let footer: () -> Footer
   @Environment(\.dismiss) private var dismiss
@@ -23,8 +24,9 @@ struct OkouApprovalSheet<Content: View, Footer: View>: View {
       }
       .navigationTitle(title)
       .navigationBarTitleDisplayMode(.inline)
-      .toolbar { OkouCloseToolbarItem { dismiss() } }
+      .toolbar { OkouCloseToolbarItem(isDisabled: dismissDisabled) { dismiss() } }
     }
+    .interactiveDismissDisabled(dismissDisabled)
     .presentationDetents(detents)
     .presentationDragIndicator(.visible)
     .okouSheetBackground()

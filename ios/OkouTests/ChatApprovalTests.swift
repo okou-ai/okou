@@ -55,17 +55,17 @@ final class ChatApprovalTests: XCTestCase {
     try await waitForBusinessResult(watching: first.presentation, in: approvals.stateStore) {
       first.current.canDecide
     }
-    let earlier = try XCTUnwrap(second.current.review)
-    first.select("24h", for: try XCTUnwrap(first.current.review))
+    let earlier = try XCTUnwrap(second.current.inlineReview)
+    first.select("24h", for: try XCTUnwrap(first.current.inlineReview))
     for card in [first, second] {
       XCTAssertEqual(card.current.allowTitle, String(localized: "Allow for 24 hours"))
     }
     let origin = UUID()
     let other = UUID()
     XCTAssertNil(second.decide(earlier, allow: true, control: other))
-    let competing = try XCTUnwrap(second.current.review)
+    let competing = try XCTUnwrap(second.current.inlineReview)
     let task = try XCTUnwrap(
-      first.decide(try XCTUnwrap(first.current.review), allow: true, control: origin))
+      first.decide(try XCTUnwrap(first.current.inlineReview), allow: true, control: origin))
     await fulfillment(of: [posted], timeout: 3)
     XCTAssertEqual(first.current.buttonState(for: origin), .submitting)
     XCTAssertEqual(second.current.buttonState(for: other), .disabled)
@@ -94,9 +94,12 @@ final class ChatApprovalTests: XCTestCase {
     let path = "/api/chat/actions/\(id.uuidString.lowercased())"
     let original = Self.action(id)
     let revised = Self.action(id, durations: ["1h"])
+    let receipt = Self.action(id, approved: true)
+    let settled = Mutex(false)
     let decisions = Mutex(0)
     let http = ChatHTTPFixture.api { request in
       if matchesChatRequest(request, method: "GET", path: path, query: ["details": "grouped"]) {
+        if settled.withLock({ $0 }) { return receipt }
         return decisions.withLock { $0 == 0 } ? original : revised
       }
       guard matchesChatRequest(request, method: "POST", path: path + "/decision")
@@ -123,14 +126,27 @@ final class ChatApprovalTests: XCTestCase {
     )
     XCTAssertFalse(unrelated.current.canDecide)
     first.select("24h", for: try XCTUnwrap(first.current.review))
-    let old = try XCTUnwrap(second.current.review)
+    let old = try XCTUnwrap(second.current.inlineReview)
     let decision = try XCTUnwrap(first.decide(old, allow: true, control: UUID()))
     _ = await decision.value
-    XCTAssertEqual(
-      second.current.status,
-      String(localized: "Options changed. Review before approving.", table: "Approval"))
+    let warning = String(localized: "Options changed. Review before approving.", table: "Approval")
+    XCTAssertEqual(second.current.summary.status, warning)
     XCTAssertEqual(second.current.allowTitle, String(localized: "Allow for 1 hour"))
+
+    // Another message loads the revised pending request while the original card stays visible.
+    await second.load()
+    XCTAssertEqual(first.current.summary.status, warning)
+    XCTAssertNil(first.current.inlineReview)
+    XCTAssertTrue(first.current.canDecide)
     XCTAssertNil(second.decide(old, allow: true, control: UUID()))
+
+    settled.withLock { $0 = true }
+    await first.load()
+    XCTAssertEqual(
+      second.current.summary.status,
+      String(localized: "Approved", table: "Approval") + " · "
+        + String(localized: "Task queued", table: "Approval"))
+    XCTAssertFalse(second.current.canDecide)
     XCTAssertEqual(decisions.withLock { $0 }, 1)
   }
 

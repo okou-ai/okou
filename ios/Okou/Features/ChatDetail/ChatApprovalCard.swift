@@ -162,13 +162,13 @@ private struct ChatApprovalContent: View {
       icon = mark
     }
     .onChange(of: scenePhase) { _, phase in
-      if phase == .active, loadsState, state.submitting == nil { Task { await store.load() } }
+      if phase == .active, loadsState, !state.isSubmitting { Task { await store.load() } }
     }
   }
 
   private var reviewButton: some View {
     Group {
-      if let review = state.review, review.view.allowsInlineApproval, state.errorMessage == nil {
+      if let review = state.inlineReview {
         ChatActionCard {
           ChatCardHeader(title: review.view.dialog.title, icon: "shield-check") {
             Text(review.view.dialog.description).lineLimit(2)
@@ -188,10 +188,14 @@ private struct ChatApprovalContent: View {
           state.summary
         }
         .buttonStyle(.plain)
+        .disabled(state.isSubmitting)
       }
     }
     .sheet(isPresented: $presented) {
-      OkouApprovalSheet(title: String(localized: "Approval request", table: "Approval")) {
+      OkouApprovalSheet(
+        title: String(localized: "Approval request", table: "Approval"),
+        dismissDisabled: state.isSubmitting
+      ) {
         if let errorMessage = state.errorMessage {
           OkouApprovalStatusRow(message: errorMessage, icon: "circle-alert", tone: .destructive)
         } else if view == nil {
@@ -235,7 +239,6 @@ private struct ChatApprovalContent: View {
           }
         }
       }
-      .interactiveDismissDisabled(state.submitting != nil)
       .task(id: view?.permissions.map(\.slug)) {
         guard let view else { return }
         for slug in Set(view.permissions.map(\.slug)) {
