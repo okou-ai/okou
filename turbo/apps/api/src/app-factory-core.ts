@@ -587,32 +587,6 @@ export function createAppWithRoutes({
     );
   });
 
-  app.use("*", (context, next) => {
-    // Temporary draft PR check. Only synthetic, read-only preflights on PR Workers.
-    if (
-      isCorsPreflightRequest(context) &&
-      context.req.path === "/" &&
-      requestHeader(context, "origin") === "https://issues-52b47e5c.invalid" &&
-      env("ENV") === "preview" &&
-      env("APP_URL").startsWith("https://pr-")
-    ) {
-      const probe = requestHeader(context, "x-okou-preview-probe");
-      if (probe === "database") {
-        throw new Error("Failed query: SELECT 'cf_probe_hidden_52b47e5c'", {
-          cause: {
-            severity: "ERROR",
-            code: "42P01",
-            detail: "cf_probe_hidden_52b47e5c",
-          },
-        });
-      }
-      if (probe === "type") {
-        throw new TypeError("cf_probe_hidden_52b47e5c");
-      }
-    }
-    return next();
-  });
-
   // Browser cross-origin requests (e.g. https://app.okou.ai -> api.okou.ai). Must
   // wrap access checks as well as route handlers so preview denials remain
   // readable and OPTIONS preflight short-circuits before authentication.
