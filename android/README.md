@@ -1174,6 +1174,8 @@ and any UI hierarchy and emulator diagnostics captured during the run.
   initial entry and the active chooser. It chooses the picker or a workspace to
   activate and handles automatic creation, slug conflicts and pending setup for
   one sign-in.
+  It also handles manual workspace switches, invitation acceptance and workspace
+  creation. Both the picker and toolbar keep confirmed changes if activation fails.
   The app arbitrates external launches and performs activation through `:core:auth`.
 - `:checks` enforces test source policies. The embedded Kotlin compiler stays on
   this module's test classpath.
