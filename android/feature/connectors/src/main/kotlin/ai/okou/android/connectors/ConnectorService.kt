@@ -684,7 +684,8 @@ class ConnectorService(
                 key to
                     ConnectedService(
                         directoryEntry,
-                        entry.accounts.map { account ->
+                        // The custom overview is oldest first. Management pages are newest first.
+                        entry.accounts.asReversed().map { account ->
                             ConnectorSavedAccount(
                                 account.connectionId,
                                 account.authMethod,
@@ -865,10 +866,7 @@ class ConnectorService(
         val rows =
             local.accounts.upserts
                 .filter { it.connectorSlug == target.slug }
-                .sortedWith(
-                    compareByDescending<ConnectorSyncPageAccountsUpsertsItem> { it.createdAt }
-                        .thenByDescending { it.id },
-                )
+                .sortedWith(newestAccountFirst)
         val checked = mutableListOf<ConnectorSavedAccount>()
         for (batch in rows.chunked(256)) {
             val selections = batch.map {
@@ -1835,6 +1833,10 @@ class ConnectorService(
             .connectionId
 }
 
+private val newestAccountFirst =
+    compareByDescending<ConnectorSyncPageAccountsUpsertsItem> { it.createdAt }
+        .thenByDescending { it.id }
+
 // A cached identity can render before live branding, custom entries and inspection arrive.
 internal fun ConnectorSyncPage.overview(): Map<ConnectorTarget, ConnectedService> =
     accounts.upserts
@@ -1843,29 +1845,20 @@ internal fun ConnectorSyncPage.overview(): Map<ConnectorTarget, ConnectedService
             ConnectorTarget.Builtin(slug) to
                 ConnectedService(
                     null,
-                    rows
-                        .sortedWith(
-                            compareByDescending<
-                                    ConnectorSyncPageAccountsUpsertsItem,
-                                > {
-                                    it.isDefault
-                                }
-                                .thenBy { it.createdAt },
+                    rows.sortedWith(newestAccountFirst).map {
+                        ConnectorSavedAccount(
+                            it.id,
+                            it.authMethod,
+                            it.displayName,
+                            accountIdentities(
+                                it.externalEmail,
+                                it.externalUsername,
+                                it.externalId,
+                            ),
+                            if (it.needsReconnect) ConnectorAccountStatus.Reauthorize
+                            else ConnectorAccountStatus.Unknown,
                         )
-                        .map {
-                            ConnectorSavedAccount(
-                                it.id,
-                                it.authMethod,
-                                it.displayName,
-                                accountIdentities(
-                                    it.externalEmail,
-                                    it.externalUsername,
-                                    it.externalId,
-                                ),
-                                if (it.needsReconnect) ConnectorAccountStatus.Reauthorize
-                                else ConnectorAccountStatus.Unknown,
-                            )
-                        },
+                    },
                 )
         }
         .toMap()

@@ -1150,7 +1150,9 @@ class ConnectorApiFixture(
                                     customId == null && url.queryParameter("directorySlugs") != null
                                 )
                                     return@putJsonArray
-                                for ((id, account) in rows) {
+                                // The API returns overview rows in the opposite order to account
+                                // pages.
+                                for ((id, account) in rows.asReversed()) {
                                     val enabled = memberPolicies[id]?.first ?: account.enabled
                                     add(account.overview(id, enabled))
                                 }

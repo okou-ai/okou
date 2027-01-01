@@ -41,8 +41,10 @@ switches services. On reentry, keep the preview read-only until the
 service confirms access again.
 
 On Android, the directory, search and open service share the same account
-list. When the directory confirms a service has no accounts, show `Connect`
-in its usual place. Keep it disabled until the service confirms the list.
+list. Keep accounts newest first as the directory and service details load,
+even when an older account is the default. When the directory confirms a
+service has no accounts, show `Connect` in its usual place. Keep it disabled
+until the service confirms the list.
 When an account is renamed elsewhere, show its new name and stop
 matching the old name in search. Keep any draft in the open name editor.
 A name change alone leaves the account's confirmed actions available. When

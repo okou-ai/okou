@@ -99,10 +99,12 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
         return initial.copy(accounts = initial.accounts.copy(upserts = listOf(row)))
     }
 
+    private val acmeAccountId = "f76c160f-97b6-4e52-a2bb-026924f254b8"
+
     private fun ConnectorApiFixture.addConnectedAcme(): ConnectorTarget.Custom {
         val id = "10339436-aeed-463a-ad85-8d7a39b54aeb"
         addCustomConnector(FixtureCustomConnector(id, "_acme", "Acme"))
-        addCustomAccount("f76c160f-97b6-4e52-a2bb-026924f254b8", id)
+        addCustomAccount(acmeAccountId, id)
         return ConnectorTarget.Custom(id)
     }
 
@@ -168,6 +170,48 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
                 assertEquals("Google Calendar", result.sections?.connected?.single()?.name)
             }
         }
+
+    @Test
+    fun openingAndRefreshingKeepsTheNewestAccountFirstEvenWhenAnotherIsDefault() =
+        withSingleThreadMainModel { fixture, model ->
+            fixture.selectDefaultAccount(CONNECTOR_CALENDAR_SECONDARY)
+            model.checkAccountOrder(
+                fixture,
+                calendarTarget,
+                listOf(CONNECTOR_CALENDAR_PRIMARY, CONNECTOR_CALENDAR_SECONDARY),
+            )
+        }
+
+    @Test
+    fun customAccountsStayInManagementOrderAcrossOverviewAndDetailReads() =
+        withSingleThreadMainModel { fixture, model ->
+            val target = fixture.addConnectedAcme()
+            val older = "6addb932-91f8-4192-849e-3dbd7cb87af0"
+            fixture.addCustomAccount(older, target.id, isDefault = false)
+            model.checkAccountOrder(fixture, target, listOf(acmeAccountId, older))
+        }
+
+    private suspend fun ConnectorModel.checkAccountOrder(
+        fixture: ConnectorApiFixture,
+        target: ConnectorTarget,
+        ids: List<String>,
+    ) {
+        setOpen(true)
+        val directory = await { it.visibleConnected?.containsKey(target) == true }
+        assertEquals(ids, directory.accountsFor(target).map { it.id })
+
+        select(target)
+        val opened = await { it.canChangeAccounts }
+        assertEquals(ids, opened.selectedAccountContent?.map { it.id })
+
+        fixture.setAccountName(ids.first(), "Renamed")
+        enterDirectoryTab(ConnectorDirectoryScope.Connected)
+        val refreshed = await {
+            it.selectedAccountContent?.any { row -> row.displayName == "Renamed" } == true
+        }
+        assertEquals(ids, refreshed.selectedAccountContent?.map { it.id })
+        assertTrue(refreshed.canChangeAccounts)
+    }
 
     @Test
     fun externalRenameUpdatesBothPanesAndSearchWithoutReplacingTheDraft() =
