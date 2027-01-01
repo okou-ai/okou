@@ -475,7 +475,9 @@ extension ChatDetailView {
         // The answer and any remaining deliverables share one slot in the outer stack.
         VStack(alignment: .leading, spacing: 0) {
           MessageBodyView(
-            text: message.text, baseURL: conversation.webURL, markdown: conversation.messageMarkdown,
+            text: message.text,
+            baseURL: conversation.webURL,
+            markdown: conversation.messageMarkdown,
             actionContext: message.role == .assistant
               ? messageActionContext(message) : nil,
             approvals: message.role == .assistant ? conversation.approvals : nil,
