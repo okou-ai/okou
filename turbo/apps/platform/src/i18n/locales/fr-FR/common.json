@@ -81,7 +81,6 @@
       "sidebarTitle": "Ouvrir depuis la barre latérale",
       "title": "Ouvrir dans le panneau de droite"
     },
-    "panelTabClosed": "« {{title}} » a été fermé",
     "panelTabs": "Onglets du panneau",
     "pwaNavigation": {
       "back": "Retour",

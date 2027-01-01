@@ -3,9 +3,7 @@ import { desktopWorkspaceMode$ } from "../okou-page/workspace-sidebar-mode.ts";
 import { i18n } from "../../i18n/index.ts";
 import { now } from "../../lib/time.ts";
 import { command, computed, state } from "ccstate";
-import { TEXT_TOAST_ACTION, toast } from "@okouai/ui/components/ui/sonner";
 import { focusAfterTabClose } from "../view-router.ts";
-import { onDomEventFn } from "../utils.ts";
 import { catalogComputers$ } from "../agent-catalog.ts";
 import {
   authenticatedSessionKey$,
@@ -36,11 +34,7 @@ import {
   imageLocation$,
   selectGalleryEntry,
 } from "./image-panel.ts";
-import {
-  panelCollapsed$,
-  panelGuideAvailable$,
-  panelSession$,
-} from "./panel-location.ts";
+import { panelCollapsed$, panelSession$ } from "./panel-location.ts";
 import { toolAttachment$, toolPanel$ } from "./tool-panel.ts";
 
 // Fullscreen tools render their own controls outside the split frame.
@@ -251,7 +245,7 @@ export const savedPanelTitles$ = computed(async (get) => {
   );
 });
 
-// The strip, picker and keyboard close all name the same resource. A detail
+// The strip and picker name the same resource. A detail
 // result only applies to the selection that requested it.
 export const panelTabName$ = computed((get) => {
   const directoryTitle = get(panelDirectoryTitle$);
@@ -362,8 +356,7 @@ export const directoryDeviceTabs$ = computed(async (get) => {
 
 type Change =
   | { type: "visit"; tab: Omit<PanelTab, "title"> }
-  | { type: "close"; id: string }
-  | { type: "undo"; tab: PanelTab };
+  | { type: "close"; id: string };
 
 function applyChange(
   previous: readonly Row[],
@@ -386,22 +379,16 @@ function applyChange(
   const row = {
     ...tab,
     title:
-      (change.type === "undo" ? change.tab.title : title) ||
+      title ||
       (saved?.query === tab.query && saved.title) ||
       panelLabel(tab.icon),
-    opened: saved?.opened ?? tab.opened ?? time,
+    opened: saved?.opened ?? time,
     lastActive: time,
   };
   if (saved) {
     tabs[index] = row;
   } else {
     tabs.push(row);
-    // Undo restores the original position.
-    if (tab.opened !== undefined) {
-      tabs.sort((a, b) => {
-        return a.opened - b.opened;
-      });
-    }
   }
   return { tabs, id: tab.id, row };
 }
@@ -457,7 +444,7 @@ const persist$ = command(({ get, set }, change: Change) => {
     mode: "save",
     title: change.type === "visit" ? title || get(panelTitle$) : undefined,
   });
-  // A visit can appear immediately. Close and Undo need the committed order.
+  // A visit can appear immediately. Close needs the committed order.
   const list =
     change.type === "visit"
       ? changeTabs(owner, rows, change, time, { mode: "project", title })
@@ -522,22 +509,18 @@ export const switchPanelTab$ = command(
   },
 );
 
-const closeNotice$ = state<string | number | null>(null);
-
 export const closePanelTab$ = command(
   async (
     { get, set },
-    tab: PanelTab,
+    id: string,
     trigger: HTMLElement,
     signal: AbortSignal,
   ) => {
-    const { id } = tab;
     const session = get(authenticatedSessionKey$);
     const active = get(activePanelTab$);
-    const selected = active?.id === id;
-    const folded = get(panelCollapsed$);
-    let neighbor: PanelTab | undefined;
-    if (selected) {
+    if (active?.id === id) {
+      const folded = get(panelCollapsed$);
+      let neighbor: PanelTab | undefined;
       // A preceding close may still be writing to IndexedDB while the
       // menu and strip render their last resolved list.
       for (;;) {
@@ -572,56 +555,6 @@ export const closePanelTab$ = command(
       focusAfterTabClose(id, trigger);
       set(persist$, { type: "close", id });
     }
-    // Reusing an exiting toast also removes the new Undo when its animation ends.
-    const previous = get(closeNotice$);
-    if (previous !== null) {
-      toast.dismiss(previous);
-    }
-    const notice = toast.success(
-      i18n.t(
-        ($) => {
-          return $.appShell.panelTabClosed;
-        },
-        { title: tab.title },
-      ),
-      {
-        ...TEXT_TOAST_ACTION,
-        action: {
-          label: i18n.t(($) => {
-            return $.chat.toasts.undo;
-          }),
-          onClick: onDomEventFn(async () => {
-            if (get(closeNotice$) !== notice) {
-              return;
-            }
-            set(closeNotice$, null);
-            // Never replace a newer selection or bring a tab into another workspace.
-            const saved = get(savedPanelTabs$);
-            const rows = await saved;
-            if (
-              session !== get(authenticatedSessionKey$) ||
-              saved !== get(savedPanelTabs$) ||
-              rows.some((row) => {
-                return row.id === id;
-              })
-            ) {
-              return;
-            }
-            set(persist$, { type: "undo", tab });
-            if (
-              selected &&
-              !folded &&
-              get(panelGuideAvailable$) &&
-              get(activePanelTab$)?.id === neighbor?.id &&
-              !get(panelCollapsed$)
-            ) {
-              set(activatePanelTab$, tab);
-            }
-          }),
-        },
-      },
-    );
-    set(closeNotice$, notice);
   },
 );
 
@@ -632,30 +565,17 @@ export const canCloseActivePanelTab$ = computed((get) => {
 export const closeActivePanelTab$ = command(
   async ({ get, set }, target: EventTarget | null, signal: AbortSignal) => {
     const snapshot = get(panelTabs$);
-    // A failed preview must still be closable. Only the close notification
-    // needs the detail name, never the tab selection.
-    const [selection, detail] = await Promise.allSettled([
-      snapshot,
-      get(panelDetailTitle$),
-    ]);
+    const { active } = await snapshot;
     signal.throwIfAborted();
-    if (selection.status === "rejected") {
-      throw selection.reason;
-    }
-    const { active } = selection.value;
     if (!active || snapshot !== get(panelTabs$) || get(panelCollapsed$)) {
       return;
     }
-    const tab = get(panelTabName$)(
-      active,
-      detail.status === "fulfilled" ? detail.value : undefined,
-    );
     // Only transfer focus when the shortcut came from the panel tab strip.
     const trigger =
       target instanceof HTMLElement && target.closest("[data-panel-tab-row]")
         ? target
         : document.body;
-    await set(closePanelTab$, tab, trigger, signal);
+    await set(closePanelTab$, active.id, trigger, signal);
   },
 );
 

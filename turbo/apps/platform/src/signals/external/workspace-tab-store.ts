@@ -94,7 +94,7 @@ export function createTabStore<
             userId,
             orgId,
             opened: opened ?? time,
-            // Only the panel picker uses recency. Undo restores the original slot.
+            // Only the panel picker uses recency.
             ...(database === "panel_tabs" &&
               opened !== undefined && { lastActive: time }),
           }),

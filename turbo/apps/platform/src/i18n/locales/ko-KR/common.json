@@ -80,7 +80,6 @@
       "sidebarTitle": "사이드바에서 열기",
       "title": "오른쪽 패널에서 열기"
     },
-    "panelTabClosed": "{{title}} 탭을 닫았습니다",
     "panelTabs": "패널 탭",
     "pwaNavigation": {
       "back": "뒤로",
