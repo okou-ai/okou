@@ -792,6 +792,9 @@ const loadRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
   });
   signal.throwIfAborted();
   if (routeSignal.aborted) {
+    if (get(pageRouter.session$) === null) {
+      routeSignal.throwIfAborted();
+    }
     return;
   }
   if (currentRoute.analytics !== false) {
