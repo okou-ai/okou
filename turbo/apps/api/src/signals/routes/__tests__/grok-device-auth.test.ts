@@ -223,6 +223,30 @@ test("grok-device-auth-001 requires opt-in for add and keeps secrets out of the 
   );
 });
 
+test("installed model lists omit unpublished providers even with a linked account", async () => {
+  const fixture = setup();
+  await fixture.toggle(true);
+  await fixture.connect("preview");
+  const model = "grok-4.7";
+  const v2 = setupApp({ context, routes: modelsV2Routes })(modelsV2Contract);
+  const catalog = setupApp({ context, routes: modelCatalogRoutes })(
+    modelCatalogContract,
+  );
+  const runModels = setupApp({ context, routes: runModelsRoutes })(
+    runModelsMainContract,
+  );
+  const models = (await accept(v2.list({ headers }), [200])).body;
+  expect(models.providerClis).not.toHaveProperty("grok");
+  expect(models.models).not.toContainEqual(
+    expect.objectContaining({ provider: "grok" }),
+  );
+  const legacy = (await accept(catalog.get({ headers }), [200])).body;
+  expect(legacy.models).not.toContainEqual(expect.objectContaining({ model }));
+  expect(legacy.routes).not.toContainEqual(expect.objectContaining({ model }));
+  const runs = (await accept(runModels.list({ headers }), [200])).body;
+  expect(runs.models).not.toContainEqual(expect.objectContaining({ model }));
+});
+
 test("a linked Grok account leaves other subscriptions usable while its route is unavailable", async () => {
   const fixture = setup();
   const actor = createBddApi(context).user({
@@ -270,12 +294,6 @@ test("a linked Grok account leaves other subscriptions usable while its route is
   ).toMatchObject([{ id: claude.id }]);
   const model = "grok-4.7";
   const v2 = setupApp({ context, routes: modelsV2Routes })(modelsV2Contract);
-  const catalog = setupApp({ context, routes: modelCatalogRoutes })(
-    modelCatalogContract,
-  );
-  const runModels = setupApp({ context, routes: runModelsRoutes })(
-    runModelsMainContract,
-  );
   const models = (await accept(v2.list({ headers }), [200])).body;
   expect(models.preference.selectedModel).toBe(existing);
   expect(models.preference.modelSettings).toStrictEqual({
@@ -284,15 +302,6 @@ test("a linked Grok account leaves other subscriptions usable while its route is
   expect(models.models).toContainEqual(
     expect.objectContaining({ id: existing, provider: "claude" }),
   );
-  expect(models.providerClis).not.toHaveProperty("grok");
-  expect(models.models).not.toContainEqual(
-    expect.objectContaining({ provider: "grok" }),
-  );
-  const legacy = (await accept(catalog.get({ headers }), [200])).body;
-  expect(legacy.models).not.toContainEqual(expect.objectContaining({ model }));
-  expect(legacy.routes).not.toContainEqual(expect.objectContaining({ model }));
-  const runs = (await accept(runModels.list({ headers }), [200])).body;
-  expect(runs.models).not.toContainEqual(expect.objectContaining({ model }));
   await accept(
     preferences.update({
       headers,
@@ -448,6 +457,107 @@ test("grok-device-auth-003 keeps accounts manageable when off and rejects malfor
   );
 });
 
+test.each(["first", "second"])(
+  "keeps the switch to the second account when refreshing the %s identity",
+  async (subject) => {
+    const fixture = setup();
+    await fixture.toggle(true);
+    await fixture.connect("first");
+    await fixture.connect("second");
+    const [first, second] = await fixture.list();
+    if (!first || !second) {
+      throw new Error("Expected two accounts");
+    }
+
+    await fixture.toggle(false);
+    const target = subject === "first" ? first : second;
+    const { sessionToken, interval } = await fixture.start(target.id);
+    fixture.upstream.subject = subject;
+    mockNow(now() + interval * 1000);
+    const [approval] = await Promise.all([
+      accept(fixture.api.complete({ headers, body: { sessionToken } }), [200]),
+      accept(
+        fixture.accounts.select({
+          headers,
+          params: { id: second.id },
+          body: {},
+        }),
+        [204],
+      ),
+    ]);
+    expect(approval.body).toStrictEqual({ status: "complete" });
+    await expect(fixture.list()).resolves.toMatchObject([
+      { id: second.id, isActive: true },
+      { id: first.id, isActive: false },
+    ]);
+  },
+);
+
+test("adding an account while disconnecting the last one keeps every successful connection", async () => {
+  const fixture = setup();
+  await fixture.toggle(true);
+  await fixture.connect("first");
+  const [first] = await fixture.list();
+  if (!first) {
+    throw new Error("Expected a connected account");
+  }
+  const { sessionToken, interval } = await fixture.start();
+  fixture.upstream.subject = "second";
+  mockNow(now() + interval * 1000);
+  const [added, removed] = await Promise.all([
+    accept(
+      fixture.api.complete({ headers, body: { sessionToken } }),
+      [200, 409],
+    ),
+    accept(
+      fixture.accounts.delete({ headers, params: { id: first.id } }),
+      [204, 409],
+    ),
+  ]);
+  const accounts = await fixture.list();
+  if (removed.status === 409) {
+    expect(added.status).toBe(200);
+    expect(accounts).toMatchObject([
+      { id: first.id, isActive: true },
+      { accountEmail: "second@example.com", isActive: false },
+    ]);
+  } else {
+    expect(accounts).toMatchObject(
+      added.status === 200
+        ? [{ accountEmail: "second@example.com", isActive: true }]
+        : [],
+    );
+  }
+});
+
+test("disconnecting during a reconnect leaves the remaining account active", async () => {
+  const fixture = setup();
+  await fixture.toggle(true);
+  await fixture.connect("first");
+  await fixture.connect("second");
+  const [first, second] = await fixture.list();
+  if (!first || !second) {
+    throw new Error("Expected two accounts");
+  }
+
+  const { sessionToken, interval } = await fixture.start(first.id);
+  fixture.upstream.subject = "first";
+  mockNow(now() + interval * 1000);
+  await Promise.all([
+    accept(
+      fixture.api.complete({ headers, body: { sessionToken } }),
+      [200, 404, 409],
+    ),
+    accept(
+      fixture.accounts.delete({ headers, params: { id: first.id } }),
+      [204],
+    ),
+  ]);
+  await expect(fixture.list()).resolves.toMatchObject([
+    { id: second.id, isActive: true },
+  ]);
+});
+
 test("grok-device-auth-011 reconnects to a new identity or reuses a connected account", async () => {
   const fixture = setup();
   await fixture.toggle(true);
@@ -459,10 +569,24 @@ test("grok-device-auth-011 reconnects to a new identity or reuses a connected ac
   }
 
   await fixture.toggle(false);
-  await fixture.connect("third", second.id);
+  await accept(
+    fixture.accounts.select({ headers, params: { id: second.id }, body: {} }),
+    [204],
+  );
+  const { sessionToken, interval } = await fixture.start(second.id);
+  await accept(
+    fixture.accounts.select({ headers, params: { id: first.id }, body: {} }),
+    [204],
+  );
+  fixture.upstream.subject = "third";
+  mockNow(now() + interval * 1000);
+  await accept(
+    fixture.api.complete({ headers, body: { sessionToken } }),
+    [200],
+  );
   const accounts = await fixture.list();
   expect(accounts).toMatchObject([
-    first,
+    { id: first.id, accountEmail: "first@example.com", isActive: true },
     { accountEmail: "third@example.com", isActive: false },
   ]);
   const replacement = accounts?.[1];

@@ -33,11 +33,13 @@ import {
   exists,
   inArray,
   isNull,
+  isNotNull,
   ne,
   notInArray,
   or,
   sql,
   type SQL,
+  type WithSubquery,
   notExists,
 } from "drizzle-orm";
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
@@ -80,7 +82,6 @@ const CODEX_ACCOUNT_ID_SECRET = "CHATGPT_ACCOUNT_ID";
 const ACCOUNT_CONFLICT_MESSAGE =
   "The subscription account changed concurrently. Refresh and try again.";
 
-// Generic credential import and execution require an installed runtime.
 type RuntimeSubscriptionProviderType = Extract<
   PersonalSubscriptionProviderType,
   RuntimeModelProviderType
@@ -94,9 +95,10 @@ export function isRuntimeSubscriptionProviderType(
   );
 }
 
-const runtimeSubscriptionTypes = PERSONAL_SUBSCRIPTION_PROVIDER_TYPES.filter(
-  isRuntimeSubscriptionProviderType,
-);
+type PublishedSubscriptionProviderType = Extract<
+  PersonalSubscriptionProviderType,
+  PublishedModelProviderResponse["type"]
+>;
 
 // Session-based account management is available before a provider has a
 // runtime. Installed clients and delegated credentials retain the published set.
@@ -108,12 +110,18 @@ const accountTypes = {
 } as const;
 type AccountAccess = keyof typeof accountTypes;
 
+export function isPublishedSubscriptionProviderType(
+  type: string,
+): type is PublishedSubscriptionProviderType {
+  return accountTypes.published.some((candidate) => {
+    return candidate === type;
+  });
+}
+
 export function isPublishedAccount(
   account: ModelProviderResponse,
 ): account is PublishedModelProviderResponse {
-  return accountTypes.published.some((type) => {
-    return type === account.type;
-  });
+  return isPublishedSubscriptionProviderType(account.type);
 }
 
 export type PersonalProviderAccountMutation =
@@ -148,7 +156,37 @@ async function withAccountConflict<T>(
   if (isUniqueViolation(result.error)) {
     return conflict(ACCOUNT_CONFLICT_MESSAGE);
   }
-  throw result.error;
+  return accountWriteFailure(result.error);
+}
+
+function accountWriteFailure(error: unknown) {
+  if (safeSqlStateCode(error) !== "22P02" || !(error instanceof Error)) {
+    throw error;
+  }
+  const cause = error.cause;
+  if (typeof cause !== "object" || cause === null || !("message" in cause)) {
+    throw error;
+  }
+  if (
+    cause.message ===
+    'invalid input syntax for type integer: "personal-account-publication:account:0"'
+  ) {
+    return conflict(ACCOUNT_CONFLICT_MESSAGE);
+  }
+  if (
+    cause.message ===
+    'invalid input syntax for type integer: "personal-account-publication:consent:0"'
+  ) {
+    throw new Error("Device authorization was cancelled or expired");
+  }
+  throw error;
+}
+
+// Abort the whole statement if a required account change lost a race.
+// This rolls back retirement, credential writes and device consent together.
+function requireAccountState(condition: SQL) {
+  return sql`(CASE WHEN ${condition} THEN '1'
+    ELSE 'personal-account-publication:account:0' END)::integer = 1`;
 }
 
 function normalizedText(value: string | null | undefined): string | null {
@@ -270,7 +308,7 @@ export function personalModelProviderAccounts(
       .where(
         and(
           connectedPersonalAccounts(get(scope$)),
-          inArray(modelProviderAccounts.type, runtimeSubscriptionTypes),
+          inArray(modelProviderAccounts.type, accountTypes.published),
         ),
       )
       .orderBy(...personalModelProviderAccountOrder());
@@ -346,31 +384,29 @@ function identityMatches(
   );
 }
 
-function selectMutationTarget(args: {
-  readonly accounts: readonly AccountRow[];
-  readonly mode: PersonalProviderAccountMutation;
-  readonly type: PersonalSubscriptionProviderType;
-  readonly metadata: ReturnType<typeof accountMetadataValues>;
-}): AccountRow | null | ReturnType<typeof notFound> {
-  if (args.mode.kind === "reconnect") {
-    const accountId = args.mode.accountId;
-    const target = args.accounts.find((account) => {
-      return account.id === accountId;
-    });
-    return target ?? notFound("Resource not found");
+function selectMutationTarget(
+  accounts: readonly AccountRow[],
+  mode: PersonalProviderAccountMutation,
+) {
+  switch (mode.kind) {
+    case "add": {
+      return null;
+    }
+    case "reconnect": {
+      return (
+        accounts.find((account) => {
+          return account.id === mode.accountId;
+        }) ?? notFound("Resource not found")
+      );
+    }
+    case "replace-active": {
+      return (
+        accounts.find((account) => {
+          return account.isActive;
+        }) ?? null
+      );
+    }
   }
-  if (args.mode.kind === "replace-active") {
-    return (
-      args.accounts.find((account) => {
-        return account.isActive;
-      }) ?? null
-    );
-  }
-  return (
-    args.accounts.find((account) => {
-      return identityMatches(account, args.type, args.metadata);
-    }) ?? null
-  );
 }
 
 function planAccountMutation(args: {
@@ -383,7 +419,7 @@ function planAccountMutation(args: {
   const connected = args.accounts.filter((account) => {
     return account.disconnectedAt === null;
   });
-  const target = selectMutationTarget({ ...args, accounts: connected });
+  const target = selectMutationTarget(connected, args.mode);
   if (target && "status" in target) {
     return target;
   }
@@ -393,29 +429,19 @@ function planAccountMutation(args: {
     args.accounts.find((account) => {
       return identityMatches(account, args.type, args.metadata);
     }) ?? null;
-  const replacing =
-    args.mode.kind !== "add" && target && target.id !== selected?.id;
+  const retiring = target?.id === selected?.id ? null : target;
   if (
     (!selected || selected.disconnectedAt !== null) &&
-    connected.length - (replacing ? 1 : 0) >= MAX_PERSONAL_PROVIDER_ACCOUNTS
+    connected.length - (retiring ? 1 : 0) >= MAX_PERSONAL_PROVIDER_ACCOUNTS
   ) {
     return badRequestMessage(
       `A maximum of ${MAX_PERSONAL_PROVIDER_ACCOUNTS} ${args.type} accounts can be connected`,
     );
   }
-  const active =
-    connected.length === 0 ||
-    target?.isActive === true ||
-    selected?.isActive === true;
   return {
     selected,
-    retiring: replacing ? target : null,
-    values: {
-      ...args.metadata,
-      authMethod: args.authMethod,
-      isActive: active,
-      disconnectedAt: null,
-    },
+    retiring,
+    values: { ...args.metadata, authMethod: args.authMethod },
   };
 }
 
@@ -525,52 +551,48 @@ function personalAccountIdentityPublicationValue(
     ${sql.join(branches, sql` `)} ELSE ${column} END`;
 }
 
-function retainedPersonalAccountPublicationCondition(
-  account: AccountRow | null,
-) {
-  if (account === null) {
-    return sql`false`;
-  }
+// CTEs read the same statement snapshot. PostgreSQL rechecks a concurrent
+// writer's row after waiting for it, so compare that row with this snapshot.
+function activeAtWrite(id: string | AnyPgColumn) {
+  const prior = alias(modelProviderAccounts, "prior_account");
+  return exists(
+    new QueryBuilder()
+      .select({ id: prior.id })
+      .from(prior)
+      .where(and(eq(prior.id, id), eq(prior.isActive, true))),
+  );
+}
+
+function retirementTarget(ids: readonly string[]) {
   return and(
-    eq(modelProviderAccounts.id, account.id),
+    inArray(modelProviderAccounts.id, ids),
     isNull(modelProviderAccounts.disconnectedAt),
-    exists(
-      new QueryBuilder()
-        .select({ id: activeAgentRuns.runId })
-        .from(activeAgentRuns)
-        .where(
-          and(
-            eq(activeAgentRuns.modelProviderId, account.id),
-            eq(activeAgentRuns.orgId, account.orgId),
-            eq(activeAgentRuns.userId, account.userId),
-            inArray(activeAgentRuns.status, ["pending", "running"]),
-          ),
-        ),
+    requireAccountState(
+      eq(
+        modelProviderAccounts.isActive,
+        activeAtWrite(modelProviderAccounts.id),
+      ),
     ),
   );
 }
 
-function personalAccountPublicationError(error: unknown) {
-  if (safeSqlStateCode(error) !== "22P02" || !(error instanceof Error)) {
-    return error;
-  }
-  const cause = error.cause;
-  if (typeof cause !== "object" || cause === null || !("message" in cause)) {
-    return error;
-  }
-  if (
-    cause.message ===
-    'invalid input syntax for type integer: "personal-account-publication:account:0"'
-  ) {
-    return new Error("Expected subscription account mutation to return");
-  }
-  if (
-    cause.message ===
-    'invalid input syntax for type integer: "personal-account-publication:consent:0"'
-  ) {
-    return new Error("Device authorization was cancelled or expired");
-  }
-  return error;
+function hasLiveAccountRun(owner: {
+  readonly orgId: string;
+  readonly userId: string;
+}) {
+  return exists(
+    new QueryBuilder()
+      .select({ id: activeAgentRuns.runId })
+      .from(activeAgentRuns)
+      .where(
+        and(
+          eq(activeAgentRuns.modelProviderId, modelProviderAccounts.id),
+          eq(activeAgentRuns.orgId, owner.orgId),
+          eq(activeAgentRuns.userId, owner.userId),
+          inArray(activeAgentRuns.status, ["pending", "running"]),
+        ),
+      ),
+  );
 }
 
 const publishedAccount = alias(
@@ -584,11 +606,9 @@ function personalAccountOtherPublicationPlan(
   retiredAt: Date,
 ) {
   const mutation = "status" in args.plan ? null : args.plan;
-  const retained = retainedPersonalAccountPublicationCondition(
-    mutation?.retiring ?? null,
-  );
-  const clearedActive = mutation?.values.isActive
-    ? eq(modelProviderAccounts.isActive, true)
+  const retiring = mutation?.retiring ?? null;
+  const isTarget = retiring
+    ? eq(modelProviderAccounts.id, retiring.id)
     : sql`false`;
   const backfilled =
     args.identities.length > 0
@@ -616,20 +636,25 @@ function personalAccountOtherPublicationPlan(
         "workspaceName",
         modelProviderAccounts.workspaceName,
       ),
-      isActive: sql`CASE WHEN (${retained}) OR (${clearedActive}) THEN false ELSE ${modelProviderAccounts.isActive} END`,
-      subscriptionUsageCache: sql`CASE WHEN ${retained} THEN NULL ELSE ${modelProviderAccounts.subscriptionUsageCache} END`,
-      disconnectedAt: sql`CASE WHEN ${retained} THEN ${sql.param(retiredAt, modelProviderAccounts.disconnectedAt)} ELSE ${modelProviderAccounts.disconnectedAt} END`,
-      updatedAt: sql`CASE WHEN ${retained} THEN ${sql.param(retiredAt, modelProviderAccounts.updatedAt)} ELSE ${modelProviderAccounts.updatedAt} END`,
+      isActive: sql`CASE WHEN ${isTarget} THEN false ELSE ${modelProviderAccounts.isActive} END`,
+      subscriptionUsageCache: sql`CASE WHEN ${isTarget} THEN NULL ELSE ${modelProviderAccounts.subscriptionUsageCache} END`,
+      disconnectedAt: sql`CASE WHEN ${isTarget} THEN ${sql.param(retiredAt, modelProviderAccounts.disconnectedAt)} ELSE ${modelProviderAccounts.disconnectedAt} END`,
+      updatedAt: sql`CASE WHEN ${isTarget} THEN ${sql.param(retiredAt, modelProviderAccounts.updatedAt)} ELSE ${modelProviderAccounts.updatedAt} END`,
     },
     condition: and(
       eq(modelProviderAccounts.modelProviderId, providerId),
       mutation?.selected
         ? ne(modelProviderAccounts.id, mutation.selected.id)
         : undefined,
-      or(retained, clearedActive, backfilled),
-      mutation?.retiring
-        ? or(ne(modelProviderAccounts.id, mutation.retiring.id), retained)
-        : undefined,
+      or(
+        retiring
+          ? and(retirementTarget([retiring.id]), hasLiveAccountRun(args))
+          : undefined,
+        and(
+          backfilled,
+          retiring ? ne(modelProviderAccounts.id, retiring.id) : undefined,
+        ),
+      ),
     ),
   };
 }
@@ -692,8 +717,7 @@ function personalAccountPublicationChecks(
     readyAt: sql`(SELECT clock_timestamp() FROM
       (SELECT ${accounts} + ${removedSecrets} + ${secrets} AS writes) AS publication_ready
       WHERE publication_ready.writes >= 0)`,
-    checked: sql`CASE
-      WHEN ${accounts} <> 1 THEN ('personal-account-publication:account:' || ${accounts})::integer
+    checked: sql`${requireAccountState(eq(accounts, 1))} AND CASE
       WHEN ${consent} <> 1 THEN ('personal-account-publication:consent:' || ${consent})::integer
       ELSE 1 END = 1`,
   };
@@ -704,6 +728,35 @@ type PlannedPersonalAccountMutation = Extract<
   { readonly selected: AccountRow | null }
 >;
 
+// Credential refresh does not select an account. Only the first connection
+// or replacement of the current active identity can acquire the selection.
+function personalAccountActivation(
+  mutation: PlannedPersonalAccountMutation,
+  providerId: SQL,
+) {
+  const { selected, retiring } = mutation;
+  if (!retiring && selected?.disconnectedAt === null) {
+    return undefined;
+  }
+  const current = alias(modelProviderAccounts, "connected_account");
+  const activate = retiring
+    ? activeAtWrite(retiring.id)
+    : notExists(
+        new QueryBuilder()
+          .select({ id: current.id })
+          .from(current)
+          .where(
+            and(
+              eq(current.modelProviderId, providerId),
+              isNull(current.disconnectedAt),
+            ),
+          ),
+      );
+  return selected
+    ? sql`${modelProviderAccounts.isActive} OR ${activate}`
+    : activate;
+}
+
 function personalAccountMutationPublicationPlan(
   args: PreparedPersonalAccountPublication,
   mutation: PlannedPersonalAccountMutation,
@@ -712,6 +765,9 @@ function personalAccountMutationPublicationPlan(
   const id = mutation.selected?.id ?? crypto.randomUUID();
   const values = {
     ...mutation.values,
+    isActive: personalAccountActivation(mutation, providerId),
+    disconnectedAt:
+      mutation.selected?.disconnectedAt === null ? undefined : null,
     // Device sign-in exchanged the code on the server. A paste has not.
     subscriptionUsageCache:
       args.type === CODEX_TYPE && args.authSession
@@ -734,49 +790,69 @@ function personalAccountMutationPublicationPlan(
     where: and(
       eq(modelProviderAccounts.id, id),
       eq(modelProviderAccounts.modelProviderId, providerId),
+      mutation.selected?.disconnectedAt === null
+        ? isNull(modelProviderAccounts.disconnectedAt)
+        : undefined,
     ),
   };
 }
 
-function personalAccountRetirementPublicationCondition(
-  account: AccountRow | null,
-) {
-  return and(
-    account ? eq(modelProviderAccounts.id, account.id) : sql`false`,
-    isNull(modelProviderAccounts.disconnectedAt),
-    notExists(
-      new QueryBuilder()
-        .select({
-          id: sql`personal_publication_other_accounts.id`.mapWith(
-            modelProviderAccounts.id,
-          ),
-        })
-        .from(sql`personal_publication_other_accounts`)
-        .where(
-          eq(
-            sql`personal_publication_other_accounts.id`,
-            modelProviderAccounts.id,
-          ),
-        ),
-    ),
+type PublicationIds = WithSubquery & { readonly id: AnyPgColumn };
+
+function excludeWrittenAccounts(rows: PublicationIds) {
+  return notInArray(
+    modelProviderAccounts.id,
+    new QueryBuilder().select({ id: rows.id }).from(rows),
   );
+}
+
+function deleteRetiringAccount(
+  account: AccountRow | null,
+  others: PublicationIds,
+) {
+  return account
+    ? and(retirementTarget([account.id]), excludeWrittenAccounts(others))
+    : sql`false`;
+}
+
+// Consume the actual retirement before publishing the replacement. A live
+// Run keeps its row in "others", while an unused account is deleted.
+function publicationProviderId(
+  provider: PublicationIds,
+  retiring: AccountRow | null,
+  others: PublicationIds,
+  deleted: PublicationIds,
+) {
+  const builder = new QueryBuilder();
+  const retired = retiring
+    ? or(
+        exists(builder.select({ id: deleted.id }).from(deleted)),
+        exists(
+          builder
+            .select({ id: others.id })
+            .from(others)
+            .where(eq(others.id, retiring.id)),
+        ),
+      )
+    : undefined;
+  const ready = builder
+    .select({ value: count() })
+    .from(provider)
+    .where(retired);
+  return sql`(SELECT (${builder.select({ id: provider.id }).from(provider)})
+    WHERE ${requireAccountState(eq(ready, 1))})`;
 }
 
 function personalAccountPublicationResult(
   result:
-    | {
-        readonly ok: true;
-        readonly value: readonly (SummaryUsageFields & {
-          readonly account: AccountRow | null;
-        })[];
-      }
-    | { readonly ok: false; readonly error: unknown },
+    | readonly (SummaryUsageFields & { readonly account: AccountRow | null })[]
+    | ReturnType<typeof conflict>,
   created: boolean,
 ): UpsertPersonalAccountResult {
-  if (!result.ok) {
-    throw personalAccountPublicationError(result.error);
+  if ("status" in result) {
+    return result;
   }
-  const [row] = result.value;
+  const [row] = result;
   if (!row?.account) {
     throw new Error("Expected subscription account mutation to return");
   }
@@ -788,10 +864,26 @@ function personalAccountPublicationResult(
   };
 }
 
+// Adding a new account and disconnecting the last one can touch disjoint
+// account rows. Compare the provider timestamp in the statement snapshot
+// with the row PostgreSQL actually updates or deletes after a concurrent write.
+function providerMembershipUnchanged() {
+  const prior = alias(modelProviders, "prior_provider");
+  const revision = new QueryBuilder()
+    .select({ updatedAt: prior.updatedAt })
+    .from(prior)
+    .where(eq(prior.id, modelProviders.id));
+  return requireAccountState(eq(modelProviders.updatedAt, revision));
+}
+
 function personalProviderPublicationPlan(
   args: PreparedPersonalAccountPublication,
 ) {
   return {
+    adding:
+      !("status" in args.plan) &&
+      !args.plan.retiring &&
+      args.plan.selected?.disconnectedAt !== null,
     values: logicalProviderIdentityValues(args),
     where: and(
       logicalProviderIdentityCondition(args),
@@ -827,19 +919,23 @@ const commitPersonalAccountPublication$ = command(
   ): Promise<UpsertPersonalAccountResult> => {
     const db = set(writeDb$);
     const providerPlan = personalProviderPublicationPlan(args);
-    const provider = db
-      .$with("personal_publication_provider")
-      .as(
-        args.providerId === null
+    const provider = db.$with("personal_publication_provider").as(
+      args.providerId === null
+        ? db
+            .insert(modelProviders)
+            .values(providerPlan.values)
+            .returning(providerColumns)
+        : providerPlan.adding
           ? db
-              .insert(modelProviders)
-              .values(providerPlan.values)
+              .update(modelProviders)
+              .set({ updatedAt: sql`clock_timestamp()` })
+              .where(and(providerPlan.where, providerMembershipUnchanged()))
               .returning(providerColumns)
           : db
               .select(providerColumns)
               .from(modelProviders)
               .where(providerPlan.where),
-      );
+    );
     const otherPlan = personalAccountOtherPublicationPlan(
       args,
       sql`(${db.select({ id: provider.id }).from(provider)})`,
@@ -864,21 +960,13 @@ const commitPersonalAccountPublication$ = command(
       .as(
         db
           .delete(modelProviderAccounts)
-          .where(
-            personalAccountRetirementPublicationCondition(mutation.retiring),
-          )
+          .where(deleteRetiringAccount(mutation.retiring, others))
           .returning({ id: modelProviderAccounts.id }),
       );
-    const providerId = sql`(${db
-      .select({ id: provider.id })
-      .from(provider)
-      .where(
-        sql`(${db.select({ value: count() }).from(others)}) + (${db.select({ value: count() }).from(deleted)}) >= 0`,
-      )})`;
     const accountPlan = personalAccountMutationPublicationPlan(
       args,
       mutation,
-      providerId,
+      publicationProviderId(provider, mutation.retiring, others, deleted),
     );
     const accountId = accountPlan.id;
     const written = db
@@ -930,7 +1018,7 @@ const commitPersonalAccountPublication$ = command(
               id: modelProviderAuthSessions.id,
             })
             .as(consentSql);
-    const result = await settle(
+    const result = await withAccountConflict(
       db
         .with(
           provider,
@@ -1012,8 +1100,9 @@ export const storePersonalAccount$ = command(
       provider,
       accounts,
     );
-    const result = await withAccountConflict(
-      set(commitPersonalAccountPublication$, prepared.publication),
+    const result = await set(
+      commitPersonalAccountPublication$,
+      prepared.publication,
     );
     signal.throwIfAborted();
     if (!("status" in result)) {
@@ -1028,7 +1117,7 @@ export const upsertPersonalModelProviderAccount$ = command(
   async (
     { set },
     args: UpsertPersonalAccountArgs & {
-      readonly type: RuntimeSubscriptionProviderType;
+      readonly type: PublishedSubscriptionProviderType;
     },
     signal: AbortSignal,
   ) => {
@@ -1184,7 +1273,10 @@ export const activateAccountRow$ = command(
         })
         .from(target)
         .leftJoin(activated, eq(activated.id, target.id))
-        .leftJoin(modelProviderSubscriptionUsage, visibleUsage(activated)),
+        .leftJoin(modelProviderSubscriptionUsage, visibleUsage(activated))
+        // The target may disappear while switching. Roll back the sibling
+        // deactivation instead of committing an empty selection.
+        .where(requireAccountState(isNotNull(activated.id))),
     );
     signal.throwIfAborted();
     if ("status" in rows) {
@@ -1225,7 +1317,7 @@ type PersonalAccountDisconnectSelection =
     }
   | {
       readonly kind: "provider";
-      readonly type: RuntimeSubscriptionProviderType;
+      readonly type: PublishedSubscriptionProviderType;
     };
 
 interface PersonalAccountDisconnection {
@@ -1303,67 +1395,38 @@ const commitPersonalAccountDisconnection$ = command(
       return account.id;
     });
     const disconnectedAt = nowDate();
+    const target = retirementTarget(ids);
     const retained = db.$with("retained_accounts").as(
       db
         .update(modelProviderAccounts)
         .set(retainedAccountValues(input, disconnectedAt))
-        .where(
-          and(
-            inArray(modelProviderAccounts.id, ids),
-            isNull(modelProviderAccounts.disconnectedAt),
-            exists(
-              db
-                .select({ id: activeAgentRuns.runId })
-                .from(activeAgentRuns)
-                .where(
-                  and(
-                    eq(
-                      activeAgentRuns.modelProviderId,
-                      modelProviderAccounts.id,
-                    ),
-                    eq(activeAgentRuns.orgId, input.orgId),
-                    eq(activeAgentRuns.userId, input.userId),
-                    inArray(activeAgentRuns.status, ["pending", "running"]),
-                  ),
-                ),
-            ),
-          ),
-        )
+        .where(and(target, hasLiveAccountRun(input)))
         .returning({ id: modelProviderAccounts.id }),
     );
     const deleted = db.$with("deleted_accounts").as(
       db
         .delete(modelProviderAccounts)
-        .where(
-          and(
-            inArray(modelProviderAccounts.id, ids),
-            isNull(modelProviderAccounts.disconnectedAt),
-            notInArray(
-              modelProviderAccounts.id,
-              db.select({ id: retained.id }).from(retained),
-            ),
-          ),
-        )
+        .where(and(target, excludeWrittenAccounts(retained)))
         .returning({ id: modelProviderAccounts.id }),
+    );
+    const surviving = and(
+      eq(modelProviderAccounts.modelProviderId, providerId),
+      excludeWrittenAccounts(deleted),
     );
     // The active account can change during profile lookup. Rank the survivors
     // in this statement, keeping the current selection ahead of any replacement.
     const replacement = db.$with("replacement_account").as(
       db
-        .select({ id: modelProviderAccounts.id })
+        .select({
+          id: modelProviderAccounts.id,
+          isActive: modelProviderAccounts.isActive,
+        })
         .from(modelProviderAccounts)
         .where(
           and(
-            eq(modelProviderAccounts.modelProviderId, providerId),
+            surviving,
             isNull(modelProviderAccounts.disconnectedAt),
-            notInArray(
-              modelProviderAccounts.id,
-              db.select({ id: retained.id }).from(retained),
-            ),
-            notInArray(
-              modelProviderAccounts.id,
-              db.select({ id: deleted.id }).from(deleted),
-            ),
+            excludeWrittenAccounts(retained),
           ),
         )
         .orderBy(
@@ -1390,35 +1453,50 @@ const commitPersonalAccountDisconnection$ = command(
         )
         .returning({ id: modelProviderAccounts.id }),
     );
+    const remaining = db
+      .select({ id: modelProviderAccounts.id })
+      .from(modelProviderAccounts)
+      .where(surviving);
+    const current = and(
+      eq(modelProviders.id, providerId),
+      providerMembershipUnchanged(),
+    );
+    const updatedProvider = db.$with("updated_provider").as(
+      db
+        .update(modelProviders)
+        .set({ updatedAt: sql`clock_timestamp()` })
+        .where(and(current, exists(remaining)))
+        .returning(providerColumns),
+    );
+    const removedProvider = db.$with("removed_provider").as(
+      db
+        .delete(modelProviders)
+        .where(and(current, notExists(remaining)))
+        .returning(providerColumns),
+    );
+    // Exactly one of these must be true: the survivor was already active,
+    // or we promoted it. A concurrent disconnect can preempt the promotion.
     const result = await withAccountConflict(
-      (async () => {
-        await db
-          .with(retained, deleted, replacement, promoted)
-          .delete(modelProviders)
-          .where(
-            and(
-              eq(modelProviders.id, providerId),
-              notExists(
-                db
-                  .select({ id: modelProviderAccounts.id })
-                  .from(modelProviderAccounts)
-                  .where(
-                    and(
-                      eq(modelProviderAccounts.modelProviderId, providerId),
-                      notInArray(
-                        modelProviderAccounts.id,
-                        db.select({ id: deleted.id }).from(deleted),
-                      ),
-                    ),
-                  ),
-              ),
-            ),
-          );
-        return undefined;
-      })(),
+      db
+        .with(
+          retained,
+          deleted,
+          replacement,
+          promoted,
+          updatedProvider,
+          removedProvider,
+        )
+        .select({ id: replacement.id })
+        .from(replacement)
+        .leftJoin(promoted, eq(promoted.id, replacement.id))
+        .where(
+          requireAccountState(
+            eq(replacement.isActive, sql`(${isNull(promoted.id)})`),
+          ),
+        ),
     );
     signal.throwIfAborted();
-    return result;
+    return "status" in result ? result : undefined;
   },
 );
 

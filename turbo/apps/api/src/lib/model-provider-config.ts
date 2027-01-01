@@ -1,10 +1,10 @@
 import {
   MODEL_PROVIDER_TYPE_IDS,
   isBuiltInModelProviderType,
+  publishedModelProviderTypeSchema,
   type ModelProviderType,
 } from "@okouai/api-contracts/contracts/model-provider-types";
 import {
-  getFrameworkForType,
   MODEL_PROVIDER_LABELS,
   type ModelProviderCodexRuntimeConfig,
 } from "@okouai/api-contracts/contracts/model-providers";
@@ -14,9 +14,9 @@ import {
 } from "@okouai/core/frameworks";
 
 export type RuntimeModelProviderType = {
-  [T in ModelProviderType]: ReturnType<
-    typeof getFrameworkForType<T>
-  > extends SupportedFramework
+  [
+    T in ModelProviderType
+  ]: (typeof MODEL_PROVIDER_TYPES)[T]["framework"] extends SupportedFramework
     ? T
     : never;
 }[ModelProviderType];
@@ -24,7 +24,18 @@ export type RuntimeModelProviderType = {
 export function isRuntimeModelProviderType(
   type: ModelProviderType,
 ): type is RuntimeModelProviderType {
-  return isSupportedFramework(getFrameworkForType(type));
+  return isSupportedFramework(MODEL_PROVIDER_TYPES[type].framework);
+}
+
+// The legacy model catalog and run-model list use the same provider IDs.
+// Installing a new CLI does not extend an installed client's closed enum.
+export function isLegacyModelProviderAvailable(
+  type: ModelProviderType,
+): boolean {
+  return (
+    isRuntimeModelProviderType(type) &&
+    publishedModelProviderTypeSchema.safeParse(type).success
+  );
 }
 
 /**
@@ -174,11 +185,13 @@ export const MODEL_PROVIDER_TYPES = {
   },
   // Member credentials used to authorize Antigravity requests at egress.
   antigravity: {
+    framework: "antigravity",
     secretName: "ANTIGRAVITY_REFRESH_TOKEN",
     optionalSecretNames: ["ANTIGRAVITY_ACCESS_TOKEN"] as const,
     label: MODEL_PROVIDER_LABELS.antigravity,
   },
   grok: {
+    framework: "grok",
     secretName: "GROK_REFRESH_TOKEN",
     optionalSecretNames: ["GROK_ACCESS_TOKEN"] as const,
     label: MODEL_PROVIDER_LABELS.grok,

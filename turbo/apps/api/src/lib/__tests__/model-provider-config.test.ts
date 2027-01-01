@@ -16,6 +16,7 @@ import {
   getModelProviderEnvBindings,
   getSecretNameForType,
   getSecretsForAuthMethod,
+  isRuntimeModelProviderType,
   normalizeRunModelId,
 } from "../model-provider-config";
 import {
@@ -26,6 +27,16 @@ import {
 import { getModelProviderCodexCatalogForModel } from "../okou-codex-catalog";
 
 describe("model provider backend configuration", () => {
+  it.each([
+    ["claude-code-oauth-token", "claude-code", true],
+    ["codex-oauth-token", "codex", true],
+    ["antigravity", "antigravity", true],
+    ["grok", "grok", false],
+  ] as const)("checks %s against its own Runner CLI", (type, cli, runnable) => {
+    expect(MODEL_PROVIDER_TYPES[type].framework).toBe(cli);
+    expect(isRuntimeModelProviderType(type)).toBe(runnable);
+  });
+
   it.each([
     ["antigravity", "ANTIGRAVITY_REFRESH_TOKEN", "ANTIGRAVITY_ACCESS_TOKEN"],
     ["grok", "GROK_REFRESH_TOKEN", "GROK_ACCESS_TOKEN"],

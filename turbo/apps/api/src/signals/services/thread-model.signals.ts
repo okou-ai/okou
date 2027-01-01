@@ -5,10 +5,7 @@ import {
 
 import type { PersonalSubscriptionProviderType } from "@okouai/api-contracts/contracts/model-provider-types";
 import type { ChatInputModelSelection } from "@okouai/api-contracts/contracts/chat-input-model";
-import {
-  getFrameworkForType,
-  isPersonalSubscriptionProviderType,
-} from "@okouai/api-contracts/contracts/model-providers";
+import { isPersonalSubscriptionProviderType } from "@okouai/api-contracts/contracts/model-providers";
 import {
   resolveRouteReasoningEffort,
   type ReasoningEffort,
@@ -191,7 +188,9 @@ export function createThreadModelSignals(
   const providerFramework$ = computed(
     async (get): Promise<SupportedFramework | ThreadModelError> => {
       const model = await get(modelRoute$);
-      return "status" in model ? model : getFrameworkForType(model.type);
+      return "status" in model
+        ? model
+        : launchFrameworkForProviderType(model.type);
     },
   );
   return {
@@ -503,7 +502,9 @@ function createProviderContext(selection$: ThreadModelSelectionSignal) {
     if ("status" in selection) {
       return selection;
     }
-    const framework = getFrameworkForType(selection.pin.modelProviderType);
+    const framework = launchFrameworkForProviderType(
+      selection.pin.modelProviderType,
+    );
     if (!isSupportedFramework(framework)) {
       return conflict(
         unsupportedRunnerMessage(selection.pin.modelProviderType),

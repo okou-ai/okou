@@ -4,6 +4,7 @@ import {
 } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { getModelRunOptions } from "@okouai/api-contracts/contracts/model-run-options";
 import {
+  publishedV2ModelProviderSchema,
   subscriptionTypeToV2ModelProvider,
   type V2ModelItem,
   type V2ModelsResponse,
@@ -183,9 +184,14 @@ export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
         providerClis: SUBSCRIPTION_CLIS,
       };
 
-      // Only advertise subscriptions backed by an installed CLI.
+      // A new Runner can ship before installed clients understand its provider.
       const published = member.subscriptions.filter((subscription) => {
-        return isRuntimeModelProviderType(subscription.type);
+        return (
+          isRuntimeModelProviderType(subscription.type) &&
+          publishedV2ModelProviderSchema.safeParse(
+            subscriptionTypeToV2ModelProvider(subscription.type),
+          ).success
+        );
       });
       if (published.length === 0) {
         return {

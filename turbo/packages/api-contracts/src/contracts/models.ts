@@ -19,7 +19,7 @@ import { runModelIdSchema } from "./run-model-id";
 
 const c = initContract();
 
-const publishedV2ModelProviderSchema = zEnum([
+export const publishedV2ModelProviderSchema = zEnum([
   "built-in",
   "claude",
   "codex",

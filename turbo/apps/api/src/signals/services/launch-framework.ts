@@ -1,19 +1,13 @@
-import {
-  getFrameworkForType,
-  type ModelProviderType,
-} from "@okouai/api-contracts/contracts/model-providers";
+import type { ModelProviderType } from "@okouai/api-contracts/contracts/model-providers";
+import { MODEL_PROVIDER_TYPES } from "../../lib/model-provider-config";
 
-/** The CLI harness a non-Pi run launches for its model provider. */
-export type LaunchFramework =
-  ReturnType<typeof getFrameworkForType> | "antigravity";
+export type LaunchFramework<T extends ModelProviderType = ModelProviderType> =
+  (typeof MODEL_PROVIDER_TYPES)[T]["framework"];
 
-/**
- * The public provider framework keeps its Claude-compatible fallback for
- * Antigravity so client contracts stay unchanged, while launch and runtime
- * prompts distinguish the dedicated `agy` harness.
- */
+// Account responses keep their published framework names. Launch and
+// admission use the actual CLI, including the native Antigravity harness.
 export function launchFrameworkForProviderType<T extends ModelProviderType>(
   type: T,
-): ReturnType<typeof getFrameworkForType<T>> | "antigravity" {
-  return type === "antigravity" ? "antigravity" : getFrameworkForType(type);
+): LaunchFramework<T> {
+  return MODEL_PROVIDER_TYPES[type].framework;
 }
