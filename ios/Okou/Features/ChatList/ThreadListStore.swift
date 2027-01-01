@@ -61,6 +61,7 @@ final class ThreadListStore {
   private let client: APIClient
   private let sync: ChatSync
   private let resources: WorkspaceResources
+  private let feedback: WorkspaceSyncFeedback
   private let commands: ChatCommands
   private let didRefresh: @MainActor ([ChatThread]) -> Void
   private let didChangeReadState: @MainActor () -> Void
@@ -101,7 +102,7 @@ final class ThreadListStore {
 
   init(
     client: APIClient, sync: ChatSync, commands: ChatCommands, resources: WorkspaceResources,
-    didRefresh: @escaping @MainActor ([ChatThread]) -> Void,
+    feedback: WorkspaceSyncFeedback, didRefresh: @escaping @MainActor ([ChatThread]) -> Void,
     didFail: @escaping @MainActor (Error) -> Void,
     didDelete: @escaping @MainActor (String) -> Bool = { _ in true },
     confirmAbsences: @escaping @MainActor (Set<String>) async -> Set<String> = { _ in [] },
@@ -144,6 +145,7 @@ final class ThreadListStore {
     self.sync = sync
     self.resources = resources
     self.commands = commands
+    self.feedback = feedback
     self.didRefresh = didRefresh
     self.didDelete = didDelete
     self.confirmAbsences = confirmAbsences
@@ -224,6 +226,7 @@ final class ThreadListStore {
               appliedIndicatorsRevision = cachedUnread.revision
               unreadThreadIDs = Set(cachedUnread.unreadAt.keys)
             }
+            feedback.recovered(.list)
             removedByCachedSnapshot.removeAll()
             await applyList(response, threads: result, confirming: confirmed)
           } catch {
@@ -699,6 +702,7 @@ extension ThreadListStore {
       return updated
     }
     syncError = nil
+    feedback.recovered(.indicators)
     // Indicators cannot establish list membership before metadata arrives.
     if hasLoadedThreads { didRefresh(threads) }
   }

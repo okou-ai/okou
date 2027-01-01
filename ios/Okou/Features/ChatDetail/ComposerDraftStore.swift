@@ -96,9 +96,9 @@ final class ComposerDraftStore {
     get { signals.statusSnapshot.syncError }
     set { signals.updateStatus { $0.syncError = newValue } }
   }
-  private(set) var syncWarning: String? {
-    get { signals.statusSnapshot.syncWarning }
-    set { signals.updateStatus { $0.syncWarning = newValue } }
+  var syncWarning: String? { signals.statusSnapshot.syncWarning }
+  func dismissSyncWarning() {
+    if syncWarning != nil { signals.updateStatus { $0.syncIssue = .dismissed } }
   }
   private let syncSleep: @Sendable (Duration) async throws -> Void
   private(set) var conflictingRemote: ComposerDraft? {
@@ -149,7 +149,13 @@ final class ComposerDraftStore {
   // the editor holds independent input, never an edit of that submitted document.
   private var submitted: SubmittedDraft?
   var hasLiveDraft: Bool { baseline?.sync != nil }
-  private var dirty = false
+  private var dirty = false {
+    didSet {
+      if !dirty, signals.statusSnapshot.hasPendingSyncIssue {
+        signals.updateStatus { $0.syncIssue = nil }
+      }
+    }
+  }
   private var reads = ComposerDraftReads()
   private var readDuration = Duration.zero
   private var sendingDraft = false
@@ -297,7 +303,7 @@ final class ComposerDraftStore {
   func prependSuggestion(_ suggestion: ComposerDraft) async throws {
     await synchronize()
     try Task.checkCancellation()
-    guard canEditDocument, syncWarning == nil, error == nil else {
+    guard canEditDocument, signals.statusSnapshot.syncIssue == nil, error == nil else {
       throw ChatError.composerUnavailable
     }
     resetEditors(with: try prepending(suggestion))
@@ -437,7 +443,10 @@ final class ComposerDraftStore {
     if (failure as? URLError)?.code == .cancelled { return }
     let status = (failure as? APIClientError)?.statusCode
     guard status != 401, status != 426 else { return }
-    syncWarning = "This draft has not synced to your other devices. Try again when connected."
+    let pending = dirty
+    signals.updateStatus {
+      if $0.syncIssue != .dismissed { $0.syncIssue = pending ? .unsaved : .refresh }
+    }
   }
 }
 
@@ -647,7 +656,8 @@ extension ComposerDraftStore {
     try Task.checkCancellation()
     guard !closed, !sendingDraft else { return false }
     readDuration = started.duration(to: .now)
-    syncWarning = nil
+    // A successful preflight GET does not confirm the pending write.
+    if signals.statusSnapshot.syncIssue == .refresh { signals.updateStatus { $0.syncIssue = nil } }
     if submitted != nil, let sync = remote.sync {
       if sync.signature == baseline?.sync?.signature {
         reads.confirm(sync)

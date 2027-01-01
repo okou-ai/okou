@@ -110,24 +110,7 @@ final class WorkspaceStore {
   private var unverifiedDraftThreads = Set<String>()
   var connectionStatus: RealtimeConnectionStatus { synchronization.connectionStatus }
 
-  var synchronizationState: ChatSynchronizationState? {
-    synchronizationState(
-      selected: selectedConversation?.currentSyncStatus, listSyncError: list.syncError)
-  }
-
-  /// The chat list's sync status, given the selected chat's synchronization, which the banner
-  /// resolves from the session graph.
-  func synchronizationState(
-    selected: ConversationPresentation.SyncStatus?, listSyncError: String?
-  ) -> ChatSynchronizationState? {
-    guard !closed else { return nil }
-    if selected?.isLoading == true { return .updating }
-    if listSyncError != nil || selected?.error != nil {
-      return .updateFailed
-    }
-    // Realtime only invalidates durable reads and recovers silently, as on Web and Android.
-    return nil
-  }
+  let syncFeedback: WorkspaceSyncFeedback
 
   func retrySynchronization() async {
     guard !closed, !needsUpgrade, !Task.isCancelled else { return }
@@ -154,7 +137,7 @@ final class WorkspaceStore {
 
   lazy var list = ThreadListStore(
     client: client, sync: sync, commands: commands, resources: resources,
-    didRefresh: { [weak self] in self?.applyThreads($0) },
+    feedback: syncFeedback, didRefresh: { [weak self] in self?.applyThreads($0) },
     didFail: { [weak self] in self?.handle($0) },
     didDelete: { [weak self] in self?.discardDeletedThread($0) ?? false },
     confirmAbsences: { [weak self] in await self?.confirmAbsences($0) ?? [] },
@@ -229,6 +212,7 @@ final class WorkspaceStore {
       lifecycleTasks: lifecycleTasks)
     self.readRetrySleep = readRetrySleep
     let graph = resources.store
+    syncFeedback = WorkspaceSyncFeedback(graph: graph)
     aiDataSharingConsent = aiDataSharing.map { AIDataSharingConsent(storage: $0, graph: graph) }
     self.didRefreshReadState = didRefreshReadState
     self.draftStorage = draftStorage
@@ -270,6 +254,12 @@ final class WorkspaceStore {
         didSend: { [weak self] in self?.requestRefresh(.threadList) },
         didFail: { [weak self] in self?.handle($0) },
         didSettle: { [weak self] in self?.conversations.requestPrune() },
+        didRefreshHistory: { [weak self] in
+          // Opening another cached chat can repeat the same warning. Only a successful
+          // refresh of the selected history counts, never a dormant chat's background read.
+          guard let self, selectedThreadID == id else { return }
+          syncFeedback.recovered(.history)
+        },
         modelSelection: ChatModelSelectionStore(
           models: modelStore, thread: thread, lifecycleTasks: lifecycleTasks),
         workflowSource: composerWorkflows,

@@ -68,6 +68,7 @@ final class SearchUnreadFixture: Sendable {
     var readFinished: (@Sendable () -> Void)?
     var indicatorsGate: HTTPResponseGate?
     var indicatorsStarted: (@Sendable () -> Void)?
+    var historyOffline = false
     var historyGate: HTTPResponseGate?
     var historyStarted: (@Sendable () -> Void)?
   }
@@ -229,6 +230,7 @@ final class SearchUnreadFixture: Sendable {
     let (after, limit) = try requireChatEventRowsRequest(request, threadID: id) { sequence in
       (1...count).contains(sequence) ? rowID(sequence) : nil
     }
+    if state.value.withLock({ $0.historyOffline }) { throw URLError(.secureConnectionFailed) }
     let last = min(count, after + limit)
     let rows = (after..<last).map { index in
       let sequence = index + 1
