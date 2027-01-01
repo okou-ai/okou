@@ -76,7 +76,6 @@ import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -586,9 +585,7 @@ fun ConversationRoute(
                             when {
                                 returningCode != null -> ReadingPosition(returningCode.anchor)
                                 source != null -> ReadingPosition(source.anchor)
-                                else ->
-                                    if (entryDisplayVariant == 0) null
-                                    else model.cachedReadingPosition(threadId)
+                                else -> model.cachedReadingPosition(threadId)
                             },
                         )
                     }
@@ -647,10 +644,7 @@ fun ConversationRoute(
                             }
                     }
                 val pendingFind = readingTarget?.takeUnless { it.positioned }
-                // Trial 2 moves ready rows to the next callback during the offscreen slide setup.
-                var staging by remember { mutableStateOf(entryDisplayVariant == 2) }
-                if (staging) SideEffect { staging = false }
-                val restored = initialReadingPosition.takeUnless { staging }
+                val restored = initialReadingPosition
                 val restoredAnchor = restored?.anchor.takeUnless { positioned }
                 val restoredIndex =
                     remember(restoredAnchor, structuralTimeline) {
@@ -821,17 +815,6 @@ fun ConversationRoute(
                         }
                     }
                 val waitingForTimeline = waitingForHistory || (historyAvailable && !showTimeline)
-                val showSkeleton =
-                    entryDisplayVariant == 0 &&
-                        waitingForTimeline &&
-                        thread != null &&
-                        key(threadId) {
-                            rememberContentPresentationSkeleton(
-                                state.readRound,
-                                preparing = !showTimeline,
-                                readScope = Unit,
-                            )
-                        }
                 val jumpIndex = if (pendingFind == null) -1 else foundIndex
                 if (showTimeline && hasContent && !missing && !transcriptShown) {
                     SideEffect { transcriptShown = true }
@@ -1436,24 +1419,6 @@ fun ConversationRoute(
                                 contentWidth
                                     .fillMaxSize()
                                     .testTag("conversation")
-                                    .drawWithContent {
-                                        val phase =
-                                            if (visibleTimeline.isNotEmpty()) {
-                                                "draw:${position.firstVisibleItemIndex}:${position.firstVisibleItemScrollOffset}"
-                                            } else if (
-                                                waitingForTimeline &&
-                                                    (entryDisplayVariant != 0 || showSkeleton)
-                                            )
-                                                "skeleton"
-                                            else "blank"
-                                        android.os.Trace.beginSection("entry:$phase")
-                                        drawContent()
-                                        android.os.Trace.endSection()
-                                        android.os.Trace.beginSection(
-                                            "entry:cpu-out:${android.os.Debug.threadCpuTimeNanos()}",
-                                        )
-                                        android.os.Trace.endSection()
-                                    }
                                     .nestedScroll(scrollAhead)
                                     .focusRequester(timelineFocus)
                                     .focusProperties { canFocus = !showQueue }
@@ -1840,18 +1805,6 @@ fun ConversationRoute(
                                         when {
                                             missing ->
                                                 ContentReadFeedback(UiR.string.history_missing)
-                                            waitingForTimeline && entryDisplayVariant == 0 -> {
-                                                if (showSkeleton)
-                                                    ai.okou.android.designsystem.components
-                                                        .statusandfeedback
-                                                        .BeforeChatSkeleton(
-                                                            showReplyAvatars = showReplyAvatars,
-                                                            contentDescription =
-                                                                stringResource(
-                                                                    R.string.history_loading,
-                                                                ),
-                                                        )
-                                            }
                                             waitingForTimeline ->
                                                 OkouChatSkeleton(
                                                     showReplyAvatars = showReplyAvatars,
