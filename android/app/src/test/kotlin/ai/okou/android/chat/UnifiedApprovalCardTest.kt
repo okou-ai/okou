@@ -12,8 +12,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
@@ -69,7 +71,7 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             },
         ) {
             ConversationActionCardStores(
-                approvals = ApprovalService(transport, verify),
+                approvals = ApprovalModel(ApprovalService(transport, verify), it),
                 permissionCatalog = { slug -> flow { emit(connectors.permissionCatalog(slug)) } },
             )
         }
@@ -102,6 +104,40 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun duplicateInlineCardsShowTheSameReceiptAfterCompetingTaps() =
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(quickApproval, view("browser.authorize", "[]", "approved"))
+            compose.renderConversationCard(
+                content = {
+                    repeat(2) { index ->
+                        ActionCardMarkdown(
+                            "/actions/$id",
+                            ConversationActionContext(thread),
+                            messageId = "message-$index",
+                        )
+                    }
+                },
+            ) { scope ->
+                ConversationActionCardStores(
+                    approvals =
+                        ApprovalModel(
+                            ApprovalService(transport) { error("Unexpected verification") },
+                            scope,
+                        ),
+                )
+            }
+            compose.waitUntilNodeCount(hasText("Allow"), 2, 10_000)
+            val buttons = compose.onAllNodesWithText("Allow")
+            clickBeforeNextFrame(buttons[0], buttons[1])
+            compose.waitUntilNodeCount(hasText("Approved"), 2, 10_000)
+            compose.onNodeWithText("Allow").assertDoesNotExist()
+            server.requireRequest("GET", "/api/chat/actions/$id?details=grouped")
+            server.requireRequest("POST", "/api/chat/actions/$id/decision")
+            assertEquals(2, server.requestCount)
+        }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun truncatedScopeRequiresReviewBeforeApproval() = withMockApiTransport { server, transport ->
         val scope = "Check before continuing".repeat(12)
         server.enqueueJson(quickApproval.replace("Check before continuing", scope))
@@ -115,7 +151,11 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             },
         ) {
             ConversationActionCardStores(
-                approvals = ApprovalService(transport) { error("Unexpected verification") },
+                approvals =
+                    ApprovalModel(
+                        ApprovalService(transport) { error("Unexpected verification") },
+                        it,
+                    ),
             )
         }
         compose.waitForCardText("Verified request")
@@ -144,10 +184,16 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             val service = ApprovalService(transport) { error("Unexpected verification") }
             compose.renderConversationCard(
                 content = {
-                    ApprovalCard(action, service, Modifier.width(width.value), null, "card") {}
+                    ApprovalCard(
+                        action,
+                        checkNotNull(LocalConversationActionCards.current?.approvals),
+                        Modifier.width(width.value),
+                        null,
+                        "card",
+                    ) {}
                 },
             ) {
-                ConversationActionCardStores()
+                ConversationActionCardStores(approvals = ApprovalModel(service, it))
             }
             compose.waitForCardText("Allow")
             val summary = compose.onNodeWithText(scope, useUnmergedTree = true)
@@ -217,7 +263,14 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
                 )
             val action = ExternalConversationActionBlock.Approval("/actions/$id", id, thread)
             compose.renderConversationCard(
-                content = { ApprovalCard(action, service.value, Modifier, null, "card") {} },
+                content = {
+                    val workspace = service.value
+                    key(workspace) {
+                        val scope = rememberCoroutineScope()
+                        val model = remember { ApprovalModel(workspace, scope) }
+                        ApprovalCard(action, model, Modifier, null, "card") {}
+                    }
+                },
             ) {
                 ConversationActionCardStores()
             }
@@ -235,6 +288,29 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             repeat(2) { server.requireRequest("GET", "/api/chat/actions/$id?details=grouped") }
             assertEquals(2, server.requestCount)
         }
+
+    @Test
+    fun reopeningAReviewRejectsThePreviousDenial() = withMockApiTransport { server, transport ->
+        server.enqueueJson(grouped, view("remote.access", "[]", "approved"))
+        render(transport) {}
+        compose.openApproval("chat-action-card")
+        val oldDeny = compose.onApprovalText("Deny").clickAction()
+        desc("Close").performClick()
+        waitGone(hasTestTag(ConversationApprovalSheetTag))
+        compose.openApproval("chat-action-card")
+        compose.runOnIdle { assertTrue(oldDeny()) }
+        compose.onApprovalText("Allow for 1 hour").performClick()
+        compose.waitForCardText("Approved")
+        server.requireRequest("GET", "/api/chat/actions/$id?details=grouped")
+        assertEquals(
+            "approve",
+            server
+                .requireRequest("POST", "/api/chat/actions/$id/decision")
+                .jsonBody()
+                .str("choice"),
+        )
+        assertEquals(2, server.requestCount)
+    }
 
     @Test
     fun detailsPreviewAndExpandWithoutApproving() = withMockApiTransport { server, transport ->

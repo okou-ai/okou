@@ -47,10 +47,11 @@ to a verified chat request.
 Opening, expanding, selecting, returning or dismissing never answers a request.
 For a timed grant, put the selected duration on the confirming button. Use the
 first offered duration initially and a menu only for multiple choices.
-Changing the duration updates the label without granting access. Only an
-explicit grant of remote access, connector account access or connector
-permissions can trigger [native verification](workspace.md#sensitive-actions)
-in this sheet. Cancelling verification grants nothing. Recheck the displayed
+Changing the duration updates the label on each visible copy of the same
+request in the chat without granting access. Only an explicit grant of remote
+access, connector account access or connector permissions can trigger
+[native verification](workspace.md#sensitive-actions) in this sheet.
+Cancelling verification grants nothing. Recheck the displayed
 request at submission. If the target, scope or available durations change,
 show the revised request and require fresh confirmation.
 
@@ -358,7 +359,8 @@ continuation after authorization and `Done` for completion.
 - Compare inline and grouped review. Dismiss without deciding and reject a
   different source chat. Check that a refused tool request can show both
   `Denied` and `Task queued`.
-- Review a device batch after a duration change. Check a skipped device and
+- Review a device batch after a duration change. Compare the selected
+  duration and receipt across copies. Check a skipped device and
   distinguish the actual grants from a queued task.
 - Compare connector sign-in and account confirmation. Check single and
   grouped permissions with and without descriptions. Verify the target,
