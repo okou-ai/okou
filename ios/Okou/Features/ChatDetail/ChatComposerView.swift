@@ -214,6 +214,7 @@ private struct ChatComposerContent: View {
     } input: {
       composerInput
     }
+    .chatInlineRecovery(current.status.hasPendingSyncIssue || current.error != nil || error != nil)
     .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: voiceActive)
     .animation(focusAnimation, value: mode)
     .animation(focusAnimation, value: offersTasks)
@@ -607,7 +608,7 @@ extension ChatComposerContent {
         }
       }
       if let warning = current.status.syncWarning {
-        OkouBanner(Text(warning), icon: "refresh-cw") {
+        OkouBanner(Text(warning), icon: "refresh-cw", dismiss: draftState.dismissSyncWarning) {
           Button("Sync draft") { Task { await draftState.synchronize() } }
         }
       }

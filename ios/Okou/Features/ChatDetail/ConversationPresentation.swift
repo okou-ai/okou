@@ -199,6 +199,7 @@ final class ConversationPresentation {
           pending.removeAll { result.persistedEventIDs.contains($0.id) }
           reconcileProjection()
           historySyncError = nil
+          conversation.syncFeedback?.recovered(.history(conversation.thread.id))
           await markVisibleDeliveryRead()?.value
         } catch is CancellationError {
           return
@@ -546,8 +547,6 @@ extension ConversationPresentation {
     var readError: String?
 
     var isLoading: Bool { isRefreshing || isMarkingRead }
-    /// The error the chat list's sync status reports.
-    var error: String? { historyError ?? readError }
   }
 
   /// The answer for a reader without a conversation.

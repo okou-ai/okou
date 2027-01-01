@@ -3,14 +3,14 @@ import SwiftUI
 /// One visible navigation surface presents synchronization failures; routine updates stay silent.
 struct ChatSyncStatusView: View {
   let state: ChatSynchronizationState?
+  let dismiss: () -> Void
   let retry: @MainActor () async -> Void
   @State private var displayed: ChatSynchronizationState?
-  @State private var dismissed: ChatSynchronizationState?
   @State private var isRetrying = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      if let displayed, displayed != dismissed {
+      if let displayed, displayed == state {
         ChatFeedbackSurface(
           message: displayed.label,
           icon: "circle-alert",
@@ -25,11 +25,10 @@ struct ChatSyncStatusView: View {
               await retry()
               isRetrying = false
             }
-          }, dismiss: { dismissed = displayed })
+          }, dismiss: dismiss)
       }
     }
     .task(id: state) {
-      if state != dismissed { dismissed = nil }
       guard let state, state.isFailure else {
         displayed = nil
         return

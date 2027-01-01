@@ -15,6 +15,64 @@ final class DraftDecisionTests: XCTestCase {
     return ComposerDraft(document: doc)
   }
 
+  func testFailedReadDoesNotClaimAnEditOrAllowReplacingAnUnseenDraft() async throws {
+    let server = DraftServer(remote: note("from another device"))
+    server.setOffline(true)
+    let editor = server.composer()
+    defer { editor.close() }
+    do {
+      try await editor.prependSuggestion(note("suggestion"))
+      XCTFail("A suggestion needs a confirmed draft")
+    } catch ChatError.composerUnavailable {
+      XCTAssertTrue(editor.text.isEmpty)
+    }
+    XCTAssertNil(editor.syncWarning)
+    server.setOffline(false)
+    await editor.synchronize()
+    XCTAssertEqual(editor.text, "from another device")
+  }
+
+  func testDismissingAnOfflineEditKeepsSyncingAndWarnsAgainAfterRecovery() async throws {
+    let server = DraftServer()
+    let editor = server.composer(storage: server.storage())
+    defer { editor.close() }
+    server.setOffline(true)
+    editor.text = "first edit"
+    await editor.synchronize()
+    XCTAssertNotNil(editor.syncWarning)
+    editor.dismissSyncWarning()
+    editor.text = "latest edit"
+    editor.setScenePhase(.background)
+    editor.setScenePhase(.active)
+    await editor.synchronize()
+    XCTAssertNil(editor.syncWarning)
+    XCTAssertEqual(editor.text, "latest edit")
+    server.setOffline(false)
+    await editor.synchronize()
+    let confirmed = try await server.readBack()
+    XCTAssertEqual(confirmed.draftUserMessage?.text, "latest edit")
+    server.setOffline(true)
+    editor.text = ""
+    await editor.synchronize()
+    XCTAssertNotNil(editor.syncWarning, "An intentional clear still needs to sync")
+  }
+
+  func testSuccessfulPreflightDoesNotRearmADismissedWriteFailure() async throws {
+    let server = DraftServer(
+      remote: try liveDraft("base", revision: 1),
+      onCommit: { _, _ in throw URLError(.secureConnectionFailed) })
+    let editor = server.composer()
+    defer { editor.close() }
+    await editor.synchronize()
+    editor.text = "local"
+    await editor.synchronize()
+    XCTAssertNotNil(editor.syncWarning)
+    editor.dismissSyncWarning()
+    await editor.synchronize()
+    XCTAssertNil(editor.syncWarning)
+    XCTAssertEqual(editor.text, "local")
+  }
+
   func testReopeningAfterOfflineEditingCanRecoverAndPublishTheExactText() async throws {
     let server = DraftServer()
     server.setOffline(true)

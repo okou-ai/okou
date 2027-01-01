@@ -10,7 +10,9 @@
         VStack(alignment: .leading, spacing: OkouSpace.xxl) {
           Text(verbatim: "Chat refresh")
             .font(.okou(.headline))
-          ChatSyncStatusView(state: updateState) { updateState = nil }
+          ChatSyncStatusView(state: updateState, dismiss: { updateState = nil }) {
+            updateState = nil
+          }
 
           Button {
             updateState = .updateFailed

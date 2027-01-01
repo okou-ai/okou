@@ -75,6 +75,43 @@
         }
       }
     },
+    "Couldn’t load projects": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Projekte konnten nicht geladen werden" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "No se pudieron cargar los proyectos" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Impossible de charger les projets" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "प्रोजेक्ट लोड नहीं हो सके" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Tidak dapat memuat proyek" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Impossibile caricare i progetti" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "プロジェクトを読み込めませんでした" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "프로젝트를 불러올 수 없음" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Não foi possível carregar os projetos" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "无法加载项目" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "無法載入專案" }
+        }
+      }
+    },
     "Couldn’t load draft": {
       "extractionState": "manual",
       "localizations": {
