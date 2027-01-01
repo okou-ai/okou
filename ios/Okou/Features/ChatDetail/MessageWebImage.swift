@@ -50,120 +50,77 @@ final class LocalImageDocument: Sendable {
   deinit { try? FileManager.default.removeItem(at: directory) }
 }
 
-struct MessageWebImage: UIViewRepresentable {
+/// WebKit paints the original inside the same zoom target as the thumbnail.
+/// Only the outer scroll view handles gestures, paging and accessibility.
+final class MessageWebImage: WKWebView, WKNavigationDelegate {
   let document: LocalImageDocument
-  let loaded: @MainActor (Result<Void, Error>) -> Void
+  private(set) var imageSize: CGSize?
+  var didFinish: ((Bool) -> Void)?
 
-  func makeCoordinator() -> Coordinator { Coordinator() }
-
-  func makeUIView(context: Context) -> MessageImageWebView {
-    let view = MessageImageWebView()
-    context.coordinator.loaded = loaded
-    view.navigationDelegate = context.coordinator
-    view.scrollView.delegate = context.coordinator
-    view.load(document)
-    return view
-  }
-
-  func updateUIView(_ view: MessageImageWebView, context: Context) {
-    context.coordinator.zoomChanged = context.environment.imagePreviewZoomChanged
-    context.coordinator.updatePan(view.scrollView)
-  }
-
-  static func dismantleUIView(_ view: MessageImageWebView, coordinator: Coordinator) {
-    coordinator.loaded = nil
-    view.navigationDelegate = nil
-    view.scrollView.delegate = nil
-    view.stopLoading()
-  }
-
-  final class Coordinator: NSObject, WKNavigationDelegate, UIScrollViewDelegate {
-    var loaded: (@MainActor (Result<Void, Error>) -> Void)?
-    var zoomChanged: (@MainActor (Bool) -> Void)?
-    private var ownsPan = false
-
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-      // Navigation can finish before WebKit has decoded and painted the original.
-      let painted = """
-        await document.images[0].decode();
-        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
-        """
-      webView.callAsyncJavaScript(
-        painted, arguments: [:], in: nil, in: .defaultClient,
-        completionHandler: { [weak self] result in
-          self?.loaded?(result.map { _ in () })
-        })
-    }
-
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-      loaded?(.failure(error))
-    }
-
-    func webView(
-      _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
-      withError error: Error
-    ) {
-      loaded?(.failure(error))
-    }
-
-    func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
-      updatePan(scrollView, zooming: true)
-    }
-
-    func scrollViewDidZoom(_ scrollView: UIScrollView) { updatePan(scrollView) }
-
-    func scrollViewDidEndZooming(
-      _ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat
-    ) {
-      updatePan(scrollView)
-    }
-
-    func updatePan(_ scrollView: UIScrollView, zooming: Bool = false) {
-      let zoomed =
-        zooming || scrollView.isZooming || scrollView.zoomScale > scrollView.minimumZoomScale * 1.01
-      scrollView.panGestureRecognizer.isEnabled = zoomChanged == nil || zoomed
-      if zoomed != ownsPan {
-        ownsPan = zoomed
-        zoomChanged?(zoomed)
-      }
-    }
-  }
-}
-
-final class MessageImageWebView: WKWebView {
-  init() {
+  init(document: LocalImageDocument) {
+    self.document = document
     let configuration = WKWebViewConfiguration()
     configuration.defaultWebpagePreferences.allowsContentJavaScript = false
     configuration.websiteDataStore = .nonPersistent()
     super.init(frame: .zero, configuration: configuration)
     isOpaque = false
     backgroundColor = .clear
+    isUserInteractionEnabled = false
+    accessibilityElementsHidden = true
     scrollView.backgroundColor = .clear
     scrollView.contentInsetAdjustmentBehavior = .never
-    let doubleTap = UITapGestureRecognizer(target: self, action: #selector(toggleZoom(_:)))
-    doubleTap.numberOfTapsRequired = 2
-    scrollView.addGestureRecognizer(doubleTap)
-  }
-
-  @discardableResult
-  func load(_ document: LocalImageDocument) -> WKNavigation? {
-    loadFileURL(document.page, allowingReadAccessTo: document.directory)
+    scrollView.isScrollEnabled = false
+    navigationDelegate = self
   }
 
   required init?(coder: NSCoder) { nil }
 
-  @objc private func toggleZoom(_ tap: UITapGestureRecognizer) {
-    let fit = scrollView.minimumZoomScale
-    if scrollView.zoomScale > fit * 1.01 {
-      scrollView.setZoomScale(fit, animated: true)
-    } else {
-      let scale = min(scrollView.maximumZoomScale, fit * 3)
-      let point = tap.location(in: scrollView)
-      let width = bounds.width / scale
-      let height = bounds.height / scale
-      scrollView.zoom(
-        to: CGRect(x: point.x - width / 2, y: point.y - height / 2, width: width, height: height),
-        animated: true)
-    }
+  func loadImage() {
+    loadFileURL(document.page, allowingReadAccessTo: document.directory)
+  }
+
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    // Navigation can finish before WebKit has decoded and painted the original.
+    let painted = """
+      const image = document.images[0];
+      await image.decode();
+      await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+      return [image.naturalWidth, image.naturalHeight];
+      """
+    callAsyncJavaScript(
+      painted, arguments: [:], in: nil, in: .defaultClient,
+      completionHandler: { [weak self] result in
+        guard let self else { return }
+        switch result {
+        case .success(let value):
+          if let dimensions = value as? [NSNumber], dimensions.count == 2,
+            dimensions[0].doubleValue > 0, dimensions[1].doubleValue > 0
+          {
+            imageSize = CGSize(width: dimensions[0].doubleValue, height: dimensions[1].doubleValue)
+          }
+          didFinish?(true)
+        case .failure:
+          didFinish?(false)
+        }
+      })
+  }
+
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+    didFinish?(false)
+  }
+
+  func webView(
+    _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+    withError error: Error
+  ) {
+    didFinish?(false)
+  }
+
+  /// Keep the page sharp at the settled zoom without resizing WebKit on every pinch frame.
+  func render(in target: UIView, zoom: CGFloat) {
+    let size = target.bounds.size
+    bounds.size = CGSize(width: size.width * zoom, height: size.height * zoom)
+    center = CGPoint(x: size.width / 2, y: size.height / 2)
+    transform = CGAffineTransform(scaleX: 1 / zoom, y: 1 / zoom)
   }
 }

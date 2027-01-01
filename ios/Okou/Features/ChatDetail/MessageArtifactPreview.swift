@@ -274,7 +274,8 @@ private struct ArtifactPreviewContent: View {
       thumbnail: artifact.kind == .image || artifact.isSlides
         ? preview.thumbnail.flatMap(UIImage.init(data:)) : nil,
       error: nil,
-      canRetry: true, retry: viewer.retry, downloadAllowed: value.data?.downloadAllowed == true)
+      canRetry: true, retry: viewer.retry, downloadAllowed: value.data?.downloadAllowed == true,
+      imageViewport: preview.imageViewport)
   }
 
   private var imageGroup: MessageArtifactPreviewRead.Content? {
