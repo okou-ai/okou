@@ -786,7 +786,6 @@ dependencies {
     implementation(libs.serialization.json)
     implementation(project(":core:action-cards"))
     implementation(project(":core:api"))
-    implementation(project(":core:api-artifacts"))
     implementation(project(":core:api-connectors"))
     implementation(project(":core:api-remote-devices"))
     implementation(project(":core:auth"))
@@ -814,6 +813,7 @@ dependencies {
     add("playImplementation", project(":feature:play-updates"))
     implementation(project(":feature:workflows"))
     implementation(libs.datastore.preferences.core)
+    testImplementation(project(":core:api-artifacts"))
     testImplementation(testFixtures(project(":core:chat")))
     testImplementation(libs.junit)
     for (testConfig in listOf("testDebugImplementation", "testReleaseImplementation")) {

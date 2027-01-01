@@ -190,7 +190,7 @@ class CanonicalWorkspaceSessionTest {
         val hit = search.searchMessages("launch").single()
         assertEquals(CHAT_PERSONAL, hit.threadId)
         assertEquals(23L, hit.seqId)
-        session.artifacts.refreshDirectory("user-a", "org-a")
+        session.artifacts.refreshDirectory("user-a", "org-a") { true }
         val page = search.searchArtifacts("launch")
         assertEquals(
             SearchArtifactHit("cover", "launch cover", ArtifactKind.Image, thumbnail),
@@ -221,7 +221,7 @@ class CanonicalWorkspaceSessionTest {
             val updates = replacement.realtime
             assertNotSame(realtime, updates)
             assertTrue(active.searchMessages("launch").isEmpty())
-            replacement.artifacts.refreshDirectory("user-a", "org-b")
+            replacement.artifacts.refreshDirectory("user-a", "org-b") { true }
             assertTrue(active.searchArtifacts("launch").hits.isEmpty())
             assertSame(active, replacement.search)
             assertSame(updates, replacement.realtime)

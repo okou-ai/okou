@@ -40,6 +40,26 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
         }
 
     @Test
+    fun activeSearchFollowsTheSharedDirectoryAfterARealtimeChange() =
+        workspaceTest { session, _, fixture, _ ->
+            val ready = session.readyWorkspace()
+            val search = ready.search
+            jobs += search.viewModelScope.coroutineContext.job
+            connectAndRemove(ready, fixture, ArtifactQuery(ArtifactFilter.Images), fixture.image.id)
+            ready.artifacts.setActive(false)
+            val reads = fixture.syncReads.get()
+            search.update("summary", WorkspaceSearchType.All, artifactsAvailable = true)
+            search.results.first {
+                (it.artifacts as? SearchRead.Ready)?.rows?.singleOrNull()?.id == fixture.summary.id
+            }
+
+            fixture.removedCatalogIds += fixture.summary.id
+            sources.single().invalidate(targeted)
+            search.results.first { (it.artifacts as? SearchRead.Ready)?.rows?.isEmpty() == true }
+            assertEquals(reads + 1, fixture.syncReads.get())
+        }
+
+    @Test
     fun workspaceDirectoryFollowsAnyChatAndReconnectOnlyInItsOwnWorkspace() =
         workspaceTest { session, _, fixture, _ ->
             val files = ArtifactQuery(ArtifactFilter.Files, keyword = "summary")
@@ -333,6 +353,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
                         appVersion = TEST_APP_VERSION,
                     )
                 app.chatService = session
+                app.searchService = session.search
                 app.realtimeService = TestRealtimeService().also { sources += it }
                 val workspace = app.createWorkspaceSession(identity, tokens)
                 object : WorkspaceSession by workspace {
