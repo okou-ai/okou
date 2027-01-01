@@ -408,6 +408,17 @@ class ApprovalReceiptTest {
 }
 
 class ApprovalModelTest {
+    private fun uncertainDecision(readStatus: (Int) -> MockResponse) =
+        object : Dispatcher() {
+            private val reads = AtomicInteger()
+
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.method == "POST") return "{}".toJsonResponse()
+                val attempt = reads.getAndIncrement()
+                return if (attempt == 0) view().toJsonResponse() else readStatus(attempt)
+            }
+        }
+
     @Test
     fun lostDecisionTargetClearsEveryCopyWithoutAStatusRead() = runTest {
         for ((code, status) in listOf("NOT_FOUND" to 404, "FORBIDDEN" to 403)) {
@@ -511,15 +522,25 @@ class ApprovalModelTest {
 
     @Test
     fun uncertainWriteUsesOnlyBoundedGetsAndRequiresReviewWhenStillPending() = runTest {
-        withMockApiTransport { server, transport ->
-            server.enqueueJson(view(), "{}")
-            repeat(3) { server.enqueue(errorResponse("UNAVAILABLE", "Later", 503)) }
-            server.enqueueJson(view())
-            val card = model(transport).mount()
+        val lastAttempt = RequestBarrier()
+        val dispatcher = uncertainDecision { attempt ->
+            if (attempt == 3) lastAttempt.hold()
+            if (attempt <= 3) errorResponse("UNAVAILABLE", "Later", 503)
+            else view().toJsonResponse()
+        }
+        withMockApiTransport(dispatcher = dispatcher) { server, transport ->
+            val owner = model(transport)
+            val card = owner.mount()
             val original = card.awaitView()
-            assertFalse(card.decide(original, allow = false))
+            val decision = async { card.decide(original, allow = false) }
+            lastAttempt.run {
+                lastAttempt.await()
+                owner.onChatChanges(ChatChanges(resync = true))
+            }
+            assertFalse(decision.await())
             assertEquals(6_000L, currentTime)
             assertEquals(ApprovalError.StatusUnknown, card.current.error)
+            assertEquals(5, server.requestCount)
             assertNull(card.current.pending)
             assertFalse(card.decide(original, allow = false))
             card.refresh()
@@ -576,6 +597,55 @@ class ApprovalModelTest {
     }
 
     @Test
+    fun updatesAndForegroundReturnDuringReadbackRecheckTheStalePendingResult() = runTest {
+        for (resume in listOf(false, true)) {
+            val status = RequestBarrier()
+            val latest = RequestBarrier()
+            val dispatcher = uncertainDecision { attempt ->
+                if (attempt == 1) {
+                    status.hold()
+                    view().toJsonResponse()
+                } else {
+                    latest.hold()
+                    view(status = "denied").toJsonResponse()
+                }
+            }
+            withMockApiTransport(dispatcher = dispatcher) { server, transport ->
+                val owner = model(transport)
+                val card = owner.mount()
+                val reviewed = card.awaitView()
+                val decision = async { card.decide(reviewed, allow = false) }
+                status.run {
+                    status.await()
+                    if (resume) {
+                        card.pause()
+                        card.resume()
+                    } else {
+                        repeat(2) {
+                            owner.onChatChanges(ChatChanges(detailThreads = setOf(thread)))
+                        }
+                    }
+                    assertTrue(card.current.busy)
+                    assertEquals(3, server.requestCount)
+                }
+                latest.run {
+                    latest.await()
+                    val copy = owner.mount()
+                    assertTrue(copy.current.busy)
+                    assertFalse(copy.decide(copy.current, allow = true))
+                }
+                assertFalse(decision.await())
+                assertEquals(ChatActionViewStatus.DENIED, card.current.view?.status)
+                assertNull(card.current.pending)
+                server.requireRequest("GET", readPath)
+                server.requireRequest("POST", writePath)
+                repeat(2) { server.requireRequest("GET", readPath) }
+                assertEquals(4, server.requestCount)
+            }
+        }
+    }
+
+    @Test
     fun returningDuringAnUncertainDecisionWaitsForReadbackBeforeAcceptingInput() = runTest {
         val post = RequestBarrier()
         val checkStatus = RequestBarrier()
@@ -608,8 +678,10 @@ class ApprovalModelTest {
                 val copy = owner.mount()
                 assertTrue(copy.current.busy)
                 assertFalse(copy.decide(reviewed, allow = true))
+                owner.onChatChanges(ChatChanges(resync = true))
                 copy.refresh()
-                copy
+                copy.unmount()
+                owner.mount()
             }
             assertEquals(
                 ChatActionViewStatus.DENIED,

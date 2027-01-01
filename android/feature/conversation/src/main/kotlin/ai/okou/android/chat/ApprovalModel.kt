@@ -14,11 +14,11 @@ import ai.okou.android.api.generated.ChatActionDecisionVariant2Choice
 import ai.okou.android.api.generated.ChatActionView
 import ai.okou.android.api.generated.ChatActionViewStatus
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.targetUnavailable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -161,18 +161,18 @@ class ApprovalModel(
 
         fun resume() {
             active = true
-            if (resumed.enter(key)) refresh()
+            if (resumed.enter(key)) reader(key).refresh()
         }
 
         fun pause() {
             if (!active) return
             active = false
             resumed.leave(key)
-            if (key !in resumed) reads[key]?.pause()
+            if (key !in resumed && !current.busy) reads[key]?.pause()
         }
 
         fun refresh() {
-            if (active) reads.getOrPut(key) { createRead(key) }.join()
+            if (active) reader(key).join()
         }
 
         fun isCurrent(reviewed: ApprovalState): Boolean =
@@ -221,9 +221,11 @@ class ApprovalModel(
         }
     }
 
+    private fun reader(key: Key) = reads.getOrPut(key) { createRead(key) }
+
     fun onChatChanges(changes: ChatChanges) {
         for (key in resumed.keys) {
-            val read = reads[key] ?: continue
+            val read = reader(key)
             val view = states.value[key]?.snapshot
             // The first response identifies which targeted updates apply to this action.
             if (view == null && read.running) {
@@ -330,21 +332,30 @@ class ApprovalModel(
                 else ApprovalError.Failed
             }
 
-        // This check belongs to the submitted decision even if its initiating row has left.
-        try {
-            val next =
-                readWithBoundedRetry(canRead = { scope.isActive }) {
-                    service.read(key.actionId)
-                }
-            currentCoroutineContext().ensureActive()
-            accept(key, next, pendingError)
-        } catch (cancel: CancellationException) {
-            throw cancel
-        } catch (failure: ApiFailure) {
-            currentCoroutineContext().ensureActive()
-            readFailed(key, failure, pendingError)
-        }
+        checkDecision(key, pendingError)
         return false
+    }
+
+    // The submitted decision owns this check even if its initiating row has left.
+    private suspend fun checkDecision(key: Key, pendingError: ApprovalError) = coroutineScope {
+        val check =
+            CoalescedRead(
+                scope = this,
+                canRead = { states.value[key]?.busy == true },
+                read = { service.read(key.actionId) },
+                onSuccess = { next ->
+                    // A newer update may already have settled the decision. Keep input locked
+                    // until the queued GET replaces an outdated pending response.
+                    val settled = next.status != ChatActionViewStatus.PENDING || !key.matches(next)
+                    if (settled || key !in resumed || !reads.getValue(key).pending)
+                        accept(key, next, pendingError)
+                },
+                onFailure = { failure, _ -> readFailed(key, failure, pendingError) },
+                onFinish = { reads.remove(key) },
+                rerunPendingOnFailure = { false },
+            )
+        reads[key] = check
+        check.join()
     }
 
     private fun Key.matches(next: ChatActionView): Boolean =
@@ -413,8 +424,9 @@ class ApprovalModel(
     }
 
     private fun prune(key: Key) {
-        if (key !in mounted) reads.remove(key)?.cancel()
-        if (!scope.isActive || (key !in mounted && states.value[key]?.busy != true))
+        if (!scope.isActive || (key !in mounted && states.value[key]?.busy != true)) {
+            reads.remove(key)?.cancel()
             states.value = states.value - key
+        }
     }
 }
