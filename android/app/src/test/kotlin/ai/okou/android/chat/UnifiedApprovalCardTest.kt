@@ -294,11 +294,12 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
         server.enqueueJson(grouped, view("remote.access", "[]", "approved"))
         render(transport) {}
         compose.openApproval("chat-action-card")
-        val oldDeny = compose.onApprovalText("Deny").clickAction()
-        desc("Close").performClick()
-        waitGone(hasTestTag(ConversationApprovalSheetTag))
-        compose.openApproval("chat-action-card")
-        compose.runOnIdle { assertTrue(oldDeny()) }
+        // Deliver the old tap after reopening but before Compose detaches its button.
+        clickBeforeNextFrame(
+            desc("Close"),
+            tag("chat-action-card"),
+            compose.onApprovalText("Deny"),
+        )
         compose.onApprovalText("Allow for 1 hour").performClick()
         compose.waitForCardText("Approved")
         server.requireRequest("GET", "/api/chat/actions/$id?details=grouped")
