@@ -873,7 +873,7 @@ test("this Mac opens its own terminal alongside Agent and blocks its own desktop
   });
   const panel = await screen.findByRole("region", { name: "My laptop" });
   click(await findFastControl("button", "Dashboard", panel));
-  await findFastControl("menuitem", "Local agents");
+  await findFastControl("menuitem", "Agent sessions");
   click(await findFastControl("button", "New", panel));
   click(await findFastControl("menuitem", "New terminal"));
   await within(panel).findByRole("region", { name: "Terminal" });
@@ -932,7 +932,7 @@ test("Mac dashboard keeps Agent, Terminal and Desktop in one panel until pop-out
   });
   const panel = await screen.findByRole("region", { name: "Build Mac" });
   click(await findFastControl("button", "Dashboard", panel));
-  await findFastControl("menuitem", "Local agents");
+  await findFastControl("menuitem", "Agent sessions");
   click(await findFastControl("button", "New", panel));
   click(await findFastControl("menuitem", "New terminal"));
   await within(panel).findByRole("region", { name: "Terminal" });

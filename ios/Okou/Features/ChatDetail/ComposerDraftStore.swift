@@ -96,10 +96,6 @@ final class ComposerDraftStore {
     get { signals.statusSnapshot.syncError }
     set { signals.updateStatus { $0.syncError = newValue } }
   }
-  var syncWarning: String? { signals.statusSnapshot.syncWarning }
-  func dismissSyncWarning() {
-    if syncWarning != nil { signals.updateStatus { $0.syncIssue = .dismissed } }
-  }
   private let syncSleep: @Sendable (Duration) async throws -> Void
   private(set) var conflictingRemote: ComposerDraft? {
     get { signals.statusSnapshot.conflictingRemote }
@@ -109,9 +105,14 @@ final class ComposerDraftStore {
     ComposerDraftRules.isDurable(
       persistent: storage != nil, signals.statusSnapshot, attachments.snapshot)
   }
-  func requestSync() {
-    startSync(autosave: false)
+  func loadIfNeeded() {
+    guard syncTask == nil, signals.statusSnapshot.syncIssue == nil,
+      !reads.canReuse(baseline?.sync)
+    else { return }
+    requestSync()
   }
+
+  func requestSync() { startSync(autosave: false) }
 
   func setScenePhase(_ phase: ScenePhase) {
     guard !closed else { return }
@@ -126,14 +127,14 @@ final class ComposerDraftStore {
     if active {
       voice?.resumePendingStart()
       // Resume pending writes, including clears owned by a different cached composer.
-      if dirty || baseline?.sync != nil { requestSync() }
+      if dirty || submitted?.accepted == true || reads.requiresRead { requestSync() }
     } else {
       persist()
       debounceTask?.cancel()
       debounceTask = nil
       // A cancelled task can finish after the next foreground sync has started.
       syncGeneration = UUID()
-      reads = ComposerDraftReads()
+      if syncTask != nil { reads.invalidate() }
       syncTask?.cancel()
       syncTask = nil
     }
@@ -499,7 +500,12 @@ extension ComposerDraftStore {
   }
 
   func recoverDraftSubscription() {
-    if baseline?.sync != nil { remoteDraftChanged(nil) }
+    // Offline edits (including clears) may predate the first successful GET.
+    if dirty || baseline != nil || submitted?.accepted == true
+      || signals.statusSnapshot.syncIssue != nil
+    {
+      remoteDraftChanged(nil)
+    }
   }
 
   func beginDraftSubmission() {
@@ -542,10 +548,8 @@ extension ComposerDraftStore {
   }
   /// Reconciles a confirmed read without replacing concurrent local edits or imports.
   private func reconcileRemote(_ remote: ComposerDraft, startedRevision: Int) -> Bool {
-    if let sync = remote.sync {
-      // A send retired our editor's merge base. Never replay its text against the next
-      // message, including edits preserved on disk while the phone was offline.
-      if dirty, let base = baseline?.sync, base.epoch != sync.epoch {
+    if remote.sync != nil {
+      if dirty, ComposerDraftReads.needsChoice(base: baseline, remote: remote, local: value) {
         conflictingRemote = remote
         syncError = "This draft changed on another device. Choose which draft to keep."
         persist()
@@ -610,15 +614,19 @@ extension ComposerDraftStore {
     return true
   }
 
-  func synchronize() async {
-    await startSync(autosave: false)?.value
-  }
+  func synchronize() async { await startSync(autosave: false)?.value }
 
   @discardableResult
   private func startSync(autosave: Bool) -> Task<Void, Never>? {
-    guard !sendingDraft, !closed, isForeground, !Task.isCancelled, !localReadFailed,
-      let repository
-    else { return nil }
+    guard !sendingDraft, !closed, !Task.isCancelled, !localReadFailed, let repository else {
+      return nil
+    }
+    guard isForeground else {
+      reads.invalidate()
+      return nil
+    }
+    debounceTask?.cancel()
+    debounceTask = nil
     if let syncTask {
       // An explicit refresh during a direct write must still reach the server.
       if !autosave, reads.canReuse(baseline?.sync) { reads.invalidate() }
@@ -652,7 +660,7 @@ extension ComposerDraftStore {
     let startedRevision = revision
     reads = ComposerDraftReads()
     let started = ContinuousClock.now
-    let remote = try await repository.load(target)
+    let remote = try await ChatRead.perform("composer draft") { try await repository.load(target) }
     try Task.checkCancellation()
     guard !closed, !sendingDraft else { return false }
     readDuration = started.duration(to: .now)
@@ -690,7 +698,6 @@ extension ComposerDraftStore {
   }
 
   private func runSync(_ repository: ChatDraftRepository, autosave: Bool) async {
-    var retryAttempt = 0
     var readFirst = !autosave
     repeat {
       do {
@@ -737,17 +744,10 @@ extension ComposerDraftStore {
         guard !closed, !Task.isCancelled else { return }
         reads.forgetConfirmation()
         persist()
-        guard let delay = ChatReadRecovery.retryDelay(for: error, attempt: retryAttempt) else {
-          report(error)
-          return
-        }
-        retryAttempt += 1
-        do { try await syncSleep(delay) } catch { return }
-        guard !closed, !sendingDraft, !Task.isCancelled else { return }
-        // Every retry reads the remote draft before writing, preserving conflict detection.
-        readFirst = true
+        report(error)
+        return
       }
-    } while dirty || reads.requiresRead || readFirst || submitted?.accepted == true
+    } while dirty || reads.requiresRead || submitted?.accepted == true
   }
 
   private func saveCurrentDraft(_ repository: ChatDraftRepository) async throws {

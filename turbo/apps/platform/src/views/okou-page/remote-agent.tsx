@@ -1082,7 +1082,7 @@ export function StandaloneAgent({ deviceId }: { readonly deviceId: string }) {
   const send = useSet(standaloneAgent.action$);
   const create = useSet(standaloneAgent.createSession$);
   const title = t(($) => {
-    return $.localAgent.title;
+    return $.localAgent.home.title;
   });
   const tabs = sessions
     .filter((session) => {

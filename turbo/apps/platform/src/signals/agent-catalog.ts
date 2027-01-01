@@ -10,8 +10,10 @@ import {
   type PendingAgentHost,
 } from "./agent-device.ts";
 import { accept } from "../lib/accept.ts";
+import { i18n } from "../i18n/index.ts";
 import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
+import { locale$ } from "./locale.ts";
 import { setAblyInvalidationLoop$ } from "./realtime.ts";
 import { onDomEventFn, resetSignal, detach, Reason } from "./utils.ts";
 import { reverify$ } from "./reverification.ts";
@@ -101,6 +103,24 @@ export function catalogRows(host: AgentComputer) {
   return typeof host.reading === "string" ? [] : host.reading;
 }
 
+const EMPTY_LIVE_AGENT_SESSIONS: ReadonlyMap<string, AgentSessionSignals> =
+  new Map();
+
+export const liveAgentSessions$ = computed(
+  (get): ReadonlyMap<string, AgentSessionSignals> => {
+    if (get(directory$)?.owner !== get(authenticatedSessionKey$)) {
+      return EMPTY_LIVE_AGENT_SESSIONS;
+    }
+    const sessions = new Map<string, AgentSessionSignals>();
+    for (const computer of get(computers$).values()) {
+      for (const session of get(computer.sessions$)) {
+        sessions.set(session.key, session);
+      }
+    }
+    return sessions.size > 0 ? sessions : EMPTY_LIVE_AGENT_SESSIONS;
+  },
+);
+
 export const localAgents$ = computed((get) => {
   return get(catalogComputers$).flatMap(catalogRows);
 });
@@ -111,14 +131,29 @@ export const agentNames = Object.freeze({
   antigravity: "Antigravity",
 });
 
-export function agentSearchText(row: AgentSessionRow) {
-  return [row.name, row.computer, row.folderLabel, agentNames[row.agent]]
+export function agentSearchText(row: AgentSessionRow, sessionLabel?: string) {
+  const compactLabel = sessionLabel?.replace(/\s+/g, "");
+  return [
+    row.name,
+    row.computer,
+    row.folderLabel,
+    agentNames[row.agent],
+    "agent session",
+    "agent-session",
+    "agentsession",
+    ...(sessionLabel ? [sessionLabel] : []),
+    ...(compactLabel && compactLabel !== sessionLabel ? [compactLabel] : []),
+  ]
     .join("\n")
     .toLowerCase();
 }
 
-function matchesAgent(row: AgentSessionRow, search: string) {
-  return agentSearchText(row).includes(search);
+function matchesAgent(
+  row: AgentSessionRow,
+  search: string,
+  sessionLabel?: string,
+) {
+  return agentSearchText(row, sessionLabel).includes(search);
 }
 
 // Search text and decrypted folder labels stay in memory.
@@ -142,8 +177,12 @@ export const sidebarAgentSessions$ = computed(
     if (!term) {
       return sessions;
     }
+    get(locale$);
+    const sessionLabel = i18n.t(($) => {
+      return $.localAgent.session;
+    });
     return sessions.filter((session) => {
-      return matchesAgent(get(session.row$), term);
+      return matchesAgent(get(session.row$), term, sessionLabel);
     });
   },
 );
@@ -172,11 +211,18 @@ export const homeCatalog$ = computed((get) => {
   const idle = rows.every((row) => {
     return row.state === "idle";
   });
-  const filtered = expanded
-    ? sorted.filter((row) => {
-        return matchesAgent(row, search);
-      })
-    : sorted.slice(0, 4);
+  let filtered: readonly AgentSessionRow[];
+  if (expanded) {
+    get(locale$);
+    const sessionLabel = i18n.t(($) => {
+      return $.localAgent.session;
+    });
+    filtered = sorted.filter((row) => {
+      return matchesAgent(row, search, sessionLabel);
+    });
+  } else {
+    filtered = sorted.slice(0, 4);
+  }
   return {
     showComputer: get(catalogComputers$).length > 1,
     rows: filtered,
@@ -299,6 +345,7 @@ export const setupLocalAgent$ = command(({ get, set }, signal: AbortSignal) => {
     signal,
   };
   set(directory$, directory);
+  set(refreshLocalAgents$);
   document.addEventListener(
     "visibilitychange",
     onDomEventFn(() => {
@@ -325,8 +372,7 @@ export const setupLocalAgent$ = command(({ get, set }, signal: AbortSignal) => {
   );
 });
 
-// Register realtime listeners after connection and let the single reconcile
-// perform the initial snapshot read without racing pre-attach startup.
+// Register realtime listeners for host changes without post-subscribe refetches.
 export const subscribeLocalAgents$ = command(({ set }, signal: AbortSignal) => {
   set(
     setAblyInvalidationLoop$,
@@ -337,14 +383,12 @@ export const subscribeLocalAgents$ = command(({ set }, signal: AbortSignal) => {
     },
     signal,
   );
-  // Both topics invalidate the same snapshot. Reconcile only once.
   set(
     setAblyInvalidationLoop$,
     {
       scope: "member",
       topic: "localAgentHostsChanged",
       invalidations: [refreshLocalAgents$],
-      reconcile: true,
     },
     signal,
   );

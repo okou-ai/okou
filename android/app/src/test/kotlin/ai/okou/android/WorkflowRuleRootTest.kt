@@ -93,6 +93,9 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
     fun calendarEditorOpensCalendarInTheWideConnectorPaneAndReturnsToItsDraft() {
         app.connectorFixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
         app.connectorFixture.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
+        (app.realtimeService as TestRealtimeService).invalidate(
+            ChatChanges(connectorAccountAccess = true),
+        )
         openAddAutomation()
         text("Event").performClick().assertIsSelected()
         assertDisplayed("Google Calendar · Event created")

@@ -1,3 +1,4 @@
+import type { SyncFrontierStream } from "@okouai/api-contracts/contracts/sync-frontier";
 import { panelRouter, syncRoutePanel$ } from "./route.ts";
 import { onExpiry } from "./wait-until-expiry.ts";
 import { now } from "../lib/time.ts";
@@ -14,7 +15,15 @@ import {
   computerCache,
   type ComputerSnapshot,
 } from "./external/owned-computers-idb.ts";
-import { detach, onDomEventFn, Reason, resetSignal } from "./utils.ts";
+import {
+  createDeferredPromise,
+  type DeferredPromise,
+  detach,
+  onDomEventFn,
+  Reason,
+  resetSignal,
+  throwIfAbort,
+} from "./utils.ts";
 
 interface Owner {
   userId: string;
@@ -23,6 +32,22 @@ interface Owner {
   cache?: Awaited<ReturnType<typeof computerCache>>;
   snapshot: ComputerSnapshot | undefined;
   signal: AbortSignal;
+  pendingInitial?: DeferredPromise<RemoteDirectoryDevice[]>;
+}
+
+function resolvePendingComputers(
+  owner: Owner,
+  value: RemoteDirectoryDevice[] | Promise<RemoteDirectoryDevice[]>,
+): void {
+  if (owner.pendingInitial && !owner.pendingInitial.settled()) {
+    owner.pendingInitial.resolve(value);
+  }
+}
+
+function rejectPendingComputers(owner: Owner, error: unknown): void {
+  if (owner.pendingInitial && !owner.pendingInitial.settled()) {
+    owner.pendingInitial.reject(error);
+  }
 }
 
 type OwnedComputersListener = Command<
@@ -355,42 +380,94 @@ export const syncComputers$ = command(({ get, set }) => {
   if (owner) {
     const result = set(readDirectory$, owner.signal);
     set(read$, { key: owner.key, result });
+    resolvePendingComputers(owner, result);
     set(refreshNode$);
     detach(result, Reason.Daemon, "sync personal computers");
   }
 });
 
-export const startComputers$ = command(
-  async ({ get, set }, root: AbortSignal) => {
-    if (get(active$)) {
-      return;
+export const failComputersInitialRead$ = command(({ get }, error: unknown) => {
+  const owner = get(active$);
+  if (owner) {
+    rejectPendingComputers(owner, error);
+  }
+});
+
+export const openComputers$ = command(
+  async (
+    { get, set },
+    root: AbortSignal,
+  ): Promise<{ readonly devices?: number }> => {
+    const existing = get(active$);
+    if (existing) {
+      if (!existing.snapshot) {
+        await set(openOwnerCache$, existing.signal);
+      }
+      return { devices: get(active$)?.snapshot?.throughSeq };
     }
     const signal = set(reset$, root);
     const key = get(authenticatedSessionKey$);
+    if (!key) {
+      return {};
+    }
+    const pendingInitial = createDeferredPromise<RemoteDirectoryDevice[]>(
+      { rejection: "owner" },
+      signal,
+    );
+    set(read$, { key, result: pendingInitial.promise });
     const clerk = await get(clerk$);
     signal.throwIfAborted();
     if (
-      !key ||
       !clerk.organization ||
       !clerk.user ||
       key !== get(authenticatedSessionKey$)
     ) {
-      return;
+      if (!pendingInitial.settled()) {
+        pendingInitial.resolve([]);
+      }
+      if (get(read$)?.result === pendingInitial.promise) {
+        set(read$, null);
+      }
+      return {};
     }
-    window.addEventListener(
-      "online",
-      onDomEventFn(() => {
-        set(syncComputers$);
-      }),
-      { signal },
-    );
-    set(current$, {
+    const owner: Owner = {
       key,
       orgId: clerk.organization.id,
       userId: clerk.user.id,
       signal,
       snapshot: undefined,
-    });
+      pendingInitial,
+    };
+    set(current$, owner);
+    // eslint-disable-next-line no-restricted-syntax -- settle pendingInitial before rethrowing cache failure
+    try {
+      await set(openOwnerCache$, signal);
+    } catch (error) {
+      throwIfAbort(error);
+      rejectPendingComputers(owner, error);
+      throw error;
+    }
+    signal.throwIfAborted();
+    return { devices: get(active$)?.snapshot?.throughSeq };
+  },
+);
+
+export const applyComputersFrontier$ = command(
+  ({ get, set }, frontier: SyncFrontierStream) => {
+    const owner = get(active$);
+    if (!owner) {
+      return;
+    }
+    if (
+      frontier.action === "upToDate" &&
+      owner.snapshot !== undefined &&
+      owner.snapshot.rows.length === 0
+    ) {
+      resolvePendingComputers(owner, []);
+      set(read$, { key: owner.key, result: Promise.resolve([]) });
+      set(notifyOwnedComputers$, owner.key, []);
+      return;
+    }
     set(syncComputers$);
   },
 );

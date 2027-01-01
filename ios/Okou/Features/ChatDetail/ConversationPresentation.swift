@@ -199,7 +199,6 @@ final class ConversationPresentation {
           pending.removeAll { result.persistedEventIDs.contains($0.id) }
           reconcileProjection()
           historySyncError = nil
-          conversation.didRefreshHistory()
           await markVisibleDeliveryRead()?.value
         } catch is CancellationError {
           return
@@ -326,7 +325,7 @@ final class ConversationPresentation {
       conversation.failureRecoveryActions.enableReads()
       detailOwner = owner
       conversation.approvals.activate()
-      composer.requestSync()
+      composer.loadIfNeeded()
     } else {
       // A previous view can disappear after its replacement has already appeared.
       guard detailOwner == owner else { return }
@@ -548,9 +547,6 @@ extension ConversationPresentation {
 
     var isLoading: Bool { isRefreshing || isMarkingRead }
   }
-
-  /// The answer for a reader without a conversation.
-  static let idleSync = Computed { _ in SyncStatus() }
 
   var currentSyncStatus: SyncStatus {
     do { return try projection.store.get(syncState) } catch {

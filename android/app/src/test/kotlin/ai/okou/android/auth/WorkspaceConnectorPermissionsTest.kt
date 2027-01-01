@@ -56,32 +56,35 @@ class WorkspaceConnectorPermissionsTest : SessionModelTestFixture() {
             val realtime = resources.single().realtime
             val editor = first.openPermissions()
             assertEquals(null to null, api.syncReads.first())
-            val initial = api.firewallReads.size
+            val initial = api.syncReads.size
             api.setFirewallGrant(CONNECTOR_CALENDAR, calendar, "deny")
             realtime.invalidate(ChatChanges(connectorPermissions = true))
             editor.awaitCalendar(false)
-            assertEquals(initial + 1, api.firewallReads.size)
+            assertEquals(initial + 1, api.syncReads.size)
+            assertTrue(api.firewallReads.isEmpty())
 
             api.setFirewallGrant(CONNECTOR_CALENDAR, calendar, "allow")
             realtime.invalidate(ChatChanges(resync = true))
             editor.awaitCalendar(true)
-            assertEquals(initial + 2, api.firewallReads.size)
+            assertEquals(initial + 2, api.syncReads.size)
+            assertTrue(api.firewallReads.isEmpty())
 
+            api.syncOrgId = "org-b"
             runStep { session.chooseWorkspace("org-b", session.uiState.value.generation) }
             val second = session.readyWorkspace()
             assertEquals("org-b", second.identity.workspaceId)
             runStep { second.updates.foreground(true) }
             val nextEditor = second.openPermissions()
-            val afterSwitch = api.firewallReads.size
             val syncAfterSwitch = api.syncReads.size
             api.setFirewallGrant(CONNECTOR_CALENDAR, calendar, "deny")
             realtime.invalidate()
             runStep {}
-            assertEquals(afterSwitch, api.firewallReads.size)
             assertEquals(syncAfterSwitch, api.syncReads.size)
+            assertTrue(api.firewallReads.isEmpty())
             resources.last().realtime.invalidate(ChatChanges(connectorPermissions = true))
             nextEditor.awaitCalendar(false)
-            assertEquals(afterSwitch + 1, api.firewallReads.size)
+            assertEquals(syncAfterSwitch + 1, api.syncReads.size)
+            assertTrue(api.firewallReads.isEmpty())
         }
 
     private fun workspaceTest(

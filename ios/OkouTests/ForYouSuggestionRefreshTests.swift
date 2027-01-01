@@ -23,7 +23,7 @@ final class ForYouSuggestionRefreshTests: XCTestCase {
     let service = AttachmentFlowFixture(
       failSend: failSend, sending: sending, feed: { try await api.respond(to: $0) })
     let workspace = WorkspaceStore(
-      client: service.http.client, webURL: service.http.baseURL, readRetrySleep: { _ in })
+      client: service.http.client, webURL: service.http.baseURL)
     addTeardownBlock { @MainActor in await workspace.close().value }
     await workspace.forYou.beginVisit()
     return (workspace, service)

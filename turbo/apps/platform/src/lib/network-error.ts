@@ -17,7 +17,8 @@ export type ResourceRead =
   | { readonly resource: "service_status"; readonly operation: "issues" }
   | {
       readonly resource: "snapshot";
-      readonly operation: "projects" | "chat_threads" | "chat_events";
+      readonly operation:
+        "projects" | "chat_threads" | "chat_events" | "artifacts";
     };
 
 /** Keep the observation on the native exception, even across concurrent reads. */

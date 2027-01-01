@@ -84,18 +84,6 @@ public struct ChatPermissions: Sendable {
     self.sync = sync
   }
 
-  func connectorPermissions(slug: String) async throws -> ChatPermissionSnapshot {
-    async let rules = connectorGrants(slug: slug)
-    async let metadata = self.metadata(slug: slug)
-    return try await ChatPermissionSnapshot(metadata: metadata, grants: rules)
-  }
-
-  func connectorGrants(slug: String) async throws -> [ChatPermissionRule] {
-    let result: MemberConnectorPermissions = try await client.request(
-      "/api/connector-permissions", query: ChatConnectorTarget.builtin(slug).query)
-    return try result.rules(slug: slug)
-  }
-
   func metadata(slug: String) async throws -> ChatPermissionMetadata? {
     struct Metadata: Decodable, Sendable { let permissions: ChatPermissionMetadata }
     do {

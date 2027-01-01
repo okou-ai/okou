@@ -404,8 +404,8 @@ function projectInlineReference(
   }
   if (part.type === "agent_session") {
     return {
-      prompt: `[Local Agent deviceId=${part.deviceId} name=${part.name}]`,
-      displayText: "@Agent",
+      prompt: `[Agent session deviceId=${part.deviceId} name=${part.name}]`,
+      displayText: "[Agent session]",
     };
   }
   if (part.type === "remote_device") {

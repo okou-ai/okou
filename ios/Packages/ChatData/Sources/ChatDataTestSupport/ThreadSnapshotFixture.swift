@@ -28,7 +28,15 @@ extension ChatHTTPFixture {
     return { request in
       guard let url = request.url else { throw URLError(.unsupportedURL) }
       if url.path.hasPrefix(prefix) { return try await download(request) }
-      let response = try await handler(request)
+      let response: ChatHTTPResponse
+      do {
+        response = try await handler(request)
+      } catch let error as URLError {
+        guard error.code == .unsupportedURL, request.httpMethod == "GET",
+          url.path == "/api/sync/frontier"
+        else { throw error }
+        return try Self.defaultSyncFrontierResponse(for: url)
+      }
       guard let cursor = response.threadCursor else { return response }
       try requireListSnapshotRead(request)
       // Concurrent list reads must each download the exact projection returned to that read.
@@ -44,5 +52,27 @@ extension ChatHTTPFixture {
           "latestSeqId": cursor.sequence as Any? ?? NSNull()
         ]))
     }
+  }
+
+  private static func defaultSyncFrontierResponse(for url: URL) throws -> ChatHTTPResponse {
+    let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+    func stream(_ name: String) -> [String: Any] {
+      if let raw = items.first(where: { $0.name == name })?.value, let seq = Int64(raw) {
+        return ["action": "delta", "headSeq": seq + 1]
+      }
+      return ["action": "snapshot", "headSeq": 0, "url": NSNull(), "hasTail": true]
+    }
+    return ChatHTTPResponse(
+      body: try JSONSerialization.string(withJSONObject: [
+        "userId": ChatHTTPFixture.userID,
+        "orgId": ChatHTTPFixture.workspaceID,
+        "chatThreads": stream("chatThreads"),
+        "projects": stream("projects"),
+        "artifacts": stream("artifacts"),
+        "artifactFavorites": stream("artifactFavorites"),
+        "connectorAccounts": stream("connectorAccounts"),
+        "connectorPermissions": stream("connectorPermissions"),
+        "devices": stream("devices")
+      ]))
   }
 }

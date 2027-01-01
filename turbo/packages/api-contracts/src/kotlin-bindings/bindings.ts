@@ -101,6 +101,10 @@ import { usageMembersContract } from "../contracts/usage";
 import { connectorSyncContract } from "../contracts/connector-sync";
 import { remoteDeviceSyncContract } from "../contracts/remote-device-sync";
 import { artifactSyncContract } from "../contracts/artifact-sync";
+import {
+  syncFrontierContract,
+  syncFrontierStreamSchema,
+} from "../contracts/sync-frontier";
 import { artifactAccessContract } from "../contracts/artifact-access";
 import { sharedThreadVisibilityContract } from "../contracts/shared-thread-visibility";
 import {
@@ -620,6 +624,11 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: browserContract.get,
   },
   ...connectorBindings,
+  {
+    name: "syncFrontier",
+    response: "SyncFrontierResponse",
+    route: syncFrontierContract.read,
+  },
   {
     domain: "connectors",
     name: "syncConnectors",
@@ -2224,6 +2233,17 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     schema: artifactSummarySchema,
     direction: "output",
     reusableOutput: true,
+  },
+  {
+    name: "SyncFrontierStream",
+    schema: syncFrontierStreamSchema,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "SyncFrontierResponse",
+    schema: syncFrontierContract.read.responses[200],
+    direction: "output",
   },
   {
     domain: "connectors",

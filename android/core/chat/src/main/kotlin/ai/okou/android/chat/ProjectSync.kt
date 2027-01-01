@@ -8,6 +8,7 @@ import ai.okou.android.api.generated.ProjectEventsEventsItemKind
 import ai.okou.android.api.generated.ProjectRecord
 import ai.okou.android.api.generated.ProjectSnapshotVariant1
 import ai.okou.android.api.generated.ProjectSnapshotVariant2
+import ai.okou.android.api.generated.SyncFrontierStreamAction
 import java.util.UUID
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
@@ -210,15 +211,41 @@ class ProjectSync(
 
     suspend fun synchronize(cached: ProjectCheckpoint?): Result =
         withContext(dispatcher) {
+            val frontier = service.takeProjectsFrontier()
+            if (frontier?.action == SyncFrontierStreamAction.UPTODATE && cached != null) {
+                cached.validate()
+                return@withContext Result(cached, changed = false)
+            }
             // Project's zero sequence is a valid cached cursor, unlike chat's absent cursor.
-            var state = cached ?: snapshot()
-            var replacement = cached == null
+            var state: ProjectCheckpoint
+            var replacement: Boolean
+            var needsTail = true
+            if (frontier?.action == SyncFrontierStreamAction.SNAPSHOT) {
+                val url = frontier.url
+                if (url != null) {
+                    val archive = service.projectArchive(url)
+                    state = ProjectCheckpoint(archive).also { it.validate() }
+                    needsTail = frontier.hasTail != false
+                } else if (frontier.hasTail == false) {
+                    state =
+                        ProjectCheckpoint(ProjectArchive(emptyList(), null, 0L)).also {
+                            it.validate()
+                        }
+                    needsTail = false
+                } else {
+                    state = snapshot()
+                }
+                replacement = true
+            } else {
+                state = cached ?: snapshot()
+                replacement = cached == null
+            }
             var cursorFromSnapshot = replacement
             state.validate()
             var cursor = state.cursor
             var events: MutableList<ProjectEventsEventsItem>? = null
             var identities: HashSet<String>? = null
-            var hasMore = true
+            var hasMore = needsTail
             while (hasMore) {
                 val page =
                     try {

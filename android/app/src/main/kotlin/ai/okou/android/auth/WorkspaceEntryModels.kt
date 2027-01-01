@@ -18,6 +18,7 @@ import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.instructions.PersonalInstructionsModel
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
 import ai.okou.android.remotedevices.RemoteDeviceRealtimeInvalidation
+import ai.okou.android.remotedevices.SavedComputers
 import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.WorkspaceSettingsCache
 import ai.okou.android.settings.WorkspaceSettingsModel
@@ -152,6 +153,29 @@ internal fun ViewModelStore.workspaceEntries(
             authorized = authorized,
         )
     }
+    val savedComputers =
+        SavedComputers(
+            identity.userId,
+            identity.workspaceId,
+            cache.computerDirectory,
+            owner.syncFrontierStore,
+        )
+    owner.syncFrontierStore?.let { frontier ->
+        frontier.begin()
+        artifacts.viewModelScope.launch {
+            observeSyncFrontier(
+                owner = owner,
+                frontier = frontier,
+                identity = identity,
+                cache = cache,
+                savedComputers = savedComputers,
+                changes = realtime.changes,
+                foreground = foreground,
+                authorized = authorized,
+                onFailure = onFailure,
+            )
+        }
+    }
     artifacts.viewModelScope.launch {
         owner.artifacts.observeDirectory(
             identity.userId,
@@ -230,15 +254,7 @@ internal fun ViewModelStore.workspaceEntries(
                 RemoteDeviceDirectoryModel(
                     service = service,
                     phone = owner.thisPhone,
-                    readDirectory = { publish ->
-                        readComputerDirectory(
-                            service,
-                            identity,
-                            cache.computerDirectory,
-                            authorized,
-                            publish,
-                        )
-                    },
+                    savedComputers = savedComputers,
                     authorized = authorized,
                     realtimeInvalidations =
                         realtime.changes.mapNotNull { it.directoryInvalidation() },

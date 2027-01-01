@@ -1,33 +1,24 @@
 import { retireDriveReview$ } from "./chat-page/drive-review.ts";
 import {
-  runConnectorDirectory$,
+  prepareConnectorDirectory$,
   retireConnectorDirectory$,
+  subscribeConnectorDirectory$,
 } from "./connector-directory.ts";
-import {
-  refreshLocalAgents$,
-  setupLocalAgent$,
-  subscribeLocalAgents$,
-} from "./agent-catalog.ts";
-import { startComputers$, retireComputers$ } from "./owned-computers.ts";
+import { setupLocalAgent$, subscribeLocalAgents$ } from "./agent-catalog.ts";
+import { retireComputers$ } from "./owned-computers.ts";
 import { routeSessionChanged$ } from "./route.ts";
 import {
-  runArtifactDirectory$,
   retireArtifactDirectory$,
+  subscribeArtifactDirectory$,
 } from "./artifacts-page/owned-artifacts.ts";
 import { subscribeRemoteDeviceStatus$ } from "./remote-devices.ts";
 import { subscribeProjectSkillsRealtime$ } from "./projects/project-skills.ts";
 import { setupProjectGit$ } from "./projects/project-git-workspace.ts";
 import { command } from "ccstate";
 import { clerk$, clerkUser$, setupClerk$, type SessionChange } from "./auth.ts";
-import {
-  setupChatDatabaseRealtime$,
-  startChatEventWarming$,
-} from "./chat-database/realtime.ts";
+import { setupChatDatabaseRealtime$ } from "./chat-database/realtime.ts";
 import { chatDatabaseReady$ } from "./chat-database/signals.ts";
-import {
-  initializeChatThreadEventSource$,
-  prepareChatThreadEventSource$,
-} from "./chat-page/chat-thread-event-sourcing.ts";
+import { prepareChatThreadEventSource$ } from "./chat-page/chat-thread-event-sourcing.ts";
 import { refreshBuiltinTemplateCatalog$ } from "./external/builtin-template-catalog.ts";
 import {
   invalidateSubscriptions$,
@@ -52,9 +43,9 @@ import {
   closeNodeTunnelsOnExit$,
   releaseSessionTunnels$,
 } from "./node-tunnel-transport.ts";
-import { initializeProjectEventSource$ } from "./projects/projects.ts";
 import { setupServiceStatus$ } from "./instatus-status.ts";
 import { setupRealtime$ } from "./realtime.ts";
+import { awaitSyncFrontier$, startSyncFrontier$ } from "./sync-frontier.ts";
 import { detach, Reason, resetSignal } from "./utils.ts";
 
 const runAppRealtimeDaemons$ = command(
@@ -131,24 +122,10 @@ const initializeAuthenticatedRealtime$ = command(
     }
 
     set(setupLocalAgent$, signal);
-    let realtimeReady = false;
-    using _fallbackAgents = {
-      [Symbol.dispose]() {
-        if (!realtimeReady && !signal.aborted) {
-          set(refreshLocalAgents$);
-        }
-      },
-    };
-    detach(
-      set(startComputers$, signal),
-      Reason.Daemon,
-      "personal computer directory",
-    );
     await get(chatDatabaseReady$);
     signal.throwIfAborted();
     await set(setupRealtime$, signal);
     signal.throwIfAborted();
-    realtimeReady = true;
     set(subscribeForYouSources$, signal);
     return true;
   },
@@ -158,9 +135,11 @@ const initializeAuthenticatedRealtime$ = command(
 export const setupAuthenticatedRealtime$ = command(
   ({ set }, root: AbortSignal): void => {
     set(prepareChatThreadEventSource$, root);
+    set(prepareConnectorDirectory$, root);
     set(closeNodeTunnelsOnExit$, root);
     const signal = set(resetMemberRealtime$, root);
     const member = set(prepareMember$, root, signal);
+    const frontier = set(startSyncFrontier$, member, signal);
     const initialization = set(
       initializeAuthenticatedRealtime$,
       member,
@@ -181,12 +160,11 @@ export const setupAuthenticatedRealtime$ = command(
     detach(
       (async (ownerSignal: AbortSignal): Promise<void> => {
         await Promise.all([
+          frontier,
           chatDatabaseRealtime,
           templates,
-          // Read the local directory before transport startup, but own its
-          // subscription here so a failed connection is reported only once.
-          set(runArtifactDirectory$, member, ownerSignal),
-          set(runConnectorDirectory$, member, ownerSignal),
+          set(subscribeArtifactDirectory$, member, ownerSignal),
+          set(subscribeConnectorDirectory$, member, ownerSignal),
           set(setupServiceStatus$, initialization, ownerSignal),
           set(runAppRealtimeDaemons$, initialization, ownerSignal),
         ]);
@@ -194,14 +172,6 @@ export const setupAuthenticatedRealtime$ = command(
       Reason.Daemon,
       "authenticated daemons",
     );
-  },
-);
-
-const initializeChatHistory$ = command(
-  async ({ set }, signal: AbortSignal): Promise<void> => {
-    await set(initializeChatThreadEventSource$, signal);
-    signal.throwIfAborted();
-    set(startChatEventWarming$, signal);
   },
 );
 
@@ -215,12 +185,7 @@ export const setupAuthenticatedBootstrapData$ = command(
     if (!user || !clerk.organization) {
       return;
     }
-    await get(chatDatabaseReady$);
-    signal.throwIfAborted();
-    await Promise.all([
-      set(initializeChatHistory$, signal),
-      set(initializeProjectEventSource$, signal),
-    ]);
+    await set(awaitSyncFrontier$, signal);
     signal.throwIfAborted();
   },
 );

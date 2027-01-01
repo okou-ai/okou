@@ -1259,6 +1259,15 @@
 },
 {
   "operations": [
+    {"method":"GET","path":"/api/sync/frontier","query":1}
+  ],
+  "rules": [
+    {"maximum":9007199254740991,"minimum":0,"types":["integer"]},
+    {"properties":{"chatThreads":0,"projects":0,"artifacts":0,"artifactFavorites":0,"connectorAccounts":0,"connectorPermissions":0,"devices":0},"types":["object"]}
+  ]
+},
+{
+  "operations": [
     {"method":"POST","path":"/api/uploads/complete","body":8},
     {"method":"POST","path":"/api/uploads/multipart/abort","body":11},
     {"method":"POST","path":"/api/uploads/multipart/complete","body":13},

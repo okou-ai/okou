@@ -4,8 +4,6 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.connectors.ConnectorPermissionGrants
 import ai.okou.android.api.generated.connectors.ConnectorPermissionGrantsGrantsItemAction
-import ai.okou.android.api.generated.connectors.ConnectorPermissionGrantsQueryVariant1
-import ai.okou.android.api.generated.connectors.ConnectorPermissionGrantsQueryVariant1Kind
 import ai.okou.android.api.generated.connectors.ConnectorPermissionGrantsTargetVariant1
 import ai.okou.android.api.generated.connectors.ConnectorPermissionPatch
 import ai.okou.android.api.generated.connectors.ConnectorPermissionPatchGrantsItemVariant1
@@ -19,7 +17,6 @@ import ai.okou.android.api.generated.connectors.ConnectorPermissionPatchTargetVa
 import ai.okou.android.api.generated.connectors.ConnectorPermissionsPermissionsDefaultPolicyPermissionDefault
 import ai.okou.android.api.generated.connectors.ConnectorPermissionsPermissionsDefaultPolicyUnknownPolicy
 import ai.okou.android.api.generated.connectors.ConnectorsApi
-import ai.okou.android.api.generated.connectors.connectorPermissionGrants
 import kotlin.time.Instant
 
 internal class ConnectorPermissionService(
@@ -68,21 +65,7 @@ internal class ConnectorPermissionService(
         )
     }
 
-    suspend fun grants(slug: String): Map<String, ConnectorPermissionGrant> =
-        directory.grants(slug) ?: liveGrants(slug)
-
-    suspend fun liveGrants(slug: String): Map<String, ConnectorPermissionGrant> =
-        transport
-            .read(service) {
-                connectorPermissionGrants(
-                    it,
-                    ConnectorPermissionGrantsQueryVariant1(
-                        ConnectorPermissionGrantsQueryVariant1Kind.BUILTIN,
-                        slug,
-                    ),
-                )
-            }
-            .activeGrants(slug)
+    suspend fun grants(slug: String): Map<String, ConnectorPermissionGrant> = directory.grants(slug)
 
     suspend fun save(
         slug: String,

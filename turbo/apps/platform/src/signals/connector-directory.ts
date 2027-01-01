@@ -4,15 +4,17 @@ import type {
   ConnectorSyncPage,
   ConnectorDirectoryRow,
 } from "@okouai/api-contracts/contracts/connector-sync";
+import type { SyncFrontierStream } from "@okouai/api-contracts/contracts/sync-frontier";
 import type { PlatformUserPermissionGrant } from "./connector-domain.ts";
 import { accept } from "../lib/accept.ts";
 import { now } from "../lib/time.ts";
-import { apiClient$ } from "./api-client.ts";
+import { apiClient$, type ApiClientFactory } from "./api-client.ts";
 import { authenticatedSessionKey$, clerk$ } from "./auth.ts";
 import { connectorCache } from "./external/connector-idb.ts";
 import { waitAblyInvalidationLoopUntil$ } from "./realtime.ts";
 import {
   createDeferredPromise,
+  type DeferredPromise,
   onDomEventFn,
   resetSignal,
   setLoop,
@@ -23,8 +25,13 @@ interface Owner {
   wake: () => void;
   catchUp: () => Promise<SavedDirectory | undefined>;
   first: Promise<SavedDirectory | undefined>;
+  resolveFirst: (value: SavedDirectory | undefined) => void;
 }
 const active$ = state<Owner | null>(null);
+const pendingSession$ = state<DeferredPromise<
+  SavedDirectory | undefined
+> | null>(null);
+
 type GrantIndex = ReadonlyMap<string, readonly PlatformUserPermissionGrant[]>;
 export interface SavedDirectory extends ConnectorSyncPage {
   grantsBySlug: GrantIndex;
@@ -36,18 +43,20 @@ const localOwner$ = computed((get) => {
   const owner = get(active$);
   return owner?.key === get(authenticatedSessionKey$) ? owner : null;
 });
-export const usingConnectorDirectory$ = computed((get) => {
-  return Boolean(get(localOwner$));
-});
-// During a cold start all readers share the initial restore or bootstrap.
-// A pending checkpoint must never be interpreted as an empty or legacy directory.
+
+// Single source of truth: readers await the member directory once prepared.
 export const localConnectorDirectory$ = computed((get) => {
   const owner = get(localOwner$);
-  return owner ? (get(saved$) ?? owner.first) : undefined;
+  if (owner) {
+    return get(saved$) ?? owner.first;
+  }
+  return get(pendingSession$)?.promise ?? undefined;
 });
+
 async function initialAccounts(first: Promise<SavedDirectory | undefined>) {
   return (await first)?.accounts.upserts;
 }
+
 // Consumers that inspect accounts should not refetch on grant-only updates.
 export const localConnectorAccounts$ = computed((get) => {
   const directory = get(localConnectorDirectory$);
@@ -55,66 +64,65 @@ export const localConnectorAccounts$ = computed((get) => {
     ? initialAccounts(directory)
     : directory?.accounts.upserts;
 });
+
 export const refreshConnectorDirectory$ = command(({ get }) => {
   get(active$)?.wake();
 });
+
 export const catchUpConnectorDirectory$ = command(({ get }) => {
   return get(localOwner$)?.catchUp();
 });
+
+const settlePendingSession$ = command(
+  ({ get }, value: SavedDirectory | undefined) => {
+    const pending = get(pendingSession$);
+    if (pending && !pending.settled()) {
+      pending.resolve(value);
+    }
+  },
+);
+
+export const prepareConnectorDirectory$ = command(
+  ({ set }, signal: AbortSignal) => {
+    set(
+      pendingSession$,
+      createDeferredPromise<SavedDirectory | undefined>(
+        { rejection: "owner" },
+        signal,
+      ),
+    );
+  },
+);
+
 export const retireConnectorDirectory$ = command(({ set }) => {
+  set(settlePendingSession$, undefined);
+  set(pendingSession$, null);
   set(active$, null);
   set(reset$);
   set(saved$, undefined);
 });
 
-// The authenticated session owns all three subscriptions. A failed realtime
-// startup is reported once, while online and visibility can still wake a read.
-export const runConnectorDirectory$ = command(
+export const subscribeConnectorDirectory$ = command(
   async ({ set }, member: Promise<boolean>, signal: AbortSignal) => {
     const authenticated = await member;
     signal.throwIfAborted();
     if (!authenticated) {
+      set(settlePendingSession$, undefined);
       return;
     }
-    let initialReconcilePending = true;
-    const isInitialReconcilePending = () => {
-      return initialReconcilePending;
-    };
-    await set(startConnectorDirectory$, isInitialReconcilePending, signal);
-    signal.throwIfAborted();
     const topics = [
       "connector:changed",
       "connectorPermissionUpdated",
       "connectorAccountAccessChanged",
     ];
-    using _fallback = {
-      [Symbol.dispose]() {
-        if (initialReconcilePending && !signal.aborted) {
-          initialReconcilePending = false;
-          set(refreshConnectorDirectory$);
-        }
-      },
-    };
-    // All topics invalidate the same snapshot. Reconcile only once, and let
-    // that post-attach sync replace a redundant pre-attach read on warm loads.
     await Promise.all(
-      topics.map((topic, index) => {
+      topics.map((topic) => {
         return set(
           waitAblyInvalidationLoopUntil$,
           {
             scope: "member",
             topic,
             invalidations: [refreshConnectorDirectory$],
-            ...(index === 0
-              ? {
-                  reconcile: true,
-                  options: {
-                    onSubscribed() {
-                      initialReconcilePending = false;
-                    },
-                  },
-                }
-              : {}),
           },
           signal,
         );
@@ -143,43 +151,137 @@ function mergeDirectory(
   };
 }
 
-const startConnectorDirectory$ = command(
-  async (
-    { get, set },
-    isInitialReconcilePending: () => boolean,
-    parent: AbortSignal,
-  ) => {
-    if (get(localOwner$)) {
-      return;
+function createConnectorCacheOpener(
+  member: { readonly userId: string; readonly orgId: string },
+  isRetired: () => boolean,
+  signal: AbortSignal,
+) {
+  let cache: Awaited<ReturnType<typeof connectorCache>> | undefined;
+  return async () => {
+    if (cache) {
+      return cache;
     }
-    set(retireConnectorDirectory$);
+    const opened = await connectorCache(member, signal);
+    const release = async () => {
+      if (isRetired()) {
+        await opened.retire();
+      } else {
+        opened.close();
+      }
+    };
+    if (signal.aborted) {
+      await release();
+      signal.throwIfAborted();
+    }
+    signal.addEventListener("abort", onDomEventFn(release), { once: true });
+    cache = opened;
+    return opened;
+  };
+}
+
+async function readConnectorPage(
+  args: {
+    readonly ensureCache: () => Promise<
+      Awaited<ReturnType<typeof connectorCache>>
+    >;
+    readonly createClient: ApiClientFactory;
+    readonly base: SavedDirectory | undefined;
+    readonly wake: () => void;
+    readonly retire: () => void;
+  },
+  signal: AbortSignal,
+): Promise<SavedDirectory | undefined> {
+  const { ensureCache, base, wake, retire } = args;
+  const opened = await ensureCache();
+  if (!base) {
+    const stored = await opened.read();
+    signal.throwIfAborted();
+    if (stored) {
+      wake();
+      return { ...stored, grantsBySlug: indexGrants(stored) };
+    }
+  }
+  const result = await accept(
+    args.createClient(connectorSyncContract).read({
+      query: base
+        ? {
+            accountsSince: base.accounts.throughSeq,
+            permissionsSince: base.permissions.throughSeq,
+          }
+        : {},
+      fetchOptions: { signal },
+    }),
+    [200, 401, 403],
+    signal,
+    { showErrorToast: false },
+  );
+  signal.throwIfAborted();
+  if (result.status !== 200) {
+    retire();
+    return undefined;
+  }
+  const next = await opened.save(base, result.body);
+  signal.throwIfAborted();
+  return mergeDirectory(base, next);
+}
+
+function connectorCursors(saved: SavedDirectory | undefined): {
+  readonly connectorAccounts?: number;
+  readonly connectorPermissions?: number;
+} {
+  return {
+    connectorAccounts: saved?.accounts.throughSeq,
+    connectorPermissions: saved?.permissions.throughSeq,
+  };
+}
+
+export const openConnectorDirectory$ = command(
+  async ({ get, set }, parent: AbortSignal) => {
+    if (get(localOwner$)) {
+      return connectorCursors(get(saved$));
+    }
+    set(active$, null);
+    set(saved$, undefined);
     const signal = set(reset$, parent);
     const key = get(authenticatedSessionKey$);
     if (!key) {
-      return;
+      set(settlePendingSession$, undefined);
+      return connectorCursors(undefined);
     }
     const first = createDeferredPromise<SavedDirectory | undefined>(
       { rejection: "owner" },
       signal,
     );
+    const resolveFirst = (value: SavedDirectory | undefined) => {
+      if (!first.settled()) {
+        first.resolve(value);
+      }
+      set(settlePendingSession$, value);
+    };
     let pending = createDeferredPromise<void>(signal);
-    function wake() {
+    const wake = () => {
       if (!pending.settled()) {
         pending.resolve();
       }
-    }
+    };
     // A completed write must wait for a read dispatched after that write.
     // Share the next scheduled read with any other hints in this turn.
     let confirmation: typeof first | undefined;
-    function catchUp() {
+    const catchUp = () => {
       confirmation ??= createDeferredPromise<SavedDirectory | undefined>(
         { rejection: "owner" },
         signal,
       );
       wake();
       return confirmation.promise;
-    }
-    const owner = { key, wake, catchUp, first: first.promise };
+    };
+    const owner: Owner = {
+      key,
+      wake,
+      catchUp,
+      first: first.promise,
+      resolveFirst,
+    };
     set(active$, owner);
     const clerk = await get(clerk$);
     signal.throwIfAborted();
@@ -189,69 +291,31 @@ const startConnectorDirectory$ = command(
       key !== get(authenticatedSessionKey$)
     ) {
       set(retireConnectorDirectory$);
-      return;
+      return connectorCursors(undefined);
     }
-    const member = { userId: clerk.user.id, orgId: clerk.organization.id };
-    let cache: Awaited<ReturnType<typeof connectorCache>> | undefined;
-    const client = get(apiClient$)(connectorSyncContract);
-    async function readDirectory() {
-      // Keep the subscription alive if storage fails to open. The next
-      // invalidation can restore both cursors before making a network read.
-      if (!cache) {
-        const opened = await connectorCache(member, signal);
-        const release = async () => {
-          if (owner !== get(active$) || key !== get(authenticatedSessionKey$)) {
-            await opened.retire();
-          } else {
-            opened.close();
-          }
-        };
-        if (signal.aborted) {
-          await release();
-          signal.throwIfAborted();
-        }
-        signal.addEventListener("abort", onDomEventFn(release), { once: true });
-        cache = opened;
-      }
-      const base = get(saved$);
-      if (!base) {
-        const stored = await cache.read();
-        signal.throwIfAborted();
-        if (stored) {
-          if (!isInitialReconcilePending()) {
-            wake();
-          }
-          return { ...stored, grantsBySlug: indexGrants(stored) };
-        }
-        // The cold request covers hints received while opening storage.
-        // Hints after dispatch still need a separate cursor read.
-        if (pending.settled() && !confirmation) {
-          pending = createDeferredPromise<void>(signal);
-        }
-      }
-      const result = await accept(
-        client.read({
-          query: base
-            ? {
-                accountsSince: base.accounts.throughSeq,
-                permissionsSince: base.permissions.throughSeq,
-              }
-            : {},
-          fetchOptions: { signal },
-        }),
-        [200, 401, 403, 404],
+    const ensureCache = createConnectorCacheOpener(
+      { userId: clerk.user.id, orgId: clerk.organization.id },
+      () => {
+        return owner !== get(active$) || key !== get(authenticatedSessionKey$);
+      },
+      signal,
+    );
+    const createClient = get(apiClient$);
+    const readDirectory = () => {
+      return readConnectorPage(
+        {
+          ensureCache,
+          createClient,
+          base: get(saved$),
+          wake,
+          retire: () => {
+            set(retireConnectorDirectory$);
+          },
+        },
         signal,
-        { showErrorToast: false },
       );
-      signal.throwIfAborted();
-      if (result.status !== 200) {
-        set(retireConnectorDirectory$);
-        return undefined;
-      }
-      const next = await cache.save(base, result.body);
-      signal.throwIfAborted();
-      return mergeDirectory(base, next);
-    }
+    };
+
     // One serial consumer. Any number of hints during a request wake the next read.
     setLoop(
       async () => {
@@ -268,12 +332,52 @@ const startConnectorDirectory$ = command(
         const next = await reading;
         signal.throwIfAborted();
         set(saved$, next);
+        set(settlePendingSession$, next);
         return false;
       },
       0,
       signal,
     );
-    wake();
+
+    const opened = await ensureCache();
+    signal.throwIfAborted();
+    const stored = await opened.read();
+    signal.throwIfAborted();
+    if (!stored) {
+      return connectorCursors(undefined);
+    }
+    const restored: SavedDirectory = {
+      ...stored,
+      grantsBySlug: indexGrants(stored),
+    };
+    set(saved$, restored);
+    resolveFirst(restored);
+    return connectorCursors(restored);
+  },
+);
+
+export const applyConnectorFrontier$ = command(
+  (
+    { get },
+    frontier: {
+      readonly accounts: SyncFrontierStream;
+      readonly permissions: SyncFrontierStream;
+    },
+  ) => {
+    const owner = get(localOwner$);
+    if (!owner) {
+      return;
+    }
+    const current = get(saved$);
+    if (
+      frontier.accounts.action === "upToDate" &&
+      frontier.permissions.action === "upToDate" &&
+      current
+    ) {
+      owner.resolveFirst(current);
+      return;
+    }
+    owner.wake();
   },
 );
 
@@ -295,6 +399,7 @@ export function localAccountPolicies(
       };
     });
 }
+
 function accountEnabled(row: ConnectorDirectoryRow, at: number) {
   return (
     row.chatAccessAllowed &&
@@ -302,6 +407,7 @@ function accountEnabled(row: ConnectorDirectoryRow, at: number) {
       Date.parse(row.chatAccessExpiresAt) > at)
   );
 }
+
 // Keep the drawer's draft when another slug or the account identities change.
 function indexGrants(
   directory: ConnectorSyncPage,

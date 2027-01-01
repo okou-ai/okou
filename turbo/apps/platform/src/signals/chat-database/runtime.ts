@@ -1,3 +1,4 @@
+import type { SyncFrontierStream } from "@okouai/api-contracts/contracts/sync-frontier";
 import { chatThreadEventsContract } from "@okouai/api-contracts/client/chat-threads";
 import {
   chatEventRowSchema,
@@ -442,6 +443,7 @@ export class ChatDatabaseRuntime {
         query.consistency,
         createProjectEventSource(this.createContractClient),
         signal,
+        "frontier" in query ? query.frontier : undefined,
       )) as ChatDatabaseQueryResult<TKey>;
     }
     const result = await this.queryMetadataEvents(
@@ -449,6 +451,7 @@ export class ChatDatabaseRuntime {
       query.consistency,
       createChatThreadEventSource(this.createContractClient),
       signal,
+      "frontier" in query ? query.frontier : undefined,
     );
     return result as ChatDatabaseQueryResult<TKey>;
   }
@@ -732,6 +735,73 @@ export class ChatDatabaseRuntime {
     };
   }
 
+  private async resolveInitialMetadataState<
+    TSnapshot extends MetadataSnapshot,
+    TEvent extends MetadataEvent,
+  >(
+    cached: MetadataEventResult<TSnapshot, TEvent>,
+    hasValidCache: boolean,
+    source: MetadataEventSource<TSnapshot, TEvent>,
+    frontier: SyncFrontierStream | undefined,
+    signal: AbortSignal,
+  ): Promise<{
+    readonly state: MetadataEventRemoteState<TSnapshot, TEvent>;
+    readonly needsTail: boolean;
+  }> {
+    const asReplacement = (
+      snapshot: TSnapshot,
+      needsTail: boolean,
+    ): {
+      readonly state: MetadataEventRemoteState<TSnapshot, TEvent>;
+      readonly needsTail: boolean;
+    } => {
+      return {
+        state: {
+          result: { snapshot, events: [] },
+          replacement: true,
+          cursorFromServerSnapshot: true,
+          newEvents: [],
+        },
+        needsTail,
+      };
+    };
+    if (frontier?.action === "snapshot") {
+      if (frontier.url) {
+        return asReplacement(
+          await source.snapshotFromFrontierUrl(frontier, signal),
+          frontier.hasTail !== false,
+        );
+      }
+      if (frontier.hasTail === false) {
+        return asReplacement(source.emptySnapshot(), false);
+      }
+      return asReplacement(await source.snapshot(signal), true);
+    }
+    if (!hasValidCache) {
+      if (frontier?.action === "delta" && cached.snapshot !== null) {
+        return {
+          state: {
+            result: cached,
+            replacement: false,
+            cursorFromServerSnapshot: false,
+            newEvents: [],
+          },
+          needsTail: true,
+        };
+      }
+      return asReplacement(await source.snapshot(signal), true);
+    }
+    return {
+      state: {
+        result: cached,
+        replacement: false,
+        cursorFromServerSnapshot: false,
+        newEvents: [],
+      },
+      needsTail: true,
+    };
+  }
+
   private async queryMetadataEvents<
     TSnapshot extends MetadataSnapshot,
     TEvent extends MetadataEvent,
@@ -740,30 +810,29 @@ export class ChatDatabaseRuntime {
     consistency: "cache-only" | "catch-up",
     source: MetadataEventSource<TSnapshot, TEvent>,
     signal: AbortSignal,
+    frontier?: SyncFrontierStream,
   ): Promise<MetadataEventResult<TSnapshot, TEvent>> {
     const cached = await this.readMetadataEventCache(dataKey, source, signal);
     if (consistency === "cache-only") {
       return cached.result;
     }
-    let state: MetadataEventRemoteState<TSnapshot, TEvent> = {
-      result: cached.result,
-      replacement: false,
-      cursorFromServerSnapshot: false,
-      newEvents: [],
-    };
-    if (
-      cached.result.snapshot === null ||
-      metadataEventCursor(cached.result) === null ||
-      cached.degraded
-    ) {
-      state = {
-        result: { snapshot: await source.snapshot(signal), events: [] },
-        replacement: true,
-        cursorFromServerSnapshot: true,
-        newEvents: [],
-      };
+    const hasCachedSnapshot =
+      cached.result.snapshot !== null && !cached.degraded;
+    if (frontier?.action === "upToDate" && hasCachedSnapshot) {
+      return cached.result;
     }
-    state = await loadMetadataEventTail(source, state, signal);
+    const hasValidCache =
+      hasCachedSnapshot && metadataEventCursor(cached.result) !== null;
+    const initial = await this.resolveInitialMetadataState(
+      cached.result,
+      hasValidCache,
+      source,
+      frontier,
+      signal,
+    );
+    let state = initial.needsTail
+      ? await loadMetadataEventTail(source, initial.state, signal)
+      : initial.state;
     state = await this.maybeRebaseMetadataEventSnapshot(source, state, signal);
     if (!state.replacement && state.newEvents.length === 0) {
       return state.result;

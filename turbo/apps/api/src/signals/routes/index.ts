@@ -113,6 +113,7 @@ import { notificationsRoutes } from "./notifications";
 import { emailUnsubscribeRoutes } from "./email-unsubscribe";
 import { featureSwitchesRoutes } from "./feature-switches";
 import { appBootstrapRoutes } from "./app-bootstrap";
+import { syncFrontierRoutes } from "./sync-frontier";
 import { featureGuidesRoutes } from "./feature-guides";
 import { feishuBrowserConnectRoutes } from "./feishu-browser-connect";
 import { feishuConnectRoutes } from "./feishu-connect";
@@ -514,4 +515,5 @@ export const ROUTES: readonly RouteEntry[] = [
   ...runnersRoutes,
   ...runnerCancellationRoutes,
   ...runnerSessionBackupRoutes,
+  ...syncFrontierRoutes,
 ];

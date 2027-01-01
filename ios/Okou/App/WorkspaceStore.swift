@@ -12,10 +12,9 @@ final class WorkspaceStore {
   var residentConversations: WorkspaceConversations { conversations }
 
   private lazy var synchronization = WorkspaceSynchronization(
-    workspace: self, client: client, resources: resources,
+    workspace: self, client: client, sync: sync, resources: resources,
     list: list, projects: projects, modelStore: modelStore, conversations: conversations,
-    modelBootstrap: modelBootstrap, projectBootstrap: projectBootstrap,
-    indicatorsBootstrap: indicatorsBootstrap, createRealtime: createRealtime,
+    createRealtime: createRealtime,
     lifecycleTasks: lifecycleTasks, conversationLimit: conversationLimit,
     didRestoreSidebar: { [weak self] in self?.hasRestoredSidebar = true },
     notificationRevision: { [weak self] in self?.notificationReadRevision ?? 0 },
@@ -42,13 +41,9 @@ final class WorkspaceStore {
   private let sync: ChatSync
   private let projectDisclosure: ProjectDisclosureStorage?
   private let resources: WorkspaceResources
-  private let modelBootstrap: WorkspaceReadBootstrap?
-  private let projectBootstrap: WorkspaceReadBootstrap?
-  private let indicatorsBootstrap: WorkspaceReadBootstrap?
   private let createRealtime: RealtimeService.ClientFactory?
   let commands: ChatCommands
   private let conversationLimit: Int
-  private let readRetrySleep: @Sendable (Duration) async throws -> Void
   /// The account's answer about sharing with AI services, kept in the session graph. Tests and
   /// previews have none and share freely.
   let aiDataSharingConsent: AIDataSharingConsent?
@@ -110,8 +105,6 @@ final class WorkspaceStore {
   private var unverifiedDraftThreads = Set<String>()
   var connectionStatus: RealtimeConnectionStatus { synchronization.connectionStatus }
 
-  let syncFeedback: WorkspaceSyncFeedback
-
   func retrySynchronization() async {
     guard !closed, !needsUpgrade, !Task.isCancelled else { return }
     realtime?.retry()
@@ -119,7 +112,7 @@ final class WorkspaceStore {
   }
 
   lazy var modelStore = ChatModelStore(
-    client: client, resources: resources, readRetrySleep: readRetrySleep,
+    client: client, resources: resources,
     didFail: { [weak self] in self?.handle($0) })
   lazy var composerWorkflows = ComposerWorkflowSource(
     client: client, didFail: { [weak self] in self?.handle($0) })
@@ -137,12 +130,11 @@ final class WorkspaceStore {
 
   lazy var list = ThreadListStore(
     client: client, sync: sync, commands: commands, resources: resources,
-    feedback: syncFeedback, didRefresh: { [weak self] in self?.applyThreads($0) },
+    didRefresh: { [weak self] in self?.applyThreads($0) },
     didFail: { [weak self] in self?.handle($0) },
     didDelete: { [weak self] in self?.discardDeletedThread($0) ?? false },
     confirmAbsences: { [weak self] in await self?.confirmAbsences($0) ?? [] },
     didChangeReadState: { [weak self] in self?.notificationReadStateChanged() },
-    readRetrySleep: readRetrySleep, indicatorsBootstrap: indicatorsBootstrap,
     lifecycleTasks: lifecycleTasks)
   lazy var projects = ChatProjectStore(
     client: client, resources: resources, sync: sync, disclosure: projectDisclosure,
@@ -177,12 +169,6 @@ final class WorkspaceStore {
     projectDisclosure: ProjectDisclosureStorage? = nil,
     measurementScope: ChatCacheScope? = nil,
     voiceCapture: (@MainActor (ChatDraftTarget) -> any VoiceAudioCapture)? = nil,
-    readRetrySleep: @escaping @Sendable (Duration) async throws -> Void = {
-      try await Task.sleep(for: $0)
-    },
-    modelBootstrap: WorkspaceReadBootstrap? = nil,
-    projectBootstrap: WorkspaceReadBootstrap? = nil,
-    indicatorsBootstrap: WorkspaceReadBootstrap? = nil,
     createRealtime: RealtimeService.ClientFactory? = nil,
     aiDataSharing: AIDataSharingConsentStorage? = nil,
     didRefreshReadState: @escaping @MainActor () -> Void = {}
@@ -202,17 +188,11 @@ final class WorkspaceStore {
     self.client = client
     let sync = sharedSync ?? ChatSync(client: client, cache: cache)
     self.sync = sync
-    self.modelBootstrap = modelBootstrap
-    self.projectBootstrap = projectBootstrap
-    self.indicatorsBootstrap = indicatorsBootstrap
     self.createRealtime = createRealtime
     resources = WorkspaceResources(
-      client: client, sync: sync, sleep: readRetrySleep, modelBootstrap: modelBootstrap,
-      projectBootstrap: projectBootstrap,
+      client: client, sync: sync,
       lifecycleTasks: lifecycleTasks)
-    self.readRetrySleep = readRetrySleep
     let graph = resources.store
-    syncFeedback = WorkspaceSyncFeedback(graph: graph)
     aiDataSharingConsent = aiDataSharing.map { AIDataSharingConsent(storage: $0, graph: graph) }
     self.didRefreshReadState = didRefreshReadState
     self.draftStorage = draftStorage
@@ -254,12 +234,6 @@ final class WorkspaceStore {
         didSend: { [weak self] in self?.requestRefresh(.threadList) },
         didFail: { [weak self] in self?.handle($0) },
         didSettle: { [weak self] in self?.conversations.requestPrune() },
-        didRefreshHistory: { [weak self] in
-          // Opening another cached chat can repeat the same warning. Only a successful
-          // refresh of the selected history counts, never a dormant chat's background read.
-          guard let self, selectedThreadID == id else { return }
-          syncFeedback.recovered(.history)
-        },
         modelSelection: ChatModelSelectionStore(
           models: modelStore, thread: thread, lifecycleTasks: lifecycleTasks),
         workflowSource: composerWorkflows,
@@ -267,7 +241,7 @@ final class WorkspaceStore {
         voiceCapture: voiceCapture?(.thread(id)),
         measurementScope: measurementScope,
         didRequestNewChat: { [weak self] in self?.startNewChat() },
-        readRetrySleep: readRetrySleep, sharesContent: sharesContent,
+        sharesContent: sharesContent,
         lifecycleTasks: lifecycleTasks)
       conversation.composer.setScenePhase(synchronization.scenePhase)
       conversation.runOutput = { [weak self] runID, handler in
@@ -292,7 +266,6 @@ final class WorkspaceStore {
     composerWorkflows.close()
     newModelSelection.close()
     list.close()
-    indicatorsBootstrap?.close()
     projects.close()
     resources.close()
     search.close()
@@ -329,7 +302,7 @@ final class WorkspaceStore {
       target: .workspace, commands: commands, graph: resources.store,
       repository: draftRepository, storage: draftStorage, localDraft: localDraft,
       didFail: { [weak self] in self?.handle($0) }, voiceCapture: voiceCapture?(.workspace),
-      syncSleep: readRetrySleep, lifecycleTasks: lifecycleTasks)
+      lifecycleTasks: lifecycleTasks)
     // Preserve input entered before the workspace composer was prepared.
     if !isCreating && previous.hasContent {
       previous.move(to: composer)
@@ -425,7 +398,7 @@ final class WorkspaceStore {
       } catch is CancellationError {
       } catch {
         guard !closed else { return nil }
-        self.error = error.localizedDescription
+        self.error = ChatRequestFailure.message(for: error)
         handle(error)
       }
       return nil
@@ -631,6 +604,8 @@ extension WorkspaceStore {
     get { shell.error }
     set { updateShell { $0.error = newValue } }
   }
+  func dismissComposerError() { error = nil }
+
   private(set) var newComposer: ComposerDraftStore {
     get { shell.newComposer }
     set { updateShell { $0.newComposer = newValue } }

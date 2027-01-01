@@ -133,6 +133,13 @@ function prefix(scope: Scope) {
   return `artifact-snapshots/v1/${key}/`;
 }
 
+export function isOwnedArtifactSnapshotObjectKey(
+  scope: Scope,
+  objectKey: string,
+): boolean {
+  return objectKey.startsWith(prefix(scope));
+}
+
 const baseline$ = command(
   async (
     { get, set },

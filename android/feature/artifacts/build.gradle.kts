@@ -14,6 +14,7 @@ android {
 }
 
 dependencies {
+    api(project(":core:api"))
     api(project(":core:markdown"))
     api(project(":core:media"))
     api(project(":core:network"))
@@ -23,6 +24,7 @@ dependencies {
     api(libs.androidx.pdf.core)
     api(libs.lifecycle.viewmodel.ktx)
     implementation(project(":core:api-artifacts"))
+    implementation(project(":core:chat"))
     implementation(libs.activity.compose)
     implementation(libs.androidx.pdf.compose)
     implementation(libs.androidx.pdf.document.service)

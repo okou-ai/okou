@@ -95,28 +95,6 @@ final class MemberConnectorDirectoryTests: XCTestCase {
     XCTAssertTrue(remaining.isEmpty)
   }
 
-  func testGatedServerUsesOnlineOverviewAfterRefreshingDirectory() async throws {
-    let directory = CacheTestDirectory(owner: self)
-    let api = ChatHTTPFixture.api { request in
-      if request.url?.path == "/api/connector-sync" {
-        try request.require("GET", "/api/connector-sync")
-        return .init(status: 404, errorCode: "NOT_FOUND", message: "Sync unavailable")
-      }
-      try request.require("GET", "/api/connector-account-access")
-      return .init(
-        body: """
-          [{"target":{"kind":"builtin","connectorSlug":"gitlab"},"label":"GitLab","hasPermissions":true,
-            "accounts":[{"connectionId":"work","displayName":"Office","enabled":true}]}]
-          """)
-    }
-    let access = ChatComposerAccess(client: api.client, sync: directory.open(api))
-    let changed = try await access.refreshDirectory()
-    XCTAssertFalse(changed)
-    let available = try await access.connectors()
-    XCTAssertEqual(available.map(\.label), ["GitLab"])
-    XCTAssertEqual(available.first?.access.accounts.first?.connectionId, "work")
-  }
-
   func testLocalOverviewUsesOnlyCustomIdentitiesAndInspectsTheSavedDefault() async throws {
     let directory = CacheTestDirectory(owner: self)
     let accountID = "a0000000-0000-4000-a000-000000000001"
@@ -182,19 +160,15 @@ final class MemberConnectorDirectoryTests: XCTestCase {
              "defaultPolicy":{"permissionDefault":"ask","unknownPolicy":"deny"}}}
             """)
       }
-      try request.require(
-        "GET", "/api/connector-permissions", query: ["kind": "builtin", "connectorSlug": "gitlab"])
-      return .init(body: #"{"target":{"kind":"builtin","connectorSlug":"gitlab"},"grants":[]}"#)
+      throw URLError(.unsupportedURL)
     }
   }
 
-  func testDirectoryFiltersExpiredGrantsAndLiveReadReflectsRevocation() async throws {
+  func testDirectoryFiltersExpiredGrants() async throws {
     let directory = CacheTestDirectory(owner: self)
     let api = revokedPermissionAPI()
     let access = ChatComposerAccess(client: api.client, sync: directory.open(api))
     let display = try await access.permissions(slug: "gitlab")
     XCTAssertEqual(display.grants.map(\.permission), ["read"])
-    let live = try await ChatComposerAccess(client: api.client).permissions(slug: "gitlab")
-    XCTAssertTrue(live.grants.isEmpty)
   }
 }

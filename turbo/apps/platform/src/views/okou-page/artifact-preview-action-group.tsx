@@ -9,7 +9,13 @@ export function ArtifactPreviewActionGroup({
     <>
       <PanelActions>
         {children}
-        <PanelSeparator />
+        <PanelSeparator
+          className={
+            controls.openWindow
+              ? undefined
+              : "group-has-[[data-panel-tab-row]]/panel-frame:hidden"
+          }
+        />
       </PanelActions>
       <PanelControls {...controls} />
     </>

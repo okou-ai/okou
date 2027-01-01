@@ -749,7 +749,7 @@ describe("shared-thread-artifacts", () => {
     ]);
     const messages = await shareAndRead(member, msg.threadId, [msg.eventId]);
     expect(messages[0]?.content).toBe(
-      "@Agent\n\nThe user quoted this part of your reply:\n\n> Review\n\n@Agent",
+      "[Agent session]\n\nThe user quoted this part of your reply:\n\n> Review\n\n[Agent session]",
     );
     expect(JSON.stringify(messages)).not.toContain(mention.deviceId);
     expect(JSON.stringify(messages)).not.toContain(mention.name);

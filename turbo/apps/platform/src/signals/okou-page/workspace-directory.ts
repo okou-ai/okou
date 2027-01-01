@@ -1,16 +1,9 @@
 import { createDevicePresenceScope } from "../computer-presence.ts";
 import { agentLauncher } from "../agent-launcher.ts";
 import { customOverview$ } from "./connector-overview.ts";
-import {
-  localConnectorAccounts$,
-  usingConnectorDirectory$,
-} from "../connector-directory.ts";
+import { localConnectorAccounts$ } from "../connector-directory.ts";
 import type { ConnectorDirectoryRow } from "@okouai/api-contracts/contracts/connector-sync";
-import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
 import { connectorAccountTargetKey } from "@okouai/api-contracts/validators/connector-accounts";
-import { customConnectorAccountProjectionVersion$ } from "./connector-account-projection.ts";
-import { accept } from "../../lib/accept.ts";
-import { apiClient$ } from "../api-client.ts";
 import { command, computed, state } from "ccstate";
 import { timeout } from "signal-timers";
 import { now } from "../../lib/time.ts";
@@ -27,7 +20,6 @@ import { expandWorkspacePanel$ } from "../chat-page/panel-coordinator.ts";
 import { panelParams } from "../chat-page/panel-location.ts";
 import { prepareNarrowPanelScroll$ } from "../chat-page/chat-layout.ts";
 import {
-  builtinConnectorsReloadVersion$,
   connectorCatalogStatusBySlug$,
   subscribeBuiltinConnectorChanges$,
   withBuiltinConnectorDefaults,
@@ -319,21 +311,10 @@ export const setupWorkspaceSidebar$ = command(
   },
 );
 
-const legacyDirectoryOverview$ = computed(async (get) => {
-  get(builtinConnectorsReloadVersion$);
-  get(customConnectorAccountProjectionVersion$);
-  const { body } = await accept(
-    get(apiClient$)(chatConnectorAccessContract).memberOverview({ query: {} }),
-    [200],
-  );
-  return body;
-});
-// Read display identities in one request. Membership and permission checks
-// still use the account inventory, never the label displayed on a row.
+// Read custom display identities in one request. Builtin accounts come solely
+// from the synced connector directory.
 export const directoryAccounts$ = computed(async (get) => {
-  const body = get(usingConnectorDirectory$)
-    ? await get(customOverview$)
-    : await get(legacyDirectoryOverview$);
+  const body = await get(customOverview$);
   return new Map(
     body.map(({ target, accounts }) => {
       return [connectorAccountTargetKey(target), accounts];
@@ -342,10 +323,7 @@ export const directoryAccounts$ = computed(async (get) => {
 });
 
 export const builtinDirectoryAccounts$ = computed(async (get) => {
-  const localAccounts = await get(localConnectorAccounts$);
-  if (!localAccounts) {
-    return await get(directoryAccounts$);
-  }
+  const localAccounts = (await get(localConnectorAccounts$)) ?? [];
   const groups = new Map<string, ConnectorDirectoryRow[]>();
   const rows = [...localAccounts].sort((a, b) => {
     return a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);

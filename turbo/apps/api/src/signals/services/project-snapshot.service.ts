@@ -108,6 +108,16 @@ export const publishProjectSnapshot$ = command(
   },
 );
 
+export function isOwnedProjectSnapshotObjectKey(
+  owner: ProjectOwner,
+  objectKey: string,
+): boolean {
+  const scope = createHash("sha256")
+    .update(`${owner.userId}\0${owner.orgId}`)
+    .digest("hex");
+  return objectKey.startsWith(`project-snapshots/v1/${scope}/`);
+}
+
 export function projectCursorExpired(owner: ProjectOwner, since: number) {
   return computed(async (get) => {
     const [row] = parseRawRows(

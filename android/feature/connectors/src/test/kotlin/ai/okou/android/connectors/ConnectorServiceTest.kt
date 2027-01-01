@@ -437,10 +437,13 @@ class ConnectorServiceTest {
 
     @Test
     fun permissionReadsAndWritesUseTheServersActiveGrants() {
-        // The server clock is behind the device and the server still reports an active grant.
-        val active =
+        val syncPage =
+            """{"userId":"user-a","orgId":"org-a","accounts":{"throughSeq":1,"reset":true,"deletes":[],"upserts":[{"id":"acc-1","connectorSlug":"github","displayName":"GitHub","externalEmail":null,"externalUsername":null,"externalId":null,"authMethod":"oauth2","isDefault":true,"chatAccessAllowed":true,"chatAccessExpiresAt":null,"needsReconnect":false,"reconnectReason":null,"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"}]},"permissions":{"throughSeq":1,"reset":true,"deletes":[],"upserts":[{"id":"github:repo:read","connectorSlug":"github","permission":"repo:read","action":"allow","expiresAt":"2099-01-01T01:00:00Z"}]}}"""
+        // The server clock is behind the device and the server still reports an active grant on
+        // write.
+        val activeWrite =
             """{"target":{"kind":"builtin","connectorSlug":"github"},"grants":[{"permission":"repo:read","action":"allow","expiresAt":"2000-01-01T01:00:00Z"}]}"""
-        withFirewall(active, active) { _, service ->
+        withFirewall(syncPage, activeWrite) { _, service ->
             val observed = service.grants("github")
             val saved =
                 service.save(
@@ -450,15 +453,26 @@ class ConnectorServiceTest {
                         mapOf("repo:read" to ConnectorFirewallChoice.AllowHour),
                     ),
                 )
-            val expected =
+            assertEquals(
+                mapOf(
+                    "repo:read" to
+                        ConnectorPermissionGrant(
+                            ConnectorFirewallPolicy.Allow,
+                            Instant.parse("2099-01-01T01:00:00Z"),
+                        ),
+                ),
+                observed,
+            )
+            assertEquals(
                 mapOf(
                     "repo:read" to
                         ConnectorPermissionGrant(
                             ConnectorFirewallPolicy.Allow,
                             Instant.parse("2000-01-01T01:00:00Z"),
                         ),
-                )
-            assertEquals(listOf(expected, expected), listOf(observed, saved))
+                ),
+                saved,
+            )
         }
     }
 

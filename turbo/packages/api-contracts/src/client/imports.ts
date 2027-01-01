@@ -1587,6 +1587,11 @@ export const clientContractImportManifest = [
     ],
   },
   {
+    module: "sync-frontier",
+    contracts: ["syncFrontierContract"],
+    bindings: [],
+  },
+  {
     module: "teams-bot",
     contracts: ["teamsBotContract"],
     bindings: [],

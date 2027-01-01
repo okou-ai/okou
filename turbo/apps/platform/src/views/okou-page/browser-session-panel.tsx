@@ -24,12 +24,16 @@ import { Browser, BrowserLoadingStatus } from "../browser/browser.tsx";
 
 interface BrowserSessionPanelProps {
   readonly signals: BrowserSessionSignals;
+  /** Embedded inside the workspace right panel rather than a standalone page. */
+  readonly embedded?: boolean;
   /**
    * Panel actions for a host without its own header. Live and paused viewers
-   * place them in the tab row; placeholders without a viewer use their own row.
+   * place them in the header; placeholders without a viewer use their own row.
    */
   readonly actions?: ReactNode;
-  /** Status layered over the live viewer, such as who is in control. */
+  /** Stop the live browser session from the panel header. */
+  readonly onStop?: () => void;
+  /** Control-handoff toggle shown in the panel header. */
   readonly overlay?: ReactNode;
 }
 
@@ -133,20 +137,24 @@ function BrowserActionsHeader({ actions }: { readonly actions: ReactNode }) {
 
 function BrowserCdpViewer({
   signals,
+  embedded,
   liveUrl,
   instanceId,
   windowId,
   refined,
   actions,
+  onStop,
   overlay,
 }: {
   readonly signals: BrowserSessionSignals;
+  readonly embedded?: boolean;
   readonly liveUrl: string | null;
   readonly instanceId?: string;
   readonly windowId?: number;
   /** The Cloud browser panel switch's floating loading status. */
   readonly refined: boolean;
   readonly actions: ReactNode;
+  readonly onStop?: () => void;
   readonly overlay: ReactNode;
 }) {
   const connection = useLastLoadable(signals.viewerConnection$);
@@ -184,8 +192,10 @@ function BrowserCdpViewer({
         )}
       >
         <Browser
+          embedded={embedded}
           signals={signals.browser}
           actions={actions}
+          onStop={onStop}
           presence={overlay}
         />
         {refined && (
@@ -201,12 +211,14 @@ function BrowserCdpViewer({
 
 function PausedBrowserSession({
   signals,
+  embedded,
   starting,
   onStart,
   refined,
   actions,
 }: {
   readonly signals: BrowserSessionSignals;
+  readonly embedded?: boolean;
   readonly starting: boolean;
   readonly onStart: () => void;
   readonly refined: boolean;
@@ -269,6 +281,7 @@ function PausedBrowserSession({
   return (
     <PanelFrame>
       <Browser
+        embedded={embedded}
         signals={signals.browser}
         actions={actions}
         presence={null}
@@ -303,7 +316,9 @@ function BrowserSessionFooter({
 
 function BrowserSessionPanelContent({
   signals,
+  embedded,
   actions,
+  onStop,
   overlay,
 }: BrowserSessionPanelProps) {
   // Recovery stays mounted while presentation resolves; native admission uses
@@ -332,6 +347,7 @@ function BrowserSessionPanelContent({
   if (status.state === "hasData" && status.data !== "active") {
     return (
       <PausedBrowserSession
+        embedded={embedded}
         signals={signals}
         starting={starting}
         onStart={() => {
@@ -346,6 +362,7 @@ function BrowserSessionPanelContent({
   return (
     <PanelFrame>
       <BrowserCdpViewer
+        embedded={embedded}
         signals={signals}
         liveUrl={liveUrl.state === "hasData" ? liveUrl.data : null}
         instanceId={
@@ -354,6 +371,7 @@ function BrowserSessionPanelContent({
         windowId={windowId.state === "hasData" ? windowId.data : undefined}
         refined={refined}
         actions={actions}
+        onStop={onStop}
         overlay={overlay}
       />
       <BrowserSessionFooter signals={signals} />

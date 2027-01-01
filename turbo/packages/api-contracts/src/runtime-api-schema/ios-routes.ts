@@ -7,6 +7,7 @@ import { composerDraftContract } from "../contracts/composer-draft";
 import { artifactReferencesContract } from "../contracts/artifact-references";
 import { connectorSyncContract } from "../contracts/connector-sync";
 import { artifactSyncContract } from "../contracts/artifact-sync";
+import { syncFrontierContract } from "../contracts/sync-frontier";
 import { bankingWorkspaceContract } from "../contracts/banking";
 import {
   billingStatusContract,
@@ -128,6 +129,7 @@ const iosClientContracts: readonly {
   },
   { id: "ios.connectorSyncContract.read", route: connectorSyncContract.read },
   { id: "ios.artifactSyncContract.read", route: artifactSyncContract.read },
+  { id: "ios.syncFrontierContract.read", route: syncFrontierContract.read },
   { id: "ios.feedContract.reflection", route: feedContract.reflection },
   { id: "ios.feedContract.summary", route: feedContract.summary },
   { id: "ios.feedContract.list", route: feedContract.list },

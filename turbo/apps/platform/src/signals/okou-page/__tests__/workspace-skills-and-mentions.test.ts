@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { agentSearchText } from "../../agent-catalog.ts";
+import { rankMentionMatches } from "../chat-thread-suggestion-domain.ts";
 import { buildComposerSlashWorkflows } from "../workflow-composer-domain.ts";
 import {
   draftToEditorDoc,
@@ -70,5 +72,31 @@ describe("workspace skills and mention document codec", () => {
         return node.type;
       }),
     ).toStrictEqual(["workspaceSkillMention", "text", "workspaceFileMention"]);
+  });
+
+  it("matches localized Agent session labels when typed without spaces in @ mentions", () => {
+    const row = {
+      key: "dev-1/build",
+      deviceId: "dev-1",
+      computer: "Build Mac",
+      name: "build",
+      agent: "codex" as const,
+      state: "working",
+      folderLabel: "repo",
+    };
+
+    for (const [label, query] of [
+      ["Agent 会话", "Agent会话"],
+      ["Agent 工作階段", "Agent工作階段"],
+      ["에이전트 세션", "에이전트세션"],
+    ] as const) {
+      const candidate = {
+        title: row.name,
+        searchText: agentSearchText(row, label),
+      };
+      expect(rankMentionMatches([candidate], query, 3)).toStrictEqual([
+        candidate,
+      ]);
+    }
   });
 });

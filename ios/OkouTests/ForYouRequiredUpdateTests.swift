@@ -10,7 +10,7 @@ final class ForYouRequiredUpdateTests: XCTestCase {
   private func makeWorkspace(_ api: ForYouUpgradeAPI) -> WorkspaceStore {
     let http = ChatHTTPFixture.api { try await api.respond(to: $0) }
     let workspace = WorkspaceStore(
-      client: http.client, webURL: http.baseURL, readRetrySleep: { _ in })
+      client: http.client, webURL: http.baseURL)
     addTeardownBlock { @MainActor in await workspace.close().value }
     return workspace
   }

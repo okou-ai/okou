@@ -120,7 +120,7 @@ extension ChatComposerAccess {
   /// Search and page the local identities, inspecting only these IDs for current setup.
   func checkedAccounts(
     _ directory: MemberConnectorDirectory, slug: String, search: String, cursor: String?
-  ) async throws -> ChatConnectorAccounts? {
+  ) async throws -> ChatConnectorAccounts {
     let accounts = directory.accounts(for: slug)
     let matches = accounts.reversed().filter { account in
       search.isEmpty
@@ -179,7 +179,6 @@ extension ChatComposerAccess {
           throw APIClientError.invalidResponse
         }
         guard let setup = check.setup else {
-          if cursor == nil { return nil }
           throw APIClientError.invalidResponse
         }
         checked[row.id] = ChatConnectorAccount(

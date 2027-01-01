@@ -12,14 +12,12 @@ private struct RealtimeTokenEnvelope: Decodable, Sendable {
 final class WorkspaceSynchronization {
   private weak var workspace: WorkspaceStore?
   private let client: APIClient
+  private let sync: ChatSync
   private let resources: WorkspaceResources
   private let list: ThreadListStore
   private let projects: ChatProjectStore
   private let modelStore: ChatModelStore
   private let conversations: WorkspaceConversations
-  private let modelBootstrap: WorkspaceReadBootstrap?
-  private let projectBootstrap: WorkspaceReadBootstrap?
-  private let indicatorsBootstrap: WorkspaceReadBootstrap?
   private let createRealtime: RealtimeService.ClientFactory?
   private let lifecycleTasks: LifecycleTasks
   private let conversationLimit: Int
@@ -33,11 +31,10 @@ final class WorkspaceSynchronization {
   private var selectedConversation: ConversationStore? { workspace?.selectedConversation }
 
   init(
-    workspace: WorkspaceStore, client: APIClient, resources: WorkspaceResources,
+    workspace: WorkspaceStore, client: APIClient, sync: ChatSync, resources: WorkspaceResources,
     list: ThreadListStore, projects: ChatProjectStore, modelStore: ChatModelStore,
     conversations: WorkspaceConversations,
-    modelBootstrap: WorkspaceReadBootstrap?, projectBootstrap: WorkspaceReadBootstrap?,
-    indicatorsBootstrap: WorkspaceReadBootstrap?, createRealtime: RealtimeService.ClientFactory?,
+    createRealtime: RealtimeService.ClientFactory?,
     lifecycleTasks: LifecycleTasks, conversationLimit: Int,
     didRestoreSidebar: @escaping @MainActor () -> Void,
     notificationRevision: @escaping @MainActor () -> Int,
@@ -46,14 +43,12 @@ final class WorkspaceSynchronization {
   ) {
     self.workspace = workspace
     self.client = client
+    self.sync = sync
     self.resources = resources
     self.list = list
     self.projects = projects
     self.modelStore = modelStore
     self.conversations = conversations
-    self.modelBootstrap = modelBootstrap
-    self.projectBootstrap = projectBootstrap
-    self.indicatorsBootstrap = indicatorsBootstrap
     self.createRealtime = createRealtime
     self.lifecycleTasks = lifecycleTasks
     self.conversationLimit = conversationLimit
@@ -82,6 +77,10 @@ final class WorkspaceSynchronization {
   }
   private var pending: [Resource: Set<ChatInvalidation>] = [:]
   private var workers: [Resource: Task<Void, Never>] = [:]
+  private var inFlight: [Resource: Set<ChatInvalidation>] = [:]
+  private var frontierWorker: Task<Void, Never>?
+  private var pendingFrontierRefresh = false
+  private var pendingArtifactDirectoryRefresh = false
   private(set) var refreshGeneration = UUID()
   private(set) var refreshSuspended = false
   private var historyWarmingPending = false
@@ -127,9 +126,6 @@ final class WorkspaceSynchronization {
         onConnection: { [weak self] status in
           guard let self, !closed else { return }
           resources.recordConnection(status)
-          modelBootstrap?.connectionChanged(status)
-          projectBootstrap?.connectionChanged(status)
-          indicatorsBootstrap?.connectionChanged(status)
         },
         createRealtime: createRealtime, lifecycleTasks: lifecycleTasks)
       self.realtime = realtime
@@ -171,30 +167,27 @@ final class WorkspaceSynchronization {
     scenePhase = phase
     let active = phase == .active
     // Background suspension survives the intermediate inactive phase on the way back.
-    let resuming = refreshSuspended
     guard wasForeground != active || (phase == .background && !refreshSuspended) else { return }
     realtime?.setForeground(active)
     if phase == .background {
-      modelBootstrap?.beginRecovery()
-      projectBootstrap?.beginRecovery()
       refreshSuspended = true
       refreshGeneration = UUID()
+      // Resume interrupted invalidations only. An uninterrupted subscription needs no reload.
+      if frontierWorker != nil { pendingFrontierRefresh = true }
+      for (resource, batch) in inFlight { pending[resource, default: []].formUnion(batch) }
       cancelWorkers()
       historyWarmingPending = false
       conversations.suspendWarming()
       if list.cancelRefresh() { enqueue(.threadList) }
-      for conversation in conversations.values { conversation.cancelRefresh() }
-      // Other resources revalidate on return; list reads retain only unfinished or new work.
-      enqueue(.foregroundResume)
+      for conversation in conversations.values {
+        if conversation.currentSyncStatus.isRefreshing {
+          enqueue(.history(threadID: conversation.thread.id))
+        }
+        conversation.cancelRefresh()
+      }
     } else if active {
       refreshSuspended = false
       if historyWarmingPending { startHistoryWarming() }
-      if resuming, connectionStatus == .connected {
-        _ = modelBootstrap?.subscriptionsReady()
-      }
-      if resuming, realtime?.hasContinuousSubscription == true {
-        projectBootstrap?.resumeContinuously()
-      }
     }
     workspace.newComposer.setScenePhase(phase)
     workspace.forYou.direction?.composer.setScenePhase(phase)
@@ -202,22 +195,13 @@ final class WorkspaceSynchronization {
     for conversation in conversations.values { conversation.composer.setScenePhase(phase) }
     // The scene transition already handled voice for every composer that lost focus.
     selectedConversation?.reconcileVisibility(suspendHiddenVoice: active)
-    if active && resuming {
-      (selectedConversation?.composer ?? workspace.newComposer).requestSync()
-    }
   }
 
   func requestRefresh(_ invalidation: ChatInvalidation = .reconnected) {
     guard !closed, !needsUpgrade else { return }
-    if invalidation == .realtimeResume || invalidation == .realtimeGap {
-      modelBootstrap?.beginRecovery()
-    }
-    if invalidation == .realtimeGap {
-      projectBootstrap?.requireRecoveryRead()
+    if invalidation == .reconnected {
       workspace?.newComposer.recoverDraftSubscription()
       for conversation in conversations.values { conversation.composer.recoverDraftSubscription() }
-    } else if invalidation == .realtimeResume {
-      projectBootstrap?.resumeContinuously()
     }
     enqueue(invalidation)
     startWorkers()
@@ -230,13 +214,10 @@ final class WorkspaceSynchronization {
     switch change {
     case .artifactDirectory:
       workspace?.settingsResources.artifactDirectory.refresh()
-    case .startup, .initialSubscriptions, .reconnected, .foregroundResume, .realtimeGap:
-      workspace?.settingsResources.artifactDirectory.refresh()
+    case .startup, .reconnected:
+      pendingFrontierRefresh = true
+      pendingArtifactDirectoryRefresh = true
       for resource in Resource.allCases { add(resource) }
-    case .realtimeResume:
-      add(.models)
-      add(.projects)
-      add(.integrations)
     case .draft(let id, let version): workspace?.refreshDraft(id, version: version)
     case .threadList:
       add(.chats)
@@ -256,13 +237,53 @@ final class WorkspaceSynchronization {
   }
 
   private func cancelWorkers() {
+    frontierWorker?.cancel()
+    frontierWorker = nil
     for task in workers.values { task.cancel() }
     workers.removeAll()
+    inFlight.removeAll()
+  }
+
+  private func primeSyncFrontier(generation: UUID) async {
+    do {
+      _ = try await sync.refreshSyncFrontier()
+    } catch is CancellationError {
+      return
+    } catch {
+      if canRefresh(generation) { didFail(error) }
+    }
   }
 
   private func startWorkers() {
     guard !closed, !needsUpgrade, !refreshSuspended else { return }
     let generation = refreshGeneration
+    if pendingFrontierRefresh {
+      guard frontierWorker == nil else { return }
+      pendingFrontierRefresh = false
+      let refreshArtifacts = pendingArtifactDirectoryRefresh
+      pendingArtifactDirectoryRefresh = false
+      let task = Task { [weak self, weak workspace = workspace] in
+        guard let self, let workspace else { return }
+        defer { withExtendedLifetime(workspace) {} }
+        defer {
+          if refreshGeneration == generation { frontierWorker = nil }
+        }
+        await primeSyncFrontier(generation: generation)
+        guard canRefresh(generation) else { return }
+        if refreshArtifacts {
+          workspace.settingsResources.artifactDirectory.refresh()
+        }
+        startResourceWorkers(generation: generation)
+      }
+      frontierWorker = task
+      lifecycleTasks.track(task)
+      return
+    }
+    guard frontierWorker == nil else { return }
+    startResourceWorkers(generation: generation)
+  }
+
+  private func startResourceWorkers(generation: UUID) {
     for resource in Resource.allCases where pending[resource] != nil && workers[resource] == nil {
       let worker = Task { [weak self, weak workspace = workspace] in
         guard let self, let workspace else { return }
@@ -271,6 +292,8 @@ final class WorkspaceSynchronization {
           if refreshGeneration == generation { workers[resource] = nil }
         }
         while canRefresh(generation), let batch = pending.removeValue(forKey: resource) {
+          inFlight[resource] = batch
+          defer { if refreshGeneration == generation { inFlight[resource] = nil } }
           switch resource {
           case .chats:
             await refreshChats(batch)
@@ -304,9 +327,12 @@ final class WorkspaceSynchronization {
   func resumePendingRefresh() -> Task<Void, Never>? {
     guard !closed, !needsUpgrade, !refreshSuspended else { return nil }
     startWorkers()
+    let frontier = frontierWorker
     let active = Array(workers.values)
-    guard !active.isEmpty else { return nil }
+    guard frontier != nil || !active.isEmpty else { return nil }
     return Task {
+      await frontier?.value
+      for worker in self.workers.values { await worker.value }
       for worker in active { await worker.value }
     }
   }
@@ -319,6 +345,11 @@ final class WorkspaceSynchronization {
       return
     }
     let generation = refreshGeneration
+    if batch.contains(where: \.requiresFullRefresh) {
+      await primeSyncFrontier(generation: generation)
+      guard canRefresh(generation) else { return }
+      workspace?.settingsResources.artifactDirectory.refresh()
+    }
     async let models: Void = refreshModels(batch)
     async let projectList: Void = refreshProjects(batch)
     async let integrations: Void = refreshIntegrations(batch)
@@ -341,14 +372,10 @@ final class WorkspaceSynchronization {
   private func refreshIntegrations(_ batch: Set<ChatInvalidation>) async {
     async let accessRefresh: Void = refreshComputerAuthorizations(batch)
     async let mailRefresh: Void = refreshMailDrafts(batch)
-    if batch.contains(.forYou)
-      || !batch.isDisjoint(with: [.foregroundResume, .realtimeGap, .reconnected])
-    {
+    if batch.contains(.forYou) || batch.contains(.reconnected) {
       do { try resources.refreshForYouSummary() } catch { didFail(error) }
     }
-    if batch.contains(where: \.requiresFullRefresh) || batch.contains(.connectorAccounts)
-      || batch.contains(.realtimeResume)
-    {
+    if batch.contains(where: \.requiresFullRefresh) || batch.contains(.connectorAccounts) {
       do {
         // Refresh visible readers only after the new checkpoint is available.
         if try await resources.connectorAccess.refreshDirectory(), !closed, !Task.isCancelled {
@@ -393,13 +420,12 @@ final class WorkspaceSynchronization {
     guard canRefresh(generation) else { return }
     if notificationRevision() == observedNotificationRevision,
       batch.contains(.indicators) || batch.contains(.readCursor)
-        || batch.contains(.initialSubscriptions) || batch.contains(.realtimeGap)
         || batch.contains(.reconnected)
     {
       // These signals can affect receipts outside the sidebar or leave unreadAt unchanged.
       notificationChanged()
     }
-    if batch.contains(.startup) || batch.contains(.foregroundResume) {
+    if batch.contains(.startup) {
       startHistoryWarming()
     }
   }
@@ -423,7 +449,7 @@ final class WorkspaceSynchronization {
 
   private func refreshMailDrafts(_ batch: Set<ChatInvalidation>) async {
     guard let conversation = selectedConversation else { return }
-    if batch.contains(where: \.requiresFullRefresh) || batch.contains(.realtimeResume)
+    if batch.contains(where: \.requiresFullRefresh)
       || batch.contains(.connectorAccounts)
     {
       await conversation.approvals.refreshMailDrafts()
@@ -438,67 +464,33 @@ final class WorkspaceSynchronization {
   }
 
   private func refreshModels(_ batch: Set<ChatInvalidation>) async {
-    if batch.contains(.remoteDevices) || batch.contains(.foregroundResume)
-      || batch.contains(.realtimeGap)
-    {
+    if batch.contains(.remoteDevices) || batch.contains(.reconnected) {
       resources.remoteDevices.refresh()
     }
     let full = batch.contains(where: \.requiresFullRefresh)
-    if modelStore.active
-      && (full || batch.contains(.runModels) || batch.contains(.modelPreference)
-        || batch.contains(.realtimeResume))
-    {
+    let preferences = batch.contains(.runModels) || batch.contains(.modelPreference)
+    if modelStore.active && (full || preferences) {
       await modelStore.refresh(batch)
-    } else if full || batch.contains(.realtimeResume) {
+    } else if full {
       do { try resources.invalidate(batch) } catch { didFail(error) }
     }
   }
 
   private func refreshIndicators(_ batch: Set<ChatInvalidation>) async {
-    let immediate =
-      batch.contains(.indicators) || batch.contains(.readCursor)
-      || batch.contains {
-        $0.requiresFullRefresh && $0 != .startup && $0 != .initialSubscriptions
-      }
-    var catchUp = false
-    if batch.contains(.initialSubscriptions) {
-      catchUp = indicatorsBootstrap?.subscriptionsReady() ?? true
-    }
-    if immediate || catchUp || batch.contains(.startup) {
-      await list.refreshIndicators(waitForSubscriptions: !immediate && !catchUp)
+    if batch.contains(.indicators) || batch.contains(.readCursor)
+      || batch.contains(where: \.requiresFullRefresh)
+    {
+      await list.refreshIndicators()
     }
   }
+}
 
+extension WorkspaceSynchronization {
   private func refreshProjects(_ batch: Set<ChatInvalidation>) async {
-    let generation = refreshGeneration
-    let recovery =
-      batch.contains(.foregroundResume) || batch.contains(.realtimeResume)
-      || batch.contains(.realtimeGap)
-    var reload = batch.contains(.threadList) || batch.contains(.reconnected)
-    if batch.contains(.startup) {
-      reload = (projectBootstrap?.beginStartup() ?? true) || reload
-    }
-    if batch.contains(.initialSubscriptions) {
-      reload = (projectBootstrap?.subscriptionsReady() ?? true) || reload
-    }
     guard projects.active else { return }
-    if recovery {
-      if let projectBootstrap {
-        do { try await projectBootstrap.wait() } catch is CancellationError {
-          return
-        } catch {
-          didFail(error)
-          return
-        }
-        guard !closed, !Task.isCancelled, refreshGeneration == generation else { return }
-        reload = projectBootstrap.needsRecoveryRead || reload
-      } else {
-        reload = batch.contains(.foregroundResume) || batch.contains(.realtimeGap) || reload
-      }
-    }
-    if reload {
+    if batch.contains(.threadList) || batch.contains(.reconnected) {
       await projects.refresh()
-    } else if recovery || batch.contains(.startup) || batch.contains(.initialSubscriptions) {
+    } else if batch.contains(.startup) {
       await projects.activate()
     }
   }

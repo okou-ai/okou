@@ -228,16 +228,13 @@ function checkedBuiltinAccounts(
     if (refreshVersion$) {
       get(refreshVersion$);
     }
-    const local = await get(localConnectorAccounts$);
-    if (!local) {
-      return undefined;
-    }
+    const local = (await get(localConnectorAccounts$)) ?? [];
     const rows = local.filter((row) => {
       return row.connectorSlug === target.connectorSlug;
     });
     const checked = await inspectBuiltinAccounts(get(apiClient$), rows);
     if (!checked) {
-      return undefined;
+      return [];
     }
     return [...checked.values()].sort((a, b) => {
       return b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id);
@@ -251,7 +248,7 @@ function firstAccountPage(
 ) {
   return computed(async (get): Promise<ConnectorAccountList> => {
     const query = get(query$);
-    if (!query) {
+    if (!query || query.target.kind === "builtin") {
       return emptyConnectorAccountPage();
     }
     if (refreshVersion$) {
@@ -275,13 +272,13 @@ function accountPages(
   const checkedAccounts$ = checkedBuiltinAccounts(query$, refreshVersion$);
   const firstPage$ = firstAccountPage(query$, refreshVersion$);
   const accounts$ = computed(async (get): Promise<ConnectorAccountList> => {
-    const local = await get(checkedAccounts$);
-    if (local) {
-      return localAccountPage(
-        local,
-        get(query$)?.search ?? "",
-        get(localLimit$),
-      );
+    const query = get(query$);
+    if (!query) {
+      return emptyConnectorAccountPage();
+    }
+    if (query.target.kind === "builtin") {
+      const local = (await get(checkedAccounts$)) ?? [];
+      return localAccountPage(local, query.search, get(localLimit$));
     }
     return get(lastPage$) ?? (await get(firstPage$));
   });

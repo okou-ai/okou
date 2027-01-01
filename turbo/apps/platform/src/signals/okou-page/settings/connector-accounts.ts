@@ -205,10 +205,8 @@ export function createConnectorAccountAccessSettingsSignals(
         : customConnectorAccountProjectionVersion$,
     );
     if (target.kind === "builtin") {
-      const localAccounts = await get(localConnectorAccounts$);
-      if (localAccounts) {
-        return localAccountPolicies(localAccounts, target.connectorSlug);
-      }
+      const localAccounts = (await get(localConnectorAccounts$)) ?? [];
+      return localAccountPolicies(localAccounts, target.connectorSlug);
     }
     const response = await accept(
       get(apiClient$)(chatConnectorAccessContract).accountPolicies({

@@ -10,7 +10,6 @@ final class ComposerConnectorResources {
   private let service: ChatComposerAccess
 
   private let includesRemote: Bool
-  private let sleep: @Sendable (Duration) async throws -> Void
   private let didLoadConnected: @MainActor ([ChatComposerConnector]) -> Void
   private let didInspect: @MainActor (Set<String>) -> Void
   private let didLoadRemote: @MainActor (ChatRemotesOverview) -> Void
@@ -26,7 +25,6 @@ final class ComposerConnectorResources {
   init(
     service: ChatComposerAccess, graph: CCState.Store,
     includesRemote: Bool = true,
-    sleep: @escaping @Sendable (Duration) async throws -> Void,
     didLoadConnected: @escaping @MainActor ([ChatComposerConnector]) -> Void,
     didInspect: @escaping @MainActor (Set<String>) -> Void,
     didLoadRemote: @escaping @MainActor (ChatRemotesOverview) -> Void,
@@ -35,7 +33,6 @@ final class ComposerConnectorResources {
     self.service = service
     store = graph
     self.includesRemote = includesRemote
-    self.sleep = sleep
     self.didLoadConnected = didLoadConnected
     self.didInspect = didInspect
     self.didLoadRemote = didLoadRemote
@@ -152,20 +149,11 @@ final class ComposerConnectorResources {
     try store.set(reload)
   }
 
-  /// Keep the existing bounded read recovery, including one transport-cancellation retry.
   private func read<Value: Sendable>(_ body: @MainActor () async throws -> Value) async throws
     -> Value
   {
-    try await ChatReadRecovery.read("connector settings", sleep: sleep) {
-      guard !closed, !Task.isCancelled else { throw CancellationError() }
-      do {
-        return try await body()
-      } catch {
-        let cancelled = error is CancellationError || (error as? URLError)?.code == .cancelled
-        guard !closed, !Task.isCancelled, cancelled else { throw error }
-        return try await body()
-      }
-    }
+    guard !closed else { throw CancellationError() }
+    return try await ChatRead.perform("connector settings", body: body)
   }
 
   enum Section { case connected, remote }

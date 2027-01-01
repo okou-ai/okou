@@ -144,7 +144,6 @@ type RealtimeLoopAction =
   | {
       readonly kind: "invalidate";
       readonly invalidations: RealtimeInvalidationCommands;
-      readonly reconcile?: boolean;
     };
 
 interface RealtimeLoopArgs {
@@ -165,8 +164,6 @@ interface SetAblyInvalidationLoopArgs {
   readonly scope: RealtimeChannelScope;
   readonly topic: string;
   readonly invalidations: RealtimeInvalidationCommands;
-  /** Catch up a snapshot read that can race initial attachment or a delivery gap. */
-  readonly reconcile?: boolean;
   readonly options?: RealtimeSubscribeOptions;
 }
 
@@ -253,9 +250,8 @@ const runWithChannel$ = command(
         topic,
         callback,
         run: async () => {
-          if (action.kind === "invalidate" && action.reconcile) {
+          if (action.kind === "invalidate") {
             channel.watchRecovery?.(pokeLoop, signal);
-            pokeLoop();
           }
           options?.onSubscribed?.();
           L.debug("subscribed to topic: " + topic);
@@ -1195,33 +1191,9 @@ const internalSetAblyLoop$ = command(
 export const waitAblyInvalidationLoopUntil$ = command(
   async (
     { set },
-    {
-      scope,
-      topic,
-      invalidations,
-      reconcile,
-      options,
-    }: SetAblyInvalidationLoopArgs,
+    { scope, topic, invalidations, options }: SetAblyInvalidationLoopArgs,
     signal: AbortSignal,
   ) => {
-    if (reconcile) {
-      // These also work if Ably cannot start.
-      const invalidate = () => {
-        for (const invalidation$ of invalidations) {
-          set(invalidation$);
-        }
-      };
-      window.addEventListener("online", invalidate, { signal });
-      document.addEventListener(
-        "visibilitychange",
-        () => {
-          if (document.visibilityState === "visible") {
-            invalidate();
-          }
-        },
-        { signal },
-      );
-    }
     const { channels, owner } = await set(realtimeSession$, signal);
     signal.throwIfAborted();
     await set(
@@ -1229,7 +1201,7 @@ export const waitAblyInvalidationLoopUntil$ = command(
       {
         channel: channels[scope],
         topic,
-        action: { kind: "invalidate", invalidations, reconcile },
+        action: { kind: "invalidate", invalidations },
         options,
       },
       AbortSignal.any([signal, owner]),
