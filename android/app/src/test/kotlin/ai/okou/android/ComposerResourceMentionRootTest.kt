@@ -111,10 +111,13 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
             mentionDevices("Weekly Mac", id = CHAT_PERSONAL)
         }
         releaseLatches(response.release) {
-            (app.realtimeService as TestRealtimeService).invalidate(ChatChanges(resync = true))
-            awaitConversation { response.started.count == 0L }
+            // Deliver the tap after invalidation but before the next frame detaches the row.
+            compose.runWithManualClock {
+                (app.realtimeService as TestRealtimeService).invalidate(ChatChanges(resync = true))
+                awaitConversation { response.started.count == 0L }
+                onIdle { assertTrue(oldTap()) }
+            }
             waitGone(previous)
-            onIdle { assertTrue(oldTap()) }
             input.assertRawDraft("@wee")
 
             response.release.signalAndAwait { waitDesc("Weekly Mac, Computer") }
