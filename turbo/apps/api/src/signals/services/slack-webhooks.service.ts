@@ -36,11 +36,10 @@ import { db$, writeDb$, type Db } from "../external/db";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
 import { removeSlackWorkspaceInstallation$ } from "./slack-workspace-identity.service";
-import type { SlackAnyBlock } from "../external/slack-block-kit";
+import { UNAVAILABLE_DEFAULT_MODEL_NOTICE } from "./integration-chat-thread-publication";
 import {
   createSlackClient,
   replaceSlackEphemeral,
-  type SlackClient,
 } from "../external/slack-message-client";
 import {
   bestEffort,
@@ -200,7 +199,8 @@ interface SlackAgentRouteArgs {
   readonly isRetry: boolean;
 }
 
-interface SlackConnectionNotice {
+interface SlackAdmissionNotice {
+  readonly reason: "connect" | "model-unavailable";
   readonly installation: SlackInstallation;
   readonly workspaceId: string;
   readonly channelId: string;
@@ -394,27 +394,41 @@ const decryptSlackBotToken$ = command(
   },
 );
 
-const postSlackConnectionNotice$ = command(
-  async ({ set }, args: SlackConnectionNotice): Promise<void> => {
+const postSlackAdmissionNotice$ = command(
+  async ({ set }, args: SlackAdmissionNotice): Promise<void> => {
     const botToken = await set(decryptSlackBotToken$, {
       installation: args.installation,
     });
     const client = createSlackClient(botToken);
     const threadTs = args.threadTs ?? args.messageTs;
-    const connectUrl = buildOrgConnectUrl(
-      args.workspaceId,
-      args.slackUserId,
-      args.channelId,
-      args.channelType === "dm" ? threadTs : undefined,
-    );
-    await postSlackUserNotice({
-      client,
-      channelId: args.channelId,
-      channelType: args.channelType,
-      slackUserId: args.slackUserId,
-      threadTs,
-      blocks: buildLoginPromptMessage(connectUrl),
+    const text =
+      args.reason === "connect"
+        ? "Please connect your account first"
+        : UNAVAILABLE_DEFAULT_MODEL_NOTICE;
+    const blocks =
+      args.reason === "connect"
+        ? buildLoginPromptMessage(
+            buildOrgConnectUrl(
+              args.workspaceId,
+              args.slackUserId,
+              args.channelId,
+              args.channelType === "dm" ? threadTs : undefined,
+            ),
+          )
+        : undefined;
+    if (args.channelType === "dm") {
+      await client.postMessage(args.channelId, text, { threadTs, blocks });
+      return;
+    }
+    const result = await client.postEphemeral({
+      channel: args.channelId,
+      user: args.slackUserId,
+      text,
+      blocks,
     });
+    if (result.kind === "slack_error") {
+      L.error("Failed to post Slack admission notice", { error: result.error });
+    }
   },
 );
 
@@ -426,7 +440,7 @@ const resolveConnectedSlackAgentRouteAdmission$ = command(
       readonly orgId: string;
     },
     signal: AbortSignal,
-  ): Promise<SlackAgentRouteAdmission> => {
+  ): Promise<SlackAgentRouteAdmission | null> => {
     const sessionThreadTs = slackSessionThreadTs({
       channelType: args.channelType,
       messageTs: args.messageTs,
@@ -494,7 +508,7 @@ const resolveConnectedSlackAgentRouteAdmission$ = command(
       signal,
     );
     signal.throwIfAborted();
-    return { kind: "canonical", routeId: route.id };
+    return route ? { kind: "canonical", routeId: route.id } : null;
   },
 );
 
@@ -600,32 +614,32 @@ const resolveSlackAgentRouteAdmission$ = command(
     if (!orgId || (connection?.orgId && connection.orgId !== orgId)) {
       return { kind: "ignored" };
     }
-    if (!connection) {
-      if (!args.isRetry) {
-        await bestEffort(
-          tapError(
-            set(postSlackConnectionNotice$, {
-              installation,
-              workspaceId: args.workspaceId,
-              channelId: args.channelId,
-              channelType: args.channelType,
-              slackUserId: args.slackUserId,
-              messageTs: args.messageTs,
-              ...(args.threadTs ? { threadTs: args.threadTs } : {}),
-            }),
-            (error) => {
-              L.error("Failed to post Slack admission notice", { error });
-            },
-          ),
-        );
+    if (connection) {
+      const admission = await set(
+        resolveConnectedSlackAgentRouteAdmission$,
+        { ...args, connection, orgId },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (admission) {
+        return admission;
       }
-      return { kind: "ignored" };
     }
-    return await set(
-      resolveConnectedSlackAgentRouteAdmission$,
-      { ...args, connection, orgId },
-      signal,
-    );
+    if (!args.isRetry) {
+      await bestEffort(
+        tapError(
+          set(postSlackAdmissionNotice$, {
+            ...args,
+            installation,
+            reason: connection ? "model-unavailable" : "connect",
+          }),
+          (error) => {
+            L.error("Failed to post Slack admission notice", { error });
+          },
+        ),
+      );
+    }
+    return { kind: "ignored" };
   },
 );
 
@@ -788,34 +802,6 @@ export const handleSlackCommands$ = command(
     return ephemeral(buildHelpMessage({ botUserId: installation.botUserId }));
   },
 );
-
-async function postSlackUserNotice(args: {
-  readonly client: SlackClient;
-  readonly channelId: string;
-  readonly channelType: SlackChannelType;
-  readonly slackUserId: string;
-  readonly threadTs: string;
-  readonly blocks?: SlackAnyBlock[];
-}): Promise<void> {
-  const text = "Please connect your account first";
-  if (args.channelType === "dm") {
-    await args.client.postMessage(args.channelId, text, {
-      threadTs: args.threadTs,
-      blocks: args.blocks,
-    });
-    return;
-  }
-
-  const result = await args.client.postEphemeral({
-    channel: args.channelId,
-    user: args.slackUserId,
-    text,
-    blocks: args.blocks,
-  });
-  if (result.kind === "slack_error") {
-    L.error("Failed to post Slack admission notice", { error: result.error });
-  }
-}
 
 const handleMessagesTabOpened$ = command(
   async (

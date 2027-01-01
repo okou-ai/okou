@@ -1,3 +1,4 @@
+import { UNAVAILABLE_DEFAULT_MODEL_NOTICE } from "./integration-chat-thread-publication";
 import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
 import { agentphoneGroupMessageReceipts } from "@okouai/db/schema/agentphone-group-message-receipt";
@@ -1133,6 +1134,15 @@ const persistAgentPhoneChatMessage$ = command(
     );
     signal.throwIfAborted();
 
+    if (!route) {
+      await set(
+        sendAgentPhoneText$,
+        args.event,
+        UNAVAILABLE_DEFAULT_MODEL_NOTICE,
+        signal,
+      );
+      return { inserted: false };
+    }
     const chatEventId = uuidv5(
       [args.userLink.id, args.rootMessageId, args.event.messageId].join(":"),
       AGENTPHONE_CHAT_MESSAGE_ID_NAMESPACE,

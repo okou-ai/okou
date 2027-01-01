@@ -1,3 +1,4 @@
+import { UNAVAILABLE_DEFAULT_MODEL_NOTICE } from "./integration-chat-thread-publication";
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
 import { addFeishuThinkingReaction$ } from "./feishu-thinking-indicator.service";
 import type { FeishuPlatform } from "@okouai/api-contracts/contracts/feishu-platform";
@@ -355,30 +356,16 @@ const persistCanonicalFeishuIngress$ = command(
       readonly connection: FeishuDispatchConnection;
       readonly message: CanonicalFeishuInboundMessage;
       readonly launchContext: CanonicalFeishuLaunchContext;
+      readonly chatThreadId: string;
     },
     signal: AbortSignal,
   ): Promise<PersistedCanonicalFeishuIngress> => {
-    const routeThreadId = feishuRouteThreadId(args.message);
-    const route = await set(
-      ensureFeishuChatThreadRoute$,
-      {
-        connectionId: args.connection.id,
-        chatId: args.message.chatId,
-        threadId: routeThreadId,
-        userId: args.connection.userId,
-        orgId: args.connection.orgId,
-        currentTime: args.ingress.createdAt,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-
     const assets = await set(
       materializeIntegrationInputAssets$,
       {
         userId: args.connection.userId,
         orgId: args.connection.orgId,
-        chatThreadId: route.chatThreadId,
+        chatThreadId: args.chatThreadId,
         files: feishuInputFiles(args.message, args.ingress.platform),
       },
       signal,
@@ -409,7 +396,7 @@ const persistCanonicalFeishuIngress$ = command(
         userId: args.connection.userId,
         input: {
           id: args.ingress.ingressId,
-          chatThreadId: route.chatThreadId,
+          chatThreadId: args.chatThreadId,
           eventType: "input.prompt",
           userMessage: feishuInboundUserMessage(
             args.message,
@@ -431,7 +418,7 @@ const persistCanonicalFeishuIngress$ = command(
     return {
       orgId: args.connection.orgId,
       userId: args.connection.userId,
-      chatThreadId: route.chatThreadId,
+      chatThreadId: args.chatThreadId,
       message: args.message,
       receivedAt: args.ingress.createdAt,
     };
@@ -684,6 +671,43 @@ const processClaimedIngress$ = command(
       return null;
     }
 
+    const routeThreadId = feishuRouteThreadId(message);
+    const route = await set(
+      ensureFeishuChatThreadRoute$,
+      {
+        connectionId: connection.id,
+        chatId: message.chatId,
+        threadId: routeThreadId,
+        userId: connection.userId,
+        orgId: connection.orgId,
+        currentTime: ingress.createdAt,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+
+    if (!route) {
+      await set(
+        deliverFeishuMessage$,
+        {
+          kind: "reply",
+          installationId: message.installationId,
+          messageId: message.messageId,
+          message: buildFeishuNoticeMessage({
+            title: "Model unavailable",
+            text: UNAVAILABLE_DEFAULT_MODEL_NOTICE,
+            kind: "warning",
+          }),
+          replyInThread: true,
+          idempotencyKey: `model-${ingress.ingressId}`,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      await set(markIngressProcessed$, ingress.ingressId);
+      signal.throwIfAborted();
+      return null;
+    }
     const reactionId =
       ingress.reactionId ??
       (await set(addFeishuThinkingReaction$, message, signal));
@@ -706,6 +730,7 @@ const processClaimedIngress$ = command(
     );
     signal.throwIfAborted();
     const persistInput = {
+      chatThreadId: route.chatThreadId,
       ingress,
       connection,
       message,

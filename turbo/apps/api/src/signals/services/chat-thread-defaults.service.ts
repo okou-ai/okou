@@ -1,6 +1,7 @@
 import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
 import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
+import { badRequestMessage } from "../../lib/error";
 import { db$ } from "../external/db";
 import type {
   ExecutionMemberIdentity,
@@ -8,8 +9,8 @@ import type {
 } from "./execution-member-metadata.service";
 import { visibleModelSettings } from "./model-catalog.service";
 import {
-  defaultModelFirstPin,
   loadModelRouting$,
+  resolveModelSelectionPin,
   type ModelRouting,
 } from "./model-selection.service";
 
@@ -18,14 +19,38 @@ type ThreadPreferences = Pick<
   "selectedModel" | "serviceTier" | "modelSettings"
 >;
 
-/** The saved choice may be unavailable. Keep its identity for admission while
- * projecting only visible effort settings into a new thread. */
+/** Only a new thread inherits the saved selection. An explicit model also resets its tier. */
 export function newChatThreadDefaults(
   routing: ModelRouting,
   preference: ThreadPreferences | null | undefined,
+  model?: string | null,
 ) {
+  const selection =
+    model === undefined
+      ? resolveModelSelectionPin(
+          routing,
+          preference?.selectedModel ?? null,
+          "default",
+        )
+      : resolveModelSelectionPin(routing, model, "configure");
+  if ("status" in selection) {
+    return selection;
+  }
+  if (selection.kind === "unavailable") {
+    return badRequestMessage(
+      "The selected personal subscription model is unavailable",
+    );
+  }
   return {
-    ...defaultModelFirstPin(routing, preference),
+    pin: selection,
+    selectedModel: selection.selectedModel,
+    codexServiceTier:
+      model === undefined &&
+      selection.kind === "personal" &&
+      selection.serviceTier === "priority" &&
+      preference?.serviceTier === "priority"
+        ? ("fast" as const)
+        : null,
     modelSettings: visibleModelSettings(
       routing.catalog,
       preference?.modelSettings,
@@ -33,7 +58,10 @@ export function newChatThreadDefaults(
   };
 }
 
-export type NewChatThreadDefaults = ReturnType<typeof newChatThreadDefaults>;
+export type NewChatThreadDefaults = Exclude<
+  ReturnType<typeof newChatThreadDefaults>,
+  { status: number }
+>;
 
 export const loadNewChatThreadDefaults$ = command(
   async (
@@ -59,6 +87,9 @@ export const loadNewChatThreadDefaults$ = command(
         .limit(1),
     ]);
     signal.throwIfAborted();
-    return { routing, defaults: newChatThreadDefaults(routing, preference) };
+    return {
+      catalog: routing.catalog,
+      defaults: newChatThreadDefaults(routing, preference, owner.model),
+    };
   },
 );

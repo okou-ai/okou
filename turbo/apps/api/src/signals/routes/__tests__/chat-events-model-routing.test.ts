@@ -126,6 +126,17 @@ describe("CHAT-02: model-first routing", () => {
       [204],
     );
 
+    // A retry of the creation still returns the committed chat. Only a
+    // new input needs to re-establish access to the selected model.
+    const replayed = await accept(
+      threads(member).create({
+        headers,
+        body: { clientThreadId: threadId, model: "claude-fable-5-1" },
+      }),
+      [201],
+    );
+    expect(replayed.body).toStrictEqual(created.body);
+
     const rejected = await createChatFilesBddApi(context).requestSendEvent(
       member,
       { prompt: "Continue", threadId, model: "claude-fable-5" },

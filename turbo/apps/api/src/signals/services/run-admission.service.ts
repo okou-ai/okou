@@ -10,7 +10,6 @@ import {
 } from "../../lib/db-structured-result";
 import {
   badRequestMessage,
-  conflict,
   insufficientCredits,
   paidPlanRequired,
 } from "../../lib/error";
@@ -32,7 +31,6 @@ import {
 } from "./model-catalog.service";
 
 type RunAdmissionFailure =
-  | ReturnType<typeof conflict>
   | ReturnType<typeof insufficientCredits>
   | ReturnType<typeof paidPlanRequired>
   | ReturnType<typeof badRequestMessage>;
@@ -166,58 +164,42 @@ function restrictedPlanModelRequired(
   );
 }
 
-export function subscriptionAccountUnavailable() {
-  return conflict(
-    "The selected subscription account is unavailable. Reconnect it before starting another run.",
+interface RunModelRoute {
+  readonly catalog: ModelCatalog;
+  readonly modelProviderType: string;
+  readonly selectedModel: string;
+}
+
+/** Every route, including a member subscription, requires an active plan. */
+export function checkOrgPlanRunAdmission(
+  route: RunModelRoute,
+  capabilities: OrgPlanRunAdmissionCapabilities | null,
+): RunAdmissionFailure | undefined {
+  return (
+    checkCatalogRunRoute(route.catalog, route) ??
+    (capabilities?.status === "active" ? undefined : insufficientCredits())
   );
 }
 
-export function checkOrgPlanRunAdmission(params: {
-  /** The run's catalog snapshot, loaded once by the caller. */
-  readonly catalog: ModelCatalog;
-  readonly capabilities: OrgPlanRunAdmissionCapabilities | null;
-  readonly modelProviderType: string | null | undefined;
-  readonly selectedModel: string | null | undefined;
-  /**
-   * The run uses the member's own connected, valid subscription on the
-   * model's catalog subscription route, verified by the
-   * caller through `isMemberSubscriptionRoute`. It is the only route a free
-   * plan may use besides its free Built-in models.
-   */
-  readonly personalSubscription?: boolean;
-}): RunAdmissionFailure | undefined {
-  const { capabilities } = params;
-  const modelAccess = catalogRunModelRouteAccess(
-    params.catalog,
-    params.selectedModel,
-    params.modelProviderType,
-    capabilities?.restrictedBuiltInModels && !params.personalSubscription,
+/** Check the workspace entitlement when a connected subscription cannot cover the run. */
+export function checkRestrictedPlanModelAccess(
+  route: RunModelRoute,
+): RunAdmissionFailure | undefined {
+  const { catalog, selectedModel, modelProviderType } = route;
+  if (
+    catalogRunModelRouteAccess(
+      catalog,
+      selectedModel,
+      modelProviderType,
+      true,
+    ) === "allowed"
+  ) {
+    return undefined;
+  }
+  const model = catalog.byModel.get(
+    catalogModelForSelectedId(catalog, selectedModel) ?? "",
   );
-  const routeFailure = checkCatalogRunRoute(params.catalog, params);
-  if (routeFailure) {
-    return routeFailure;
-  }
-  if (!capabilities || capabilities.status !== "active") {
-    return insufficientCredits();
-  }
-  // A catalog model a free plan cannot run on this route asks for a paid
-  // plan by name and points at the free alternatives.
-  const restrictedModel =
-    modelAccess === "pro_required" && params.selectedModel
-      ? params.catalog.byModel.get(
-          catalogModelForSelectedId(params.catalog, params.selectedModel) ?? "",
-        )
-      : undefined;
-  if (restrictedModel) {
-    // Grok is personal-only. Upgrading the workspace cannot supply the
-    // missing account, so use the same recovery as a paid workspace.
-    if (params.modelProviderType === "grok") {
-      return subscriptionAccountUnavailable();
-    }
-    return restrictedPlanModelRequired(
-      params.catalog,
-      restrictedModel.displayName,
-    );
-  }
-  return modelAccess === "pro_required" ? insufficientCredits() : undefined;
+  return model
+    ? restrictedPlanModelRequired(catalog, model.displayName)
+    : insufficientCredits();
 }

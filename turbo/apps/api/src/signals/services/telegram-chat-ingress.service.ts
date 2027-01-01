@@ -7,10 +7,10 @@ import { db$, writeDb$ } from "../external/db";
 import { command } from "ccstate";
 import { randomUUID } from "node:crypto";
 import { object, string, uuid } from "zod";
-import { loadNewChatThreadDefaults$ } from "./chat-thread-defaults.service";
 import {
   createEnsureIntegrationChatThreadRoute,
   integrationChatThreadValues,
+  loadIntegrationThreadDefaults$,
   type IntegrationChatThreadCreation,
 } from "./integration-chat-thread-publication";
 import {
@@ -246,9 +246,12 @@ export const createTelegramChatThread$ = command(
     { set },
     args: TelegramChatThreadCreateArgs,
     signal: AbortSignal,
-  ): Promise<TelegramChatThreadBinding> => {
-    const { defaults } = await set(loadNewChatThreadDefaults$, args, signal);
+  ): Promise<TelegramChatThreadBinding | null> => {
+    const defaults = await set(loadIntegrationThreadDefaults$, args, signal);
     signal.throwIfAborted();
+    if (!defaults) {
+      return null;
+    }
     const thread = integrationChatThreadValues(args, randomUUID(), defaults);
     const db = set(writeDb$);
     const mutation = chatThreadMutation({

@@ -151,6 +151,7 @@ import {
   resolveChatInputModelSelection$,
 } from "./chat-input-model.service";
 import type { ResolvedChatModelSettings } from "./chat-reasoning-effort.service";
+import { visibleModelSettings } from "./model-catalog.service";
 import { newChatThreadDefaults } from "./chat-thread-defaults.service";
 import { metadataModelSettingsPatchSql } from "./chat-thread-metadata-write-plan";
 import type { ExecutionMemberPreferences } from "./execution-member-metadata.service";
@@ -1976,45 +1977,71 @@ interface NormalSendAttachmentPreparation {
   readonly finish: () => void;
 }
 
+interface NormalSendModelSource {
+  readonly body: NormalSendBody;
+  readonly existing: ExistingSendThreadRow | null | undefined;
+  readonly routing: ModelRouting;
+  readonly preferences: ExecutionMemberPreferences | null;
+}
+
+/** Only the first send without an explicit model inherits a member's default tier. */
+function normalSendModelSource({
+  body,
+  existing,
+  routing,
+  preferences,
+}: NormalSendModelSource) {
+  if (existing) {
+    return {
+      selectedModel:
+        body.model === undefined
+          ? existing.selectedModel
+          : (body.model ?? AUTO_SELECTED_MODEL),
+      codexServiceTier: existing.codexServiceTier,
+      modelSettings: modelSettingsSchema.parse(existing.modelSettings),
+    };
+  }
+  if (body.model === undefined) {
+    return newChatThreadDefaults(routing, preferences);
+  }
+  return {
+    selectedModel: body.model ?? AUTO_SELECTED_MODEL,
+    codexServiceTier: null,
+    modelSettings: visibleModelSettings(
+      routing.catalog,
+      preferences?.modelSettings,
+    ),
+  };
+}
+
 const prepareNormalSendInput$ = command(
   async (
     { set },
-    args: {
+    args: NormalSendModelSource & {
       readonly orgId: string;
       readonly userId: string;
-      readonly body: NormalSendBody;
-      readonly existing: ExistingSendThreadRow | null | undefined;
       readonly threadId: string;
-      readonly routing: ModelRouting;
-      readonly preferences: ExecutionMemberPreferences | null;
       readonly attachments: NormalSendAttachmentRead;
     },
     signal: AbortSignal,
   ) => {
     const { body, existing, routing } = args;
-    const current = existing
-      ? {
-          ...existing,
-          modelSettings: modelSettingsSchema.parse(existing.modelSettings),
-        }
-      : newChatThreadDefaults(routing, args.preferences);
-    const selectedModel =
-      body.model === undefined
-        ? current.selectedModel
-        : (body.model ?? AUTO_SELECTED_MODEL);
+    const current = normalSendModelSource(args);
+    if ("status" in current) {
+      return current;
+    }
+    const { selectedModel } = current;
     const storedTier =
       body.model === undefined && body.runOptions === undefined;
     // Effort-only edits preserve the tier. A new explicit selection starts without one.
     const inheritTier =
-      storedTier ||
-      (body.runOptions?.reasoningEffort !== undefined &&
-        (existing || body.model === undefined));
+      storedTier || body.runOptions?.reasoningEffort !== undefined;
     const result = await set(
       resolveChatInputModelSelection$,
       {
         orgId: args.orgId,
         userId: args.userId,
-        selectedModel,
+        selectedModel: "pin" in current ? current.pin : selectedModel,
         modelSettings: current.modelSettings,
         codexServiceTier:
           body.runOptions?.codexServiceTier ??

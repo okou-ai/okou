@@ -25,7 +25,7 @@ export type MemberSubscriptionModel = Readonly<{
   serviceTier: string | null;
   ultrafastAvailable?: boolean;
   providerType: PersonalSubscriptionProviderType;
-  providerId: string | null;
+  providerId: string;
   needsReconnect: boolean;
   createdAt: Date;
   updatedAt: Date;

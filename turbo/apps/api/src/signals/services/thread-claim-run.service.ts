@@ -244,7 +244,6 @@ import {
 import type { EnqueuedChatInputFacts } from "./chat-run-preparation-facts";
 import { chatThreadOrganizationCondition } from "./chat-thread-organization.service";
 import { PLATFORM_TASK_THREAD_READ_ONLY_MESSAGE } from "./platform-task-thread.service";
-import type { ModelFirstPin } from "./model-selection.service";
 
 import { teamsDeliveryFromContext } from "./teams-queued-launch-context.service";
 
@@ -635,7 +634,7 @@ type ClaimRejectionContext = Omit<ChatQueueHeadRejection, "error">;
 function promptLaunchAuxiliary(
   tail: boolean,
   title: boolean,
-  pin: ModelFirstPin,
+  pin: ThreadModelSelection["pin"],
   runPrompt: PreparedRunPrompt,
 ): QueuedPromptLaunchContext["auxiliary"] {
   const auto =
@@ -1489,7 +1488,7 @@ export function createThreadClaimRunObjects(
       return null;
     }
     const [model, automationContinuation, assembly, head] = await Promise.all([
-      get(threadContext.subscriptionSelection$),
+      get(threadContext.modelSelection$),
       get(automationContinuation$),
       get(assembly$),
       get(head$),
@@ -2787,7 +2786,7 @@ interface ThreadRunPersistenceArgs {
   readonly apiStartTime: number;
   readonly chatThreadId: string;
   readonly agentRunMetadata: AgentRunMetadata;
-  readonly modelSelection: ModelFirstPin;
+  readonly modelSelection: ThreadModelSelection["pin"];
   readonly codexServiceTier?: "fast" | "ultrafast";
   readonly timingDimensions: ApiDispatchTimingDimensions;
   readonly threadContinuation: PendingThreadContinuation;
@@ -2823,7 +2822,7 @@ interface LaunchRunRowsArgs {
   readonly content: ThreadRunContent;
   readonly memoryMount: PersistedStorageMount;
   readonly modelProvider: ThreadRunPersistenceContext["modelProvider"];
-  readonly modelSelection: ModelFirstPin;
+  readonly modelSelection: ThreadModelSelection["pin"];
   readonly selectedImageModel: ImageModel | null;
   readonly chatThreadId: string;
   readonly agentRunMetadata: AgentRunMetadata;
@@ -2868,8 +2867,8 @@ function launchRunMetadataValues(args: LaunchRunRowsArgs): RunMetadataValues {
     triggerSource: args.content.triggerSource,
     autonomyBudget: args.agentRunMetadata.autonomyBudget,
     modelProvider: modelPin.modelProviderType,
-    modelProviderId: modelPin.modelProviderId,
-    modelProviderCredentialScope: modelPin.modelProviderCredentialScope,
+    modelProviderId: modelPin.accountId,
+    modelProviderCredentialScope: modelPin.kind === "auto" ? "org" : "member",
     selectedModel:
       args.content.triggerSource === "proactive"
         ? PROACTIVE_SELECTED_MODEL
@@ -3175,7 +3174,7 @@ function prepareRunnerLaunch(input: {
 interface ThreadRunArgsInput {
   readonly contextType: string | null;
   readonly command: ThreadRunCommand;
-  readonly modelSelection: ModelFirstPin;
+  readonly modelSelection: ThreadModelSelection["pin"];
   readonly threadContinuation: ChatThreadContinuation;
 }
 
@@ -3200,7 +3199,7 @@ interface ThreadRunArgs {
   readonly apiStartTime: number;
   readonly chatThreadId: string;
   readonly threadContinuation: ChatThreadContinuation;
-  readonly modelSelection: ModelFirstPin;
+  readonly modelSelection: ThreadModelSelection["pin"];
   readonly timingDimensions: ApiDispatchTimingDimensions;
 }
 

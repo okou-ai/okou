@@ -1,13 +1,10 @@
 import { upsertWorkspace$ } from "../services/workspace.service";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { db$ } from "../external/db";
 import { loadNewChatThreadDefaults$ } from "../services/chat-thread-defaults.service";
 import { settle } from "../utils";
 import { isForeignKeyViolation, isUniqueViolation } from "../../lib/pg-errors";
 import { projectById } from "../services/project.service";
-import { command, computed } from "ccstate";
-import { and, eq } from "drizzle-orm";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
+import { command } from "ccstate";
 import {
   type CodexServiceTier,
   chatThreadsContract,
@@ -21,44 +18,12 @@ import {
   type CreatedChatThread,
   type ExistingChatThread,
   createChatThread$,
+  findCommittedClientThread$,
 } from "../services/chat-thread.service";
-import {
-  isUnavailablePersonalPin,
-  resolveModelSelectionPin,
-} from "../services/model-selection.service";
 import { chatThreadServiceTierFromCodex } from "../services/chat-thread-event.service";
 import { resolveChatModelSettings } from "../services/chat-reasoning-effort.service";
-import { chatThreadOrganizationPredicate } from "../services/chat-thread-organization.service";
 import type { RouteEntry } from "../route-entry";
 const createBody$ = bodyResultOf(chatThreadsContract.create);
-
-const committedClientThread$ = computed(async (get) => {
-  const body = await get(createBody$);
-  if (!body.ok || body.data.clientThreadId === undefined) {
-    return undefined;
-  }
-  const auth = get(organizationAuthContext$);
-  const db = get(db$);
-  const [thread] = await db
-    .select({
-      id: chatThreads.id,
-      projectId: chatThreads.projectId,
-      title: chatThreads.title,
-      selectedModel: chatThreads.selectedModel,
-      codexServiceTier: chatThreads.codexServiceTier,
-      createdAt: chatThreads.createdAt,
-    })
-    .from(chatThreads)
-    .where(
-      and(
-        eq(chatThreads.id, body.data.clientThreadId),
-        eq(chatThreads.userId, auth.userId),
-        chatThreadOrganizationPredicate(auth.orgId),
-      ),
-    )
-    .limit(1);
-  return thread ? { kind: "existing" as const, ...thread } : undefined;
-});
 
 interface ChatThreadCreateSettings {
   readonly title: string | null;
@@ -67,47 +32,19 @@ interface ChatThreadCreateSettings {
 }
 
 function chatThreadCreatedResponse(
-  thread: {
-    readonly id: string;
-    readonly createdAt: Date;
-    readonly projectId?: string | null;
-  },
-  settings: ChatThreadCreateSettings,
+  thread: ExistingChatThread | (CreatedChatThread & ChatThreadCreateSettings),
 ) {
   return {
     status: 201 as const,
     body: {
       id: thread.id,
       ...(thread.projectId ? { projectId: thread.projectId } : {}),
-      title: settings.title,
+      title: thread.title,
       createdAt: thread.createdAt.toISOString(),
-      selectedModel: settings.selectedModel,
-      serviceTier: chatThreadServiceTierFromCodex(settings.codexServiceTier),
+      selectedModel: thread.selectedModel,
+      serviceTier: chatThreadServiceTierFromCodex(thread.codexServiceTier),
     },
   };
-}
-
-/**
- * The created thread, or the one a duplicate delivery replays. A replay answers
- * with the stored settings rather than the repeated request, because the member
- * may have renamed or repinned the thread since the original delivery.
- *
- * A replay is an expected, non-actionable outcome, so it emits no log of its
- * own: the request log already records both deliveries under one
- * `x_client_request_id`, now as two 201s instead of a 201 and a 500.
- */
-function chatThreadCreateResponse(
-  thread: CreatedChatThread | ExistingChatThread,
-  requested: ChatThreadCreateSettings,
-) {
-  if (thread.kind === "created") {
-    return chatThreadCreatedResponse(thread, requested);
-  }
-  return chatThreadCreatedResponse(thread, {
-    title: thread.title,
-    selectedModel: thread.selectedModel,
-    codexServiceTier: thread.codexServiceTier,
-  });
 }
 
 const createInner$ = command(
@@ -122,32 +59,36 @@ const createInner$ = command(
     if (body.data.initialRemoteAccessOverrides?.length) {
       return badRequestMessage("Standalone remote access is unavailable");
     }
+    // A retry owns the settings from its first delivery, even if a
+    // subscription or the default model has since become unavailable.
+    const committed = await set(
+      findCommittedClientThread$,
+      {
+        orgId: auth.orgId,
+        userId: auth.userId,
+        clientThreadId: body.data.clientThreadId,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (committed) {
+      return chatThreadCreatedResponse(committed);
+    }
     const { model, serviceTier, reasoningEffort } = body.data;
-    const { routing, defaults } = await set(
+    const { catalog, defaults } = await set(
       loadNewChatThreadDefaults$,
       { orgId: auth.orgId, userId: auth.userId, model },
       signal,
     );
     signal.throwIfAborted();
-    const pin =
-      model === undefined
-        ? defaults
-        : resolveModelSelectionPin(routing, model, "configure");
-    if ("status" in pin) {
-      return pin;
-    }
-    if (isUnavailablePersonalPin(pin)) {
-      return badRequestMessage(
-        "The selected personal subscription model is unavailable",
-      );
+    if ("status" in defaults) {
+      return defaults;
     }
     const tier =
-      serviceTier === undefined && model === undefined
-        ? defaults.codexServiceTier
-        : (serviceTier ?? null);
+      serviceTier === undefined ? defaults.codexServiceTier : serviceTier;
     const settings = resolveChatModelSettings({
-      catalog: routing.catalog,
-      pin,
+      catalog,
+      pin: defaults.pin,
       codexServiceTier: tier === "priority" ? "fast" : tier,
       modelSettings: defaults.modelSettings,
       requested: reasoningEffort,
@@ -171,7 +112,6 @@ const createInner$ = command(
         workspace: body.data.workspace,
         workspaceId,
         codexServiceTier,
-        committedThread: await get(committedClientThread$),
       },
       signal,
     );
@@ -182,19 +122,16 @@ const createInner$ = command(
       return notFound("Chat thread not found");
     }
 
-    // The thread list invalidation is idempotent, so a replay also repairs a
-    // realtime notification the original delivery may have lost.
-    await set(publishThreadListChanged$, {
-      userId: auth.userId,
-      orgId: auth.orgId,
-    });
-    signal.throwIfAborted();
-
-    return chatThreadCreateResponse(thread, {
-      title: body.data.title ?? null,
-      selectedModel,
-      codexServiceTier,
-    });
+    return chatThreadCreatedResponse(
+      thread.kind === "created"
+        ? {
+            ...thread,
+            title: body.data.title ?? null,
+            selectedModel,
+            codexServiceTier,
+          }
+        : thread,
+    );
   },
 );
 
@@ -232,6 +169,14 @@ const createWithProject$ = command(
 
     const result = await settle(set(createInner$, workspaceId, signal), signal);
     if (result.ok) {
+      if (result.value.status === 201) {
+        // A replay also repairs a notification lost on the first delivery.
+        await set(publishThreadListChanged$, {
+          userId: auth.userId,
+          orgId: auth.orgId,
+        });
+        signal.throwIfAborted();
+      }
       return result.value;
     }
     if (

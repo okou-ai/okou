@@ -1,8 +1,6 @@
 import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
-import type { ModelProviderCredentialScope } from "@okouai/api-contracts/contracts/model-providers";
 import {
   isPersonalSubscriptionProviderType,
-  type BuiltInModelProviderType,
   type PersonalSubscriptionProviderType,
 } from "@okouai/api-contracts/contracts/model-provider-types";
 import { formatReplacementSubscriptionRequiredMessage } from "@okouai/api-contracts/contracts/errors";
@@ -16,10 +14,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { badRequestMessage } from "../../lib/error";
 import { db$ } from "../external/db";
 import { memberModelRouteContextFromAccounts } from "./effective-model-route.service";
-import type {
-  ExecutionMemberIdentity,
-  ExecutionMemberPreferences,
-} from "./execution-member-metadata.service";
+import type { ExecutionMemberIdentity } from "./execution-member-metadata.service";
 import {
   memberSubscriptionModelRoutesFromCatalog,
   type MemberSubscriptionModelRoute,
@@ -29,7 +24,7 @@ import {
   catalogSubscriptionUpstreamModel,
   loadModelCatalog$,
   resolveCatalogModel,
-  resolveCatalogRunModel,
+  isCatalogModelRunnable,
   type ModelCatalog,
 } from "./model-catalog.service";
 import {
@@ -40,69 +35,36 @@ export interface ModelRouting {
   readonly catalog: ModelCatalog;
   readonly subscriptions: readonly MemberSubscriptionModelRoute[];
 }
-export interface ModelFirstPin {
-  readonly modelProviderId: string | null;
-  readonly modelProviderType:
-    BuiltInModelProviderType | PersonalSubscriptionProviderType;
-  readonly modelProviderCredentialScope: ModelProviderCredentialScope;
-  readonly selectedModel: string;
-}
-/** A saved personal choice can retain its owner even after losing its route. */
-export function isUnavailablePersonalPin(pin: ModelFirstPin): boolean {
-  return (
-    pin.modelProviderCredentialScope === "member" &&
-    pin.modelProviderId === null
-  );
+
+/** Only the logical provider is known here. A claim binds the active account. */
+export type ModelFirstPin =
+  | {
+      readonly kind: "auto";
+      readonly modelProviderType: "built-in";
+      readonly selectedModel: string;
+    }
+  | {
+      readonly kind: "personal";
+      readonly modelProviderType: PersonalSubscriptionProviderType;
+      readonly selectedModel: string;
+      readonly providerId: string;
+      readonly serviceTier: string | null;
+    }
+  | {
+      readonly kind: "unavailable";
+      readonly modelProviderType: PersonalSubscriptionProviderType;
+      readonly selectedModel: string;
+      readonly reason: "disabled" | "account";
+    };
+
+function autoSelectionPin(selectedModel: string = AUTO_SELECTED_MODEL) {
+  return {
+    kind: "auto",
+    modelProviderType: "built-in",
+    selectedModel,
+  } as const;
 }
 
-/** New thread, member, input and Run selections use the canonical Auto ID. */
-function autoSelectionPin(): ModelFirstPin {
-  return {
-    modelProviderId: null,
-    modelProviderType: "built-in",
-    modelProviderCredentialScope: "org",
-    selectedModel: AUTO_SELECTED_MODEL,
-  };
-}
-function subscriptionPin(entry: MemberSubscriptionModelRoute): ModelFirstPin {
-  return {
-    modelProviderId: entry.providerId,
-    modelProviderType: entry.providerType,
-    modelProviderCredentialScope: "member",
-    selectedModel: entry.model,
-  };
-}
-function unavailablePersonalPin(
-  catalog: ModelCatalog,
-  selectedModel: string | null,
-): ModelFirstPin | null {
-  const requestedModel = selectedModel
-    ? catalogModelForSelectedId(catalog, selectedModel)
-    : null;
-  const resolution = requestedModel
-    ? resolveCatalogModel(catalog, requestedModel)
-    : null;
-  const canonicalModel =
-    resolution && resolution.kind !== "unknown"
-      ? resolution.resolvedModel
-      : null;
-  for (const route of catalog.routes) {
-    if (
-      route.model === canonicalModel &&
-      route.providerType === route.subscriptionType &&
-      route.concreteProviderType === route.subscriptionType &&
-      isPersonalSubscriptionProviderType(route.subscriptionType)
-    ) {
-      return {
-        modelProviderId: null,
-        modelProviderType: route.subscriptionType,
-        modelProviderCredentialScope: "member",
-        selectedModel: route.model,
-      };
-    }
-  }
-  return null;
-}
 /** Direct sends already have these routes in their member snapshot. */
 export const loadModelRouting$ = command(
   async (
@@ -144,22 +106,27 @@ export const loadModelRouting$ = command(
     };
   },
 );
-/**
- * Resolve personal selections; Auto aliases are handled separately and the
- * legacy capture ID remains unavailable as a public selectable model.
- */
+
+function canonicalPersonalModel(
+  catalog: ModelCatalog,
+  selectedId: string,
+): string | null {
+  const model = catalogModelForSelectedId(catalog, selectedId);
+  if (!model || isAutoSelectedModel(model)) {
+    return null;
+  }
+  const resolution = resolveCatalogModel(catalog, model);
+  return resolution.kind === "unknown" ? null : resolution.resolvedModel;
+}
+
 export function resolveRunSelectionModel(
   catalog: ModelCatalog,
   selectedId: string,
 ): string | null {
-  if (isAutoSelectedModel(selectedId)) {
-    return null;
-  }
-  const model = catalogModelForSelectedId(catalog, selectedId);
-  return model === null || isAutoSelectedModel(model)
-    ? null
-    : resolveCatalogRunModel(catalog, model);
+  const model = canonicalPersonalModel(catalog, selectedId);
+  return model && isCatalogModelRunnable(catalog, model) ? model : null;
 }
+
 export function isReplacedModelSelection(
   catalog: ModelCatalog,
   model: string | null,
@@ -168,84 +135,98 @@ export function isReplacedModelSelection(
     model !== null && resolveCatalogModel(catalog, model).kind === "replaced"
   );
 }
-export function defaultModelFirstPin(
-  facts: ModelRouting,
-  preference:
-    | Pick<ExecutionMemberPreferences, "selectedModel" | "serviceTier">
-    | null
-    | undefined,
-): ModelFirstPin & { readonly codexServiceTier: CodexServiceTier | null } {
-  const model = preference?.selectedModel;
-  const selectedModel = model
-    ? resolveRunSelectionModel(facts.catalog, model)
-    : null;
-  const personal = facts.subscriptions.find((entry) => {
-    return entry.model === selectedModel;
-  });
-  if (!personal) {
-    // Keep the saved Grok choice so admission can report lost access
-    // instead of silently starting a metered Auto run.
-    const unavailable = model && unavailablePersonalPin(facts.catalog, model);
-    if (unavailable && unavailable.modelProviderType === "grok") {
-      return { ...unavailable, codexServiceTier: null };
-    }
-    return { ...autoSelectionPin(), codexServiceTier: null };
+
+function subscriptionPin(
+  personal: MemberSubscriptionModelRoute,
+  inherited: boolean,
+): ModelFirstPin {
+  if (
+    inherited &&
+    personal.providerType === "grok" &&
+    personal.needsReconnect
+  ) {
+    return {
+      kind: "unavailable",
+      modelProviderType: personal.providerType,
+      selectedModel: personal.model,
+      reason: "account",
+    };
   }
-  const codexServiceTier =
-    preference?.serviceTier === "priority" &&
-    personal.serviceTier === "priority"
-      ? "fast"
-      : null;
-  return { ...subscriptionPin(personal), codexServiceTier };
+  return {
+    kind: "personal",
+    selectedModel: personal.model,
+    modelProviderType: personal.providerType,
+    providerId: personal.providerId,
+    serviceTier: personal.serviceTier,
+  };
 }
 
+/** Disabled personal routes still identify their owner, but cannot authorize a run. */
 export function resolveModelSelectionPin(
   facts: ModelRouting,
   requestedModel: string | null,
-  purpose: "configure" | "capture",
+  purpose: "configure" | "capture" | "queued" | "default",
 ): ModelFirstPin | ReturnType<typeof badRequestMessage> {
-  // New intents canonicalize; queued snapshots below retain their captured ID.
   if (
     requestedModel === null ||
     requestedModel === AUTO_SELECTED_MODEL ||
-    (purpose === "capture" && isAutoSelectedModel(requestedModel))
+    (purpose !== "configure" && isAutoSelectedModel(requestedModel))
   ) {
-    return autoSelectionPin();
+    // An already captured Auto alias is immutable.
+    return autoSelectionPin(
+      purpose === "queued" && requestedModel !== null
+        ? requestedModel
+        : AUTO_SELECTED_MODEL,
+    );
   }
-  const selectedModel = resolveRunSelectionModel(facts.catalog, requestedModel);
-  const personal = facts.subscriptions.find((entry) => {
+  const { catalog, subscriptions } = facts;
+  const selectedModel = canonicalPersonalModel(catalog, requestedModel);
+  const personal = subscriptions.find((entry) => {
     return entry.model === selectedModel;
   });
+  if (personal) {
+    return subscriptionPin(personal, purpose === "default");
+  }
   if (
     purpose === "configure" &&
-    !personal &&
-    selectedModel !== null &&
-    catalogSubscriptionUpstreamModel(
-      facts.catalog,
-      selectedModel,
-      "antigravity",
-    ) !== null
+    selectedModel &&
+    catalogSubscriptionUpstreamModel(catalog, selectedModel, "antigravity") !==
+      null
   ) {
     return badRequestMessage(
       "This model requires a connected personal Google AI subscription.",
     );
   }
-  if (personal) {
-    return subscriptionPin(personal);
+  const owner =
+    selectedModel && purpose !== "configure"
+      ? catalog.routes.find((route) => {
+          return (
+            route.model === selectedModel &&
+            route.providerType === route.subscriptionType &&
+            route.concreteProviderType === route.subscriptionType
+          );
+        })?.subscriptionType
+      : undefined;
+  // Preserve legacy defaults. A lost Grok subscription must never
+  // switch to metered Auto without an explicit selection.
+  if (purpose === "default" && owner !== "grok") {
+    return autoSelectionPin();
   }
-  // Canonical personal metadata preserves ownership even when its route is disabled;
-  // classification is not permission to execute that route, so the pick rejects it.
-  const unavailable =
-    purpose === "capture"
-      ? unavailablePersonalPin(facts.catalog, requestedModel)
-      : null;
-  return (
-    unavailable ??
-    badRequestMessage(
-      "Select Okou or a model from your connected personal subscription",
-    )
+  if (selectedModel && isPersonalSubscriptionProviderType(owner)) {
+    return {
+      kind: "unavailable",
+      modelProviderType: owner,
+      selectedModel,
+      reason: isCatalogModelRunnable(catalog, selectedModel)
+        ? "account"
+        : "disabled",
+    };
+  }
+  return badRequestMessage(
+    "Select Okou or a model from your connected personal subscription",
   );
 }
+
 export const SUBSCRIPTION_LABELS = {
   "codex-oauth-token": "Codex",
   "claude-code-oauth-token": "Claude",
@@ -265,18 +246,15 @@ export function replacementSubscriptionRequired(
   readonly subscriptionType: string;
   readonly response: ReturnType<typeof badRequestMessage>;
 } | null {
-  const subscriptionType = pin.modelProviderType;
-  const label = isPersonalSubscriptionProviderType(subscriptionType)
-    ? SUBSCRIPTION_LABELS[subscriptionType]
-    : undefined;
   if (
-    label === undefined ||
-    !isUnavailablePersonalPin(pin) ||
-    !isReplacedModelSelection(catalog, selectedId) ||
-    resolveCatalogRunModel(catalog, pin.selectedModel) === null
+    pin.kind !== "unavailable" ||
+    pin.reason !== "account" ||
+    !isReplacedModelSelection(catalog, selectedId)
   ) {
     return null;
   }
+  const subscriptionType = pin.modelProviderType;
+  const label = SUBSCRIPTION_LABELS[subscriptionType];
   return {
     subscriptionType,
     response: badRequestMessage(
@@ -307,53 +285,4 @@ export function pinSupportsServiceTier(
     tier,
     pin.modelProviderType,
   );
-}
-export function resolveQueuedModelSelectionPinFromSnapshot(params: {
-  readonly catalog: ModelCatalog;
-  readonly selectedModel: string;
-  readonly subscriptionModels: readonly MemberSubscriptionModelRoute[];
-  /**
-   * The member's logical provider types. A provider is removed with its last
-   * account row, so a type here means an account of it exists, including a
-   * retained disconnected one, as at capture.
-   */
-  readonly memberProviderTypes: ReadonlySet<string>;
-}): ModelFirstPin | ReturnType<typeof badRequestMessage> {
-  // A captured decision is immutable metadata, not a new selection request.
-  if (isAutoSelectedModel(params.selectedModel)) {
-    return { ...autoSelectionPin(), selectedModel: params.selectedModel };
-  }
-  const selectedModel = resolveRunSelectionModel(
-    params.catalog,
-    params.selectedModel,
-  );
-  const personal = params.subscriptionModels.find((entry) => {
-    return entry.model === selectedModel;
-  });
-  if (personal) {
-    return subscriptionPin(personal);
-  }
-  // Queued inputs can lose route authority after capture. Preserve canonical
-  // ownership across disabling and replacement; never settle them against Auto.
-  const unavailable = unavailablePersonalPin(
-    params.catalog,
-    params.selectedModel,
-  );
-  if (!unavailable) {
-    return badRequestMessage(
-      "Select Okou or a model from your connected personal subscription",
-    );
-  }
-  // A replaced input of a member without any account of the successor's
-  // subscription names the subscription; a retained disconnected account
-  // keeps the reconnect error, as at capture.
-  const subscriptionRequired = replacementSubscriptionRequired(
-    params.catalog,
-    params.selectedModel,
-    unavailable,
-  );
-  return subscriptionRequired &&
-    !params.memberProviderTypes.has(subscriptionRequired.subscriptionType)
-    ? subscriptionRequired.response
-    : unavailable;
 }

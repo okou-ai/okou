@@ -1,3 +1,4 @@
+import { UNAVAILABLE_DEFAULT_MODEL_NOTICE } from "./integration-chat-thread-publication";
 import { sendTeamsRunStartIndicator } from "./teams-thinking-indicator.service";
 import type {
   TeamsInboundActivity,
@@ -1095,7 +1096,7 @@ const persistTeamsChatMessage$ = command(
       readonly apiStartTime: number;
     },
     signal: AbortSignal,
-  ): Promise<PersistedTeamsChatMessage> => {
+  ): Promise<PersistedTeamsChatMessage | null> => {
     const currentTime = new Date(args.apiStartTime);
     const threadId = teamsSessionThreadId({
       activity: args.activity,
@@ -1114,6 +1115,9 @@ const persistTeamsChatMessage$ = command(
     );
     signal.throwIfAborted();
 
+    if (!route) {
+      return null;
+    }
     const chatEventId = teamsChatMessageId(args.activity, args.connection.id);
     const owner = {
       userId: args.connection.userId,
@@ -1270,6 +1274,9 @@ const runAgentForTeams$ = command(
       signal,
     );
     signal.throwIfAborted();
+    if (!persisted) {
+      return { kind: "notice", replyText: UNAVAILABLE_DEFAULT_MODEL_NOTICE };
+    }
     if (!persisted.inserted) {
       return { kind: "ignored" };
     }

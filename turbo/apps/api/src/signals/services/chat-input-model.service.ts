@@ -25,21 +25,7 @@ import {
   type ModelRouting,
   type ModelFirstPin,
 } from "./model-selection.service";
-import {
-  loadModelCatalog$,
-  resolveCatalogRunModel,
-  type ModelCatalog,
-} from "./model-catalog.service";
-
-function isUnavailablePersonalCapture(
-  catalog: ModelCatalog,
-  selected: ModelFirstPin,
-): boolean {
-  return (
-    selected.modelProviderCredentialScope === "member" &&
-    resolveCatalogRunModel(catalog, selected.selectedModel) === null
-  );
-}
+import { loadModelCatalog$, type ModelCatalog } from "./model-catalog.service";
 
 /** Any account of the subscription type, including a disconnected one. */
 const hasPersonalSubscriptionAccount$ = command(
@@ -78,13 +64,18 @@ const capturedPin$ = command(
     args: {
       readonly orgId: string;
       readonly userId: string;
-      readonly catalog: ModelCatalog;
+      readonly routing: ModelRouting;
       readonly selectedModel: string;
-      readonly selected: ModelFirstPin | ReturnType<typeof badRequestMessage>;
     },
     signal: AbortSignal,
   ): Promise<ModelFirstPin | ReturnType<typeof badRequestMessage>> => {
-    const { catalog, selectedModel, selected } = args;
+    const { routing, selectedModel } = args;
+    const { catalog } = routing;
+    const selected = resolveModelSelectionPin(
+      routing,
+      selectedModel,
+      "capture",
+    );
     if ("status" in selected) {
       return isReplacedModelSelection(catalog, selectedModel)
         ? badRequestMessage(
@@ -114,7 +105,7 @@ const capturedPin$ = command(
       return subscriptionRequired.response;
     }
     // A retained personal catalog row identifies ownership, not runtime permission.
-    return isUnavailablePersonalCapture(catalog, selected)
+    return selected.kind === "unavailable" && selected.reason === "disabled"
       ? badRequestMessage(
           "The selected personal subscription model is unavailable",
         )
@@ -132,7 +123,8 @@ export const resolveChatInputModelSelection$ = command(
     args: {
       readonly orgId: string;
       readonly userId: string;
-      readonly selectedModel: string | null;
+      readonly selectedModel:
+        string | null | Exclude<ModelFirstPin, { kind: "unavailable" }>;
       readonly codexServiceTier: CodexServiceTier | null;
       readonly modelSettings: ModelSettings;
       readonly reasoningEffort?: ReasoningEffort;
@@ -142,17 +134,11 @@ export const resolveChatInputModelSelection$ = command(
     signal: AbortSignal,
   ) => {
     const { catalog } = args.routing;
-    const selectedModel = args.selectedModel ?? AUTO_SELECTED_MODEL;
-    const selected = resolveModelSelectionPin(
-      args.routing,
-      selectedModel,
-      "capture",
-    );
-    const pin = await set(
-      capturedPin$,
-      { ...args, catalog, selectedModel, selected },
-      signal,
-    );
+    const requested = args.selectedModel ?? AUTO_SELECTED_MODEL;
+    const pin =
+      typeof requested === "string"
+        ? await set(capturedPin$, { ...args, selectedModel: requested }, signal)
+        : requested;
     signal.throwIfAborted();
     if ("status" in pin) {
       return pin;

@@ -277,7 +277,6 @@ export type WorkflowAutomationRunNowResult =
 interface CreateEventAutomationWorkflowContext {
   readonly threadPreparation: WorkflowThreadPreparation;
   readonly workflowId: string;
-  readonly workflowTitle: string;
   readonly automationId?: string;
 }
 
@@ -1408,10 +1407,24 @@ function eventAutomationRowValues(args: {
   };
 }
 
-function workflowThreadCreationCtes(
+function eventThreadPublication(
   db: Db,
-  values: ReturnType<typeof preparedWorkflowThreadValues>,
+  args: InsertEventAutomationArgs | WebhookAutomationCreateArgs,
 ) {
+  const preparation = args.threadPreparation;
+  if (preparation.existingThreadId !== null) {
+    return { threadId: preparation.existingThreadId, writes: [] };
+  }
+  const values = preparedWorkflowThreadValues(
+    {
+      orgId: args.input.orgId,
+      userId: args.input.member.userId,
+      currentTime: args.currentTime,
+    },
+    preparation,
+    randomUUID(),
+  );
+  createdChatThreadFromRow(values);
   const mutation = chatThreadMutation({
     kind: "insert",
     name: "inserted_thread",
@@ -1420,9 +1433,10 @@ function workflowThreadCreationCtes(
     source: sql`FROM accepted_binding WHERE accepted_binding.chat_thread_id = ${values.id}::uuid`,
     events: [{ kind: "created" }],
   });
-  return mutation.clauses.map(({ name, statement }) => {
+  const writes = mutation.clauses.map(({ name, statement }) => {
     return db.$with(name, {}).as(statement);
   });
+  return { threadId: values.id, writes };
 }
 
 // A previously bound chat owns its selection. It can disappear while a
@@ -1488,16 +1502,11 @@ async function insertEventAutomationRowWithThread(
     readonly orgId: string;
     readonly userId: string;
     readonly workflowId: string;
-    readonly workflowTitle: string;
     readonly currentTime: Date;
   },
   eventConnectorId: string | null,
 ) {
-  const values = preparedWorkflowThreadValues(
-    owner,
-    args.threadPreparation,
-    randomUUID(),
-  );
+  const thread = eventThreadPublication(db, args);
   const binding = db.$with("accepted_binding").as(
     db
       .insert(workflowUserAutomationThreads)
@@ -1505,7 +1514,7 @@ async function insertEventAutomationRowWithThread(
         orgId: owner.orgId,
         userId: owner.userId,
         workflowId: owner.workflowId,
-        chatThreadId: args.threadPreparation.existingThreadId ?? values.id,
+        chatThreadId: thread.threadId,
         createdAt: args.currentTime,
         updatedAt: args.currentTime,
       })
@@ -1519,12 +1528,11 @@ async function insertEventAutomationRowWithThread(
         chatThreadId: workflowUserAutomationThreads.chatThreadId,
       }),
   );
-  const threadWrites = workflowThreadCreationCtes(db, values);
   const automation = db
     .$with("inserted_event_automation", observedAutomationColumns())
     .as(eventAutomationPublicationSql(args, eventConnectorId));
   const [result] = await db
-    .with(binding, ...threadWrites, automation)
+    .with(binding, ...thread.writes, automation)
     .select()
     .from(binding)
     .leftJoin(automation, sql`true`);
@@ -1546,7 +1554,6 @@ const insertEventAutomation$ = command(
       orgId: args.input.orgId,
       userId: args.input.member.userId,
       workflowId: args.workflowId,
-      workflowTitle: args.workflowTitle,
       currentTime: args.currentTime,
     };
     const connectorSlug = workflowAutomationAccountConnectorSlug(
@@ -1741,23 +1748,6 @@ function webhookCreationAdmissionPlan(args: WebhookAutomationCreateArgs) {
   return { ...entitlement, workflow };
 }
 
-function webhookThreadPublicationValues(args: WebhookAutomationCreateArgs) {
-  const thread = preparedWorkflowThreadValues(
-    {
-      orgId: args.input.orgId,
-      userId: args.input.member.userId,
-      workflowId: args.workflowId,
-      workflowTitle: args.threadPreparation.title,
-      currentTime: args.currentTime,
-    },
-    args.threadPreparation,
-    randomUUID(),
-  );
-  // The prepared preferences are ordinary inputs. Validate before any write.
-  createdChatThreadFromRow(thread);
-  return thread;
-}
-
 function webhookBindingSource(
   args: WebhookAutomationCreateArgs,
   threadId: string,
@@ -1839,7 +1829,7 @@ function eventAutomationPublicationSql(
   });
   return sql`INSERT INTO ${workflowAutomations} (${sql.join(names, sql`, `)})
     SELECT ${sql.join(parameters, sql`, `)} FROM accepted_binding
-    CROSS JOIN (SELECT count(*) FROM inserted_thread_event) AS event_completion
+    ${args.threadPreparation.existingThreadId === null ? sql`CROSS JOIN (SELECT count(*) FROM inserted_thread_event) AS event_completion` : sql.empty()}
     ${input.eventType === "webhook-received" ? sql.empty() : sql`ON CONFLICT (id) DO NOTHING`}
     RETURNING *, ${workflowAutomations.updatedAt}::text AS observed_updated_at,
       ${workflowAutomations}.xmin::text AS observed_xmin`;
@@ -1881,18 +1871,12 @@ const commitWebhookEventAutomation$ = command(
   ): Promise<AutomationResult> => {
     const db = set(writeDb$);
     const plan = webhookCreationAdmissionPlan(args);
-    const values = webhookThreadPublicationValues(args);
+    const thread = eventThreadPublication(db, args);
     const bindingTable = workflowUserAutomationThreads;
     const binding = db.$with("accepted_binding").as(
       db
         .insert(bindingTable)
-        .select(
-          webhookBindingSource(
-            args,
-            args.threadPreparation.existingThreadId ?? values.id,
-            plan.workflow,
-          ),
-        )
+        .select(webhookBindingSource(args, thread.threadId, plan.workflow))
         .onConflictDoUpdate(
           eventThreadBindingUpdate(
             args.threadPreparation,
@@ -1902,7 +1886,6 @@ const commitWebhookEventAutomation$ = command(
         )
         .returning({ chatThreadId: bindingTable.chatThreadId }),
     );
-    const threadWrites = workflowThreadCreationCtes(db, values);
     const automation = db
       .$with("inserted_webhook_automation", observedAutomationColumns())
       .as(eventAutomationPublicationSql(args));
@@ -1954,7 +1937,7 @@ const commitWebhookEventAutomation$ = command(
         plan.missingEntitlementOrg,
         plan.workflow,
         binding,
-        ...threadWrites,
+        ...thread.writes,
         automation,
         signed,
       )
@@ -2819,7 +2802,7 @@ const createEventAutomationForWorkflow$ = command(
       return threadPreparation;
     }
     const context = {
-      ...workflow,
+      workflowId: workflow.workflowId,
       threadPreparation,
       automationId: input.reviewedTriggerId,
     };

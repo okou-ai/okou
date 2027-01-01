@@ -290,29 +290,42 @@ export interface ExistingChatThread {
   readonly selectedModel: string | null;
   readonly codexServiceTier: CodexServiceTier | null;
 }
-const existingClientThreadSelection = Object.freeze({
-  projectId: chatThreads.projectId,
-  id: chatThreads.id,
-  createdAt: chatThreads.createdAt,
-  title: chatThreads.title,
-  selectedModel: chatThreads.selectedModel,
-  codexServiceTier: chatThreads.codexServiceTier,
-});
-
-function existingClientThreadCondition(args: {
-  readonly clientThreadId: string | undefined;
-  readonly userId: string;
-  readonly orgId: string;
-}) {
-  if (args.clientThreadId === undefined) {
-    return sql`false`;
-  }
-  return and(
-    eq(chatThreads.id, args.clientThreadId),
-    eq(chatThreads.userId, args.userId),
-    chatThreadOrganizationPredicate(args.orgId),
-  );
-}
+/** Read only the caller's committed thread, including a concurrent insert winner. */
+export const findCommittedClientThread$ = command(
+  async (
+    { get },
+    args: {
+      readonly clientThreadId: string | undefined;
+      readonly userId: string;
+      readonly orgId: string;
+    },
+    signal: AbortSignal,
+  ): Promise<ExistingChatThread | undefined> => {
+    if (args.clientThreadId === undefined) {
+      return undefined;
+    }
+    const [thread] = await get(db$)
+      .select({
+        projectId: chatThreads.projectId,
+        id: chatThreads.id,
+        createdAt: chatThreads.createdAt,
+        title: chatThreads.title,
+        selectedModel: chatThreads.selectedModel,
+        codexServiceTier: chatThreads.codexServiceTier,
+      })
+      .from(chatThreads)
+      .where(
+        and(
+          eq(chatThreads.id, args.clientThreadId),
+          eq(chatThreads.userId, args.userId),
+          chatThreadOrganizationPredicate(args.orgId),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return thread ? { kind: "existing", ...thread } : undefined;
+  },
+);
 
 interface CreateChatThreadArgs {
   readonly projectId?: string;
@@ -328,7 +341,6 @@ interface CreateChatThreadArgs {
   readonly workspace?: ChatThreadWorkspace;
   readonly workspaceId?: string | null;
   readonly codexServiceTier: CodexServiceTier | null;
-  readonly committedThread?: ExistingChatThread;
   /** Welcome delivery seeds one immutable message only for the winning INSERT. */
   readonly initialAssistantMessage?: string;
   readonly replayExisting?: false;
@@ -437,9 +449,6 @@ function createdChatRelation(args: CreateChatThreadArgs) {
 export const createChatThread$ = command(
   async ({ get, set }, args: CreateChatThreadArgs, signal: AbortSignal) => {
     signal.throwIfAborted();
-    if (args.committedThread) {
-      return args.committedThread;
-    }
     const readDb = get(db$);
     const plan = ordinaryChatThreadInsertPlan(args);
     const [read] = await readDb
@@ -474,14 +483,9 @@ export const createChatThread$ = command(
     if (canReplayClientThread(args)) {
       // A conflicting INSERT may have waited for an uncommitted winner.
       // Read again after that statement; its initial snapshot cannot replay it.
-      const [existing] = await readDb
-        .select(existingClientThreadSelection)
-        .from(chatThreads)
-        .where(existingClientThreadCondition(args))
-        .limit(1);
-      signal.throwIfAborted();
+      const existing = await set(findCommittedClientThread$, args, signal);
       if (existing) {
-        return { kind: "existing" as const, ...existing };
+        return existing;
       }
     }
     return { kind: "client_thread_conflict" as const };

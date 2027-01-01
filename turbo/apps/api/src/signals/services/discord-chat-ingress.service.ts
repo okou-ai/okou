@@ -1,9 +1,7 @@
+import { loadIntegrationThreadDefaults$ } from "./integration-chat-thread-publication";
 import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { writeDb$ } from "../external/db";
-import {
-  loadNewChatThreadDefaults$,
-  type NewChatThreadDefaults,
-} from "./chat-thread-defaults.service";
+import type { NewChatThreadDefaults } from "./chat-thread-defaults.service";
 import { createHash, randomUUID } from "node:crypto";
 import { explicitModelSettings } from "@okouai/core/auto-run-model";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
@@ -433,10 +431,13 @@ export const ensureCanonicalDiscordChatThreadRoute$ = command(
     { set },
     args: CanonicalDiscordChatThreadRouteArgs,
     signal: AbortSignal,
-  ): Promise<DiscordChatThreadRouteBinding | undefined> => {
+  ): Promise<DiscordChatThreadRouteBinding | null | undefined> => {
     const db = set(writeDb$);
-    const { defaults } = await set(loadNewChatThreadDefaults$, args, signal);
+    const defaults = await set(loadIntegrationThreadDefaults$, args, signal);
     signal.throwIfAborted();
+    if (!defaults) {
+      return null;
+    }
     let result = canonicalRouteResult(
       parseRawRows(
         canonicalRouteResultSchema,

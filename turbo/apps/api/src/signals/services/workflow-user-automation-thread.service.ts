@@ -19,16 +19,15 @@ import { command } from "ccstate";
 import { randomUUID } from "node:crypto";
 import { db$, writeDb$ } from "../external/db";
 
-import { isUnavailablePersonalPin } from "./model-selection.service";
-
 const log = logger("WorkflowAutomationThread");
 
-export interface WorkflowThreadPreparation {
-  readonly hidden: boolean;
-  readonly initialModel: NewChatThreadDefaults;
+export interface NewWorkflowThread {
+  readonly existingThreadId: null;
   readonly title: string;
-  readonly existingThreadId: string | null;
+  readonly initialModel: NewChatThreadDefaults;
 }
+export type WorkflowThreadPreparation =
+  { readonly existingThreadId: string } | NewWorkflowThread;
 
 type WorkflowThreadDefaults = WorkflowUserAutomationThreadOwner & {
   readonly workflowTitle: string;
@@ -78,32 +77,47 @@ export const prepareWorkflowUserAutomationThread$ = command(
     | { readonly kind: "conflict"; readonly message: string }
   > => {
     const db = set(writeDb$);
-    const [[context], { defaults: initialModel }] = await Promise.all([
-      db
-        .select({
-          officialDefinitionName: workflows.officialDefinitionName,
-          chatThreadId: workflowUserAutomationThreads.chatThreadId,
-        })
-        .from(workflows)
-        .leftJoin(
-          workflowUserAutomationThreads,
-          workflowUserAutomationThreadOwnerCondition(args),
-        )
-        .where(
-          and(
-            eq(workflows.orgId, args.orgId),
-            eq(workflows.id, args.workflowId),
-          ),
-        )
-        .limit(1),
-      set(loadNewChatThreadDefaults$, args, signal),
-    ]);
+    const [context] = await db
+      .select({
+        officialDefinitionName: workflows.officialDefinitionName,
+        chatThreadId: workflowUserAutomationThreads.chatThreadId,
+      })
+      .from(workflows)
+      .leftJoin(
+        workflowUserAutomationThreads,
+        workflowUserAutomationThreadOwnerCondition(args),
+      )
+      .where(
+        and(eq(workflows.orgId, args.orgId), eq(workflows.id, args.workflowId)),
+      )
+      .limit(1);
     signal.throwIfAborted();
     if (context && context.officialDefinitionName !== null) {
       throw new Error(RETIRED_WORKFLOW_RUN_MESSAGE);
     }
-    const existingThreadId = context?.chatThreadId ?? null;
-    if (!existingThreadId && isUnavailablePersonalPin(initialModel)) {
+    if (context?.chatThreadId) {
+      return { existingThreadId: context.chatThreadId };
+    }
+    return await set(prepareNewWorkflowThread$, args, signal);
+  },
+);
+
+/** A copied workflow has no binding to look up. */
+export const prepareNewWorkflowThread$ = command(
+  async (
+    { set },
+    args: Pick<WorkflowThreadDefaults, "orgId" | "userId" | "workflowTitle">,
+    signal: AbortSignal,
+  ): Promise<
+    NewWorkflowThread | { readonly kind: "conflict"; readonly message: string }
+  > => {
+    const { defaults: initialModel } = await set(
+      loadNewChatThreadDefaults$,
+      args,
+      signal,
+    );
+    signal.throwIfAborted();
+    if ("status" in initialModel) {
       return {
         kind: "conflict",
         message:
@@ -112,9 +126,8 @@ export const prepareWorkflowUserAutomationThread$ = command(
     }
     return {
       title: args.workflowTitle,
-      hidden: false,
       initialModel,
-      existingThreadId,
+      existingThreadId: null,
     };
   },
 );
@@ -124,14 +137,14 @@ interface WorkflowThreadOwner extends WorkflowThreadDefaults {
 }
 
 export function preparedWorkflowThreadValues(
-  args: WorkflowThreadOwner,
-  preparation: WorkflowThreadPreparation,
+  args: Pick<WorkflowThreadOwner, "orgId" | "userId" | "currentTime">,
+  preparation: NewWorkflowThread,
   threadId: string,
 ) {
   const pin = preparation.initialModel;
   return {
     id: threadId,
-    hidden: preparation.hidden,
+    hidden: false,
     userId: args.userId,
     orgId: args.orgId,
     title: preparation.title,
@@ -157,7 +170,7 @@ export const ensureWorkflowUserAutomationThread$ = command(
     if ("kind" in preparation) {
       return preparation;
     }
-    if (preparation.existingThreadId) {
+    if (preparation.existingThreadId !== null) {
       return preparation.existingThreadId;
     }
     const db = set(writeDb$);
