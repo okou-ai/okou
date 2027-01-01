@@ -93,6 +93,41 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    fun resyncReplacesTheActiveComputerSuggestionAndRejectsItsOldTap() {
+        val input = open()
+        val session = onIdle { compose.activity.sessionModel() }
+        awaitConversation { session.uiState.value.ready != null }
+        val computers = checkNotNull(session.uiState.value.ready?.computers)
+        onIdle { computers.setOpen(open = true, catalogOpen = false, folderPickerOnly = true) }
+        awaitConversation { computers.uiState.value.directoryConfirmedAt != null }
+        onIdle { computers.setOpen(false) }
+
+        input.performClick().performTextInput("@wee")
+        val previous = hasContentDescription("Weekly, Computer")
+        val oldTap = awaitMatch(previous).clickAction()
+        val response = LatchGate()
+        fixture.chats.interceptCommandPath(MentionDevicesPath, "GET") {
+            response.hold()
+            mentionDevices("Weekly Mac", id = CHAT_PERSONAL)
+        }
+        releaseLatches(response.release) {
+            (app.realtimeService as TestRealtimeService).invalidate(ChatChanges(resync = true))
+            awaitConversation { response.started.count == 0L }
+            waitGone(previous)
+            onIdle { assertTrue(oldTap()) }
+            input.assertRawDraft("@wee")
+
+            response.release.signalAndAwait { waitDesc("Weekly Mac, Computer") }
+            node(previous).assertDoesNotExist()
+            desc("Weekly Mac, Computer").performClick()
+            awaitConversation {
+                editor?.uiState?.value?.mentions(newChat)?.singleOrNull()?.target ==
+                    ComposerMentionTarget.Computer(CHAT_PERSONAL, "Weekly Mac")
+            }
+        }
+    }
+
+    @Test
     fun aLateDirectoryResponseCannotSupplyAnotherWorkspace() {
         val response = LatchGate()
         val finished = CountDownLatch(1)
