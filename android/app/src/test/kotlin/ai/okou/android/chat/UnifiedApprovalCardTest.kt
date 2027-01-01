@@ -361,8 +361,8 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             val approve = text("Allow").clickAction()
             compose.runOnIdle {
                 assertTrue(cards.showMailReview(mail))
-                open()
-                approve()
+                assertTrue(open())
+                assertTrue(approve())
             }
             compose.runOnIdle {
                 assertTrue(cards.closeMailReview(mail))
@@ -419,7 +419,7 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             compose.runOnIdle { interactive.value = true }
             compose.waitForCardText("Action unavailable")
             waitGone(hasTestTag(ConversationApprovalSheetTag))
-            compose.runOnIdle { deny() }
+            compose.runOnIdle { assertTrue(deny()) }
             tag("chat-action-card").performClick()
             compose.waitForCardText("Verified request")
             compose.openApproval("chat-action-card")
@@ -440,7 +440,7 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             val deny = compose.onApprovalText("Deny").clickAction()
             compose.runOnIdle {
                 cards.onConversationChanged("another-chat")
-                deny()
+                assertTrue(deny())
             }
             waitGone(hasTestTag(ConversationApprovalSheetTag))
             compose.runOnIdle { cards.onConversationChanged(thread) }
