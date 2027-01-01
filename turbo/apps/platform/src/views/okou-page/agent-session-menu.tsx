@@ -22,7 +22,7 @@ import {
   DropdownMenuLabel,
 } from "@okouai/ui";
 import { NodeActions } from "./remote-node-actions.tsx";
-import { useDeviceAccessTime } from "./device-access-expiry.tsx";
+import { now } from "../../lib/time.ts";
 import { SIDEBAR_MENU_REVEAL_CLASS } from "./sidebar-surface.ts";
 import {
   remoteDeviceDirectory$,
@@ -307,7 +307,7 @@ function AgentDeviceActions({
   readonly session: AgentSessionSignals;
 }) {
   const directory = useLoadable(remoteDeviceDirectory$);
-  const time = useDeviceAccessTime();
+  const time = now();
   const open = useSet(openPanelRemote$);
   if (directory.state !== "hasData") {
     return null;

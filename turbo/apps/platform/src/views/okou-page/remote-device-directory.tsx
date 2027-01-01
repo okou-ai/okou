@@ -1,4 +1,4 @@
-import { useDeviceAccessTime } from "./device-access-expiry.tsx";
+import { now } from "../../lib/time.ts";
 import { ApiError } from "../../lib/api-error.ts";
 import { computersPagePresence } from "../../signals/okou-page/settings/connector-directory-route.ts";
 import type { RemoteDeviceRow } from "@okouai/api-contracts/contracts/remote-device-sync";
@@ -1800,7 +1800,7 @@ export function RemoteDeviceDirectory() {
   const onlineMap = useGet(computersPagePresence.onlineMap$);
   const search = useGet(connectorsSearch$);
   const term = search.trim().toLocaleLowerCase();
-  const time = useDeviceAccessTime();
+  const time = now();
   const {
     ownedLive,
     ownedLoad,
@@ -1972,7 +1972,7 @@ function SelectedRemoteDevice({
   readonly connection?: PairedConnection;
 }) {
   const { t } = useTranslation();
-  const time = useDeviceAccessTime();
+  const time = now();
   const id = useGet(selectedRemoteDeviceId$);
   const closeDevice = useSet(closeDeviceDetails$);
   const back = useSet(closeRemoteResource$);

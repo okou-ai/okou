@@ -1,4 +1,4 @@
-import { useDeviceAccessTime } from "./device-access-expiry.tsx";
+import { now } from "../../lib/time.ts";
 import { accessDurations } from "@okouai/api-contracts/validators/computer-access";
 import { allowDurationMenuLabel } from "../computer-access-duration.ts";
 import type {
@@ -101,7 +101,7 @@ export function ServiceChoices({
   const signal = useViewSignal();
   const pending = useGet(remoteDeviceAccessPending$).has(device.id);
   const save = useSet(updateRemoteDeviceAccess$);
-  const time = useDeviceAccessTime();
+  const time = now();
   const policy = controlPolicy(device.services ?? [], time);
   if (!policy) {
     return null;
@@ -223,7 +223,7 @@ export function ServiceMenu({
   device,
   trigger,
 }: DeviceProps & { readonly trigger: React.ReactElement }) {
-  const time = useDeviceAccessTime();
+  const time = now();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -283,7 +283,7 @@ export function ServicePermissionButton({
 }
 
 export function ServicePolicyControl({ device }: DeviceProps) {
-  const time = useDeviceAccessTime();
+  const time = now();
   return (
     <ServiceMenu
       device={device}

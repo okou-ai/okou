@@ -21,7 +21,7 @@ import {
   DEFAULT_IMAGE_MODEL,
   type ImageModel,
 } from "@okouai/core/image-model-catalog";
-import { command, computed, state, type Command } from "ccstate";
+import { command, computed, state } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { modelsV2Contract } from "@okouai/api-contracts/client/models";
@@ -34,42 +34,11 @@ const reloadSubscriptions$ = state(0);
 export const subscriptionReload$ = computed((get) => {
   return get(reloadSubscriptions$);
 });
-// Only the open Models section needs to replace its local reset deadline
-// when a push or an account action invalidates the subscription snapshot.
-const usageClock$ = state<{
-  readonly schedule$: Command<void, [AbortSignal]>;
-  readonly signal: AbortSignal;
-} | null>(null);
 
-export const observeSubscriptionUsage$ = command(
-  (
-    { get, set },
-    schedule$: Command<void, [AbortSignal]>,
-    signal: AbortSignal,
-  ) => {
-    signal.throwIfAborted();
-    set(usageClock$, { schedule$, signal });
-    signal.addEventListener(
-      "abort",
-      () => {
-        if (get(usageClock$)?.signal === signal) {
-          set(usageClock$, null);
-        }
-      },
-      { once: true },
-    );
-    set(schedule$, signal);
-  },
-);
-
-export const invalidateSubscriptions$ = command(({ get, set }) => {
+export const invalidateSubscriptions$ = command(({ set }) => {
   set(reloadSubscriptions$, (value) => {
     return value + 1;
   });
-  const clock = get(usageClock$);
-  if (clock) {
-    set(clock.schedule$, clock.signal);
-  }
 });
 
 const refreshedUserModels$ = state<{

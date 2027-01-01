@@ -4,9 +4,7 @@ import { customOverview$ } from "./connector-overview.ts";
 import { localConnectorAccounts$ } from "../connector-directory.ts";
 import type { ConnectorDirectoryRow } from "@okouai/api-contracts/contracts/connector-sync";
 import { connectorAccountTargetKey } from "@okouai/api-contracts/validators/connector-accounts";
-import { command, computed, state } from "ccstate";
-import { timeout } from "signal-timers";
-import { now } from "../../lib/time.ts";
+import { command, computed } from "ccstate";
 import { isIntegrationManagedCustomConnector } from "@okouai/api-contracts/validators/custom-connectors";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
 import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
@@ -32,7 +30,7 @@ import {
   updateSidebarSearchParams$,
   navigatePanel$,
 } from "../route.ts";
-import { onDomEventFn, onRef } from "../utils.ts";
+import { onDomEventFn } from "../utils.ts";
 import {
   hasDrawerTrigger,
   showChatSidebar$,
@@ -127,29 +125,6 @@ export const directoryFilters = {
 
 type DirectoryFilter =
   (typeof directoryFilters)[keyof typeof directoryFilters][number];
-
-// A visible grant can expire without a directory update. Only its marker
-// owns a timer, so hiding the list or replacing the grant cancels the wakeup.
-const lastDeviceExpiry$ = state(0);
-export const deviceAccessExpiry$ = computed((get) => {
-  return get(lastDeviceExpiry$);
-});
-
-export const mountDeviceExpiry$ = onRef(
-  command(({ set }, marker: HTMLElement, signal: AbortSignal) => {
-    const expiresAt = Date.parse(marker.dataset.expiresAt!);
-    function schedule() {
-      const remaining = expiresAt - now();
-      if (remaining <= 0) {
-        set(lastDeviceExpiry$, expiresAt);
-        return;
-      }
-      // 30-day grants exceed the maximum browser timeout.
-      timeout(schedule, Math.min(remaining, 2_147_483_647), { signal });
-    }
-    schedule();
-  }),
-);
 
 export const directorySearch$ = computed((get) => {
   return get(sidebarSearchParams$).get("sb_search") ?? "";

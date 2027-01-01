@@ -51,6 +51,7 @@ import {
   confirmSettingsCodexUsageReset$,
   confirmPersonalAccountDisconnect$,
   personalAccountDisconnectDialog$,
+  projectSettingsUsage,
   type SettingsAccount,
   settingsProviders$,
   setPersonalAccountDisconnectDialog$,
@@ -126,7 +127,14 @@ function OAuthAccountGroupsSection() {
       />
     );
   }
-  const groups = personalAccountGroups(providersLoadable.data, features);
+  const { globalReset, subscriptions, ...rest } = providersLoadable.data;
+  const groups = personalAccountGroups(
+    {
+      ...rest,
+      subscriptions: projectSettingsUsage(subscriptions, globalReset, now()),
+    },
+    features,
+  );
 
   const signIn: SignIn = (type, accountId) => {
     detach(

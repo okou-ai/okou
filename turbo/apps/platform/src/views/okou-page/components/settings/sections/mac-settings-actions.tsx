@@ -16,7 +16,7 @@ import type {
   ChromeStopRequest,
   DesktopComputer,
 } from "../../../../../lib/desktop-chat.ts";
-import { useDeviceAccessTime } from "../../../device-access-expiry.tsx";
+import { now } from "../../../../../lib/time.ts";
 import {
   applyMacSetting$,
   thisMac$,
@@ -109,7 +109,7 @@ export function MacAccessMenu({
 }) {
   const { t } = useTranslation();
   const directory = useLoadable(remoteDeviceDirectory$);
-  const time = useDeviceAccessTime();
+  const time = now();
   const retry = useSet(invalidateRemoteDeviceDirectory$);
   const device =
     directory.state === "hasData"

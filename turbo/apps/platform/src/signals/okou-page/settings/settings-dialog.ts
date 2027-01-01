@@ -1,8 +1,4 @@
-import { observeSubscriptionUsage$ } from "../../external/user-models.ts";
-import {
-  scheduleUsageResets$,
-  watchCodexResets$,
-} from "./personal-model-providers.ts";
+import { watchCodexResets$ } from "./personal-model-providers.ts";
 import { setupMyInstructions$ } from "../../my-okou.ts";
 import {
   clearAuditParams,
@@ -224,7 +220,6 @@ const enterSection$ = command(async ({ get, set }, signal: AbortSignal) => {
   } else if (section === "access-history") {
     set(refreshAuditHistory$);
   } else if (section === "model") {
-    set(observeSubscriptionUsage$, scheduleUsageResets$, sectionSignal);
     set(watchCodexResets$, sectionSignal);
   } else if (section === "skills") {
     set(reloadWorkflowData$);

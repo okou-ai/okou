@@ -749,53 +749,6 @@ test("Models shows remaining percentages inline and opens exact quota and credit
   ).toBeEnabled();
 });
 
-test("Models updates the open quota ring at reset without another usage report", async () => {
-  const resetAt = "2026-03-21T14:31:00.000Z";
-  mockNow(Date.parse(resetAt) - 50, context.signal);
-  const weekly = { ...usageWindow(74.9, 604_800), resetAt: expiry };
-  const member = personalAccount("Claude", 1, {
-    type: "antigravity",
-    planType: "ultra",
-    subscriptionUsage: {
-      fiveHour: { ...usageWindow(0, 18_000), resetAt },
-      weekly,
-    },
-    subscriptionUsageCachedAt: march,
-  });
-  context.mocks.data.personalModelProviders([member]);
-  await models();
-  const group = await providerGroup("Google AI");
-  const row = within(await group.findByTestId("oauth-account-" + member.id));
-  await row.findByText("0%");
-
-  mockNow(new Date(resetAt), context.signal);
-  await row.findByText("100%");
-  expect(
-    row.getByRole("progressbar", { name: /5h remaining/u }),
-  ).toHaveAttribute("aria-valuenow", "100");
-  expect(row.getByText("74.9%")).toBeInTheDocument();
-
-  // A report overrides the estimate and brings the next deadline forward
-  // from the weekly reset, without closing the section.
-  const nextReset = "2026-03-21T19:31:00.000Z";
-  mockNow(Date.parse(nextReset) - 50, context.signal);
-  context.mocks.data.personalModelProviders([
-    {
-      ...member,
-      subscriptionUsageCachedAt: resetAt,
-      subscriptionUsage: {
-        fiveHour: { ...usageWindow(93, 18_000), resetAt: nextReset },
-        weekly,
-      },
-    },
-  ]);
-  context.mocks.ably.trigger("runModelsChanged");
-  await row.findByText("93%");
-  mockNow(new Date(nextReset), context.signal);
-  await row.findByText("100%");
-  expect(row.getByText("74.9%")).toBeInTheDocument();
-});
-
 test("Reopening Models after a 5h reset shows the full ring until a new report arrives", async () => {
   const resetAt = "2026-03-21T14:31:00.000Z";
   mockNow(Date.parse(resetAt) - 50, context.signal);
