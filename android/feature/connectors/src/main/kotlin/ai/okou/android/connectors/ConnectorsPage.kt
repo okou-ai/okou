@@ -1098,12 +1098,12 @@ fun ConnectorUiState.connectorCatalog(
             else if (scope == ConnectorDirectoryScope.All) add(browse)
         }
     val pending = reads.any { it.data == null && it.failure == null }
-    // On the unfiltered landing page only custom definitions can still be missing here.
+    // Pending custom definitions cannot change resolved built-ins. Only All needs discovery.
     val builtinsReady =
-        scope == ConnectorDirectoryScope.All &&
-            filter == null &&
+        filter == null &&
             connected.data != null &&
-            browse.data != null
+            (scope == ConnectorDirectoryScope.Connected ||
+                (scope == ConnectorDirectoryScope.All && browse.data != null))
     return ConnectorCatalog(
         matches =
             if (pending && !includePartial && !builtinsReady) null

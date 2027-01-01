@@ -98,34 +98,52 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
         return initial.copy(accounts = initial.accounts.copy(upserts = listOf(row)))
     }
 
+    private fun ConnectorApiFixture.addConnectedAcme(): ConnectorTarget.Custom {
+        val id = "10339436-aeed-463a-ad85-8d7a39b54aeb"
+        addCustomConnector(FixtureCustomConnector(id, "_acme", "Acme"))
+        addCustomAccount("f76c160f-97b6-4e52-a2bb-026924f254b8", id)
+        return ConnectorTarget.Custom(id)
+    }
+
     @Test
-    fun savedAccountsKeepTheDiscoveredNameAndIconUntilOverviewArrives() =
+    fun savedServicesStayVisibleAsOverviewAndCustomDefinitionsArrive() =
         withSingleThreadMainModel { fixture, model ->
             fixture.service.directory.install(savedCalendar())
-            withLatch({
-                fixture.overviewReplyGate = it
-                fixture.customConnectorsReplyGate = it
-            }) { gate ->
-                model.setOpen(true)
-                val saved = model.await { it.browse.data != null }
-                assertNull(saved.customConnectors.data)
-                val catalog = saved.connectorCatalog(ConnectorDirectoryScope.All, null, "")
-                assertTrue(catalog.pending)
-                val sections = checkNotNull(catalog.sections)
-                val calendar = sections.connected.single()
-                assertEquals("Google Calendar", calendar.name)
-                assertNotNull(calendar.icon)
-                assertFalse(sections.discover.any { it.slug == CONNECTOR_CALENDAR })
-                gate.countDown()
-                val live = model.await { it.connected.confirmedAt != null }
-                assertEquals(
-                    calendar,
-                    live
-                        .connectorCatalog(ConnectorDirectoryScope.All, null, "")
-                        .sections
-                        ?.connected
-                        ?.single(),
-                )
+            val target = fixture.addConnectedAcme()
+            withLatch({ fixture.customConnectorsReplyGate = it }) { definitions ->
+                withLatch({ fixture.overviewReplyGate = it }) { overview ->
+                    model.setOpen(true)
+                    val saved = model.await { it.browse.data != null }
+                    val all = saved.connectorCatalog(ConnectorDirectoryScope.All, null, "")
+                    val sections = checkNotNull(all.sections)
+                    val calendar = sections.connected.single()
+                    assertEquals("Google Calendar", calendar.name)
+                    assertNotNull(calendar.icon)
+                    assertFalse(sections.discover.any { it.slug == CONNECTOR_CALENDAR })
+
+                    overview.countDown()
+                    val branded = model.await { it.connected.confirmedAt != null }
+                    assertNotNull(branded.connected.data?.get(target))
+                    assertNull(branded.customConnectors.data)
+                    for (scope in
+                        listOf(ConnectorDirectoryScope.All, ConnectorDirectoryScope.Connected)) {
+                        for (state in listOf(saved, branded)) {
+                            val catalog = state.connectorCatalog(scope, null, "")
+                            assertTrue(catalog.pending)
+                            assertEquals(listOf(calendar), catalog.sections?.connected)
+                        }
+                    }
+
+                    definitions.countDown()
+                    val live = model.await { it.customConnectors.data != null }
+                    val complete =
+                        live.connectorCatalog(ConnectorDirectoryScope.Connected, null, "")
+                    assertFalse(complete.pending)
+                    assertEquals(
+                        listOf("Acme", "Google Calendar"),
+                        complete.sections?.connected?.map { it.name },
+                    )
+                }
             }
         }
 
@@ -149,10 +167,8 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
     @Test
     fun emptyBuiltinSnapshotWaitsForCustomMembershipBeforeShowingEmptyOrUnconnected() =
         withSingleThreadMainModel { fixture, model ->
-            val id = "10339436-aeed-463a-ad85-8d7a39b54aeb"
             fixture.clearAccounts()
-            fixture.addCustomConnector(FixtureCustomConnector(id, "_acme", "Acme"))
-            fixture.addCustomAccount("f76c160f-97b6-4e52-a2bb-026924f254b8", id)
+            val target = fixture.addConnectedAcme()
             fixture.service.directory.install(
                 initial.copy(accounts = initial.accounts.copy(upserts = emptyList())),
             )
@@ -164,7 +180,6 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
                 val connected = saved.connectorCatalog(ConnectorDirectoryScope.Connected, null, "")
                 assertTrue(connected.pending)
                 assertNull(connected.sections)
-                val target = ConnectorTarget.Custom(id)
                 val failed =
                     saved.copy(
                         connected = saved.connected.copy(failure = ConnectorReadFailure.Network),
