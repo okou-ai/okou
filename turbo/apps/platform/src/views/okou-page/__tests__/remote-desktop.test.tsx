@@ -54,6 +54,10 @@ import {
 import { initSentry } from "../../../lib/sentry.ts";
 import { mockMonotonicNow, mockNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  agentSessionUnavailableImg,
+  deviceOfflineImg,
+} from "../platform-assets.ts";
 import terminalStyles from "./terminal-stream-fixture.css?inline";
 
 // The headless DOM cannot mount Ghostty's WASM canvas. Keep session
@@ -4049,6 +4053,175 @@ test("device panel Local agents shows coding agents alongside ended sessions and
     name: "demo",
     cwd: "/projects/demo",
   });
+});
+
+test.each([true, false])(
+  "duplicate agent session name shows illustration, reason, and reopens launcher with draft preserved (explicit reason %s)",
+  async (explicitReason) => {
+    const deviceId = crypto.randomUUID();
+    mockDevice(deviceId, false, true);
+    context.mocks.browser.secureContext();
+    context.mocks.browser.visibilityState("visible");
+    const requests: unknown[] = [];
+    const endedBook = {
+      name: "book",
+      agent: "codex" as const,
+      cwd: "/Users/pw/book",
+      state: "ended" as const,
+      resumable: true,
+    };
+    const { disconnected } = arrangeDesktop({
+      ids: [],
+      requests,
+      agent: true,
+      async agentReply(request, publish) {
+        if (request.type === "list") {
+          await publish({
+            type: "agents",
+            canInstall: true,
+            agents: ["codex", "claude"],
+            sessions: [endedBook],
+          });
+          return;
+        }
+        if (request.type === "start" && "name" in request) {
+          if (request.name === "book") {
+            await publish(
+              explicitReason
+                ? { type: "unavailable", reason: "alreadyExists" }
+                : { type: "unavailable" },
+            );
+            await publish({
+              type: "agents",
+              canInstall: true,
+              agents: ["codex", "claude"],
+              sessions: [endedBook],
+            });
+            return;
+          }
+          await replyToAgent(request, publish);
+          await publish({
+            type: "agents",
+            canInstall: true,
+            agents: ["codex", "claude"],
+            sessions: [
+              endedBook,
+              {
+                name: String(request.name),
+                agent: "claude",
+                cwd: "/Users/pw/book",
+                state: "idle",
+                resumable: true,
+              },
+            ],
+          });
+        }
+      },
+    });
+    await setupPage({
+      context,
+      path: `/computers?pnl_type=node&pnl_tool=agent&pnl_deviceId=${deviceId}`,
+    });
+    const panel = await screen.findByRole("region", { name: "Build Mac" });
+    await within(panel).findByText("Ended agent sessions (1)");
+    click(await findFastControl("button", "New agent session", panel));
+    const dialog = await screen.findByRole("dialog", {
+      name: "New agent session",
+    });
+    click(within(dialog).getByRole("radio", { name: /Claude Code/ }));
+    await fill(
+      within(dialog).getByLabelText("Working folder"),
+      "/Users/pw/book",
+    );
+    const nameInput = within(dialog).getByLabelText(/^Session name/);
+    expect(nameInput).toHaveAttribute("placeholder", "book-2");
+    await fill(nameInput, "book");
+    click(await findFastControl("button", "Start session", dialog));
+
+    await within(panel).findByText(
+      "A session named “book” already exists on this computer.",
+    );
+    expect(panel.querySelector("img")).toHaveAttribute(
+      "src",
+      agentSessionUnavailableImg,
+    );
+    expect(queryFastControl("button", "Reconnect", panel)).toBeNull();
+    click(await findFastControl("button", "Choose another name", panel));
+
+    const reopened = await screen.findByRole("dialog", {
+      name: "New agent session",
+    });
+    expect(
+      within(reopened).getByRole("radio", { name: /Claude Code/ }),
+    ).toBeChecked();
+    expect(within(reopened).getByLabelText("Working folder")).toHaveValue(
+      "/Users/pw/book",
+    );
+    const reopenedName = within(reopened).getByLabelText(/^Session name/);
+    expect(reopenedName).toHaveValue("");
+    expect(reopenedName).toHaveAttribute("placeholder", "book-2");
+    expect(reopenedName).toHaveFocus();
+    click(await findFastControl("button", "Start session", reopened));
+    await screen.findByLabelText("Terminal input");
+    expect(disconnected.size).toBe(0);
+    expect(requests).toContainEqual({
+      type: "start",
+      agent: "claude",
+      name: "book-2",
+      cwd: "/Users/pw/book",
+    });
+  },
+);
+
+test("unavailable agent session Back to Agent sessions returns to list without reconnecting stream", async () => {
+  const deviceId = crypto.randomUUID();
+  mockDevice(deviceId, false, true);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const requests: unknown[] = [];
+  const { disconnected, disconnect } = arrangeDesktop({
+    ids: [],
+    requests,
+    agent: true,
+    async agentReply(request, publish) {
+      if (request.type === "list") {
+        await publish({
+          type: "agents",
+          canInstall: true,
+          agents: ["codex"],
+          sessions: [
+            {
+              name: "book",
+              agent: "codex",
+              cwd: "/Users/pw/book",
+              state: "ended",
+              resumable: true,
+            },
+          ],
+        });
+      }
+    },
+  });
+  await setupPage({
+    context,
+    path: `/computers?pnl_type=node&pnl_tool=agent&pnl_deviceId=${deviceId}&pnl_agentSession=missing`,
+  });
+  const panel = await screen.findByRole("region", { name: "Build Mac" });
+  await within(panel).findByText(
+    "Couldn’t open this agent session. Check its status in Agent sessions before trying again.",
+  );
+  expect(panel.querySelector("img")).toHaveAttribute(
+    "src",
+    agentSessionUnavailableImg,
+  );
+  click(await findFastControl("button", "Back to Agent sessions", panel));
+  await within(panel).findByText("Ended agent sessions (1)");
+  expect(disconnected.size).toBe(0);
+  expect(requests).toStrictEqual([{ type: "list" }]);
+
+  disconnect();
+  await findFastControl("button", "Reconnect", panel);
+  expect(panel.querySelector("img")).toHaveAttribute("src", deviceOfflineImg);
 });
 
 test("device panel with zero installed CLIs and ended sessions shows Set up agent on Dashboard and keeps New session enabled", async () => {

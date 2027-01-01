@@ -590,7 +590,13 @@ async fn serve_tools(
                     Ok(None) => write_json(&mut out, &json!({"type":"stopped"})).await?,
                     Err(err) => {
                         tracing::warn!(%err, "Local agent operation unavailable");
-                        write_json(&mut out, &json!({"type":"unavailable"})).await?;
+                        let payload = match err.kind() {
+                            io::ErrorKind::AlreadyExists => {
+                                json!({"type":"unavailable","reason":"alreadyExists"})
+                            }
+                            _ => json!({"type":"unavailable"}),
+                        };
+                        write_json(&mut out, &payload).await?;
                     }
                 }
                 if !attach || viewer.is_none() {
@@ -903,6 +909,53 @@ esac
         assert!(tools.target("absent").await.is_err());
         for invalid in ["t", "t0", "t1a", "t1l", "box/t7", "--help", "name"] {
             assert!(!local_address(invalid));
+        }
+    }
+
+    #[tokio::test]
+    async fn duplicate_session_name_reports_already_exists_reason() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let tools = install_tools(dir);
+        let project = dir.join("book");
+        fs::create_dir(&project).unwrap();
+        fs::write(
+            dir.join("history"),
+            json!({"book": {"agent": "codex", "cwd": project}}).to_string(),
+        )
+        .unwrap();
+        let directories = crate::directories::DirectoryBrowser::new(dir.to_owned());
+        let agents = Events::default();
+        let (mut client, server) = tokio::io::duplex(65536);
+        let verify = async {
+            write_json(
+                &mut client,
+                &json!({"type":"start","agent":"codex","name":"book","cwd":"~/book"}),
+            )
+            .await
+            .unwrap();
+            let duplicate: Value = read_json(&mut client).await.unwrap();
+            assert_eq!(
+                duplicate,
+                json!({"type":"unavailable","reason":"alreadyExists"})
+            );
+            let catalog: Value = read_json(&mut client).await.unwrap();
+            assert_eq!(catalog["type"], "agents");
+
+            write_json(
+                &mut client,
+                &json!({"type":"start","agent":"codex","name":"fresh","cwd":"~/missing"}),
+            )
+            .await
+            .unwrap();
+            let invalid: Value = read_json(&mut client).await.unwrap();
+            assert_eq!(invalid, json!({"type":"unavailable"}));
+            let catalog: Value = read_json(&mut client).await.unwrap();
+            assert_eq!(catalog["type"], "agents");
+        };
+        tokio::select! {
+            result = serve_tools(server, &tools, &directories, &agents, Client::Web) => panic!("stream exited: {result:?}"),
+            result = timeout(Duration::from_secs(5), verify) => result.unwrap(),
         }
     }
 
