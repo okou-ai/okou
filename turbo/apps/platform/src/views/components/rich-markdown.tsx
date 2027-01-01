@@ -1025,7 +1025,11 @@ function MarkdownDivRenderer(props: MarkdownDivProps) {
   // carries the block spacing the paragraph would have had — without it two
   // consecutive cards sit border-to-border.
   if (data?.mediaGallery) {
-    return <ChatMediaGalleryView gallery={data.mediaGallery} />;
+    return (
+      <ChatMediaGalleryView gallery={data.mediaGallery}>
+        {children}
+      </ChatMediaGalleryView>
+    );
   }
   if (data?.workflowRecap) {
     return (

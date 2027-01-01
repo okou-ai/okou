@@ -200,7 +200,7 @@ data class MarkdownMediaItem(
     val focusKey: String,
     val imageRatio: Double? = null,
     val layout: MarkdownImageLayout = MarkdownImageLayout.Gallery,
-    val caption: String? = null,
+    val caption: AnnotatedString? = null,
 )
 
 class MarkdownEmbedSlots(

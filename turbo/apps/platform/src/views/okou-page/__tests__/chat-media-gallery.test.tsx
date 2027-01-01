@@ -626,12 +626,13 @@ test("ordinary titles and invalid sizes never split a legacy gallery", async () 
   ).resolves.toBeVisible();
 });
 
-test("marked rows show the image beside its own title and description", async () => {
+test("marked rows show the image beside its own title and rich description", async () => {
   await reply(
     [
       `![Style](<${prefix}style.png> "image_list 600x600") Use soft light.`,
-      `![Shape](<${prefix}shape.png> "image_list") Keep a clear outline.`,
-      `![Evidence](<${prefix}e.png> "image_list") See [details](${prefix}notes.pdf)`,
+      `![Shape](<${prefix}shape.png> "image_list") Keep \`1 ...\` and **clear** outline.`,
+      `![Evidence](<${prefix}e.png> "image_list") See [details](${prefix}notes.pdf).`,
+      `![Mixed](<${prefix}m.png> "image_list") Compare ![Other](<${prefix}o.png>).`,
     ].join("\n\n"),
   );
   const first = await screen.findByRole("img", { name: "Style" });
@@ -642,12 +643,24 @@ test("marked rows show the image beside its own title and description", async ()
   expect(screen.getByText("Use soft light.")).toAppearBefore(
     screen.getByText("Shape"),
   );
-  expect(screen.getByText("Keep a clear outline.")).toBeVisible();
+  const shapeImg = await screen.findByRole("img", { name: "Shape" });
+  expect(shapeImg.closest("a")).toHaveAttribute("href", prefix + "shape.png");
+  expect(screen.getByText("1 ...").tagName).toBe("CODE");
+  expect(screen.getByText("clear").tagName).toBe("STRONG");
+
+  const evidenceImg = await screen.findByRole("img", { name: "Evidence" });
+  expect(evidenceImg.closest("a")).toHaveAttribute("href", prefix + "e.png");
+  expect(screen.getByText("Evidence")).toAppearBefore(
+    getAction("link", "details"),
+  );
   expect(getAction("link", "details")).toHaveAttribute(
     "href",
     prefix + "notes.pdf",
   );
-  expect(getAction("link", "Evidence")).toBeVisible();
+
+  // A second image in the same paragraph stays inline rather than being consumed as a caption.
+  expect(getAction("link", "Mixed")).toHaveAttribute("href", prefix + "m.png");
+  expect(getAction("link", "Other")).toHaveAttribute("href", prefix + "o.png");
 });
 
 test("comparison grids show all sizes together and stop before a normal gallery", async () => {

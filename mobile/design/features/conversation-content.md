@@ -256,8 +256,9 @@ keeping a linked image's own tile and destination.
 
 - For comparisons use the title `"image_grid WxH"` on each preview paragraph,
   wrapping at three columns on phones. For `![Title](<url> "image_list WxH")
-  Description` place a square thumbnail beside the title and plain description.
-  Keep rich or linked descriptions inline. Omit the space and dimensions when
+  Description` place a square thumbnail beside the title and rich inline
+  description (preserving inline code, emphasis and links). Keep paragraphs
+  containing additional images inline. Omit the space and dimensions when
   unknown.
 - At equal width split groups when the tallest preview exceeds the shortest
   by more than `10%`. Compare after cropping tall pages. Give unsized images
