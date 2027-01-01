@@ -14,6 +14,23 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.23.0](https://github.com/okou-ai/okou/compare/app-v1.22.0...app-v1.23.0) (2027-01-01)
+
+
+### Features
+
+* **app:** simplify chat media actions and copy media links in one click ([#62022](https://github.com/okou-ai/okou/issues/62022)) ([34b8cd0](https://github.com/okou-ai/okou/commit/34b8cd0a11a4dbaf341840e1b6b70c9555a3ab33))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.5
+    * @okouai/connectors bumped to 3.43.1
+    * @okouai/core bumped to 8.1083.4
+    * @okouai/ui bumped to 1.42.7
+
 ## [1.22.0](https://github.com/okou-ai/okou/compare/app-v1.21.0...app-v1.22.0) (2027-01-01)
 
 

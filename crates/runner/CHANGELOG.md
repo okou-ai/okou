@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.288.56](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.55...runner-rs-v0.288.56) (2027-01-01)
+
+
+### Performance Improvements
+
+* **crates:** deduplicate netlink/walkdir and slim runner build-deps ([#62025](https://github.com/okou-ai/okou/issues/62025)) ([0be30f2](https://github.com/okou-ai/okou/commit/0be30f294496b88edbd809d5c561ddcb106d6573))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.288.55](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.54...runner-rs-v0.288.55) (2027-01-01)
 
 ### Release Dependencies
