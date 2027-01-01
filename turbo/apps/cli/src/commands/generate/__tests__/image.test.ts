@@ -1583,7 +1583,7 @@ describe("okou generate image command", () => {
     expect(helpOutput).toContain("--image-url");
     expect(helpOutput).toContain("--image-prompt-strength");
     expect(helpOutput).toContain("up to 14 reference images");
-    expect(helpOutput).toContain("qwen-image-3.5 replaces qwen-image-3");
+    expect(helpOutput).toContain("Qwen Image 3.5 costs 8 credits");
     expect(helpOutput).toContain("up to 10 reference images");
     expect(helpOutput).toContain("flux-2-pro");
     expect(helpOutput).toContain("seedream-5.5");

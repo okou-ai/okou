@@ -3,8 +3,6 @@ import {
   draftSnapshotSchema,
   type DraftSnapshot,
 } from "@okouai/api-contracts/validators/chat-threads";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import {
   createRestoredAttachment,
   type ChatAttachment,
@@ -14,7 +12,6 @@ import { userMessageDraftState } from "../okou-page/user-message-document-codec.
 import { command, computed, state, type State, type Command } from "ccstate";
 import { chatArtifactCatalogChangedEvent } from "@okouai/api-contracts/validators/artifact-catalog";
 import {
-  chatThreadByIdContract,
   chatThreadDraftContract,
   chatThreadModelSelectionContract,
 } from "@okouai/api-contracts/client/chat-threads";
@@ -29,7 +26,6 @@ import { isAwaitingThreadCreation$ } from "./optimistic-chat-events.ts";
 import { deferDraftUntilCreated$ } from "./chat-thread-creation.ts";
 import {
   createDeferredPromise,
-  debounceCommand,
   resetSignal,
   throttleCommand,
 } from "../utils.ts";
@@ -50,7 +46,6 @@ import {
 } from "../realtime.ts";
 import {
   chatThreadMetaMap$,
-  optimisticChatThreadCreateUnsettled,
   registerOptimisticChatThreadEvent$,
   type ThreadMeta,
 } from "./chat-thread-event-sourcing.ts";
@@ -513,16 +508,10 @@ function createLiveDraft(
   const open$ = createDraftOpen(threadId, reader, syncState);
   function withRealtime(
     save$: Command<Promise<void>, [AbortSignal]>,
-    load$: Command<Promise<void>, [ChatThreadDraft | undefined, AbortSignal]>,
+    load$: Command<Promise<void>, [ChatThreadDraft, AbortSignal]>,
   ) {
     const start$ = command(
       async ({ get, set }, signal: AbortSignal): Promise<void> => {
-        const features = await get(featureSwitches$);
-        signal.throwIfAborted();
-        if (!features[FeatureSwitchKey.RealtimeDrafts]) {
-          set(snapshot$, null);
-          return set(load$, undefined, signal);
-        }
         const active = get(opening$);
         if (
           active?.parent === signal &&
@@ -620,7 +609,7 @@ function createLiveDraft(
       }
     },
   );
-  return { withRealtime, publish$, read$ };
+  return { withRealtime, publish$ };
 }
 
 interface DraftSubmission {
@@ -677,30 +666,12 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
   const pendingWrite$ = state<PendingDraftWrite | null>(null);
   const dirty$ = state(false);
   const changes$ = state(0);
-  const creating$ =
-    threadId === null ? null : optimisticChatThreadCreateUnsettled(threadId);
-  const { withRealtime, publish$, read$ } = createLiveDraft(draft, threadId, {
+  const { withRealtime, publish$ } = createLiveDraft(draft, threadId, {
     snapshot$: state<DraftSnapshot | null>(null),
     queuedRemote$: state<ChatThreadDraft | null>(null),
     pendingWrite$,
     dirty$,
     changes$,
-  });
-  // The non-realtime path reads only after the composer has ruled out local
-  // input. Reuse a read within that lifetime, never across different panes.
-  const initialReads = new WeakMap<AbortSignal, Promise<ChatThreadDraft>>();
-  const readInitial$ = command(({ get, set }, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    if (creating$ && get(creating$)) {
-      return Promise.resolve(null);
-    }
-    const current = initialReads.get(signal);
-    if (current) {
-      return current;
-    }
-    const request = set(read$, signal);
-    initialReads.set(signal, request);
-    return request;
   });
   const write$ = command(
     async ({ get, set }, action: "save" | "clear", signal: AbortSignal) => {
@@ -722,51 +693,25 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
         signal.throwIfAborted();
       }
 
-      const fetchOptions = { signal };
-      const features = await get(featureSwitches$);
-      signal.throwIfAborted();
-      if (features[FeatureSwitchKey.RealtimeDrafts]) {
-        if (action === "save" && (get(sending$) || changes !== get(changes$))) {
-          return;
-        }
-        // A change notification only needs the writer to release the
-        // snapshot. The save caller alone owns its success or failure.
-        const pending = { signal, readers: new Set<() => void>() };
-        set(pendingWrite$, pending);
-        return set(publish$, body, action, changes, signal).finally(() => {
-          if (get(pendingWrite$) === pending) {
-            set(pendingWrite$, null);
-          }
-          for (const resume of pending.readers) {
-            resume();
-          }
-        });
-      }
-      if (creating$ && get(creating$)) {
+      if (action === "save" && (get(sending$) || changes !== get(changes$))) {
         return;
       }
-      if (threadId === null) {
-        const client = get(apiClient$)(composerDraftContract);
-        await accept(client.patch({ body, fetchOptions }), [204], signal);
-      } else {
-        const direction =
-          body.draftUserMessage && get(draft.suggestionDirection$);
-        if (direction?.direction_type === "preset") {
-          body.suggestionPreset = direction;
+      // A change notification only needs the writer to release the
+      // snapshot. The save caller alone owns its success or failure.
+      const pending = { signal, readers: new Set<() => void>() };
+      set(pendingWrite$, pending);
+      return set(publish$, body, action, changes, signal).finally(() => {
+        if (get(pendingWrite$) === pending) {
+          set(pendingWrite$, null);
         }
-        const client = get(apiClient$)(chatThreadByIdContract);
-        const args = { params: { id: threadId }, body, fetchOptions };
-        await accept(client.patch(args), [204], signal);
-      }
-      signal.throwIfAborted();
-      if (changes === get(changes$)) {
-        set(dirty$, false);
-      }
+        for (const resume of pending.readers) {
+          resume();
+        }
+      });
     },
   );
   const writes = scheduleDraftWrites({ write$, changes$, dirty$, sending$ });
   return {
-    readInitial$,
     withRealtime(load$: Parameters<typeof withRealtime>[1]) {
       return withRealtime(writes.queueDraftSync$, load$);
     },
@@ -794,8 +739,6 @@ function scheduleDraftWrites({
   dirty$: State<boolean>;
   sending$: State<DraftSubmission | null>;
 }) {
-  const reset$ = resetSignal();
-  const debouncedWrite$ = debounceCommand(write$, 500);
   // The draft can survive its editor. Give each owner its own trailing save
   // so a pending authentication request cannot block a later editor.
   const editorKeys = new WeakMap<AbortSignal, symbol>();
@@ -823,34 +766,28 @@ function scheduleDraftWrites({
       const revision = get(changes$) + 1;
       set(changes$, revision);
       set(dirty$, true);
-      const features = await get(featureSwitches$);
-      signal.throwIfAborted();
-      if (features[FeatureSwitchKey.RealtimeDrafts]) {
-        const sending = get(sending$);
-        if (sending) {
-          // Each edit owns its own write. Only the latest one can resume
-          // when the previous document is released by the send command.
-          const ready = createDeferredPromise<boolean>(signal);
-          const resume = (canSave: boolean) => {
-            if (!ready.settled()) {
-              ready.resolve(canSave);
-            }
-          };
-          sending.writers.add(resume);
-          const canSave = await ready.promise.finally(() => {
-            sending.writers.delete(resume);
-          });
-          signal.throwIfAborted();
-          if (!canSave) {
-            return;
+      const sending = get(sending$);
+      if (sending) {
+        // Each edit owns its own write. Only the latest one can resume
+        // when the previous document is released by the send command.
+        const ready = createDeferredPromise<boolean>(signal);
+        const resume = (canSave: boolean) => {
+          if (!ready.settled()) {
+            ready.resolve(canSave);
           }
+        };
+        sending.writers.add(resume);
+        const canSave = await ready.promise.finally(() => {
+          sending.writers.delete(resume);
+        });
+        signal.throwIfAborted();
+        if (!canSave) {
+          return;
         }
-        if (revision === get(changes$)) {
-          await set(saveLiveDraft$, signal);
-        }
-        return;
       }
-      return set(debouncedWrite$, "save", set(reset$, signal));
+      if (revision === get(changes$)) {
+        await set(saveLiveDraft$, signal);
+      }
     }),
     cancelDraftSync$: command(({ get, set }) => {
       set(changes$, (v) => {
@@ -861,7 +798,6 @@ function scheduleDraftWrites({
       }
       set(sending$, { revision: get(changes$), writers: new Set() });
       set(dirty$, true);
-      set(reset$);
     }),
     flushDraftClear$: command(
       async ({ get, set }, sent: Promise<void>, signal: AbortSignal) => {
@@ -882,14 +818,6 @@ function scheduleDraftWrites({
             }
           },
         };
-        const features = await get(featureSwitches$);
-        signal.throwIfAborted();
-        if (!features[FeatureSwitchKey.RealtimeDrafts]) {
-          set(sending$, null);
-          set(dirty$, false);
-          set(reset$);
-          return set(write$, "clear", signal);
-        }
         // A rejected send leaves the same draft epoch available. Once
         // accepted, a failed clear must keep the draft dirty and block
         // writes against the previous epoch until reconciliation.

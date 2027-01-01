@@ -16,7 +16,6 @@ const FEATURE_SWITCH_BY_AUTH_METHOD = Object.freeze<
 >({
   "chrome-extension\0oauth": FeatureSwitchKey.ChromeWebStoreOAuth,
   "docusign\0oauth": FeatureSwitchKey.DocuSignConnector,
-  "google-postmaster\0oauth": FeatureSwitchKey.GooglePostmasterConnector,
   "google-workspace-drive-mcp\0oauth": FeatureSwitchKey.GoogleOAuthRemediation,
   "google-workspace-slides-mcp\0oauth": FeatureSwitchKey.GoogleOAuthRemediation,
   "google-workspace-docs-mcp\0oauth": FeatureSwitchKey.GoogleOAuthRemediation,

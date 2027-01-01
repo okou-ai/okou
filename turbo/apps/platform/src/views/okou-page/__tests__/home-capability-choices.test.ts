@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { sendComposerMessage } from "./chat-composer-template-gallery-test-helpers.ts";
 import { cleanup, screen, within, waitFor } from "@testing-library/react";
@@ -16,17 +15,20 @@ import {
   findFastControl,
 } from "./chat-message-experience-test-helpers.ts";
 const context = testContext();
-const fourCardHome = Object.freeze({
-  [FeatureSwitchKey.UnifiedBuildHome]: false,
-});
-async function home(
-  featureSwitches?: Partial<Record<FeatureSwitchKey, boolean>>,
+async function home() {
+  await setupPage({ context, path: "/" });
+  await screen.findByRole("region", { name: "Create" });
+  return findComposerEditor();
+}
+async function emptyThread(
+  options?: Omit<
+    NonNullable<Parameters<typeof mockChatLifecycle>[1]>,
+    "threadId" | "chatEvents"
+  >,
 ) {
-  await setupPage({
-    context,
-    path: "/",
-    ...(featureSwitches ? { featureSwitches } : {}),
-  });
+  const threadId = crypto.randomUUID();
+  mockChatLifecycle(context, { threadId, chatEvents: [], ...options });
+  await setupPage({ context, path: "/chats/" + threadId });
   await screen.findByRole("region", { name: "Create" });
   return findComposerEditor();
 }
@@ -114,8 +116,8 @@ test("capability-home-page-002 The home card grid precedes all five compliance s
     expect(row).toHaveTextContent(status);
   }
 });
-test("capability-home-page-018 Each card cover opens its own capability content when unified Home is turned off", async () => {
-  await home(fourCardHome);
+test("capability-home-page-018 Each card cover opens its own capability content on an empty thread", async () => {
+  await emptyThread();
   for (const [name, content] of [
     ["Research", "Compare website traffic"],
     ["Find people", "Potential customers"],
@@ -132,7 +134,7 @@ test("capability-home-page-018 Each card cover opens its own capability content 
   }
 });
 test("capability-home-page-020 Closing an unchanged recommendation clears it and focuses the composer", async () => {
-  const editor = await home(fourCardHome);
+  const editor = await emptyThread();
   await cover("Find people");
   await choose(/Potential customers/i);
   await waitFor(() => {
@@ -149,7 +151,7 @@ test.each([
 ] as const)(
   "%s Closing %s preserves a suggestion that the user edited",
   async (_id, group, suggestion) => {
-    const editor = await home(fourCardHome);
+    const editor = await emptyThread();
     await cover(group);
     await choose(suggestion);
     await waitFor(() => {
@@ -162,7 +164,7 @@ test.each([
   },
 );
 test("capability-home-page-030 Closing Find people restores the original draft after changing injected suggestions", async () => {
-  const editor = await home(fourCardHome);
+  const editor = await emptyThread();
   await fill(editor, "Keep my own brief.");
   await cover("Find people");
   await choose(/Potential customers/i);
@@ -192,7 +194,7 @@ test("capability-home-page-009 Moving focus from Presentation to Image selects t
 });
 
 test("capability-home-page-031 Workflow's cover offers its kinds as tabs and a kind's own choice opens only that kind", async () => {
-  await home(fourCardHome);
+  await emptyThread();
   await cover("Workflow");
   const kinds = await screen.findByRole("tablist", { name: "Workflow" });
   await screen.findByRole("region", { name: "Schedule a task" });
@@ -223,12 +225,11 @@ test("capability-home-page-031 Workflow's cover offers its kinds as tabs and a k
 
 test("capability-home-page-006 Leaving Presentation for Find people sends the editor's text as an ordinary chat message", async () => {
   const envelope = context.mocks.deferred<unknown>();
-  mockChatLifecycle(context, {
+  await emptyThread({
     onSendRequest(request) {
       envelope.resolve(request.userMessage?.parts);
     },
   });
-  await home(fourCardHome);
   await cover("Create");
   await screen.findAllByText("Presentation", { exact: true });
   await closeTray();
@@ -243,7 +244,7 @@ test("capability-home-page-006 Leaving Presentation for Find people sends the ed
 });
 test("capability-home-page-008 Switching type within an open tray keeps the draft and only card-to-tray changes start a home transition", async () => {
   const transitions = context.mocks.browser.viewTransition();
-  const editor = await home(fourCardHome);
+  const editor = await emptyThread();
   await fill(editor, "Keep my launch brief.");
   const prior = transitions.startedTypes.length;
   transitions.rejectNextReady(
@@ -283,12 +284,11 @@ test("capability-home-page-010 Create shows the Presentation shelf and switches 
 });
 test("capability-home-page-016 A News digest prompt remains editable with the user's draft and starts no run", async () => {
   const prompts: string[] = [];
-  mockChatLifecycle(context, {
+  const editor = await emptyThread({
     onSendRequest(request) {
       prompts.push(request.prompt);
     },
   });
-  const editor = await home(fourCardHome);
   await fill(editor, "Focus on product launches.");
   await cover("Workflow");
   click(await findFastControl("tab", "Triggers"));
@@ -344,7 +344,7 @@ test("capability-home-page-005 Moving between capabilities from Add retains the 
   expect(editor).toHaveTextContent("Keep my launch brief.");
 });
 test("capability-home-page-012 An advanced workflow recommendation adds Morning brief to the existing draft and leaves the workflow tray available", async () => {
-  const editor = await home(fourCardHome);
+  const editor = await emptyThread();
   await fill(editor, "Focus on customer meetings.");
   await cover("Workflow");
   click(await findFastControl("tab", "Advanced"));

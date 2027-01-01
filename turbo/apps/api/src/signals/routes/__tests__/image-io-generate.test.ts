@@ -25,7 +25,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { createAppWithRoutes } from "../../../app-factory-core";
-import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
 import { mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
@@ -179,17 +178,6 @@ async function setupAdmin(options: {
     });
   }
   await setImageModel(admin, options.model);
-  return admin;
-}
-
-async function setupQwenImage3() {
-  const admin = await setupAdmin({
-    credits: 1000,
-    model: "alibaba/qwen-image-3/text-to-image",
-  });
-  await createAuthDeviceSupportApi(context).updateFeatureSwitches(admin, {
-    qwenImage35: false,
-  });
   return admin;
 }
 
@@ -917,8 +905,11 @@ describe("POST /api/image-io/generate", () => {
     expect(usage.body.rows).toStrictEqual([]);
   });
 
-  it("image-io-generate-065 rejects a Qwen Image 3 size above the provider's pixel cap", async () => {
-    const admin = await setupQwenImage3();
+  it("image-io-generate-065 rejects a Qwen Image 3.5 size above the provider's pixel cap", async () => {
+    const admin = await setupAdmin({
+      credits: 1000,
+      model: "alibaba/qwen-image-3/text-to-image",
+    });
 
     const response = await accept(
       generateClient(admin).post({
@@ -931,7 +922,7 @@ describe("POST /api/image-io/generate", () => {
     expect(response.body).toStrictEqual({
       error: {
         message:
-          "Unsupported image size for qwen-image-3: 3840x2160; total pixels must be at most 4194304",
+          "Unsupported image size for qwen-image-3.5: 3840x2160; total pixels must be at most 4194304",
         code: "BAD_REQUEST",
       },
     });
@@ -1534,116 +1525,11 @@ describe("POST /api/image-io/generate", () => {
     },
   );
 
-  it("image-io-generate-073 generates Qwen Image 3 images through fal and bills the standard resolution tier", async () => {
-    const admin = await setupQwenImage3();
-    installStorageTracker();
-    const fal = installFalSuccessFixture({
-      endpointPath: "alibaba/qwen-image-3/text-to-image",
-      imageUrl: "https://fal.media/qwen-1k.png",
-      contentType: "image/png",
-    });
-
-    const accepted = await accept(
-      generateClient(admin).post({
-        headers,
-        body: {
-          prompt: "isometric tea house",
-          size: "1024x1024",
-          outputFormat: "png",
-          seed: 7,
-        },
-      }),
-      [202],
-    );
-
-    expect(fal.requests[0]?.body).toStrictEqual({
-      prompt: "isometric tea house",
-      image_size: { width: 1024, height: 1024 },
-      num_images: 1,
-      output_format: "png",
-      seed: 7,
-    });
-
-    await postFalWebhook(fal.requests[0]?.webhookUrl ?? null, {
-      request_id: fal.requestId,
-      status: "OK",
-      payload: {
-        seed: 7,
-        images: [
-          {
-            url: "https://fal.media/qwen-1k.png",
-            content_type: "image/png",
-            width: 1024,
-            height: 1024,
-          },
-        ],
-      },
-    });
-
-    const result = parseCompletedResult(
-      await readGeneration(admin, accepted.body.generationId),
-    );
-    expect(result).toMatchObject({
-      creditsCharged: 40,
+  it("image-io-generate-075 resolves owned artifact URLs and external references when editing with Qwen Image 3.5", async () => {
+    const admin = await setupAdmin({
+      credits: 1000,
       model: "alibaba/qwen-image-3/text-to-image",
-      provider: "fal",
-      billingCategory: "output_image.1k",
-      billingQuantity: 1,
-      privateArtifacts: true,
-      seed: 7,
     });
-    expectShortArtifactPathname(result.url, ".png");
-    await expect(readBalance(admin)).resolves.toBe(960);
-  });
-
-  it("image-io-generate-074 bills Qwen Image 3 at the high resolution tier above 2,250,000 output pixels", async () => {
-    const admin = await setupQwenImage3();
-    installStorageTracker();
-    const fal = installFalSuccessFixture({
-      endpointPath: "alibaba/qwen-image-3/text-to-image",
-      imageUrl: "https://fal.media/qwen-2k.png",
-      contentType: "image/png",
-    });
-
-    const accepted = await accept(
-      generateClient(admin).post({
-        headers,
-        body: {
-          prompt: "high resolution botanical mural",
-          size: "2048x2048",
-        },
-      }),
-      [202],
-    );
-
-    await postFalWebhook(fal.requests[0]?.webhookUrl ?? null, {
-      request_id: fal.requestId,
-      status: "OK",
-      payload: {
-        images: [
-          {
-            url: "https://fal.media/qwen-2k.png",
-            content_type: "image/png",
-            width: 2048,
-            height: 2048,
-          },
-        ],
-      },
-    });
-
-    const result = parseCompletedResult(
-      await readGeneration(admin, accepted.body.generationId),
-    );
-    expect(result).toMatchObject({
-      creditsCharged: 75,
-      billingCategory: "output_image.2k",
-      billingQuantity: 1,
-    });
-    await expect(readBalance(admin)).resolves.toBe(925);
-  });
-
-  it("image-io-generate-075 edits with Qwen Image 3 through fal and caps its reference images at three", async () => {
-    const admin = await setupQwenImage3();
     const firstKey = "artifacts/abcdef1234.png";
     const secondKey = "artifacts/xyzabc5678.png";
     const storage = installStorageTracker({
@@ -1651,33 +1537,10 @@ describe("POST /api/image-io/generate", () => {
       [secondKey]: admin.userId,
     });
     const fal = installFalSuccessFixture({
-      endpointPath: "alibaba/qwen-image-3/edit",
+      endpointPath: "alibaba/qwen-image-3.5/edit",
       imageUrl: "https://fal.media/qwen-edit.png",
       contentType: "image/png",
     });
-
-    const rejected = await accept(
-      generateClient(admin).post({
-        headers,
-        body: {
-          prompt: "too many inputs",
-          imageUrls: [
-            "https://images.example.test/1.png",
-            "https://images.example.test/2.png",
-            "https://images.example.test/3.png",
-            "https://images.example.test/4.png",
-          ],
-        },
-      }),
-      [400],
-    );
-    expect(rejected.body).toStrictEqual({
-      error: {
-        message: "imageUrls supports at most 3 images",
-        code: "BAD_REQUEST",
-      },
-    });
-    expect(fal.requests).toStrictEqual([]);
 
     const shortResizedUrl =
       "https://a.okou.io/cdn-cgi/image/width=512/abcdef1234.png";
@@ -1728,14 +1591,14 @@ describe("POST /api/image-io/generate", () => {
       await readGeneration(admin, accepted.body.generationId),
     );
     expect(result).toMatchObject({
-      creditsCharged: 40,
-      model: "alibaba/qwen-image-3/text-to-image",
+      creditsCharged: 36,
+      model: "alibaba/qwen-image-3.5",
       billingCategory: "output_image.1k",
       privateArtifacts: true,
       sourceImageUrls: sourceUrls,
     });
     expectShortArtifactPathname(result.url, ".png");
-    await expect(readBalance(admin)).resolves.toBe(960);
+    await expect(readBalance(admin)).resolves.toBe(964);
   });
 
   it("image-io-generate-079 records a failed job when fal image generation fails", async () => {

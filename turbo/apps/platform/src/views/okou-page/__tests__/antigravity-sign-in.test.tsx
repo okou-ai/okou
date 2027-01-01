@@ -83,17 +83,16 @@ function serveSignIn() {
   return calls;
 }
 
-async function openModels(enabled: boolean) {
+async function openModels() {
   await setupPage({
     context,
     path: "/?settings=model",
-    featureSwitches: { [FeatureSwitchKey.GeminiAntigravity]: enabled },
   });
 }
 
 test("connects a Google AI account by pasting the redirect address", async () => {
   const calls = serveSignIn();
-  await openModels(true);
+  await openModels();
   const group = await providerGroup("Google AI");
   await group.findByText("No accounts connected.");
   click(group.button("Connect account"));
@@ -162,7 +161,7 @@ test("connects a Google AI account by pasting the redirect address", async () =>
 
 async function startPaste() {
   const calls = serveSignIn();
-  await openModels(true);
+  await openModels();
   const group = await providerGroup("Google AI");
   click(group.button("Connect account"));
   const dialog = await screen.findByRole("dialog", {
@@ -234,7 +233,7 @@ test("closing the dialog ignores an outstanding clipboard read", async () => {
 
 test("closing before submitting the Google redirect keeps retry available with the account list offline", async () => {
   const calls = serveSignIn();
-  await openModels(true);
+  await openModels();
   const group = await providerGroup("Google AI");
   click(group.button("Connect account"));
   const dialog = await screen.findByRole("dialog", {
@@ -256,22 +255,6 @@ test("closing before submitting the Google redirect keeps retry available with t
   await expect(
     screen.findByRole("dialog", { name: "Connect your Gemini plan" }),
   ).resolves.toBeInTheDocument();
-});
-
-test("hides the Google AI group without an account or permission to add one", async () => {
-  serveSignIn();
-  await openModels(false);
-  await providerGroup("Claude");
-  expect(screen.queryByRole("region", { name: "Google AI" })).toBeNull();
-});
-
-test("keeps connected accounts visible without offering to add another", async () => {
-  const account = antigravityAccount();
-  context.mocks.data.personalModelProviders([account]);
-  await openModels(false);
-  const group = await providerGroup("Google AI");
-  await group.findByText("pilot@gmail.com");
-  expect(group.queryByText("Connect account")).toBeNull();
 });
 
 test("the composer shows CLI names and versions for linked and unlinked groups and the Google icon for Gemini", async () => {
@@ -305,7 +288,6 @@ test("the composer shows CLI names and versions for linked and unlinked groups a
     context,
     path: "/",
     featureSwitches: {
-      [FeatureSwitchKey.GeminiAntigravity]: false,
       [FeatureSwitchKey.SubscriptionLinkingEntry]: true,
     },
   });
@@ -337,24 +319,6 @@ test("the composer shows CLI names and versions for linked and unlinked groups a
       expect.stringContaining("antigravity-"),
     );
   }
-});
-
-test("the unlinked composer menu keeps quick-connect entries restricted to ChatGPT and Claude", async () => {
-  context.mocks.data.personalModelProviders([]);
-  await setupPage({
-    context,
-    path: "/",
-    featureSwitches: {
-      [FeatureSwitchKey.GeminiAntigravity]: false,
-      [FeatureSwitchKey.SubscriptionLinkingEntry]: true,
-    },
-  });
-  click(await findAction("button", "Use more models"));
-  const menu = await screen.findByRole("menu", { name: "Use more models" });
-  const providers = queryAllByRoleFast("menuitem", menu).map((item) => {
-    return item.getAttribute("aria-label");
-  });
-  expect(providers).toStrictEqual(["ChatGPT (Codex)", "Claude"]);
 });
 
 test("reconnecting a Google AI model from the composer opens the Google AI sign-in dialog", async () => {
@@ -413,7 +377,6 @@ test("reconnecting a Google AI model from the composer opens the Google AI sign-
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.GeminiAntigravity]: false },
   });
 
   await composerModelTrigger("Gemini 4 Neon");
@@ -526,7 +489,7 @@ test.each([
       },
     );
 
-    await openModels(true);
+    await openModels();
     const group = await providerGroup("Google AI");
     click(group.button("Connect account"));
     const dialog = await screen.findByRole("dialog", {
@@ -602,7 +565,7 @@ test("refreshes the Google AI account list when sign-in completion hits a 409 co
     });
   });
 
-  await openModels(true);
+  await openModels();
   const group = await providerGroup("Google AI");
   click(group.button("Connect account"));
   const dialog = await screen.findByRole("dialog", {
@@ -673,7 +636,7 @@ test("closing the dialog while completion is in flight reloads Google AI account
     });
   });
 
-  await openModels(true);
+  await openModels();
   const group = await providerGroup("Google AI");
   await group.findByText("No accounts connected.");
   click(group.button("Connect account"));
@@ -734,7 +697,7 @@ test("closing the dialog while session start is in flight cancels the newly crea
     return respond(200, { subscriptions: [] });
   });
 
-  await openModels(true);
+  await openModels();
   const group = await providerGroup("Google AI");
   click(group.button("Connect account"));
   const dialog = await screen.findByRole("dialog", {
@@ -800,7 +763,7 @@ test("editing the address clears an unexpected submit error banner and re-arms e
     });
   });
 
-  await openModels(true);
+  await openModels();
   const group = await providerGroup("Google AI");
   click(group.button("Connect account"));
   const dialog = await screen.findByRole("dialog", {

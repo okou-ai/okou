@@ -116,7 +116,6 @@ test("Switching chats cancels a pending draft and returning reads a fresh copy",
     context,
     path: "/chats/" + first.id,
     ...workspace.pageOptions,
-    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: false },
   });
   await page.content;
   const request = await started.promise;
@@ -255,7 +254,6 @@ test("A side chat syncs its voice clips and files while the main draft is saving
     context,
     path: "/chats/" + main.id + "?pnl_type=chat&pnl_threadId=" + side.id,
     ...workspace.pageOptions,
-    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
   });
   await screen.findByText("Initial minutes");
   try {
@@ -754,42 +752,6 @@ test("The member workspace saves a blank draft after whitespace-only input", asy
   await expect(findAction("button", "Send")).resolves.toBeDisabled();
 });
 
-test("The edited draft stays visible when the cancelled save returns late", async () => {
-  const prior = context.mocks.deferred<AbortSignal>();
-  const finish = context.mocks.deferred<void>();
-  const boundary = context.mocks.deferred<void>();
-  const saved = context.mocks.deferred<string>();
-  context.mocks.api(
-    composerDraftContract.patch,
-    async ({ body, request, respond }) => {
-      const content = draftPlainText(body.draftUserMessage);
-      if (content === "old" && !prior.settled()) {
-        prior.resolve(request.signal);
-        await finish.promise;
-        boundary.resolve();
-      }
-      if (content === "new" && !saved.settled()) {
-        saved.resolve(content);
-      }
-      return respond(204);
-    },
-  );
-  await setupPage({
-    context,
-    path: "/",
-    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: false },
-  });
-  const editor = await findComposerEditor();
-  await fill(editor, "old");
-  const signal = await prior.promise;
-  await fill(editor, "new");
-  await expect(saved.promise).resolves.toBe("new");
-  expect(signal.aborted).toBeTruthy();
-  finish.resolve();
-  await boundary.promise;
-  expect(editor).toHaveTextContent("new");
-});
-
 test("realtime new chat applies remote input and saves the next edit against that full snapshot", async () => {
   const sync = {
     epoch: 0,
@@ -815,7 +777,6 @@ test("realtime new chat applies remote input and saves the next edit against tha
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
   });
   const editor = await findComposerEditor();
   await waitFor(() => {
@@ -876,7 +837,6 @@ test("realtime thread waits for message acceptance before starting the next draf
     context,
     path: "/chats/" + first.id,
     ...workspace.pageOptions,
-    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
   });
   const editor = await findComposerEditor();
   await waitFor(() => {
@@ -950,7 +910,6 @@ test.each(["notification", "reopen"])(
       context,
       path: "/chats/" + thread.id,
       ...workspace.pageOptions,
-      featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
     });
     const editor = await findComposerEditor();
     await waitFor(() => {
@@ -1016,7 +975,6 @@ test("A rejected send saves the next edit without advancing the draft epoch", as
     context,
     path: "/chats/" + thread.id,
     ...workspace.pageOptions,
-    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
   });
   const editor = await findComposerEditor();
   await waitFor(() => {
@@ -1124,7 +1082,6 @@ test.each([
     await setupPage({
       context,
       path: "/",
-      featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
     });
     const editor = await findComposerEditor();
     await waitFor(() => {
@@ -1216,7 +1173,6 @@ test.each(["Error", "AbortError"])(
       context,
       path: "/chats/" + thread.id,
       ...workspace.pageOptions,
-      featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
     });
     await subscription.started;
     const failure = new Error("Draft subscription failed");
@@ -1256,7 +1212,6 @@ test("a draft notification before the save receipt still applies a concurrent de
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
   });
   const editor = await findComposerEditor();
   await waitFor(() => {
@@ -1303,7 +1258,6 @@ test("a refresh during an in-flight save applies the merged draft at the receipt
     context,
     path: "/chats/" + first.id,
     ...workspace.pageOptions,
-    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
   });
   const editor = await findComposerEditor();
   await waitFor(() => {
@@ -1351,7 +1305,6 @@ test("Returning to New chat saves fresh edits while the previous page's draft sa
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
   });
   const editor = await findComposerEditor();
   await waitFor(() => {
@@ -1434,7 +1387,6 @@ test("realtime remote text updates reuse mounted attachments without re-fetching
     context,
     path: "/chats/" + thread.id,
     ...workspace.pageOptions,
-    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
   });
   const editor = await findComposerEditor();
   await waitFor(() => {

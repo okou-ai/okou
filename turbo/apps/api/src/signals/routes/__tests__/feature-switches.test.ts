@@ -67,32 +67,12 @@ function newOrg() {
   return `org_${randomUUID()}`;
 }
 
-const antigravity = FeatureSwitchKey.GeminiAntigravity;
 const lark = FeatureSwitchKey.LarkIntegration;
 const realAgent = FeatureSwitchKey.RealAgentInPreview;
 const dummy = FeatureSwitchKey.Dummy;
 const threePointTiming = FeatureSwitchKey.ArtifactThreePointTiming;
 
 describe("/api/feature-switches", () => {
-  it("feature-switches-001 stores the Antigravity opt-out only for the individual member", async () => {
-    const orgId = newOrg();
-    const memberId = newUser();
-    signIn(memberId, orgId);
-
-    await expect(effective(antigravity)).resolves.toBeTruthy();
-    expect(
-      (await update({ [antigravity]: false })).effectiveSwitches[antigravity],
-    ).toBeFalsy();
-    signIn(newUser(), orgId);
-    await expect(effective(antigravity)).resolves.toBeTruthy();
-    signIn(memberId, orgId);
-    await update({ [dummy]: true });
-    await expect(effective(antigravity)).resolves.toBeFalsy();
-    expect(
-      (await update({ [antigravity]: true })).effectiveSwitches[antigravity],
-    ).toBeTruthy();
-  });
-
   it("feature-switches-010 shares larkIntegration overrides only within the same organization", async () => {
     const orgId = newOrg();
     const memberId = newUser();
@@ -119,32 +99,46 @@ describe("/api/feature-switches", () => {
     });
     expect(enabledKeys).toContain(realAgent);
     expect(enabledKeys).not.toContain(FeatureSwitchKey.WorkflowAsSkills);
-    const directoryClients = [
-      app,
-      {
-        [CLIENT_TYPE_HEADER]: CLIENT_TYPE_ANDROID,
-        [CLIENT_VERSION_HEADER]:
-          androidClientCompatibility.minimumSupportedVersion,
-      },
-    ];
-    for (const extraHeaders of directoryClients) {
-      const enabled = await accept(
-        api().enabled({ headers, extraHeaders }),
-        [200],
-      );
-      expect(enabled.body.enabled).toStrictEqual([
-        ...enabledKeys,
-        "artifactLocalSync",
-        "remoteDeviceLocalSync",
-        "connectorLocalSync",
-      ]);
-      await expect(read(extraHeaders)).resolves.toStrictEqual(initial);
-    }
+    const appEnabled = await accept(
+      api().enabled({ headers, extraHeaders: app }),
+      [200],
+    );
+    expect(appEnabled.body.enabled).toStrictEqual([
+      ...enabledKeys,
+      "artifactLocalSync",
+      "remoteDeviceLocalSync",
+      "connectorLocalSync",
+      "challengeTemplates",
+      "customShortcuts",
+      "geminiAntigravity",
+      "imagePreviewMode",
+      "localCodingAgents",
+      "qwenImage35",
+      "realtimeDrafts",
+      "unifiedBuildHome",
+    ]);
+    await expect(read(app)).resolves.toStrictEqual(initial);
+    const android = {
+      [CLIENT_TYPE_HEADER]: CLIENT_TYPE_ANDROID,
+      [CLIENT_VERSION_HEADER]:
+        androidClientCompatibility.minimumSupportedVersion,
+    };
+    const androidEnabled = await accept(
+      api().enabled({ headers, extraHeaders: android }),
+      [200],
+    );
+    expect(androidEnabled.body.enabled).toStrictEqual([
+      ...enabledKeys,
+      "artifactLocalSync",
+      "remoteDeviceLocalSync",
+      "connectorLocalSync",
+    ]);
+    await expect(read(android)).resolves.toStrictEqual(initial);
     const cli = { [CLIENT_TYPE_HEADER]: CLIENT_TYPE_CLI };
     expect(
       (await accept(api().enabled({ headers, extraHeaders: cli }), [200])).body
         .enabled,
-    ).toStrictEqual(enabledKeys);
+    ).toStrictEqual([...enabledKeys, "approvalPresentation"]);
     expect((await read(cli)).effectiveSwitches).not.toHaveProperty(
       "artifactLocalSync",
     );
@@ -339,7 +333,6 @@ describe("/api/feature-switches", () => {
 
     signIn(memberId, staffOrgId, "org:member");
     const initial = await accept(api().enabled({ headers }), [200]);
-    expect(initial.body.enabled).toContain(antigravity);
     expect(initial.body.enabled).toContain(FeatureSwitchKey.Lab);
     expect(initial.body.enabled).toContain(FeatureSwitchKey.WorkflowAsSkills);
     expect(initial.body.enabled).toContain(dummy);
@@ -355,13 +348,6 @@ describe("/api/feature-switches", () => {
     expect(updated.body.enabled).not.toContain(dummy);
 
     const staffLab = await accept(api().lab({ headers }), [200]);
-    expect(staffLab.body.items).toContainEqual(
-      expect.objectContaining({
-        key: antigravity,
-        enabled: true,
-        rolloutStage: "released",
-      }),
-    );
     expect(staffLab.body.items).toContainEqual(
       expect.objectContaining({
         key: FeatureSwitchKey.WorkflowAsSkills,

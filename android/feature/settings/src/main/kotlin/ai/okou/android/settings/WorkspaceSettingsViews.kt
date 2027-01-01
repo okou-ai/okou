@@ -711,9 +711,6 @@ internal fun SettingsSwitchGroupPlaceholder(leading: Boolean) {
     }
 }
 
-private val defaultModelAccountProviders =
-    listOf(ModelAccountProvider.ChatGPT, ModelAccountProvider.Claude)
-
 @get:StringRes
 internal val ModelAccountProvider.title: Int
     get() =
@@ -779,7 +776,7 @@ internal fun ColumnScope.ModelAccounts(
                     state.accounts.initialReadStartedAt,
                     preparing = waitingForWorkspace,
                 )
-            defaultModelAccountProviders.forEach { provider ->
+            ModelAccountProvider.entries.forEach { provider ->
                 SettingsSection(
                     stringResource(provider.title),
                     leading = { ModelAccountProviderIcon(provider) },
@@ -792,8 +789,6 @@ internal fun ColumnScope.ModelAccounts(
             val groups = accounts.groupBy { it.provider }
             for (provider in ModelAccountProvider.entries) {
                 val group = groups[provider].orEmpty()
-                val linkingEnabled = state.isLinkingEnabled(provider)
-                if (group.isEmpty() && !linkingEnabled) continue
                 val providerName = stringResource(provider.title)
                 // iOS Subscriptions: one card per account under the provider's heading, the
                 // provider's Connect row in a card of its own after them.
@@ -843,16 +838,14 @@ internal fun ColumnScope.ModelAccounts(
                                 }
                             }
                         }
-                        if (linkingEnabled) {
-                            SettingsGroup {
-                                ConnectModelAccountRow(
-                                    provider = providerName,
-                                    atLimit = group.size >= MODEL_ACCOUNT_LIMIT_PER_PROVIDER,
-                                    enabled = accountActionsEnabled,
-                                    holdFocusReturn = accountPromptOpen,
-                                ) {
-                                    connectAccount(provider, null)
-                                }
+                        SettingsGroup {
+                            ConnectModelAccountRow(
+                                provider = providerName,
+                                atLimit = group.size >= MODEL_ACCOUNT_LIMIT_PER_PROVIDER,
+                                enabled = accountActionsEnabled,
+                                holdFocusReturn = accountPromptOpen,
+                            ) {
+                                connectAccount(provider, null)
                             }
                         }
                     }

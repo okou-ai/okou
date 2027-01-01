@@ -10,9 +10,6 @@ import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { workspaceReview$, admittedWorkspaceAction$ } from "./workspace-review";
 import type { PendingConnectorAuthorization } from "@okouai/api-contracts/contracts/connector-accounts";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { isDeepStrictEqual } from "node:util";
 import { mcpElicitationInvocationSchema } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
 import { decryptPersistentSecretValue } from "./crypto.utils";
@@ -913,19 +910,7 @@ export const issueChatAction$ = command(
     // Older APIs validate the issued dialog strictly. Keep agent-authored
     // context separate from the snapshot used to authorize this request.
     const presentation =
-      input.presentation &&
-      source.chatThreadId &&
-      isFeatureEnabled(
-        FeatureSwitchKey.ApprovalPresentation,
-        await set(
-          loadUserFeatureSwitchContext$,
-          owner.orgId,
-          owner.userId,
-          signal,
-        ),
-      )
-        ? input.presentation
-        : null;
+      input.presentation && source.chatThreadId ? input.presentation : null;
     const { resume, mode } = continuationPlan(source, input, spend);
     const scope = source.chatThreadId
       ? sql`EXISTS (${sourceQuery({ ...source, ...owner })})`

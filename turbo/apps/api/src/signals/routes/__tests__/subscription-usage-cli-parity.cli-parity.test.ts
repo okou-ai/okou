@@ -5,7 +5,6 @@ import {
   personalModelProvidersMainContract,
 } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
@@ -34,7 +33,6 @@ import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import { meThirdPartySubscriptionsListRoutes } from "../me-model-providers-list";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { antigravityDeviceAuthRoutes } from "../model-provider-device-auth";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -174,9 +172,6 @@ describe("subscription usage CLI wire parity", () => {
         orgId: createUniqueStaffOrgIdFixture(),
         userId: `user_cli_parity_${randomUUID().slice(0, 8)}`,
       };
-      await updateFeatureSwitchesForUser(context, actor, {
-        [FeatureSwitchKey.GeminiAntigravity]: true,
-      });
       mocks.clerk.session(actor.userId, actor.orgId);
 
       const apiRaw: CapturedWireRequest[] = [];

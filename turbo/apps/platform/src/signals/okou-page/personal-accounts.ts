@@ -49,24 +49,22 @@ export function personalAccountGroups<T extends ModelProviderResponse>(
 
   function subscription(
     type: PersonalSubscriptionProviderType,
-    feature?: FeatureSwitchKey,
-  ) {
-    return group(
-      type,
-      subscriptions.filter((account) => {
-        return account.type === type;
-      }),
-      feature,
-    );
+  ): PersonalAccountGroup<T> {
+    const accounts = subscriptions.filter((account) => {
+      return account.type === type;
+    });
+    const canAdd = accounts.every((account) => {
+      return (
+        "hideAccountIdentity" in account && account.hideAccountIdentity === true
+      );
+    });
+    return { provider: type, revision, accounts, canAdd };
   }
 
   return {
     "codex-oauth-token": subscription("codex-oauth-token"),
     "claude-code-oauth-token": subscription("claude-code-oauth-token"),
-    antigravity: subscription(
-      "antigravity",
-      FeatureSwitchKey.GeminiAntigravity,
-    ),
+    antigravity: subscription("antigravity"),
     grok: group("grok", grokAccounts, FeatureSwitchKey.GrokSubscription),
   };
 }

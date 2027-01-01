@@ -10,7 +10,6 @@ import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-s
 import {
   chatSearchContract,
   chatThreadsContract,
-  chatThreadByIdContract,
   chatThreadMetadataContract,
   chatThreadDraftContract,
   chatThreadMarkAllReadContract,
@@ -88,11 +87,6 @@ export const chatThreadHandlers = [
   // PUT /api/chat-drafts/composer
   mockApi(composerDraftContract.sync, ({ body, respond }) => {
     return respond(200, nextDraftReceipt(body.sync, body.sent));
-  }),
-
-  // PATCH /api/chat-drafts/composer
-  mockApi(composerDraftContract.patch, ({ respond }) => {
-    return respond(204);
   }),
 
   // GET /api/chat-threads/snapshot
@@ -228,11 +222,6 @@ export const chatThreadHandlers = [
   // PUT /api/chat-threads/:id/draft
   mockApi(chatThreadDraftContract.sync, ({ body, respond }) => {
     return respond(200, nextDraftReceipt(body.sync, body.sent));
-  }),
-
-  // PATCH /api/chat-threads/:id (update draft)
-  mockApi(chatThreadByIdContract.patch, ({ respond }) => {
-    return respond(204);
   }),
 
   // POST /api/chat-threads/:id/model-selection

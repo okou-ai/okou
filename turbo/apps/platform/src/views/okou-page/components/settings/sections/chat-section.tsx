@@ -57,9 +57,6 @@ function ImagePreviewPreference() {
   const current = useGet(imagePreviewMode$);
   const [save, setMode] = useLoadableSet(setImagePreviewMode$);
   const rootSignal = useGet(rootSignal$);
-  if (current === null) {
-    return null;
-  }
 
   const title = t(($) => {
     return $.settings.preferences.chat.imagePreview.title;

@@ -1,4 +1,3 @@
-import { approvalFields } from "./chat-actions";
 import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import { apiErrorSchema } from "@okouai/api-contracts/contracts/errors";
@@ -55,7 +54,7 @@ export async function walletStatus() {
 export async function walletConnect(presentation?: ApprovalPresentation) {
   const response = await (
     await client()
-  ).connect({ body: await approvalFields(presentation) });
+  ).connect({ body: presentation ? { presentation } : {} });
   if (response.status !== 200) {
     walletError(response, "Could not connect the Link wallet", "connect");
   }
@@ -74,7 +73,9 @@ export async function walletCreateSpend(
 ) {
   const response = await (
     await client()
-  ).createSpend({ body: { ...body, ...(await approvalFields(presentation)) } });
+  ).createSpend({
+    body: { ...body, ...(presentation ? { presentation } : {}) },
+  });
   if (response.status !== 200) {
     walletError(
       response,

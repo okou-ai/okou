@@ -204,11 +204,6 @@ it("prints exact device IDs and builds a Chat-scoped approval link from the Run 
       return HttpResponse.json({ chatThreadId, devices });
     }),
   );
-  server.use(
-    http.get("*/api/feature-switches/enabled", () => {
-      return HttpResponse.json({ enabled: ["approvalPresentation"] });
-    }),
-  );
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   await remoteCommand.parseAsync(["list", "--json"], { from: "user" });
   expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual({ connections });

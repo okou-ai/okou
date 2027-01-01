@@ -1,11 +1,5 @@
 import { readImageModelContext } from "@okouai/api-contracts/contracts/image-model-context";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import {
-  currentImageModelId,
-  isQwenImageModel,
-  qwenImageModel,
-} from "@okouai/api-contracts/contracts/image-models";
+import { currentImageModelId } from "@okouai/api-contracts/contracts/image-models";
 import { isImageModelRestrictedForPlan } from "@okouai/api-contracts/contracts/image-model-price-tiers";
 import {
   DEFAULT_IMAGE_MODEL,
@@ -57,7 +51,7 @@ export function createRuntimePrompt(
     readonly disabledPaidTools$: Computed<Promise<readonly string[]>>;
     readonly framework$: Computed<Promise<LaunchFramework | "pi">>;
   },
-  workspace: Pick<AgentRunContextSignals, "plan$" | "featureSwitches$">,
+  workspace: Pick<AgentRunContextSignals, "plan$">,
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
 ): Computed<
   Promise<{
@@ -86,14 +80,7 @@ export function createRuntimePrompt(
       const model =
         (await get(requestedImageModel$)) ??
         (await get(memberMetadata$)).preferences?.selectedImageModel;
-      selectedImageModel = isQwenImageModel(model)
-        ? qwenImageModel(
-            isFeatureEnabled(
-              FeatureSwitchKey.QwenImage35,
-              await get(workspace.featureSwitches$),
-            ),
-          )
-        : (currentImageModelId(model) ?? DEFAULT_IMAGE_MODEL);
+      selectedImageModel = currentImageModelId(model) ?? DEFAULT_IMAGE_MODEL;
       if (
         isImageModelRestrictedForPlan(selectedImageModel, null) &&
         isImageModelRestrictedForPlan(
