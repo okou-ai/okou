@@ -158,16 +158,13 @@ export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
   return command(
     async ({ get, set }, signal: AbortSignal): Promise<V2ModelsResponse> => {
       const params = get(identity$);
-      const [catalog, member, preference] = await Promise.all([
-        get(modelCatalog$),
-        get(member$),
-        get(
-          userModelPreference({
-            orgId: params.orgId,
-            userId: params.userId,
-          }),
-        ),
-      ]);
+      const catalog = await get(modelCatalog$);
+      signal.throwIfAborted();
+      const member = await get(member$);
+      signal.throwIfAborted();
+      const preference = await get(
+        userModelPreference({ orgId: params.orgId, userId: params.userId }),
+      );
       signal.throwIfAborted();
 
       const auto: V2ModelItem = {

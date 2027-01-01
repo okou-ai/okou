@@ -204,6 +204,47 @@ describe("CHAT-02: model-first routing", () => {
     }
   });
 
+  it("acknowledges a first send retried after its default no longer supports the requested tier", async () => {
+    const fixture = createChatEventsFixture(context);
+    const { actor } = await setupEntitledClaudeActor(fixture);
+    await fixture.connectCodexSubscription(actor);
+    await fixture.api.updateUserModelPreference(actor, "gpt-6-astra");
+    const clientThreadId = randomUUID();
+    const clientEventId = randomUUID();
+    const send = (eventId?: string) => {
+      signIn(actor);
+      return setupApp({ context, routes: chatEventsRoutes })(
+        chatEventsContract,
+      ).send({
+        headers,
+        body: {
+          clientThreadId,
+          clientEventId: eventId,
+          prompt: "Use my default with Ultrafast",
+          runOptions: { codexServiceTier: "ultrafast" },
+          hasTextContent: true,
+          userMessage: {
+            version: 1,
+            parts: [{ type: "text", text: "Use my default with Ultrafast" }],
+          },
+        },
+      });
+    };
+    const sent = await accept(send(clientEventId), [201]);
+    await fixture.api.updateUserModelPreference(actor, "claude-sonnet-5-5");
+    const retried = await accept(send(clientEventId), [201]);
+    expect(retried.body).toStrictEqual(sent.body);
+    const threadRetry = await accept(send(), [201]);
+    expect(threadRetry.body).toStrictEqual(sent.body);
+    await accept(send(randomUUID()), [400]);
+    const history = await fixture.chat.listThreadEvents(actor, clientThreadId);
+    expect(
+      history.events.filter((event) => {
+        return event.eventType === "input.prompt" && !event.revokesEventId;
+      }),
+    ).toHaveLength(1);
+  });
+
   it("captures a retired model's effort on its successor for the new thread and run", async () => {
     const fixture = createChatEventsFixture(context);
     const { actor } = await setupEntitledClaudeActor(fixture);

@@ -69,24 +69,32 @@ export const loadNewChatThreadDefaults$ = command(
     owner: ExecutionMemberIdentity & { readonly model?: string | null },
     signal: AbortSignal,
   ) => {
-    const [routing, [preference]] = await Promise.all([
-      set(loadModelRouting$, owner, signal),
-      get(db$)
-        .select({
-          selectedModel: orgMembersMetadata.selectedModel,
-          serviceTier: orgMembersMetadata.serviceTier,
-          modelSettings: orgMembersMetadata.modelSettings,
-        })
-        .from(orgMembersMetadata)
-        .where(
-          and(
-            eq(orgMembersMetadata.orgId, owner.orgId),
-            eq(orgMembersMetadata.userId, owner.userId),
-          ),
-        )
-        .limit(1),
-    ]);
+    const [preference] = await get(db$)
+      .select({
+        selectedModel: orgMembersMetadata.selectedModel,
+        serviceTier: orgMembersMetadata.serviceTier,
+        modelSettings: orgMembersMetadata.modelSettings,
+      })
+      .from(orgMembersMetadata)
+      .where(
+        and(
+          eq(orgMembersMetadata.orgId, owner.orgId),
+          eq(orgMembersMetadata.userId, owner.userId),
+        ),
+      )
+      .limit(1);
     signal.throwIfAborted();
+    const routing = await set(
+      loadModelRouting$,
+      {
+        ...owner,
+        model:
+          owner.model === undefined
+            ? (preference?.selectedModel ?? null)
+            : owner.model,
+      },
+      signal,
+    );
     return {
       catalog: routing.catalog,
       defaults: newChatThreadDefaults(routing, preference, owner.model),

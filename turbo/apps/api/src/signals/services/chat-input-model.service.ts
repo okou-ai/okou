@@ -25,7 +25,7 @@ import {
   type ModelRouting,
   type ModelFirstPin,
 } from "./model-selection.service";
-import { loadModelCatalog$, type ModelCatalog } from "./model-catalog.service";
+import type { ModelCatalog } from "./model-catalog.service";
 
 /** Any account of the subscription type, including a disconnected one. */
 const hasPersonalSubscriptionAccount$ = command(
@@ -255,19 +255,16 @@ export const resolveEnqueuedChatInputModel$ = command(
     signal: AbortSignal,
   ): Promise<EnqueuedChatInputModel> => {
     const db = get(db$);
-    const [[thread], catalog] = await Promise.all([
-      db
-        .select({
-          userId: chatThreads.userId,
-          selectedModel: chatThreads.selectedModel,
-          codexServiceTier: chatThreads.codexServiceTier,
-          modelSettings: chatThreads.modelSettings,
-        })
-        .from(chatThreads)
-        .where(eq(chatThreads.id, args.threadId))
-        .limit(1),
-      set(loadModelCatalog$, signal),
-    ]);
+    const [thread] = await db
+      .select({
+        userId: chatThreads.userId,
+        selectedModel: chatThreads.selectedModel,
+        codexServiceTier: chatThreads.codexServiceTier,
+        modelSettings: chatThreads.modelSettings,
+      })
+      .from(chatThreads)
+      .where(eq(chatThreads.id, args.threadId))
+      .limit(1);
     signal.throwIfAborted();
     if (!thread) {
       throw new Error("Chat thread not found while enqueuing input");
@@ -292,7 +289,7 @@ export const resolveEnqueuedChatInputModel$ = command(
     if (!("status" in result)) {
       const { modelSelection: selection } = result;
       const successor = capturedModelReplacement(
-        catalog,
+        routing.catalog,
         thread.selectedModel,
         selection,
       );

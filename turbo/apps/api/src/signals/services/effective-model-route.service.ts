@@ -31,9 +31,16 @@ export function memberModelRouteContext(
   >,
 ): Computed<Promise<MemberModelRouteContext>> {
   return computed(async (get): Promise<MemberModelRouteContext> => {
-    const { orgId, userId } = await get(identity$);
-    const db = get(db$);
-    const accounts = await db
+    return get(activeMemberModelRoutes(await get(identity$)));
+  });
+}
+
+export function activeMemberModelRoutes({
+  orgId,
+  userId,
+}: MemberModelRouteIdentity) {
+  return computed(async (get) => {
+    const accounts = await get(db$)
       .select({
         type: modelProviderAccounts.type,
         providerId: modelProviderAccounts.modelProviderId,
@@ -45,6 +52,7 @@ export function memberModelRouteContext(
         and(
           eq(modelProviderAccounts.orgId, orgId),
           eq(modelProviderAccounts.userId, userId),
+          eq(modelProviderAccounts.isActive, true),
           isNull(modelProviderAccounts.disconnectedAt),
         ),
       );

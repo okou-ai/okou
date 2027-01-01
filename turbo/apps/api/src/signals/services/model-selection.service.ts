@@ -8,12 +8,9 @@ import {
   AUTO_SELECTED_MODEL,
   isAutoSelectedModel,
 } from "@okouai/core/auto-run-model";
-import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { command } from "ccstate";
-import { and, eq, isNull } from "drizzle-orm";
 import { badRequestMessage } from "../../lib/error";
-import { db$ } from "../external/db";
-import { memberModelRouteContextFromAccounts } from "./effective-model-route.service";
+import { activeMemberModelRoutes } from "./effective-model-route.service";
 import type { ExecutionMemberIdentity } from "./execution-member-metadata.service";
 import {
   memberSubscriptionModelRoutesFromCatalog,
@@ -72,37 +69,15 @@ export const loadModelRouting$ = command(
     owner: ExecutionMemberIdentity & { readonly model?: string | null },
     signal: AbortSignal,
   ): Promise<ModelRouting> => {
+    const catalog = await set(loadModelCatalog$, signal);
     if (owner.model === null || owner.model === AUTO_SELECTED_MODEL) {
-      return {
-        catalog: await set(loadModelCatalog$, signal),
-        subscriptions: [],
-      };
+      return { catalog, subscriptions: [] };
     }
-    const [catalog, accounts] = await Promise.all([
-      set(loadModelCatalog$, signal),
-      get(db$)
-        .select({
-          type: modelProviderAccounts.type,
-          providerId: modelProviderAccounts.modelProviderId,
-          isActive: modelProviderAccounts.isActive,
-          needsReconnect: modelProviderAccounts.needsReconnect,
-        })
-        .from(modelProviderAccounts)
-        .where(
-          and(
-            eq(modelProviderAccounts.orgId, owner.orgId),
-            eq(modelProviderAccounts.userId, owner.userId),
-            isNull(modelProviderAccounts.disconnectedAt),
-          ),
-        ),
-    ]);
+    const member = await get(activeMemberModelRoutes(owner));
     signal.throwIfAborted();
     return {
       catalog,
-      subscriptions: memberSubscriptionModelRoutesFromCatalog(
-        catalog,
-        memberModelRouteContextFromAccounts(accounts),
-      ),
+      subscriptions: memberSubscriptionModelRoutesFromCatalog(catalog, member),
     };
   },
 );

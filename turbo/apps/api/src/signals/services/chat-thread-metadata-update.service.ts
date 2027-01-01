@@ -27,7 +27,6 @@ import {
 } from "./model-selection.service";
 import { chatThreadOrganizationPredicate } from "./chat-thread-organization.service";
 import { command } from "ccstate";
-import { settle } from "../utils";
 
 interface Principal {
   readonly userId: string;
@@ -117,32 +116,23 @@ const commitMetadata$ = command(
     signal: AbortSignal,
   ): Promise<ChatThreadMetadataUpdateResult> => {
     signal.throwIfAborted();
-    const [[current], routing] = await Promise.all([
-      get(db$)
-        .select(currentSelection)
-        .from(chatThreads)
-        .where(threadCondition(args))
-        .limit(1),
-      settle(
-        set(
-          loadModelRouting$,
-          { ...args.principal, model: args.patch.model },
-          signal,
-        ),
-        signal,
-      ),
-    ]);
+    const [current] = await get(db$)
+      .select(currentSelection)
+      .from(chatThreads)
+      .where(threadCondition(args))
+      .limit(1);
     signal.throwIfAborted();
-    // Check ownership before returning any model error.
     if (!current) {
       return { kind: "not_found" };
     }
-    if (!routing.ok) {
-      throw routing.error;
-    }
-    const { catalog } = routing.value;
+    const routing = await set(
+      loadModelRouting$,
+      { ...args.principal, model: args.patch.model },
+      signal,
+    );
+    const { catalog } = routing;
     const pin = resolveModelSelectionPin(
-      routing.value,
+      routing,
       args.patch.model,
       "configure",
     );

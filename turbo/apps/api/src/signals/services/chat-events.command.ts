@@ -1170,15 +1170,48 @@ class NewThreadSendCollision extends Error {
     super("A new-thread send collided with an existing thread or input");
   }
 }
+
+// A first send without a client event ID is identified by the owned thread.
+const readFirstThreadInput$ = command(
+  async (
+    { get },
+    args: NormalSendArgs,
+    threadId: string,
+    signal: AbortSignal,
+  ) => {
+    const [thread] = await get(db$)
+      .select({ createdAt: chatEvents.createdAt })
+      .from(chatThreads)
+      .leftJoin(
+        chatEvents,
+        and(
+          eq(chatEvents.chatThreadId, chatThreads.id),
+          chatEventTypeIn(["input.prompt"]),
+          isNull(chatEvents.revokesEventId),
+        ),
+      )
+      .where(
+        and(
+          eq(chatThreads.id, threadId),
+          eq(chatThreads.userId, args.userId),
+          chatThreadOrganizationCondition(args.orgId),
+        ),
+      )
+      .orderBy(asc(chatEvents.seqId))
+      .limit(1);
+    signal.throwIfAborted();
+    return thread;
+  },
+);
+
 const resolveNewThreadSendCollision$ = command(
   async (
-    { get, set },
+    { set },
     args: NormalSendArgs,
     thread: NewSendThread,
     collision: "thread" | "input",
     signal: AbortSignal,
   ): Promise<CreatedChatEventResponse | NormalSendFailure> => {
-    const db = get(db$);
     if (args.body.clientEventId !== undefined) {
       const prior = clientEventIdResolutionResponse(
         await set(
@@ -1200,40 +1233,54 @@ const resolveNewThreadSendCollision$ = command(
     if (collision === "input") {
       return duplicateClientEventIdResponse();
     }
-    const [existing] = await db
-      .select({ id: chatThreads.id })
-      .from(chatThreads)
-      .where(
-        and(
-          eq(chatThreads.id, thread.threadId),
-          eq(chatThreads.userId, args.userId),
-          chatThreadOrganizationCondition(args.orgId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!existing) {
+    const firstInput = await set(
+      readFirstThreadInput$,
+      args,
+      thread.threadId,
+      signal,
+    );
+    if (!firstInput) {
       return notFound("Chat thread not found");
     }
-    // A client that retries its first send without a client event id is
-    // settled by the thread's first input.
-    const [firstInput] = await db
-      .select({ createdAt: chatEvents.createdAt })
-      .from(chatEvents)
-      .where(
-        and(
-          eq(chatEvents.chatThreadId, thread.threadId),
-          chatEventTypeIn(["input.prompt"]),
-          isNull(chatEvents.revokesEventId),
-        ),
-      )
-      .orderBy(asc(chatEvents.seqId))
-      .limit(1);
-    signal.throwIfAborted();
-    if (!firstInput) {
+    if (!firstInput.createdAt) {
       return badRequestMessage("Client thread id is already in use");
     }
     return acceptedSendResponse(thread.threadId, firstInput.createdAt, true);
+  },
+);
+
+// A retry can fail today's model checks after the original input committed.
+// Resolve only a matching receipt, after authorization and off the success path.
+const resolveRejectedModelSend$ = command(
+  async (
+    { set },
+    args: NormalSendArgs,
+    rejection: ReturnType<typeof badRequestMessage>,
+    signal: AbortSignal,
+  ) => {
+    const { threadId, clientThreadId, clientEventId } = args.body;
+    const id = threadId ?? clientThreadId;
+    // Project destinations have a stricter, separate first-input receipt.
+    if (!id || args.firstInputDestination) {
+      return rejection;
+    }
+    if (clientEventId !== undefined) {
+      const prior = await set(
+        resolveClientEventId$,
+        { orgId: args.orgId, userId: args.userId, threadId: id, clientEventId },
+        signal,
+      );
+      return prior.kind === "accepted"
+        ? acceptedSendResponse(id, prior.createdAt, true)
+        : rejection;
+    }
+    if (threadId !== undefined) {
+      return rejection;
+    }
+    const first = await set(readFirstThreadInput$, args, id, signal);
+    return first?.createdAt
+      ? acceptedSendResponse(id, first.createdAt, true)
+      : rejection;
   },
 );
 /**
@@ -1991,6 +2038,13 @@ function normalSendModelSource({
   routing,
   preferences,
 }: NormalSendModelSource) {
+  if (
+    typeof body.model === "string" &&
+    body.model !== AUTO_SELECTED_MODEL &&
+    resolveRunSelectionModel(routing.catalog, body.model) === null
+  ) {
+    return badRequestMessage(`Unknown model "${body.model}"`);
+  }
   if (existing) {
     return {
       selectedModel:
@@ -2416,32 +2470,6 @@ type AuthorizedNormalSendContext = Exclude<
   { readonly status: number }
 >;
 
-const captureSendModels$ = command(
-  async (
-    { get },
-    authorized: AuthorizedNormalSendContext,
-    attachments: NormalSendAttachmentRead,
-    signal: AbortSignal,
-  ) => {
-    const catalog = (await get(authorized.context.modelFacts$)).catalog;
-    signal.throwIfAborted();
-    const model = authorized.args.body.model;
-    if (
-      typeof model === "string" &&
-      model !== AUTO_SELECTED_MODEL &&
-      resolveRunSelectionModel(catalog, model) === null
-    ) {
-      return badRequestMessage(`Unknown model "${model}"`);
-    }
-    const capturedModels = await authorized.models;
-    signal.throwIfAborted();
-    if (!capturedModels.ok) {
-      throw capturedModels.error;
-    }
-    return { ...authorized, ...capturedModels.value, attachments };
-  },
-);
-
 const publishPreparedNormalSend$ = command(
   async (
     { set },
@@ -2633,7 +2661,12 @@ const prepareNormalSendPublicationInput$ = command(
             undefined,
             signal,
           );
-        return set(captureSendModels$, authorized, attachments, signal);
+        const capturedModels = await authorized.models;
+        signal.throwIfAborted();
+        if (!capturedModels.ok) {
+          throw capturedModels.error;
+        }
+        return { ...authorized, ...capturedModels.value, attachments };
       })();
       signal.throwIfAborted();
       if ("status" in prepared) {
@@ -2658,7 +2691,7 @@ const prepareNormalSendPublicationInput$ = command(
         signal,
       );
       if ("status" in input) {
-        return input;
+        return set(resolveRejectedModelSend$, args, input, signal);
       }
       const { attachFileMetadata, modelSelection, thread } = input;
       const event = preparedNormalSendEvent(

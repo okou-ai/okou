@@ -1,11 +1,10 @@
 import { command } from "ccstate";
-import { and, eq, gt, inArray, isNull, notExists, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, notExists, sql } from "drizzle-orm";
 import { object, string, uuid } from "zod";
 import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreadEvents } from "@okouai/db/schema/chat-thread-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { db$ } from "../external/db";
 import { pgTextDecoder } from "../../lib/db-structured-result";
 import { env } from "../../lib/env";
@@ -16,10 +15,11 @@ import {
   publishThreadListChanged$,
 } from "../external/realtime";
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
-import { memberModelRouteContextFromAccounts } from "./effective-model-route.service";
-import { memberSubscriptionModelRoutesFromCatalog } from "./member-subscription-models.service";
-import { SUBSCRIPTION_LABELS } from "./model-selection.service";
-import { catalogDisplayName, loadModelCatalog$ } from "./model-catalog.service";
+import {
+  loadModelRouting$,
+  SUBSCRIPTION_LABELS,
+} from "./model-selection.service";
+import { catalogDisplayName } from "./model-catalog.service";
 import { updateChatThreadMetadata$ } from "./chat-thread-metadata-update.service";
 import {
   enqueueIntegrationRecovery$,
@@ -181,34 +181,17 @@ export const integrationModelRecoveryForDelivery$ = command(
 );
 
 export const loadIntegrationModelChoices$ = command(
-  async ({ get, set }, args: ModelRecoveryIdentity, signal: AbortSignal) => {
+  async ({ set }, args: ModelRecoveryIdentity, signal: AbortSignal) => {
     const recovery = await set(loadIntegrationModelRecovery$, args, signal);
     if (!recovery) {
       return null;
     }
-    const [accounts, catalog] = await Promise.all([
-      get(db$)
-        .select({
-          type: modelProviderAccounts.type,
-          providerId: modelProviderAccounts.modelProviderId,
-          isActive: modelProviderAccounts.isActive,
-          needsReconnect: modelProviderAccounts.needsReconnect,
-        })
-        .from(modelProviderAccounts)
-        .where(
-          and(
-            eq(modelProviderAccounts.orgId, args.orgId),
-            eq(modelProviderAccounts.userId, args.userId),
-            isNull(modelProviderAccounts.disconnectedAt),
-          ),
-        ),
-      set(loadModelCatalog$, signal),
-    ]);
-    signal.throwIfAborted();
-    const subscriptions = memberSubscriptionModelRoutesFromCatalog(
-      catalog,
-      memberModelRouteContextFromAccounts(accounts),
+    const { catalog, subscriptions } = await set(
+      loadModelRouting$,
+      { orgId: args.orgId, userId: args.userId },
+      signal,
     );
+    signal.throwIfAborted();
     return {
       ...recovery,
       currentModelLabel: catalogDisplayName(catalog, recovery.selectedModel),
