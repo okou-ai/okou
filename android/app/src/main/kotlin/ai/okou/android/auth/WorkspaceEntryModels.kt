@@ -11,8 +11,7 @@ import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.SearchRecentChatsStore
 import ai.okou.android.chat.WorkspaceSearchModel
 import ai.okou.android.connectors.ConnectorModel
-import ai.okou.android.connectors.ConnectorRealtimeInvalidation
-import ai.okou.android.connectors.ConnectorTarget
+import ai.okou.android.connectors.workspaceConnectorModel
 import ai.okou.android.foryou.ForYouModel
 import ai.okou.android.foryou.ForYouResponses
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
@@ -228,36 +227,18 @@ internal fun ViewModelStore.workspaceEntries(
     val connectors =
         owner.connectors?.let { service ->
             workspaceModel {
-                ConnectorModel(
-                    service,
+                workspaceConnectorModel(
+                    service = service,
+                    userId = identity.userId,
+                    workspaceId = identity.workspaceId,
+                    cache = cache.connectorDirectory,
+                    changes = realtime.changes,
+                    foreground = foreground,
                     authorized = authorized,
-                    permissionInvalidations =
-                        realtime.changes.mapNotNull {
-                            if (it.resync || it.connectorPermissions) Unit else null
-                        },
-                    realtimeInvalidations =
-                        realtime.changes.mapNotNull { it.connectorInvalidation() },
-                    sessionFailure = onFailure,
+                    onFailure = onFailure,
                 )
             }
         }
-    if (connectors != null) {
-        val directory = checkNotNull(owner.connectors).directory
-        directory.beginRead()
-        connectors.viewModelScope.launch {
-            observeConnectorDirectory(
-                directory,
-                identity,
-                cache.connectorDirectory,
-                realtime.changes,
-                foreground,
-                authorized,
-                onFailure,
-            ) {
-                connectors.directoryChanged()
-            }
-        }
-    }
     val computers =
         owner.remoteDeviceDirectory?.let { service ->
             workspaceModel {
@@ -308,16 +289,6 @@ private fun ChatChanges.settingsInvalidation(): WorkspaceSettingsRealtimeInvalid
         defaultModel = defaultModel,
         defaultImageModel = defaultImageModel,
         creditUsage = creditUsage,
-    )
-}
-
-private fun ChatChanges.connectorInvalidation(): ConnectorRealtimeInvalidation? {
-    val targets = connectorSlugs.mapNotNull(ConnectorTarget::parseWireKey).toSet()
-    if (!resync && !connectorAccountAccess && targets.isEmpty()) return null
-    return ConnectorRealtimeInvalidation(
-        targets = targets,
-        accountAccessChanged = connectorAccountAccess,
-        resync = resync,
     )
 }
 

@@ -259,6 +259,7 @@ struct ChatDetailView: View {
         composerHeight = $0
       }
       .chatFeedbackAnchor()
+      .chatInlineRecovery(transcript.history == nil && syncStatus.historyError != nil)
       .modifier(ChatWritingPane())
       .overlay(alignment: .top) {
         // The center of the lower navigation row stays clear of the last readable line.

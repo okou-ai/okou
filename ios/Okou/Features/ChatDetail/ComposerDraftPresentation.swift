@@ -8,7 +8,14 @@ struct ComposerDraftStatus: Equatable {
   var localReadFailed = false
   var localError: String?
   var syncError: String?
-  var syncWarning: String?
+  // A failed refresh still blocks edits that require a confirmed remote base.
+  enum SyncIssue { case refresh, unsaved, dismissed }
+  var syncIssue: SyncIssue?
+  var syncWarning: String? {
+    guard syncIssue == .unsaved, localError == nil, syncError == nil else { return nil }
+    return "This draft has not synced to your other devices. Try again when connected."
+  }
+  var hasPendingSyncIssue: Bool { syncIssue == .unsaved || syncIssue == .dismissed }
   var conflictingRemote: ComposerDraft?
   var isForeground = true
 }

@@ -104,6 +104,10 @@ struct ChatSidebarView: View {
     resolvedActionStatus ?? store.actionStatus
   }
 
+  private var needsProjectRetry: Bool {
+    projectState.needsRetry(afterFailure: projectRead.error != nil)
+  }
+
   private var listError: String? {
     listRead.error?.localizedDescription ?? mutations.actionError ?? listStatus.syncError
   }
@@ -126,11 +130,13 @@ struct ChatSidebarView: View {
           .listRowBackground(Color.clear)
       } else if !hasLoadedThreads && listError != nil {
         forYouRow
-        Text("Your chats could not be loaded. Try updating again.")
-          .font(.okou(.footnote)).foregroundStyle(OkouColor.mutedForeground)
-          .listRowInsets(.horizontal, rowInset)
-          .listRowSeparator(.hidden)
-          .listRowBackground(Color.clear)
+        OkouLoadErrorRow(
+          message: String(localized: "Your chats could not be loaded. Try updating again."),
+          actionTitle: "Retry", retry: store.retrySynchronization
+        )
+        .listRowInsets(.horizontal, rowInset)
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
       } else if case .hasError(let error) = presentation {
         forYouRow
         Text(error.localizedDescription)
@@ -189,6 +195,7 @@ struct ChatSidebarView: View {
         .padding(.top, display.headerMargin)
     }
     .safeAreaBar(edge: .bottom, spacing: 0) { footer.chatFeedbackAnchor() }
+    .chatInlineRecovery(hasLoadedThreads ? needsProjectRetry : listError != nil)
     // VoiceOver's escape gesture returns to the chat.
     .accessibilityAction(.escape, close)
     .background { chatNumberShortcuts }
@@ -294,8 +301,8 @@ struct ChatSidebarView: View {
     let chats = contents.chats
     return Section {
       forYouRow
-      if case .hasError(let error) = projectRead {
-        OkouBanner(Text(error.localizedDescription), icon: "folder", tone: .problem) {
+      if needsProjectRetry {
+        OkouBanner(Text("Couldn’t load projects"), icon: "folder", tone: .problem) {
           Button("Retry") { Task { await store.projects.refresh() } }
         }
         .listRowSeparator(.hidden)

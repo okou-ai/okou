@@ -180,6 +180,7 @@ import ai.okou.android.api.generated.connectors.connectorAccountPolicies
 import ai.okou.android.api.generated.connectors.connectorAccounts
 import ai.okou.android.api.generated.connectors.connectorOauthCompletion
 import ai.okou.android.api.parseHttpsUrl
+import ai.okou.android.cache.WorkspaceSnapshot
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -616,11 +617,26 @@ class ConnectorService(
     ) : this(transport, reverify, null)
 
     private val service = transport.createService<ConnectorsApi>()
-    val directory =
+    internal val directory =
         ConnectorDirectory(frontier) { accountsSince, permissionsSince ->
             transport.read(service) { syncConnectors(it, accountsSince, permissionsSince) }
         }
     internal val firewall = ConnectorPermissionService(transport, service, reverify, directory)
+
+    suspend fun cachedDirectoryCursors(
+        userId: String,
+        workspaceId: String,
+        cache: WorkspaceSnapshot,
+    ): Pair<Long, Long>? =
+        cache
+            .read(ConnectorSyncPage.serializer())
+            ?.takeIf {
+                it.accounts.reset &&
+                    it.permissions.reset &&
+                    it.userId == userId &&
+                    it.orgId == workspaceId
+            }
+            ?.let { it.accounts.throughSeq to it.permissions.throughSeq }
 
     suspend fun discover(keyword: String?, category: String?): ConnectorBrowse {
         val response = transport.read(service) { connectorDiscovery(it, keyword, category) }
@@ -632,7 +648,7 @@ class ConnectorService(
     }
 
     suspend fun connected(): Map<ConnectorTarget, ConnectedService> {
-        val local = directory.snapshot().overview()
+        val local = directory.requireSnapshot().overview()
         val slugs =
             local.keys
                 .filterIsInstance<ConnectorTarget.Builtin>()
@@ -808,7 +824,7 @@ class ConnectorService(
         onPoliciesUnavailable: () -> Unit = {},
     ): List<ConnectorSavedAccount> {
         if (target is ConnectorTarget.Builtin) {
-            val local = directory.snapshot()
+            val local = directory.requireSnapshot()
             val policies = directory.policies(local, target.slug)
             onListStart()
             return checkedAccounts(local, target, policies)

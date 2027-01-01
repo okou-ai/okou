@@ -761,8 +761,8 @@ pub(super) enum SignatureOrReceipt {
     Failure(String),
 }
 
-/// Read one signature frame, `"committed"` receipt (when pipelining aborted reuse
-/// prefetch), or `Receipt::Failure` JSON frame sent by the receiver.
+/// Read a packed signature, the previous batch's receipt if it finished
+/// first, or a failure from the receiver.
 pub(super) async fn read_signature_frame_or_receipt(
     reader: &mut (impl AsyncRead + Unpin),
     decompressor: &mut Option<zstd::bulk::Decompressor<'static>>,
@@ -902,8 +902,74 @@ pub fn parse_packed<'a>(
     }
 }
 
-/// Native senders hash the source while waiting for signatures. Sequential
-/// providers can leave the digest unset and hash only when reuse is possible.
+/// The packed format allows 1 MiB of overhead for up to 8,192 entries.
+pub(super) const PACKED_ENTRY_OVERHEAD: usize = 128;
+
+/// A reuse result can be classified before assigning work to a native encoder.
+pub(super) enum PackedReuse<'a> {
+    Unchanged,
+    Literal(&'a [u8]),
+    Delta(&'a [u8], Signature, [u8; DIGEST_LEN]),
+}
+
+impl<'a> PackedReuse<'a> {
+    /// Native senders already hashed the source. Sequential providers only
+    /// need to hash it if the receiver has a signature.
+    pub(super) fn new(
+        src: &'a [u8],
+        sig: Signature,
+        source_digest: Option<[u8; DIGEST_LEN]>,
+    ) -> Self {
+        if matches!(sig, Signature::Missing) {
+            return Self::Literal(src);
+        }
+        let digest = source_digest.unwrap_or_else(|| sha256_bytes(src));
+        if sig.matches_whole(src.len() as u64, &digest) {
+            Self::Unchanged
+        } else if sig.is_blocks() {
+            Self::Delta(src, sig, digest)
+        } else {
+            Self::Literal(src)
+        }
+    }
+
+    pub(super) fn encode_into(
+        self,
+        delta_scratch: &mut DeltaScratch,
+        out: &mut Vec<u8>,
+        out_limit: usize,
+    ) -> Result<(), TransferError> {
+        match self {
+            Self::Unchanged => {
+                block::reserve_bounded(out, 1, out_limit);
+                out.push(PACKED_UNCHANGED);
+            }
+            Self::Literal(src) => {
+                block::reserve_bounded(out, 1 + src.len(), out_limit);
+                out.push(PACKED_LITERAL);
+                out.extend_from_slice(src);
+            }
+            Self::Delta(src, sig, digest) => {
+                // Worst-case literal framing for `len <= 8 MiB` adds at most
+                // 1 (tag) + 4 (op_len) + 5 * ceil(len / 1 MiB) + 32 (digest) <= 77 bytes.
+                block::reserve_bounded(out, src.len() + PACKED_ENTRY_OVERHEAD, out_limit);
+                out.push(PACKED_DELTA);
+                let len_offset = out.len();
+                out.extend_from_slice(&0u32.to_be_bytes());
+                let ops_start = out.len();
+                encode_slice_ops_into(src, sig, delta_scratch, out);
+                let ops_len = (out.len() - ops_start) as u32;
+                let len_slot = out.get_mut(len_offset..ops_start).ok_or_else(|| {
+                    TransferError::Io(io::Error::other("Packed reuse batch header unavailable"))
+                })?;
+                len_slot.copy_from_slice(&ops_len.to_be_bytes());
+                out.extend_from_slice(&digest);
+            }
+        }
+        Ok(())
+    }
+}
+
 pub fn encode_packed(
     src: &[u8],
     sig: Signature,
@@ -911,37 +977,7 @@ pub fn encode_packed(
     delta_scratch: &mut DeltaScratch,
     out: &mut Vec<u8>,
 ) -> Result<(), TransferError> {
-    let len = src.len();
-    if !matches!(sig, Signature::Missing) {
-        let digest = source_digest.unwrap_or_else(|| sha256_bytes(src));
-        if sig.matches_whole(len as u64, &digest) {
-            block::reserve_bounded(out, 1, MAX_PACKED_REUSE_RAW);
-            out.push(PACKED_UNCHANGED);
-            return Ok(());
-        }
-        if sig.is_blocks() {
-            // Worst-case literal framing for `len <= 8 MiB` adds at most
-            // 1 (tag) + 4 (op_len) + 5 * ceil(len / 1 MiB) + 32 (digest) <= 77 bytes.
-            block::reserve_bounded(out, len.saturating_add(128), MAX_PACKED_REUSE_RAW);
-            out.push(PACKED_DELTA);
-            let len_offset = out.len();
-            out.extend_from_slice(&0u32.to_be_bytes());
-            let ops_start = out.len();
-            encode_slice_ops_into(src, sig, delta_scratch, out);
-            let ops_len = (out.len() - ops_start) as u32;
-            let len_slot = out.get_mut(len_offset..ops_start).ok_or_else(|| {
-                TransferError::Io(io::Error::other("Packed reuse batch header unavailable"))
-            })?;
-            len_slot.copy_from_slice(&ops_len.to_be_bytes());
-            out.extend_from_slice(&digest);
-            return Ok(());
-        }
-    }
-
-    block::reserve_bounded(out, 1 + len, MAX_PACKED_REUSE_RAW);
-    out.push(PACKED_LITERAL);
-    out.extend_from_slice(src);
-    Ok(())
+    PackedReuse::new(src, sig, source_digest).encode_into(delta_scratch, out, MAX_PACKED_REUSE_RAW)
 }
 
 #[derive(Default)]

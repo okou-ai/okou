@@ -123,6 +123,7 @@ private struct ChatComposerContent: View {
   @State private var stopFeedback = 0
   @State private var mountedVoice: ComposerVoiceInputStore?
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.dismissCoveredChatWarning) private var dismissCoveredChatWarning
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.newChatActivation) private var newChatActivation
   @Environment(\.workspaceChatPresentation) private var presentation
@@ -208,12 +209,18 @@ private struct ChatComposerContent: View {
     return followup
   }
 
+  private func dismissDraftWarning() {
+    dismissCoveredChatWarning?()
+    draftState.dismissSyncWarning()
+  }
+
   var body: some View {
     ChatComposerLayout(isExpanded: showsEditingLayout, isInset: !writesDirection) {
       composerNotices
     } input: {
       composerInput
     }
+    .chatInlineRecovery(current.status.hasPendingSyncIssue || current.error != nil || error != nil)
     .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: voiceActive)
     .animation(focusAnimation, value: mode)
     .animation(focusAnimation, value: offersTasks)
@@ -607,7 +614,7 @@ extension ChatComposerContent {
         }
       }
       if let warning = current.status.syncWarning {
-        OkouBanner(Text(warning), icon: "refresh-cw") {
+        OkouBanner(Text(warning), icon: "refresh-cw", dismiss: dismissDraftWarning) {
           Button("Sync draft") { Task { await draftState.synchronize() } }
         }
       }

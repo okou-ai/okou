@@ -3,7 +3,6 @@ package ai.okou.android.auth
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.SyncFrontierCursors
 import ai.okou.android.api.SyncFrontierStore
-import ai.okou.android.api.generated.connectors.ConnectorSyncPage
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceSyncPage
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatChanges
@@ -80,12 +79,11 @@ private suspend fun readCachedFrontierCursors(
     }
     val connectors = async {
         runCatching {
-            cache.connectorDirectory.read(ConnectorSyncPage.serializer())?.takeIf {
-                it.accounts.reset &&
-                    it.permissions.reset &&
-                    it.userId == identity.userId &&
-                    it.orgId == identity.workspaceId
-            }
+            owner.connectors?.cachedDirectoryCursors(
+                identity.userId,
+                identity.workspaceId,
+                cache.connectorDirectory,
+            )
         }
             .getOrNull()
     }
@@ -98,14 +96,14 @@ private suspend fun readCachedFrontierCursors(
             .getOrNull()
     }
     val artifactCursors = artifacts.await()
-    val connectorPage = connectors.await()
+    val connectorCursors = connectors.await()
     SyncFrontierCursors(
         chatThreads = chatThreads.await(),
         projects = projects.await(),
         artifacts = artifactCursors?.first,
         artifactFavorites = artifactCursors?.second,
-        connectorAccounts = connectorPage?.accounts?.throughSeq,
-        connectorPermissions = connectorPage?.permissions?.throughSeq,
+        connectorAccounts = connectorCursors?.first,
+        connectorPermissions = connectorCursors?.second,
         devices = devices.await()?.throughSeq,
     )
 }

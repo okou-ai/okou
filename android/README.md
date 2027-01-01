@@ -1129,6 +1129,9 @@ and any UI hierarchy and emulator diagnostics captured during the run.
   Its canonical service uses the workspace's authorized API and signed transfer
   clients. The app caches previews after upload and refreshes lists after the
   server accepts a message.
+- `:feature:connectors` restores and refreshes built-in accounts and permissions
+  through the workspace's bound snapshot. The entry model starts the directory
+  once. Conversation authorization shares the service and its confirmed data.
 - `:feature:conversation` renders the timeline, confirms displayed read boundaries
   and searches messages with the workspace API client. It supplies
   highlights in the readable excerpt and the original range for navigation.
