@@ -818,6 +818,68 @@ impl FdPeakSampler {
     }
 }
 
+// Run in the limited-process test so no other transfer uses the pool.
+async fn blocked_reuse_signature_allows_the_previous_commit_to_finish() {
+    use tokio::io::AsyncReadExt;
+
+    let dst = tempfile::tempdir().unwrap();
+    let first = vec![b'x'; 5 * 1024 * 1024];
+    let encoded = zstd::bulk::compress(&first, 1).unwrap();
+    let size = 4 * 1024 * 1024;
+    fs::File::create(dst.path().join("second"))
+        .unwrap()
+        .set_len(size)
+        .unwrap();
+    let dest = Target::pin(dst.path().to_path_buf()).await.unwrap();
+    let (mut peer, io) = duplex(16);
+    let sender = async {
+        let entries = [
+            dir(),
+            stamped_file("first", first.len() as u64, 1710000000, 12),
+            stamped_file("second", size, 1710000000, 12),
+            json!("leave"),
+        ];
+        send_entries(&mut peer, &entries).await;
+        let requests: Value = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(requests, json!({"copy":[0],"compare":[],"reuse":[1]}));
+
+        // Make the scan win by delaying publication until the frame is in flight.
+        let (_, lease) = FD_POOL.reuse_workers(transfer_fd_cap() + 1);
+        peer.write_u32(encoded.len() as u32).await.unwrap();
+        peer.write_all(&encoded).await.unwrap();
+        frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+        let len = peer.read_u32().await.unwrap();
+        assert!(len > 16);
+        let path = dst.path().join("first");
+        assert!(!path.exists());
+        drop(lease);
+        while !path.exists() || FD_POOL.snapshot().1 != 0 {
+            FD_POOL.notify.notified().await;
+        }
+        assert_eq!(fs::read(path).unwrap(), first);
+
+        // The receipt must follow the entire frame, even if the publication
+        // finished while the peer was stalled in the middle of it.
+        let prefix = len.to_be_bytes();
+        let mut stream = prefix.as_slice().chain(&mut peer);
+        let raw = delta::read_signature_frame(&mut stream, &mut None)
+            .await
+            .unwrap();
+        let sig = delta::Signature::decode_from(&mut raw.as_slice()).unwrap();
+        assert_eq!(sig.basis_size(), size);
+        assert_eq!(
+            frame::read_json::<String>(&mut peer).await.unwrap(),
+            stream::COMMITTED
+        );
+        drop(peer);
+    };
+    let (result, ()) = tokio::join!(
+        receive::tree(io, dest, None, PER_TRANSFER_DIRECTORIES, true),
+        sender
+    );
+    assert!(result.is_err());
+}
+
 #[tokio::test]
 async fn limited_process_budgets_directories_and_serves_concurrent_downloads() {
     use nix::sys::resource::{Resource, setrlimit};
@@ -882,6 +944,15 @@ async fn limited_process_budgets_directories_and_serves_concurrent_downloads() {
         setrlimit(Resource::RLIMIT_NOFILE, 128, 128).unwrap();
         let cap_128 = transfer_fd_cap_for_limit(Some(128));
         assert_eq!(cap_128, 80);
+        // Reuse takes only spare slots and never waits behind a full pool.
+        let held: Vec<_> = (0..cap_128 - 2).map(|_| FD_POOL.hold_fd()).collect();
+        let (workers, lease) = FD_POOL.reuse_workers(4);
+        assert_eq!(workers, 3);
+        assert_eq!(FD_POOL.reuse_workers(4).0, 1);
+        drop(lease);
+        drop(held);
+        assert_eq!(FD_POOL.snapshot(), (0, 0, 0));
+
         let first = FD_POOL
             .acquire_publish(1, 64, PER_TRANSFER_DIRECTORIES)
             .await;
@@ -938,6 +1009,13 @@ async fn limited_process_budgets_directories_and_serves_concurrent_downloads() {
         assert_eq!(floor_pub.publications, MIN_PUBLICATIONS);
         drop(floor_pub);
         drop(held);
+        assert_eq!(FD_POOL.snapshot(), (0, 0, 0));
+        tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            blocked_reuse_signature_allows_the_previous_commit_to_finish(),
+        )
+        .await
+        .expect("publication must finish without draining the signature");
         assert_eq!(FD_POOL.snapshot(), (0, 0, 0));
         return;
     }
@@ -1879,6 +1957,119 @@ async fn unchanged_large_files_share_a_window_across_frames() {
             (2, 1, 1)
         );
         assert_eq!((stats.skipped, stats.bytes), (2, 0));
+    }
+}
+
+#[test]
+fn packed_reuse_scales_with_bytes_and_available_cores() {
+    let mib = 1024 * 1024;
+    let budget = ReuseBudget(8);
+    for count in 2..=7 {
+        assert_eq!(budget.cpu_workers(count, mib - 1), 1);
+        assert_eq!(budget.cpu_workers(count, mib), count.min(4));
+        assert_eq!(ReuseBudget(2).cpu_workers(count, MAX_BYTES), 2);
+    }
+    assert_eq!(budget.cpu_workers(1, MAX_BYTES), 1);
+    assert_eq!(budget.cpu_workers(8, 128 * 1024 - 1), 1);
+    assert_eq!(budget.cpu_workers(8, 128 * 1024), 4);
+    assert_eq!(budget.cpu_workers(256, 0), 1);
+
+    // Tags do not increase the count for either payload threshold.
+    let sizes = [0, 0, 0, 0, 0, 0, 0, 1024 * 1024];
+    assert_eq!(budget.payload_workers(sizes.into_iter()), 1);
+    let sizes = [0, 0, 0, 0, 0, 0, 64 * 1024, 64 * 1024];
+    assert_eq!(budget.payload_workers(sizes.into_iter()), 1);
+    let sizes = [0, 0, 0, 0, 0, 0, 512 * 1024, 512 * 1024];
+    assert_eq!(budget.payload_workers(sizes.into_iter()), 2);
+    for (cores, touch, write) in [(1, 1, 1), (2, 2, 1), (4, 4, 3), (8, 4, 4)] {
+        let budget = ReuseBudget(cores);
+        assert_eq!(
+            budget.during_publish(false).cpu_workers(6, MAX_BYTES),
+            touch
+        );
+        assert_eq!(budget.during_publish(true).cpu_workers(6, MAX_BYTES), write);
+    }
+}
+
+#[test]
+fn packed_workers_report_the_first_error_in_file_order() {
+    let (ready, wait) = std::sync::mpsc::channel();
+    let cancelled = CancellationToken::new();
+    let result = run_shards(
+        [Some(wait), None],
+        Some(&cancelled),
+        |wait| -> io::Result<()> {
+            if let Some(wait) = wait {
+                wait.recv_timeout(std::time::Duration::from_secs(5))
+                    .unwrap();
+                assert!(!cancelled.is_cancelled());
+                Err(io::ErrorKind::PermissionDenied.into())
+            } else {
+                ready.send(()).unwrap();
+                Err(io::ErrorKind::NotFound.into())
+            }
+        },
+        |_, _| {},
+    );
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+}
+
+#[tokio::test]
+async fn packed_workers_stop_later_reads_before_joining_them() {
+    let cancelled = CancellationToken::new();
+    // Release the waiting worker even if the test times out.
+    let _stop = cancelled.clone().drop_guard();
+    let workers = tokio::task::spawn_blocking(move || {
+        let runtime = tokio::runtime::Handle::current();
+        run_shards(
+            [0, 1, 2],
+            Some(&cancelled),
+            |index| -> io::Result<()> {
+                match index {
+                    0 => Ok(()),
+                    1 => Err(io::ErrorKind::NotFound.into()),
+                    _ => {
+                        runtime.block_on(cancelled.cancelled());
+                        Err(io::ErrorKind::Interrupted.into())
+                    }
+                }
+            },
+            |_, _| {},
+        )
+    });
+    let result = tokio::time::timeout(std::time::Duration::from_secs(5), workers)
+        .await
+        .expect("later read outlived the first failure")
+        .unwrap();
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::NotFound);
+}
+
+#[test]
+fn uneven_packed_files_keep_nonempty_ordered_shards() {
+    let files = [1, 2, 3, 4, 5, 6, 7_000_000];
+    for count in 2..=files.len() {
+        let tail = &files[files.len() - count..];
+        let workers = count.min(4);
+        let ranges = partition_by_weight(tail, workers, |size| file_weight(*size));
+        assert_eq!(ranges.len(), workers);
+        assert!(ranges.iter().all(|range| !range.is_empty()));
+        assert!(ranges.into_iter().flatten().eq(0..count));
+    }
+}
+
+#[test]
+fn a_small_tail_does_not_put_two_large_files_on_one_worker() {
+    for workers in 2..=4 {
+        let mut sizes = vec![1536 * 1024; workers];
+        sizes[1] = 2 * 1024 * 1024;
+        sizes.push(4096);
+        let ranges = partition_by_weight(&sizes, workers, |size| file_weight(*size));
+        let heaviest = ranges
+            .iter()
+            .map(|range| sizes[range.clone()].iter().sum::<u64>())
+            .max()
+            .unwrap();
+        assert!(heaviest <= 2 * 1024 * 1024 + 4096, "{ranges:?}");
     }
 }
 
@@ -3400,19 +3591,19 @@ async fn multi_batch_packed_reuse_overwrite_round_trips_with_reused_codecs() {
     fs::create_dir(&src).unwrap();
     fs::create_dir(&dst).unwrap();
 
-    // 10 MiB across 10 x 1 MiB files forces two packed reuse batches (> 8 MiB MAX_BYTES),
-    // exercising BlockScratch, Decoder, and signature codec reuse across batches, with both
-    // compressible 0%-match overwrites and partial-match overwrites.
+    // Seven files fit in the first batch and three in the prefetched batch.
+    // Exercise both compressible 0%-match and partial-match overwrites.
+    const SIZE: usize = 1152 * 1024;
     let mut expected = Vec::new();
     for i in 0..10usize {
         let name = format!("f{i:02}.bin");
-        let basis = vec![b'A'.wrapping_add(i as u8); 1024 * 1024];
+        let basis = vec![b'A'.wrapping_add(i as u8); SIZE];
         fs::write(dst.join(&name), &basis).unwrap();
 
         let mut updated = if i % 2 == 0 {
             // 0% block matches (all literal ops), compressible.
-            let mut buf = Vec::with_capacity(1024 * 1024);
-            for j in 0..(1024 * 1024 / 16) {
+            let mut buf = Vec::with_capacity(SIZE);
+            for j in 0..(SIZE / 16) {
                 buf.extend_from_slice(&((i as u64) << 40 | j as u64).to_be_bytes());
                 buf.extend_from_slice(b"okou!!!!");
             }
@@ -3425,7 +3616,7 @@ async fn multi_batch_packed_reuse_overwrite_round_trips_with_reused_codecs() {
         };
         if i == 9 {
             // Also exercise an incompressible tail file in batch 2.
-            updated = pseudo_random(1024 * 1024, 99);
+            updated = pseudo_random(SIZE, 99);
         }
         fs::write(src.join(&name), &updated).unwrap();
         // Ensure distinct mtime so receiver selects Plan::Reuse without compare.
@@ -3433,20 +3624,33 @@ async fn multi_batch_packed_reuse_overwrite_round_trips_with_reused_codecs() {
         expected.push((name, updated));
     }
 
-    let dest = Target::pin(dst.clone()).await.unwrap();
-    let (a, b) = duplex(128 * 1024);
-    let (send_res, recv_res) = tokio::join!(
-        send::tree(a, src.clone(), true),
-        receive::tree(b, dest, None, MAX_DIRECTORIES, true),
-    );
-    let send_stats = send_res.unwrap();
-    let recv_stats = recv_res.unwrap();
-    assert!(send_stats.batches >= 2);
-    assert_eq!(send_stats.files, 10);
-    assert_eq!(recv_stats.files, 10);
-
-    for (name, content) in expected {
-        assert_eq!(fs::read(dst.join(&name)).unwrap(), content, "{name}");
+    for touch_only in [false, true] {
+        if touch_only {
+            for (name, _) in &expected {
+                filetime_offset(&src.join(name), 10);
+            }
+        }
+        let dest = Target::pin(dst.clone()).await.unwrap();
+        let (a, b) = duplex(64 * 1024);
+        let (sent, received) = tokio::join!(
+            send::tree(a, src.clone(), true),
+            receive::tree(b, dest, None, MAX_DIRECTORIES, true),
+        );
+        let (sent, received) = (sent.unwrap(), received.unwrap());
+        assert_eq!((sent.batches, received.batches), (2, 2));
+        assert_eq!((sent.files, received.files), (10, 10));
+        assert_eq!((sent.skipped, received.skipped), (0, 0));
+        assert_eq!(sent.payload_bytes, received.payload_bytes);
+        if touch_only {
+            assert_eq!(sent.payload_bytes, 10);
+        }
+        for (name, content) in &expected {
+            assert_eq!(&fs::read(dst.join(name)).unwrap(), content, "{name}");
+            assert_eq!(
+                fs::metadata(dst.join(name)).unwrap().modified().unwrap(),
+                fs::metadata(src.join(name)).unwrap().modified().unwrap()
+            );
+        }
     }
 }
 
@@ -4310,6 +4514,71 @@ async fn tree_reuse_pipelined_multi_batch_transitions_and_cache_overflow_over_sm
 }
 
 #[tokio::test]
+async fn tree_reuse_disconnect_during_prefetch_preserves_the_previous_commit() {
+    use tokio::io::AsyncReadExt;
+
+    let first = vec![b'a'; 5 * 1024 * 1024];
+    let encoded = zstd::bulk::compress(&first, 1).unwrap();
+    let size = 4 * 1024 * 1024;
+    for before_signature in [true, false] {
+        let dst = tempfile::tempdir().unwrap();
+        for name in ["second", "third"] {
+            fs::File::create(dst.path().join(name))
+                .unwrap()
+                .set_len(size)
+                .unwrap();
+        }
+        let dest = Target::pin(dst.path().to_path_buf()).await.unwrap();
+        let (mut peer, io) = duplex(16);
+        let sender = async {
+            let entries = vec![
+                dir(),
+                stamped_file("first", first.len() as u64, 1710000000, 12),
+                stamped_file("second", size, 1710000000, 12),
+                stamped_file("third", size, 1710000000, 12),
+                json!("leave"),
+            ];
+            send_entries(&mut peer, &entries).await;
+            let requests: Value = frame::read_json(&mut peer).await.unwrap();
+            assert_eq!(requests, json!({"copy":[0],"compare":[],"reuse":[1,2]}));
+            peer.write_u32(encoded.len() as u32).await.unwrap();
+            peer.write_all(&encoded).await.unwrap();
+            frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+            if before_signature {
+                // No next payload can arrive. Keep reading the earlier receipt.
+                peer.shutdown().await.unwrap();
+                let reply = delta::read_signature_frame_or_receipt(&mut peer, &mut None)
+                    .await
+                    .unwrap();
+                assert!(
+                    matches!(reply, delta::SignatureOrReceipt::Committed),
+                    "sent a prefetched signature after the sender disconnected"
+                );
+            } else {
+                // The receipt can precede the signature. Disconnect after
+                // reading only the length of the blocked signature frame.
+                let mut len = peer.read_u32().await.unwrap();
+                let receipt = serde_json::to_vec(stream::COMMITTED).unwrap();
+                if len as usize == receipt.len() {
+                    let mut bytes = vec![0; receipt.len()];
+                    peer.read_exact(&mut bytes).await.unwrap();
+                    assert_eq!(bytes, receipt);
+                    len = peer.read_u32().await.unwrap();
+                }
+                assert!(len > 16);
+            }
+            drop(peer);
+        };
+        let (result, ()) = tokio::join!(
+            receive::tree(io, dest, None, PER_TRANSFER_DIRECTORIES, true),
+            sender
+        );
+        assert!(result.is_err());
+        assert_eq!(fs::read(dst.path().join("first")).unwrap(), first);
+    }
+}
+
+#[tokio::test]
 async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
     use std::time::Duration;
     use tokio::io::AsyncReadExt;
@@ -4322,6 +4591,7 @@ async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
         RejectCommitAndChangeSource,
         RejectSignature,
         CommittedBeforeSignature,
+        CommittedAndChangeSource,
     }
 
     // Force two batches in one window. Both files match the basis in either scan order.
@@ -4337,6 +4607,7 @@ async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
         Case::RejectCommitAndChangeSource,
         Case::RejectSignature,
         Case::CommittedBeforeSignature,
+        Case::CommittedAndChangeSource,
     ] {
         let tmp = tempfile::tempdir().unwrap();
         let src = tmp.path().to_owned();
@@ -4345,7 +4616,10 @@ async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
         let (mut peer, io) = duplex(64 * 1024);
         let mock_receiver = async {
             let entries = read_manifest(&mut peer).await.unwrap();
-            if matches!(case, Case::RejectCommitAndChangeSource) {
+            if matches!(
+                case,
+                Case::RejectCommitAndChangeSource | Case::CommittedAndChangeSource
+            ) {
                 let Some(Entry::File(next, _)) = entries.get(2) else {
                     panic!("expected the second file");
                 };
@@ -4367,7 +4641,12 @@ async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
                 frame::read_json::<String>(&mut peer).await.unwrap(),
                 stream::COMMIT
             );
-            if matches!(case, Case::RejectSignature | Case::CommittedBeforeSignature) {
+            if matches!(
+                case,
+                Case::RejectSignature
+                    | Case::CommittedBeforeSignature
+                    | Case::CommittedAndChangeSource
+            ) {
                 frame::write_json(&mut peer, &stream::COMMITTED)
                     .await
                     .unwrap();
@@ -4387,6 +4666,12 @@ async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
                     frame::write_json(&mut peer, &json!({"failed": {"code": "conflict"}}))
                         .await
                         .unwrap();
+                    return;
+                }
+                Case::CommittedAndChangeSource => {
+                    // Withhold the signature. A failed prefetch after the
+                    // receipt should close the stream without waiting for it.
+                    assert_eq!(peer.read(&mut [0]).await.unwrap(), 0);
                     return;
                 }
                 Case::CommittedBeforeSignature => {
@@ -4437,13 +4722,82 @@ async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
                 continue;
             }
             Case::RejectBeforeSignature | Case::RejectCommitAndChangeSource => "insufficient_space",
-            Case::RejectCommit | Case::RejectSignature => "version_mismatch",
+            Case::RejectCommit | Case::RejectSignature | Case::CommittedAndChangeSource => {
+                "version_mismatch"
+            }
         };
         assert!(
             matches!(&sent, Err(TransferError::Rejected(msg)) if msg.contains(expected)),
             "{case:?} expected {expected}, got {sent:?}"
         );
     }
+}
+
+#[tokio::test]
+async fn packed_reuse_rejection_interrupts_a_blocked_payload() {
+    use std::time::Duration;
+    use tokio::io::AsyncReadExt;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    fs::create_dir_all(&src).unwrap();
+    // Two files in each batch, independent of directory order.
+    const SIZE: usize = 3 * 1024 * 1024;
+    for i in 0..4 {
+        fs::write(src.join(format!("f{i}.bin")), pseudo_random(SIZE, i)).unwrap();
+    }
+
+    let (mut peer, io) = duplex(64 * 1024);
+    let mock_receiver = async {
+        let entries = read_manifest(&mut peer).await.unwrap();
+        assert!(!entries.is_empty());
+        frame::write_json(
+            &mut peer,
+            &Requests {
+                copy: vec![0, 1],
+                compare: vec![],
+                reuse: vec![2, 3],
+            },
+        )
+        .await
+        .unwrap();
+        // Drain batch 0 and its commit.
+        let mut dec = block::Decoder::default();
+        let _ = dec.read(&mut peer, 2 * SIZE).await.unwrap();
+        assert_eq!(
+            frame::read_json::<String>(&mut peer).await.unwrap(),
+            stream::COMMIT
+        );
+        // Missing bases force literals for both files. Read only
+        // the header so the payload cannot finish before the rejection.
+        let mut raw_sig = Vec::new();
+        delta::Signature::missing().encode_into(&mut raw_sig);
+        delta::Signature::missing().encode_into(&mut raw_sig);
+        let mut comp = None;
+        delta::write_signature_frame(&mut peer, &raw_sig, &mut comp)
+            .await
+            .unwrap();
+        assert_eq!(peer.read_u32().await.unwrap() as usize, 2 * (SIZE + 1));
+        assert!(peer.read_u32().await.unwrap() > 64 * 1024);
+        let err = Error::PreconditionFailed(Conflict::VersionMismatch);
+        frame::write_json(
+            &mut peer,
+            &stream::Receipt::Failure {
+                failed: err.details().1.into(),
+            },
+        )
+        .await
+        .unwrap();
+    };
+    let (sent, ()) = tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::join!(send::tree(io, src.clone(), true), mock_receiver)
+    })
+    .await
+    .expect("sender blocked after the previous commit was rejected");
+    assert!(
+        matches!(&sent, Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch")),
+        "expected version_mismatch, got {sent:?}"
+    );
 }
 
 #[tokio::test]
@@ -4498,17 +4852,25 @@ async fn tree_reuse_pipelining_fault_injection_preserves_commit_and_avoids_deadl
             peer.write_u32(body0.len() as u32).await.unwrap();
             peer.write_all(&body0).await.unwrap();
             frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
-            // Receiver pipelines batch 1: read sig_1, then read COMMITTED_0, then drop peer
-            // (simulating sender aborting after prepare_reuse_packed(1) sees source changed).
+            // Abort after both replies, regardless of which finished first.
             let mut dec = None;
-            let sig_reply = delta::read_signature_frame_or_receipt(&mut peer, &mut dec)
+            match delta::read_signature_frame_or_receipt(&mut peer, &mut dec)
                 .await
-                .unwrap();
-            assert!(matches!(sig_reply, delta::SignatureOrReceipt::Signature(_)));
-            assert_eq!(
-                frame::read_json::<String>(&mut peer).await.unwrap(),
-                stream::COMMITTED
-            );
+                .unwrap()
+            {
+                delta::SignatureOrReceipt::Committed => {
+                    delta::read_signature_frame(&mut peer, &mut dec)
+                        .await
+                        .unwrap();
+                }
+                delta::SignatureOrReceipt::Signature(_) => {
+                    assert_eq!(
+                        frame::read_json::<String>(&mut peer).await.unwrap(),
+                        stream::COMMITTED
+                    );
+                }
+                delta::SignatureOrReceipt::Failure(msg) => panic!("{msg}"),
+            }
             drop(peer);
         };
         let (received, ()) = tokio::time::timeout(Duration::from_secs(10), async {
