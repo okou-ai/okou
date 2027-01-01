@@ -12,10 +12,10 @@ enum class SessionEntryFailure {
     SignOut,
 }
 
-enum class WorkspaceSwitchKind(val entryFailure: SessionEntryFailure) {
-    Switch(SessionEntryFailure.Selection),
-    Join(SessionEntryFailure.Join),
-    Create(SessionEntryFailure.Create),
+enum class WorkspaceSwitchKind {
+    Switch,
+    Join,
+    Create,
 }
 
 data class WorkspaceSwitch(
@@ -33,8 +33,12 @@ data class WorkspaceSwitch(
             }
 }
 
-sealed class WorkspaceAction(private val pending: WorkspaceSwitch) {
-    class Switch internal constructor(val id: String) : WorkspaceAction(WorkspaceSwitch(id))
+sealed class WorkspaceAction(
+    private val pending: WorkspaceSwitch,
+    val entryFailure: SessionEntryFailure,
+) {
+    class Select internal constructor(val id: String) :
+        WorkspaceAction(WorkspaceSwitch(id), SessionEntryFailure.Selection)
 
     class Join internal constructor(internal val invitation: WorkspaceInvitation) :
         WorkspaceAction(
@@ -43,13 +47,14 @@ sealed class WorkspaceAction(private val pending: WorkspaceSwitch) {
                 kind = WorkspaceSwitchKind.Join,
                 workspaceId = invitation.workspaceId,
             ),
+            SessionEntryFailure.Join,
         )
 
     class Create internal constructor(internal val name: String) :
-        WorkspaceAction(WorkspaceSwitch(CREATE_WORKSPACE_TARGET, kind = WorkspaceSwitchKind.Create))
-
-    val entryFailure: SessionEntryFailure
-        get() = pending.kind.entryFailure
+        WorkspaceAction(
+            WorkspaceSwitch(CREATE_WORKSPACE_TARGET, kind = WorkspaceSwitchKind.Create),
+            SessionEntryFailure.Create,
+        )
 
     val initialWorkspaceId: String?
         get() = pending.selectingWorkspaceId

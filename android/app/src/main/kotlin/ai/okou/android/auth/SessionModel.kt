@@ -1725,7 +1725,7 @@ class SessionModel(
         externalSwitches.clearRequests(includeActions = previous.ready != null)
         when {
             previous.ready != null -> runInAppWorkspaceAction(expectedGeneration, session, action)
-            action is WorkspaceAction.Switch ->
+            action is WorkspaceAction.Select ->
                 chooseEntryWorkspace(snapshot, session, previous, action.id)
             previous.stage == SessionStage.ChooseWorkspace && previous.opening == null ->
                 runEntryWorkspaceAction(session, previous, action)

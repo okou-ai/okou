@@ -60,9 +60,9 @@ class WorkspaceSelection(
         choices: EntryWorkspaces,
         id: String,
         readyWorkspaceId: String?,
-    ): WorkspaceAction.Switch? {
+    ): WorkspaceAction.Select? {
         if (id == readyWorkspaceId || choices.memberships.none { it.id == id }) return null
-        return WorkspaceAction.Switch(id)
+        return WorkspaceAction.Select(id)
     }
 
     fun join(choices: EntryWorkspaces, invitationId: String): WorkspaceAction.Join? {
@@ -75,7 +75,7 @@ class WorkspaceSelection(
 
     suspend fun prepare(session: NativeSession, action: WorkspaceAction): WorkspaceActionResult =
         when (action) {
-            is WorkspaceAction.Switch -> WorkspaceActionResult(action.id)
+            is WorkspaceAction.Select -> WorkspaceActionResult(action.id)
             is WorkspaceAction.Join -> {
                 val invitation = action.invitation
                 val id = authentication.acceptInvitation(session, invitation.id)
