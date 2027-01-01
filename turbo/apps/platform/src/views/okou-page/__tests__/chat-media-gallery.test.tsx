@@ -659,8 +659,8 @@ test("marked rows show the image beside its own title and rich description", asy
   );
 
   // A second image in the same paragraph stays inline rather than being consumed as a caption.
-  expect(getAction("link", "Mixed")).toBeVisible();
-  expect(getAction("link", "Other")).toBeVisible();
+  expect(getAction("link", "Mixed")).toHaveAttribute("href", prefix + "m.png");
+  expect(getAction("link", "Other")).toHaveAttribute("href", prefix + "o.png");
 });
 
 test("comparison grids show all sizes together and stop before a normal gallery", async () => {
