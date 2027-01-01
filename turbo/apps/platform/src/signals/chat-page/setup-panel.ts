@@ -10,11 +10,7 @@ import {
   syncNodePanel$,
   remotePanel$,
 } from "../remote-node.ts";
-import {
-  panelCollapsed$,
-  panelStartOpen$,
-  panelSession$,
-} from "./panel-location.ts";
+import { panelCollapsed$, panelSession$ } from "./panel-location.ts";
 import {
   imageLocation$,
   setupImagePanel$,
@@ -66,9 +62,6 @@ const currentPanel$ = computed((get) => {
     return null;
   }
   if (id === "skill" && !get(workflowPanelId$)) {
-    return null;
-  }
-  if (id === "start" && !get(panelStartOpen$)) {
     return null;
   }
   if (id === "image" && !get(imageLocation$)) {

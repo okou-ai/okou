@@ -71,15 +71,6 @@
     "closeOtherTabs": "關閉其他分頁",
     "homeTab": "首頁",
     "mainTabs": "主內容區分頁",
-    "panelStart": {
-      "allArtifacts": "全部成果",
-      "gitChanges": "Git 變更",
-      "openChat": "按住 {{modifier}} 點選左側的對話，即可在這裡開啟。",
-      "sidebarDescription": "點選側邊欄中的裝置或成果，即可在這裡查看。",
-      "sidebarOpenChat": "要開啟對話，請按住 {{modifier}} 再點選。",
-      "sidebarTitle": "從側邊欄開啟",
-      "title": "在右側開啟"
-    },
     "panelTabs": "面板分頁",
     "pwaNavigation": {
       "back": "返回",

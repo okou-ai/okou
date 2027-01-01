@@ -71,15 +71,6 @@
     "closeOtherTabs": "Tutup tab lainnya",
     "homeTab": "Beranda",
     "mainTabs": "Tab utama",
-    "panelStart": {
-      "allArtifacts": "Semua artefak",
-      "gitChanges": "Perubahan Git",
-      "openChat": "Tahan {{modifier}} dan klik obrolan di bilah sisi untuk membukanya di sini.",
-      "sidebarDescription": "Klik perangkat atau artifact untuk melihatnya di sini.",
-      "sidebarOpenChat": "Untuk obrolan, tahan {{modifier}} sambil mengeklik.",
-      "sidebarTitle": "Buka dari bilah sisi",
-      "title": "Buka di panel kanan"
-    },
     "panelTabs": "Tab panel",
     "pwaNavigation": {
       "back": "Kembali",

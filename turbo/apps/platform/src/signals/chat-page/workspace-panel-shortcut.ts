@@ -7,11 +7,7 @@ import { toggleDirectoryFullscreen$ } from "../okou-page/workspace-directory-pan
 import { queuePanelOpen$ } from "../queue-page/queue-panel-state.ts";
 import { remotePanel$ } from "../remote-node.ts";
 import { sidebarViewport } from "../remote-viewport.ts";
-import {
-  panelRouteParams$,
-  updatePanelSearchParams$,
-  navigatePanel$,
-} from "../route.ts";
+import { panelRouteParams$, updatePanelSearchParams$ } from "../route.ts";
 import {
   prepareNarrowPanelScroll$,
   restoreNarrowPanelScroll$,
@@ -24,12 +20,11 @@ import {
 } from "./panel-coordinator.ts";
 import {
   panelCollapsed$,
-  panelGuideAvailable$,
-  panelParams,
   panelSession$,
-  panelStartOpen$,
   sideChatId$,
+  workspacePanelAvailable$,
 } from "./panel-location.ts";
+import { activatePanelTab$, panelTabs$ } from "./panel-tabs.ts";
 import { toolPanel$ } from "./tool-panel.ts";
 import { refreshWorkspaceLayout$ } from "./workspace-layout.ts";
 
@@ -39,7 +34,7 @@ export const canToggleWorkspacePanel$ = computed((get) => {
     Boolean(
       get(panelSession$) ||
       get(currentChatThreadId$) ||
-      get(panelGuideAvailable$),
+      get(workspacePanelAvailable$),
     )
   );
 });
@@ -49,7 +44,7 @@ const panelExpanded$ = computed((get) => {
 });
 
 export const chatPanelToggle$ = computed((get) => {
-  if (!get(panelGuideAvailable$) || get(mobileChatViewport$)) {
+  if (!get(workspacePanelAvailable$) || get(mobileChatViewport$)) {
     return null;
   }
   return get(panelExpanded$) ? "hide" : "show";
@@ -61,12 +56,24 @@ export const toggleWorkspacePanel$ = command(
       return;
     }
     if (!get(panelSession$)) {
-      set(prepareNarrowPanelScroll$);
-      if (get(panelGuideAvailable$)) {
-        set(navigatePanel$, panelParams({ type: "start" }));
-      } else {
-        set(openThreadArtifacts$, get(currentChatThreadId$));
+      if (get(workspacePanelAvailable$)) {
+        const snapshot = get(panelTabs$);
+        const { recent } = await snapshot;
+        signal.throwIfAborted();
+        if (get(panelTabs$) !== snapshot || get(panelSession$)) {
+          return;
+        }
+        const target = recent[0];
+        if (!target) {
+          return;
+        }
+        set(prepareNarrowPanelScroll$);
+        set(activatePanelTab$, target);
+        await set(refreshWorkspaceLayout$, signal);
+        return;
       }
+      set(prepareNarrowPanelScroll$);
+      set(openThreadArtifacts$, get(currentChatThreadId$));
       return;
     }
     if (get(panelCollapsed$)) {
@@ -92,9 +99,6 @@ const panelFullscreenOwner$ = computed((get): PanelFullscreenOwner | null => {
   }
   if (get(directoryPanel$)) {
     return "directory";
-  }
-  if (get(panelStartOpen$)) {
-    return null;
   }
   if (get(artifactCatalogSidebar.open$)) {
     return "catalog";

@@ -71,7 +71,7 @@ function panelTabId(params: URLSearchParams) {
 const activePanelTab$ = computed((get) => {
   const params = get(panelRouter.searchParams$);
   const icon = params.get("pnl_type");
-  if (!get(panelSession$) || !isPanel(icon) || icon === "start") {
+  if (!get(panelSession$) || !isPanel(icon)) {
     return null;
   }
   return { id: panelTabId(params), icon, query: params.toString() };
@@ -82,9 +82,6 @@ function panelLabel(type: PanelType) {
     switch (type) {
       case "skill": {
         return $.workflows.common.workflow;
-      }
-      case "start": {
-        return $.appShell.panelStart.sidebarTitle;
       }
       case "node": {
         return $.remoteDevices.usage.computer;
@@ -303,7 +300,6 @@ export const panelTabName$ = computed((get) => {
 function canRestore(tab: PanelTab, main: string | null) {
   return (
     isPanel(tab.icon) &&
-    tab.icon !== "start" &&
     (!main || sideChatId(new URLSearchParams(tab.query)) !== main)
   );
 }

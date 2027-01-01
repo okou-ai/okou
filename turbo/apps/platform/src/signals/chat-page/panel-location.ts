@@ -37,18 +37,11 @@ export function panelParams(
 }
 
 // Both the conversation and new-chat headers can restore a folded panel.
-export const panelGuideAvailable$ = computed((get) => {
+export const workspacePanelAvailable$ = computed((get) => {
   const route = get(activeRoute$);
   return (
     get(workspaceModeEnabled$) &&
     (route === "home" || route === "project" || route === "chat")
-  );
-});
-
-export const panelStartOpen$ = computed((get) => {
-  return (
-    get(panelSearchParams$).get("pnl_type") === "start" &&
-    get(panelGuideAvailable$)
   );
 });
 

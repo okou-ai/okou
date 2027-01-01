@@ -72,15 +72,6 @@
     "closeOtherTabs": "Fermer les autres onglets",
     "homeTab": "Accueil",
     "mainTabs": "Onglets principaux",
-    "panelStart": {
-      "allArtifacts": "Tous les artéfacts",
-      "gitChanges": "Modifications Git",
-      "openChat": "Maintenez la touche {{modifier}} enfoncée et cliquez sur une discussion dans la barre latérale pour l’ouvrir ici.",
-      "sidebarDescription": "Cliquez sur un appareil ou un artéfact pour l’afficher ici.",
-      "sidebarOpenChat": "Pour les discussions, maintenez {{modifier}} enfoncé pendant le clic.",
-      "sidebarTitle": "Ouvrir depuis la barre latérale",
-      "title": "Ouvrir dans le panneau de droite"
-    },
     "panelTabs": "Onglets du panneau",
     "pwaNavigation": {
       "back": "Retour",

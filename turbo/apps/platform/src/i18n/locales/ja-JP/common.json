@@ -71,15 +71,6 @@
     "closeOtherTabs": "他のタブを閉じる",
     "homeTab": "ホーム",
     "mainTabs": "メインタブ",
-    "panelStart": {
-      "allArtifacts": "すべてのアーティファクト",
-      "gitChanges": "Git の変更",
-      "openChat": "{{modifier}} キーを押しながらサイドバーのチャットをクリックすると、ここに開きます。",
-      "sidebarDescription": "デバイスまたはアーティファクトをクリックすると、ここに表示されます。",
-      "sidebarOpenChat": "チャットは {{modifier}} キーを押しながらクリックします。",
-      "sidebarTitle": "サイドバーから開く",
-      "title": "右パネルで開く"
-    },
     "panelTabs": "パネルタブ",
     "pwaNavigation": {
       "back": "戻る",

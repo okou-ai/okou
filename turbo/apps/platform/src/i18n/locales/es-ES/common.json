@@ -72,15 +72,6 @@
     "closeOtherTabs": "Cerrar las demás pestañas",
     "homeTab": "Inicio",
     "mainTabs": "Pestañas principales",
-    "panelStart": {
-      "allArtifacts": "Todos los artefactos",
-      "gitChanges": "Cambios de Git",
-      "openChat": "Mantén pulsada la tecla {{modifier}} y haz clic en un chat de la barra lateral para abrirlo aquí.",
-      "sidebarDescription": "Haz clic en un dispositivo o artefacto para verlo aquí.",
-      "sidebarOpenChat": "Para los chats, mantén pulsada la tecla {{modifier}} al hacer clic.",
-      "sidebarTitle": "Abrir desde la barra lateral",
-      "title": "Abrir en el panel derecho"
-    },
     "panelTabs": "Pestañas del panel",
     "pwaNavigation": {
       "back": "Volver",

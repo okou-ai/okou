@@ -72,15 +72,6 @@
     "closeOtherTabs": "Fechar outras abas",
     "homeTab": "Início",
     "mainTabs": "Abas principais",
-    "panelStart": {
-      "allArtifacts": "Todos os artefatos",
-      "gitChanges": "Alterações do Git",
-      "openChat": "Mantenha {{modifier}} pressionado e clique em uma conversa na barra lateral para abri-la aqui.",
-      "sidebarDescription": "Clique em um dispositivo ou artefato para vê-lo aqui.",
-      "sidebarOpenChat": "Para chats, segure {{modifier}} ao clicar.",
-      "sidebarTitle": "Abrir pela barra lateral",
-      "title": "Abrir no painel direito"
-    },
     "panelTabs": "Abas do painel",
     "pwaNavigation": {
       "back": "Voltar",

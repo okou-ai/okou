@@ -27,7 +27,6 @@ import {
   Mail,
   MessageSquare,
   Monitor,
-  PanelRight,
   Paperclip,
   Route,
   X,
@@ -52,7 +51,6 @@ import { AgentStatus } from "./agent-status.tsx";
 import type { PanelTab } from "../../signals/external/panel-tab-store.ts";
 
 export const panelTabIcons = {
-  start: PanelRight,
   skill: Route,
   chat: MessageSquare,
   sharedThread: MessageSquare,
