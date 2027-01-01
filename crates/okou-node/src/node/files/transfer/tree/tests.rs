@@ -524,8 +524,9 @@ async fn late_link_conflict_exposes_the_committed_file_before_the_receipt() {
 }
 
 #[cfg(target_os = "linux")]
-#[tokio::test]
-async fn late_conflict_stops_a_writeback_group_and_discards_unlinked_files() {
+async fn check_late_conflict(allow_in_flight_tail: bool) {
+    use std::os::unix::fs::PermissionsExt;
+
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("dst");
     let dest = Target::pin(path.clone()).await.unwrap();
@@ -543,6 +544,7 @@ async fn late_conflict_stops_a_writeback_group_and_discards_unlinked_files() {
             frame::read_json::<String>(&mut peer).await.unwrap(),
             "committed"
         );
+        let temporary_permissions = fs::metadata(&path).unwrap().permissions();
         let entries = [
             file("first"),
             file("occupied"),
@@ -558,15 +560,46 @@ async fn late_conflict_stops_a_writeback_group_and_discards_unlinked_files() {
         peer.write_all(b"onetwosix").await.unwrap();
         frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
         let reply: Value = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(reply["failed"]["code"], "transfer_failed");
         assert_eq!(reply["failed"]["partial"], true);
+        temporary_permissions
     };
-    let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES, false), send);
+    let (result, temporary_permissions) =
+        tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES, false), send);
     assert!(result.is_err());
     assert_eq!(fs::read(path.join("seed")).unwrap(), b"nil");
     assert_eq!(fs::read(path.join("first")).unwrap(), b"one");
     assert_eq!(fs::read(path.join("occupied")).unwrap(), b"keep");
-    assert_eq!(fs::read_dir(&path).unwrap().count(), 3);
-    assert!(fs::metadata(path).unwrap().permissions().readonly());
+
+    // The conflict clears queued work, but every file already taken by a worker settles.
+    let mut names: Vec<_> = fs::read_dir(&path)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    names.sort_unstable();
+    if allow_in_flight_tail && names.len() == 4 {
+        assert_eq!(names, ["first", "last", "occupied", "seed"]);
+        assert_eq!(fs::read(path.join("last")).unwrap(), b"six");
+    } else {
+        assert_eq!(names, ["first", "occupied", "seed"]);
+    }
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        temporary_permissions.mode() & 0o555
+    );
+    fs::set_permissions(path, temporary_permissions).unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn late_conflict_discards_queued_files() {
+    with_one_blocking_worker(check_late_conflict(false));
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn late_conflict_settles_in_flight_files() {
+    check_late_conflict(true).await;
 }
 
 fn with_one_blocking_worker(test: impl Future<Output = ()>) {
