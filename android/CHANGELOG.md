@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.249.1](https://github.com/okou-ai/okou/compare/android-v0.249.0...android-v0.249.1) (2027-01-01)
+
+
+### Refactoring
+
+* **android:** move workspace credentials and shared reverification into core auth ([#62094](https://github.com/okou-ai/okou/issues/62094)) ([0464d79](https://github.com/okou-ai/okou/commit/0464d7971210df6951d706056a58e3bf6f1045ac))
+
 ## [0.249.0](https://github.com/okou-ai/okou/compare/android-v0.248.0...android-v0.249.0) (2027-01-01)
 
 
