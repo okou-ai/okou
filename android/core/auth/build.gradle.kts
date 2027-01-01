@@ -8,7 +8,7 @@ android {
 dependencies {
     api(libs.coroutines.core)
     api(libs.lifecycle.viewmodel.ktx)
-    implementation(project(":core:network"))
+    api(project(":core:network"))
     implementation(libs.clerk.api)
     implementation(libs.coroutines.android)
     implementation(libs.okhttp)
