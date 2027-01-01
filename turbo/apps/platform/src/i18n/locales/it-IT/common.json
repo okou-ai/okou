@@ -5905,6 +5905,7 @@
     "memory": "Memoria",
     "moreOptions": "Altre opzioni per {{name}}",
     "name": "Nome del dispositivo",
+    "new": "Nuovo",
     "newDesktop": "Nuovo desktop",
     "noAgents": "Nessun agente locale",
     "noConnections": "Nessuna connessione",
@@ -5920,6 +5921,7 @@
     "renameDevice": "Rinomina dispositivo",
     "retry": "Riprova",
     "revocationPending": "Revoca in sospeso. Riprova per confermare la chiusura delle connessioni.",
+    "running": "In esecuzione",
     "save": "Salva",
     "saveFailed": "Impossibile salvare la modifica al dispositivo.",
     "serviceLabels": {

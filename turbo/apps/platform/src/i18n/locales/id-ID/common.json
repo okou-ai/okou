@@ -5838,6 +5838,7 @@
     "memory": "Memori",
     "moreOptions": "Opsi lainnya untuk {{name}}",
     "name": "Nama perangkat",
+    "new": "Baru",
     "newDesktop": "Desktop baru",
     "noAgents": "Tidak ada agen lokal",
     "noConnections": "Tidak ada koneksi",
@@ -5853,6 +5854,7 @@
     "renameDevice": "Ubah nama perangkat",
     "retry": "Coba lagi",
     "revocationPending": "Pencabutan tertunda. Coba lagi untuk memastikan koneksi ditutup.",
+    "running": "Berjalan",
     "save": "Simpan",
     "saveFailed": "Perubahan perangkat tidak dapat disimpan.",
     "serviceLabels": {

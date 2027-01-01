@@ -5838,6 +5838,7 @@
     "memory": "記憶體",
     "moreOptions": "{{name}} 的更多選項",
     "name": "裝置名稱",
+    "new": "新增",
     "newDesktop": "新增桌面",
     "noAgents": "尚無本機 Agent",
     "noConnections": "沒有連線",
@@ -5853,6 +5854,7 @@
     "renameDevice": "重新命名裝置",
     "retry": "重試",
     "revocationPending": "撤銷待確認。請重試以確認連線已中斷。",
+    "running": "執行中",
     "save": "儲存",
     "saveFailed": "無法儲存裝置變更。",
     "serviceLabels": {

@@ -678,7 +678,7 @@ test.each(["Terminal", "Desktop"])(
     await screen.findByTitle("macOS · office");
     expect(verifySession).not.toHaveBeenCalled();
 
-    click(await findFastControl("button", "Dashboard"));
+    click(await findFastControl("button", "New"));
     click(
       await findFastControl(
         "menuitem",

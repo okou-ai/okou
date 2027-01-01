@@ -5905,6 +5905,7 @@
     "memory": "Memória",
     "moreOptions": "Mais opções para {{name}}",
     "name": "Nome do dispositivo",
+    "new": "Novo",
     "newDesktop": "Nova área de trabalho",
     "noAgents": "Nenhum agente local",
     "noConnections": "Sem conexões",
@@ -5920,6 +5921,7 @@
     "renameDevice": "Renomear dispositivo",
     "retry": "Tentar novamente",
     "revocationPending": "Revogação pendente. Tente novamente para confirmar o encerramento das conexões.",
+    "running": "Em execução",
     "save": "Salvar",
     "saveFailed": "Não foi possível salvar a alteração do dispositivo.",
     "serviceLabels": {

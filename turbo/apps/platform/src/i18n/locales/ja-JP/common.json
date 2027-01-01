@@ -5838,6 +5838,7 @@
     "memory": "メモリ",
     "moreOptions": "{{name}} のその他のオプション",
     "name": "デバイス名",
+    "new": "新規",
     "newDesktop": "新規デスクトップ",
     "noAgents": "ローカルエージェントはありません",
     "noConnections": "接続なし",
@@ -5853,6 +5854,7 @@
     "renameDevice": "デバイス名を変更",
     "retry": "再試行",
     "revocationPending": "取り消しの確認待ちです。再試行して接続の切断を確認してください。",
+    "running": "実行中",
     "save": "保存",
     "saveFailed": "デバイスの変更を保存できませんでした。",
     "serviceLabels": {
