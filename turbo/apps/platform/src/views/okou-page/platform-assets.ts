@@ -46,6 +46,15 @@ export const computerUseInstallIllustrationImg = pageAssetUrl(
 export const deviceOfflineImg = pageAssetUrl(
   "assets/device-offline-scene-9350aa22da01.webp",
 );
+export const browserNotLiveImg = pageAssetUrl(
+  "assets/browser-not-live-scene-4cddb65939a5.webp",
+);
+export const browserBlankImg = pageAssetUrl(
+  "assets/browser-blank-scene-59bc9bde820b.webp",
+);
+export const browserDisconnectedImg = pageAssetUrl(
+  "assets/browser-disconnected-scene-5b4b61c64aa0.webp",
+);
 export const agentConnectEverythingImg = pageAssetUrl(
   "assets/agent-connect-everything-scene-81b450a04e4f.webp",
 );
