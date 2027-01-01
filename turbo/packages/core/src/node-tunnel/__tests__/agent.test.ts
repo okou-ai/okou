@@ -78,3 +78,21 @@ it("bounds the total bytes even when each catalog frame fits the tunnel", async 
   );
   await expect(channel.receive()).rejects.toThrow("Oversized agent catalog");
 });
+
+it("preserves known unavailable reasons and ignores omitted or unknown ones", async () => {
+  const channel = incoming(
+    { type: "unavailable", reason: "alreadyExists" },
+    { type: "unavailable" },
+    { type: "unavailable", reason: "futureReason" },
+  );
+  await expect(channel.receive()).resolves.toStrictEqual({
+    type: "unavailable",
+    reason: "alreadyExists",
+  });
+  await expect(channel.receive()).resolves.toStrictEqual({
+    type: "unavailable",
+  });
+  await expect(channel.receive()).resolves.toStrictEqual({
+    type: "unavailable",
+  });
+});
