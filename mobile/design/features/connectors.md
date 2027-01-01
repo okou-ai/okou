@@ -38,7 +38,9 @@ confirmed again, even across app restarts. A newer account list for the open
 service can confirm its own accounts independently.
 
 On Android, the directory, search and open service share the same account
-list. When an account is renamed elsewhere, show its new name and stop
+list. When the directory confirms a service has no accounts, show `Connect`
+in its usual place. Keep it disabled until the service confirms the list.
+When an account is renamed elsewhere, show its new name and stop
 matching the old name in search. Keep any draft in the open name editor.
 A name change alone leaves the account's confirmed actions available. When
 accounts are added or removed, update both panes together, close editors for
