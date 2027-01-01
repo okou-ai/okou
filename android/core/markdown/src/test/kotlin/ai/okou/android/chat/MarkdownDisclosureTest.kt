@@ -13,6 +13,68 @@ import org.junit.Test
 
 class MarkdownDisclosureImageTest {
     @Test
+    fun aWrappedNestedTitleStaysLiteralBesideAnotherHeaderAndInContainers() {
+        val example = "![Example](example.png)[^a]"
+        val inner = "<details><summary>Inner\n<code>$example</code></summary>End</details>"
+        val next = "<details><summary>Next</summary>![Real](real.png)[^b]</details>"
+        for (nested in
+            listOf(
+                inner,
+                "\n$inner",
+                inner.replace("Inner\n", "Inner\n\n"),
+                "\n- " + inner.replace("\n", "\n  ") + "  ",
+                "\n  - " + inner.replace("\n", "\n\n    "),
+                "\n" + inner.prependIndent("> "),
+            )) {
+            val outer = "<details><summary>Outer\n<b>Title</b></summary>$nested\n</details>"
+            val source = "$outer\n$next\n\n[^a]: Example\n\n[^b]: Real"
+            val document = parseSearchMarkdown(source)
+            assertEquals(
+                source,
+                listOf("real.png"),
+                document.markdownImages().map { it.destination }.toList(),
+            )
+            assertEquals(
+                source,
+                listOf("b"),
+                document.footnoteReferences().map { it.label }.toList(),
+            )
+            val blocks = markdownBlocks(source, foldSections = true)
+            val buttons =
+                blocks.filterIsInstance<MarkdownBlock.Paragraph>().filter { it.disclosure != null }
+            assertEquals(source, "Next", buttons.single().text.text)
+            assertTrue(source, blocks.markdownFindPassages().any { example in it.text })
+            val offset = source.indexOf("Example")
+            val hit = offset until offset + "Example".length
+            val result = workspaceSearchMarkdownExcerpt(source, listOf(hit), document)
+            assertEquals(source, hit, result.sourceRange)
+            assertTrue(source, example in result.text)
+            assertEquals(source, "Example", result.text.substring(result.ranges.single()))
+        }
+    }
+
+    @Test
+    fun aLiteralTitleLeavesCodeInItsContainerAndTheNextSectionIntact() {
+        val example = "</summary>\n![Example](image.png)"
+        val next = "<details><summary>Next</summary>OK</details>"
+        for (code in listOf("~~~html\n$example\n~~~", example.prependIndent("    "))) {
+            val inner = "<details><summary>Inner\n\n$code\n\nVisible\n</details>"
+            val source =
+                "<details><summary>Outer</summary>\n" +
+                    inner.prependIndent("> ") +
+                    "\n</details>\n$next"
+            val document = parseHistoryMarkdownDocument(source)
+            assertEquals(source, "$example\n", conversationMarkdownCode(source, "1/1")?.text)
+            assertTrue(source, document.markdownImages().none())
+            assertEquals(
+                source,
+                "Next",
+                (document.lastChild.previous as MarkdownSummary).label.literal,
+            )
+        }
+    }
+
+    @Test
     fun aRejectedSummaryCannotCreateImagesOrFootnoteReferences() {
         val image = "![Image](sample.png)[^a]"
         val start = "<details><summary>Example</summary>$image"

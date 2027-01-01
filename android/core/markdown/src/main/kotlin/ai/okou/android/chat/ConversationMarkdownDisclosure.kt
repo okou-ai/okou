@@ -6,6 +6,7 @@ import org.commonmark.ext.gfm.tables.TablesExtension
 import org.commonmark.ext.gfm.tables.internal.TableBlockParser
 import org.commonmark.internal.BlockStartImpl
 import org.commonmark.internal.DocumentBlockParser
+import org.commonmark.internal.FencedCodeBlockParser
 import org.commonmark.internal.HtmlBlockParser
 import org.commonmark.internal.IndentedCodeBlockParser
 import org.commonmark.internal.ListBlockParser
@@ -303,9 +304,15 @@ private class DisclosureLine(
 
 private class LiteralInlines : CustomNode()
 
-private open class LiteralBlockParser(private val node: HtmlBlock, private val end: Int) :
-    AbstractBlockParser() {
+// Consume the title prefix and let CommonMark start the body at its original column.
+private class DisclosureParser(
+    private val node: DisclosureLine,
+    private val end: Int,
+    private val startsBody: Boolean = false,
+) : AbstractBlockParser() {
     override fun getBlock() = node
+
+    override fun isContainer() = startsBody
 
     override fun tryContinue(state: ParserState): BlockContinue? {
         val offset = checkNotNull(state.line.sourceSpan).inputIndex
@@ -348,9 +355,55 @@ internal class DisclosureBlockFactory(
     val boundaries: DisclosureBoundaries,
 ) : BlockParserFactory {
     private val htmlBlocks = HtmlBlockParser.Factory()
+    private val fences = FencedCodeBlockParser.Factory()
     private var inlineHtmlThrough = -1
     private var nextParagraph: Int? = null
     private val paragraphClosers = mutableSetOf<Int>()
+
+    // Keep examples literal through the last title line. CommonMark supplies
+    // just the content of a list item or quote and stops at its boundary.
+    private inner class LiteralHeader(
+        private val node: HtmlBlock,
+        private val matched: MatchedBlockParser,
+        label: SummaryLabel?,
+    ) : AbstractBlockParser() {
+        private val lines = SourceLines.empty()
+        private var end = label?.end ?: -1
+
+        override fun getBlock() = node
+
+        override fun tryContinue(state: ParserState): BlockContinue? {
+            if (checkNotNull(state.line.sourceSpan).inputIndex >= end) return BlockContinue.none()
+            // Only the remaining indentation inside the container can start code.
+            if (!state.isBlank && state.indent >= 4 && lines.lines.last().content.isBlank())
+                return BlockContinue.none()
+            if (fences.tryStart(state, matched) != null) return BlockContinue.none()
+            return BlockContinue.atIndex(state.index)
+        }
+
+        override fun addLine(line: SourceLine) {
+            lines.addLine(line)
+            // Another header can begin right after </summary> on this line.
+            val span = line.sourceSpan ?: return
+            val text = line.content
+            while (end in span.inputIndex until span.inputIndex + text.length) {
+                val start = Characters.skipSpaceTab(text, end - span.inputIndex, text.length)
+                val opening = openingTag.matchAt(text, start) ?: break
+                end = source.readSummary(span, opening.range.last + 1)?.end ?: break
+            }
+        }
+
+        override fun closeBlock() {
+            node.literal = lines.content
+        }
+
+        override fun parseInlines(inlineParser: InlineParser) {
+            if (node !is DisclosureLine) return
+            val inlines = LiteralInlines()
+            inlineParser.parse(lines, inlines)
+            node.literalInlines = inlines
+        }
+    }
 
     // Only a real inline tag at the end of a top-level block can close the section.
     fun finishBlock(tag: HtmlInline): Boolean {
@@ -475,7 +528,7 @@ internal class DisclosureBlockFactory(
         }
         if (boundaries.isSplit(lineStart, line.content)) {
             val end = DisclosureLine(span, null, null, true, "<" + line.content)
-            return BlockStart.of(LiteralBlockParser(end, lineStart + span.length)).atIndex(start)
+            return BlockStart.of(DisclosureParser(end, lineStart + span.length)).atIndex(start)
         }
         if (state.indent >= 4 || line.content.getOrNull(start) != '<') return BlockStart.none()
         if (!disclosureTag.matchesAt(line.content, start)) {
@@ -488,8 +541,10 @@ internal class DisclosureBlockFactory(
         val opening = openingTag.matchAt(literal, 0)
         val afterOpening = opening?.value?.length ?: 0
         val label =
-            if (state.index == 0) source.readSummary(span, start + afterOpening, boundaries)
-            else null
+            source.readSummary(span, start + afterOpening, boundaries.takeIf { state.index == 0 })
+        if (label?.end == source.length || !boundaries.accepts(lineStart))
+            return BlockStart.of(LiteralHeader(HtmlBlock(), matchedBlockParser, label))
+                .atIndex(start)
         val bodyStart = label?.end ?: (lineStart + start + afterOpening)
         val multiline = bodyStart > lineStart + span.length
         val end =
@@ -498,44 +553,17 @@ internal class DisclosureBlockFactory(
                     if (it < 0) source.length else it
                 }
             else lineStart + span.length
-        // A title reaching EOF has no closing </details>. Like a rejected
-        // section on replay, keep its entire last line literal.
-        if (label?.end == source.length || !boundaries.accepts(lineStart)) {
-            val raw = HtmlBlock()
-            raw.literal =
-                if (multiline)
-                    source
-                        .substring(lineStart + start, end)
-                        .replace("\r\n", "\n")
-                        .replace('\r', '\n')
-                else literal
-            return BlockStart.of(LiteralBlockParser(raw, end)).atIndex(start)
-        }
         val tail = source.subSequence(bodyStart, end).trim()
         val closes = closingTag.matches(tail)
         val node =
             DisclosureLine(span, opening?.let { it.groups[1] != null }, label, closes, literal)
-        // Consume only the prefix on a fresh line. Inside a container or another
-        // header, the example stays literal. CommonMark starts the body at its
-        // original column and can continue the paragraph on subsequent lines.
         val hasTail = !closes && tail.isNotEmpty()
-        val startsBody = label != null && hasTail
         if (state.index == 0) nextParagraph = lineStart.takeIf { label != null && !closes }
-        if (startsBody || multiline) boundaries.consider(lineStart)
-        return BlockStart.of(
-                object : LiteralBlockParser(node, bodyStart) {
-                    override fun isContainer() = startsBody
-
-                    override fun parseInlines(inlineParser: InlineParser) {
-                        if (node.parent is Document && (startsBody || !hasTail)) return
-                        val raw = line.substring(start, start + literal.length)
-                        val inlines = LiteralInlines()
-                        inlineParser.parse(SourceLines.of(raw), inlines)
-                        node.literalInlines = inlines
-                    }
-                },
-            )
-            .atIndex(if (startsBody) minOf(bodyStart - lineStart, span.length) else start)
+        if (state.index != 0 || (label == null && hasTail))
+            return BlockStart.of(LiteralHeader(node, matchedBlockParser, label)).atIndex(start)
+        if (hasTail || multiline) boundaries.consider(lineStart)
+        return BlockStart.of(DisclosureParser(node, bodyStart, hasTail))
+            .atIndex(if (hasTail) minOf(bodyStart - lineStart, span.length) else start)
     }
 }
 

@@ -78,10 +78,12 @@ private fun DisclosureBoundaries.inspectTitleCode(
 
 // Read just the inert HTML allowed inside the button. A Markdown inline parser would also
 // interpret links, footnotes and escapes in previously plain titles.
+// Only a top-level candidate needs code lookahead. For a literal header CommonMark
+// checks each continuation with the actual list or quote prefix removed.
 internal fun String.readSummary(
     line: SourceSpan,
     column: Int,
-    boundaries: DisclosureBoundaries,
+    boundaries: DisclosureBoundaries? = null,
 ): SummaryLabel? {
     val start = summaryStart.matchAt(this, line.inputIndex + column) ?: return null
     val root = object : CustomNode() {}
@@ -135,7 +137,7 @@ internal fun String.readSummary(
             }
             else -> {
                 val raw = part.value
-                if (possibleCode.containsMatchIn(raw)) {
+                if (boundaries != null && possibleCode.containsMatchIn(raw)) {
                     mayContainCode = true
                     if ('`' in raw && ("code" in tags || "kbd" in tags)) {
                         if (literals == null) literals = LiteralBackticks()
@@ -157,9 +159,11 @@ internal fun String.readSummary(
             }
         }
     }
-    val hasCodeMarkup =
-        mayContainCode && boundaries.inspectTitleCode(start.range.first, offset, closed, literals)
-    if (hasCodeMarkup) return null
+    if (
+        mayContainCode &&
+            boundaries?.inspectTitleCode(start.range.first, offset, closed, literals) == true
+    )
+        return null
     // Keep the extent of a streaming prefix, including a partly typed tag.
     // A malformed tag followed by other content cannot claim those lines.
     if (!closed && offset < length && !partialTag.matchesAt(this, offset)) return null
