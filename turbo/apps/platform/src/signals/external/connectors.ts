@@ -1,6 +1,7 @@
 import { inspectBuiltinAccounts } from "../builtin-account-setup.ts";
 import { localConnectorAccounts$ } from "../connector-directory.ts";
 import { command, computed, state, type Computed, type State } from "ccstate";
+import { connectedConnectorsContract } from "@okouai/api-contracts/client/connected-connectors";
 import { connectorCatalogContract } from "@okouai/api-contracts/client/connector-catalog";
 import type {
   PublicConnectorCatalogDiscoveryResponse,
@@ -138,19 +139,29 @@ export const builtinConnectorsReloadVersion$ = computed((get) => {
   );
 });
 
-/** Catalog metadata for display, loaded independently of account readiness. */
-export const connectorCatalogStatusBySlug$ = computed(async (get) => {
-  get(builtinConnectorsReloadVersion$);
-  await get(featureSwitches$);
+const savedBuiltinSlugKey$ = computed(async (get) => {
+  const saved = await get(savedBuiltinSlugs$);
+  return [...saved].sort().join(",");
+});
+
+/** Catalog metadata for the member's connected built-in connectors only. */
+export const connectedBuiltinCatalog$ = computed(async (get) => {
+  get(internalReloadBuiltinConnectors$);
+  const slugKey = await get(savedBuiltinSlugKey$);
+  if (!slugKey) {
+    return [];
+  }
 
   const createClient = get(apiClient$);
-  const client = createClient(connectorCatalogContract);
-  const result = await accept(client.status(), [200]);
-  return new Map(
-    result.body.connectors.map((connector) => {
-      return [connector.slug, withConnectorCompletion(connector)];
-    }),
-  );
+  const client = createClient(connectedConnectorsContract);
+  const result = await accept(client.list(), [200]);
+  const catalog = result.body.builtinCatalog;
+  if (!catalog) {
+    throw new Error("Connected connectors response omitted builtinCatalog");
+  }
+  return catalog.map((connector) => {
+    return withConnectorCompletion(connector);
+  });
 });
 
 /**

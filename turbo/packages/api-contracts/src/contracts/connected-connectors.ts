@@ -8,7 +8,10 @@ import {
 } from "zod";
 
 import { authHeadersSchema, initContract } from "./base";
-import { publicConnectorCatalogIconSchema } from "./connector-catalog";
+import {
+  publicConnectorCatalogIconSchema,
+  publicConnectorCatalogStatusItemSchema,
+} from "./connector-catalog";
 import { connectorSlugSchema } from "./connector-identity";
 import { apiErrorSchema } from "./errors";
 
@@ -35,6 +38,9 @@ export type BuiltinConnectorBrief = zInfer<typeof builtinConnectorBriefSchema>;
 const connectedConnectorsSchema = object({
   builtinConnectors: array(builtinConnectorBriefSchema),
   customConnectors: array(customConnectorBriefSchema),
+  // Full catalog metadata for the member's connected built-in connectors;
+  // optional while older API/native clients share this contract.
+  builtinCatalog: array(publicConnectorCatalogStatusItemSchema).optional(),
 });
 
 export type ConnectedConnectors = zInfer<typeof connectedConnectorsSchema>;

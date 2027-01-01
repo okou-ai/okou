@@ -27,7 +27,6 @@ export const ROUTES = {
   browser: "/browsers/:browserThreadId",
   action: "/actions/:actionId",
   browserUserAction: "/browser/actions/:browserActionToken",
-  ideas: "/ideas",
   connectors: "/connectors",
   computers: "/computers",
   me: "/me",

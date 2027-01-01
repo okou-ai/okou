@@ -408,6 +408,7 @@ export const apiConnectorsHandlers = [
         };
       }),
       customConnectors: [],
+      builtinCatalog: connected,
     });
   }),
   mockApi(remoteDevicesContract.hasPersonalComputer, ({ respond }) => {

@@ -1016,6 +1016,12 @@ export function connectorBriefsFromSource(
   });
 }
 
+export function connectorCatalogStatusFromSource(
+  args: ExternalCatalogSourceArgs,
+): readonly PublicConnectorCatalogStatusItem[] {
+  return connectorCatalogStatusResponse(effectiveConnectors(args)).connectors;
+}
+
 export function connectorCatalogStatusFromSnapshot(
   args: ExternalCatalogSnapshotArgs,
 ): PublicConnectorCatalogStatusResponse {

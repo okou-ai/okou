@@ -1,5 +1,8 @@
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
-import { personalToolCounts$ } from "../services/connector-tool-policy";
+import {
+  personalToolCounts$,
+  withPersonalTools,
+} from "../services/connector-tool-policy";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { getAllFeatureStates } from "@okouai/core/feature-switch";
 import {
@@ -77,27 +80,6 @@ const connectorCatalogRequestContext$ = command(async ({ get }) => {
     featureStates: getAllFeatureStates(featureSwitchContext),
   };
 });
-
-function withPersonalTools<
-  T extends Pick<
-    ConnectorCatalogDisplayConnector,
-    "slug" | "permissionSummary"
-  >,
->(entry: T, counts: ReadonlyMap<string, number>) {
-  const extra = counts.get(entry.slug);
-  if (!extra) {
-    return entry;
-  }
-  const { permissionSummary } = entry;
-  return {
-    ...entry,
-    permissionSummary: {
-      ...permissionSummary,
-      hasPermissions: true,
-      permissionCount: permissionSummary.permissionCount + extra,
-    },
-  };
-}
 
 const memberDisplayCatalog$ = command(
   async (
