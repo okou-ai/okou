@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.connectors.ConnectorService
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -11,16 +12,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import kotlin.math.ceil
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.flow
 import org.junit.Assert.*
@@ -47,26 +50,65 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
         "continued":false,"dialog":{"title":"Verified request","description":"Check before continuing",
         "actions":$actions,"details":["Only this account"],"reviewRequired":true}}"""
 
+    private val copies = mutableStateOf(1)
+    private val interactive = mutableStateOf(true)
+    private lateinit var cards: ConversationActionCards
+    private lateinit var interaction: ConversationInteraction
+
+    @Composable
+    private fun ReviewContent(actions: ConversationLinkActions, content: @Composable () -> Unit) {
+        cards = checkNotNull(LocalConversationActionCards.current)
+        val source = rememberConversationInteraction(thread, 0, null) { activeThread == thread }
+        interaction = source
+        val host = remember(source) { ApprovalReviewHost(source, SnackbarHostState()) }
+        CompositionLocalProvider(
+            LocalApprovalReviewHost provides host,
+            LocalDestinationInteractive provides interactive.value,
+        ) {
+            content()
+            host.active?.let { target ->
+                host.Sheet(
+                    target,
+                    if (actions.canOpenNonMail) {
+                        { link, origin -> actions.open(link, origin.key) }
+                    } else null,
+                )
+            }
+            ConversationCardOverlayHost(cards)
+        }
+    }
+
+    private fun renderCards(
+        actions: ConversationLinkActions = links,
+        fontScale: Float? = null,
+        content: @Composable () -> Unit,
+        stores: (CoroutineScope) -> ConversationActionCardStores,
+    ) =
+        compose.renderConversationCard(
+            content = { ReviewContent(actions, content) },
+            fontScale = fontScale,
+            stores = stores,
+        )
+
     private fun render(
         transport: ApiTransport,
         actions: ConversationLinkActions = links,
         verify: suspend () -> Unit = { error("Unexpected verification") },
     ) {
         val connectors = ConnectorService(transport, verify)
-        compose.renderConversationCard(
+        renderCards(
+            actions = actions,
             content = {
-                val source =
-                    rememberConversationInteraction(thread, 0, null) { activeThread == thread }
-                val host = remember(source) { ApprovalReviewHost(source, SnackbarHostState()) }
-                CompositionLocalProvider(LocalApprovalReviewHost provides host) {
-                    Column {
+                Column {
+                    repeat(copies.value) { index ->
                         ActionCardMarkdown(
                             "/actions/$id",
                             ConversationActionContext(thread),
+                            messageId = "message-$index",
                             links = actions,
                         )
-                        Spacer(Modifier.size(8.dp).testTag("after-request"))
                     }
+                    Spacer(Modifier.size(8.dp).testTag("after-request"))
                 }
             },
         ) {
@@ -107,7 +149,7 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
     fun duplicateInlineCardsShowTheSameReceiptAfterCompetingTaps() =
         withMockApiTransport { server, transport ->
             server.enqueueJson(quickApproval, view("browser.authorize", "[]", "approved"))
-            compose.renderConversationCard(
+            renderCards(
                 content = {
                     repeat(2) { index ->
                         ActionCardMarkdown(
@@ -142,7 +184,7 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
         val scope = "Check before continuing".repeat(12)
         server.enqueueJson(quickApproval.replace("Check before continuing", scope))
         val list = LazyListState()
-        compose.renderConversationCard(
+        renderCards(
             content = {
                 LazyColumn(Modifier.height(240.dp), state = list) {
                     item { ActionCardMarkdown("/actions/$id", ConversationActionContext(thread)) }
@@ -182,7 +224,7 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             val width = mutableStateOf(320.dp)
             val action = ExternalConversationActionBlock.Approval("/actions/$id", id, thread)
             val service = ApprovalService(transport) { error("Unexpected verification") }
-            compose.renderConversationCard(
+            renderCards(
                 content = {
                     ApprovalCard(
                         action,
@@ -223,6 +265,191 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             )
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "en-rUS-w320dp-h640dp")
+    fun loadingKeepsItsHeightAndLargeReviewActionsRemainReachable() {
+        val loading = SuspendGate()
+        withMockApiTransport(
+            tokens =
+                WorkspaceTokenProvider {
+                    loading.hold()
+                    "token"
+                },
+        ) { server, transport ->
+            server.enqueueJson(grouped)
+            renderCards(
+                fontScale = 2f,
+                content = {
+                    ActionCardMarkdown("/actions/$id", ConversationActionContext(thread))
+                    Spacer(Modifier.size(8.dp).testTag("after-request"))
+                },
+            ) { scope ->
+                ConversationActionCardStores(
+                    approvals = ApprovalModel(ApprovalService(transport) {}, scope),
+                )
+            }
+            val next = compose.onNodeWithTag("after-request")
+            val top =
+                try {
+                    compose.waitForCardText("Loading request…")
+                    tag("chat-action-card").assertIsNotEnabled().assertHasNoClickAction()
+                    next.getUnclippedBoundsInRoot().top
+                } finally {
+                    loading.release.complete(Unit)
+                }
+            compose.waitForCardText("Verified request")
+            assertEquals(top, next.getUnclippedBoundsInRoot().top)
+            compose.openApproval("chat-action-card")
+            compose.onApprovalText("Deny").assertIsDisplayed().assertIsEnabled()
+            compose.onApprovalText("Allow for 1 hour").assertIsDisplayed().assertIsEnabled()
+            desc("Access duration").assertIsDisplayed().assertIsEnabled()
+            node(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
+                .performSemanticsAction(SemanticsActions.Dismiss)
+            waitGone(hasTestTag(ConversationApprovalSheetTag))
+            tag("chat-action-card").assertIsNotFocused()
+            assertEquals(1, server.requestCount)
+        }
+    }
+
+    @Test
+    @KeyboardInput
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun onlyTheOpeningControlOfTheSecondCopyGetsKeyboardFocus() =
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(quickApproval)
+            copies.value = 2
+            render(transport)
+            val summaries = compose.onAllNodesWithTag("chat-action-card")
+            val details = compose.onAllNodesWithText("Details")
+            val allow = compose.onAllNodesWithText("Allow")
+            clickBeforeNextFrame(details[1], summaries[0], allow[0])
+            compose.onAllNodesWithTag(ConversationApprovalSheetTag).assertCountEquals(1)
+            compose.runOnIdle {
+                assertFalse(interaction.canAct())
+                assertFalse(
+                    cards.showMailReview(
+                        ConversationCardOverlay.MailReview(MailReviewLink.Single("draft")),
+                    ),
+                )
+                assertFalse(cards.overlays.show(ConversationCardOverlay.MailAuthorization))
+            }
+            pressDialogBack()
+            waitGone(hasTestTag(ConversationApprovalSheetTag))
+            details[1].assertIsFocused()
+            details[0].assertIsNotFocused()
+            clickBeforeNextFrame(summaries[1])
+            desc("Close").performSemanticsAction(SemanticsActions.OnClick)
+            waitGone(hasTestTag(ConversationApprovalSheetTag))
+            summaries[1].assertIsFocused()
+            clickBeforeNextFrame(details[1])
+            compose.runOnIdle { copies.value = 1 }
+            compose.onApprovalText("Only this account").assertExists()
+            desc("Close").performSemanticsAction(SemanticsActions.OnClick)
+            waitGone(hasTestTag(ConversationApprovalSheetTag))
+            details[0].assertIsNotFocused()
+            assertEquals(1, server.requestCount)
+        }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun mailAndOtherConversationPanelsBlockOpeningAndInlineDecisions() =
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(quickApproval)
+            render(transport)
+            val mail = ConversationCardOverlay.MailReview(MailReviewLink.Single("draft"))
+            val open = tag("chat-action-card").clickAction()
+            val approve = text("Allow").clickAction()
+            compose.runOnIdle {
+                assertTrue(cards.showMailReview(mail))
+                open()
+                approve()
+            }
+            compose.runOnIdle {
+                assertTrue(cards.closeMailReview(mail))
+                interaction.usageRunId = "run"
+            }
+            clickBeforeNextFrame(text("Details"), text("Allow"))
+            compose.runOnIdle { interaction.usageRunId = null }
+            compose.openApproval("chat-action-card")
+            compose.onApprovalText("Allow").assertIsEnabled()
+            assertEquals(1, server.requestCount)
+        }
+
+    @Test
+    fun removingEveryRowKeepsReviewAndOneInFlightDecision() =
+        withMockApiTransport { server, transport ->
+            val verification = SuspendGate()
+            server.enqueueJson(grouped, view("remote.access", "[]", "approved"))
+            render(transport) { verification.hold() }
+            compose.openApproval("chat-action-card")
+            compose.runOnIdle { copies.value = 0 }
+            tag("chat-action-card").assertDoesNotExist()
+            compose.onApprovalText("Build Mac").assertExists()
+            completeOnExit(verification.release) {
+                compose.onApprovalText("Allow for 1 hour").performClick()
+                compose.runOnIdle {
+                    assertTrue(verification.started.isCompleted)
+                    copies.value = 1
+                }
+                tag("chat-action-card").assertIsNotEnabled()
+                pressDialogBack()
+                compose.onApprovalText("Deny").assertIsNotEnabled()
+                desc("Close").assertIsNotEnabled()
+                assertEquals(1, server.requestCount)
+            }
+            compose.waitForCardText("Approved")
+            waitGone(hasTestTag(ConversationApprovalSheetTag))
+            server.requireRequest("GET", "/api/chat/actions/$id?details=grouped")
+            server.requireRequest("POST", "/api/chat/actions/$id/decision")
+            assertEquals(2, server.requestCount)
+        }
+
+    @Test
+    fun missingRequestRetiresReviewAndItsDurationBeforeCheckingAgain() =
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(grouped)
+            server.enqueue("{}".toJsonResponse(404))
+            server.enqueueJson(grouped)
+            render(transport)
+            compose.openApproval("chat-action-card")
+            desc("Access duration").performClick()
+            text("Allow for 24 hours").performClick()
+            val deny = compose.onApprovalText("Deny").clickAction()
+            compose.runOnIdle { interactive.value = false }
+            compose.runOnIdle { interactive.value = true }
+            compose.waitForCardText("Action unavailable")
+            waitGone(hasTestTag(ConversationApprovalSheetTag))
+            compose.runOnIdle { deny() }
+            tag("chat-action-card").performClick()
+            compose.waitForCardText("Verified request")
+            compose.openApproval("chat-action-card")
+            compose.onApprovalText("Allow for 1 hour").assertIsEnabled()
+            repeat(3) { server.requireRequest("GET", "/api/chat/actions/$id?details=grouped") }
+            assertEquals(3, server.requestCount)
+        }
+
+    @Test
+    fun switchingChatsRetiresTheReviewEvenWhileItsRowRemainsMounted() =
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(grouped)
+            render(transport)
+            compose.runOnIdle { cards.onConversationChanged(thread) }
+            compose.openApproval("chat-action-card")
+            desc("Access duration").performClick()
+            text("Allow for 24 hours").performClick()
+            val deny = compose.onApprovalText("Deny").clickAction()
+            compose.runOnIdle {
+                cards.onConversationChanged("another-chat")
+                deny()
+            }
+            waitGone(hasTestTag(ConversationApprovalSheetTag))
+            compose.runOnIdle { cards.onConversationChanged(thread) }
+            compose.openApproval("chat-action-card")
+            compose.onApprovalText("Allow for 1 hour").assertIsEnabled()
+            assertEquals(1, server.requestCount)
+        }
+
+    @Test
     fun groupedDeviceApprovalChecksIdentityAfterReview() =
         withMockApiTransport { server, transport ->
             server.enqueueJson(grouped, view("remote.access", "[]", "approved"))
@@ -251,42 +478,48 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             server.enqueueJson(grouped, view("remote.access", "[]", "completed"))
             var verifying = false
             val service =
-                mutableStateOf(
-                    ApprovalService(transport) {
-                        verifying = true
-                        try {
-                            awaitCancellation()
-                        } finally {
-                            verifying = false
-                        }
-                    },
-                )
-            val action = ExternalConversationActionBlock.Approval("/actions/$id", id, thread)
-            compose.renderConversationCard(
-                content = {
-                    val workspace = service.value
-                    key(workspace) {
-                        val scope = rememberCoroutineScope()
-                        val model = remember { ApprovalModel(workspace, scope) }
-                        ApprovalCard(action, model, Modifier, null, "card") {}
+                ApprovalService(transport) {
+                    verifying = true
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        verifying = false
                     }
-                },
-            ) {
-                ConversationActionCardStores()
+                }
+            compose.withViewModelStore { owners ->
+                fun workspace(service: ApprovalService) =
+                    owners.own(
+                        "cards",
+                        ConversationActionCards.forTesting { scope ->
+                            ConversationActionCardStores(approvals = ApprovalModel(service, scope))
+                        },
+                    )
+                val current = mutableStateOf(compose.runOnUiThread { workspace(service) })
+                compose.setOkouContent {
+                    key(current.value) {
+                        CompositionLocalProvider(*conversationActionCardLocals(current.value)) {
+                            ReviewContent(links) {
+                                ActionCardMarkdown(
+                                    "/actions/$id",
+                                    ConversationActionContext(thread),
+                                )
+                            }
+                        }
+                    }
+                }
+                compose.openApproval("chat-action-card")
+                compose.onApprovalText("Allow for 1 hour").performClick()
+                compose.runOnIdle {
+                    assertTrue(verifying)
+                    current.value =
+                        workspace(ApprovalService(transport) { error("Unexpected verification") })
+                }
+                compose.waitForCardText("Completed")
+                compose.runOnIdle { assertFalse(verifying) }
+                compose.onNodeWithText("Only this account").assertDoesNotExist()
+                repeat(2) { server.requireRequest("GET", "/api/chat/actions/$id?details=grouped") }
+                assertEquals(2, server.requestCount)
             }
-            compose.waitForCardText("Verified request")
-            compose.onNodeWithTag("chat-action-card").performClick()
-            compose.waitForCardText("Allow for 1 hour")
-            compose.onNodeWithText("Allow for 1 hour").performClick()
-            compose.runOnIdle {
-                assertTrue(verifying)
-                service.value = ApprovalService(transport) { error("Unexpected verification") }
-            }
-            compose.waitForCardText("Completed")
-            compose.runOnIdle { assertFalse(verifying) }
-            compose.onNodeWithText("Only this account").assertDoesNotExist()
-            repeat(2) { server.requireRequest("GET", "/api/chat/actions/$id?details=grouped") }
-            assertEquals(2, server.requestCount)
         }
 
     @Test

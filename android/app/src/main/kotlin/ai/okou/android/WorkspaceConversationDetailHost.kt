@@ -1344,6 +1344,10 @@ private fun WorkspaceConversationTranscriptHost(
                     rememberWorkspaceConversationThreadState(inputs.listState, threadId)
                 val startupFailed = state.cachedStartupFailed
                 val reviewHost = LocalApprovalReviewHost.current
+                val approval = reviewHost?.active
+                if (approval != null) {
+                    reviewHost.Sheet(approval, actions::openMessageLink)
+                }
                 ConversationRoute(
                     history,
                     threadId,
@@ -1367,8 +1371,7 @@ private fun WorkspaceConversationTranscriptHost(
                         session.conversationSnackbar.takeIf {
                             currentMain && session.targets.visibleConversationId == threadId
                         },
-                    feedbackInOverlay =
-                        reviewHost?.activeSheet != null || chrome.conversationFeedbackInOptions,
+                    feedbackInOverlay = approval != null || chrome.conversationFeedbackInOptions,
                     feedbackBottomPadding =
                         if (hasComposer && chatTarget != null) 8.dp - ChatComposerTopInset
                         else 8.dp,

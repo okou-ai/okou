@@ -12,6 +12,7 @@ import ai.okou.android.api.generated.ChatActionDecisionVariant2
 import ai.okou.android.api.generated.ChatActionDecisionVariant2Choice
 import ai.okou.android.api.generated.ChatActionView
 import ai.okou.android.api.generated.ChatActionViewStatus
+import ai.okou.android.api.isAuthorizationLostOrNotFound
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -65,6 +66,7 @@ class ApprovalService(private val transport: ApiTransport, private val verify: s
 }
 
 enum class ApprovalError {
+    AccessLost,
     Unavailable,
     Changed,
     Failed,
@@ -96,6 +98,15 @@ class ApprovalModel(private val service: ApprovalService, private val scope: Cor
     private val reads = ConversationCardTracker<Key>(scope)
     private val states = MutableStateFlow<Map<Key, ApprovalState>>(emptyMap())
     private val loading = ApprovalState()
+
+    /** A departing chat can remain composed during navigation, even after a sheet closes. */
+    fun discardSelections() {
+        states.value =
+            states.value.mapValues { (_, state) ->
+                if (state.busy || state.selected == null) state
+                else ApprovalState(state.view, error = state.error)
+            }
+    }
 
     /** A row can stop accepting input while another copy still displays the same request. */
     inner class Card(actionId: String, threadId: String?) {
@@ -201,9 +212,11 @@ class ApprovalModel(private val service: ApprovalService, private val scope: Cor
             accept(key, service.read(key.actionId), pendingError)
         } catch (cancel: CancellationException) {
             throw cancel
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
             currentCoroutineContext().ensureActive()
-            unavailable(key)
+            if (failure.isAuthorizationLostOrNotFound())
+                publish(key, ApprovalState(error = ApprovalError.AccessLost))
+            else unavailable(key)
         }
     }
 

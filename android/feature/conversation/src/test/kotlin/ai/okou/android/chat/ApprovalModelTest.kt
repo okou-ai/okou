@@ -208,6 +208,27 @@ class ApprovalModelTest {
     }
 
     @Test
+    fun losingAccessRetiresTheSelectionAndThePreviouslyReviewedDecision() = runTest {
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(view())
+            server.enqueue("{}".toJsonResponse(403))
+            server.enqueueJson(view())
+            val card = model(transport).mount()
+            card.selectDuration(card.awaitView(), "24h")
+            val prior = card.current
+            assertEquals("24h", prior.duration)
+            card.refresh()
+            val lost = card.state.first { it.error == ApprovalError.AccessLost }
+            assertNull(lost.view)
+            card.refresh()
+            assertEquals("1h", card.awaitView().duration)
+            assertFalse(card.decide(prior, allow = false))
+            repeat(3) { server.requireRequest("GET", readPath) }
+            assertEquals(3, server.requestCount)
+        }
+    }
+
+    @Test
     fun onlyMatchingActionsAndCompatibleThreadsCanBeReviewed() = runTest {
         withMockApiTransport { server, transport ->
             server.enqueueJson(view(action = other), view(source = other), view(source = null))

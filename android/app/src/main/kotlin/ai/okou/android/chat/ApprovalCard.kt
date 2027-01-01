@@ -19,6 +19,7 @@ import ai.okou.android.connectors.ConnectorPermissionCatalog
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorVisual
 import ai.okou.android.connectors.ConnectorVisualMark
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.ChatCardDefaults
 import ai.okou.android.designsystem.components.content.OkouApprovalSection
@@ -59,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
@@ -66,12 +68,15 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
@@ -89,15 +94,118 @@ internal class ApprovalReviewHost(
             modifier = Modifier.testTag("conversation_feedback"),
             manageTimeout = false,
         )
-    var activeSheet by mutableStateOf<Any?>(null)
+
+    val active: ApprovalReview?
+        @Composable
+        get() {
+            val cards = LocalConversationActionCards.current ?: return null
+            val state by cards.overlayState.collectAsStateWithLifecycle()
+            return (state.active as? ApprovalReview)?.takeIf { it.threadId == interaction.threadId }
+        }
+
+    @Composable
+    fun Sheet(
+        target: ApprovalReview,
+        onLink: ((ConversationLink, ConversationLinkSource) -> Unit)?,
+    ) {
+        key(target) { ApprovalReviewSheet(target, this, onLink) }
+    }
 }
 
 internal val LocalApprovalReviewHost = compositionLocalOf<ApprovalReviewHost?> { null }
 
-private enum class ApprovalControl {
-    Inline,
-    Approve,
-    Deny,
+/** The conversation owns the review even when every transcript copy is recycled. */
+internal class ApprovalReview(
+    val action: ExternalConversationActionBlock.Approval,
+    val threadId: String,
+    val focusKey: String,
+    model: ApprovalModel,
+) : ConversationCardOverlay.Review() {
+    val card = model.Card(action.id, action.threadId)
+    private val reviewingPending = card.current.pending != null
+
+    override fun open(): Boolean {
+        card.mount()
+        return true
+    }
+
+    override suspend fun awaitInvalidation(): Boolean {
+        card.state.first { !canReview(it) }
+        return true
+    }
+
+    fun canReview(state: ApprovalState): Boolean {
+        val view = state.view ?: return state.error != ApprovalError.AccessLost
+        if (view.threadId != null && view.threadId != threadId) return false
+        if (!allowNativeApproval(view.request.actionType)) return false
+        val pending = state.pending ?: return !reviewingPending
+        return pending.request.actionType != "connector.authorize" && pending.mailReview() == null
+    }
+
+    override fun onClosed() = card.unmount()
+
+    override fun onDismissed() = card.unmount()
+}
+
+private fun ChatActionView.mailReview(): MailReviewLink? {
+    if (request.actionType != "email.review") return null
+    val draft = request.arguments?.draftId
+    val batch = request.arguments?.batchId
+    return when {
+        draft != null && batch == null -> MailReviewLink.Single(draft)
+        batch != null && draft == null -> MailReviewLink.Batch(batch)
+        else -> null
+    }
+}
+
+private val ApprovalState.errorLabel
+    get() =
+        when (error) {
+            ApprovalError.AccessLost -> CardsR.string.conversation_action_unavailable_title
+            ApprovalError.Unavailable -> R.string.chat_approval_unavailable
+            ApprovalError.Changed -> R.string.chat_approval_changed
+            ApprovalError.Failed -> R.string.chat_approval_failed
+            null -> null
+        }
+
+private val ApprovalState.statusLabel
+    get() =
+        when (view?.status) {
+            ChatActionViewStatus.APPROVED -> R.string.chat_approval_approved
+            ChatActionViewStatus.DENIED -> R.string.chat_approval_denied
+            ChatActionViewStatus.COMPLETED -> R.string.chat_approval_completed
+            ChatActionViewStatus.CANCELLED -> R.string.chat_approval_cancelled
+            ChatActionViewStatus.EXPIRED -> R.string.chat_approval_expired
+            ChatActionViewStatus.PENDING -> null
+            null -> R.string.chat_approval_loading
+        }
+
+private val ApprovalState.statusIcon
+    get() =
+        when (view?.status) {
+            ChatActionViewStatus.APPROVED,
+            ChatActionViewStatus.COMPLETED -> UiR.drawable.okou_ic_circle_check
+            ChatActionViewStatus.DENIED,
+            ChatActionViewStatus.CANCELLED -> UiR.drawable.okou_ic_circle_x
+            ChatActionViewStatus.EXPIRED -> UiR.drawable.okou_ic_hourglass
+            else -> UiR.drawable.okou_ic_shield_check
+        }
+
+@Composable
+private fun ApprovalState.decisionLabel(): String =
+    if (pending?.request?.actionType == "subscription.reset")
+        stringResource(R.string.chat_approval_reset)
+    else allowLabel(duration)
+
+@Composable
+private fun ApprovalModel.Card.observe(): ApprovalState {
+    if (rememberDestinationResumed()) {
+        DisposableEffect(this) {
+            resume()
+            onDispose { pause() }
+        }
+    }
+    return state.collectAsStateWithLifecycle(current).value
 }
 
 @Composable
@@ -115,62 +223,31 @@ internal fun ApprovalCard(
             card.mount()
             onDispose { card.unmount() }
         }
-        if (rememberDestinationResumed()) {
-            DisposableEffect(card) {
-                card.resume()
-                onDispose { card.pause() }
-            }
-        }
-        ApprovalCardContent(action, card, modifier, links, focusKey, unavailable)
+        ApprovalCardContent(action, model, card, modifier, links, focusKey, unavailable)
     }
 }
 
 @Composable
 private fun ApprovalCardContent(
     action: ExternalConversationActionBlock.Approval,
+    model: ApprovalModel,
     card: ApprovalModel.Card,
     modifier: Modifier,
     links: ConversationLinkActions?,
     focusKey: String,
     unavailable: @Composable () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    var openSheet by remember { mutableStateOf<Any?>(null) }
-    val sheet = openSheet
-    val state = card.state.collectAsStateWithLifecycle(card.current).value
+    val state = card.observe()
     val view = state.view
     val pending = state.pending
     val busy = state.busy
-    val error =
-        when (state.error) {
-            ApprovalError.Unavailable -> R.string.chat_approval_unavailable
-            ApprovalError.Changed -> R.string.chat_approval_changed
-            ApprovalError.Failed -> R.string.chat_approval_failed
-            null -> null
-        }
+    val error = state.errorLabel
     if (view != null && !allowNativeApproval(view.request.actionType)) {
         ConversationRequestFallback(modifier) { unavailable() }
         return
     }
-    val status =
-        when (view?.status) {
-            ChatActionViewStatus.APPROVED -> R.string.chat_approval_approved
-            ChatActionViewStatus.DENIED -> R.string.chat_approval_denied
-            ChatActionViewStatus.COMPLETED -> R.string.chat_approval_completed
-            ChatActionViewStatus.CANCELLED -> R.string.chat_approval_cancelled
-            ChatActionViewStatus.EXPIRED -> R.string.chat_approval_expired
-            ChatActionViewStatus.PENDING -> null
-            null -> R.string.chat_approval_loading
-        }
-    val icon =
-        when (view?.status) {
-            ChatActionViewStatus.APPROVED,
-            ChatActionViewStatus.COMPLETED -> UiR.drawable.okou_ic_circle_check
-            ChatActionViewStatus.DENIED,
-            ChatActionViewStatus.CANCELLED -> UiR.drawable.okou_ic_circle_x
-            ChatActionViewStatus.EXPIRED -> UiR.drawable.okou_ic_hourglass
-            else -> UiR.drawable.okou_ic_shield_check
-        }
+    val status = state.statusLabel
+    val icon = state.statusIcon
     val description =
         when {
             error != null -> stringResource(error)
@@ -179,20 +256,9 @@ private fun ApprovalCardContent(
                 stringResource(status) + " · " + stringResource(R.string.chat_approval_queued)
             else -> stringResource(status)
         }
-    if (pending?.request?.actionType == "email.review") {
-        val args = pending.request.arguments
-        val draft = args?.draftId
-        val batch = args?.batchId
-        val review =
-            when {
-                draft != null && batch == null -> MailReviewLink.Single(draft)
-                batch != null && draft == null -> MailReviewLink.Batch(batch)
-                else -> null
-            }
-        if (review != null) {
-            VerifiedMailCard(action, review, links, focusKey, modifier, unavailable)
-            return
-        }
+    pending?.mailReview()?.let { review ->
+        VerifiedMailCard(action, review, links, focusKey, modifier, unavailable)
+        return
     }
     if (pending?.request?.actionType == "connector.authorize") {
         val target =
@@ -221,40 +287,20 @@ private fun ApprovalCardContent(
         )
         return
     }
+    val cards = checkNotNull(LocalConversationActionCards.current)
     val host = LocalApprovalReviewHost.current
-    var submitting by remember { mutableStateOf<ApprovalControl?>(null) }
     fun canAct(): Boolean {
-        if (sheet !== openSheet || !card.isCurrent(state)) return false
-        val interaction = host?.interaction ?: return true
-        return (pending?.threadId == null || pending.threadId == interaction.threadId) &&
+        val interaction = host?.interaction ?: return false
+        return card.isCurrent(state) &&
+            (view?.threadId == null || view.threadId == interaction.threadId) &&
             interaction.canAct()
     }
 
-    fun decide(control: ApprovalControl) {
-        scope.launch {
-            if (!canAct()) return@launch
-            submitting = control
-            try {
-                if (card.decide(state, allow = control != ApprovalControl.Deny)) openSheet = null
-            } finally {
-                submitting = null
-            }
-        }
-    }
-    val decisionLabel =
-        if (pending?.request?.actionType == "subscription.reset")
-            stringResource(R.string.chat_approval_reset)
-        else allowLabel(state.duration)
-    val allow: @Composable (ApprovalControl) -> Unit = { control ->
-        ApprovalAllow(
-            state.durations,
-            state.duration,
-            decisionLabel,
-            busy,
-            submitting == control,
-            { if (canAct()) card.selectDuration(state, it) },
-            { decide(control) },
-        )
+    fun open(focus: CardOverlayFocus) {
+        val thread = host?.interaction?.threadId ?: return
+        if (!canAct()) return
+        if (state.error == ApprovalError.AccessLost) card.refresh()
+        else focus.open(ApprovalReview(action, thread, focusKey, model))
     }
     val title = view?.dialog?.title ?: stringResource(R.string.chat_approval_title)
     val canQuickApprove =
@@ -263,6 +309,9 @@ private fun ApprovalCardContent(
             !pending.dialog.reviewRequired &&
             pending.dialog.groups.isNullOrEmpty() &&
             error == null
+    val enabled = !busy && (view != null || error != null) && host?.interaction?.threadId != null
+    val summary = rememberCardOverlayFocus(cards, card, busy, enabled)
+    val decisionLabel = state.decisionLabel()
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val details = stringResource(R.string.chat_approval_details)
         val quick =
@@ -279,12 +328,12 @@ private fun ApprovalCardContent(
             title = title,
             icon = icon,
             detail = description,
-            contentModifier = Modifier.testTag("chat-action-card"),
-            onOpen =
-                if (busy || (view == null && error == null)) null
-                else {
-                    { openSheet = Any() }
-                },
+            contentModifier =
+                Modifier.testTag("chat-action-card")
+                    .then(summary.modifier)
+                    .focusProperties { if (!enabled) canFocus = false }
+                    .semantics { if (!enabled) disabled() },
+            onOpen = if (enabled) ({ open(summary) }) else null,
             separateActions = quick,
         ) {
             if (quick) {
@@ -293,13 +342,15 @@ private fun ApprovalCardContent(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.End,
                 ) {
+                    val detailFocus = rememberCardOverlayFocus(cards, card, busy, enabled)
                     OkouActionButton(
                         label = details,
-                        onClick = { openSheet = Any() },
-                        enabled = !busy,
+                        modifier = detailFocus.modifier,
+                        onClick = { open(detailFocus) },
+                        enabled = enabled,
                         treatment = OkouActionTreatment.Text,
                     )
-                    allow(ApprovalControl.Inline)
+                    ApprovalDecisions(card, state, ::canAct, enabled = enabled)
                 }
             } else if (view != null || error != null) {
                 val action =
@@ -316,56 +367,103 @@ private fun ApprovalCardContent(
             }
         }
     }
-    if (sheet == null) return
-    val reviewHost =
-        if (pending != null && !state.canApprove)
-            host?.takeIf {
-                pending.threadId == null || pending.threadId == it.interaction.threadId
-            }
-        else null
-    if (reviewHost != null) {
-        // The modal covers the transcript, so only this sheet should display its Snackbar.
-        DisposableEffect(reviewHost, sheet) {
-            reviewHost.activeSheet = sheet
-            onDispose {
-                if (reviewHost.activeSheet === sheet) reviewHost.activeSheet = null
+}
+
+@Composable
+private fun ApprovalDecisions(
+    card: ApprovalModel.Card,
+    state: ApprovalState,
+    canAct: () -> Boolean,
+    enabled: Boolean,
+    onDecided: (() -> Unit)? = null,
+) {
+    val scope = rememberCoroutineScope()
+    var submitting by remember { mutableStateOf<Boolean?>(null) }
+    fun decide(allow: Boolean) {
+        scope.launch {
+            if (!canAct()) return@launch
+            submitting = allow
+            try {
+                if (card.decide(state, allow)) onDecided?.invoke()
+            } finally {
+                submitting = null
             }
         }
     }
+    if (onDecided != null && state.canDeny)
+        OkouActionButton(
+            label = stringResource(R.string.chat_approval_deny),
+            onClick = { decide(false) },
+            enabled = enabled,
+            pending = submitting == false,
+            treatment = OkouActionTreatment.Text,
+        )
+    ApprovalAllow(
+        state.durations,
+        state.duration,
+        state.decisionLabel(),
+        !enabled,
+        submitting == true,
+        { if (canAct()) card.selectDuration(state, it) },
+        { decide(true) },
+    )
+}
+
+@Composable
+private fun ApprovalReviewSheet(
+    target: ApprovalReview,
+    host: ApprovalReviewHost,
+    onLink: ((ConversationLink, ConversationLinkSource) -> Unit)?,
+) {
+    val cards = checkNotNull(LocalConversationActionCards.current)
+    val card = target.card
+    val state = card.observe()
+    val view = state.view
+    val pending = state.pending
+    val error = state.errorLabel
+    val status = state.statusLabel
+    val icon = state.statusIcon
+    if (!target.canReview(state)) return
+    fun canAct(): Boolean = card.isCurrent(state) && host.interaction.canActIn(target)
+
+    fun close() {
+        if (!card.current.busy) cards.closeOverlay(target)
+    }
     ConversationApprovalSheet(
         title = stringResource(R.string.chat_approval_title),
-        onDismiss = { if (openSheet === sheet) openSheet = null },
-        dismissible = !busy,
-        feedback = reviewHost?.feedback?.takeIf { reviewHost.activeSheet === sheet },
+        onDismiss = ::close,
+        dismissible = !state.busy,
+        feedback = host.feedback,
         footer =
             if (pending == null) null
             else {
                 {
                     if (!state.canApprove) {
                         val link =
-                            remember(action) {
-                                ConversationLink.Web(action.originalUrl.toHttpUrl())
+                            remember(target) {
+                                ConversationLink.Web(target.action.originalUrl.toHttpUrl())
                             }
-                        val target by rememberUpdatedState(links?.takeIf { it.canOpen(link) })
+                        val open by rememberUpdatedState(onLink)
                         OkouActionButton(
                             label = stringResource(R.string.chat_approval_review),
-                            enabled = reviewHost != null && target != null,
+                            enabled = open != null,
                             onClick = {
-                                if (canAct() && reviewHost?.activeSheet === sheet)
-                                    target?.open(link, focusKey)
+                                if (canAct())
+                                    open?.invoke(
+                                        link,
+                                        ConversationLinkSource(target.focusKey, null),
+                                    )
                             },
                         )
                     } else {
                         ConversationApprovalActions {
-                            if (state.canDeny)
-                                OkouActionButton(
-                                    label = stringResource(R.string.chat_approval_deny),
-                                    onClick = { decide(ApprovalControl.Deny) },
-                                    enabled = !busy,
-                                    pending = submitting == ApprovalControl.Deny,
-                                    treatment = OkouActionTreatment.Text,
-                                )
-                            allow(ApprovalControl.Approve)
+                            ApprovalDecisions(
+                                card,
+                                state,
+                                ::canAct,
+                                enabled = !state.busy,
+                                onDecided = ::close,
+                            )
                         }
                     }
                 }
@@ -373,12 +471,12 @@ private fun ApprovalCardContent(
     ) {
         if (error != null) {
             OkouApprovalStatusRow(
-                description,
+                stringResource(error),
                 UiR.drawable.okou_ic_circle_alert,
                 tone = OkouApprovalTone.Destructive,
             )
         } else if (view == null) {
-            Text(description)
+            Text(stringResource(R.string.chat_approval_loading))
         }
         if (view != null) {
             val dialog = view.dialog
@@ -418,7 +516,7 @@ private fun ApprovalCardContent(
         if (view == null && error != null) {
             OkouActionButton(
                 label = stringResource(R.string.chat_approval_check),
-                onClick = card::refresh,
+                onClick = { if (canAct()) card.refresh() },
             )
         }
     }
