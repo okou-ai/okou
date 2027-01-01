@@ -187,6 +187,13 @@ private fun HomeScreenChatInput.sameRankingAs(previous: HomeScreenChatInput): Bo
         }
 }
 
+// The cached ranking can outlive a draft change. Keep the marker out of both publishers'
+// equality checks even when unrelated project metadata forces a fresh ranking.
+private fun PriorityChatProjection.withoutDraftFlags(): PriorityChatProjection {
+    if (chats.none { it.thread.hasDraft != null }) return this
+    return copy(chats = chats.map { it.copy(thread = it.thread.copy(hasDraft = null)) })
+}
+
 private fun Flow<HomeScreenChatSnapshot>.ranked(withWidget: Boolean) = flow {
     val limit = if (withWidget) MAX_WIDGET_CHATS else MAX_DYNAMIC_SHORTCUTS
     var previous: ProjectedHomeScreenState? = null
@@ -197,12 +204,13 @@ private fun Flow<HomeScreenChatSnapshot>.ranked(withWidget: Boolean) = flow {
                 last.projection
             } else {
                 projectPriorityChats(
-                    threads = input.threads,
-                    projects = input.projects,
-                    indicators = input.indicators,
-                    unreadChatIds = input.unreadChatIds,
-                    limit = limit,
-                )
+                        threads = input.threads,
+                        projects = input.projects,
+                        indicators = input.indicators,
+                        unreadChatIds = input.unreadChatIds,
+                        limit = limit,
+                    )
+                    .withoutDraftFlags()
             }
         val confirmedDraftIds =
             when {

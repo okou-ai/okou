@@ -205,7 +205,8 @@ class HomeScreenSyncTest {
 
     @Test
     fun confirmedDraftChangeUpdatesOnlyTheWidgetButARenameStillPublishesBoth() = runTest {
-        val sync = coordinator(publisher())
+        val widget = publisher()
+        val sync = coordinator(widget)
         val source = inputs("Original")
         shortcuts.acceptSet = false
         sync.update(owner, HomeScreenSource.Active(identity, source))
@@ -215,20 +216,30 @@ class HomeScreenSyncTest {
         shortcuts.acceptSet = true
         val snapshot = source.chats.value
         val draft = snapshot.input.threads.single().copy(hasDraft = true)
-        source.chats.value =
+        val withDraft =
             snapshot.copy(
                 input = snapshot.input.copy(threads = listOf(draft)),
                 confirmation = snapshot.confirmation.copy(confirmationRevision = 2),
             )
+        source.chats.value = withDraft
         runCurrent()
         assertTrue(checkNotNull(store.read()).chats.single().hasDraft)
         assertTrue(shortcuts.persisted.isEmpty())
 
+        // An unrelated project can load after the push without confirming the chat list.
+        assertTrue(widget.onRunPushReceived(widgetPushPayload(threadId = "chat")))
+        val projects = listOf(homeSurfaceProject("other"))
+        val refreshed = withDraft.copy(input = withDraft.input.copy(projects = projects))
+        source.chats.value = refreshed
+        runCurrent()
+        assertEquals(setOf("chat"), store.read()?.unreadThreadIds)
+        assertTrue(shortcuts.persisted.isEmpty())
+
         val renamed = draft.copy(title = "Renamed", hasDraft = false)
         source.chats.value =
-            snapshot.copy(
-                input = snapshot.input.copy(threads = listOf(renamed)),
-                confirmation = snapshot.confirmation.copy(confirmationRevision = 3),
+            refreshed.copy(
+                input = refreshed.input.copy(threads = listOf(renamed)),
+                confirmation = refreshed.confirmation.copy(confirmationRevision = 3),
             )
         runCurrent()
         val row = checkNotNull(store.read()).chats.single()
