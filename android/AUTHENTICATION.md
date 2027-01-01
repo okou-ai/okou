@@ -2,7 +2,7 @@
 
 Android uses the official Clerk Android API (`com.clerk.api`) for authentication
 and session state, paired with Okou's first-party Compose sign-in flow in
-`:feature:sign-in` (`SignInScreen` in `SignInScreen.kt`, backed privately by
+`:feature:account` (`SignInScreen` in `SignInScreen.kt`, backed privately by
 `NativeAuthModel` and `ClerkNativeAuthService`), aligned with the
 [Workspace sign-in specification](../mobile/design/features/workspace.md#sign-in).
 A signed-out launch opens `SignInScreen`, presenting enabled Clerk social
@@ -18,20 +18,19 @@ profile/legal completion (`first_name`, `last_name`, `username`, `password`, and
 `legal_accepted`). First-party credentials are entered in Okou's native Compose
 controls.
 
-Clerk's prebuilt Compose UI (`com.clerk.ui`) is reserved for three flows outside
-those native steps:
+`:feature:account` keeps Clerk's prebuilt Compose UI (`com.clerk.ui`) private.
+The app hosts three flows through the feature's entry points.
 
-- **Sign-in fallback (`AuthView`):** hosted in `:feature:sign-in`'s `SignInScreen.kt`
-  (themed via `signInClerkTheme()`, prefilled with the entered email, `persistIdentifiers = false`,
-  and using Clerk's default native Google One Tap preference), opened only when an
-  account requires an
-  uncovered step (`AdditionalVerification`, such as 2FA, passkeys/other verification
-  factors, or unmapped sign-up fields) or when the user chooses password help.
-- **Account and security (`UserProfileView`):** opened from Settings via
-  `NativeAccountProfile` (see [Ownership and canonical bootstrap](#ownership-and-canonical-bootstrap)).
-- **Sensitive-action reverification (`Clerk.reverify`):** the app supplies
-  `presentClerkReverification` to `ClerkAuthentication` for privileged workspace
-  actions gated by `/api/org/reverification` (see below).
+- **Sign-in fallback.** `SignInScreen` opens `AuthView` for password help and
+  uncovered steps (`AdditionalVerification`, including 2FA, passkeys, other
+  verification factors and unmapped sign-up fields). It prefills the email,
+  sets `persistIdentifiers = false` and keeps Clerk's native Google One Tap preference.
+- **Account and security.** Settings opens `UserProfileView` via `NativeAccountProfile`
+  and owns dismissal (see [Ownership and canonical bootstrap](#ownership-and-canonical-bootstrap)).
+- **Sensitive-action reverification.** The app injects `presentClerkReverification`
+  into `ClerkAuthentication` for actions gated by `/api/org/reverification`.
+  The presenter requests strict verification and returns `:core:auth`'s
+  `ReverificationOutcome`.
 
 The platform launch window briefly covers SDK initialization. The first native
 frame shows the shared brand if restoration is still pending. Initialization
@@ -154,13 +153,14 @@ The existing source-manifest and JSON/SARIF guard exempts only the reviewed
 (`https://app.okou.ai/native/connector-authorization` and `ai.okou.android://connector-authorization`),
 and `ShareEntryActivity` (`SEND`/`SEND_MULTIPLE`)
 entries. `check<Variant>AuthenticationManifest` also checks the actual merged
-dependency manifest during debug/release assembly: exact package-specific Clerk
+dependency manifest for debug, release APK and Play AAB builds: exact package-specific Clerk
 callback filters, exact connector callback filters, permission-protected Google revocation, profile installer and
 FCM (`com.google.android.c2dm.permission.SEND`) entries, debug-only Compose test
 activity, no unknown public components, removal of `FirebaseInitProvider`,
 `SentryInitProvider` and `SentryPerformanceProvider`, a private
 `OkouFirebaseMessagingService`, a private disabled shared-session provider and
-no app backup. Clerk initialization addresses that provider by component name,
+no app backup. The `:core:auth` manifest overrides the Clerk API provider's
+export setting. Clerk initialization addresses that provider by component name,
 so it must remain registered even when sharing is disabled. No Semgrep baseline
 is widened.
 
@@ -204,10 +204,12 @@ workspace's protected actions, settings and realtime attachment. Ordinary prefer
 failures leave the authorized list visible and retry initialization in the same
 workspace. A change of identity, access loss or required update retires the owner.
 
-Settings opens Clerk's native `UserProfileView` for profile and security
-changes. Only the profile maps Clerk's muted background to the Settings
-surface. Clerk 1.5.3 puts all spare height between action groups and its
-root cannot scroll. The host measures localized labels and account text to
+The profile and sign-in fallback share `accountClerkTheme`. The profile uses
+the Settings background for muted areas and the on-surface color for row
+dividers. The fallback keeps the surface variant for muted areas and matches
+borders to the page background. Clerk 1.5.3 puts all spare height between
+profile action groups and its root cannot scroll.
+`NativeAccountProfile` measures localized labels and account text to
 keep the overview compact. While Clerk handles Back inside the profile,
 give its screens at least the available height. Keep the measured height
 as a minimum for non-scrolling forms in short windows. Recheck the layout
@@ -285,8 +287,12 @@ survive workspace switches.
 ## Verification
 
 Run `bash android/scripts/check.sh`, instrumentation assembly and release assembly.
-Host tests in `:feature:sign-in` cover the first-party native sign-in flow (`NativeAuthenticationTest`,
-`NativeAuthModelTest`, `ClerkNativeAuthServiceTest`), while `:app` host tests cover sign-in to workspace transitions, recreation,
+Host tests in `:feature:account` cover sign-in and registration (`NativeAuthenticationTest`,
+`NativeAuthModelTest`, `ClerkNativeAuthServiceTest`), profile layout and nested Back
+(`NativeAccountProfileTest`) and result mapping (`SessionReverificationTest`).
+The app's APK unit tests depend directly on Clerk UI to verify packaged locales
+in `LocalizedResourcesTest`. App tests also cover Settings entry and dismissal,
+sign-in to workspace transitions, recreation,
 list first display and cached rows with held startup responses,
 canonical initialization/write conditions,
 membership/access changes, replacement, failed/retried bootstrap, late token/API

@@ -19,7 +19,7 @@ feature_modules_shard_0=(
   artifacts conversation mail browser
 )
 feature_modules_shard_1=(
-  composer connectors settings updates sign-in workspace-selection
+  composer connectors settings updates account workspace-selection
 )
 feature_modules_shard_2=(
   remote-devices workflows chat-list play-updates for-you authenticated-web home-screen
