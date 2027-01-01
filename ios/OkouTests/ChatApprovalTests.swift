@@ -91,6 +91,44 @@ final class ChatApprovalTests: XCTestCase {
       [["choice": "approve", "duration": "24h", "reviewedPolicy": "1h,24h"]])
   }
 
+  func testAnotherCopyRefreshingPreservesTheDurationOnlyAcrossTemporaryFailures() async throws {
+    let id = UUID()
+    let path = "/api/chat/actions/\(id.uuidString.lowercased())"
+    let pending = Self.remoteAction(id)
+    let status = Mutex(pending)
+    let http = ChatHTTPFixture.api { request in
+      guard matchesChatRequest(request, method: "GET", path: path, query: ["details": "grouped"])
+      else { throw URLError(.unsupportedURL) }
+      return status.withLock { $0 }
+    }
+    let chat = http.approvalConversation(threadID: storeThreadID)
+    defer {
+      chat.close()
+      http.session.invalidateAndCancel()
+    }
+    chat.approvals.activate()
+    let first = chat.approvals.chatAction(id: id)
+    let second = chat.approvals.chatAction(id: id)
+    await first.load()
+    first.select("24h", for: try XCTUnwrap(first.current.review))
+    let earlier = try XCTUnwrap(first.current.review)
+
+    status.withLock { $0 = .init(status: 503, errorCode: "UNAVAILABLE", message: "Offline") }
+    await second.load()
+    XCTAssertFalse(first.current.canDecide)
+    status.withLock { $0 = pending }
+    await first.load()
+    XCTAssertEqual(second.current.allowTitle, String(localized: "Allow for 24 hours"))
+    XCTAssertNil(first.decide(earlier, allow: true, control: UUID()))
+
+    status.withLock { $0 = .init(status: 403, errorCode: "FORBIDDEN", message: "Access lost") }
+    await second.load()
+    XCTAssertFalse(first.current.canDecide)
+    status.withLock { $0 = pending }
+    await first.load()
+    XCTAssertEqual(second.current.allowTitle, String(localized: "Allow for 1 hour"))
+  }
+
   func testChangedPolicyRequiresNewReviewAndDoesNotAffectAnotherChat() async throws {
     let id = UUID()
     let path = "/api/chat/actions/\(id.uuidString.lowercased())"

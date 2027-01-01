@@ -19,33 +19,55 @@ final class ChatApprovalStore {
   struct Presentation {
     enum ButtonState { case enabled, disabled, submitting }
 
+    fileprivate enum Request {
+      case loading
+      case loaded(Review)
+      case failed(selected: String?)
+
+      var duration: String? {
+        switch self {
+        case .loading: nil
+        case .loaded(let review): review.duration
+        case .failed(let selected): selected
+        }
+      }
+    }
+
     var activation: UUID?
-    var review: Review?
+    fileprivate var request = Request.loading
     fileprivate var submitting: UUID?
-    fileprivate var readFailed = false
     fileprivate var decisionWarning: String?
+
+    var review: Review? {
+      guard case .loaded(let review) = request else { return nil }
+      return review
+    }
 
     fileprivate var hasReceipt: Bool {
       guard let review else { return false }
       return review.view.status != "pending"
     }
 
-    fileprivate mutating func applyStatus(_ response: ChatActionView?) {
-      readFailed = response == nil
-      review = response.map { Review($0, selected: review?.duration) }
-      // A pending or failed refresh from another copy cannot resolve a decision warning.
-      if hasReceipt { decisionWarning = nil }
+    fileprivate mutating func applyStatus(_ result: Result<ChatActionView, Error>) {
+      switch result {
+      case .success(let response):
+        request = .loaded(Review(response, selected: request.duration))
+        if hasReceipt { decisionWarning = nil }
+      case .failure(let error):
+        // Keep only the choice until a fresh review validates it against the current policy.
+        request = .failed(selected: ChatRequestFailure.isTransient(error) ? request.duration : nil)
+      }
     }
 
-    fileprivate mutating func finishDecision(with response: ChatActionView?) {
+    fileprivate mutating func finishDecision(with result: Result<ChatActionView, Error>) {
       submitting = nil
-      applyStatus(response)
+      applyStatus(result)
     }
 
     var isSubmitting: Bool { submitting != nil }
 
     var errorMessage: String? {
-      if readFailed {
+      if case .failed = request {
         return String(localized: "Unable to load this request.", table: "Approval")
       }
       return review != nil && !isSubmitting ? decisionWarning : nil
@@ -198,19 +220,18 @@ final class ChatApprovalStore {
     let state = current
     guard state.activation != nil, !state.isSubmitting, !state.hasReceipt, !Task.isCancelled
     else { return }
-    let response: ChatActionView?
+    let result: Result<ChatActionView, Error>
     do {
       if readTask == nil { try graph.set(revision, update: { $0 + 1 }) }
       let task = try graph.get(lookup)
-      let result = await task.result
+      result = await task.result
       // A decision or visibility change retires this read for every waiting row.
       guard readTask == task, !closed else { return }
       readTask = nil
-      response = try result.get()
     } catch {
-      response = nil
+      result = .failure(error)
     }
-    update { $0.applyStatus(response) }
+    update { $0.applyStatus(result) }
   }
 
   func select(_ duration: String, for review: Review) {
@@ -218,7 +239,7 @@ final class ChatApprovalStore {
     guard state.canDecide, state.review === review, duration != review.duration,
       review.view.approval?.durations?.contains(duration) == true
     else { return }
-    update { $0.review = Review(review.view, selected: duration) }
+    update { $0.request = .loaded(Review(review.view, selected: duration)) }
   }
 
   /// Claim the exact rendered review before verification can suspend or a second copy can tap.
@@ -240,7 +261,7 @@ final class ChatApprovalStore {
         let response = try await api.decide(
           review.view, allow: allow, duration: allow ? review.duration : nil)
         guard !closed, !Task.isCancelled else { return false }
-        update { $0.finishDecision(with: response) }
+        update { $0.finishDecision(with: .success(response)) }
         return true
       } catch {
         guard !closed, !Task.isCancelled else { return false }
@@ -253,15 +274,15 @@ final class ChatApprovalStore {
   }
 
   private func reconcile(_ failure: Error) async {
-    let response: ChatActionView?
+    let result: Result<ChatActionView, Error>
     do {
-      response = try await api.read()
+      result = .success(try await api.read())
     } catch {
-      response = nil
+      result = .failure(error)
     }
     guard !closed, !Task.isCancelled else { return }
     update { state in
-      state.finishDecision(with: response)
+      state.finishDecision(with: result)
       guard !state.hasReceipt else { return }
       state.decisionWarning =
         (failure as? APIClientError)?.statusCode == 409
