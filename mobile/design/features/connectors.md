@@ -250,7 +250,8 @@ confirmed name arriving before local edits.
 
 ## Verification
 
-- Check grouping, filters, search, empty states and card versus add actions.
+- Check grouping, filters, search, empty states and card versus add actions
+  as service details and accounts become available.
 - Check account repair, rename, usage confirmation and removal of the last
   account.
 - Confirm policy scope, expiry, known failures and uncertain changes.

@@ -1906,6 +1906,23 @@
         }
       }
     },
+    "Couldn’t refresh. Showing the last loaded computers.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法刷新，当前显示上次加载的电脑列表。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法重新整理，目前顯示上次載入的電腦清單。"
+          }
+        }
+      }
+    },
     "Couldn’t load computers": {
       "extractionState": "manual",
       "localizations": {

@@ -10,18 +10,24 @@ import ai.okou.android.cache.WorkspaceSnapshot
 import ai.okou.android.state.ComputersDirectoryScope
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.height
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -107,6 +113,7 @@ internal class ThisPhoneCatalogUiTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi")
     fun savedRowsUseTheSameKeysAndOnlyTheLinkedPhoneMovesToThisPhone() {
         val dispatcher = StandardTestDispatcher()
         val phone =
@@ -155,11 +162,12 @@ internal class ThisPhoneCatalogUiTest {
             )
         model.setOpen(true)
         dispatcher.scheduler.runCurrent()
-        showCatalog(model, LazyListState())
+        showCatalog(model, LazyListState(), fontScale = 1.5f)
         compose.onNodeWithTag(computerRowKey(ThisPhoneId)).assertIsDisplayed()
         compose.onNodeWithTag(computerRowKey("phone-1")).assertDoesNotExist()
         val remote = compose.onNodeWithTag(computerRowKey("phone-2"))
         remote.assertIsDisplayed().assertHasNoClickAction()
+        val savedHeight = remote.getUnclippedBoundsInRoot().height
         compose.onAllNodesWithText("Pixel 9").assertCountEquals(2)
         compose.onNodeWithText("Status unavailable").assertDoesNotExist()
         assertEquals(emptyList<String>(), service.hostCalls)
@@ -172,39 +180,47 @@ internal class ThisPhoneCatalogUiTest {
                 ),
             )
         }
-        remote.assertHasClickAction()
+        remote.assertHasClickAction().assertHeightIsEqualTo(savedHeight)
         compose.onNodeWithText("Lab phone").assertIsDisplayed()
         compose.onNodeWithTag(computerRowKey("phone-1")).assertDoesNotExist()
         phone.close()
     }
 
-    private fun showCatalog(model: RemoteDeviceDirectoryModel, listState: LazyListState) {
+    private fun showCatalog(
+        model: RemoteDeviceDirectoryModel,
+        listState: LazyListState,
+        fontScale: Float = 1f,
+    ) {
         compose.setOkouContent {
-            val ui by model.uiState.collectAsState()
-            ComputersCatalogBody(
-                model = model,
-                state = ui,
-                scope = ComputersDirectoryScope.All,
-                query = "",
-                hasPendingInput = false,
-                currentUserId = "user-1",
-                isWorkspaceAdmin = false,
-                activeChats = emptyList(),
-                runningIndicator = {},
-                position = listState,
-                announcements = remember { PaneReadAnnouncements() },
-                selectedId = null,
-                returnFocus = remember { DirectoryReturnFocus() },
-                fallbackFocus = remember { FocusRequester() },
-                filterFocus = remember { FocusRequester() },
-                rowStillPresent = { true },
-                workspaceReady = false,
-                onClearQuery = {},
-                onScope = {},
-                onSelectDevice = {},
-                onOpenChat = {},
-                onManageLimit = null,
-            )
+            CompositionLocalProvider(
+                LocalDensity provides Density(LocalDensity.current.density, fontScale),
+            ) {
+                val ui by model.uiState.collectAsState()
+                ComputersCatalogBody(
+                    model = model,
+                    state = ui,
+                    scope = ComputersDirectoryScope.All,
+                    query = "",
+                    hasPendingInput = false,
+                    currentUserId = "user-1",
+                    isWorkspaceAdmin = false,
+                    activeChats = emptyList(),
+                    runningIndicator = {},
+                    position = listState,
+                    announcements = remember { PaneReadAnnouncements() },
+                    selectedId = null,
+                    returnFocus = remember { DirectoryReturnFocus() },
+                    fallbackFocus = remember { FocusRequester() },
+                    filterFocus = remember { FocusRequester() },
+                    rowStillPresent = { true },
+                    workspaceReady = false,
+                    onClearQuery = {},
+                    onScope = {},
+                    onSelectDevice = {},
+                    onOpenChat = {},
+                    onManageLimit = null,
+                )
+            }
         }
         compose.waitForIdle()
     }

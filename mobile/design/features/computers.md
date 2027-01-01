@@ -25,11 +25,14 @@ session access, breaking ties by name in natural numeric order.
   last seen for an unreachable device without disturbing others.
 - While refreshing, show authorized saved devices in the same cards and order
   as the directory, using available names, host types and recent access. Keep
-  the status line pending and wait for live data before offering remote actions,
-  access details or presence. A confirmed response replaces all saved rows,
-  including when empty. Remove saved rows on access loss.
-- On Android, match the linked phone by its owned host ID. Show it once under
-  `This phone` and keep other phones with the same name. Include saved name
+  the scaled status line and chevron space clear until live data supplies
+  status and actions. Refresh silently. On a temporary failure retain the
+  cards and show one [refresh notice](../shared/state-and-feedback.md#floating-feedback-and-undo),
+  `Couldn’t refresh. Showing the last loaded computers.`
+  A confirmed response replaces all saved rows, including when empty. Remove
+  saved rows on access loss.
+- On Android, show the linked phone once under `This phone` and keep other
+  phones with the same name in `My computers`. Include saved name
   matches in `All` search and wait for the directory before showing totals,
   no matches or an empty shared list.
 - When empty, show `Connect your first computer`,
@@ -256,8 +259,9 @@ of permission.
 
 ## Verification
 
-- Check sorting, presence, search and empty results for owned and shared
-  devices.
+- Compare saved and refreshed cards, including status space and which actions
+  are available. Check sorting, presence, search and empty results for owned
+  and shared devices.
 - Confirm setup detects additional computers without granting access.
 - Check independent cloud and device failures, busy and unlimited capacity, and
   active chat navigation.

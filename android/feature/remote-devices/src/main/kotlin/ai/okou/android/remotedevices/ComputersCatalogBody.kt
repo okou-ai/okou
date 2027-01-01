@@ -1272,24 +1272,20 @@ private fun ComputerCard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (status != null) {
-                        RemoteDeviceStatusText(
-                            text = status,
-                            dotColor =
-                                when {
-                                    localState == null ->
-                                        live?.let { remoteDeviceStatusDotColor(it, presence) }
-                                    device.id == ThisPhoneId && localState.link.linkedId == null ->
-                                        null
-                                    else -> localState.dotColor()
-                                },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
-                    if (live == null && localState == null && state.directoryRefreshing) {
-                        OkouSkeletonBlock(Modifier.width(80.dp).height(14.dp))
-                    }
+                    // Keep one line in the same font while the directory checks the host.
+                    RemoteDeviceStatusText(
+                        text = status.orEmpty(),
+                        dotColor =
+                            when {
+                                status == null -> null
+                                localState == null ->
+                                    live?.let { remoteDeviceStatusDotColor(it, presence) }
+                                device.id == ThisPhoneId && localState.link.linkedId == null -> null
+                                else -> localState.dotColor()
+                            },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
                     if (live != null && (updating || state.hasAvailableUpdate(live))) {
                         Text(
                             stringResource(

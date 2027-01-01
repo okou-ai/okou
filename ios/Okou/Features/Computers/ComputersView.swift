@@ -27,21 +27,29 @@ struct ComputersView: View {
     _recent = ResolvedValue(resources.recentAccess)
   }
 
+  private var retainedAfterFailure: [SavedComputer]? {
+    guard case .hasError(let error) = directory, let saved, !saved.isEmpty,
+      error is URLError || ChatRequestFailure.isTransient(error)
+    else { return nil }
+    return saved
+  }
+
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: OkouSpace.md) {
         switch directory {
         case .loading:
           if let saved, !saved.isEmpty {
-            savedRows(saved, loading: true)
+            savedRows(saved)
           } else {
             OkouLoadingRow("\(computerText("Loading computers…"))")
           }
-        case .hasError(let error):
-          if let saved, !saved.isEmpty, error is URLError {
-            savedRows(saved, loading: false)
+        case .hasError:
+          if let retainedAfterFailure {
+            savedRows(retainedAfterFailure)
+          } else {
+            ComputerLoadError(resources: resources)
           }
-          ComputerLoadError(resources: resources)
         case .hasData(let list):
           let snapshot = list.directory
           let order = recent ?? [:]
@@ -67,6 +75,11 @@ struct ComputersView: View {
       .frame(maxWidth: OkouControl.readableWidth)
       .frame(maxWidth: .infinity)
     }
+    .overlay(alignment: .bottom) {
+      if retainedAfterFailure != nil, refresh != .loading {
+        ComputerRefreshFailure()
+      }
+    }
     .background(OkouGroupedColor.background)
     .navigationTitle(computerText("Computers"))
     .navigationBarTitleDisplayMode(.inline)
@@ -79,6 +92,7 @@ struct ComputersView: View {
           OkouToolbarIcon("plus")
         }
         .accessibilityLabel(computerText("Connect a computer"))
+        .disabled(directory.data == nil)
         .accessibilityIdentifier("computers-add")
       }
       if let close {
@@ -109,7 +123,7 @@ struct ComputersView: View {
     }
   }
 
-  private func savedRows(_ computers: [SavedComputer], loading: Bool) -> some View {
+  private func savedRows(_ computers: [SavedComputer]) -> some View {
     let order = recent ?? [:]
     let entries = computers.sorted { (order[$0.id] ?? 0) > (order[$1.id] ?? 0) }
     return group(computerText("My computers"), entries: entries) { entry in
@@ -117,13 +131,10 @@ struct ComputersView: View {
         name: entry.displayName,
         picture: ComputerImage(name: entry.displayName, kind: entry.hostKind), chevron: false
       ) {
-        if loading {
-          OkouSkeletonBlock(width: 80, height: 14).okouShimmer().accessibilityHidden(true)
-        } else {
-          Text(computerText("Status unavailable"))
-            .font(.okou(.footnote))
-            .foregroundStyle(OkouColor.mutedForeground)
-        }
+        Text(verbatim: "")
+          .font(.okou(.footnote))
+          .lineLimit(1, reservesSpace: true)
+          .accessibilityHidden(true)
       }
     }
   }
@@ -159,7 +170,7 @@ struct ComputersView: View {
       ForEach(entries) { entry in
         row(entry)
           .padding(OkouSpace.md)
-          .background(OkouColor.card, in: RoundedRectangle(cornerRadius: OkouRadius.card))
+          .modifier(OkouSurfaceStyle())
       }
     }
   }
@@ -185,6 +196,22 @@ struct ComputersView: View {
           }
         }
       }
+    }
+  }
+}
+
+private struct ComputerRefreshFailure: View {
+  @State private var dismissed = false
+
+  var body: some View {
+    if !dismissed {
+      ChatFeedbackSurface(
+        message: computerText("Couldn’t refresh. Showing the last loaded computers."),
+        icon: "circle-alert", action: {}, dismiss: { dismissed = true }
+      )
+      .frame(maxWidth: OkouControl.readableWidth)
+      .padding(.horizontal, OkouSpace.lg)
+      .padding(.bottom, OkouSpace.sm)
     }
   }
 }
