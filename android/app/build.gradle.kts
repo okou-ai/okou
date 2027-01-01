@@ -786,7 +786,6 @@ dependencies {
     implementation(libs.serialization.json)
     implementation(project(":core:action-cards"))
     implementation(project(":core:api"))
-    implementation(project(":core:api-remote-devices"))
     implementation(project(":core:auth"))
     implementation(project(":core:chat"))
     implementation(project(":core:chat-cache"))

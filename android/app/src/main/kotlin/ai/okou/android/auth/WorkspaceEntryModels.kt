@@ -18,6 +18,7 @@ import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.instructions.PersonalInstructionsModel
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
 import ai.okou.android.remotedevices.RemoteDeviceRealtimeInvalidation
+import ai.okou.android.remotedevices.SavedComputers
 import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.WorkspaceSettingsCache
 import ai.okou.android.settings.WorkspaceSettingsModel
@@ -230,15 +231,12 @@ internal fun ViewModelStore.workspaceEntries(
                 RemoteDeviceDirectoryModel(
                     service = service,
                     phone = owner.thisPhone,
-                    readDirectory = { publish ->
-                        readComputerDirectory(
-                            service,
-                            identity,
+                    savedComputers =
+                        SavedComputers(
+                            identity.userId,
+                            identity.workspaceId,
                             cache.computerDirectory,
-                            authorized,
-                            publish,
-                        )
-                    },
+                        ),
                     authorized = authorized,
                     realtimeInvalidations =
                         realtime.changes.mapNotNull { it.directoryInvalidation() },
