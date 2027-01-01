@@ -29,7 +29,7 @@ import {
   CheckAgents,
 } from "./remote-agent.tsx";
 import {
-  useDeviceHost,
+  useDeviceOnline,
   RemoteDeviceLoadError,
 } from "./remote-device-directory.tsx";
 import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
@@ -172,8 +172,8 @@ function ComputerRow({
   readonly target: ReturnType<typeof catalogHosts>[number];
 }) {
   const { t } = useTranslation();
-  const host = useDeviceHost(target.connection);
-  const offline = host?.status === "offline";
+  const online = useDeviceOnline(target.connection);
+  const offline = online === false;
   const pick = useSet(agentLauncher.pick$);
   const signal = useViewSignal();
   return (
@@ -187,10 +187,10 @@ function ComputerRow({
     >
       <span className="grid shrink-0">
         <Laptop className="col-start-1 row-start-1" />
-        {host && <ComputerPresenceBadge online={!offline} />}
+        {online !== null && <ComputerPresenceBadge online={online} />}
       </span>
       <span className="min-w-0 flex-1 truncate">{target.name}</span>
-      {host && (
+      {online !== null && (
         <span className="text-xs text-muted-foreground" aria-hidden>
           {t(($) => {
             return offline ? $.remoteDevices.offline : $.remoteDevices.online;

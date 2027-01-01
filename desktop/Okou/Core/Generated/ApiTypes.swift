@@ -469,6 +469,16 @@ public struct EnabledFeatureSwitches: Codable, Equatable, Sendable {
 public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
   public struct DevicesElement: Codable, Equatable, Sendable {
     public struct ConnectionsElement: Codable, Equatable, Sendable {
+      public struct Presence: Codable, Equatable, Sendable {
+        public let channelName: String
+        public let clientId: String
+
+        public init(channelName: String, clientId: String) {
+          self.channelName = channelName
+          self.clientId = clientId
+        }
+      }
+
       /// Known wire values are constants; unknown values decode with their raw string.
       public struct Kind: RawRepresentable, Codable, Hashable, Sendable {
         public let rawValue: String
@@ -493,6 +503,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       public let supportsAgent: Bool?
       public let supportsBrowser: Bool?
       public let supportsRemoteDesktop: Bool?
+      public let presence: Presence?
       public let id: String
       public let kind: Kind
       public let displayName: String
@@ -503,6 +514,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         supportsAgent: Bool? = nil,
         supportsBrowser: Bool? = nil,
         supportsRemoteDesktop: Bool? = nil,
+        presence: Presence? = nil,
         id: String,
         kind: Kind,
         displayName: String,
@@ -512,6 +524,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         self.supportsAgent = supportsAgent
         self.supportsBrowser = supportsBrowser
         self.supportsRemoteDesktop = supportsRemoteDesktop
+        self.presence = presence
         self.id = id
         self.kind = kind
         self.displayName = displayName
@@ -523,6 +536,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         case supportsAgent = "supportsAgent"
         case supportsBrowser = "supportsBrowser"
         case supportsRemoteDesktop = "supportsRemoteDesktop"
+        case presence = "presence"
         case id = "id"
         case kind = "kind"
         case displayName = "displayName"
@@ -536,6 +550,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         supportsBrowser = try container.decodeIfPresent(Bool.self, forKey: .supportsBrowser)
         supportsRemoteDesktop = try container.decodeIfPresent(
           Bool.self, forKey: .supportsRemoteDesktop)
+        presence = try container.decodeIfPresent(Presence.self, forKey: .presence)
         id = try container.decode(String.self, forKey: .id)
         kind = try container.decode(Kind.self, forKey: .kind)
         displayName = try container.decode(String.self, forKey: .displayName)
@@ -555,6 +570,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         try container.encodeIfPresent(supportsAgent, forKey: .supportsAgent)
         try container.encodeIfPresent(supportsBrowser, forKey: .supportsBrowser)
         try container.encodeIfPresent(supportsRemoteDesktop, forKey: .supportsRemoteDesktop)
+        try container.encodeIfPresent(presence, forKey: .presence)
         try container.encode(id, forKey: .id)
         try container.encode(kind, forKey: .kind)
         try container.encode(displayName, forKey: .displayName)

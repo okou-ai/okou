@@ -203,6 +203,7 @@ export function createAgentPanel(
     close$: connection.close$,
     open$: connection.open$,
     retry$: connection.retry$,
+    recover$: connection.recover$,
     requestInstall$: catalog.requestInstall$,
     checkAgents$: catalog.checkAgents$,
     view$: computed((get) => {
@@ -241,6 +242,7 @@ function agentSync(
     ) => {
       if (
         !get(connection.opened$) ||
+        get(phase$) === "disconnected" ||
         (!passive && get(phase$) === "denied" && selectionChanged)
       ) {
         set(connection.open$, deviceId, signal, passive);

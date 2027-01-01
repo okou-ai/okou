@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { computerUseHostChannelName } from "@okouai/api-contracts/contracts/realtime";
 import { remoteDeviceSyncContract } from "@okouai/api-contracts/contracts/remote-device-sync";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import {
@@ -268,8 +269,10 @@ describe("Personal remote device directory", () => {
       remoteDevicesContract,
     );
     const installationId = randomUUID();
+    const transport = makeIrohTransport(installationId).transport;
     const { hostId, connection } = await api.startComputerUseHost(owner, {
       installationId,
+      irohTransport: transport,
     });
     const initial = await read(owner);
     expect(initial.upserts).toStrictEqual([
@@ -286,8 +289,11 @@ describe("Personal remote device directory", () => {
         ],
       },
     ]);
-    // A live read at the same cursor still resolves current connection policy.
+    // A live read at the same cursor still resolves current connection policy
+    // and the owned connection's live Ably Presence target.
     const unchanged = await read(owner, initial.throughSeq, "1");
+    expect(owner.orgId).toStrictEqual(expect.any(String));
+    const ownerOrgId = owner.orgId ?? "";
     expect(unchanged).toMatchObject({
       upserts: [],
       deletes: [],
@@ -296,7 +302,21 @@ describe("Personal remote device directory", () => {
         owned: [
           {
             id: hostId,
-            connections: [{ id: hostId, kind: "desktop" }],
+            connections: [
+              {
+                id: hostId,
+                kind: "desktop",
+                presence: {
+                  channelName: computerUseHostChannelName(
+                    owner.userId,
+                    ownerOrgId,
+                    hostId,
+                    transport.endpointId,
+                  ),
+                  clientId: owner.userId,
+                },
+              },
+            ],
             accessAllowed: false,
           },
         ],
@@ -314,6 +334,16 @@ describe("Personal remote device directory", () => {
       [200],
     );
     await api.stopComputerUseHost(connection);
+    await expect(read(owner, initial.throughSeq, "1")).resolves.toMatchObject({
+      live: {
+        owned: [
+          {
+            id: hostId,
+            connections: [{ id: hostId, kind: "desktop", presence: null }],
+          },
+        ],
+      },
+    });
     await api.startComputerUseHost(owner, { installationId });
     const delta = await read(owner, initial.throughSeq);
     expect(delta).toMatchObject({

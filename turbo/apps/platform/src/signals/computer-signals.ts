@@ -1,9 +1,10 @@
-import type { ComputerUseHost } from "@okouai/api-contracts/contracts/computer-use";
 import type {
+  RemoteDeviceConnection,
   RemoteDeviceConnectionKind,
   RemoteDirectoryDevice,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { computed, type Computed } from "ccstate";
+import { computerPresenceWatchers$ } from "./computer-presence.ts";
 import { remoteDeviceDirectory$ } from "./remote-device-directory.ts";
 import { createRemoteHostDetail } from "./remote-devices.ts";
 
@@ -11,17 +12,15 @@ export type ComputerSharing = "shared" | "sharedWithMe";
 
 /**
  * What every computer surface renders for one connection. Identity comes from
- * the shared directory list. Presence is read per owned connection so
- * one unreachable host cannot hide every other computer's presence.
+ * the shared directory list. Live online state comes from Ably Presence for
+ * owned connections; shared connections do not expose owner presence.
  */
 export interface ComputerSignals {
   readonly deviceId: string;
   readonly kind$: Computed<Promise<RemoteDeviceConnectionKind | null>>;
   readonly name$: Computed<Promise<string | null>>;
   readonly sharing$: Computed<Promise<ComputerSharing | null>>;
-  /** Absent or shared connections have no host detail. Provider errors reject the read. */
-  readonly host$: Computed<Promise<ComputerUseHost | null>>;
-  /** `null` when the connection has no host detail. */
+  /** `true` online, `false` offline, `null` when shared or unavailable. */
   readonly online$: Computed<Promise<boolean | null>>;
 }
 
@@ -34,11 +33,16 @@ function computerSharing(
   return device.sharing && device.sharing.scope !== "private" ? "shared" : null;
 }
 
+interface ConnectionEntry {
+  readonly device: RemoteDirectoryDevice;
+  readonly connection: RemoteDeviceConnection;
+}
+
 const connections$ = computed(async (get) => {
-  const entries = new Map<string, RemoteDirectoryDevice>();
+  const entries = new Map<string, ConnectionEntry>();
   for (const device of await get(remoteDeviceDirectory$)) {
     for (const connection of device.connections) {
-      entries.set(connection.id, device);
+      entries.set(connection.id, { device, connection });
     }
   }
   return entries;
@@ -48,42 +52,55 @@ function createComputerSignals(deviceId: string): ComputerSignals {
   const entry$ = computed(async (get) => {
     return (await get(connections$)).get(deviceId);
   });
-  // Shared hosts do not expose owner presence.
-  const owned$ = computed(async (get) => {
+  // Rollout fallback (surface: new web/app -> old API): older API responses
+  // omit connection.presence (`undefined`). Remove once API versions omitting
+  // connection.presence are no longer serving or retained for rollback.
+  const legacyPresenceReadable$ = computed(async (get) => {
     const entry = await get(entry$);
-    return entry !== undefined && !entry.sharedWithMe;
+    return (
+      entry !== undefined &&
+      !entry.device.sharedWithMe &&
+      entry.connection.presence === undefined
+    );
   });
-  const host$ = createRemoteHostDetail(deviceId, owned$);
+  const legacyHost$ = createRemoteHostDetail(deviceId, legacyPresenceReadable$);
   return {
     deviceId,
-    host$,
     kind$: computed(async (get) => {
-      const entry = await get(entry$);
-      return (
-        entry?.connections.find((connection) => {
-          return connection.id === deviceId;
-        })?.kind ?? null
-      );
+      return (await get(entry$))?.connection.kind ?? null;
     }),
     name$: computed(async (get) => {
-      return (await get(entry$))?.displayName ?? null;
+      return (await get(entry$))?.device.displayName ?? null;
     }),
     sharing$: computed(async (get) => {
       const entry = await get(entry$);
-      return entry ? computerSharing(entry) : null;
+      return entry ? computerSharing(entry.device) : null;
     }),
     online$: computed(async (get) => {
-      const host = await get(host$);
+      const watcher = get(computerPresenceWatchers$).get(deviceId);
+      const liveOnline = watcher ? get(watcher.online$) : undefined;
+      const entry = await get(entry$);
+      if (!entry || entry.device.sharedWithMe) {
+        return null;
+      }
+      if (entry.connection.presence !== undefined) {
+        if (entry.connection.presence === null) {
+          return false;
+        }
+        return liveOnline ?? null;
+      }
+      const host = await get(legacyHost$);
       return host ? host.status === "online" : null;
     }),
   };
 }
 
 /** Stands in for a connection that is not in the directory. */
-export const noComputerHost$: Computed<Promise<ComputerUseHost | null>> =
-  computed(() => {
+export const noComputerOnline$: Computed<Promise<boolean | null>> = computed(
+  () => {
     return Promise.resolve(null);
-  });
+  },
+);
 
 // Rows keep their signals across directory refreshes, and a computer that
 // leaves the directory releases its signals with it.

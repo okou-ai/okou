@@ -68,11 +68,15 @@ const device = object({
   accessAllowed: boolean(),
   accessExpiresAt: iso.datetime().nullable(),
 });
+const presenceTarget = object({
+  channelName: string(),
+  clientId: string(),
+});
+export type RemotePresenceTarget = Infer<typeof presenceTarget>;
+
 const agentHost = device.pick({ id: true, displayName: true }).extend({
   // Only snapshots include the live endpoint. Directory events are durable.
-  presence: object({ channelName: string(), clientId: string() })
-    .nullable()
-    .optional(),
+  presence: presenceTarget.nullable().optional(),
 });
 export type AgentHost = Infer<typeof agentHost>;
 
@@ -81,6 +85,8 @@ const connection = object({
   supportsAgent: boolean().optional(),
   supportsBrowser: boolean().optional(),
   supportsRemoteDesktop: boolean().optional(),
+  // Live Ably presence target for owned connections. Omitted on shared hosts.
+  presence: presenceTarget.nullable().optional(),
   id: uuid(),
   kind: computerUseHostKindSchema,
   displayName: string(),

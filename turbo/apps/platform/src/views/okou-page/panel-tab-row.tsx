@@ -60,7 +60,7 @@ import {
 } from "./panel-tabs.tsx";
 import {
   RemoteDeviceLoadError,
-  useDeviceHost,
+  useDeviceOnline,
 } from "./remote-device-directory.tsx";
 import { useOpenDevice } from "./workspace-directory.tsx";
 import { WorkspacePanelToggle } from "./workspace-panel-toggle.tsx";
@@ -68,9 +68,9 @@ import { WorkspacePanelToggle } from "./workspace-panel-toggle.tsx";
 function NewDeviceItem({ device }: { readonly device: RemoteDirectoryDevice }) {
   const { t } = useTranslation();
   const connection = device.connections[0];
-  const host = useDeviceHost(connection);
+  const online = useDeviceOnline(connection);
   const open = useOpenDevice();
-  const offline = host?.status === "offline";
+  const offline = online === false;
   const Icon = connection?.kind === "android" ? Smartphone : Laptop;
   return (
     <DropdownMenuItem
@@ -84,7 +84,7 @@ function NewDeviceItem({ device }: { readonly device: RemoteDirectoryDevice }) {
     >
       <span className="grid size-4 shrink-0">
         <Icon aria-hidden className="col-start-1 row-start-1" />
-        {host && <ComputerPresenceBadge online={!offline} />}
+        {online !== null && <ComputerPresenceBadge online={online} />}
       </span>
       <span className="min-w-0 flex-1 truncate" dir="auto">
         {device.displayName}

@@ -237,7 +237,7 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
         passive: boolean,
         focus?: boolean,
       ) => {
-        if (!get(connection.opened$)) {
+        if (!get(connection.opened$) || get(view$).phase === "disconnected") {
           set(connection.open$, deviceId, signal, passive);
           return;
         }
