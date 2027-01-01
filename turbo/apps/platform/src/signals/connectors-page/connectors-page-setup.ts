@@ -1,4 +1,4 @@
-import { registerPresenceListener$ } from "../computer-presence.ts";
+import { createSingleDevicePresence } from "../computer-presence.ts";
 import { standaloneDesktop, standaloneDesktopId$ } from "../remote-desktop.ts";
 import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { thisMac$ } from "../desktop-computer.ts";
@@ -44,6 +44,8 @@ const onStandalonePresence$ = command(
   },
 );
 
+const standalonePresence = createSingleDevicePresence(onStandalonePresence$);
+
 const showConnectors$ = command(({ get, set }, signal: AbortSignal) => {
   set(updatePage$, createElement(ConnectorsPage), "sidebar");
   const terminal = get(terminalConnection$);
@@ -53,8 +55,9 @@ const showConnectors$ = command(({ get, set }, signal: AbortSignal) => {
   if ((terminal || desktop) && get(thisMac$) !== undefined) {
     return;
   }
-  if (terminal || agent || desktop) {
-    set(registerPresenceListener$, onStandalonePresence$, signal);
+  const standaloneDeviceId = terminal ?? agent ?? desktop;
+  if (standaloneDeviceId) {
+    set(standalonePresence.watch$, standaloneDeviceId, signal);
   }
   if (terminal) {
     set(standaloneTerminal.open$, terminal, signal);

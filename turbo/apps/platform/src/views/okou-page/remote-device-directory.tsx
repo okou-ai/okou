@@ -1,6 +1,7 @@
 import { useDeviceAccessTime } from "./device-access-expiry.tsx";
-import { savedComputers$ } from "../../signals/owned-computers.ts";
 import { ApiError } from "../../lib/api-error.ts";
+import { createDevicePresenceScope } from "../../signals/computer-presence.ts";
+import type { RemoteDeviceRow } from "@okouai/api-contracts/contracts/remote-device-sync";
 import { SIDEBAR_MENU_REVEAL_CLASS } from "./sidebar-surface.ts";
 import { workspaceModeEnabled$ } from "../../signals/external/feature-switch.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -116,6 +117,9 @@ import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   canOpenBrowserPanel,
   computerCatalog$,
+  ownedComputerRows$,
+  ownedLiveById$,
+  sharedDevices$,
 } from "../../signals/remote-device-directory.ts";
 import {
   closeDeviceDetails$,
@@ -204,50 +208,42 @@ export function remoteDeviceAccessUntilText(expiresAt: string): string {
   );
 }
 
-// No device actions are mounted until the live directory has resolved.
-export function SavedComputers({
-  term,
-  error,
-  children,
-}: {
-  readonly term: string;
-  readonly error?: unknown;
-  readonly children: React.ReactNode;
-}) {
-  const rows = useGet(savedComputers$);
-  const { t } = useTranslation();
-  const matches = rows.filter((row) => {
-    return row.displayName.toLocaleLowerCase().includes(term);
-  });
-  if (
-    !matches.length ||
-    (error instanceof ApiError && error.status >= 400 && error.status < 500)
-  ) {
-    return <>{children}</>;
+const computersPagePresence = createDevicePresenceScope();
+
+export function sharingIconForScope(scope: RemoteAudience["scope"]) {
+  return sharingIcons[scope];
+}
+
+export function ownedSidebarScope(
+  row: Pick<RemoteDeviceRow, "hostKind" | "sharing">,
+): RemoteAudience["scope"] | undefined {
+  if (row.sharing) {
+    return row.sharing.scope;
   }
-  return (
-    <section className="grid gap-2 px-3 py-2">
-      <p className="text-sm text-muted-foreground">
-        {t(($) => {
-          return $.computers.mine;
-        })}
-      </p>
-      {matches.map((row) => {
-        return (
-          <div
-            key={row.id}
-            className="min-w-0 rounded-surface border border-divider px-3 py-2"
-          >
-            <p className="truncate text-sm font-medium">{row.displayName}</p>
-            <p className="truncate text-xs text-muted-foreground">
-              {row.osVersion}
-            </p>
-          </div>
-        );
-      })}
-      {error !== undefined && children}
-    </section>
-  );
+  if (row.hostKind === "desktop" || row.hostKind === "standalone") {
+    return "private";
+  }
+  return undefined;
+}
+
+export function pendingOwnedDevice(
+  row: RemoteDeviceRow,
+): RemoteDirectoryDevice {
+  return {
+    id: row.id,
+    displayName: row.displayName,
+    accessAllowed: false,
+    accessExpiresAt: null,
+    sharing: row.sharing,
+    connections: [
+      {
+        id: row.id,
+        kind: row.hostKind,
+        displayName: row.displayName,
+        lastSeenAt: null,
+      },
+    ],
+  };
 }
 
 export function RemoteDeviceLoadError() {
@@ -677,7 +673,13 @@ export function DeviceOptions({
   device,
   row,
   surface = "directory",
-}: DeviceOptionsProps & { readonly surface?: DeviceMenuSurface }) {
+  onlineMap,
+  live = true,
+}: DeviceOptionsProps & {
+  readonly surface?: DeviceMenuSurface;
+  readonly onlineMap?: ReadonlyMap<string, boolean | null>;
+  readonly live?: boolean;
+}) {
   const { t } = useTranslation();
   const signal = useViewSignal();
   const history = useDeviceHistoryItem(device);
@@ -701,7 +703,12 @@ export function DeviceOptions({
     >
       <DropdownMenu>
         {surface === "directory" ? (
-          <DeviceCardContent device={device} row={row} />
+          <DeviceCardContent
+            device={device}
+            row={row}
+            onlineMap={onlineMap}
+            live={live}
+          />
         ) : (
           <DeviceMenuTrigger
             device={device}
@@ -1092,8 +1099,19 @@ function RemoteDeviceDetails({
   );
 }
 
-export function useDeviceOnline(paired: RemoteDeviceConnection | undefined) {
-  return useNodeOnline(paired?.id);
+export function useDeviceOnline(
+  paired: RemoteDeviceConnection | undefined,
+  onlineMap?: ReadonlyMap<string, boolean | null>,
+) {
+  const fallback = useNodeOnline(
+    paired?.presence !== undefined && onlineMap ? undefined : paired?.id,
+  );
+  if (paired && onlineMap && paired.presence !== undefined) {
+    return paired.presence === null
+      ? false
+      : (onlineMap.get(paired.id) ?? null);
+  }
+  return fallback;
 }
 
 function useNodeOnline(deviceId?: string) {
@@ -1348,11 +1366,19 @@ function DeviceChatButton({
   ) : null;
 }
 
-function DeviceCardContent({ device, row }: DeviceOptionsProps) {
+function DeviceCardContent({
+  device,
+  row,
+  onlineMap,
+  live = true,
+}: DeviceOptionsProps & {
+  readonly onlineMap?: ReadonlyMap<string, boolean | null>;
+  readonly live?: boolean;
+}) {
   const selected = useGet(remotePanel$);
   const paired = device.connections[0];
   const keywords = useGet(connectorsSearch$);
-  const online = useDeviceOnline(paired);
+  const online = useDeviceOnline(live ? paired : undefined, onlineMap);
   const params = deviceLink().searchParams;
   if (keywords) {
     params.set("keywords", keywords);
@@ -1394,16 +1420,20 @@ function DeviceCardContent({ device, row }: DeviceOptionsProps) {
         row={row}
         online={online}
         renderName={
-          paired && canOpenBrowserPanel(device, paired) ? renderName : undefined
+          live && paired && canOpenBrowserPanel(device, paired)
+            ? renderName
+            : undefined
         }
       />
-      <ComputerRowActions
-        device={device}
-        row={row}
-        paired={paired}
-        offline={online === false}
-        keywords={keywords}
-      />
+      {live && (
+        <ComputerRowActions
+          device={device}
+          row={row}
+          paired={paired}
+          offline={online === false}
+          keywords={keywords}
+        />
+      )}
     </>
   );
 }
@@ -1522,9 +1552,13 @@ export function useDeviceRow(
 function DeviceEntry({
   device,
   time,
+  onlineMap,
+  live = true,
 }: {
   readonly device: RemoteDirectoryDevice;
   readonly time: number;
+  readonly onlineMap?: ReadonlyMap<string, boolean | null>;
+  readonly live?: boolean;
 }) {
   const row = useDeviceRow(device, time);
   return (
@@ -1536,7 +1570,12 @@ function DeviceEntry({
         computerRowRadius,
       )}
     >
-      <DeviceOptions device={device} row={row} />
+      <DeviceOptions
+        device={device}
+        row={row}
+        onlineMap={onlineMap}
+        live={live}
+      />
     </div>
   );
 }
@@ -1587,23 +1626,27 @@ function DeviceActions() {
 }
 
 export function ComputerGroups({
-  devices,
-  children,
+  mine,
+  shared,
+  sharedLoading = false,
+  sharedError = false,
+  ownedError = false,
+  renderOwned,
+  renderShared,
   surface,
   searching = false,
 }: {
-  readonly devices: readonly RemoteDirectoryDevice[];
-  readonly children: (device: RemoteDirectoryDevice) => ReactNode;
+  readonly mine: readonly RemoteDirectoryDevice[];
+  readonly shared: readonly RemoteDirectoryDevice[];
+  readonly sharedLoading?: boolean;
+  readonly sharedError?: boolean;
+  readonly ownedError?: boolean;
+  readonly renderOwned: (device: RemoteDirectoryDevice) => ReactNode;
+  readonly renderShared: (device: RemoteDirectoryDevice) => ReactNode;
   readonly surface: "directory" | "panel";
   readonly searching?: boolean;
 }) {
   const { t } = useTranslation();
-  const mine = devices.filter((device) => {
-    return !device.sharedWithMe;
-  });
-  const shared = devices.filter((device) => {
-    return device.sharedWithMe;
-  });
   const groups = [
     {
       value: "mine",
@@ -1621,7 +1664,8 @@ export function ComputerGroups({
     },
   ];
   // A search with results in just one tab should reveal those devices immediately.
-  const onlyMatch = searching && (!mine.length || !shared.length);
+  const onlyMatch =
+    searching && !sharedLoading && (!mine.length || !shared.length);
   const initial = onlyMatch && !mine.length ? "shared" : "mine";
   return (
     <Tabs
@@ -1651,25 +1695,30 @@ export function ComputerGroups({
               className="h-auto min-h-8 min-w-0 shrink px-2 py-1 text-[13px] whitespace-normal @lg:px-3 @lg:text-sm"
             >
               {title}
-              <span className="text-xs tabular-nums">{items.length}</span>
+              {value === "shared" && sharedLoading ? null : (
+                <span className="text-xs tabular-nums">{items.length}</span>
+              )}
             </TabsTrigger>
           );
         })}
       </TabsList>
-      {groups.map(({ value, items }) => {
-        const received = value === "shared";
-        return (
-          <TabsContent key={value} value={value} className="min-w-0">
-            <DeviceGroupList
-              items={items}
-              received={received}
-              searching={searching}
-            >
-              {children}
-            </DeviceGroupList>
-          </TabsContent>
-        );
-      })}
+      <TabsContent value="mine" className="min-w-0">
+        <DeviceGroupList items={mine} received={false} searching={searching}>
+          {renderOwned}
+        </DeviceGroupList>
+        {ownedError && <RemoteDeviceLoadError />}
+      </TabsContent>
+      <TabsContent value="shared" className="min-w-0">
+        {sharedLoading ? (
+          <Skeleton className="h-24 w-full rounded-surface" />
+        ) : sharedError ? (
+          <RemoteDeviceLoadError />
+        ) : (
+          <DeviceGroupList items={shared} received searching={searching}>
+            {renderShared}
+          </DeviceGroupList>
+        )}
+      </TabsContent>
     </Tabs>
   );
 }
@@ -1701,53 +1750,124 @@ function ConnectFirstDevice() {
   );
 }
 
+function isClientAuthError(error: unknown) {
+  return error instanceof ApiError && error.status >= 400 && error.status < 500;
+}
+
+export function useSplitComputerLists(term: string) {
+  const savedRows = useGet(ownedComputerRows$);
+  const ownedLoad = useLoadable(ownedLiveById$);
+  const ownedLive = useLastResolved(ownedLiveById$);
+  const sharedLoad = useLoadable(sharedDevices$);
+  const sharedList = useLastResolved(sharedDevices$) ?? [];
+  const ownedAuthError =
+    ownedLoad.state === "hasError" && isClientAuthError(ownedLoad.error);
+  const ownedDevices = ownedAuthError
+    ? []
+    : ownedLive
+      ? savedRows.flatMap((row) => {
+          const device = ownedLive.get(row.id);
+          return device ? [device] : [];
+        })
+      : savedRows.map(pendingOwnedDevice);
+  const visibleOwned = ownedDevices.filter((device) => {
+    return matchesRemoteDevice(device, term);
+  });
+  const visibleShared = sharedList.filter((device) => {
+    return matchesRemoteDevice(device, term);
+  });
+  const ownedLoading =
+    ownedLoad.state === "loading" && !ownedLive && !savedRows.length;
+  const sharedLoading = sharedLoad.state === "loading" && !sharedList.length;
+  const hasOwnedFallbackError =
+    ownedLoad.state === "hasError" && !ownedAuthError && savedRows.length > 0;
+  return {
+    ownedLive,
+    ownedLoad,
+    sharedLoad,
+    sharedList,
+    ownedDevices,
+    visibleOwned,
+    visibleShared,
+    ownedLoading,
+    sharedLoading,
+    hasOwnedFallbackError,
+  };
+}
+
 export function RemoteDeviceDirectory() {
   const unified = useGet(workspaceModeEnabled$);
   const { t } = useTranslation();
-  const load = useLoadable(computerCatalog$);
-  const devices = useLastResolved(computerCatalog$);
+  const mountPresence = useSet(computersPagePresence.mountRef$);
+  const onlineMap = useGet(computersPagePresence.onlineMap$);
   const search = useGet(connectorsSearch$);
   const term = search.trim().toLocaleLowerCase();
-  const visible = devices?.filter((d) => {
-    return matchesRemoteDevice(d, term);
-  });
   const time = useDeviceAccessTime();
-  const loading = load.state === "loading" && !devices;
+  const {
+    ownedLive,
+    ownedLoad,
+    sharedLoad,
+    sharedList,
+    ownedDevices,
+    visibleOwned,
+    visibleShared,
+    ownedLoading,
+    sharedLoading,
+    hasOwnedFallbackError,
+  } = useSplitComputerLists(term);
+  const totalCount = ownedDevices.length + sharedList.length;
+  const visibleCount = visibleOwned.length + visibleShared.length;
+  const showHardError =
+    ownedLoad.state === "hasError" &&
+    !hasOwnedFallbackError &&
+    !sharedList.length;
+  const showGroups = visibleCount > 0 || !term || sharedLoading;
   return (
     <section
+      ref={mountPresence}
       className="grid gap-4"
       aria-label={t(($) => {
         return $.remoteDevices.title;
       })}
     >
       {!unified && <RemoteSharingDialog />}
-      {loading ? (
-        <SavedComputers term={term}>
-          <Skeleton className="w-full h-40 rounded-surface" />
-        </SavedComputers>
-      ) : load.state === "hasError" ? (
-        <SavedComputers term={term} error={load.error}>
-          <RemoteDeviceLoadError />
-        </SavedComputers>
-      ) : devices?.length === 0 ? (
+      {ownedLoading && sharedLoading ? (
+        <Skeleton className="w-full h-40 rounded-surface" />
+      ) : showHardError ? (
+        <RemoteDeviceLoadError />
+      ) : !ownedLoading && !sharedLoading && totalCount === 0 ? (
         <ConnectFirstDevice />
-      ) : visible && (visible.length || !term) ? (
+      ) : showGroups ? (
         <ComputerGroups
-          devices={visible}
+          mine={visibleOwned}
+          shared={visibleShared}
+          sharedLoading={sharedLoading}
+          sharedError={sharedLoad.state === "hasError"}
+          ownedError={hasOwnedFallbackError}
           surface="directory"
           searching={!!term}
-        >
-          {(device) => {
+          renderOwned={(device) => {
+            return (
+              <DeviceEntry
+                key={device.id}
+                device={device}
+                time={time}
+                onlineMap={onlineMap}
+                live={ownedLive?.has(device.id) ?? false}
+              />
+            );
+          }}
+          renderShared={(device) => {
             return <DeviceEntry key={device.id} device={device} time={time} />;
           }}
-        </ComputerGroups>
+        />
       ) : (
         <p
           role="status"
           className="rounded-xl border border-dashed border-divider px-4 py-8 text-center text-sm text-muted-foreground"
         >
           {t(($) => {
-            return devices?.length
+            return totalCount
               ? $.remoteDevices.noMatches
               : $.remoteDevices.empty;
           })}

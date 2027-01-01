@@ -1223,7 +1223,7 @@
     {"additionalProperties":2,"properties":{"service":22,"action":32,"expiresIn":24,"threadId":0},"required":["service","action","threadId"],"types":["object"]},
     {"oneOf":[27,29,31,33]},
     {"maximum":9007199254740991,"minimum":0,"types":["integer"]},
-    {"pattern":"^1$","types":["string"]},
+    {"pattern":"^(1|owned)$","types":["string"]},
     {"properties":{"since":35,"live":36},"types":["object"]}
   ]
 },

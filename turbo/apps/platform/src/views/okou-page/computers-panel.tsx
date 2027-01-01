@@ -10,6 +10,7 @@ import {
   cn,
 } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
+import { createDevicePresenceScope } from "../../signals/computer-presence.ts";
 import {
   ChevronDown,
   ChevronRight,
@@ -38,10 +39,11 @@ import {
   DeviceListIdentity,
   useDeviceRow,
   deviceLink,
-  matchesRemoteDevice,
   RemoteDeviceLoadError,
-  SavedComputers,
+  useSplitComputerLists,
 } from "./remote-device-directory.tsx";
+
+const computersPanelPresence = createDevicePresenceScope();
 
 function DeviceDetails({ device }: { readonly device: RemoteDirectoryDevice }) {
   const { t } = useTranslation();
@@ -178,15 +180,31 @@ function DeviceList({
   readonly search: string;
 }) {
   const { t } = useTranslation();
-  const { devices, load, time } = useComposerDevices();
+  const { time } = useComposerDevices();
+  const mountPresence = useSet(computersPanelPresence.mountRef$);
   const panel = thread.panel.computers;
   const id = useGet(panel.deviceId$);
   const toggle = useSet(panel.toggleDevice$);
   const term = search.trim().toLocaleLowerCase();
-  const matches =
-    devices?.filter((device) => {
-      return matchesRemoteDevice(device, term);
-    }) ?? [];
+  const {
+    ownedLoad,
+    sharedLoad,
+    sharedList,
+    visibleOwned,
+    visibleShared,
+    ownedLoading,
+    sharedLoading,
+    hasOwnedFallbackError,
+  } = useSplitComputerLists(term);
+  const showHardError =
+    ownedLoad.state === "hasError" &&
+    !hasOwnedFallbackError &&
+    !sharedList.length;
+  const showEmpty =
+    !ownedLoading &&
+    !sharedLoading &&
+    !visibleOwned.length &&
+    !visibleShared.length;
   const renderDevice = (device: RemoteDirectoryDevice) => {
     if (device.connections.length > 0) {
       return (
@@ -209,29 +227,30 @@ function DeviceList({
     );
   };
   return (
-    <section>
-      {load.state === "hasError" && (
-        <SavedComputers error={load.error} term={term}>
-          <RemoteDeviceLoadError />
-        </SavedComputers>
-      )}
-      {load.state === "loading" && !devices && (
-        <SavedComputers term={term}>
-          <Skeleton className="h-20 w-full" />
-        </SavedComputers>
-      )}
-      {load.state === "hasData" && !matches.length && (
+    <section ref={mountPresence}>
+      {ownedLoading && sharedLoading ? (
+        <Skeleton className="h-20 w-full" />
+      ) : showHardError ? (
+        <RemoteDeviceLoadError />
+      ) : showEmpty ? (
         <p className="p-2 text-sm text-muted-foreground">
           {t(($) => {
             return term ? $.remoteDevices.noMatches : $.remoteDevices.empty;
           })}
         </p>
-      )}
-      {load.state !== "hasError" && matches.length > 0 && (
+      ) : (
         <div className="min-w-0">
-          <ComputerGroups devices={matches} surface="panel" searching={!!term}>
-            {renderDevice}
-          </ComputerGroups>
+          <ComputerGroups
+            mine={visibleOwned}
+            shared={visibleShared}
+            sharedLoading={sharedLoading}
+            sharedError={sharedLoad.state === "hasError"}
+            ownedError={hasOwnedFallbackError}
+            surface="panel"
+            searching={!!term}
+            renderOwned={renderDevice}
+            renderShared={renderDevice}
+          />
         </div>
       )}
     </section>

@@ -2170,6 +2170,92 @@ describe("Native Computer Use session authentication", () => {
     );
   });
 
+  it("projects owned sharing changes into event sourcing and separates /shared from sync?live=owned", async () => {
+    const { owner, oauthHeaders } = standaloneOwner();
+    const recipient = createBddApi(context).user({
+      orgId: owner.orgId,
+      orgRole: "org:member",
+    });
+    const headers = sessionHeaders;
+    const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const sync = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDeviceSyncContract,
+    );
+    signInDesktop(owner);
+    const deviceId = await registerShareableNode(oauthHeaders);
+
+    const initial = await accept(
+      sync.read({ headers, query: { live: "owned" } }),
+      [200],
+    );
+    expect(initial.body.upserts).toMatchObject([
+      {
+        id: deviceId,
+        displayName: "Shared Linux",
+        sharing: { scope: "private" },
+      },
+    ]);
+
+    await accept(
+      devices.setSharing({
+        headers,
+        params: { deviceId },
+        body: { scope: "organization" },
+      }),
+      [204],
+    );
+    const afterShare = await accept(
+      sync.read({
+        headers,
+        query: { since: initial.body.throughSeq, live: "owned" },
+      }),
+      [200],
+    );
+    expect(afterShare.body).toMatchObject({
+      reset: false,
+      throughSeq: initial.body.throughSeq + 1,
+      upserts: [{ id: deviceId, sharing: { scope: "organization" } }],
+      deletes: [],
+      live: { shared: [] },
+    });
+
+    signInDesktop(recipient);
+    const recipientOwned = await accept(
+      sync.read({ headers, query: { live: "owned" } }),
+      [200],
+    );
+    expect(recipientOwned.body.live).toStrictEqual({ owned: [], shared: [] });
+    const recipientShared = await accept(devices.shared({ headers }), [200]);
+    expect(recipientShared.body.devices).toMatchObject([
+      { id: deviceId, displayName: "Shared Linux", sharedWithMe: true },
+    ]);
+
+    signInDesktop(owner);
+    await accept(
+      devices.setSharing({
+        headers,
+        params: { deviceId },
+        body: { scope: "private" },
+      }),
+      [204],
+    );
+    const afterRevoke = await accept(
+      sync.read({
+        headers,
+        query: { since: afterShare.body.throughSeq, live: "owned" },
+      }),
+      [200],
+    );
+    expect(afterRevoke.body).toMatchObject({
+      reset: false,
+      throughSeq: afterShare.body.throughSeq + 1,
+      upserts: [{ id: deviceId, sharing: { scope: "private" } }],
+      deletes: [],
+    });
+  });
+
   it("checks live presence for both owners and recipients of a shared Node", async () => {
     const { owner, oauthHeaders } = standaloneOwner();
     const recipient = createBddApi(context).user({

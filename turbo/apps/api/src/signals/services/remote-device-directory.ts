@@ -470,6 +470,22 @@ function directoryFields(includeStatus: boolean, liveOnly: boolean) {
   };
 }
 
+export const readSharedDeviceDirectory$ = command(
+  async (
+    { set },
+    owner: RemoteDeviceOwner,
+    signal: AbortSignal,
+  ): Promise<RemoteDirectoryDevice[]> => {
+    const devices = await set(sharedDevices$, owner, undefined, signal, false);
+    signal.throwIfAborted();
+    return devices.sort((a, b) => {
+      return (
+        a.displayName.localeCompare(b.displayName) || a.id.localeCompare(b.id)
+      );
+    });
+  },
+);
+
 // Keep the installed clients' directory envelope until their compatibility floors advance.
 export const readRemoteDeviceDirectory$ = command(
   async (
@@ -484,8 +500,13 @@ export const readRemoteDeviceDirectory$ = command(
         }
       | undefined,
     signal: AbortSignal,
-    liveOnly?: boolean,
+    options?: {
+      readonly liveOnly?: boolean;
+      readonly includeShared?: boolean;
+    },
   ): Promise<RemoteDirectoryDevice[]> => {
+    const liveOnly = options?.liveOnly === true;
+    const includeShared = options?.includeShared !== false;
     const { active: agentGuard, inspect } = agent ?? {};
     const db = get(db$);
     const devices: RemoteDirectoryDevice[] = [];
@@ -525,7 +546,7 @@ export const readRemoteDeviceDirectory$ = command(
     const includeStatus = inspect !== undefined;
     const rows = await db
       .select({
-        ...directoryFields(includeStatus, liveOnly === true),
+        ...directoryFields(includeStatus, liveOnly),
         ...accessFields(owner, agentGuard),
       })
       .from(computerUseHosts)
@@ -551,16 +572,18 @@ export const readRemoteDeviceDirectory$ = command(
         devices.push(device);
       }
     }
-    devices.push(
-      ...(await set(
-        sharedDevices$,
-        owner,
-        agentGuard,
-        signal,
-        agent?.dialer === true,
-      )),
-    );
-    signal.throwIfAborted();
+    if (includeShared) {
+      devices.push(
+        ...(await set(
+          sharedDevices$,
+          owner,
+          agentGuard,
+          signal,
+          agent?.dialer === true,
+        )),
+      );
+      signal.throwIfAborted();
+    }
     return devices.sort((a, b) => {
       return (
         a.displayName.localeCompare(b.displayName) || a.id.localeCompare(b.id)

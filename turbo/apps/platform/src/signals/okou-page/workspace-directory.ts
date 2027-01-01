@@ -1,3 +1,4 @@
+import { createDevicePresenceScope } from "../computer-presence.ts";
 import { agentLauncher } from "../agent-launcher.ts";
 import { agentSearch$, searchAgents$ } from "../agent-catalog.ts";
 import { customOverview$ } from "./connector-overview.ts";
@@ -273,12 +274,17 @@ export const revealHomeDirectory$ = command(
   },
 );
 
+export const deviceSidebarPresence = createDevicePresenceScope();
+
 // The sidebar outlives page visits. Keep both catalogs current even while
 // a different directory is selected.
 export const setupWorkspaceSidebar$ = command(
   ({ get, set }, signal: AbortSignal) => {
     if (!get(workspaceModeEnabled$)) {
       return;
+    }
+    if (get(sidebarSection$) === "devices") {
+      set(deviceSidebarPresence.start$, signal);
     }
     signal.addEventListener(
       "abort",

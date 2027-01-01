@@ -4,7 +4,6 @@ import type {
   RemoteDirectoryDevice,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { computed, type Computed } from "ccstate";
-import { computerPresenceWatchers$ } from "./computer-presence.ts";
 import { remoteDeviceDirectory$ } from "./remote-device-directory.ts";
 import { createRemoteHostDetail } from "./remote-devices.ts";
 
@@ -77,17 +76,12 @@ function createComputerSignals(deviceId: string): ComputerSignals {
       return entry ? computerSharing(entry.device) : null;
     }),
     online$: computed(async (get) => {
-      const watcher = get(computerPresenceWatchers$).get(deviceId);
-      const liveOnline = watcher ? get(watcher.online$) : undefined;
       const entry = await get(entry$);
       if (!entry || entry.device.sharedWithMe) {
         return null;
       }
       if (entry.connection.presence !== undefined) {
-        if (entry.connection.presence === null) {
-          return false;
-        }
-        return liveOnline ?? null;
+        return entry.connection.presence !== null;
       }
       const host = await get(legacyHost$);
       return host ? host.status === "online" : null;

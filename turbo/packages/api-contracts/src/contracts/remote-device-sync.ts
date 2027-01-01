@@ -9,7 +9,7 @@ import {
   type infer as Infer,
 } from "zod";
 import { authHeadersSchema, initContract } from "./base";
-import { remoteDevicesContract } from "./remote-devices";
+import { remoteAudienceSchema, remoteDevicesContract } from "./remote-devices";
 import { apiErrorSchema } from "./errors";
 import { computerUseHostKindSchema } from "../validators/computer-use";
 
@@ -22,6 +22,7 @@ export const remoteDeviceRowSchema = object({
   osVersion: string(),
   supportedCapabilities: array(string()),
   hasLocalAgentSession: boolean().optional(),
+  sharing: remoteAudienceSchema.optional(),
 }).strict();
 export type RemoteDeviceRow = Infer<typeof remoteDeviceRowSchema>;
 
@@ -58,7 +59,9 @@ export const remoteDeviceSyncContract = initContract().router({
     headers: authHeadersSchema,
     query: object({
       since: coerce.number().int().nonnegative().optional(),
-      live: string().regex(/^1$/).optional(),
+      live: string()
+        .regex(/^(1|owned)$/)
+        .optional(),
     }),
     responses: {
       200: page,

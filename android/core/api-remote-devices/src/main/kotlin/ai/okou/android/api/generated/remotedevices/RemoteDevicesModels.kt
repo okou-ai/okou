@@ -309,6 +309,7 @@ data class RemoteDeviceSyncPageUpsertsItem(
     val `osVersion`: String,
     val `supportedCapabilities`: List<String>,
     val `hasLocalAgentSession`: Boolean? = null,
+    val `sharing`: RemoteDeviceDirectoryDevicesItemSharing? = null,
 )
 
 @Serializable

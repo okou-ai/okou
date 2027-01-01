@@ -4,45 +4,12 @@ import type {
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { command, computed, state, type Command } from "ccstate";
 import { setAblyPresenceLoop$ } from "./realtime.ts";
-import { panelRouter, panelSearchParams$, syncRoutePanel$ } from "./route.ts";
-import { resetSignal } from "./utils.ts";
-
-type PresenceListener = Command<void, [string, boolean | null]>;
-
-const listeners$ = state<ReadonlySet<PresenceListener>>(new Set());
-
-export const registerPresenceListener$ = command(
-  ({ get, set }, listener: PresenceListener, signal: AbortSignal) => {
-    const next = new Set(get(listeners$));
-    next.add(listener);
-    set(listeners$, next);
-    signal.addEventListener(
-      "abort",
-      () => {
-        const remaining = new Set(get(listeners$));
-        if (remaining.delete(listener)) {
-          set(listeners$, remaining);
-        }
-      },
-      { once: true },
-    );
-  },
-);
-
-const notifyPresenceChanged$ = command(
-  ({ get, set }, deviceId: string, online: boolean | null) => {
-    if (
-      get(panelRouter.type$) === "node" &&
-      get(panelRouter.session$) &&
-      get(panelSearchParams$).get("pnl_deviceId") === deviceId
-    ) {
-      set(syncRoutePanel$);
-    }
-    for (const listener of get(listeners$)) {
-      set(listener, deviceId, online);
-    }
-  },
-);
+import {
+  registerOwnedComputersListener$,
+  syncedComputers$,
+} from "./owned-computers.ts";
+import { authenticatedSessionKey$ } from "./auth.ts";
+import { detach, onDomEventFn, onRef, Reason, resetSignal } from "./utils.ts";
 
 function sameTarget(
   a: RemotePresenceTarget | null,
@@ -54,10 +21,7 @@ function sameTarget(
   return a.channelName === b.channelName && a.clientId === b.clientId;
 }
 
-function createPresenceWatcher(
-  deviceId: string,
-  target: RemotePresenceTarget | null,
-) {
+function createPresenceWatcher(target: RemotePresenceTarget | null) {
   const lifetime$ = resetSignal();
   const value$ = state<boolean | null>(target === null ? false : null);
   const failed$ = state(false);
@@ -66,11 +30,9 @@ function createPresenceWatcher(
     ({ get, set }, online: boolean | undefined, signal: AbortSignal) => {
       signal.throwIfAborted();
       const next = online === undefined ? null : online;
-      const previous = get(value$);
       set(failed$, online === undefined);
-      if (previous !== next) {
+      if (get(value$) !== next) {
         set(value$, next);
-        set(notifyPresenceChanged$, deviceId, next);
       }
     },
   );
@@ -91,10 +53,6 @@ function createPresenceWatcher(
     }
   });
 
-  const suspend$ = command(({ set }) => {
-    set(lifetime$);
-  });
-
   const cleanup$ = command(({ set }) => {
     set(lifetime$);
   });
@@ -108,17 +66,11 @@ function createPresenceWatcher(
     }),
     setup$,
     retryIfFailed$,
-    suspend$,
     cleanup$,
   };
 }
-type PresenceWatcher = ReturnType<typeof createPresenceWatcher>;
 
-const watchers$ = state<ReadonlyMap<string, PresenceWatcher>>(new Map());
-const snapshot$ = state<ReadonlyMap<string, RemotePresenceTarget | null>>(
-  new Map(),
-);
-const suspended$ = state(false);
+type PresenceWatcher = ReturnType<typeof createPresenceWatcher>;
 
 function extractTargets(devices: readonly RemoteDirectoryDevice[]) {
   const targets = new Map<string, RemotePresenceTarget | null>();
@@ -135,63 +87,107 @@ function extractTargets(devices: readonly RemoteDirectoryDevice[]) {
   return targets;
 }
 
-const syncWatchers$ = command(
-  (
-    { get, set },
-    targets: ReadonlyMap<string, RemotePresenceTarget | null>,
-    parent: AbortSignal,
-  ) => {
-    const current = get(watchers$);
-    const next = new Map(current);
-    let changed = false;
-    for (const [id, watcher] of current) {
-      if (!targets.has(id) || !watcher.matches(targets.get(id) ?? null)) {
-        set(watcher.cleanup$);
-        next.delete(id);
-        changed = true;
-      } else {
-        set(watcher.retryIfFailed$, parent);
-      }
-    }
-    for (const [id, target] of targets) {
-      if (!next.has(id)) {
-        const watcher = createPresenceWatcher(id, target);
-        next.set(id, watcher);
-        set(watcher.setup$, parent);
-        changed = true;
-      }
-    }
-    if (changed) {
-      set(watchers$, next);
-    }
-  },
-);
+function findDevicePresenceTarget(
+  devices: readonly RemoteDirectoryDevice[],
+  id: string,
+) {
+  const device = devices.find((item) => {
+    return !item.sharedWithMe && item.id === id;
+  });
+  return device?.connections.find((connection) => {
+    return connection.id === id;
+  })?.presence;
+}
 
-export const reconcileComputerPresence$ = command(
-  (
-    { get, set },
-    devices: readonly RemoteDirectoryDevice[],
-    parent: AbortSignal,
-  ) => {
-    const targets = extractTargets(devices);
-    set(snapshot$, targets);
-    if (get(suspended$) || document.hidden) {
+function createInitialSync(
+  reconcile$: Command<void, [readonly RemoteDirectoryDevice[], AbortSignal]>,
+) {
+  return command(async ({ get, set }, signal: AbortSignal) => {
+    const read = get(syncedComputers$);
+    if (!read || read.key !== get(authenticatedSessionKey$)) {
       return;
     }
-    set(syncWatchers$, targets, parent);
-  },
-);
+    const devices = await read.result;
+    signal.throwIfAborted();
+    set(reconcile$, devices, signal);
+  });
+}
 
-export const suspendComputerPresence$ = command(({ get, set }) => {
-  set(suspended$, true);
-  for (const watcher of get(watchers$).values()) {
-    set(watcher.suspend$);
-  }
-});
+/**
+ * Independent Ably Presence pool owned by one device list surface (e.g. the
+ * Device sidebar, Computers page, or Computers panel). Subscribes only while
+ * that surface is active and releases every channel immediately on exit.
+ */
+export function createDevicePresenceScope() {
+  const watchers$ = state<ReadonlyMap<string, PresenceWatcher>>(new Map());
+  const snapshot$ = state<ReadonlyMap<string, RemotePresenceTarget | null>>(
+    new Map(),
+  );
+  const suspended$ = state(false);
 
-export const resumeComputerPresence$ = command(
-  ({ get, set }, parent: AbortSignal) => {
+  const syncWatchers$ = command(
+    (
+      { get, set },
+      targets: ReadonlyMap<string, RemotePresenceTarget | null>,
+      parent: AbortSignal,
+    ) => {
+      if (parent.aborted) {
+        return;
+      }
+      const current = get(watchers$);
+      const next = new Map(current);
+      let changed = false;
+      for (const [id, watcher] of current) {
+        if (!targets.has(id) || !watcher.matches(targets.get(id) ?? null)) {
+          set(watcher.cleanup$);
+          next.delete(id);
+          changed = true;
+        } else {
+          set(watcher.retryIfFailed$, parent);
+        }
+      }
+      for (const [id, target] of targets) {
+        if (!next.has(id)) {
+          const watcher = createPresenceWatcher(target);
+          next.set(id, watcher);
+          set(watcher.setup$, parent);
+          changed = true;
+        }
+      }
+      if (changed) {
+        set(watchers$, next);
+      }
+    },
+  );
+
+  const reconcile$ = command(
+    (
+      { get, set },
+      devices: readonly RemoteDirectoryDevice[],
+      parent: AbortSignal,
+    ) => {
+      if (parent.aborted) {
+        return;
+      }
+      const targets = extractTargets(devices);
+      set(snapshot$, targets);
+      if (!get(suspended$) && !document.hidden) {
+        set(syncWatchers$, targets, parent);
+      }
+    },
+  );
+
+  const syncInitial$ = createInitialSync(reconcile$);
+
+  const onVisibility$ = command(({ get, set }, parent: AbortSignal) => {
     if (document.hidden) {
+      set(suspended$, true);
+      for (const watcher of get(watchers$).values()) {
+        set(watcher.cleanup$);
+      }
+      return;
+    }
+    if (parent.aborted) {
       return;
     }
     const wasSuspended = get(suspended$);
@@ -205,18 +201,228 @@ export const resumeComputerPresence$ = command(
       }
     }
     set(syncWatchers$, targets, parent);
-  },
-);
+  });
 
-export const clearComputerPresence$ = command(({ get, set }) => {
-  set(suspended$, false);
-  set(snapshot$, new Map());
-  for (const watcher of get(watchers$).values()) {
-    set(watcher.cleanup$);
-  }
-  set(watchers$, new Map());
-});
+  const clear$ = command(({ get, set }) => {
+    set(suspended$, false);
+    set(snapshot$, new Map());
+    for (const watcher of get(watchers$).values()) {
+      set(watcher.cleanup$);
+    }
+    set(watchers$, new Map());
+  });
 
-export const computerPresenceWatchers$ = computed((get) => {
-  return get(watchers$);
-});
+  const start$ = command(({ set }, signal: AbortSignal) => {
+    if (signal.aborted) {
+      return;
+    }
+    set(suspended$, document.hidden);
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(clear$);
+      },
+      { once: true },
+    );
+    document.addEventListener(
+      "visibilitychange",
+      onDomEventFn(() => {
+        set(onVisibility$, signal);
+      }),
+      { signal },
+    );
+    set(registerOwnedComputersListener$, reconcile$, signal);
+    detach(set(syncInitial$, signal), Reason.Daemon, "device presence sync");
+  });
+
+  const mountRef$ = onRef(
+    command(({ set }, _el: HTMLElement, signal: AbortSignal) => {
+      set(start$, signal);
+    }),
+  );
+
+  const onlineMap$ = computed((get): ReadonlyMap<string, boolean | null> => {
+    const map = new Map<string, boolean | null>();
+    for (const [id, watcher] of get(watchers$)) {
+      map.set(id, get(watcher.online$));
+    }
+    return map;
+  });
+
+  return { onlineMap$, start$, mountRef$ };
+}
+
+function createSingleDeviceChannel(onOnline$: Command<void, [boolean | null]>) {
+  const channelScope$ = resetSignal();
+  const target$ = state<RemotePresenceTarget | null | undefined>(undefined);
+  const subscribed$ = state(false);
+
+  const onPresence$ = command(
+    ({ set }, online: boolean | undefined, signal: AbortSignal) => {
+      signal.throwIfAborted();
+      set(onOnline$, online === undefined ? null : online);
+    },
+  );
+
+  const suspend$ = command(({ set }) => {
+    set(channelScope$);
+    set(subscribed$, false);
+  });
+
+  const apply$ = command(
+    (
+      { get, set },
+      target: RemotePresenceTarget | null | undefined,
+      parent: AbortSignal,
+    ) => {
+      if (parent.aborted) {
+        return;
+      }
+      const prev = get(target$);
+      const unchanged =
+        prev !== undefined && target !== undefined && sameTarget(prev, target);
+      set(target$, target);
+      if (!target || document.hidden) {
+        set(suspend$);
+        if (target === null) {
+          set(onOnline$, false);
+        }
+        return;
+      }
+      if (unchanged && get(subscribed$)) {
+        return;
+      }
+      const signal = set(channelScope$, parent);
+      set(subscribed$, true);
+      set(
+        setAblyPresenceLoop$,
+        { ...target, loopCommand$: onPresence$ },
+        signal,
+      );
+    },
+  );
+
+  const resume$ = command(({ get, set }, signal: AbortSignal) => {
+    const currentTarget = get(target$);
+    if (currentTarget) {
+      set(apply$, currentTarget, signal);
+    }
+  });
+
+  const reset$ = command(({ set }) => {
+    set(suspend$);
+    set(target$, undefined);
+  });
+
+  return { apply$, suspend$, resume$, reset$ };
+}
+
+/**
+ * Independent Ably Presence subscription for a single owned device (e.g. an
+ * open Node panel, resource monitor, or standalone viewer).
+ */
+export function createSingleDevicePresence(
+  onChanged$?: Command<void, [string, boolean | null]>,
+) {
+  const watchScope$ = resetSignal();
+  const deviceId$ = state<string | undefined>(undefined);
+  const value$ = state<boolean | null>(null);
+  const watching$ = state(false);
+
+  const emit$ = command(({ get, set }, next: boolean | null) => {
+    if (get(value$) === next) {
+      return;
+    }
+    set(value$, next);
+    const id = get(deviceId$);
+    if (id && onChanged$) {
+      set(onChanged$, id, next);
+    }
+  });
+
+  const channel = createSingleDeviceChannel(emit$);
+
+  const reconcile$ = command(
+    (
+      { get, set },
+      devices: readonly RemoteDirectoryDevice[],
+      parent: AbortSignal,
+    ) => {
+      const id = get(deviceId$);
+      if (!id || parent.aborted) {
+        return;
+      }
+      const target = findDevicePresenceTarget(devices, id);
+      if (target === undefined) {
+        set(channel.reset$);
+        set(value$, null);
+        return;
+      }
+      set(channel.apply$, target, parent);
+    },
+  );
+
+  const syncInitial$ = createInitialSync(reconcile$);
+
+  const resetState$ = command(({ set }) => {
+    set(channel.reset$);
+    set(deviceId$, undefined);
+    set(watching$, false);
+    set(value$, null);
+  });
+
+  const clear$ = command(({ set }) => {
+    set(watchScope$);
+    set(resetState$);
+  });
+
+  const watch$ = command(
+    ({ get, set }, deviceId: string | undefined, parent: AbortSignal) => {
+      if (!deviceId || parent.aborted) {
+        set(clear$);
+        return;
+      }
+      if (get(watching$) && get(deviceId$) === deviceId) {
+        return;
+      }
+      const signal = set(watchScope$, parent);
+      set(resetState$);
+      set(deviceId$, deviceId);
+      set(watching$, true);
+      signal.addEventListener(
+        "abort",
+        () => {
+          if (get(deviceId$) === deviceId) {
+            set(resetState$);
+          }
+        },
+        { once: true },
+      );
+      document.addEventListener(
+        "visibilitychange",
+        onDomEventFn(() => {
+          if (document.hidden) {
+            set(channel.suspend$);
+          } else {
+            set(channel.resume$, signal);
+          }
+        }),
+        { signal },
+      );
+      set(registerOwnedComputersListener$, reconcile$, signal);
+      detach(
+        set(syncInitial$, signal),
+        Reason.Daemon,
+        "single device presence sync",
+      );
+    },
+  );
+
+  return {
+    online$: computed((get) => {
+      return get(value$);
+    }),
+    watch$,
+    clear$,
+  };
+}

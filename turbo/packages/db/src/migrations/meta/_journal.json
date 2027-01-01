@@ -5454,6 +5454,13 @@
       "when": 1798715321558,
       "tag": "1857_retire_composer_voice_quota",
       "breakpoints": true
+    },
+    {
+      "idx": 1858,
+      "version": "7",
+      "when": 1798768273360,
+      "tag": "1858_remote_device_sharing_projection",
+      "breakpoints": true
     }
   ]
 }

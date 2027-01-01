@@ -18,6 +18,17 @@ export const remoteDevicesContract: ClientDescriptor<
       404: true,
     },
   },
+  shared: {
+    method: "GET",
+    path: "/api/remote-devices/shared",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+    },
+  },
   hasPersonalComputer: {
     method: "GET",
     path: "/api/remote-devices/personal-computer",

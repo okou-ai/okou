@@ -1776,7 +1776,7 @@ function mockDevice(
   return devices[0];
 }
 
-test("shared computers use personal recency, then numeric names, and promote a new desktop grant", async () => {
+test("shared computers stay in stable numeric name order even after opening a desktop", async () => {
   const devices = ["dev-11", "dev-2", "dev-3", "dev-4"].map((displayName) => {
     const id = crypto.randomUUID();
     return {
@@ -1825,10 +1825,10 @@ test("shared computers use personal recency, then numeric names, and promote a n
       });
   };
   const desktop = await findFastControl("link", "Desktop");
-  expect(names()).toStrictEqual(["dev-4", "dev-3", "dev-2", "dev-11"]);
+  expect(names()).toStrictEqual(["dev-2", "dev-3", "dev-4", "dev-11"]);
   click(desktop);
   await screen.findByLabelText("Remote input");
-  expect(names()).toStrictEqual(["dev-2", "dev-4", "dev-3", "dev-11"]);
+  expect(names()).toStrictEqual(["dev-2", "dev-3", "dev-4", "dev-11"]);
 });
 
 test("refreshing an owner's grants preserves the view-only desktop", async () => {
