@@ -3,38 +3,126 @@ package ai.okou.android.connectors
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.connectors.ConnectorSyncPage
 import ai.okou.android.api.generated.connectors.ConnectorSyncPagePermissionsUpsertsItemAction
+import ai.okou.android.cache.WorkspaceSnapshot
+import ai.okou.android.chat.ChatChanges
+import java.io.IOException
 import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /** The workspace owns one serial refresh loop. A write during a read wakes the next pass. */
-class ConnectorDirectory
-internal constructor(
+internal class ConnectorDirectory(
     private val read: suspend (Long?, Long?) -> ConnectorSyncPage,
 ) {
     private val revision = MutableStateFlow(0L)
-    val changes = revision.asStateFlow()
     private var loadedRevision = 0L
     private var saved: ConnectorSyncPage? = null
-    internal val current
+    val current
         get() = saved?.takeIf { loadedRevision == revision.value }
 
-    // Only the workspace observer owns this barrier. Until its first restore, or after a
-    // write, a missing checkpoint cannot be treated as a switch to the legacy API.
     private var pending: CompletableDeferred<Unit>? = null
+
+    fun startSync(
+        scope: CoroutineScope,
+        userId: String,
+        workspaceId: String,
+        cache: WorkspaceSnapshot,
+        changes: Flow<ChatChanges>,
+        foreground: StateFlow<Boolean>,
+        authorized: () -> Boolean,
+        onFailure: (Exception) -> Unit,
+        onChanged: () -> Unit,
+    ) {
+        // A reader can run before the launch. It must wait for restore or the first response.
+        beginRead()
+        scope.launch {
+            val serializer = ConnectorSyncPage.serializer()
+            // A disk failure belongs to this checkpoint, never to a newer read barrier.
+            suspend fun persist(snapshot: ConnectorSyncPage?) {
+                try {
+                    cache.write(serializer, snapshot)
+                } catch (error: IOException) {
+                    currentCoroutineContext().ensureActive()
+                    if (authorized()) onFailure(error)
+                }
+            }
+
+            val restored = cache.read(serializer)
+            if (!authorized()) return@launch
+            if (
+                restored != null &&
+                    restored.accounts.reset &&
+                    restored.permissions.reset &&
+                    restored.userId == userId &&
+                    restored.orgId == workspaceId
+            ) {
+                install(restored)
+                onChanged()
+            }
+            merge(
+                    foreground.filter { it }.map { Unit },
+                    changes
+                        .filter {
+                            it.resync ||
+                                it.connectorAccountAccess ||
+                                it.connectorPermissions ||
+                                it.connectorSlugs.isNotEmpty()
+                        }
+                        .map { Unit },
+                    revision.drop(1).map { Unit },
+                )
+                .conflate()
+                .collect {
+                    if (!foreground.value || !authorized()) return@collect
+                    val readRevision = revision.value
+                    fun isCurrentRead() = revision.value == readRevision
+
+                    val snapshot: ConnectorSyncPage
+                    try {
+                        snapshot =
+                            refresh(userId, workspaceId) { authorized() && isCurrentRead() }
+                                ?: return@collect
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        if (!authorized()) return@collect
+                        // Access loss applies even if a write superseded this read.
+                        if (error is ApiFailure.Http && error.status in setOf(401, 403, 404)) {
+                            if (install(null)) onChanged()
+                            persist(null)
+                            if (error.status == 404 || !authorized()) return@collect
+                        } else if (isCurrentRead()) {
+                            pending?.completeExceptionally(error)
+                        }
+                        onFailure(error)
+                        return@collect
+                    }
+                    onChanged()
+                    persist(snapshot)
+                }
+        }
+    }
 
     fun beginRead() {
         if (pending?.isActive != true) pending = CompletableDeferred()
     }
 
-    fun failed(error: Exception) {
-        pending?.completeExceptionally(error)
-    }
-
-    internal suspend fun snapshot(): ConnectorSyncPage? {
+    suspend fun snapshot(): ConnectorSyncPage? {
         pending?.await()
         return current
     }
@@ -53,18 +141,21 @@ internal constructor(
         revision.update { it + 1 }
     }
 
-    suspend fun refresh(userId: String, orgId: String): ConnectorSyncPage? {
+    suspend fun refresh(
+        userId: String,
+        orgId: String,
+        canInstall: () -> Boolean,
+    ): ConnectorSyncPage? {
         val base = saved
-        val start = revision.value
         val result = read(base?.accounts?.throughSeq, base?.permissions?.throughSeq)
+        currentCoroutineContext().ensureActive()
+        if (!canInstall()) return null
         require(result.userId == userId && result.orgId == orgId)
         val next = result.applyingTo(base)
-        if (revision.value != start) return null
-        install(next)
-        return next.takeUnless { it == base }
+        return if (install(next)) next else null
     }
 
-    internal suspend fun policies(slug: String): Map<String, ConnectorMemberPolicy>? {
+    suspend fun policies(slug: String): Map<String, ConnectorMemberPolicy>? {
         val snapshot = snapshot() ?: return null
         val now = Clock.System.now()
         return snapshot.accounts.upserts
@@ -76,7 +167,7 @@ internal constructor(
             }
     }
 
-    internal suspend fun grants(slug: String): Map<String, ConnectorPermissionGrant>? {
+    suspend fun grants(slug: String): Map<String, ConnectorPermissionGrant>? {
         val snapshot = snapshot() ?: return null
         if (snapshot.accounts.upserts.none { it.connectorSlug == slug }) {
             throw ApiFailure.Http(404, null, null, null)
