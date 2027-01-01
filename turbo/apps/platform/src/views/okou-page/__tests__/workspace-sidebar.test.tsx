@@ -795,7 +795,7 @@ test("Section shortcuts and arrow keys retain keyboard navigation", async () => 
   fireEvent.keyDown(document, { key: "™", code: "Digit2", altKey: true });
   await expect(button("Build Mac")).resolves.toBeInTheDocument();
   fireEvent.keyDown(document, { key: "k", ctrlKey: true });
-  const agentSearch = screen.getByPlaceholderText("Search sessions");
+  const agentSearch = screen.getByPlaceholderText("Search agent sessions");
   await waitFor(() => {
     expect(agentSearch).toHaveFocus();
   });
@@ -3487,7 +3487,9 @@ test("Mod+Alt+E toggles panel fullscreen from the composer, respects ownership, 
 
 test("Agents and Devices share the Device tab with independent searches", async () => {
   await openWorkspace(threadPath + "?sb_type=devices");
-  const agentsSearch = await screen.findByPlaceholderText("Search sessions");
+  const agentsSearch = await screen.findByPlaceholderText(
+    "Search agent sessions",
+  );
   const devicesSearch = await screen.findByPlaceholderText("Search devices");
   await button("Build Mac");
   await button("Spare Mac");
@@ -3509,7 +3511,9 @@ test("Agents and Devices share the Device tab with independent searches", async 
 
 test("Sidebar search shortcut cycles between session search and device search", async () => {
   await openWorkspace(threadPath + "?sb_type=devices");
-  const agentsSearch = await screen.findByPlaceholderText("Search sessions");
+  const agentsSearch = await screen.findByPlaceholderText(
+    "Search agent sessions",
+  );
   const devicesSearch = await screen.findByPlaceholderText("Search devices");
   const agentsSection = agentsSearch.closest("[data-sidebar-agents]")!;
   const devicesSection = devicesSearch.closest("[data-sidebar-devices]")!;
@@ -3579,7 +3583,9 @@ test("Sidebar search shortcut cycles between session search and device search", 
   click(await button("Connector"));
   await screen.findByPlaceholderText("Search connectors");
   click(await button("Device"));
-  const returnedAgents = await screen.findByPlaceholderText("Search sessions");
+  const returnedAgents = await screen.findByPlaceholderText(
+    "Search agent sessions",
+  );
   const returnedDevices = await screen.findByPlaceholderText("Search devices");
   expect(returnedAgents).toHaveAttribute(
     "aria-keyshortcuts",
@@ -3598,7 +3604,7 @@ test("Agents pane height snaps in discrete rows via drag, keyboard, and double-c
   await openWorkspace(threadPath + "?sb_type=devices");
   await button("Build Mac");
   const divider = await screen.findByRole("separator", {
-    name: "Resize agents",
+    name: "Resize agent sessions",
   });
   expect(divider).toHaveAttribute("aria-valuenow", "3");
   expect(
@@ -3642,7 +3648,7 @@ test("Agents pane height snaps in discrete rows via drag, keyboard, and double-c
   await button("Search chats");
   click(await button("Device"));
   const reloadedDivider = await screen.findByRole("separator", {
-    name: "Resize agents",
+    name: "Resize agent sessions",
   });
   expect(reloadedDivider).toHaveAttribute("aria-valuenow", "1");
   expect(

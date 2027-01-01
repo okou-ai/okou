@@ -60,17 +60,24 @@ function sameSessionMap(
   return true;
 }
 
+export function agentSessionKey(deviceId: string, name: string) {
+  return deviceId + "/" + name;
+}
+
 function createSessionSignals(
   deviceId: string,
   name$: State<string>,
   initial: AgentSummary,
 ) {
   const data$ = state(initial);
-  const key = deviceId + "/" + initial.name;
+  const key = agentSessionKey(deviceId, initial.name);
   return {
     key,
     deviceId,
     name: initial.name,
+    agent$: computed((get) => {
+      return get(data$).agent;
+    }),
     row$: computed((get): AgentSessionRow => {
       const summary = get(data$);
       return {

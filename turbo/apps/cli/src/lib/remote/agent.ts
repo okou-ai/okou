@@ -178,7 +178,7 @@ async function perform(
       await call("terminal.get", { terminal: name }),
     );
     if (!agent.success || agent.data.name !== name) {
-      throw new Error(`No matching live Local Agent named ${name}.`);
+      throw new Error(`No matching live agent session named ${name}.`);
     }
     return agent.data;
   };
@@ -194,7 +194,7 @@ async function perform(
       current.address !== terminal ||
       current.labels.agent !== initial.labels.agent
     ) {
-      throw new Error("Local Agent changed during the request.");
+      throw new Error("Agent session changed during the request.");
     }
     return describe(current);
   };
@@ -209,7 +209,7 @@ async function perform(
   const state = initial.status?.state;
   if (!ready(state)) {
     throw new Error(
-      `Local Agent ${name} is ${state ?? "not ready"}. Inspect it before sending.`,
+      `Agent session ${name} is ${state ?? "not ready"}. Inspect it before sending.`,
     );
   }
   const result = sent.parse(
@@ -255,7 +255,7 @@ export async function runAgentAction(
   const action = agentAction.parse(request);
   const channel = await openNodeExec(tunnel.session, {
     argv: ["/bin/sh", "-c", connect],
-    ...(tunnel.managed ? {} : { reason: `Local Agent ${action.type}` }),
+    ...(tunnel.managed ? {} : { reason: `Agent session ${action.type}` }),
     ...tunnel.thread,
     signal,
   });

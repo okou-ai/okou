@@ -1,4 +1,6 @@
 import { agentNames, agentSearchText, localAgents$ } from "../agent-catalog.ts";
+import { i18n } from "../../i18n/index.ts";
+import { locale$ } from "../locale.ts";
 import type { EventDrivenChatThread } from "@okouai/core/chat-thread-event-replay";
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import { localArtifacts$ } from "../artifacts-page/owned-artifacts.ts";
@@ -85,15 +87,20 @@ export function createArtifactSuggestions(
 }
 
 const agentSuggestions$ = computed((get) => {
+  get(locale$);
+  const sessionLabel = i18n.t(($) => {
+    return $.localAgent.session;
+  });
   return get(localAgents$).map((row) => {
     return {
       kind: "local_agent" as const,
       id: row.key,
       title: row.name,
+      agent: row.agent,
       deviceId: row.deviceId,
       computer: row.computer,
       provider: agentNames[row.agent],
-      searchText: agentSearchText(row),
+      searchText: agentSearchText(row, sessionLabel),
     };
   });
 });

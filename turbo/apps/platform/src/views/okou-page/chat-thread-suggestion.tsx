@@ -2,7 +2,6 @@ import type { ComponentProps, Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { cn, PopoverContent } from "@okouai/ui";
 import {
-  Bot,
   FileText,
   Folder,
   Laptop,
@@ -12,6 +11,7 @@ import {
 } from "lucide-react";
 import type { ComposerChatThreadSuggestion } from "../../signals/okou-page/chat-thread-suggestion-domain.ts";
 import { ChatProjectLabel } from "../projects/project-icon.tsx";
+import { AgentIcon } from "./remote-agent.tsx";
 import { SLASH_ROW_MARKED } from "./slash-template-panel.tsx";
 
 function scrollSelectedSuggestionIntoView(
@@ -46,15 +46,20 @@ function suggestionKind(suggestion: ComposerChatThreadSuggestion) {
 }
 
 // Ranked rows interleave sources, so each row carries its own type icon.
-const SUGGESTION_ICONS = {
-  android_device: Smartphone,
-  local_agent: Bot,
-  remote_device: Laptop,
-  artifact: Package,
-  directory: Folder,
-  file: FileText,
-  chat: MessageCircle,
-} as const;
+function nonAgentSuggestionIcon(
+  suggestion: Exclude<ComposerChatThreadSuggestion, { kind: "local_agent" }>,
+) {
+  if (suggestion.kind === "remote_device") {
+    return suggestion.deviceKind === "android" ? Smartphone : Laptop;
+  }
+  if (suggestion.kind === "artifact") {
+    return Package;
+  }
+  if (suggestion.kind === "workspace_file") {
+    return suggestion.entryKind === "directory" ? Folder : FileText;
+  }
+  return MessageCircle;
+}
 
 // The slash menu's row geometry, so both composer menus read as one family.
 const MENTION_ROW_CLASS =
@@ -79,6 +84,48 @@ function ArtifactSource({
   );
 }
 
+function SuggestionIcon({
+  suggestion,
+}: {
+  readonly suggestion: ComposerChatThreadSuggestion;
+}) {
+  if (suggestion.kind === "local_agent") {
+    return <AgentIcon agent={suggestion.agent} size={16} />;
+  }
+  const Icon = nonAgentSuggestionIcon(suggestion);
+  return (
+    <Icon
+      size={16}
+      className="shrink-0 text-muted-foreground"
+      aria-hidden="true"
+    />
+  );
+}
+
+function LocalAgentMeta({
+  suggestion,
+}: {
+  readonly suggestion: Extract<
+    ComposerChatThreadSuggestion,
+    { kind: "local_agent" }
+  >;
+}) {
+  const { t } = useTranslation();
+  const detail = `${t(($) => {
+    return $.localAgent.session;
+  })} · ${suggestion.provider}`;
+  return (
+    <span
+      title={`${detail} · ${suggestion.computer}`}
+      className="flex min-w-0 max-w-[65%] shrink items-center text-xs text-muted-foreground"
+    >
+      <span className="min-w-0 truncate">{detail}</span>
+      <span className="shrink-0 whitespace-pre">{" · "}</span>
+      <span className="max-w-28 shrink-0 truncate">{suggestion.computer}</span>
+    </span>
+  );
+}
+
 function ComposerMentionSuggestionItem({
   suggestion,
   selected,
@@ -90,7 +137,6 @@ function ComposerMentionSuggestionItem({
   readonly onSelect: () => void;
   readonly onHighlight: () => void;
 }) {
-  const Icon = SUGGESTION_ICONS[suggestionKind(suggestion)];
   const project =
     suggestion.kind === undefined ? suggestion.sourceProject : undefined;
   return (
@@ -116,11 +162,7 @@ function ComposerMentionSuggestionItem({
       }}
       onClick={onSelect}
     >
-      <Icon
-        size={16}
-        className="shrink-0 text-muted-foreground"
-        aria-hidden="true"
-      />
+      <SuggestionIcon suggestion={suggestion} />
       <span
         className={cn(
           "min-w-0 truncate text-sm text-popover-foreground",
@@ -132,9 +174,7 @@ function ComposerMentionSuggestionItem({
       </span>
       {project && <ChatProjectLabel project={project} />}
       {suggestion.kind === "local_agent" && (
-        <span className="max-w-[55%] truncate text-xs text-muted-foreground">
-          {suggestion.provider} · {suggestion.computer}
-        </span>
+        <LocalAgentMeta suggestion={suggestion} />
       )}
       <ArtifactSource suggestion={suggestion} />
     </button>
