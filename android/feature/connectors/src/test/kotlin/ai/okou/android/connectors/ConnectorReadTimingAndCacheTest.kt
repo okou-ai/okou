@@ -21,7 +21,7 @@ import org.junit.Test
 internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
     private fun ConnectorUiState.hasSnapshots() =
         browse.data != null &&
-            connected.data != null &&
+            accountDirectory.complete &&
             detail.data != null &&
             accounts.data != null
 
@@ -553,7 +553,7 @@ internal class ConnectorPermissionReadTest : ConnectorModelTestFixture() {
         setOpen(true, loadBrowse = false)
         select(calendarTarget)
         uiState.first {
-            it.connected.data != null && it.detail.data != null && it.accounts.data != null
+            it.accountDirectory.complete && it.detail.data != null && it.accounts.data != null
         }
         showPermissions()
         uiState.first {
@@ -1020,7 +1020,15 @@ internal class ConnectorOverviewReadTest : ConnectorModelTestFixture() {
                 model.setOpen(true)
                 overview.started.awaitReady()
                 model.select(calendarTarget)
-                val verified = model.await { it.accounts.data != null }
+                val query = "工作日历"
+                val filter = checkNotNull(ConnectorBrowseFilter.of(query, null))
+                model.setFilter(filter)
+                val verified = model.await {
+                    it.accounts.data != null &&
+                        it.browse.data != null &&
+                        it.customConnectors.data != null &&
+                        it.matches?.entries?.data != null
+                }
                 assertEquals(2, verified.selectedAccountContent?.size)
                 overview.release.countDown()
                 val settled = model.await {
@@ -1031,6 +1039,22 @@ internal class ConnectorOverviewReadTest : ConnectorModelTestFixture() {
                     settled.directoryAccounts(calendarTarget),
                 )
                 assertTrue(settled.canChangeAccounts)
+                for (state in listOf(verified, settled)) {
+                    val connected =
+                        state.connectorCatalog(ConnectorDirectoryScope.Connected, null, "")
+                    assertEquals(
+                        listOf(calendarTarget),
+                        connected.sections?.connected?.map { it.target },
+                    )
+                    val matches = state.connectorCatalog(ConnectorDirectoryScope.All, filter, query)
+                    assertEquals(calendarTarget, matches.sections?.connected?.single()?.target)
+                    assertNull(state.directoryAccounts(slackTarget))
+                    assertNull(
+                        state
+                            .connectorCatalog(ConnectorDirectoryScope.Connected, null, "slack")
+                            .sections,
+                    )
+                }
             }
         }
 

@@ -1144,6 +1144,10 @@ private fun connectorDirectorySections(
         return null
     val bySlug = serviceEntries.orEmpty().associateBy { it.slug }
     val serverKeywordMatch = !connectedOnly && filtered != null && category == null
+    // Discovery matches services. A saved account can match locally using the full catalog's
+    // branding.
+    val catalog =
+        if (serverKeywordMatch) state.browse.data?.entries?.associateBy { it.slug } else null
     val connectedRows =
         state.visibleConnected
             .orEmpty()
@@ -1153,7 +1157,7 @@ private fun connectorDirectorySections(
                         is ConnectorTarget.Builtin ->
                             bySlug[target.slug]?.withOverviewIcon(service.entry)
                                 ?: if (category != null || connectedOnly && filtered != null) null
-                                else service.entry
+                                else service.entry ?: catalog?.get(target.slug)
                         is ConnectorTarget.Custom -> if (category != null) null else service.entry
                     } ?: return@mapNotNull null
                 val matched =

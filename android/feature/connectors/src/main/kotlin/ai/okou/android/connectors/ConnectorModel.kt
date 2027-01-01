@@ -106,11 +106,11 @@ class ConnectorModel(
                     }
             val read =
                 overview.copy(
-                    data = if (saved == null && custom.isEmpty()) null else Unit,
+                    data = saved?.let { Unit },
                     // A newly synced account may still need its service name.
                     confirmedAt =
                         overview.confirmedAt.takeUnless {
-                            builtins.values.any { it.entry == null }
+                            saved == null || builtins.values.any { it.entry == null }
                         },
                 )
             publishDirectory(directory.refreshed(custom + builtins, read, directory.denied))
@@ -1987,6 +1987,9 @@ class ConnectorModel(
         val state = mutableState.value
         mutableState.update { it.copy(accountDirectory = next) }
         val target = state.target ?: return null
+        if (target is ConnectorTarget.Builtin || next.complete) {
+            closeRemovedRename(target, next.services[target]?.accounts.orEmpty())
+        }
         if (
             state.accountDirectory.selected.data != Access.Confirmed ||
                 next.selected.data == Access.Confirmed
@@ -1995,7 +1998,6 @@ class ConnectorModel(
         val ids = next.services[target]?.accounts.orEmpty().mapTo(mutableSetOf()) { it.id }
         for (account in state.accounts.data.orEmpty()) {
             if (account.id in ids) continue
-            if (renameEditor?.accountId == account.id) invalidateRename(target)
             if (state.impact?.accountId == account.id) clearImpact()
             memberPolicies.cancelAccount(target, account.id)
         }
@@ -2020,18 +2022,18 @@ class ConnectorModel(
             }
     }
 
+    private fun closeRemovedRename(target: ConnectorTarget, accounts: List<ConnectorSavedAccount>) {
+        val editor = renameEditor ?: return
+        if (editor.target.target == target && accounts.none { it.id == editor.accountId }) {
+            closeRename(editor)
+        }
+    }
+
     private fun publishAccounts(
         target: ConnectorTarget,
         accounts: List<ConnectorSavedAccount>,
     ) {
-        val editor = renameEditor
-        if (
-            editor != null &&
-                editor.target.target == target &&
-                accounts.none { it.id == editor.accountId }
-        ) {
-            closeRename(editor)
-        }
+        closeRemovedRename(target, accounts)
         val now = snapshotClock.markNow()
         val cached = recentServices.getFresh(target)
         if (cached != null) putRecentService(target, cached.copy(accountsConfirmedAt = now))
@@ -2067,10 +2069,7 @@ class ConnectorModel(
             permissions.onAccountChanged(target)
         }
         updateAccountDirectory { directory ->
-            val partial = directory.without(target)
-            partial.copy(
-                overview = ConnectorRead(data = Unit.takeIf { partial.services.isNotEmpty() }),
-            )
+            directory.without(target).copy(overview = ConnectorRead())
         }
         if (canLoad()) {
             refreshDirectory(

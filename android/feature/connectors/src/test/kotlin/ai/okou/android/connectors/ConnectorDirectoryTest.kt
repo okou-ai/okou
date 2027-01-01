@@ -149,6 +149,27 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
         }
 
     @Test
+    fun savedAccountNameMatchesEvenWhenDiscoveryReturnsNoServiceForTheKeyword() =
+        withSingleThreadMainModel { fixture, model ->
+            fixture.service.directory.install(savedCalendar())
+            withLatch({ fixture.overviewReplyGate = it }) {
+                val query = "first"
+                val filter = checkNotNull(ConnectorBrowseFilter.of(query, null))
+                model.setOpen(true)
+                model.setFilter(filter)
+                val state = model.await {
+                    it.browse.data != null &&
+                        it.customConnectors.data != null &&
+                        it.matches?.entries?.data != null
+                }
+                assertTrue(checkNotNull(state.matches?.entries?.data).entries.isEmpty())
+                val result = state.connectorCatalog(ConnectorDirectoryScope.All, filter, query)
+                assertTrue(result.pending)
+                assertEquals("Google Calendar", result.sections?.connected?.single()?.name)
+            }
+        }
+
+    @Test
     fun externalRenameUpdatesBothPanesAndSearchWithoutReplacingTheDraft() =
         withSingleThreadMainModel { fixture, model ->
             val target = fixture.addConnectedAcme()
@@ -244,12 +265,15 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
             model.select(target)
             val opened = model.await { it.detail.data != null && it.accounts.data != null }
             val account = checkNotNull(opened.selectedAccountContent).single()
+            model.openRename(account.id, "Acme")
+            val editor = checkNotNull(model.renameEditor)
             model.pause()
             model.reopen()
             val restored = model.uiState.value
             assertEquals(listOf(account), restored.selectedAccountContent)
             assertEquals(listOf(account), restored.directoryAccounts(target))
             assertFalse(restored.canChangeAccounts)
+            assertEquals(editor, model.renameEditor)
 
             if (leaveDetail) model.select(null)
             fixture.removeAccount(account.id)
@@ -257,6 +281,7 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
                 model.resume()
                 val refreshed = model.await { it.connected.confirmedAt != null }
                 assertFalse(checkNotNull(refreshed.connected.data).containsKey(target))
+                assertNull(model.renameEditor)
                 if (!leaveDetail) {
                     assertEquals(
                         emptyList<ConnectorSavedAccount>(),
@@ -331,6 +356,27 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
                 assertEquals(1, live.directoryAccounts(target)?.size)
                 assertEquals("Acme", complete.sections?.connected?.single()?.name)
             }
+        }
+
+    @Test
+    fun clearingBuiltinAccountsKeepsCustomRowsWithoutInferringEmptyServices() =
+        withSingleThreadMainModel { fixture, model ->
+            fixture.service.directory.install(savedCalendar())
+            val target = fixture.addConnectedAcme()
+            model.setOpen(true)
+            model.await { it.visibleConnected?.containsKey(target) == true }
+            model.select(calendarTarget)
+            model.await { it.canChangeAccounts }
+            model.pause()
+            fixture.service.directory.install(null)
+            model.directoryChanged()
+            val cleared = model.uiState.value
+            val catalog = cleared.connectorCatalog(ConnectorDirectoryScope.Connected, null, "")
+            assertEquals(target, catalog.sections?.connected?.single()?.target)
+            assertTrue(catalog.pending)
+            assertNull(cleared.directoryAccounts(slackTarget))
+            assertNull(cleared.selectedAccountContent)
+            assertFalse(cleared.canChangeAccounts)
         }
 
     @Test

@@ -20,8 +20,9 @@ data class ConnectorAccountDirectory(
     internal val complete: Boolean
         get() = overview.data != null && overview.confirmedAt != null
 
+    // A service can supply rows before the overview, even when the overview is unavailable.
     internal val connected: ConnectorRead<Map<ConnectorTarget, ConnectedService>> =
-        overview.withData(overview.data?.let { services })
+        overview.withData(services.takeIf { it.isNotEmpty() || overview.data != null })
 
     // A missing row is only evidence of an empty list after a complete read.
     internal fun accounts(target: ConnectorTarget): List<ConnectorSavedAccount>? {
@@ -154,7 +155,9 @@ data class ConnectorAccountDirectory(
         val next: ConnectorRead<Access> =
             when {
                 target == null || target in unavailable -> selected
-                selected.failure == ConnectorReadFailure.Unavailable ->
+                // After checkpoint loss, built-in membership is unknown until the next read.
+                (target is ConnectorTarget.Builtin && read.data == null) ||
+                    selected.failure == ConnectorReadFailure.Unavailable ->
                     ConnectorRead(startedAt = selected.startedAt)
                 selected.data != Access.Confirmed -> selected
                 else -> {
