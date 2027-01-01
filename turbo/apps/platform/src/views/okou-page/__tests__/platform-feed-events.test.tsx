@@ -126,7 +126,6 @@ function workflow(
     automations: lifecycle === "retired" ? [] : [automation],
     canManage: !lifecycle,
     canPublish: false,
-    importSource: null,
     official: lifecycle
       ? {
           definitionName: "warehouse-report",

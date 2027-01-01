@@ -27,7 +27,6 @@ export function salesWorkflow(
     canManage: true,
     canPublish: true,
     official: null,
-    importSource: null,
     instruction: "Review the pipeline",
     files: [{ path: "notes.md", size: 9 }],
     recap: null,

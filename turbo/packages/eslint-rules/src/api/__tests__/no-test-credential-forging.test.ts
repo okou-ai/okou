@@ -63,10 +63,5 @@ tester.run("no-test-credential-forging", noTestCredentialForging, {
       options,
       errors: [{ messageId: "forged" }],
     },
-    {
-      filename: fresh,
-      code: 'import { signSkillImportJwtForTests } from "../../auth/tokens";',
-      errors: [{ messageId: "forged" }],
-    },
   ],
 });

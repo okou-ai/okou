@@ -89,7 +89,6 @@ import { mobileBreadcrumb$ } from "../../signals/okou-page/mobile-breadcrumb.ts"
 import { Link } from "../router/link.tsx";
 import { isOrgAdmin$ } from "../../signals/org.ts";
 import { openSettingsDialogAt$ } from "../../signals/okou-page/settings/settings-dialog.ts";
-import { settingsDialogSessionActive$ } from "../../signals/okou-page/settings/settings-dialog-session.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { CustomConnectorDirectoryDialogs } from "./components/settings/custom-connectors-panel.tsx";
@@ -107,8 +106,6 @@ import { lightboxUrl$ } from "../../signals/okou-page/attachment-chips.ts";
 import { AttachmentLightbox } from "./attachment-chips.tsx";
 import { DriveReviewDialog } from "./drive-review-dialog.tsx";
 import { MarkdownTableConnectionDialog } from "../components/markdown-table.tsx";
-import { skillImportDialogOpen$ } from "../../signals/skill-import/skill-import-dialog.ts";
-import { SkillImportDialog } from "../skill-import/skill-import-dialog.tsx";
 import { paletteColorTheme$ } from "../../signals/theme.ts";
 import { MobileChatThreadMoreMenu } from "./chat-thread-header-actions.tsx";
 
@@ -368,14 +365,6 @@ function AttachmentLightboxMount() {
   return lightboxUrl ? <AttachmentLightbox /> : null;
 }
 
-/** Mounted only while open, so a closed dialog costs the shell nothing. */
-function SkillImportDialogMount() {
-  const open = useGet(skillImportDialogOpen$);
-  // Settings nests its own, so closing the import leaves Settings open.
-  const inSettings = useGet(settingsDialogSessionActive$);
-  return open && !inSettings ? <SkillImportDialog /> : null;
-}
-
 export function Workspace({
   children,
   chat: hasList,
@@ -633,7 +622,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
       <AttachmentLightboxMount />
       <MarkdownTableConnectionDialog />
       <DriveReviewDialog />
-      <SkillImportDialogMount />
 
       <WorkflowWebhookUpgradeDialog />
       <QueuePlanUpgradeDialog />

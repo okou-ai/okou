@@ -76,18 +76,6 @@ interface WorkflowsApi {
         @Body body: UpdateWorkflowAccessRequest,
     ): Response<WorkflowAccess>
 
-    @POST("/api/skill-import/sessions")
-    suspend fun `createSkillImportSession`(
-        @Header("Authorization") token: String,
-        @Body body: CreateSkillImportSessionRequest,
-    ): Response<SkillImportSession>
-
-    @GET("/api/skill-import/sessions/{sessionId}/skills")
-    suspend fun `importedSkills`(
-        @Header("Authorization") token: String,
-        @Path("sessionId") `pathSessionId`: String,
-    ): Response<ImportedSkills>
-
     @GET("/api/chat-threads/{threadId}/workflow-automations")
     suspend fun `chatWorkflowAutomations`(
         @Header("Authorization") token: String,

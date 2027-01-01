@@ -77,7 +77,6 @@ import { apiRealtimeHandlers } from "./api-realtime.ts";
 import { apiSyncFrontierHandlers } from "./api-sync-frontier.ts";
 import { resetMockAvailableRunModels } from "./api-run-models.ts";
 import { apiRunsHandlers } from "./api-runs.ts";
-import { apiSkillImportHandlers } from "./api-skill-import.ts";
 import { apiUsageRecordHandlers } from "./api-usage-record.ts";
 import { apiUsageHandlers } from "./api-usage.ts";
 import {
@@ -127,7 +126,6 @@ export const handlers = [
   ...apiIntegrationsGithubHandlers,
   ...chatThreadHandlers,
   ...apiWorkflowsHandlers,
-  ...apiSkillImportHandlers,
   ...apiRunsHandlers,
   ...apiUserPreferencesHandlers,
   ...apiPaidToolsHandlers,
