@@ -42,7 +42,7 @@
     <string name="phone_files_reading">Leyendo archivos</string>
     <string name="phone_files_writing">Escribiendo archivos</string>
     <string name="phone_files_read_note">Los agentes pueden explorar y leer archivos.</string>
-    <string name="phone_files_write_note">Los agentes pueden leer, editar y reemplazar archivos, crear y renombrar archivos y carpetas, moverlos entre carpetas con permiso de escritura y eliminar de forma permanente archivos y carpetas enteras.</string>
+    <string name="phone_files_write_note">Los agentes pueden leer, editar y reemplazar archivos, crear, renombrar y mover archivos y carpetas dentro de esta carpeta, y eliminar de forma permanente archivos y carpetas enteras.</string>
     <string name="phone_files_system">Esta ubicación solo permite la lectura.</string>
     <string name="phone_files_lost">Acceso perdido</string>
     <string name="phone_files_unavailable">Almacenamiento no disponible</string>

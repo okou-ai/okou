@@ -40,7 +40,7 @@
     <string name="phone_files_reading">Membaca file</string>
     <string name="phone_files_writing">Menulis file</string>
     <string name="phone_files_read_note">Agen dapat menelusuri dan membaca file.</string>
-    <string name="phone_files_write_note">Agen dapat membaca, mengedit, dan mengganti file, membuat dan mengganti nama file dan folder, memindahkannya antar-folder yang dapat ditulisi, serta menghapus file dan seluruh folder secara permanen.</string>
+    <string name="phone_files_write_note">Agen dapat membaca, mengedit, dan mengganti file, membuat, mengganti nama, dan memindahkan file dan folder di dalam folder ini, serta menghapus file dan seluruh folder secara permanen.</string>
     <string name="phone_files_system">Lokasi ini hanya mengizinkan pembacaan.</string>
     <string name="phone_files_lost">Akses hilang</string>
     <string name="phone_files_unavailable">Penyimpanan tidak tersedia</string>

@@ -78,15 +78,16 @@ internal class PhoneTreeTarget(
         if (doc == null) return null
         if (doc.directory) throw FileOperationFailure(400, "is_directory")
         val size = doc.size
+        // SAF timestamps are coarse or absent. Zero sub-second nanoseconds force a digest
+        // comparison on a metadata match instead of trusting a false skip.
         val modifiedMs = doc.modifiedAt
         val mtime = if (modifiedMs != null) Math.floorDiv(modifiedMs, 1000L) else 0L
-        val mtimeNs = if (modifiedMs != null) Math.floorMod(modifiedMs, 1000L) * 1_000_000L else 0L
         return buildJsonObject {
             put("dev", 0L)
             put("ino", 0L)
             put("size", size ?: Long.MAX_VALUE)
             put("mtime", mtime)
-            put("mtime_ns", mtimeNs)
+            put("mtime_ns", 0L)
             put("ctime", 0L)
             put("ctime_ns", 0L)
             put("readable", size != null)
@@ -185,6 +186,7 @@ internal class PhoneTreeTarget(
                 throw FileOperationFailure(412, "version_mismatch")
             }
             target.basisVersion = token
+            checkActive()
             return descriptor.detachFd()
         } catch (failure: Throwable) {
             try {

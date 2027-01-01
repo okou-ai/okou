@@ -41,7 +41,7 @@
     <string name="phone_files_reading">फ़ाइलें पढ़ी जा रही हैं</string>
     <string name="phone_files_writing">फ़ाइलें लिखी जा रही हैं</string>
     <string name="phone_files_read_note">एजेंट फ़ाइलें खोज और पढ़ सकते हैं।</string>
-    <string name="phone_files_write_note">एजेंट फ़ाइलें पढ़ सकते हैं, उनमें बदलाव कर सकते हैं और उन्हें बदल सकते हैं। वे फ़ाइलें और फ़ोल्डर बना सकते हैं, उनके नाम बदल सकते हैं और उन्हें लिखने की अनुमति वाले फ़ोल्डरों के बीच ले जा सकते हैं। वे फ़ाइलें और पूरे फ़ोल्डर हमेशा के लिए मिटा भी सकते हैं।</string>
+    <string name="phone_files_write_note">एजेंट फ़ाइलें पढ़ सकते हैं, उनमें बदलाव कर सकते हैं और उन्हें बदल सकते हैं। वे इस फ़ोल्डर में फ़ाइलें और फ़ोल्डर बना सकते हैं, उनके नाम बदल सकते हैं और उन्हें इधर-उधर ले जा सकते हैं। वे फ़ाइलें और पूरे फ़ोल्डर हमेशा के लिए मिटा भी सकते हैं।</string>
     <string name="phone_files_system">इस जगह पर सिर्फ़ पढ़ने की अनुमति है।</string>
     <string name="phone_files_lost">ऐक्सेस खत्म हो गया</string>
     <string name="phone_files_unavailable">स्टोरेज उपलब्ध नहीं है</string>

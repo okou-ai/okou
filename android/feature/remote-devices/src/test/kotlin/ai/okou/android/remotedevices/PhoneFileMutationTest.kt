@@ -284,6 +284,35 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
             assertFalse("changed" in stale)
             assertTrue(note.isDirectory)
             assertEquals("keep", root.resolve("moved").readText())
+
+            // A child deleted externally between listing and per-child commit maps to 404.
+            val vanishedFolder = root.resolve("vanished").apply { mkdir() }
+            val vanishedFile = vanishedFolder.resolve("gone.txt").apply { writeText("temp") }
+            afterLocalListing = { parent ->
+                if (parent == vanishedFolder) assertTrue(vanishedFile.delete())
+            }
+            val missing = session.transfer().removeTree("/$mount/vanished")
+            assertEquals(404, missing.status)
+            assertFalse("changed" in missing)
+            assertTrue(vanishedFolder.isDirectory)
+        }
+
+    @Test
+    fun renameRejectsMovingDirectoryIntoDescendantWithoutMutatingSource() =
+        withWritableFolder { root, session, mount ->
+            val dir = root.resolve("dir").apply { mkdir() }
+            val sub = dir.resolve("sub").apply { mkdir() }
+            // Occupy destParent/sourceName so canRenameFirst would have fired without the guard.
+            sub.resolve("dir").writeText("keep")
+            dir.resolve("inside.txt").writeText("data")
+
+            val reply = session.transfer().rename("/$mount/dir", "/$mount/dir/sub/renamed")
+            assertEquals(400, reply.status)
+            assertFalse("changed" in reply)
+            assertTrue(dir.isDirectory)
+            assertFalse(root.resolve("renamed").exists())
+            assertEquals("data", dir.resolve("inside.txt").readText())
+            assertEquals("keep", sub.resolve("dir").readText())
         }
 
     @Test

@@ -20,12 +20,12 @@ use serde::{Deserialize, Serialize};
 #[cfg(not(target_os = "android"))]
 use std::path::Path;
 
-use super::{Conflict, Error, local::FileVersion};
 #[cfg(not(target_os = "android"))]
 use super::{
-    Native,
+    Conflict, Native,
     native::{self, Destination, FileAttributes, LocalFile, Upload},
 };
+use super::{Error, local::FileVersion};
 use crate::node::{
     frame::{self, MAX_HEADER_BYTES},
     http::{self, Request, Response},
