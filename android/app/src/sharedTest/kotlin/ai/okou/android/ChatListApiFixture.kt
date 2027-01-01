@@ -250,6 +250,7 @@ class ChatListApiFixture : MockApiCommands(), Closeable {
                         }
                     }
                     return when (request.requestUrl?.encodedPath) {
+                        "/api/sync/frontier" -> syncFrontier(request)
                         "/api/chat/search" -> searchMessages(request)
                         "/api/workflows" -> searchWorkflows()
                         "/api/artifacts/sync" ->
@@ -274,6 +275,17 @@ class ChatListApiFixture : MockApiCommands(), Closeable {
         val (openedIdentity, openedService) = transport.openSession("member")
         identity = openedIdentity
         service = openedService
+    }
+
+    private fun syncFrontier(request: RecordedRequest): MockResponse {
+        val url = request.requestUrl
+        fun stream(name: String): String {
+            val raw = url?.queryParameter(name)?.toLongOrNull()
+            return if (raw != null) """{"action":"delta","headSeq":${raw + 1}}"""
+            else """{"action":"snapshot","headSeq":0,"url":null,"hasTail":true}"""
+        }
+        return """{"userId":"user-a","orgId":"org-a","chatThreads":${stream("chatThreads")},"projects":${stream("projects")},"artifacts":${stream("artifacts")},"artifactFavorites":${stream("artifactFavorites")},"connectorAccounts":${stream("connectorAccounts")},"connectorPermissions":${stream("connectorPermissions")},"devices":${stream("devices")}}"""
+            .toJsonResponse()
     }
 
     override fun close(): Unit = transport.use { service.close() }

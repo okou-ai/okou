@@ -87,14 +87,14 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
             )
         }
         directory.install(initial)
-        assertFalse(directory.policies("gitlab")!!.getValue("second").enabled)
+        assertFalse(directory.policies("gitlab").getValue("second").enabled)
         assertEquals(
             ConnectorFirewallPolicy.Deny,
-            directory.grants("gitlab")!!.getValue("read").policy,
+            directory.grants("gitlab").getValue("read").policy,
         )
         val next = checkNotNull(directory.refresh("user", "org"))
         assertEquals(listOf("second"), next.accounts.upserts.map { it.id })
-        assertTrue(directory.grants("gitlab")!!.isEmpty())
+        assertTrue(directory.grants("gitlab").isEmpty())
         assertTrue(next.accounts.reset && next.accounts.deletes.isEmpty())
     }
 

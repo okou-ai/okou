@@ -273,7 +273,12 @@ class ConnectorApiFixture(
     @Volatile var overviewReplyStarted: CountDownLatch? = null
     val overviewRequests = AtomicInteger()
     @Volatile var syncPage: String? = null
+    @Volatile var syncUserId = "user-a"
+    @Volatile var syncOrgId = "org-a"
+    @Volatile var syncReplyGate: CountDownLatch? = null
+    @Volatile var syncReplyStarted: CountDownLatch? = null
     val syncReads = CopyOnWriteArrayList<Pair<String?, String?>>()
+    val setupInspectionReads = CopyOnWriteArrayList<String>()
     @Volatile var accountsReplyGate: CountDownLatch? = null
     @Volatile var onAccountListReply: (() -> Unit)? = null
     @Volatile var accountListHandler: (() -> MockResponse?)? = null
@@ -568,7 +573,9 @@ class ConnectorApiFixture(
                     val response = synchronized(accounts) { respond(request) }
                     if (
                         readsPermissionCatalog ||
-                            (request.method == "GET" && path == "/api/connector-permissions")
+                            (request.method == "GET" &&
+                                (path == "/api/connector-permissions" ||
+                                    path == "/api/connector-sync"))
                     ) {
                         onPermissionReadReply?.invoke()
                     }
@@ -581,7 +588,13 @@ class ConnectorApiFixture(
                             "GET" -> onCustomDetailReply?.invoke()
                         }
                     }
-                    if (path == "/api/connector-accounts/connections") onAccountListReply?.invoke()
+                    if (
+                        path == "/api/connector-accounts/connections" ||
+                            (path == "/api/connector-accounts/inspect" &&
+                                url.queryParameter("includeSetup") == "true")
+                    ) {
+                        onAccountListReply?.invoke()
+                    }
                     if (path == "/api/connector-account-access") {
                         overviewRequests.incrementAndGet()
                         val gate = overviewReplyGate
@@ -958,9 +971,15 @@ class ConnectorApiFixture(
 
         return when {
             path == "/api/connector-sync" -> {
+                val gate = syncReplyGate
+                syncReplyStarted?.countDown()
+                gate?.await()
                 syncReads +=
                     url.queryParameter("accountsSince") to url.queryParameter("permissionsSince")
-                syncPage?.toJsonResponse() ?: rejected(404)
+                firewallGrantReadStatus?.let {
+                    return rejected(it)
+                }
+                syncPage?.toJsonResponse() ?: defaultConnectorSyncPage()
             }
             path == "/api/feature-switches/enabled" -> """{"enabled":[]}""".toJsonResponse()
             path == "/api/custom-connectors" && request.method == "GET" -> {
@@ -1182,6 +1201,24 @@ class ConnectorApiFixture(
                 }
             path == "/api/connector-accounts/inspect" -> {
                 val selected = body(request).getValue("selections").jsonArray
+                if (url.queryParameter("includeSetup") == "true") {
+                    selected
+                        .firstOrNull()
+                        ?.jsonObject
+                        ?.get("target")
+                        ?.jsonObject
+                        ?.get("connectorSlug")
+                        ?.jsonPrimitive
+                        ?.contentOrNull
+                        ?.let { setupInspectionReads += it }
+                    accountsReplyGate?.await()
+                    if (denyAccountReads) return rejected(403)
+                    if (failAccountReads) {
+                        val response = rejected(503)
+                        accountRetryAfterSeconds?.let { response.setHeader("Retry-After", it) }
+                        return response
+                    }
+                }
                 json {
                     putJsonArray("results") {
                         for (item in selected) {
@@ -1591,6 +1628,70 @@ class ConnectorApiFixture(
         }
     }
 
+    private fun defaultConnectorSyncPage(): MockResponse {
+        val accountRows =
+            accounts.entries
+                .filter { (_, account) -> account.customConnectorId == null }
+                .mapIndexed { index, (id, account) ->
+                    val currentPolicy = policy(id)
+                    val allowed =
+                        currentPolicy["allowed"]?.jsonPrimitive?.booleanOrNull ?: account.enabled
+                    val expiresAt = currentPolicy["expiresAt"]?.jsonPrimitive?.contentOrNull
+                    buildJsonObject {
+                        put("id", id)
+                        put("connectorSlug", account.slug)
+                        put("displayName", account.name)
+                        put("externalEmail", account.email)
+                        put("externalUsername", account.username)
+                        put("externalId", JsonNull)
+                        put("authMethod", account.authMethod)
+                        put("isDefault", account.isDefault)
+                        put("chatAccessAllowed", allowed)
+                        put("chatAccessExpiresAt", expiresAt)
+                        put("needsReconnect", account.expired || account.reconnectReason != null)
+                        put(
+                            "reconnectReason",
+                            account.reconnectReason
+                                ?: if (account.expired) "authorization_expired_or_revoked"
+                                else null,
+                        )
+                        put("createdAt", "2026-01-${(index + 1).toString().padStart(2, '0')}")
+                        put("updatedAt", "2026-01-${(index + 1).toString().padStart(2, '0')}")
+                    }
+                }
+        val grantRows = buildList {
+            for ((slug, rules) in firewallRules) {
+                for ((permission, rule) in rules) {
+                    add(
+                        buildJsonObject {
+                            put("id", "$slug:$permission")
+                            put("connectorSlug", slug)
+                            put("permission", permission)
+                            put("action", rule.getValue("action"))
+                            put("expiresAt", rule["expiresAt"] ?: JsonNull)
+                        },
+                    )
+                }
+            }
+        }
+        return json {
+            put("userId", syncUserId)
+            put("orgId", syncOrgId)
+            putJsonObject("accounts") {
+                put("throughSeq", accountRows.size)
+                put("reset", true)
+                put("deletes", JsonArray(emptyList()))
+                put("upserts", JsonArray(accountRows))
+            }
+            putJsonObject("permissions") {
+                put("throughSeq", grantRows.size)
+                put("reset", true)
+                put("deletes", JsonArray(emptyList()))
+                put("upserts", JsonArray(grantRows))
+            }
+        }
+    }
+
     override fun close() {
         firewallCatalogGate?.countDown()
         firewallWriteGate?.countDown()
@@ -1599,6 +1700,7 @@ class ConnectorApiFixture(
         customConnectorsReplyGate?.countDown()
         detailReplyGate?.countDown()
         overviewReplyGate?.countDown()
+        syncReplyGate?.countDown()
         accountsReplyGate?.countDown()
         inspectionReplyGate?.countDown()
         policyReadReplyGate?.countDown()

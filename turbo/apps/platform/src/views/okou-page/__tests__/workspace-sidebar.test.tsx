@@ -8,10 +8,7 @@ import {
 import { openDB } from "idb";
 import { project } from "./project-editor-fixtures.ts";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
-import {
-  mockConnectorDirectory,
-  mockGatedConnectorSync,
-} from "./connector-directory-fixture.ts";
+import { mockConnectorDirectory } from "./connector-directory-fixture.ts";
 import {
   permissionRow,
   policyButton,
@@ -1685,75 +1682,49 @@ function syncedDirectory(slug: string, beforeSync?: () => void) {
   };
 }
 
-test.each(["directory", "gated sync", "overview without managed markers"])(
-  "Connected counts ordinary custom cards and excludes managed connections with %s",
-  async (mode) => {
-    const local = mode !== "gated sync";
-    const { options } = syncedDirectory("github");
-    if (!local) {
-      mockGatedConnectorSync(context);
-    }
-    const visible = customConnector();
-    const saved = [
-      { ...visible, integrationManaged: false },
-      {
-        id: "f7000000-0000-4000-a000-000000000a40",
-        slug: "_managed-workspace",
-        displayName: "Managed workspace",
-        integrationManaged: true,
-      },
-    ];
-    context.mocks.api(connectedConnectorsContract.list, ({ respond }) => {
-      return respond(200, {
-        builtinConnectors: [],
-        customConnectors: saved.map(
-          ({ id, slug, displayName, integrationManaged }) => {
-            return {
-              id,
-              slug,
-              displayName,
-              integrationManaged,
-              permissionBundleRef: null,
-            };
-          },
-        ),
-      });
-    });
-    context.mocks.api(
-      chatConnectorAccessContract.memberOverview,
-      ({ query, respond }) => {
-        return respond(
-          200,
-          saved.map(({ id, displayName, integrationManaged }) => {
-            return {
-              target: { kind: "custom" as const, customConnectorId: id },
-              label: displayName,
-              ...(mode === "overview without managed markers" ||
-              query.directorySlugs === undefined
-                ? {}
-                : { integrationManaged }),
-              icon: null,
-              hasPermissions: false,
-              accounts: [],
-            };
-          }),
-        );
-      },
-    );
-    await setupPage({
-      ...options,
-      path: "/connectors?scope=connected",
-      featureSwitches: {
-        ...options.featureSwitches,
-        [FeatureSwitchKey.WorkspaceMode]: false,
-      },
-    });
-    await screen.findByText(visible.displayName);
-    expect(screen.getByTestId("connectors-scope-connected")).toHaveTextContent(
-      local ? /^Connected\s*2$/u : /^Connected\s*1$/u,
-    );
-  },
-);
+test("Connected counts ordinary custom cards and excludes managed connections", async () => {
+  const { options } = syncedDirectory("github");
+  const visible = customConnector();
+  const saved = [
+    { ...visible, integrationManaged: false },
+    {
+      id: "f7000000-0000-4000-a000-000000000a40",
+      slug: "_managed-workspace",
+      displayName: "Managed workspace",
+      integrationManaged: true,
+    },
+  ];
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverview,
+    ({ respond }) => {
+      return respond(
+        200,
+        saved.map(({ id, displayName, integrationManaged }) => {
+          return {
+            target: { kind: "custom" as const, customConnectorId: id },
+            label: displayName,
+            integrationManaged,
+            icon: null,
+            hasPermissions: false,
+            accounts: [],
+          };
+        }),
+      );
+    },
+  );
+  await setupPage({
+    ...options,
+    path: "/connectors?scope=connected",
+    featureSwitches: {
+      ...options.featureSwitches,
+      [FeatureSwitchKey.WorkspaceMode]: false,
+    },
+  });
+  await screen.findByText(visible.displayName);
+  expect(screen.getByTestId("connectors-scope-connected")).toHaveTextContent(
+    /^Connected\s*2$/u,
+  );
+});
 
 test("A local account manager checks setup by ID and keeps live credentials out of the cached directory", async () => {
   const { options, storageKey, server } = syncedDirectory("github");
@@ -1969,35 +1940,6 @@ test("A permission draft survives an account change and a revoked saved rule ret
     );
   });
   expect(grantReads).toBe(0);
-});
-
-test("a member permission notice refreshes the open drawer after a sync 404", async () => {
-  const page = workspacePage(threadPath + "?sb_type=connectors");
-  const { saved } = memberPolicies(
-    context,
-    permissionMetadataFixture("gmail", "Gmail", ["read"]),
-    [{ permission: "read", action: "allow", expiresAt: null }],
-  );
-  mockGatedConnectorSync(context);
-  await setupPage(page);
-  click(await button("More options for Gmail"));
-  click(await findFastControl("menuitem", "Permissions"));
-  const dialog = await screen.findByRole("dialog", {
-    name: "Gmail permissions",
-  });
-  await within(dialog).findByRole("group", { name: "read" });
-  expect(policyButton(permissionRow(dialog, "read"), "Allow")).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  saved.delete("read");
-  context.mocks.ably.trigger("connectorPermissionUpdated");
-  await waitFor(() => {
-    expect(policyButton(permissionRow(dialog, "read"), "Deny")).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-  });
 });
 
 test("Permissions open from a row and leave the device and sidebar search intact", async () => {
@@ -3411,70 +3353,6 @@ test("the updates filter reports unavailable releases instead of an empty direct
   expect(sidebar.queryByText("No results")).toBeNull();
   release.resolve();
   await sidebar.findByText("Unavailable");
-});
-
-test("renaming the first GitHub account refreshes the directory label without local sync", async () => {
-  const page = workspacePage(threadPath + "?sb_type=connectors");
-  const account = connectorAccountFixture(
-    { kind: "builtin", connectorSlug: "github" },
-    { id: connectionId, displayName: "Work", isDefault: true },
-  );
-  mockSavedConnectorAccounts(context, () => {
-    return [account];
-  });
-  context.mocks.api(
-    chatConnectorAccessContract.memberOverview,
-    ({ respond }) => {
-      return respond(200, [
-        {
-          target: account.target,
-          label: "GitHub",
-          icon: {
-            url: "https://example.com/icon.svg",
-            invertInDarkMode: false,
-          },
-          hasPermissions: false,
-          accounts: [
-            {
-              connectionId,
-              displayName: account.displayName,
-              authMethod: "oauth",
-              externalEmail: null,
-              externalId: null,
-              externalUsername: "alex-dev",
-              enabled: true,
-            },
-          ],
-        },
-      ]);
-    },
-  );
-  context.mocks.api(connectorAccountsContract.rename, ({ body, respond }) => {
-    account.displayName = body.displayName;
-    return respond(200, account);
-  });
-  mockGatedConnectorSync(context);
-  await setupPage(page);
-  const row = await button("GitHub");
-  await within(row).findByText("Work");
-  click(row);
-  const group = await screen.findByRole("group", { name: "Work" });
-  click(await findFastControl("button", "Account actions", group));
-  click(await findFastControl("menuitem", "Rename"));
-  const field = await screen.findByRole("textbox", { name: "Account name" });
-  await fill(field, "Research");
-  await userEvent.keyboard("{Enter}");
-  await screen.findByRole("group", { name: "Research" });
-  const manager = screen.getByRole("dialog", {
-    name: "Manage GitHub accounts",
-  });
-  fireEvent.keyDown(manager, { key: "Escape" });
-  await waitFor(() => {
-    expect(manager).not.toBeInTheDocument();
-  });
-  await waitFor(() => {
-    expect(queryFastControl("button", "GitHub")).toHaveTextContent("Research");
-  });
 });
 
 test("adding a connector account from the sidebar finishes after opening a new chat", async () => {

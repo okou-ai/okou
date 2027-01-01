@@ -750,6 +750,10 @@ export const clientDescriptorManifest = [
     contracts: ["slackOauthContract"],
   },
   {
+    module: "sync-frontier",
+    contracts: ["syncFrontierContract"],
+  },
+  {
     module: "teams-bot",
     contracts: ["teamsBotContract"],
   },

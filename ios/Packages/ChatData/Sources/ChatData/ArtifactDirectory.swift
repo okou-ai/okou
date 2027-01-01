@@ -45,6 +45,13 @@ struct ArtifactDirectory: Codable, Sendable {
     }
   }
 
+  struct SnapshotArchive: Decodable, Sendable {
+    let userId: String
+    let orgId: String
+    let throughSeq: Int64
+    let rows: [Row]
+  }
+
   struct Page: Decodable, Sendable {
     let userId: String
     let orgId: String

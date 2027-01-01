@@ -1,6 +1,8 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.SyncFrontierStore
+import ai.okou.android.api.generated.SyncFrontierStreamAction
 import ai.okou.android.api.generated.connectors.ConnectorSyncPage
 import ai.okou.android.api.generated.connectors.ConnectorSyncPagePermissionsUpsertsItemAction
 import kotlin.time.Clock
@@ -13,12 +15,14 @@ import kotlinx.coroutines.flow.update
 /** The workspace owns one serial refresh loop. A write during a read wakes the next pass. */
 class ConnectorDirectory
 internal constructor(
+    private val frontier: SyncFrontierStore? = null,
     private val read: suspend (Long?, Long?) -> ConnectorSyncPage,
 ) {
     private val revision = MutableStateFlow(0L)
     val changes = revision.asStateFlow()
     private var loadedRevision = 0L
     private var saved: ConnectorSyncPage? = null
+    private var observed = false
     internal val current
         get() = saved?.takeIf { loadedRevision == revision.value }
 
@@ -27,6 +31,7 @@ internal constructor(
     private var pending: CompletableDeferred<Unit>? = null
 
     fun beginRead() {
+        observed = true
         if (pending?.isActive != true) pending = CompletableDeferred()
     }
 
@@ -34,12 +39,16 @@ internal constructor(
         pending?.completeExceptionally(error)
     }
 
-    internal suspend fun snapshot(): ConnectorSyncPage? {
+    internal suspend fun snapshot(): ConnectorSyncPage {
         pending?.await()
-        return current
+        if (observed) {
+            current?.let { return it }
+        }
+        return read(null, null).applyingTo(null)
     }
 
     fun install(snapshot: ConnectorSyncPage?): Boolean {
+        observed = true
         val changed = saved != snapshot
         saved = snapshot
         loadedRevision = revision.value
@@ -49,13 +58,23 @@ internal constructor(
     }
 
     fun invalidate() {
-        if (saved != null) beginRead()
+        if (observed && saved != null) beginRead()
         revision.update { it + 1 }
     }
 
     suspend fun refresh(userId: String, orgId: String): ConnectorSyncPage? {
+        val decision = frontier?.takeConnectors()
         val base = saved
         val start = revision.value
+        if (
+            decision != null &&
+                decision.first.action == SyncFrontierStreamAction.UPTODATE &&
+                decision.second.action == SyncFrontierStreamAction.UPTODATE &&
+                base != null
+        ) {
+            if (revision.value == start) install(base)
+            return null
+        }
         val result = read(base?.accounts?.throughSeq, base?.permissions?.throughSeq)
         require(result.userId == userId && result.orgId == orgId)
         val next = result.applyingTo(base)
@@ -64,8 +83,13 @@ internal constructor(
         return next.takeUnless { it == base }
     }
 
-    internal suspend fun policies(slug: String): Map<String, ConnectorMemberPolicy>? {
-        val snapshot = snapshot() ?: return null
+    internal suspend fun policies(slug: String): Map<String, ConnectorMemberPolicy> =
+        policies(snapshot(), slug)
+
+    internal fun policies(
+        snapshot: ConnectorSyncPage,
+        slug: String,
+    ): Map<String, ConnectorMemberPolicy> {
         val now = Clock.System.now()
         return snapshot.accounts.upserts
             .filter { it.connectorSlug == slug }
@@ -76,8 +100,8 @@ internal constructor(
             }
     }
 
-    internal suspend fun grants(slug: String): Map<String, ConnectorPermissionGrant>? {
-        val snapshot = snapshot() ?: return null
+    internal suspend fun grants(slug: String): Map<String, ConnectorPermissionGrant> {
+        val snapshot = snapshot()
         if (snapshot.accounts.upserts.none { it.connectorSlug == slug }) {
             throw ApiFailure.Http(404, null, null, null)
         }

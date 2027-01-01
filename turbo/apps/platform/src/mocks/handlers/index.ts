@@ -74,6 +74,7 @@ import {
 import { apiPresentationTemplatesHandlers } from "./api-presentation-templates.ts";
 import { apiProjectsHandlers } from "./api-projects.ts";
 import { apiRealtimeHandlers } from "./api-realtime.ts";
+import { apiSyncFrontierHandlers } from "./api-sync-frontier.ts";
 import { resetMockAvailableRunModels } from "./api-run-models.ts";
 import { apiRunsHandlers } from "./api-runs.ts";
 import { apiSkillImportHandlers } from "./api-skill-import.ts";
@@ -141,6 +142,7 @@ export const handlers = [
   ...apiGetStartedHandlers,
   ...apiFeatureGuidesHandlers,
   ...apiRealtimeHandlers,
+  ...apiSyncFrontierHandlers,
   http.get("https://static.okou.io/service-status/v1.json", () => {
     return HttpResponse.json({
       checkedAt: now(),

@@ -1,6 +1,8 @@
 package ai.okou.android.auth
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.SyncFrontierStore
+import ai.okou.android.api.generated.SyncFrontierStreamAction
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceSyncPage
 import ai.okou.android.api.isAuthorizationLostOrNotFound
 import ai.okou.android.cache.WorkspaceSnapshot
@@ -51,10 +53,19 @@ internal suspend fun readComputerDirectory(
     cache: WorkspaceSnapshot,
     authorized: () -> Boolean,
     publish: (List<SavedComputer>) -> Unit,
+    frontier: SyncFrontierStore? = null,
 ): List<RemoteDeviceItem> {
     val serializer = RemoteDeviceSyncPage.serializer()
     val saved = cache.read(serializer)?.takeIf { it.reset && !it.more && it.forMember(identity) }
     if (saved != null) publish(saved.titles())
+    val decision = frontier?.takeDevices()
+    if (
+        decision?.action == SyncFrontierStreamAction.UPTODATE &&
+            saved != null &&
+            saved.upserts.isEmpty()
+    ) {
+        return emptyList()
+    }
     suspend fun clear() {
         publish(emptyList())
         cache.write(serializer, null)

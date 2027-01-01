@@ -153,6 +153,21 @@ internal fun ViewModelStore.workspaceEntries(
             authorized = authorized,
         )
     }
+    owner.syncFrontierStore?.let { frontier ->
+        frontier.begin()
+        artifacts.viewModelScope.launch {
+            observeSyncFrontier(
+                owner = owner,
+                frontier = frontier,
+                identity = identity,
+                cache = cache,
+                changes = realtime.changes,
+                foreground = foreground,
+                authorized = authorized,
+                onFailure = onFailure,
+            )
+        }
+    }
     artifacts.viewModelScope.launch {
         observeArtifactDirectory(
             owner.artifacts,
@@ -256,6 +271,7 @@ internal fun ViewModelStore.workspaceEntries(
                             cache.computerDirectory,
                             authorized,
                             publish,
+                            owner.syncFrontierStore,
                         )
                     },
                     authorized = authorized,

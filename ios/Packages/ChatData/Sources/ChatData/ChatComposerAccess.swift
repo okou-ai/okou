@@ -98,19 +98,17 @@ public struct ChatComposerAccess: Sendable {
       let hasPermissions: Bool
       let accounts: [ChatConnectorAccess.Account]
     }
-    let entries: [Entry]
-    if let directory {
-      let slugs = Set(directory.accounts.upserts.map(\.connectorSlug)).sorted()
-      entries = try await client.request(
-        "/api/connector-account-access",
-        query: [URLQueryItem(name: "directorySlugs", value: slugs.joined(separator: ","))])
-    } else {
-      entries = try await client.request("/api/connector-account-access")
+    guard let directory else {
+      throw APIClientError.invalidResponse
     }
+    let slugs = Set(directory.accounts.upserts.map(\.connectorSlug)).sorted()
+    let entries: [Entry] = try await client.request(
+      "/api/connector-account-access",
+      query: [URLQueryItem(name: "directorySlugs", value: slugs.joined(separator: ","))])
     let now = Date()
     return entries.compactMap { entry in
       let accounts: [ChatConnectorAccess.Account]
-      if let directory, let slug = entry.target.connectorSlug {
+      if let slug = entry.target.connectorSlug {
         accounts = directory.accounts(for: slug).map {
           ChatConnectorAccess.Account(
             connectionId: $0.id, displayName: $0.displayName, enabled: $0.enabled(at: now))
@@ -134,16 +132,14 @@ public struct ChatComposerAccess: Sendable {
   public func accounts(
     target: ChatConnectorTarget, search: String = "", cursor: String? = nil
   ) async throws -> ChatConnectorAccounts {
-    var query = target.query + [URLQueryItem(name: "limit", value: "50")]
-    if target.connectorSlug != nil {
-      query.append(URLQueryItem(name: "includeScopeMismatch", value: "true"))
-    }
     let term = String(search.unicodeScalars.drop(while: CharacterSet.ecmaScriptWhitespace.contains))
-    if let slug = target.connectorSlug, let directory = try await localConnectors(),
-      let page = try await checkedAccounts(directory, slug: slug, search: term, cursor: cursor)
-    {
-      return page
+    if let slug = target.connectorSlug {
+      guard let directory = try await localConnectors() else {
+        throw APIClientError.invalidResponse
+      }
+      return try await checkedAccounts(directory, slug: slug, search: term, cursor: cursor)
     }
+    var query = target.query + [URLQueryItem(name: "limit", value: "50")]
     if !term.isEmpty { query.append(URLQueryItem(name: "search", value: term)) }
     if let cursor, !cursor.isEmpty { query.append(URLQueryItem(name: "cursor", value: cursor)) }
     let response: ChatConnectorAccounts = try await client.request(

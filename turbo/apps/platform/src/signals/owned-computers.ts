@@ -1,3 +1,4 @@
+import type { SyncFrontierStream } from "@okouai/api-contracts/contracts/sync-frontier";
 import { panelRouter, syncRoutePanel$ } from "./route.ts";
 import { onExpiry } from "./wait-until-expiry.ts";
 import { now } from "../lib/time.ts";
@@ -360,10 +361,17 @@ export const syncComputers$ = command(({ get, set }) => {
   }
 });
 
-export const startComputers$ = command(
-  async ({ get, set }, root: AbortSignal) => {
-    if (get(active$)) {
-      return;
+export const openComputers$ = command(
+  async (
+    { get, set },
+    root: AbortSignal,
+  ): Promise<{ readonly devices?: number }> => {
+    const existing = get(active$);
+    if (existing) {
+      if (!existing.snapshot) {
+        await set(openOwnerCache$, existing.signal);
+      }
+      return { devices: get(active$)?.snapshot?.throughSeq };
     }
     const signal = set(reset$, root);
     const key = get(authenticatedSessionKey$);
@@ -375,15 +383,8 @@ export const startComputers$ = command(
       !clerk.user ||
       key !== get(authenticatedSessionKey$)
     ) {
-      return;
+      return {};
     }
-    window.addEventListener(
-      "online",
-      onDomEventFn(() => {
-        set(syncComputers$);
-      }),
-      { signal },
-    );
     set(current$, {
       key,
       orgId: clerk.organization.id,
@@ -391,6 +392,27 @@ export const startComputers$ = command(
       signal,
       snapshot: undefined,
     });
+    await set(openOwnerCache$, signal);
+    signal.throwIfAborted();
+    return { devices: get(active$)?.snapshot?.throughSeq };
+  },
+);
+
+export const applyComputersFrontier$ = command(
+  ({ get, set }, frontier: SyncFrontierStream) => {
+    const owner = get(active$);
+    if (!owner) {
+      return;
+    }
+    if (
+      frontier.action === "upToDate" &&
+      owner.snapshot !== undefined &&
+      owner.snapshot.rows.length === 0
+    ) {
+      set(read$, { key: owner.key, result: Promise.resolve([]) });
+      set(notifyOwnedComputers$, owner.key, []);
+      return;
+    }
     set(syncComputers$);
   },
 );

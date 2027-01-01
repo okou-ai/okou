@@ -1,12 +1,9 @@
-import { permissionGrantsRevision$ } from "../../permission-allow/permission-allow-signals.ts";
 import {
   localConnectorDirectory$,
   type SavedDirectory,
 } from "../../connector-directory.ts";
 import { computed } from "ccstate";
-import { connectorPermissionsContract } from "@okouai/api-contracts/client/connector-permissions";
 import { readFirewallPermissionMetadata } from "../../firewall-permission-metadata.ts";
-import { accept } from "../../../lib/accept.ts";
 import { apiClient$ } from "../../api-client.ts";
 import { authenticatedSessionKey$ } from "../../auth.ts";
 import { managedConnectorAccessSlug$ } from "./connector-access-management.ts";
@@ -17,13 +14,14 @@ async function initialGrants(
   slug: string,
 ) {
   const saved = await directory;
-  return saved ? (saved.grantsBySlug.get(slug) ?? null) : undefined;
+  return saved?.grantsBySlug.get(slug) ?? null;
 }
+
 const drawerGrants$ = computed((get) => {
   const slug = get(managedConnectorAccessSlug$);
   const directory = get(localConnectorDirectory$);
   if (!slug || !directory) {
-    return undefined;
+    return null;
   }
   if (directory instanceof Promise) {
     return initialGrants(directory, slug);
@@ -37,37 +35,14 @@ export const connectorPermissions$ = computed(
     if (!connectorSlug || !get(authenticatedSessionKey$)) {
       return null;
     }
-    const target = { kind: "builtin", connectorSlug } as const;
-    const client = get(apiClient$);
     const grants = await get(drawerGrants$);
-    if (grants === null) {
+    if (!grants) {
       return null;
     }
-    if (grants) {
-      const metadata = await readFirewallPermissionMetadata(
-        client,
-        connectorSlug,
-      );
-      return metadata ? { metadata, grants } : null;
-    }
-    // A synced directory already invalidates only the affected slug. The
-    // member-wide notice is needed for the direct request alone.
-    get(permissionGrantsRevision$);
-    const [rules, metadata] = await Promise.all([
-      accept(
-        client(connectorPermissionsContract).get({ query: target }),
-        [200],
-      ),
-      readFirewallPermissionMetadata(client, connectorSlug),
-    ]);
-    if (!metadata) {
-      return null;
-    }
-    return {
-      metadata,
-      grants: rules.body.grants.map((grant) => {
-        return { ...grant, connectorSlug };
-      }),
-    };
+    const metadata = await readFirewallPermissionMetadata(
+      get(apiClient$),
+      connectorSlug,
+    );
+    return metadata ? { metadata, grants } : null;
   },
 );

@@ -61,10 +61,9 @@ internal suspend fun observeConnectorDirectory(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                if (error is ApiFailure.Http && error.status in setOf(401, 403, 404)) {
+                if (error is ApiFailure.Http && error.status in setOf(401, 403)) {
                     if (directory.install(null)) invalidate()
                     cache.write(serializer, null)
-                    if (error.status == 404) return@collect
                 } else {
                     directory.failed(error)
                 }

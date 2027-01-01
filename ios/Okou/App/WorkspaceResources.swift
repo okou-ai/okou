@@ -140,9 +140,6 @@ final class WorkspaceResources {
       if changes.contains(.startup) {
         full = (modelBootstrap?.beginStartup() ?? true) || full
       }
-      if changes.contains(.initialSubscriptions) {
-        full = (modelBootstrap?.subscriptionsReady() ?? true) || full
-      }
       if changes.contains(where: \.coordinatesModelRecovery) {
         full = (modelBootstrap?.needsRecoveryRead ?? true) || full
       }

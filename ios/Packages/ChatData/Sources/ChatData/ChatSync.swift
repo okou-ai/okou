@@ -35,6 +35,11 @@ public actor ChatSync {
   var connectorRead: (revision: Int, task: Task<Bool, Error>)?
   var connectorRevision = 0
   var loadedConnectorRevision = 0
+  var pendingChatThreadsFrontier: SyncFrontierStream?
+  var pendingProjectsFrontier: SyncFrontierStream?
+  var pendingArtifactsFrontier: (artifacts: SyncFrontierStream, favorites: SyncFrontierStream)?
+  var pendingConnectorsFrontier: (accounts: SyncFrontierStream, permissions: SyncFrontierStream)?
+  var pendingDevicesFrontier: SyncFrontierStream?
   private var indicatorState = ChatIndicatorCacheState()
   private var histories: [String: CachedHistory] = [:]
   private var readingHistories = Set<String>()
@@ -146,10 +151,37 @@ extension ChatSync {
   private func synchronizeThreadList(
     requirePersistence: Bool, reusing restored: ThreadListState? = nil
   ) async throws -> ThreadList {
+    let frontier = pendingChatThreadsFrontier
+    pendingChatThreadsFrontier = nil
     let cached = await readCachedThreadList(reusing: restored)
+    if frontier?.action == .upToDate, var cached {
+      let unavailable = await threadAbsences(confirmed: true)
+      return cached.list(
+        previouslyListed: cached.projection().ids,
+        observedEvents: Set(cached.events.map(\.id)),
+        deleted: cached.deletedThreadIDs,
+        unavailable: unavailable,
+        persisted: true)
+    }
     var state: ThreadListState
     let baseline: ChatCacheCursor?
-    if let cached {
+    var needsTail = true
+    if frontier?.action == .snapshot {
+      baseline = cached?.cursor ?? (try? await cache?.threadListCursor())
+      if let url = frontier?.url {
+        state = try await downloadThreadSnapshot(
+          url: url,
+          latestEventID: frontier?.latestEventId,
+          latestSeqID: frontier?.throughSeq.map(Int.init),
+          reusing: cached)
+        needsTail = frontier?.hasTail != false
+      } else if frontier?.hasTail == false {
+        state = try emptyThreadSnapshotState(reusing: cached)
+        needsTail = false
+      } else {
+        state = try await fetchThreadSnapshot()
+      }
+    } else if let cached {
       state = cached
       baseline = cached.cursor
     } else {
@@ -158,23 +190,23 @@ extension ChatSync {
       state = try await fetchThreadSnapshot()
     }
     let previousIDs = state.projection().ids
-    // With a long cached tail, check the snapshot first so one incremental read
-    // also covers events published while the snapshot request was in flight.
-    let checkedEarly = state.needsRebase
-    let candidate = checkedEarly ? try await snapshotForRebase(reusing: state) : nil
-    state = try await catchUpThreadEvents(state)
+    if needsTail {
+      // With a long cached tail, check the snapshot first so one incremental read
+      // also covers events published while the snapshot request was in flight.
+      let checkedEarly = state.needsRebase
+      let candidate = checkedEarly ? try await snapshotForRebase(reusing: state) : nil
+      state = try await catchUpThreadEvents(state)
+      if state.needsRebase {
+        // A tail that just crossed the threshold still needs a read after the check.
+        let next = checkedEarly ? candidate : try await snapshotForRebase(reusing: state)
+        if let next, next.replaced || !checkedEarly {
+          state = try await catchUpThreadEvents(next)
+        }
+      }
+    }
     // Observe deletions from the original cursor even when a new snapshot covers them.
     var eventIDs = Set(state.events.map(\.id))
     var deletedIDs = (cached?.deletedThreadIDs ?? []).union(state.deletedThreadIDs)
-    if state.needsRebase {
-      // A tail that just crossed the threshold still needs a read after the check.
-      let next = checkedEarly ? candidate : try await snapshotForRebase(reusing: state)
-      if let next, next.replaced || !checkedEarly {
-        state = try await catchUpThreadEvents(next)
-      }
-    }
-    eventIDs.formUnion(state.events.map(\.id))
-    deletedIDs.formUnion(state.deletedThreadIDs)
     var persisted = false
     do {
       persisted = try await persistThreadList(

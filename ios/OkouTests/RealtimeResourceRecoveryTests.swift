@@ -71,7 +71,7 @@ final class LiveWorkspaceTests: XCTestCase {
   func testHistoryCatchUpStartsOnceEvenWhenMemberDataIsAvailableFirst() async throws {
     try await connect()
     live.start()
-    XCTAssertEqual(changes, [.initialSubscriptions])
+    XCTAssertEqual(changes, [])
     XCTAssertTrue(live.hasContinuousSubscription)
     live.stop()
     XCTAssertFalse(live.hasContinuousSubscription)
@@ -84,7 +84,7 @@ final class LiveWorkspaceTests: XCTestCase {
     live.setForeground(true)
     await fulfillment(of: [visible], timeout: 3)
     XCTAssertTrue(live.hasContinuousSubscription)
-    XCTAssertEqual(changes, [.initialSubscriptions])
+    XCTAssertEqual(changes, [])
   }
 
   func testMemberPreferenceUpdateReachesTheNextChat() async throws {

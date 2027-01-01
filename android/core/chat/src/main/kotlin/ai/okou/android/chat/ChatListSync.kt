@@ -9,6 +9,7 @@ import ai.okou.android.api.generated.ChatEventsEventsItemVariant1Kind
 import ai.okou.android.api.generated.ChatSnapshot
 import ai.okou.android.api.generated.ChatSnapshotVariant1
 import ai.okou.android.api.generated.ChatSnapshotVariant2
+import ai.okou.android.api.generated.SyncFrontierStreamAction
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -32,6 +33,44 @@ class ChatListSync(
 
     suspend fun synchronize(cached: ChatCheckpoint?): Result =
         withContext(dispatcher) {
+            val frontier = service.takeChatThreadsFrontier()
+            if (frontier?.action == SyncFrontierStreamAction.UPTODATE && cached != null) {
+                cached.validate()
+                return@withContext Result(cached, changed = false)
+            }
+            if (frontier?.action == SyncFrontierStreamAction.SNAPSHOT) {
+                val url = frontier.url
+                if (url != null) {
+                    val cursor = ChatCursor(frontier.latestEventId, frontier.throughSeq ?: 0L)
+                    cursor.validate()
+                    val archive = service.chatArchive(url)
+                    val checkpoint =
+                        ChatCheckpoint(archive, cursor, emptyList(), cursor).also { it.validate() }
+                    if (frontier.hasTail == false) {
+                        return@withContext Result(
+                            checkpoint,
+                            changed = true,
+                            replacedSnapshot = true,
+                        )
+                    }
+                    return@withContext tail(
+                        checkpoint,
+                        fromSnapshot = true,
+                        confirmedSeqId = cached?.cursor?.seqId ?: 0,
+                    )
+                }
+                if (frontier.hasTail == false) {
+                    val empty =
+                        ChatCheckpoint(
+                                ChatArchive(emptyList()),
+                                ChatCursor(),
+                                emptyList(),
+                                ChatCursor(),
+                            )
+                            .also { it.validate() }
+                    return@withContext Result(empty, changed = true, replacedSnapshot = true)
+                }
+            }
             // Like Web, an empty cursor needs a fresh snapshot: the server may have
             // compacted creations since an earlier empty cache was written.
             val useCache = cached != null && cached.cursor.seqId > 0

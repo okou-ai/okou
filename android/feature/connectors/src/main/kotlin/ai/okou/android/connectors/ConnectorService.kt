@@ -2,6 +2,7 @@ package ai.okou.android.connectors
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.SyncFrontierStore
 import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.connectors.CompleteConnectorOauthRequest
@@ -23,8 +24,6 @@ import ai.okou.android.api.generated.connectors.ConnectorAccountInspectionResult
 import ai.okou.android.api.generated.connectors.ConnectorAccountInspectionResultsItemVariant1ReconnectReason
 import ai.okou.android.api.generated.connectors.ConnectorAccountInspectionResultsItemVariant1TargetVariant1
 import ai.okou.android.api.generated.connectors.ConnectorAccountInspectionResultsItemVariant1TargetVariant2
-import ai.okou.android.api.generated.connectors.ConnectorAccountPoliciesQueryVariant1
-import ai.okou.android.api.generated.connectors.ConnectorAccountPoliciesQueryVariant1Kind
 import ai.okou.android.api.generated.connectors.ConnectorAccountPoliciesQueryVariant2
 import ai.okou.android.api.generated.connectors.ConnectorAccountPoliciesQueryVariant2Kind
 import ai.okou.android.api.generated.connectors.ConnectorAccountPolicyRequest
@@ -609,9 +608,10 @@ internal sealed interface ConnectorDeviceResult {
 class ConnectorService(
     private val transport: ApiTransport,
     private val reverify: suspend () -> Unit,
+    frontier: SyncFrontierStore? = null,
 ) {
     private val service = transport.createService<ConnectorsApi>()
-    val directory = ConnectorDirectory { accountsSince, permissionsSince ->
+    val directory = ConnectorDirectory(frontier) { accountsSince, permissionsSince ->
         transport.read(service) { syncConnectors(it, accountsSince, permissionsSince) }
     }
     internal val firewall = ConnectorPermissionService(transport, service, reverify, directory)
@@ -626,14 +626,13 @@ class ConnectorService(
     }
 
     suspend fun connected(): Map<ConnectorTarget, ConnectedService> {
-        val local = directory.snapshot()?.overview()
+        val local = directory.snapshot().overview()
         val slugs =
-            local
-                ?.keys
-                ?.filterIsInstance<ConnectorTarget.Builtin>()
-                ?.map { it.slug }
-                ?.sorted()
-                ?.joinToString(",")
+            local.keys
+                .filterIsInstance<ConnectorTarget.Builtin>()
+                .map { it.slug }
+                .sorted()
+                .joinToString(",")
         val overview = transport.read(service) { memberConnectorOverview(it, slugs) }
         return overview
             .mapNotNull { entry ->
@@ -646,7 +645,7 @@ class ConnectorService(
                             ConnectorTarget.Custom(target.customConnectorId) to
                                 entry.customDirectoryEntry(target.customConnectorId)
                     }
-                if (key is ConnectorTarget.Builtin && local != null) {
+                if (key is ConnectorTarget.Builtin) {
                     val saved = local[key] ?: return@mapNotNull null
                     return@mapNotNull key to saved.copy(entry = directoryEntry)
                 }
@@ -802,6 +801,12 @@ class ConnectorService(
         onListStart: () -> Unit = {},
         onPoliciesUnavailable: () -> Unit = {},
     ): List<ConnectorSavedAccount> {
+        if (target is ConnectorTarget.Builtin) {
+            val local = directory.snapshot()
+            val policies = directory.policies(local, target.slug)
+            onListStart()
+            return checkedAccounts(local, target, policies)
+        }
         val policies =
             try {
                 accountPolicies(target)
@@ -812,24 +817,15 @@ class ConnectorService(
                 emptyMap()
             }
         onListStart()
-        if (target is ConnectorTarget.Builtin) {
-            val local = directory.snapshot()
-            if (local != null) {
-                checkedAccounts(local, target, policies)?.let {
-                    return it
-                }
-            }
-        }
         return accounts(target, policies)
     }
 
     // Only an opened account manager needs current scope and configuration checks.
-    // A response without setup is from a server predating directory inspection.
     private suspend fun checkedAccounts(
         local: ConnectorSyncPage,
         target: ConnectorTarget.Builtin,
         policies: Map<String, ConnectorMemberPolicy>,
-    ): List<ConnectorSavedAccount>? {
+    ): List<ConnectorSavedAccount> {
         val wireTarget =
             ConnectorAccountInspectionRequestSelectionsItemTargetVariant1(
                 ConnectorAccountInspectionRequestSelectionsItemTargetVariant1Kind.BUILTIN,
@@ -866,7 +862,7 @@ class ConnectorService(
                         ?.connectorSlug
                 if (slug != target.slug || row.id != item.connectionId)
                     throw ApiFailure.IncompatibleResponse()
-                val setup = item.setup ?: return null
+                val setup = item.setup ?: throw ApiFailure.IncompatibleResponse()
                 checked.add(
                     ConnectorSavedAccount(
                         row.id,
@@ -962,26 +958,17 @@ class ConnectorService(
     internal suspend fun accountPolicies(
         target: ConnectorTarget,
     ): Map<String, ConnectorMemberPolicy> {
-        if (target is ConnectorTarget.Builtin)
-            directory.policies(target.slug)?.let {
-                return it
-            }
+        if (target is ConnectorTarget.Builtin) {
+            return directory.policies(target.slug)
+        }
         return transport
             .read(service) {
                 connectorAccountPolicies(
                     it,
-                    when (target) {
-                        is ConnectorTarget.Builtin ->
-                            ConnectorAccountPoliciesQueryVariant1(
-                                ConnectorAccountPoliciesQueryVariant1Kind.BUILTIN,
-                                target.slug,
-                            )
-                        is ConnectorTarget.Custom ->
-                            ConnectorAccountPoliciesQueryVariant2(
-                                ConnectorAccountPoliciesQueryVariant2Kind.CUSTOM,
-                                target.id,
-                            )
-                    },
+                    ConnectorAccountPoliciesQueryVariant2(
+                        ConnectorAccountPoliciesQueryVariant2Kind.CUSTOM,
+                        target.id,
+                    ),
                 )
             }
             .associate { it.connectionId to memberPolicy(it.allowed, it.enabled, it.expiresAt) }

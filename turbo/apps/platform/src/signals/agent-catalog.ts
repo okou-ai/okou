@@ -299,6 +299,7 @@ export const setupLocalAgent$ = command(({ get, set }, signal: AbortSignal) => {
     signal,
   };
   set(directory$, directory);
+  set(refreshLocalAgents$);
   document.addEventListener(
     "visibilitychange",
     onDomEventFn(() => {
@@ -325,8 +326,7 @@ export const setupLocalAgent$ = command(({ get, set }, signal: AbortSignal) => {
   );
 });
 
-// Register realtime listeners after connection and let the single reconcile
-// perform the initial snapshot read without racing pre-attach startup.
+// Register realtime listeners for host changes without post-subscribe refetches.
 export const subscribeLocalAgents$ = command(({ set }, signal: AbortSignal) => {
   set(
     setAblyInvalidationLoop$,
@@ -337,14 +337,12 @@ export const subscribeLocalAgents$ = command(({ set }, signal: AbortSignal) => {
     },
     signal,
   );
-  // Both topics invalidate the same snapshot. Reconcile only once.
   set(
     setAblyInvalidationLoop$,
     {
       scope: "member",
       topic: "localAgentHostsChanged",
       invalidations: [refreshLocalAgents$],
-      reconcile: true,
     },
     signal,
   );

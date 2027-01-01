@@ -1,5 +1,11 @@
 import { command, computed, state } from "ccstate";
+import { array, number, object, string } from "zod";
+import type {
+  ArtifactDirectoryRow,
+  UserArtifactPage,
+} from "@okouai/api-contracts/contracts/artifact-sync";
 import { artifactSyncContract } from "@okouai/api-contracts/client/artifact-sync";
+import type { SyncFrontierStream } from "@okouai/api-contracts/contracts/sync-frontier";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
 import {
   replayArtifactPage,
@@ -12,10 +18,10 @@ import type {
   ArtifactSummary,
 } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { accept } from "../../lib/accept.ts";
+import { fetchStartupResource } from "../../lib/resource-fetch.ts";
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$, clerk$ } from "../auth.ts";
 import { canonicalProjectChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
-import type { UserArtifactPage } from "@okouai/api-contracts/contracts/artifact-sync";
 import {
   openArtifactCache,
   type FavoriteCheckpoint,
@@ -38,11 +44,27 @@ interface Owner {
   directory?: ArtifactDirectory;
   favorites?: FavoriteCheckpoint;
 }
+
+const r2ArtifactSnapshotSchema = object({
+  userId: string(),
+  orgId: string(),
+  throughSeq: number().int().nonnegative(),
+  rows: array(
+    object({
+      threadId: string().nullable(),
+      artifact: object({
+        id: string(),
+        title: string(),
+        createdAt: string(),
+      }).loose(),
+    }),
+  ),
+});
+
 const current$ = state<Owner | null>(null);
 const resetDirectory$ = resetSignal();
 const opening$ = state<{
   key: string | null;
-  member: Promise<boolean>;
   parent: AbortSignal;
   read: Promise<void>;
 } | null>(null);
@@ -53,6 +75,7 @@ const activeDirectoryId$ = computed((get) => {
     ? current.id
     : null;
 });
+
 export function replayFavorites(
   current: FavoriteCheckpoint | undefined,
   page: UserArtifactPage,
@@ -206,19 +229,22 @@ const openDirectory$ = command(async ({ get, set }, signal: AbortSignal) => {
     directory: stored,
     favorites,
   });
-  // Cold storage must hydrate immediately without waiting for realtime; warm
-  // caches let the post-attach reconcile perform the single delta sync.
-  if (!stored || favorites === undefined) {
-    set(reconcileDirectory$);
-  }
 });
 
-export const runArtifactDirectory$ = command(
-  async ({ get, set }, member: Promise<boolean>, parent: AbortSignal) => {
-    const authenticated = await member;
-    parent.throwIfAborted();
-    if (!authenticated) {
-      return;
+export const openArtifactDirectory$ = command(
+  async (
+    { get, set },
+    parent: AbortSignal,
+  ): Promise<{
+    readonly artifacts?: number;
+    readonly artifactFavorites?: number;
+  }> => {
+    const existing = get(current$);
+    if (existing && existing.id === get(activeDirectoryId$)) {
+      return {
+        artifacts: existing.directory?.throughSeq,
+        artifactFavorites: existing.favorites?.throughSeq,
+      };
     }
     const signal = set(resetDirectory$, parent);
     set(current$, null);
@@ -226,38 +252,129 @@ export const runArtifactDirectory$ = command(
     const opening = set(openDirectory$, signal);
     set(opening$, {
       key: get(authenticatedSessionKey$),
-      member,
       parent,
       read: opening,
     });
     await opening;
     signal.throwIfAborted();
-    if (!get(activeDirectoryId$)) {
+    const owner = get(current$);
+    if (!owner || owner.id !== get(activeDirectoryId$)) {
+      return {};
+    }
+    return {
+      artifacts: owner.directory?.throughSeq,
+      artifactFavorites: owner.favorites?.throughSeq,
+    };
+  },
+);
+
+const installArtifactSnapshotFromUrl$ = command(
+  async (
+    { get, set },
+    url: string,
+    expectedThroughSeq: number | undefined,
+    signal: AbortSignal,
+  ) => {
+    const owner = get(current$);
+    if (!owner || owner.id !== get(activeDirectoryId$)) {
       return;
     }
-    let subscribed = false;
-    using _fallback = {
-      [Symbol.dispose]() {
-        if (!subscribed && !signal.aborted) {
-          set(reconcileDirectory$);
-        }
-      },
+    const response = await fetchStartupResource(
+      url,
+      { resource: "snapshot", operation: "artifacts" },
+      signal,
+    );
+    if (!response.ok) {
+      throw new Error(`Artifact snapshot fetch failed: ${response.status}`);
+    }
+    const parsed = r2ArtifactSnapshotSchema.parse(await response.json());
+    signal.throwIfAborted();
+    if (
+      parsed.userId !== owner.scope.userId ||
+      parsed.orgId !== owner.scope.orgId ||
+      (expectedThroughSeq !== undefined &&
+        parsed.throughSeq !== expectedThroughSeq)
+    ) {
+      throw new Error("Mismatched artifact snapshot");
+    }
+    const snapshot: ArtifactDirectory = {
+      userId: parsed.userId,
+      orgId: parsed.orgId,
+      throughSeq: parsed.throughSeq,
+      rows: parsed.rows as unknown as ArtifactDirectoryRow[],
     };
-    // Reconcile also covers online and visibility changes before Ably attaches.
+    const saved = await owner.cache.save(owner.directory, snapshot);
+    signal.throwIfAborted();
+    const latest = get(current$);
+    if (latest && latest.id === owner.id) {
+      set(current$, { ...latest, directory: saved });
+    }
+  },
+);
+
+export const applyArtifactFrontier$ = command(
+  async (
+    { get, set },
+    frontier: {
+      readonly artifacts: SyncFrontierStream;
+      readonly artifactFavorites: SyncFrontierStream;
+    },
+    signal: AbortSignal,
+  ) => {
+    const owner = get(current$);
+    if (!owner || owner.id !== get(activeDirectoryId$)) {
+      return;
+    }
+    const { artifacts, artifactFavorites } = frontier;
+    if (
+      artifacts.action === "upToDate" &&
+      artifactFavorites.action === "upToDate" &&
+      owner.directory &&
+      owner.favorites !== undefined
+    ) {
+      return;
+    }
+    if (artifacts.action === "snapshot" && artifacts.url) {
+      const read = set(
+        installArtifactSnapshotFromUrl$,
+        artifacts.url,
+        artifacts.throughSeq,
+        signal,
+      );
+      if (!owner.directory) {
+        set(initialRead$, read);
+      }
+      await read;
+      signal.throwIfAborted();
+      const refreshed = get(current$);
+      if (
+        !artifacts.hasTail &&
+        artifactFavorites.action === "upToDate" &&
+        refreshed?.favorites !== undefined
+      ) {
+        return;
+      }
+    }
+    set(reconcileDirectory$);
+    await get(initialRead$);
+  },
+);
+
+export const subscribeArtifactDirectory$ = command(
+  async ({ set }, member: Promise<boolean>, parent: AbortSignal) => {
+    const authenticated = await member;
+    parent.throwIfAborted();
+    if (!authenticated) {
+      return;
+    }
     await set(
       waitAblyInvalidationLoopUntil$,
       {
         scope: "member",
         topic: artifactChangedTopic,
         invalidations: [reconcileDirectory$],
-        reconcile: true,
-        options: {
-          onSubscribed() {
-            subscribed = true;
-          },
-        },
       },
-      signal,
+      parent,
     );
   },
 );
@@ -275,7 +392,10 @@ export const retryDirectory$ = command(({ get, set }) => {
     !opening.parent.aborted
   ) {
     detach(
-      set(runArtifactDirectory$, opening.member, opening.parent),
+      (async () => {
+        await set(openArtifactDirectory$, opening.parent);
+        set(reconcileDirectory$);
+      })(),
       Reason.Daemon,
       "reopen artifact directory",
     );

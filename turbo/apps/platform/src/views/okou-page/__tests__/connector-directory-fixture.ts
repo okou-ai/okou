@@ -4,14 +4,6 @@ import {
 } from "@okouai/api-contracts/contracts/connector-sync";
 import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
 
-export function mockGatedConnectorSync(context: TestContext) {
-  context.mocks.api(connectorSyncContract.read, ({ respond }) => {
-    return respond(404, {
-      error: { code: "NOT_FOUND", message: "Sync unavailable" },
-    });
-  });
-}
-
 export function mockConnectorDirectory(
   context: TestContext,
   owner: Pick<ConnectorSyncPage, "userId" | "orgId">,

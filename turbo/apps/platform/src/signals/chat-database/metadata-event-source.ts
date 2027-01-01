@@ -6,6 +6,7 @@ import {
   projectSnapshotArchiveSchema,
 } from "@okouai/api-contracts/validators/projects";
 import { chatThreadSnapshotArchiveSchema } from "@okouai/api-contracts/validators/chat-threads";
+import type { SyncFrontierStream } from "@okouai/api-contracts/contracts/sync-frontier";
 import type { IDBPDatabase } from "idb";
 
 import { fetchStartupResource } from "../../lib/resource-fetch.ts";
@@ -32,6 +33,11 @@ export interface MetadataEventSource<
     getDb: () => Promise<IDBPDatabase>,
   ) => MetadataEventStores<TSnapshot, TEvent>;
   readonly snapshot: (signal: AbortSignal) => Promise<TSnapshot>;
+  readonly emptySnapshot: () => TSnapshot;
+  readonly snapshotFromFrontierUrl: (
+    frontier: SyncFrontierStream,
+    signal: AbortSignal,
+  ) => Promise<TSnapshot>;
   readonly events: (
     after: number | null,
     signal: AbortSignal,
@@ -76,6 +82,28 @@ export function createProjectEventSource(
       }
       const archive = await fetchStartupResource(
         response.body.url,
+        { resource: "snapshot", operation: "projects" },
+        signal,
+      );
+      if (!archive.ok) {
+        throw new ChatDatabaseHttpError(archive.status);
+      }
+      const snapshot = projectSnapshotArchiveSchema.parse(await archive.json());
+      signal.throwIfAborted();
+      return snapshot;
+    },
+    emptySnapshot() {
+      return { projects: [], latestEventId: null, latestSeqId: 0 };
+    },
+    async snapshotFromFrontierUrl(
+      frontier: SyncFrontierStream,
+      signal: AbortSignal,
+    ) {
+      if (!frontier.url) {
+        return { projects: [], latestEventId: null, latestSeqId: 0 };
+      }
+      const archive = await fetchStartupResource(
+        frontier.url,
         { resource: "snapshot", operation: "projects" },
         signal,
       );
@@ -140,6 +168,34 @@ export function createChatThreadEventSource(
         chatThreads: snapshot.chatThreads,
         latestEventId: response.body.latestEventId,
         latestSeqId: response.body.latestSeqId,
+      };
+    },
+    emptySnapshot() {
+      return { chatThreads: [], latestEventId: null, latestSeqId: null };
+    },
+    async snapshotFromFrontierUrl(
+      frontier: SyncFrontierStream,
+      signal: AbortSignal,
+    ) {
+      if (!frontier.url) {
+        return { chatThreads: [], latestEventId: null, latestSeqId: null };
+      }
+      const archive = await fetchStartupResource(
+        frontier.url,
+        { resource: "snapshot", operation: "chat_threads" },
+        signal,
+      );
+      if (!archive.ok) {
+        throw new ChatDatabaseHttpError(archive.status);
+      }
+      const snapshot = chatThreadSnapshotArchiveSchema.parse(
+        await archive.json(),
+      );
+      signal.throwIfAborted();
+      return {
+        chatThreads: snapshot.chatThreads,
+        latestEventId: frontier.latestEventId ?? null,
+        latestSeqId: frontier.throughSeq || null,
       };
     },
     async events(after: number | null, signal: AbortSignal) {

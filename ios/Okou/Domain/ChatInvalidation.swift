@@ -27,7 +27,6 @@ struct DraftVersion: Decodable, Hashable, Sendable {
 /// Realtime signals select durable reads; their payloads are never chat state.
 enum ChatInvalidation: Hashable, Sendable {
   case startup
-  case initialSubscriptions
   case foregroundResume
   case realtimeResume
   case realtimeGap
@@ -49,7 +48,7 @@ enum ChatInvalidation: Hashable, Sendable {
   case reconnected
 
   var requiresFullRefresh: Bool {
-    self == .startup || self == .initialSubscriptions || self == .reconnected
+    self == .startup || self == .reconnected
       || self == .foregroundResume || self == .realtimeGap
   }
 

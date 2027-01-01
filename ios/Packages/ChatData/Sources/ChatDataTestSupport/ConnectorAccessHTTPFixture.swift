@@ -29,6 +29,7 @@ public final class ConnectorAccessHTTPFixture: Sendable {
     public var defaultID: String? = FixtureData.accountID
     public var grants: [Grant] = []
     public var rejectPolicyOnce = false
+    var syncSeq = 1
     var policies: [String: Policy] = [:]
     var threadIDs: Set<String> = [FixtureData.threadID]
     public var requests: [URLRequest] = []
@@ -100,6 +101,7 @@ public final class ConnectorAccessHTTPFixture: Sendable {
     }
     let result = Policy(connectionId: id, allowed: allowed, enabled: allowed, expiresAt: expiry)
     state.policies[id] = result
+    state.syncSeq += 1
     return ChatHTTPResponse(body: try json(result))
   }
 
@@ -190,6 +192,7 @@ public final class ConnectorAccessHTTPFixture: Sendable {
             expiresAt: edit.action == "allow" && edit.expiresIn != "always"
               ? "2099-01-01T00:00:00.000Z" : nil))
       }
+      state.syncSeq += 1
     }
     return ChatHTTPResponse(
       body: "{\"target\":\(try json(target(state))),\"grants\":\(try json(state.grants))}")
@@ -249,6 +252,9 @@ public final class ConnectorAccessHTTPFixture: Sendable {
       kind: query.first { $0.name == "kind" }?.value ?? "",
       connectorSlug: query.first { $0.name == "connectorSlug" }?.value,
       customConnectorId: query.first { $0.name == "customConnectorId" }?.value)
+    if method == "GET", path == "/api/connector-sync" {
+      return try connectorSyncResponse(state: state)
+    }
     if method == "GET", path == "/api/connector-account-access" {
       return ChatHTTPResponse(body: "[\(try overview(state: state))]")
     }
@@ -259,6 +265,12 @@ public final class ConnectorAccessHTTPFixture: Sendable {
       )
     }
     if method == "GET", let response = catalogResponse(path: path) { return response }
+    if matchesChatRequest(
+      request, method: "POST", path: "/api/connector-accounts/inspect",
+      query: ["includeSetup": "true"])
+    {
+      return try inspectWithSetupResponse(request, state: state)
+    }
     if matchesChatRequest(request, method: "POST", path: "/api/connector-accounts/inspect") {
       try FixtureData.validateManagedInspection(request)
       return ChatHTTPResponse(body: FixtureData.managedInspection())
@@ -283,6 +295,7 @@ public final class ConnectorAccessHTTPFixture: Sendable {
       state.accountIDs.append(FixtureData.accountID)
       state.enabled[FixtureData.accountID] = true
       repairDefault(&state)
+      state.syncSeq += 1
       return ChatHTTPResponse(body: "{\"connectionId\":\"\(FixtureData.accountID)\"}")
     }
     if path == "/api/connector-permissions" {
@@ -331,5 +344,86 @@ public final class ConnectorAccessHTTPFixture: Sendable {
         return nil
       }
     }
+  }
+
+  private static func connectorSyncResponse(state: State) throws -> ChatHTTPResponse {
+    if state.custom {
+      let empty = #"{"throughSeq":0,"reset":true,"upserts":[],"deletes":[]}"#
+      return ChatHTTPResponse(
+        body: """
+          {"userId":"\(ChatHTTPFixture.userID)","orgId":"\(ChatHTTPFixture.workspaceID)",
+          "accounts":\(empty),"permissions":\(empty)}
+          """)
+    }
+    let accountRows = state.accountIDs.enumerated().map { index, id -> [String: Any] in
+      let item = policy(id, state: state)
+      return [
+        "id": id,
+        "connectorSlug": "slack",
+        "displayName": id == FixtureData.accountID ? "Work account" : "Personal account",
+        "isDefault": state.defaultID == id,
+        "chatAccessAllowed": item.allowed,
+        "chatAccessExpiresAt": item.expiresAt as Any? ?? NSNull(),
+        "createdAt": String(format: "2026-01-%02d", index + 1)
+      ]
+    }
+    let grantRows = state.grants.map { grant -> [String: Any] in
+      [
+        "id": grant.permission,
+        "connectorSlug": "slack",
+        "permission": grant.permission,
+        "action": grant.action,
+        "expiresAt": grant.expiresAt as Any? ?? NSNull()
+      ]
+    }
+    let payload: [String: Any] = [
+      "userId": ChatHTTPFixture.userID,
+      "orgId": ChatHTTPFixture.workspaceID,
+      "accounts": [
+        "throughSeq": state.syncSeq,
+        "reset": true,
+        "upserts": accountRows,
+        "deletes": []
+      ],
+      "permissions": [
+        "throughSeq": state.syncSeq,
+        "reset": true,
+        "upserts": grantRows,
+        "deletes": []
+      ]
+    ]
+    return ChatHTTPResponse(body: try JSONSerialization.string(withJSONObject: payload))
+  }
+
+  private static func inspectWithSetupResponse(
+    _ request: URLRequest, state: State
+  ) throws -> ChatHTTPResponse {
+    struct Selection: Decodable {
+      let connectionId: String
+      let target: Target
+    }
+    struct Body: Decodable { let selections: [Selection] }
+    let body = try JSONDecoder().decode(Body.self, from: chatRequestBody(request))
+    let results = body.selections.map { selection -> [String: Any] in
+      var targetObj: [String: Any] = ["kind": selection.target.kind]
+      if let slug = selection.target.connectorSlug { targetObj["connectorSlug"] = slug }
+      if let id = selection.target.customConnectorId { targetObj["customConnectorId"] = id }
+      guard state.accountIDs.contains(selection.connectionId) else {
+        return [
+          "kind": "unavailable",
+          "connectionId": selection.connectionId,
+          "target": targetObj
+        ]
+      }
+      return [
+        "kind": "available",
+        "connectionId": selection.connectionId,
+        "target": targetObj,
+        "authMethod": "oauth",
+        "connectionStatus": "connected",
+        "setup": ["scopeMismatch": false]
+      ]
+    }
+    return ChatHTTPResponse(body: try JSONSerialization.string(withJSONObject: ["results": results]))
   }
 }

@@ -134,7 +134,6 @@ final class RealtimeService {
         @unknown default: connectionAvailability = .connecting
         }
         if state == .connected {
-          if !initialSubscriptionsReported { catchUpPending = true }
           if restored, initialSubscriptionsReported { transportRecoveryPending = true }
           reconcilePresence()
         }
@@ -166,8 +165,9 @@ final class RealtimeService {
             channelAvailability[name] = .unavailable
           @unknown default: channelAvailability[name] = .unavailable
           }
-          // This also covers SDK updates when an attached channel loses continuity.
-          if continuityLost { catchUpPending = true }
+          // This also covers SDK updates when an attached channel loses continuity
+          // after initial startup subscriptions are established.
+          if continuityLost && initialSubscriptionsReported { catchUpPending = true }
           reportAvailability()
           recover(from: failure)
         }
@@ -230,15 +230,14 @@ final class RealtimeService {
     let unavailable = channelAvailability.values.contains(.unavailable)
     // Register the recovery intent before releasing model readers through onConnection.
     if connectionAvailability == .connected, attached || unavailable {
-      if catchUpPending {
+      if attached, !initialSubscriptionsReported {
+        initialSubscriptionsReported = true
         catchUpPending = false
         transportRecoveryPending = false
-        if attached, !initialSubscriptionsReported {
-          initialSubscriptionsReported = true
-          onChange(.initialSubscriptions)
-        } else {
-          onChange(initialSubscriptionsReported ? .realtimeGap : .reconnected)
-        }
+      } else if catchUpPending {
+        catchUpPending = false
+        transportRecoveryPending = false
+        onChange(initialSubscriptionsReported ? .realtimeGap : .reconnected)
       } else if transportRecoveryPending {
         transportRecoveryPending = false
         onChange(.realtimeResume)

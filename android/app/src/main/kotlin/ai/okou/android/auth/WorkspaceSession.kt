@@ -6,11 +6,14 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.SignedTransferClient
+import ai.okou.android.api.SyncFrontierCursors
+import ai.okou.android.api.SyncFrontierStore
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.OrgMembersMembersItemRole
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.RelatedCommunicatingChatsItemsItemStatus
 import ai.okou.android.api.generated.RelatedCreatedChatsItemsItemStatus
+import ai.okou.android.api.generated.SyncFrontierResponse
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactService
 import ai.okou.android.artifacts.ArtifactWorkspaceResources
@@ -115,6 +118,11 @@ interface WorkspaceSession : Closeable {
     val thisPhone: ThisPhone?
         get() = null
 
+    val syncFrontierStore: SyncFrontierStore?
+        get() = null
+
+    suspend fun readSyncFrontier(cursors: SyncFrontierCursors): SyncFrontierResponse? = null
+
     suspend fun organization(): Organization
 
     /**
@@ -151,6 +159,10 @@ class CanonicalWorkspaceSession(
             isTestLab = isTestLab,
         )
     private val api = ApiClient(transport)
+    override val syncFrontierStore = SyncFrontierStore()
+
+    override suspend fun readSyncFrontier(cursors: SyncFrontierCursors): SyncFrontierResponse =
+        api.syncFrontier(cursors)
     override val settings =
         CanonicalWorkspaceSettingsService(
             transport,
@@ -179,7 +191,7 @@ class CanonicalWorkspaceSession(
         )
     }
 
-    override val connectors = ConnectorService(transport, api::reverify)
+    override val connectors = ConnectorService(transport, api::reverify, syncFrontierStore)
     override val workflowService = WorkflowService(transport)
     override val conversationActions =
         WorkspaceConversationActionService(
@@ -248,7 +260,8 @@ class CanonicalWorkspaceSession(
     private val hostVisibilityRegistration = hostVisibility?.attach(thisPhone::onBackgrounded)
 
     private val transfers = SignedTransferClient(allowLoopbackCleartext = BuildConfig.DEBUG)
-    override val chatList: ChatListService = CanonicalChatListService(api, transfers)
+    override val chatList: ChatListService =
+        CanonicalChatListService(api, transfers, syncFrontierStore)
     private val conversationService =
         CanonicalConversationService(api, transfers, chatList, responseFeedback)
     override val conversation: RunControlService = conversationService
@@ -320,6 +333,7 @@ class CanonicalWorkspaceSession(
             parseMarkdown = { text ->
                 ArtifactMarkdownDocument(text) { markdownTimeFormat(imageContext()) }
             },
+            frontier = syncFrontierStore,
         )
 
     override val composer =
