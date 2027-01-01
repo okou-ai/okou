@@ -311,10 +311,9 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
                 val connected = saved.connectorCatalog(ConnectorDirectoryScope.Connected, null, "")
                 assertTrue(connected.pending)
                 assertNull(connected.sections)
-                val failed =
-                    saved.copy(
-                        connected = saved.connected.copy(failure = ConnectorReadFailure.Network),
-                    )
+                val directory = saved.accountDirectory
+                val failure = directory.overview.copy(failure = ConnectorReadFailure.Network)
+                val failed = saved.copy(accountDirectory = directory.copy(overview = failure))
                 assertNull(failed.directoryAccounts(target))
                 assertNull(
                     failed.connectorCatalog(ConnectorDirectoryScope.Connected, null, "").sections,
