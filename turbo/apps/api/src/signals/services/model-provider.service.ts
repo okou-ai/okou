@@ -25,11 +25,9 @@ import {
 
 import type { SupportedFramework } from "@okouai/core/frameworks";
 import type { ResolvedModelProviderEnvironment } from "./agent-run-contracts";
-import {
-  compileModelRuntime,
-  type ModelCredentialValues,
-} from "./execution-model-runtime";
+import { compileModelEnvironment } from "./execution-model-runtime";
 import type { ModelSourceSnapshot } from "./execution-model-source.service";
+
 export const deleteUserModelProvider$ = command(
   async (
     { set },
@@ -54,151 +52,62 @@ export const deleteUserModelProvider$ = command(
   },
 );
 
+/** Check stored references only. The firewall resolves credentials at egress. */
 function modelCredentialsAreUsable(
   source: ModelSourceSnapshot,
   type: ModelProviderType,
-  credentials: ModelCredentialValues,
 ): boolean {
+  function hasSecret(name: string) {
+    return source.credentials.some((credential) => {
+      return credential.kind === "secret-reference" && credential.name === name;
+    });
+  }
   if (hasAuthMethods(type)) {
     const method = source.configuration.authMethod;
     const rules = method ? getSecretsForAuthMethod(type, method) : undefined;
     return (
       rules !== undefined &&
       Object.entries(rules).every(([name, rule]) => {
-        return !rule.required || !!credentials[name];
+        return !rule.required || hasSecret(name);
       })
     );
   }
   const name = getSecretNameForType(type);
-  return name !== undefined && name !== null && !!credentials[name]?.trim();
+  return name !== undefined && hasSecret(name);
 }
 
-/**
- * Firewall-resolved credentials: each stored secret's runtime reference. A
- * missing secret row yields no reference, so the usability check rejects the
- * source as unavailable (fail-closed).
- */
-function deferredCredentialReferences(
-  source: ModelSourceSnapshot,
-): ModelCredentialValues {
-  const values: Record<string, string> = {};
-  for (const credential of source.credentials) {
-    if (credential.kind === "secret-reference") {
-      values[credential.name] = `\${{ secrets.${credential.name} }}`;
-    }
-  }
-  return values;
-}
-
-/**
- * A ChatGPT account's credentials stay server-side: firewall auth resolves
- * its stored token rows by name, so only rows of its own auth method become
- * references. Native workspace routing uses the same account's captured
- * identity after all required credential references have been checked.
- */
-function codexAccountCredentialReferences(
-  source: ModelSourceSnapshot,
-): ModelCredentialValues | null {
-  const method = source.configuration.authMethod;
-  const rules = method
-    ? getSecretsForAuthMethod("codex-oauth-token", method)
-    : undefined;
-  if (!rules) {
-    return null;
-  }
-  const own = {
-    ...source,
-    credentials: source.credentials.filter((credential) => {
-      return credential.name in rules;
-    }),
-  };
-  return deferredCredentialReferences(own);
-}
-
-/** Exact subscription account source → secret references → runtime. */
 export function prepareSubscriptionModelEnvironment(
   source: ModelSourceSnapshot,
   selectedModel: string,
-  options: {
-    readonly userId: string;
-    readonly sourceId: string;
-    readonly upstreamModel: string;
-  },
+  upstreamModel: string,
 ): ResolvedModelProviderEnvironment | null {
-  const { upstreamModel, userId, sourceId } = options;
   const type = source.configuration.providerType;
   if (
     source.identity.kind !== "member" ||
-    !isPersonalSubscriptionProviderType(type)
+    !isPersonalSubscriptionProviderType(type) ||
+    !modelCredentialsAreUsable(source, type)
   ) {
     return null;
   }
-  const accountId = source.identity.accountId;
-  // Subscription tokens stay in storage for Firewall injection; preparation
-  // only carries references for the account's existing secret rows.
-  let credentials =
-    type === "codex-oauth-token"
-      ? codexAccountCredentialReferences(source)
-      : deferredCredentialReferences(source);
-  if (!credentials) {
-    return null;
-  }
-  if (!modelCredentialsAreUsable(source, type, credentials)) {
-    return null;
-  }
-  if (type === "codex-oauth-token") {
-    const identity = source.identity.externalAccountId;
-    if (!identity) {
-      throw new Error("Codex account routing identity is missing");
-    }
-    credentials = { ...credentials, CHATGPT_ACCOUNT_ID: identity };
-  }
-  const compiled = compileModelRuntime({
+  const environment = compileModelEnvironment({
     source,
     selection: { kind: "subscription", selectedModel, upstreamModel },
-    credentials,
   });
-  const names = compiled.secretNames;
-  const sourceUserId = userId;
-  const environment = { ...compiled.environment };
   const codexRuntimeConfig = resolveModelProviderCodexRuntimeConfig({
     type,
-    logicalModel: compiled.selectedModel,
-    runtimeModel: compiled.upstreamModel,
+    logicalModel: selectedModel,
+    runtimeModel: upstreamModel,
     environment,
   });
   return {
-    id: sourceId,
-    subscriptionAccountId: accountId,
+    subscriptionAccountId: source.identity.accountId,
     ...(source.identity.codexMemberDigest
       ? { codexMemberDigest: source.identity.codexMemberDigest }
       : {}),
     type,
-    credentialOwner: "member",
     environment,
-    selectedModel: compiled.selectedModel,
-    upstreamModel: compiled.upstreamModel,
-    ...(source.configuration.authMethod
-      ? { authMethod: source.configuration.authMethod }
-      : {}),
-    secretConnectorMap: Object.fromEntries(
-      names.map((name) => {
-        return [name, type];
-      }),
-    ),
-    secretConnectorMetadataMap: Object.fromEntries(
-      names.map((name) => {
-        return [
-          name,
-          {
-            sourceType: "model-provider" as const,
-            sourceUserId,
-            sourceId: accountId,
-            metadataKey: type,
-          },
-        ];
-      }),
-    ),
+    selectedModel,
+    upstreamModel,
     ...(codexRuntimeConfig ? { codexRuntimeConfig } : {}),
   };
 }
@@ -227,7 +136,7 @@ export function prepareManagedModelEnvironment(
   ) {
     return null;
   }
-  const compiled = compileModelRuntime({
+  const environment = compileModelEnvironment({
     source,
     selection: {
       kind: "built-in",
@@ -236,9 +145,7 @@ export function prepareManagedModelEnvironment(
       upstreamModel: route.upstreamModel,
       modelKeyId: route.modelKeyId,
     },
-    credentials: {},
   });
-  const environment = { ...compiled.environment };
   const codexRuntimeConfig = resolveModelProviderCodexRuntimeConfig({
     type: route.providerType,
     logicalModel: route.selectedModel,
@@ -246,14 +153,13 @@ export function prepareManagedModelEnvironment(
     environment,
   });
   return {
-    id: null,
+    subscriptionAccountId: null,
     type: "built-in",
-    credentialOwner: "builtin",
     concreteType: route.providerType,
     environment,
-    selectedModel: compiled.selectedModel,
+    selectedModel: route.selectedModel,
     builtInModelRuntimeRoute: route,
-    upstreamModel: compiled.upstreamModel,
+    upstreamModel: route.upstreamModel,
     ...(codexRuntimeConfig ? { codexRuntimeConfig } : {}),
   };
 }

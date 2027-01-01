@@ -68,10 +68,13 @@ compatibility gate may still be needed between shared releases. The
 [Registry publication check](verify-registry-publisher-cutover.sh) has its
 own [archive reader requirement](../../rollback-floors/registry-archive-reader).
 
-The [UserArtifact API requirement](../../rollback-floors/user-artifact-api)
-applies only to the API target. Web and Android request a favorites checkpoint
-alongside the personal directory. They require API 3.142.0 or later, starting
-with [#61763](https://github.com/okou-ai/okou/pull/61763). Earlier writers
-capture favorite changes but cannot serve the requested replay. Keep the
-older list and status endpoints available for installed clients and the CLI.
-Retire this check once the shared floor includes the required API.
+The [API and Runner floor](../../rollback-floors/api-runner) is
+[release #62036](https://github.com/okou-ai/okou/pull/62036) (API 4.5.7,
+Runner 0.288.59). Both artifacts must support personal subscriptions without
+connector mappings. The API resolves the active Run's account and the Runner
+attributes usage from its Run identity. This floor also covers the
+[UserArtifact favorites replay requirement](https://github.com/okou-ai/okou/pull/61763)
+for Web and Android. App-only rollback still uses the shared floor.
+
+Advance the paired floor only to a verified API and Runner release. Retire
+it once the shared floor includes both requirements.

@@ -69,7 +69,7 @@ function executionPlatform({ run, facts }: ExecutionInput) {
   const framework = run.framework;
   const integration = facts.integration;
   const provider = facts.modelProvider;
-  if (provider.type === "antigravity" && !provider.id) {
+  if (provider.type === "antigravity" && !provider.subscriptionAccountId) {
     throw new Error("An Antigravity run requires its member account");
   }
   return {

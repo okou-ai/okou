@@ -40,19 +40,6 @@ if [ -z "$release_tags" ]; then
   fail "Target commit has no release tags: ${TARGET_COMMIT}"
 fi
 
-floor=$(git show "$policy_main:.github/rollback-floors/production") || fail "Cannot read the production rollback floor from main."
-if [[ ! "$floor" =~ ^[0-9a-f]{40}$ ]] || [[ "$(git cat-file -t "$floor")" != commit ]]; then
-  fail "Invalid production rollback floor."
-fi
-git merge-base --is-ancestor "$floor" "$TARGET_COMMIT" || fail "API target predates the production rollback floor ($floor)."
-
-# A favorite written without its event is invisible to existing cursors.
-artifact_floor=$(git show "$policy_main:.github/rollback-floors/user-artifact-api") || fail "Cannot read the UserArtifact API requirement from main."
-if [[ ! "$artifact_floor" =~ ^[0-9a-f]{40}$ ]] || [[ "$(git cat-file -t "$artifact_floor")" != commit ]]; then
-  fail "Invalid UserArtifact API requirement."
-fi
-git merge-base --is-ancestor "$artifact_floor" "$TARGET_COMMIT" || fail "API target predates UserArtifact replay ($artifact_floor)."
-
 # A newer API may still reference an older Runner release.
 # shellcheck source=../runner/runner-image-target.sh
 . "${script_dir}/../runner/runner-image-target.sh"
@@ -68,7 +55,16 @@ runner_tag_commit=$(git rev-parse --verify "refs/tags/$runner_tag^{commit}") || 
 if ! git merge-base --is-ancestor "$runner_tag_commit" "$TARGET_COMMIT"; then
   fail "Runner release ${runner_tag} is not reachable from ${TARGET_COMMIT}."
 fi
-git merge-base --is-ancestor "$floor" "$runner_tag_commit" || fail "Runner release ${runner_tag} predates the production rollback floor ($floor)."
+
+# A rollback can replace either component first. Both must read live Runs.
+for policy in production api-runner; do
+  floor=$(git show "$policy_main:.github/rollback-floors/$policy") || fail "Cannot read the $policy rollback floor from main."
+  if [[ ! "$floor" =~ ^[0-9a-f]{40}$ ]] || [[ "$(git cat-file -t "$floor")" != commit ]]; then
+    fail "Invalid $policy rollback floor."
+  fi
+  git merge-base --is-ancestor "$floor" "$TARGET_COMMIT" || fail "API target predates the $policy rollback floor ($floor)."
+  git merge-base --is-ancestor "$floor" "$runner_tag_commit" || fail "Runner release ${runner_tag} predates the $policy rollback floor ($floor)."
+done
 
 runner_matrix=$("${script_dir}/../runner/runner-host-architecture-groups.sh" target-matrix)
 runner_group_count=$(jq -r 'length' <<<"$runner_matrix")

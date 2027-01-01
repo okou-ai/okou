@@ -272,9 +272,9 @@ describe("CHAT-02: failed chat callbacks", () => {
         status: "failed",
         failureReason: "invalid_credentials",
       });
-      expect(reads.execution.secretConnectorMap).toMatchObject({
-        CLAUDE_CODE_OAUTH_TOKEN: "claude-code-oauth-token",
-      });
+      expect(reads.execution.subscriptionUsageIdentity.providerType).toBe(
+        "claude-code-oauth-token",
+      );
     },
   );
 
@@ -299,9 +299,9 @@ describe("CHAT-02: failed chat callbacks", () => {
         status: "failed",
         failureReason: "reconnect_required",
       });
-      expect(reads.execution.secretConnectorMap).toMatchObject({
-        CLAUDE_CODE_OAUTH_TOKEN: "claude-code-oauth-token",
-      });
+      expect(reads.execution.subscriptionUsageIdentity.providerType).toBe(
+        "claude-code-oauth-token",
+      );
       const { owner } = reads;
       createRouteMocks(context).clerk.session(
         owner.actor.userId,
@@ -387,9 +387,9 @@ describe("CHAT-02: failed chat callbacks", () => {
         status: "failed",
         failureReason: "usage_limit",
       });
-      expect(reads.execution.secretConnectorMap).toMatchObject({
-        CHATGPT_ACCESS_TOKEN: "codex-oauth-token",
-      });
+      expect(reads.execution.subscriptionUsageIdentity.providerType).toBe(
+        "codex-oauth-token",
+      );
       expect(reads.execution.environment?.OPENAI_MODEL).toBe("gpt-6-astra");
     },
   );

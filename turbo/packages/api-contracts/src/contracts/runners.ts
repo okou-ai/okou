@@ -651,11 +651,9 @@ const preparedExecutionContextObjectSchema = object({
   // Original Run vars travel in the admitted launch and merge during execution preparation.
   vars: record(string(), string()).nullable(),
   continueSession: boolean(),
-  // Maps firewall auth secret env aliases (the `NAME` in `${{ secrets.NAME }}`) to
-  // their connector or provider owner. Keys are env aliases, not storage secret names.
+  // Maps firewall secret aliases to connectors. Personal subscriptions use the Run account.
   secretConnectorMap: record(string(), string()).nullable(),
-  // Same keys as secretConnectorMap; adds source details when the owner alone
-  // is not enough to locate access storage (for example, personal model providers).
+  // Same aliases, with the exact connector account or platform source.
   secretConnectorMetadataMap: secretConnectorMetadataMapSchema.nullable(),
   // Preview evaluation escape hatch: bypass preview mock CLIs and use the real
   // agent runtime.
@@ -744,11 +742,9 @@ const executionContextObjectSchema = object({
   environment: record(string(), string()).nullable(),
   platformEnvironment: record(string(), string()),
   continueSession: boolean(),
-  // Maps firewall auth secret env aliases (the `NAME` in `${{ secrets.NAME }}`) to
-  // their connector or provider owner. Keys are env aliases, not storage secret names.
+  // Maps firewall secret aliases to connectors. Personal subscriptions use the Run account.
   secretConnectorMap: record(string(), string()).nullable().optional(),
-  // Same keys as secretConnectorMap; adds source details when the owner alone
-  // is not enough to locate access storage (for example, personal model providers).
+  // Same aliases, with the exact connector account or platform source.
   secretConnectorMetadataMap: secretConnectorMetadataMapSchema
     .nullable()
     .optional(),

@@ -144,7 +144,6 @@ export function modelProviderPermissionManifest(
   const firewalls = [firewall];
   if (
     providerType === "claude-code-oauth-token" &&
-    modelProvider.credentialOwner === "member" &&
     modelProvider.subscriptionAccountId
   ) {
     firewalls.push(CLAUDE_CODE_USAGE_FIREWALL);

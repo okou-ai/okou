@@ -112,14 +112,12 @@ export async function completeDirectRunPreparation(
     preparedContext: context,
     networkPolicyInputs: prepared.networkPolicyInputs,
     contentBundles: publication.contentBundles,
-    subscriptionAccount:
-      facts.modelProvider.credentialOwner === "member" &&
-      facts.modelProvider.subscriptionAccountId
-        ? {
-            providerType: facts.modelProvider.type,
-            accountId: facts.modelProvider.subscriptionAccountId,
-          }
-        : undefined,
+    subscriptionAccount: facts.modelProvider.subscriptionAccountId
+      ? {
+          providerType: facts.modelProvider.type,
+          accountId: facts.modelProvider.subscriptionAccountId,
+        }
+      : undefined,
   });
   return {
     cachePublication: {

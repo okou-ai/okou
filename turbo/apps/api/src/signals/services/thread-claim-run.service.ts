@@ -2803,7 +2803,10 @@ interface ThreadRunPersistenceContext {
   readonly launchSnapshot: AgentRunLaunchSnapshotV5;
   readonly modelProvider: Pick<
     ResolvedModelProviderEnvironment,
-    "id" | "type" | "builtInModelRuntimeRoute" | "upstreamModel"
+    | "subscriptionAccountId"
+    | "type"
+    | "builtInModelRuntimeRoute"
+    | "upstreamModel"
   >;
 }
 
@@ -2868,7 +2871,7 @@ function launchRunMetadataValues(args: LaunchRunRowsArgs): RunMetadataValues {
   const exactSubscriptionId = isPersonalSubscriptionProviderType(
     args.modelProvider.type,
   )
-    ? args.modelProvider.id
+    ? args.modelProvider.subscriptionAccountId
     : undefined;
   return normalizeRunMetadata({
     triggerSource: args.content.triggerSource,
