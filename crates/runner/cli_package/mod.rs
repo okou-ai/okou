@@ -4,16 +4,48 @@ use std::io::{self, Read};
 use std::path::{Component, Path};
 
 use flate2::read::MultiGzDecoder;
-use guest_contracts::okou_cli::{
-    InstalledOkouCli, OKOU_CLI_INSTALLED_MANIFEST_SCHEMA_VERSION, OkouCliInstalledPackage,
-    OkouCliVersions,
-};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+const OKOU_CLI_LIB_ROOT: &str = "/usr/local/lib/okou-cli";
+const OKOU_CLI_INSTALLED_MANIFEST_SCHEMA_VERSION: u32 = 1;
 const MAX_PACKAGE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_ARCHIVE_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_METADATA_BYTES: u64 = 16 * 1024;
+
+/// Build-time wire mirror of `guest_contracts::okou_cli::OkouCliVersions`.
+/// Verified for exact round-trip compatibility by `cli_package_build` tests.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct OkouCliVersions {
+    pub(crate) cli: String,
+    pub(crate) pi_agent_runtime: String,
+    pub(crate) pi_sdk: String,
+}
+
+/// Build-time wire mirror of `guest_contracts::okou_cli::OkouCliInstalledPackage`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct OkouCliInstalledPackage {
+    pub(crate) sha256: String,
+    pub(crate) size: u64,
+}
+
+/// Build-time wire mirror of `guest_contracts::okou_cli::InstalledOkouCli`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct InstalledOkouCli {
+    pub(crate) schema_version: u32,
+    pub(crate) versions: OkouCliVersions,
+    pub(crate) package: OkouCliInstalledPackage,
+    pub(crate) entrypoint: String,
+}
+
+impl InstalledOkouCli {
+    fn entrypoint_for(cli_version: &str) -> String {
+        format!("{OKOU_CLI_LIB_ROOT}/{cli_version}/okou.js")
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
