@@ -769,6 +769,7 @@ const webhookSubscriptionUsageBodySchema = object({
     "codex_reset_credits",
     "antigravity_load_code_assist",
     "antigravity_quota_summary",
+    "grok_usage",
   ]),
   observedAtMs: number().int().positive().max(Number.MAX_SAFE_INTEGER),
   httpStatus: number().int().min(100).max(599),

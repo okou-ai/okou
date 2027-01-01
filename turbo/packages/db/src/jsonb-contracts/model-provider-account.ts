@@ -21,6 +21,8 @@ export interface SharedSubscriptionUsage {
   readonly profileObservedAtMs?: number;
   readonly usageRetryAfterMs?: number;
   readonly subscriptionUsage?: ModelProviderResponse["subscriptionUsage"];
+  // Grok reports one allowance. Its period and reset use the shared columns.
+  readonly grokUsedPercent?: number | null;
   readonly subscriptionCredits?: ModelProviderResponse["subscriptionCredits"];
   readonly subscriptionResetCredits?: number | null;
   readonly subscriptionResetCreditsNextExpiresAt?: string | null;

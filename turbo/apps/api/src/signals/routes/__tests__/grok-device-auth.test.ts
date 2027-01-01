@@ -17,6 +17,8 @@ import {
 import { createDeferredPromise } from "../../utils";
 import { grokDeviceAuthRoutes } from "../model-provider-device-auth";
 import { captureAblyPublications } from "./helpers/ably-publications";
+import { createBddApi } from "./helpers/api-bdd";
+import { createRunsApi } from "./helpers/api-bdd-runs";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -92,8 +94,11 @@ function setup() {
         [FeatureSwitchKey.GrokSubscription]: enabled,
       });
     },
-    async list() {
-      const result = await accept(subscriptions.list({ headers }), [200]);
+    async list(authorization: string = headers.authorization) {
+      const result = await accept(
+        subscriptions.list({ headers: { authorization } }),
+        [200],
+      );
       return result.body;
     },
     async start(accountId?: string) {
@@ -167,7 +172,14 @@ test("grok-device-auth-001 requires opt-in for add and keeps secrets out of the 
   await expect(fixture.list()).resolves.toStrictEqual({
     subscriptions: [],
     grokAccounts: [
-      { id: expect.any(String), isActive: true, label: "first@example.com" },
+      {
+        id: expect.any(String),
+        isActive: true,
+        label: "first@example.com",
+        needsReconnect: false,
+        planType: null,
+        subscriptionUsage: null,
+      },
     ],
   });
   const models = setupApp({ context, routes: meModelProvidersListRoutes })(
@@ -229,7 +241,10 @@ test("grok-device-auth-003 keeps accounts manageable when off and ties reconnect
     [204],
   );
   const selected = (await fixture.list()).grokAccounts;
-  expect(selected?.[0]).toMatchObject({ id: second.id, isActive: true });
+  expect(selected).toStrictEqual([
+    { ...second, isActive: true },
+    { ...first, isActive: false },
+  ]);
   const { sessionToken } = await fixture.start(second.id);
   mockNow(now() + 2000);
   await accept(
@@ -396,7 +411,14 @@ test("grok-device-auth-008 displays the verified subject instead of an unverifie
   );
   await fixture.connect("verified-subject");
   expect((await fixture.list()).grokAccounts).toStrictEqual([
-    { id: expect.any(String), isActive: true, label: "verified-subject" },
+    {
+      id: expect.any(String),
+      isActive: true,
+      label: "verified-subject",
+      needsReconnect: false,
+      planType: null,
+      subscriptionUsage: null,
+    },
   ]);
 });
 
@@ -438,8 +460,14 @@ test("grok-device-auth-009 isolates an existing grant by member and workspace", 
       [404],
     );
   }
-  clerk.session(member.userId, member.orgId);
+  const bdd = createBddApi(context);
+  const owner = bdd.user(member);
+  bdd.authenticate(owner);
   await expect(fixture.list()).resolves.toStrictEqual(original);
+  const { token } = await createRunsApi(context).createCliToken(owner);
+  await expect(fixture.list(`Bearer ${token}`)).resolves.toStrictEqual({
+    subscriptions: [],
+  });
   expect(fixture.requests).toHaveLength(1);
 });
 

@@ -713,10 +713,46 @@ data class RecoverySubscriptionsSubscriptionsItem(
 )
 
 @Serializable
+enum class RecoverySubscriptionsGrokAccountsItemSubscriptionUsagePeriod {
+    @SerialName("weekly") WEEKLY,
+    @SerialName("monthly") MONTHLY,
+}
+
+@Serializable
+data class RecoverySubscriptionsGrokAccountsItemSubscriptionUsage(
+    val `period`: RecoverySubscriptionsGrokAccountsItemSubscriptionUsagePeriod?,
+    val `usedPercent`: Double?,
+    val `remainingPercent`: Double?,
+    val `resetAt`: String?,
+    val `observedAt`: String,
+)
+
+@Serializable
+enum class RecoverySubscriptionsGrokAccountsItemSubscriptionUsageBeforeResetPeriod {
+    @SerialName("weekly") WEEKLY,
+    @SerialName("monthly") MONTHLY,
+}
+
+@Serializable
+data class RecoverySubscriptionsGrokAccountsItemSubscriptionUsageBeforeReset(
+    val `period`: RecoverySubscriptionsGrokAccountsItemSubscriptionUsageBeforeResetPeriod?,
+    val `usedPercent`: Double?,
+    val `remainingPercent`: Double?,
+    val `resetAt`: String?,
+    val `observedAt`: String,
+)
+
+@Serializable
 data class RecoverySubscriptionsGrokAccountsItem(
     val `id`: String,
     val `label`: String,
     val `isActive`: Boolean,
+    val `needsReconnect`: Boolean? = null,
+    val `planType`: String? = null,
+    val `subscriptionUsage`: RecoverySubscriptionsGrokAccountsItemSubscriptionUsage? = null,
+    val `subscriptionUsageBeforeReset`:
+        RecoverySubscriptionsGrokAccountsItemSubscriptionUsageBeforeReset? =
+        null,
 )
 
 @Serializable
