@@ -148,6 +148,36 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
         }
 
     @Test
+    fun changingDirectoryScopeRechecksAReplacedAccountInTheOpenDetail() =
+        withSingleThreadMainModel { fixture, model ->
+            val target = fixture.addConnectedAcme()
+            model.setOpen(true)
+            model.await { it.visibleConnected?.containsKey(target) == true }
+            model.select(target)
+            val opened = model.await { it.detail.data != null && it.accounts.data != null }
+            val old = checkNotNull(opened.accounts.data).single()
+            model.openRename(old.id, "Acme")
+            assertNotNull(model.renameEditor)
+
+            val replacement = "6addb932-91f8-4192-849e-3dbd7cb87af0"
+            fixture.removeAccount(old.id)
+            fixture.addCustomAccount(replacement, target.id)
+            withLatch({ fixture.accountsReplyGate = it }) {
+                // In two panes the service stays selected across directory scope changes.
+                model.enterDirectoryTab(ConnectorDirectoryScope.Custom)
+                val refreshed = model.await {
+                    it.visibleConnected?.get(target)?.accounts?.singleOrNull()?.id == replacement
+                }
+                assertEquals(replacement, refreshed.selectedAccountContent?.single()?.id)
+                assertEquals(replacement, refreshed.directoryAccounts(target)?.single()?.id)
+                assertFalse(refreshed.canChangeAccounts)
+                assertNull(model.renameEditor)
+            }
+            val confirmed = model.await { it.canChangeAccounts }
+            assertEquals(replacement, confirmed.accounts.data?.single()?.id)
+        }
+
+    @Test
     fun reopeningCustomDetailKeepsFreshAccountsUntilTheOverviewConfirmsRemoval() =
         checkCustomAccountRemoval(leaveDetail = false)
 

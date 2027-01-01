@@ -338,6 +338,7 @@ class ConnectorModel(
                 if (connectedRead.pending) return@CoalescedRead
                 val confirmedAt = snapshotClock.markNow()
                 val value = reconcileOverview(incoming)
+                val changedTarget = retireChangedAccountList(value)
                 // A later built-in sync can leave the overview incomplete again. Keep custom
                 // previews in sync with confirmed membership without extending their lifetime.
                 fun ConnectorRead<List<ConnectorSavedAccount>>.updatedPreview(
@@ -360,7 +361,17 @@ class ConnectorModel(
                     }
                     state.copy(
                         connected = ConnectorRead(connected, confirmedAt = confirmedAt),
-                        cachedAccounts = state.cachedAccounts?.updatedPreview(state.target),
+                        accounts =
+                            if (changedTarget == null) state.accounts
+                            else ConnectorRead(startedAt = state.accounts.startedAt),
+                        cachedAccounts =
+                            if (changedTarget == null)
+                                state.cachedAccounts?.updatedPreview(state.target)
+                            else
+                                ConnectorRead(
+                                    connected[changedTarget]?.accounts.orEmpty(),
+                                    confirmedAt = confirmedAt,
+                                ),
                         // Only denials newer than this overview still override it.
                         unavailableAccountTargets =
                             state.unavailableAccountTargets.intersect(
@@ -370,6 +381,13 @@ class ConnectorModel(
                 }
                 inspectConnected(value)
                 permissions.syncAccountAccess()
+                if (changedTarget != null) {
+                    // Join a newer scoped read, but supersede a reply from before this overview.
+                    refreshAccounts(
+                        changedTarget,
+                        invalidate = overviewAttempt?.accountListStarted != true,
+                    )
+                }
             },
             onFailure = { error, denied ->
                 val read =
@@ -1999,6 +2017,26 @@ class ConnectorModel(
             )
         }
         if (mutableState.value.target == connectorTarget) permissions.syncAccountAccess()
+    }
+
+    // In two panes a directory refresh can change membership without reopening the detail.
+    // Only a scoped list can authorize edits, even when the overview already has the new names.
+    private fun retireChangedAccountList(
+        overview: Map<ConnectorTarget, ConnectedService>,
+    ): ConnectorTarget? {
+        val state = mutableState.value
+        val target = state.target ?: return null
+        val accounts = state.accounts.data ?: return null
+        if (target in overviewAttempt?.updates.orEmpty()) return null
+        val ids = overview[target]?.accounts.orEmpty().mapTo(mutableSetOf()) { it.id }
+        if (accounts.size == ids.size && accounts.all { it.id in ids }) return null
+        for (account in accounts) {
+            if (account.id in ids) continue
+            if (renameEditor?.accountId == account.id) invalidateRename(target)
+            if (state.impact?.accountId == account.id) clearImpact()
+            memberPolicies.cancelAccount(target, account.id)
+        }
+        return target
     }
 
     private fun reconcileOverview(

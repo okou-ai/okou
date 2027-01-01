@@ -35,7 +35,10 @@ Show the add indicator only for a confirmed empty account list. If access to
 the overview or a built-in account list is denied, hide the affected accounts
 in search, the catalog and the open service. Keep them hidden until access is
 confirmed again, even across app restarts. A newer account list for the open
-service can confirm its own accounts independently.
+service can confirm its own accounts independently. If the account list
+changes while a service stays open, show the new list in both panes, close
+editors for removed accounts and wait for the service to confirm the list
+before enabling account changes.
 
 Combine scope with `Any category` and sorted built-in categories in the
 [secondary filter](../shared/components.md#search-bars-and-filters). Selecting

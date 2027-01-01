@@ -912,6 +912,32 @@ internal class ConnectorPermissionReadTest : ConnectorModelTestFixture() {
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ConnectorOverviewReadTest : ConnectorModelTestFixture() {
     @Test
+    fun anOlderAccountReplyCannotRestoreAnAccountRemovedByANewerOverview() =
+        withModel(CONNECTOR_CALENDAR, awaitOverviewFirst = true) { fixture, model ->
+            val original = model.uiState.value.connected.confirmedAt
+            val accounts = RequestBarrier()
+            accounts.run {
+                fixture.onAccountListReply = accounts::hold
+                model.pauseAndResume()
+                withTimeout(10.seconds) { accounts.await() }
+                model.await { it.connected.confirmedAt != original }
+                fixture.onAccountListReply = null
+                fixture.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
+                model.enterDirectoryTab(ConnectorDirectoryScope.Connected)
+                val refreshed = model.await {
+                    it.connected.data?.get(calendarTarget)?.accounts?.size == 1
+                }
+                assertEquals(
+                    CONNECTOR_CALENDAR_PRIMARY,
+                    refreshed.selectedAccountContent?.single()?.id,
+                )
+                assertNull(refreshed.currentAccount(CONNECTOR_CALENDAR_SECONDARY))
+            }
+            val settled = model.await { it.canChangeAccounts && it.accounts.startedAt == null }
+            assertEquals(CONNECTOR_CALENDAR_PRIMARY, settled.accounts.data?.single()?.id)
+        }
+
+    @Test
     fun overviewDenialWithdrawsTheOpenAccountListUntilMembershipIsConfirmedAgain() =
         withModel(CONNECTOR_CALENDAR, awaitOverviewFirst = true) { fixture, model ->
             assertEquals(2, model.uiState.value.selectedAccountContent?.size)
