@@ -454,30 +454,31 @@ const runAblyLoop$ = command(
 
 interface PayloadQueueRunner {
   readonly queue: unknown[];
-  readonly waitNext: (signal: AbortSignal) => Promise<void>;
+  next: DeferredPromise<void>;
   readonly loopCommand$: SetAblyPayloadLoopArgs["loopCommand$"];
-  readonly unsubscribe: () => void;
+  unsubscribe: () => void;
 }
 
 const drainPayloadQueue$ = command(
   async (
     { set },
-    { queue, waitNext, loopCommand$, unsubscribe }: PayloadQueueRunner,
+    runner: PayloadQueueRunner,
     signal: AbortSignal,
   ): Promise<void> => {
     while (!signal.aborted) {
-      if (queue.length === 0) {
-        await waitNext(signal);
+      if (runner.queue.length === 0) {
+        await runner.next.promise;
         signal.throwIfAborted();
+        runner.next = createDeferredPromise<void>(signal);
         continue;
       }
-      const payload = queue.shift();
+      const payload = runner.queue.shift();
       // eslint-disable-next-line no-restricted-syntax -- a failed payload is dropped so one poisoned item cannot block the queue
       try {
-        const done = await set(loopCommand$, payload, signal);
+        const done = await set(runner.loopCommand$, payload, signal);
         signal.throwIfAborted();
         if (done) {
-          unsubscribe();
+          runner.unsubscribe();
           return;
         }
       } catch (error) {
@@ -500,8 +501,12 @@ const openAblyPayloadSubscription$ = command(
     const signal = AbortSignal.any([parent, session.owner]);
     signal.throwIfAborted();
     const channel = resolveScopeChannel(session, scope, topic);
-    const queue: unknown[] = [];
-    let next = createDeferredPromise<void>(signal);
+    const runner: PayloadQueueRunner = {
+      queue: [],
+      next: createDeferredPromise<void>(signal),
+      loopCommand$,
+      unsubscribe: () => {},
+    };
 
     const onMessage = (message: InboundMessage) => {
       if (signal.aborted) {
@@ -511,26 +516,19 @@ const openAblyPayloadSubscription$ = command(
         data: message.data,
         name: message.name ?? null,
       };
-      queue.push(includeMessage ? normalized : normalized.data);
-      if (!next.settled()) {
-        next.resolve();
+      runner.queue.push(includeMessage ? normalized : normalized.data);
+      if (!runner.next.settled()) {
+        runner.next.resolve();
       }
     };
-    const unsubscribe = await subscribeTopic(channel, topic, onMessage, signal);
-
-    return {
+    runner.unsubscribe = await subscribeTopic(
+      channel,
+      topic,
+      onMessage,
       signal,
-      runner: {
-        queue,
-        loopCommand$,
-        unsubscribe,
-        waitNext: async (waitSignal) => {
-          await next.promise;
-          waitSignal.throwIfAborted();
-          next = createDeferredPromise<void>(waitSignal);
-        },
-      },
-    };
+    );
+
+    return { signal, runner };
   },
 );
 
