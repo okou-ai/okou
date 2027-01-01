@@ -3406,7 +3406,7 @@
     "purchase": "Jalankan lebih banyak tugas sekaligus di ruang kerja ini. Ditagih bulanan.",
     "quantity_other": "{{count}} Komputer Okou",
     "queued": "Tugas Anda dalam antrean dan akan dimulai otomatis saat ada komputer yang tersedia.",
-    "reconnect": "Pastikan perangkat aktif, terhubung ke internet, dan menjalankan Okou. Jika perangkat sedang diperbarui, mungkin perlu beberapa menit hingga perangkat kembali online.",
+    "reconnect": "Pastikan perangkat aktif, terhubung ke internet, dan menjalankan Okou. Jika perangkat sedang diperbarui, perangkat akan kembali online secara otomatis dalam beberapa menit.",
     "rule": "Setiap tugas menggunakan satu komputer cloud hingga selesai.",
     "scopeHint": "Hanya obrolan aktif terbaru yang ditampilkan. Tugas lain mungkin masih menggunakan komputer.",
     "settings": "Komputer",
