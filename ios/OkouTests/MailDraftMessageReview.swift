@@ -36,8 +36,9 @@ final class MailDraftMessageReview {
     for block in blocks {
       switch block {
       case .chatAction(let id, _):
-        let view = try await approvals.chatAction(id: id).read()
-        guard case .batch(let batchID) = view.mailReview else {
+        let card = approvals.chatAction(id: id)
+        await card.load()
+        guard case .batch(let batchID) = card.current.view?.mailReview else {
           XCTFail("Expected a verified batch review")
           continue
         }

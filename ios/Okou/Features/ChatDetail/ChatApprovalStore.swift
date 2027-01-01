@@ -1,0 +1,218 @@
+import CCState
+import ChatData
+import Foundation
+
+/// A verified request and its decision belong to the conversation, not to a transcript row.
+@MainActor
+final class ChatApprovalStore {
+  final class Review: Sendable {
+    let view: ChatActionView
+    let duration: String?
+
+    init(_ view: ChatActionView, selected: String?) {
+      self.view = view
+      let durations = view.approval?.durations ?? []
+      duration = selected.flatMap { durations.contains($0) ? $0 : nil } ?? durations.first
+    }
+  }
+
+  struct Presentation {
+    enum ButtonState { case enabled, disabled, submitting }
+
+    var activation: UUID?
+    var review: Review?
+    var submitting: UUID?
+    var errorMessage: String?
+
+    var canDecide: Bool {
+      activation != nil && submitting == nil && review?.view.approval != nil
+    }
+
+    func buttonState(for control: UUID) -> ButtonState {
+      if submitting == control { return .submitting }
+      return canDecide ? .enabled : .disabled
+    }
+  }
+
+  let api: ChatActionClient
+  let presentation: Computed<Presentation>
+  private let graph: CCState.Store
+  private let model = CCState.State(Presentation())
+  private let revision = CCState.State(0)
+  private let retain: @MainActor (ChatApprovalStore) -> Void
+  private let release: @MainActor () -> Void
+  private var readTask: Task<ChatActionView, Error>?
+  private var operation: Task<Bool, Never>?
+  private var closed = false
+
+  init(
+    api: ChatActionClient, graph: CCState.Store,
+    retain: @escaping @MainActor (ChatApprovalStore) -> Void,
+    release: @escaping @MainActor () -> Void
+  ) {
+    self.api = api
+    self.graph = graph
+    self.retain = retain
+    self.release = release
+    let model = model
+    presentation = Computed { get in try get(model) }
+  }
+
+  var current: Presentation {
+    do { return try graph.get(model) } catch {
+      preconditionFailure("Cannot read the approval graph: \(error)")
+    }
+  }
+
+  private func update(_ change: (inout Presentation) -> Void) {
+    var next = current
+    change(&next)
+    do { try graph.set(model, next) } catch {
+      preconditionFailure("Cannot update the approval graph: \(error)")
+    }
+  }
+
+  private lazy var lookup = makeLookup()
+
+  private func makeLookup() -> Computed<Task<ChatActionView, Error>> {
+    Computed { [weak self] get, options in
+      guard let self, !closed else { throw CancellationError() }
+      _ = try get(revision)
+      let signal = options.signal
+      let task = Task { @MainActor [api] in
+        try Task.checkCancellation()
+        let response = try await api.read()
+        try Task.checkCancellation()
+        try signal.checkCancellation()
+        return response
+      }
+      readTask = task
+      signal.onCancel { task.cancel() }
+      return task
+    }
+  }
+
+  func activate() {
+    guard !closed, current.activation == nil else { return }
+    update { $0.activation = UUID() }
+  }
+
+  func deactivate() {
+    readTask?.cancel()
+    readTask = nil
+    update {
+      if $0.submitting == nil {
+        $0 = Presentation()
+      } else {
+        $0.activation = nil
+      }
+    }
+  }
+
+  func close() {
+    closed = true
+    readTask?.cancel()
+    readTask = nil
+    operation?.cancel()
+    operation = nil
+    update { $0 = Presentation() }
+  }
+
+  /// Recheck pending requests on mount and foreground, sharing any read already in flight.
+  func load() async {
+    let state = current
+    guard state.activation != nil, state.submitting == nil, !Task.isCancelled,
+      state.review == nil || state.review?.view.status == "pending"
+    else { return }
+    do {
+      if readTask == nil { try graph.set(revision, update: { $0 + 1 }) }
+      let task = try graph.get(lookup)
+      let result = await task.result
+      // A decision or visibility change retires this read for every waiting row.
+      guard readTask == task, !closed else { return }
+      readTask = nil
+      publish(try result.get())
+    } catch {
+      unavailable()
+    }
+  }
+
+  func select(_ duration: String, for review: Review) {
+    let state = current
+    guard state.canDecide, state.review === review, duration != review.duration,
+      review.view.approval?.durations?.contains(duration) == true
+    else { return }
+    update { $0.review = Review(review.view, selected: duration) }
+  }
+
+  /// Claim the exact rendered review before verification can suspend or a second copy can tap.
+  func decide(_ review: Review, allow: Bool, control: UUID) -> Task<Bool, Never>? {
+    let state = current
+    guard operation == nil, state.canDecide, state.review === review else { return nil }
+    readTask?.cancel()
+    readTask = nil
+    retain(self)
+    update {
+      $0.submitting = control
+      $0.errorMessage = nil
+    }
+    let task = Task { @MainActor [self] in
+      defer {
+        operation = nil
+        release()
+        if !closed { update { $0.submitting = nil } }
+      }
+      do {
+        try Task.checkCancellation()
+        let response = try await api.decide(
+          review.view, allow: allow, duration: allow ? review.duration : nil)
+        guard !closed, !Task.isCancelled else { return false }
+        publish(response)
+        return true
+      } catch {
+        guard !closed, !Task.isCancelled else { return false }
+        await reconcile(error)
+        return false
+      }
+    }
+    operation = task
+    return task
+  }
+
+  private func reconcile(_ failure: Error) async {
+    do {
+      let response = try await api.read()
+      guard !closed, !Task.isCancelled else { return }
+      publish(response, failure: failure)
+    } catch {
+      guard !closed, !Task.isCancelled else { return }
+      unavailable()
+    }
+  }
+
+  private func publish(_ response: ChatActionView, failure: Error? = nil) {
+    update {
+      $0.review = Review(response, selected: $0.review?.duration)
+      if let failure, response.status == "pending" {
+        $0.errorMessage =
+          (failure as? APIClientError)?.statusCode == 409
+          ? String(localized: "Options changed. Review before approving.", table: "Approval")
+          : String(localized: "Decision unconfirmed. Check the request status.", table: "Approval")
+      } else {
+        $0.errorMessage = nil
+      }
+    }
+  }
+
+  private func unavailable() {
+    update {
+      $0.review = nil
+      $0.errorMessage = String(localized: "Unable to load this request.", table: "Approval")
+    }
+  }
+
+  isolated deinit {
+    readTask?.cancel()
+    operation?.cancel()
+  }
+}

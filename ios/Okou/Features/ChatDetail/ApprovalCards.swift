@@ -83,10 +83,6 @@ final class ApprovalCardRegistry {
     }
   }
 
-  func chatAction(id: UUID) -> ChatActionClient {
-    ChatActionClient(client: client, id: id, threadID: thread.id)
-  }
-
   private let client: APIClient
   private let graph: CCState.Store
   private let didContinue: @MainActor () async -> Void
@@ -103,6 +99,7 @@ final class ApprovalCardRegistry {
   private let persistedEventIDs: Computed<Set<String>>?
   // Every draft card of this conversation reads within one mailbox budget, matching Web.
   private let mailDraftReads = MailDraftReadLimit(maxConcurrent: 8)
+  private var chatActions = RetainedCards<UUID, ChatApprovalStore>()
   private var mailDrafts = RetainedCards<String, MailDraftCardStore>()
   private var mailDraftBatchLinks = RetainedCards<String, MailDraftBatchLinkStore>()
   private var mailDraftBatches = RetainedCards<String, MailDraftBatchStore>()
@@ -160,9 +157,22 @@ final class ApprovalCardRegistry {
   }
 
   var isBusy: Bool {
-    mailDraftBatches.liveCards().contains(where: \.isWorking)
+    !chatActions.interactions.isEmpty
+      || mailDraftBatches.liveCards().contains(where: \.isWorking)
       || mailDrafts.liveCards().contains(where: \.isWorking)
       || !elicitations.interactions.isEmpty
+  }
+
+  func chatAction(id: UUID) -> ChatApprovalStore {
+    chatActions.resolve(
+      id, state: lifecycleState,
+      make: {
+        ChatApprovalStore(
+          api: ChatActionClient(client: client, id: id, threadID: thread.id), graph: graph,
+          retain: { [weak self] card in self?.chatActions.retain(card, for: id) },
+          release: { [weak self] in self?.chatActions.release(id) })
+      },
+      activate: { $0.activate() }, close: { $0.close() })
   }
 
   /// A reply from another device can settle a draft even while its row is offscreen.
@@ -302,6 +312,7 @@ final class ApprovalCardRegistry {
   func activate() {
     guard !closed else { return }
     active = true
+    chatActions.forEachLive { $0.activate() }
     mailDrafts.forEachLive { $0.activate() }
     mailDraftBatchLinks.forEachLive { $0.activate() }
     mailDraftBatches.forEachLive { $0.activate() }
@@ -313,6 +324,7 @@ final class ApprovalCardRegistry {
 
   func deactivate() {
     active = false
+    chatActions.forEachLive { $0.deactivate() }
     mailDraftBatchLinks.forEachLive { $0.deactivate() }
     // A dismissed Gmail prompt can synchronously release its batch from interactions.
     for batch in mailDraftBatches.liveCards() { batch.deactivate() }
@@ -336,6 +348,7 @@ final class ApprovalCardRegistry {
     mailIconTasks.close()
     do { try graph.set(mailIconLifetime, false) } catch { didFail(error) }
     active = false
+    chatActions.closeAll { $0.close() }
     mailDraftBatchLinks.closeAll { $0.close() }
     mailDraftBatches.closeAll { $0.close() }
     mailDrafts.closeAll { $0.close() }
