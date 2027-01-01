@@ -77,7 +77,7 @@ internal class SavedComputersTest {
     private val ui
         get() = model.uiState.value
 
-    private fun newModel(workspace: String = "org", phone: ThisPhone? = null) =
+    private fun TestScope.newModel(workspace: String = "org", phone: ThisPhone? = null) =
         RemoteDeviceDirectoryModel(
             object : RemoteDeviceDirectoryService by service {
                 override suspend fun syncComputers(since: Long?): RemoteDeviceSyncPage? {
@@ -86,6 +86,7 @@ internal class SavedComputersTest {
                 }
             },
             authorized = { authorized },
+            snapshotClock = testScheduler.timeSource,
             phone = phone,
             savedComputers = SavedComputers("user", workspace, cache, frontier),
             onSessionFailure = { throw it },

@@ -19,7 +19,6 @@ import androidx.lifecycle.viewmodel.*
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import org.junit.Assert.assertEquals
@@ -150,11 +149,12 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
 
     @Test
     fun confirmedDeleteKeepsOnlyOtherTitlesOnReopenBeforeSync() {
+        val storageLock = Mutex()
         val cache =
             WorkspaceSnapshot(
                 AuthorizedSnapshotFile(temporary.root, "computers.json", "computers", "member") {},
                 Dispatchers.IO,
-                Mutex(),
+                storageLock,
             )
         val snapshot =
             Json.parseToJsonElement(
@@ -165,7 +165,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                    {"id":"other","displayName":"Office","hostKind":"desktop",
                     "appVersion":"2","osVersion":"macOS","supportedCapabilities":[]}]}""",
             )
-        runTest { cache.write(JsonElement.serializer(), snapshot) }
+        runBlocking { cache.write(JsonElement.serializer(), snapshot) }
         val model = buildModel(DirectoryStub(), SavedComputers("user", "org", cache))
         val reopened =
             buildModel(
@@ -176,7 +176,14 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             attachDetail(model)
             clickThrough(awaitTagNode("computer-manage"), text("Delete computer"))
             text("Delete Mac Studio?").assertExists()
-            text("Delete").performClick()
+            check(storageLock.tryLock())
+            try {
+                text("Delete").performClick()
+                text("Deleting…").assertIsNotEnabled()
+                text("Delete Mac Studio?").assertIsDisplayed()
+            } finally {
+                storageLock.unlock()
+            }
             waitIdle {
                 val state = model.uiState.value
                 state.devices?.isEmpty() == true && state.pendingDeleteDeviceIds.isEmpty()

@@ -966,6 +966,7 @@ class RemoteDeviceDirectoryModel(
                     service.renameDevice(deviceId, form.name)
                 }
             directoryRead.cancel(keepScheduledRetry = true)
+            savedComputers?.updateTitle(deviceId, confirmedName)
             updateDevices { state ->
                 val saved =
                     state.savedComputers.map {
@@ -975,7 +976,6 @@ class RemoteDeviceDirectoryModel(
                     .withConfirmedDevice(deviceId) { it.copy(displayName = confirmedName) }
                     .copy(savedComputers = saved)
             }
-            savedComputers?.updateTitle(deviceId, confirmedName)
             onDirectoryMutated()
             refreshDirectoryAfterMutation(invalidate = false)
         }
@@ -1042,14 +1042,16 @@ class RemoteDeviceDirectoryModel(
     }
 
     private suspend fun removeConfirmedDevice(deviceId: String) {
+        val invalidated = mutableState.value.directoryConfirmedAt == null
+        val replaceRead = canLoad() && directoryRead.running && invalidated
+        directoryRead.cancel(keepScheduledRetry = !foreground || replaceRead)
+        // Keep the pending dialog until removal and the return to the catalog can happen together.
+        savedComputers?.updateTitle(deviceId, null)
         if (editor?.deviceId == deviceId) retireEditor(clearMembers = true)
         val removedHostIds =
             mutableState.value.deviceById(deviceId)?.connections.orEmpty().mapTo(mutableSetOf()) {
                 it.id
             }
-        val invalidated = mutableState.value.directoryConfirmedAt == null
-        val replaceRead = canLoad() && directoryRead.running && invalidated
-        directoryRead.cancel(keepScheduledRetry = !foreground || replaceRead)
         removedHostIds.forEach { presenceJobs.remove(it)?.cancel() }
         probedHostsThisVisit -= removedHostIds
         removeCheckedHosts(removedHostIds)
@@ -1064,11 +1066,10 @@ class RemoteDeviceDirectoryModel(
                 detailFeedback = current.detailFeedback.filterNot { it.value.deviceId == deviceId },
             )
         }
-        recheckInteractiveSessions()
-        savedComputers?.updateTitle(deviceId, null)
         if (replaceRead) {
             refreshDirectoryAfterMutation(invalidate = false)
         }
+        recheckInteractiveSessions()
         onDirectoryMutated()
     }
 
