@@ -59,6 +59,7 @@ data class ChatChanges(
     val templates: Boolean = false,
     val workspaceSkills: Boolean = false,
     val artifactDirectory: Boolean = false,
+    val wallet: Boolean = false,
 ) : ArtifactCatalogChanges {
     operator fun plus(other: ChatChanges) =
         ChatChanges(
@@ -92,6 +93,7 @@ data class ChatChanges(
             templates || other.templates,
             workspaceSkills || other.workspaceSkills,
             artifactDirectory || other.artifactDirectory,
+            wallet || other.wallet,
         )
 }
 

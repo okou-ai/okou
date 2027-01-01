@@ -135,7 +135,7 @@ internal class ApprovalReview(
     }
 
     fun canReview(state: ApprovalState): Boolean {
-        val view = state.view ?: return state.error != ApprovalError.AccessLost
+        val view = state.view ?: return state.canCheckStatus
         if (view.threadId != null && view.threadId != threadId) return false
         if (!allowNativeApproval(view.request.actionType)) return false
         val pending = state.pending ?: return !reviewingPending
@@ -158,13 +158,17 @@ private fun ChatActionView.mailReview(): MailReviewLink? {
     }
 }
 
-private val ApprovalState.errorLabel
+private val ApprovalState.errorNote
     get() =
         when (error) {
-            ApprovalError.AccessLost -> CardsR.string.conversation_action_unavailable_title
-            ApprovalError.Unavailable -> R.string.chat_approval_unavailable
-            ApprovalError.Changed -> R.string.chat_approval_changed
-            ApprovalError.Failed -> R.string.chat_approval_failed
+            ApprovalError.LoadFailed -> ActionStatusNote(UiR.string.chat_list_first_load_failed)
+            ApprovalError.RefreshFailed ->
+                ActionStatusNote(CardsR.string.conversation_action_check_failed)
+            ApprovalError.Unavailable ->
+                ActionStatusNote(CardsR.string.conversation_action_unavailable_title)
+            ApprovalError.StatusUnknown -> ActionStatusNote(R.string.chat_approval_unavailable)
+            ApprovalError.Changed -> ActionStatusNote(R.string.chat_approval_changed, error = true)
+            ApprovalError.Failed -> ActionStatusNote(R.string.chat_approval_failed, error = true)
             null -> null
         }
 
@@ -241,7 +245,7 @@ private fun ApprovalCardContent(
     val view = state.view
     val pending = state.pending
     val busy = state.busy
-    val error = state.errorLabel
+    val error = state.errorNote
     if (view != null && !allowNativeApproval(view.request.actionType)) {
         ConversationRequestFallback(modifier) { unavailable() }
         return
@@ -250,7 +254,7 @@ private fun ApprovalCardContent(
     val icon = state.statusIcon
     val description =
         when {
-            error != null -> stringResource(error)
+            error != null -> stringResource(error.labelRes)
             status == null -> view?.dialog?.description.orEmpty()
             view?.continued == true ->
                 stringResource(status) + " · " + stringResource(R.string.chat_approval_queued)
@@ -298,24 +302,16 @@ private fun ApprovalCardContent(
 
     fun open(focus: CardOverlayFocus) {
         val thread = host?.interaction?.threadId ?: return
-        if (!canAct()) return
-        if (state.error == ApprovalError.AccessLost) card.refresh()
-        else focus.open(ApprovalReview(action, thread, focusKey, model))
+        if (canAct()) focus.open(ApprovalReview(action, thread, focusKey, model))
     }
     val title = view?.dialog?.title ?: stringResource(R.string.chat_approval_title)
-    val canQuickApprove =
-        pending != null &&
-            state.canApprove &&
-            !pending.dialog.reviewRequired &&
-            pending.dialog.groups.isNullOrEmpty() &&
-            error == null
-    val enabled = !busy && (view != null || error != null) && host?.interaction?.threadId != null
+    val enabled = state.canInteract && host?.interaction?.threadId != null
     val summary = rememberCardOverlayFocus(cards, card, busy, enabled)
     val decisionLabel = state.decisionLabel()
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val details = stringResource(R.string.chat_approval_details)
         val quick =
-            canQuickApprove &&
+            state.showInlineApproval &&
                 quickApprovalFits(
                     constraints.maxWidth,
                     title,
@@ -352,10 +348,10 @@ private fun ApprovalCardContent(
                     )
                     ApprovalDecisions(card, state, ::canAct, enabled = enabled)
                 }
-            } else if (view != null || error != null) {
+            } else if (view != null || state.canCheckStatus) {
                 val action =
                     when {
-                        error != null -> stringResource(R.string.chat_approval_check)
+                        state.canCheckStatus -> stringResource(R.string.chat_approval_check)
                         pending != null -> stringResource(R.string.chat_approval_review)
                         else -> details
                     }
@@ -420,7 +416,7 @@ private fun ApprovalReviewSheet(
     val state = card.observe()
     val view = state.view
     val pending = state.pending
-    val error = state.errorLabel
+    val error = state.errorNote
     val status = state.statusLabel
     val icon = state.statusIcon
     if (!target.canReview(state)) return
@@ -470,11 +466,7 @@ private fun ApprovalReviewSheet(
             },
     ) {
         if (error != null) {
-            OkouApprovalStatusRow(
-                stringResource(error),
-                UiR.drawable.okou_ic_circle_alert,
-                tone = OkouApprovalTone.Destructive,
-            )
+            ConversationApprovalStatus(error)
         } else if (view == null) {
             Text(stringResource(R.string.chat_approval_loading))
         }
@@ -513,7 +505,7 @@ private fun ApprovalReviewSheet(
                 ApprovalGroup(group, catalog)
             }
         }
-        if (view == null && error != null) {
+        if (state.canCheckStatus) {
             OkouActionButton(
                 label = stringResource(R.string.chat_approval_check),
                 onClick = { if (canAct()) card.refresh() },
