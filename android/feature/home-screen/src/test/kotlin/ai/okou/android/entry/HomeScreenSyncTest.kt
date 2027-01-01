@@ -204,6 +204,40 @@ class HomeScreenSyncTest {
     }
 
     @Test
+    fun confirmedDraftChangeUpdatesOnlyTheWidgetButARenameStillPublishesBoth() = runTest {
+        val sync = coordinator(publisher())
+        val source = inputs("Original")
+        shortcuts.acceptSet = false
+        sync.update(owner, HomeScreenSource.Active(identity, source))
+        runCurrent()
+        assertFalse(checkNotNull(store.read()).chats.single().hasDraft)
+
+        shortcuts.acceptSet = true
+        val snapshot = source.chats.value
+        val draft = snapshot.input.threads.single().copy(hasDraft = true)
+        source.chats.value =
+            snapshot.copy(
+                input = snapshot.input.copy(threads = listOf(draft)),
+                confirmation = snapshot.confirmation.copy(confirmationRevision = 2),
+            )
+        runCurrent()
+        assertTrue(checkNotNull(store.read()).chats.single().hasDraft)
+        assertTrue(shortcuts.persisted.isEmpty())
+
+        val renamed = draft.copy(title = "Renamed", hasDraft = false)
+        source.chats.value =
+            snapshot.copy(
+                input = snapshot.input.copy(threads = listOf(renamed)),
+                confirmation = snapshot.confirmation.copy(confirmationRevision = 3),
+            )
+        runCurrent()
+        val row = checkNotNull(store.read()).chats.single()
+        assertEquals("Renamed", row.title)
+        assertFalse(row.hasDraft)
+        assertEquals("Renamed", shortcuts.persisted.single().title)
+    }
+
+    @Test
     fun shortcutOnlyRetriesOnNewConfirmationTimeWithoutCollectingDrafts() = runTest {
         val sync = coordinator(null)
         val source = inputs("Chat")

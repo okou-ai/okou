@@ -137,8 +137,7 @@ class HomeScreenSync(
         val shortcuts = dynamicShortcuts()
         val widget = widgetSnapshot()
         if (shortcuts == null && widget == null) return
-        val limit = if (widget == null) MAX_DYNAMIC_SHORTCUTS else MAX_WIDGET_CHATS
-        val projected = inputs.confirmedChats().ranked(limit)
+        val projected = inputs.confirmedChats().ranked(withWidget = widget != null)
         if (widget == null) {
             combine(projected, foregroundGeneration) { state, foreground ->
                     state.shortcutTrigger(foreground)
@@ -170,33 +169,57 @@ class HomeScreenSync(
     }
 }
 
-private fun Flow<HomeScreenChatSnapshot>.ranked(limit: Int) = flow {
-    var lastInput: HomeScreenChatInput? = null
-    var lastProjection: PriorityChatProjection? = null
+// A list event can update only hasDraft. Keep that bit out of the ranking and shortcut trigger.
+private fun HomeScreenChatInput.sameRankingAs(previous: HomeScreenChatInput): Boolean {
+    if (
+        projects != previous.projects ||
+            indicators != previous.indicators ||
+            unreadChatIds != previous.unreadChatIds
+    )
+        return false
+    if (threads === previous.threads) return true
+    return threads.size == previous.threads.size &&
+        threads.indices.all { index ->
+            val old = previous.threads[index]
+            val current = threads[index]
+            if (old.hasDraft == current.hasDraft) old == current
+            else old.copy(hasDraft = current.hasDraft) == current
+        }
+}
+
+private fun Flow<HomeScreenChatSnapshot>.ranked(withWidget: Boolean) = flow {
+    val limit = if (withWidget) MAX_WIDGET_CHATS else MAX_DYNAMIC_SHORTCUTS
+    var previous: ProjectedHomeScreenState? = null
     distinctUntilChanged().collect { (input, confirmation) ->
-        val cached = lastProjection
+        val last = previous
         val projection =
-            if (cached != null && input == lastInput) {
-                cached
+            if (last != null && input.sameRankingAs(last.input)) {
+                last.projection
             } else {
                 projectPriorityChats(
-                        threads = input.threads,
-                        projects = input.projects,
-                        indicators = input.indicators,
-                        unreadChatIds = input.unreadChatIds,
-                        limit = limit,
-                    )
-                    .also {
-                        lastInput = input
-                        lastProjection = it
-                    }
+                    threads = input.threads,
+                    projects = input.projects,
+                    indicators = input.indicators,
+                    unreadChatIds = input.unreadChatIds,
+                    limit = limit,
+                )
             }
-        emit(ProjectedHomeScreenState(projection, confirmation))
+        val confirmedDraftIds =
+            when {
+                !withWidget -> emptySet()
+                last != null && input.threads === last.input.threads -> last.confirmedDraftIds
+                else -> input.threads.confirmedDraftIds()
+            }
+        val next = ProjectedHomeScreenState(input, projection, confirmedDraftIds, confirmation)
+        previous = next
+        emit(next)
     }
 }
 
-private data class ProjectedHomeScreenState(
+private class ProjectedHomeScreenState(
+    val input: HomeScreenChatInput,
     val projection: PriorityChatProjection,
+    val confirmedDraftIds: Set<String>,
     val confirmation: HomeScreenConfirmation,
 ) {
     fun shortcutTrigger(foreground: Long) =
@@ -204,15 +227,15 @@ private data class ProjectedHomeScreenState(
 
     fun widgetInput(flags: HomeScreenDraftFlags): WidgetPublishInput {
         // Only ranked rows can display a draft. Offscreen markers must not trigger publication.
-        val visible = projection.chats.map { it.thread }
         val drafts =
             resolveDraftThreadIds(
-                confirmedIds = visible.confirmedDraftIds(),
+                confirmedIds = confirmedDraftIds,
                 confirmedDrafts = flags.saved,
                 localOverrides = flags.overrides,
                 listReadOrder = confirmation.draftListReadOrder,
             )
-        val visibleDrafts = visible.mapNotNullTo(mutableSetOf()) { it.id.takeIf(drafts::contains) }
+        val visibleDrafts =
+            projection.chats.mapNotNullTo(mutableSetOf()) { it.thread.id.takeIf(drafts::contains) }
         return WidgetPublishInput(projection, visibleDrafts, confirmation)
     }
 }
