@@ -1987,13 +1987,11 @@ async fn registry_serializes_billable_firewalls() {
 async fn register_sandbox_preserves_exact_connector_source_metadata() {
     let harness = RegistryHarness::new().await;
 
+    let aliases = HashMap::from([("GITHUB_TOKEN".to_string(), "github".to_string())]);
     let metadata = HashMap::from([(
-        "CHATGPT_ACCESS_TOKEN".to_string(),
-        SecretConnectorMetadata {
-            source_type: "model-provider".to_string(),
+        "GITHUB_TOKEN".to_string(),
+        SecretConnectorMetadata::Connector {
             source_id: Some("550e8400-e29b-41d4-a716-446655440000".to_string()),
-            source_user_id: Some("user-123".to_string()),
-            metadata_key: Some("codex-oauth-token".to_string()),
         },
     )]);
     let identity = runner_types::types::SubscriptionUsageIdentity {
@@ -2003,6 +2001,7 @@ async fn register_sandbox_preserves_exact_connector_source_metadata() {
         account_id: Some("acct-antigravity-1".to_string()),
     };
     let registration = SandboxRegistration {
+        secret_connector_map: Some(&aliases),
         secret_connector_metadata_map: Some(&metadata),
         subscription_usage_identity: Some(&identity),
         ..base_registration()
@@ -2013,13 +2012,13 @@ async fn register_sandbox_preserves_exact_connector_source_metadata() {
         .await
         .unwrap();
 
-    // Verify JSON key name matches what the Python addon expects.
     let raw = tokio::fs::read_to_string(harness.registry_path())
         .await
         .unwrap();
     let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    let sandbox = &value["sandboxes"]["10.200.0.6"];
     assert_eq!(
-        value["sandboxes"]["10.200.0.6"]["subscriptionUsageIdentity"],
+        sandbox["subscriptionUsageIdentity"],
         serde_json::json!({
             "userId": "run-user",
             "orgId": "run-org",
@@ -2027,13 +2026,13 @@ async fn register_sandbox_preserves_exact_connector_source_metadata() {
             "accountId": "acct-antigravity-1",
         })
     );
+    assert_eq!(sandbox["secretConnectorMap"]["GITHUB_TOKEN"], "github");
     assert_eq!(
-        value["sandboxes"]["10.200.0.6"]["secretConnectorMetadataMap"]["CHATGPT_ACCESS_TOKEN"]["sourceUserId"],
-        "user-123"
-    );
-    assert_eq!(
-        value["sandboxes"]["10.200.0.6"]["secretConnectorMetadataMap"]["CHATGPT_ACCESS_TOKEN"]["sourceId"],
-        "550e8400-e29b-41d4-a716-446655440000"
+        sandbox["secretConnectorMetadataMap"]["GITHUB_TOKEN"],
+        serde_json::json!({
+            "sourceType": "connector",
+            "sourceId": "550e8400-e29b-41d4-a716-446655440000"
+        })
     );
 }
 

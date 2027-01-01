@@ -130,12 +130,10 @@ pub struct ExecutionContext {
     // runner testing. This marker is internal and must not be accepted from API JSON.
     #[serde(default, skip)]
     pub local_secret_env_keys: Option<HashSet<String>>,
-    // Maps firewall auth secret env aliases (the `NAME` in `${{ secrets.NAME }}`)
-    // to their connector or provider owner. Keys are env aliases, not storage secret names.
+    // Firewall secret aliases keyed by environment name, with the connector slug as value.
     #[serde(default)]
     pub secret_connector_map: Option<HashMap<String, String>>,
-    // Same keys as secret_connector_map; adds source details when the owner
-    // alone is not enough to locate access storage.
+    // The same aliases identify a connector account or platform secret.
     #[serde(default)]
     pub secret_connector_metadata_map: Option<HashMap<String, SecretConnectorMetadata>>,
     pub cli_agent_type: String,
@@ -194,15 +192,17 @@ pub struct ExecutionContext {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SecretConnectorMetadata {
-    pub source_type: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_user_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub metadata_key: Option<String>,
+#[serde(
+    tag = "sourceType",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase"
+)]
+pub enum SecretConnectorMetadata {
+    Connector {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source_id: Option<String>,
+    },
+    PlatformSecret,
 }
 
 /// Execution firewall entry supplied by the API.

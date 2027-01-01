@@ -69,10 +69,10 @@ fn complete_publication_preserves_canonical_execution_inputs() {
     );
     assert!(context.local_secret_env_keys.is_none());
     assert_eq!(
-        context.secret_connector_metadata_map.as_ref().unwrap()["FIXTURE_API_KEY"]
-            .source_user_id
-            .as_deref(),
-        Some("fixture-user-id")
+        context.secret_connector_metadata_map.as_ref().unwrap()["FIXTURE_API_KEY"],
+        runner_types::types::SecretConnectorMetadata::Connector {
+            source_id: Some("550e8400-e29b-41d4-a716-446655440000".into()),
+        }
     );
     assert_eq!(context.user_timezone.as_deref(), Some("UTC"));
     assert_eq!(

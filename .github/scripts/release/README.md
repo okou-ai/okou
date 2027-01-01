@@ -69,10 +69,10 @@ compatibility gate may still be needed between shared releases. The
 own [archive reader requirement](../../rollback-floors/registry-archive-reader).
 
 The [API and Runner floor](../../rollback-floors/api-runner) is
-[release #62036](https://github.com/okou-ai/okou/pull/62036) (API 4.5.7,
-Runner 0.288.59). Both artifacts must support personal subscriptions without
-connector mappings. The API resolves the active Run's account and the Runner
-attributes usage from its Run identity. This floor also covers the
+[release #62070](https://github.com/okou-ai/okou/pull/62070) (API 4.5.9,
+Runner 0.288.60). The API and Runner use the active Run's account for
+subscriptions. Connector maps carry only connector and platform sources.
+This floor also covers the
 [UserArtifact favorites replay requirement](https://github.com/okou-ai/okou/pull/61763)
 for Web and Android. App-only rollback still uses the shared floor.
 

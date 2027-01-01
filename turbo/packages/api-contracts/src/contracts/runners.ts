@@ -427,14 +427,13 @@ const startupInputsSchema = object({
   contentBundles: executionContentBundlesSchema,
 });
 
-const secretConnectorMetadataSchema = object({
-  sourceType: zEnum(["connector", "model-provider", "platform-secret"]),
-  sourceUserId: string().optional(),
-  // Exact credential owner for sources that support multiple credentials.
-  // Older runner payloads omit this and retain the singleton lookup path.
-  sourceId: uuid().optional(),
-  metadataKey: string().optional(),
-});
+const secretConnectorMetadataSchema = discriminatedUnion("sourceType", [
+  object({
+    sourceType: literal("connector"),
+    sourceId: uuid().optional(),
+  }),
+  object({ sourceType: literal("platform-secret") }),
+]);
 
 // Keyed by the same firewall auth secret env aliases as secretConnectorMap.
 export const secretConnectorMetadataMapSchema = record(
