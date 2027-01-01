@@ -65,6 +65,22 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
     }
 
     @Test
+    fun resyncWhileClosedRefreshesComputerMentionsOnlyOnDemand() = runHarness { h ->
+        val shared = sharedDevice()
+        openWith(h, shared)
+        h.model.setOpen(false)
+        h.service.listDevicesHandler = { listOf(device) }
+
+        assertEquals(listOf(shared), h.model.listForMentions())
+        h.assertReads(1)
+
+        resync(h)
+        h.assertReads(1)
+        assertEquals(listOf(device), h.model.listForMentions())
+        h.assertReads(2, cloud = 1)
+    }
+
+    @Test
     fun foregroundReturnRefreshesOnceAndPauseCancelsInFlightRead() = runHarness { h ->
         openWith(h, device)
         assertEquals(1, h.service.listCalls)

@@ -1106,10 +1106,7 @@ class RemoteDeviceDirectoryModel(
     }
 
     private fun handleRealtimeInvalidation(invalidation: RemoteDeviceRealtimeInvalidation) {
-        if (invalidation.remoteDevices || (invalidation.resync && open)) {
-            invalidateDirectory()
-            directoryRead.refresh()
-        }
+        if (invalidation.remoteDevices || invalidation.resync) onExternalChange()
         if (invalidation.resync || invalidation.cloudUsage) {
             cloudRead.refresh()
         }
