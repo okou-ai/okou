@@ -1,0 +1,243 @@
+package ai.okou.android.connectors
+
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.expectFailure
+import ai.okou.android.api.generated.connectors.ConnectorSyncPage
+import ai.okou.android.api.generated.connectors.ConnectorSyncPageAccounts
+import ai.okou.android.api.generated.connectors.ConnectorSyncPagePermissions
+import ai.okou.android.api.httpError
+import ai.okou.android.cache.AuthorizedSnapshotFile
+import ai.okou.android.cache.WorkspaceSnapshot
+import ai.okou.android.chat.ChatChanges
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class ConnectorDirectorySyncTest {
+    @get:Rule val temporary = TemporaryFolder()
+    private val serializer = ConnectorSyncPage.serializer()
+    private val initial =
+        ConnectorSyncPage(
+            "user",
+            "org",
+            ConnectorSyncPageAccounts(2, true, emptyList(), emptyList()),
+            ConnectorSyncPagePermissions(7, true, emptyList(), emptyList()),
+        )
+    private val changes = MutableSharedFlow<ChatChanges>()
+    private val foreground = MutableStateFlow(true)
+    private var authorized = true
+    private val failures = mutableListOf<Exception>()
+    private val reads = mutableListOf<Pair<Long?, Long?>>()
+    private val published = mutableListOf<ConnectorSyncPage?>()
+
+    private fun TestScope.cache() =
+        WorkspaceSnapshot(
+            AuthorizedSnapshotFile(
+                temporary.newFolder(),
+                "connectors.json",
+                "connectors",
+                "member",
+            ) {},
+            StandardTestDispatcher(testScheduler),
+            Mutex(),
+        )
+
+    private fun TestScope.start(
+        cache: WorkspaceSnapshot,
+        read: suspend () -> ConnectorSyncPage,
+    ): ConnectorDirectory {
+        val directory = ConnectorDirectory { accounts, permissions ->
+            reads += accounts to permissions
+            read()
+        }
+        directory.startSync(
+            backgroundScope,
+            "user",
+            "org",
+            cache,
+            changes,
+            foreground,
+            authorized = { authorized },
+            onFailure = { failures += it },
+            onChanged = { published += directory.current },
+        )
+        return directory
+    }
+
+    @Test
+    fun restoresBeforeForegroundAndReplaysOnlyTheReadAfterAWrite() = runTest {
+        val cache = cache()
+        cache.write(serializer, initial)
+        foreground.value = false
+        val stale = CompletableDeferred<ConnectorSyncPage>()
+        val followUp = CompletableDeferred<ConnectorSyncPage>()
+        val directory = start(cache) { if (reads.size == 1) stale.await() else followUp.await() }
+        val opening = async(start = CoroutineStart.UNDISPATCHED) { directory.snapshot() }
+        assertFalse(opening.isCompleted)
+        runCurrent()
+        assertEquals(initial, opening.await())
+        changes.emit(ChatChanges(connectorAccountAccess = true))
+        runCurrent()
+        assertTrue(reads.isEmpty())
+
+        foreground.value = true
+        runCurrent()
+        assertEquals(listOf(2L to 7L), reads)
+        directory.invalidate()
+        val waiting = async(start = CoroutineStart.UNDISPATCHED) { directory.snapshot() }
+        stale.complete(initial.copy(accounts = initial.accounts.copy(throughSeq = 3)))
+        runCurrent()
+        assertEquals(listOf(2L to 7L, 2L to 7L), reads)
+        assertFalse(waiting.isCompleted)
+        assertEquals(listOf(initial), published)
+        assertEquals(initial, cache.read(serializer))
+
+        followUp.complete(
+            initial.copy(
+                accounts = initial.accounts.copy(reset = false),
+                permissions = initial.permissions.copy(throughSeq = 8, reset = false),
+            ),
+        )
+        runCurrent()
+        val confirmed = initial.copy(permissions = initial.permissions.copy(throughSeq = 8))
+        assertEquals(confirmed, waiting.await())
+        assertEquals(confirmed, cache.read(serializer))
+        assertTrue(failures.isEmpty())
+    }
+
+    @Test
+    fun incompleteOrForeignCheckpointsWaitForAFullRead() = runTest {
+        foreground.value = false
+        val invalid =
+            listOf(
+                initial.copy(userId = "other"),
+                initial.copy(orgId = "other"),
+                initial.copy(accounts = initial.accounts.copy(reset = false)),
+                initial.copy(permissions = initial.permissions.copy(reset = false)),
+            )
+        val waiting = invalid.map { page ->
+            val cache = cache()
+            cache.write(serializer, page)
+            val directory = start(cache) { initial }
+            async(start = CoroutineStart.UNDISPATCHED) { directory.snapshot() }
+        }
+        runCurrent()
+        assertTrue(waiting.none { it.isCompleted })
+        assertTrue(published.isEmpty())
+        foreground.value = true
+        runCurrent()
+        assertEquals(invalid.map { null to null }, reads)
+        assertEquals(invalid.map { initial }, waiting.awaitAll())
+    }
+
+    @Test fun unauthorizedEvictsAndReportsSessionFailure() = checkEviction(401)
+
+    @Test fun forbiddenEvictsAndReportsAccessFailure() = checkEviction(403)
+
+    @Test fun missingDirectoryEvictsWithoutReportingSessionFailure() = checkEviction(404)
+
+    private fun checkEviction(status: Int) = runTest {
+        val cache = cache()
+        cache.write(serializer, initial)
+        foreground.value = false
+        val denial = httpError(status)
+        val directory =
+            start(cache) {
+                if (reads.size == 1) throw denial
+                initial
+            }
+        runCurrent()
+        directory.invalidate()
+        val waiting = async(start = CoroutineStart.UNDISPATCHED) { directory.snapshot() }
+        assertFalse(waiting.isCompleted)
+        runCurrent()
+        foreground.value = true
+        runCurrent()
+        assertNull(waiting.await())
+        assertEquals(listOf(initial, null), published)
+        assertNull(cache.read(serializer))
+        assertEquals(if (status == 404) emptyList() else listOf(denial), failures)
+
+        changes.emit(ChatChanges(connectorPermissions = true))
+        runCurrent()
+        assertEquals(listOf(2L to 7L, null to null), reads)
+        assertEquals(initial, directory.snapshot())
+        assertEquals(initial, cache.read(serializer))
+    }
+
+    @Test
+    fun transientFailureReleasesWaitingReadersAndResyncRecovers() = runTest {
+        val cache = cache()
+        val directory =
+            start(cache) {
+                if (reads.size == 1) throw httpError(500)
+                initial
+            }
+        val waiting =
+            async(start = CoroutineStart.UNDISPATCHED) {
+                expectFailure<ApiFailure.Http> { directory.snapshot() }
+            }
+        runCurrent()
+        assertEquals(500, waiting.await().status)
+        assertEquals(500, (failures.single() as ApiFailure.Http).status)
+        changes.emit(ChatChanges(resync = true))
+        runCurrent()
+        assertEquals(initial, directory.snapshot())
+        assertEquals(initial, cache.read(serializer))
+    }
+
+    @Test
+    fun retiredOwnerCannotPublishThePendingResponse() = runTest {
+        val cache = cache()
+        val response = CompletableDeferred<ConnectorSyncPage>()
+        val directory = start(cache) { response.await() }
+        runCurrent()
+        assertEquals(listOf(null to null), reads)
+        authorized = false
+        response.complete(initial)
+        runCurrent()
+        assertNull(directory.current)
+        assertNull(cache.read(serializer))
+        assertTrue(published.isEmpty())
+        assertTrue(failures.isEmpty())
+    }
+
+    @Test
+    fun cancellationStopsTheReadWithoutReportingFailure() = runTest {
+        val stopped = CompletableDeferred<Unit>()
+        val cache = cache()
+        start(cache) {
+            try {
+                awaitCancellation()
+            } finally {
+                stopped.complete(Unit)
+            }
+        }
+        runCurrent()
+        backgroundScope.cancel()
+        runCurrent()
+        assertTrue(stopped.isCompleted)
+        assertTrue(failures.isEmpty())
+    }
+}

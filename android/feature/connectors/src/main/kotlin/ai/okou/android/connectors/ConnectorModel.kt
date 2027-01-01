@@ -76,7 +76,7 @@ class ConnectorModel(
     private val mutableState = MutableStateFlow(ConnectorUiState())
     val uiState = mutableState.asStateFlow()
 
-    fun directoryChanged() {
+    internal fun directoryChanged() {
         if (!authorized()) return
         val saved = service.directory.current?.overview()
         val confirmed = mutableState.value.connected.isConfirmed
