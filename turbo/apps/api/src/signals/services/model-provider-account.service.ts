@@ -319,28 +319,13 @@ function selectMutationTarget(args: {
   readonly mode: PersonalProviderAccountMutation;
   readonly type: PersonalSubscriptionProviderType;
   readonly metadata: ReturnType<typeof accountMetadataValues>;
-}):
-  | AccountRow
-  | null
-  | ReturnType<typeof notFound>
-  | ReturnType<typeof badRequestMessage> {
+}): AccountRow | null | ReturnType<typeof notFound> {
   if (args.mode.kind === "reconnect") {
     const accountId = args.mode.accountId;
     const target = args.accounts.find((account) => {
       return account.id === accountId;
     });
-    if (!target) {
-      return notFound("Resource not found");
-    }
-    if (
-      args.type === GROK_TYPE &&
-      target.externalAccountId !== args.metadata.externalAccountId
-    ) {
-      return badRequestMessage(
-        "Sign in with the same Grok account to reconnect",
-      );
-    }
-    return target;
+    return target ?? notFound("Resource not found");
   }
   if (args.mode.kind === "replace-active") {
     return (

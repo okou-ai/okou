@@ -25,7 +25,6 @@ import { modelsV2Routes } from "../models";
 import { runModelsRoutes } from "../run-models";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
-import { createRunsApi } from "./helpers/api-bdd-runs";
 import { captureAblyPublications } from "./helpers/ably-publications";
 import { createBddApi } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -203,11 +202,10 @@ test("grok-device-auth-001 requires opt-in for add and keeps secrets out of the 
 
 test("a linked Grok account leaves other subscriptions usable while its route is unavailable", async () => {
   const fixture = setup();
-  const actor = {
+  const actor = createBddApi(context).user({
     ...fixture.member,
-    email: "preview@example.com",
-    orgRole: "org:member" as const,
-  };
+    orgRole: "org:member",
+  });
   await createRunsApi(context).connectClaudeSubscription(actor);
   const existing = "claude-fable-5-1";
   const preferences = setupApp({ context, routes: userModelPreferenceRoutes })(
@@ -327,7 +325,7 @@ test("grok-device-auth-002 preserves slow_down across polls and ends denied sess
   await expect(fixture.list()).resolves.toStrictEqual({ subscriptions: [] });
 });
 
-test("grok-device-auth-003 keeps accounts manageable when off and ties reconnect to the selected subject", async () => {
+test("grok-device-auth-003 keeps accounts manageable when off and rejects malformed identities", async () => {
   const fixture = setup();
   await fixture.toggle(true);
   await fixture.connect("first");
@@ -364,24 +362,15 @@ test("grok-device-auth-003 keeps accounts manageable when off and ties reconnect
     { ...first, isActive: false },
   ]);
   const { sessionToken } = await fixture.start(second.id);
+  fixture.upstream.subject = "second ";
   mockNow(now() + 2000);
   await accept(
     fixture.api.complete({ headers, body: { sessionToken } }),
-    [400],
-  );
-  expect((await fixture.list()).grokAccounts).toStrictEqual(selected);
-  fixture.upstream.subject = "second ";
-  const padded = await fixture.start(second.id);
-  mockNow(now() + 2000);
-  await accept(
-    fixture.api.complete({
-      headers,
-      body: { sessionToken: padded.sessionToken },
-    }),
     [503],
   );
   expect((await fixture.list()).grokAccounts).toStrictEqual(selected);
   await fixture.connect("second", second.id);
+  expect((await fixture.list()).grokAccounts).toStrictEqual(selected);
   const publications = captureAblyPublications(context);
   await accept(
     fixture.api.disconnect({ headers, params: { id: second.id } }),
@@ -405,6 +394,32 @@ test("grok-device-auth-003 keeps accounts manageable when off and ties reconnect
     }),
     [404],
   );
+});
+
+test("grok-device-auth-011 reconnects to a new identity or reuses a connected account", async () => {
+  const fixture = setup();
+  await fixture.toggle(true);
+  await fixture.connect("first");
+  await fixture.connect("second");
+  const [first, second] = (await fixture.list()).grokAccounts ?? [];
+  if (!first || !second) {
+    throw new Error("Expected two accounts");
+  }
+
+  await fixture.toggle(false);
+  await fixture.connect("third", second.id);
+  const accounts = (await fixture.list()).grokAccounts;
+  expect(accounts).toMatchObject([
+    first,
+    { label: "third@example.com", isActive: false },
+  ]);
+  const replacement = accounts?.[1];
+  expect(replacement?.id).not.toBe(second.id);
+
+  await fixture.connect("third", first.id);
+  expect((await fixture.list()).grokAccounts).toStrictEqual([
+    { ...replacement, isActive: true },
+  ]);
 });
 
 test("grok-device-auth-004 isolates pending approvals by user and workspace and enforces cancel and provider expiry", async () => {
