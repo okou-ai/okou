@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+
 package ai.okou.android.remotedevices
 
 import ai.okou.android.api.ApiFailure
@@ -26,13 +28,10 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
-@OptIn(ExperimentalCoroutinesApi::class)
-internal class SavedComputersTest {
+internal abstract class SavedComputersFixture {
     @get:Rule val temporary = TemporaryFolder()
-    private val serializer = RemoteDeviceSyncPage.serializer()
-    private val studio =
+    protected val serializer = RemoteDeviceSyncPage.serializer()
+    protected val studio =
         RemoteDeviceSyncPageUpsertsItem(
             id = "studio",
             displayName = "Studio",
@@ -41,10 +40,9 @@ internal class SavedComputersTest {
             osVersion = "macOS",
             supportedCapabilities = listOf("terminal"),
         )
-    private val initial =
+    protected val initial =
         RemoteDeviceSyncPage("user", "org", true, 1, false, listOf(studio), emptyList())
-    private val second = studio.copy(id = "office", displayName = "Office")
-    private val live =
+    protected val live =
         RemoteDeviceSyncPageLive(
             owned =
                 listOf(
@@ -68,16 +66,20 @@ internal class SavedComputersTest {
                 ),
             shared = emptyList(),
         )
-    private val unchanged = initial.copy(reset = false, upserts = emptyList(), live = live)
-    private val cursors = mutableListOf<Long?>()
-    private val service = RemoteDeviceDirectoryFixture.FakeService()
-    private val frontier = SyncFrontierStore()
-    private var sync: suspend (Long?) -> RemoteDeviceSyncPage? = { null }
-    private var authorized = true
-    private val snapshotLock = Mutex()
-    private lateinit var cache: WorkspaceSnapshot
-    private lateinit var model: RemoteDeviceDirectoryModel
-    private val ui
+    protected val unchanged = initial.copy(reset = false, upserts = emptyList(), live = live)
+    protected val cursors = mutableListOf<Long?>()
+    protected val service = RemoteDeviceDirectoryFixture.FakeService()
+    protected val frontier = SyncFrontierStore()
+    protected var sync: suspend (Long?) -> RemoteDeviceSyncPage? = { null }
+    protected var authorized = true
+    protected val snapshotLock = Mutex()
+    protected lateinit var cache: WorkspaceSnapshot
+        private set
+
+    protected lateinit var model: RemoteDeviceDirectoryModel
+        private set
+
+    protected val ui
         get() = model.uiState.value
 
     private fun TestScope.newModel(workspace: String = "org", phone: ThisPhone? = null) =
@@ -95,13 +97,13 @@ internal class SavedComputersTest {
             onSessionFailure = { throw it },
         )
 
-    private fun TestScope.reopen(workspace: String = "org", phone: ThisPhone? = null) {
+    protected fun TestScope.reopen(workspace: String = "org", phone: ThisPhone? = null) {
         model.viewModelScope.cancel()
         model = newModel(workspace, phone)
         runStep { model.setOpen(true) }
     }
 
-    private fun withDirectory(
+    protected fun withDirectory(
         cacheDirectory: File = temporary.root,
         block: suspend TestScope.() -> Unit,
     ) = runTest {
@@ -124,6 +126,12 @@ internal class SavedComputersTest {
             Dispatchers.resetMain()
         }
     }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+internal class SavedComputerMutationTest : SavedComputersFixture() {
+    private val second = studio.copy(id = "office", displayName = "Office")
 
     @Test
     fun pendingSyncFrontierDoesNotBlockAConfirmedTitleChange() = withDirectory {
@@ -277,7 +285,11 @@ internal class SavedComputersTest {
             runStep { phone.close() }
         }
     }
+}
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+internal class SavedComputersTest : SavedComputersFixture() {
     @Test
     fun savedTitlesRemainUntilTheLastPageCommitsRenamesAndDeletes() = withDirectory {
         val old =
