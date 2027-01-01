@@ -753,7 +753,7 @@ test("Missing and broken thumbnails retain meaningful file or media fallbacks an
   expect(within(image).getByText("Broken image.png")).toBeInTheDocument();
 });
 
-test("The library filters local artifacts and refreshes renamed files on reconnect", async () => {
+test("The library filters local artifacts and refreshes renamed files on notification", async () => {
   const photo = artifact({
     id: FIRST_ID,
     kind: "image",
@@ -819,7 +819,7 @@ test("The library filters local artifacts and refreshes renamed files on reconne
     return expect(getCatalogMain()).not.toHaveTextContent(document.title);
   });
   renamed = true;
-  window.dispatchEvent(new Event("online"));
+  context.mocks.ably.trigger("artifact:changed");
   await findArtifactAction(replacement.title);
   expect(getCatalogMain()).not.toHaveTextContent(photo.title);
 });

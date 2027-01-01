@@ -1799,7 +1799,7 @@ function blockDirectoryStorage(
 }
 
 test.each(["open", "readonly"] as const)(
-  "Reconnecting restores saved accounts after an interrupted IndexedDB %s",
+  "A connector notification restores saved accounts after an interrupted IndexedDB %s",
   async (operation) => {
     const { options, server } = syncedDirectory("github");
     const firstTab = createTestRuntime(context, {
@@ -1816,7 +1816,7 @@ test.each(["open", "readonly"] as const)(
     const restoreStorage = blockDirectoryStorage(operation);
     await setupPage(options);
     await restoreStorage();
-    window.dispatchEvent(new Event("online"));
+    context.mocks.ably.trigger("connector:changed");
     await screen.findByText("Personal identity");
     await expect(button("GitHub")).resolves.toHaveTextContent("+1");
     reconnect.resolve();
@@ -1829,17 +1829,17 @@ test.each(["open", "readonly"] as const)(
   },
 );
 
-test("An interrupted account and permission commit leaves both cursors available for reconnect", async () => {
+test("An interrupted account and permission commit leaves both cursors available for the next notification", async () => {
   const { options, server } = syncedDirectory("github");
   await setupPage(options);
   await screen.findByText("Personal identity");
   const restoreStorage = blockDirectoryStorage("readwrite");
   server.removed = true;
   server.revoked = true;
-  window.dispatchEvent(new Event("online"));
+  context.mocks.ably.trigger("connectorPermissionUpdated");
   await restoreStorage();
   expect(screen.getByText("Personal identity")).toBeInTheDocument();
-  window.dispatchEvent(new Event("online"));
+  context.mocks.ably.trigger("connectorPermissionUpdated");
   await screen.findByText("Work identity");
   expect(server.cursors).toStrictEqual([
     [undefined, undefined],
@@ -1912,7 +1912,7 @@ test("A permission draft survives an account change and a revoked saved rule ret
   await screen.findByText("Renamed identity");
   expect(allow("write")).toHaveAttribute("aria-pressed", "true");
   server.revoked = true;
-  window.dispatchEvent(new Event("online"));
+  context.mocks.ably.trigger("connectorPermissionUpdated");
   await waitFor(() => {
     expect(policyButton(permissionRow(dialog, "read"), "Deny")).toHaveAttribute(
       "aria-pressed",

@@ -64,7 +64,28 @@ const runtimeImportRestrictions = Object.freeze([
   }),
 ]);
 
+const networkEventMessage =
+  "Leave connection recovery to the Ably SDK. Refresh from domain notifications. See docs/app/realtime.md.";
+const browserGlobal = "/^(window|globalThis|self)$/";
+const networkEventRestrictions = Object.freeze([
+  {
+    selector: [
+      "CallExpression",
+      ":matches([arguments.0.value=/^(online|offline)$/], [arguments.0.quasis.0.value.cooked=/^(online|offline)$/][arguments.0.expressions.length=0])",
+      ":matches([callee.name='addEventListener'],",
+      `[callee.object.name=${browserGlobal}]`,
+      ":matches([callee.property.name='addEventListener'], [callee.property.value='addEventListener']))",
+    ].join(""),
+    message: networkEventMessage,
+  },
+  {
+    selector: `MemberExpression[object.name=${browserGlobal}]:matches([property.name=/^(on)?(online|offline)$/], [property.value=/^(on)?(online|offline)$/])`,
+    message: networkEventMessage,
+  },
+]);
+
 const runtimeSyntaxRestrictions = Object.freeze([
+  ...networkEventRestrictions,
   {
     // Only the optional formula renderer, diff viewer, diagram engine, HTML preview CSS rewriter and terminal load on demand.
     selector:
@@ -505,6 +526,7 @@ export default [
     rules: {
       "no-restricted-syntax": [
         "error",
+        ...networkEventRestrictions,
         {
           selector: "TryStatement",
           message:

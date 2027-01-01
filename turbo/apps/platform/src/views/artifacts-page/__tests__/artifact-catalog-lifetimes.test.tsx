@@ -72,7 +72,7 @@ test("A directory refresh survives token renewal and stops when the account chan
     auth: { user, session: { id: "library-session", token: "original" } },
   });
   await findArtifactAction(file.title);
-  window.dispatchEvent(new Event("online"));
+  context.mocks.ably.trigger("artifact:changed");
   const request = await pending.promise;
   const clerk = context.mocks.clerk();
   act(() => {

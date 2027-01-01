@@ -2909,9 +2909,12 @@ test("only the returning computer restarts its Agent list and removal releases P
   expect(atlas).not.toBeInTheDocument();
   expect(ably.presenceListeners(channel)).toBe(1);
   expect(requests).toHaveLength(2);
-  // No member notification: a missed enter is reconciled on reattach.
   ably.setPresenceMembers(channel, [clientId], false);
-  ably.triggerChannelGap(channel);
+  await act(() => {
+    ably.triggerChannelGap(channel);
+  });
+  expect(screen.getByText("Offline")).toBeVisible();
+  ably.setPresenceMembers(channel, [clientId]);
   await findFastControl("button", "atlas");
   expect(requests).toHaveLength(3);
   setActive([other!]);

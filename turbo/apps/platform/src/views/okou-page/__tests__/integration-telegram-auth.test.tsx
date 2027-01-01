@@ -1,6 +1,6 @@
 import { click, startPage } from "../../../__tests__/page-helper.ts";
 import { design, directory, switchMenu } from "./switcher-directory-fixture.ts";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { test, expect } from "vitest";
 import {
@@ -383,23 +383,34 @@ test("telegram-oauth-connect-015 A connected card keeps its status while a realt
   });
   expect(location.pathname).toBe("/works");
 });
-test("telegram-oauth-connect-014 A membership update during subscription attachment is read back on Works", async () => {
-  botState(context);
-  const sub = context.mocks.ably.deferSubscribeOnChannel(
-    "user-org:test-user-123:org_default:member",
-    "telegram:changed",
-  );
-  await openTelegram(context, "/works");
-  await connectControl();
-  await sub.started;
-  botState(context, "99002");
-  context.mocks.ably.trigger("telegram:changed", {});
-  sub.attach();
-  await expect(
-    screen.findByTestId("telegram-connected-indicator"),
-  ).resolves.toHaveTextContent(/actual_name/);
-  expect(location.pathname).toBe("/works");
-});
+test.each(["during", "after"])(
+  "telegram-oauth-connect-014 Works handles a membership notification %s subscription attachment",
+  async (timing) => {
+    botState(context);
+    const sub = context.mocks.ably.deferSubscribeOnChannel(
+      "user-org:test-user-123:org_default:member",
+      "telegram:changed",
+    );
+    await openTelegram(context, "/works");
+    await connectControl();
+    await sub.started;
+    botState(context, "99002");
+    if (timing === "after") {
+      await act(() => {
+        sub.attach();
+      });
+    }
+    expect(screen.getByTestId("telegram-connect-button")).toBeEnabled();
+    context.mocks.ably.trigger("telegram:changed", {});
+    if (timing === "during") {
+      sub.attach();
+    }
+    await expect(
+      screen.findByTestId("telegram-connected-indicator"),
+    ).resolves.toHaveTextContent(/actual_name/);
+    expect(location.pathname).toBe("/works");
+  },
+);
 test("telegram-oauth-connect-013 Leaving for Workflows interrupts the tab before its late return to Works", async () => {
   botState(context);
   await openTelegram(context, "/works");

@@ -616,16 +616,6 @@ export const catchUpChatThreadEventSource$ = command(
   },
 );
 
-export const catchUpChatThreadEventSourceWithFrontier$ = command(
-  async (
-    { set },
-    frontier: SyncFrontierStream,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    await set(catchUpChatThreadsInternal$, frontier, signal);
-  },
-);
-
 export const initializeChatThreadEventSourceWithFrontier$ = command(
   async (
     { get, set },
