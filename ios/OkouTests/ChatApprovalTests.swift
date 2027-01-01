@@ -12,8 +12,8 @@ final class ChatApprovalTests: XCTestCase {
   func testBothMessagesShareTheTimedDecisionAndItsReceipt() async throws {
     let id = UUID()
     let path = "/api/chat/actions/\(id.uuidString.lowercased())"
-    let pending = Self.action(id)
-    let receipt = Self.action(id, approved: true)
+    let pending = Self.remoteAction(id)
+    let receipt = Self.remoteAction(id, approved: true)
     let posted = expectation(description: "Decision reached the server")
     let release = HTTPResponseGate()
     let decisions = Mutex<[[String: String]]>([])
@@ -55,17 +55,18 @@ final class ChatApprovalTests: XCTestCase {
     try await waitForBusinessResult(watching: first.presentation, in: approvals.stateStore) {
       first.current.canDecide
     }
-    let earlier = try XCTUnwrap(second.current.inlineReview)
-    first.select("24h", for: try XCTUnwrap(first.current.inlineReview))
+    let earlier = try XCTUnwrap(second.current.review)
+    first.select("24h", for: try XCTUnwrap(first.current.review))
     for card in [first, second] {
+      XCTAssertNil(card.current.inlineReview)
       XCTAssertEqual(card.current.allowTitle, String(localized: "Allow for 24 hours"))
     }
     let origin = UUID()
     let other = UUID()
     XCTAssertNil(second.decide(earlier, allow: true, control: other))
-    let competing = try XCTUnwrap(second.current.inlineReview)
+    let competing = try XCTUnwrap(second.current.review)
     let task = try XCTUnwrap(
-      first.decide(try XCTUnwrap(first.current.inlineReview), allow: true, control: origin))
+      first.decide(try XCTUnwrap(first.current.review), allow: true, control: origin))
     await fulfillment(of: [posted], timeout: 3)
     XCTAssertEqual(first.current.buttonState(for: origin), .submitting)
     XCTAssertEqual(second.current.buttonState(for: other), .disabled)
@@ -92,9 +93,9 @@ final class ChatApprovalTests: XCTestCase {
   func testChangedPolicyRequiresNewReviewAndDoesNotAffectAnotherChat() async throws {
     let id = UUID()
     let path = "/api/chat/actions/\(id.uuidString.lowercased())"
-    let original = Self.action(id)
-    let revised = Self.action(id, durations: ["1h"])
-    let receipt = Self.action(id, approved: true)
+    let original = Self.remoteAction(id)
+    let revised = Self.remoteAction(id, durations: ["1h"])
+    let receipt = Self.remoteAction(id, approved: true)
     let settled = Mutex(false)
     let decisions = Mutex(0)
     let http = ChatHTTPFixture.api { request in
@@ -126,7 +127,7 @@ final class ChatApprovalTests: XCTestCase {
     )
     XCTAssertFalse(unrelated.current.canDecide)
     first.select("24h", for: try XCTUnwrap(first.current.review))
-    let old = try XCTUnwrap(second.current.inlineReview)
+    let old = try XCTUnwrap(second.current.review)
     let decision = try XCTUnwrap(first.decide(old, allow: true, control: UUID()))
     _ = await decision.value
     let warning = String(localized: "Options changed. Review before approving.", table: "Approval")
@@ -150,7 +151,53 @@ final class ChatApprovalTests: XCTestCase {
     XCTAssertEqual(decisions.withLock { $0 }, 1)
   }
 
-  private static func action(
+  func testUnconfirmedInlineApprovalStillRequiresReviewAfterAnotherCopyLoads() async throws {
+    let id = UUID()
+    let path = "/api/chat/actions/\(id.uuidString.lowercased())"
+    let pending = ChatHTTPResponse(
+      body: """
+        {"actionId":"\(id.uuidString)","schemaVersion":1,"threadId":"\(storeThreadID)",
+         "status":"pending","continued":false,"request":{"actionType":"browser.authorize","arguments":{}},
+         "dialog":{"title":"Allow cloud browser access?","description":"Use the cloud browser in this chat.",
+           "details":[],"reviewRequired":false,"actions":[{"id":"approve","durations":[]},{"id":"deny"}]}}
+        """)
+    let decisions = Mutex<[[String: String]]>([])
+    let http = ChatHTTPFixture.api { request in
+      if matchesChatRequest(request, method: "GET", path: path, query: ["details": "grouped"]) {
+        return pending
+      }
+      guard matchesChatRequest(request, method: "POST", path: path + "/decision")
+      else { throw URLError(.unsupportedURL) }
+      let body = try JSONDecoder().decode([String: String].self, from: chatRequestBody(request))
+      decisions.withLock { $0.append(body) }
+      return .init(status: 503, errorCode: "UNAVAILABLE", message: "Decision unavailable")
+    }
+    let chat = http.approvalConversation(threadID: storeThreadID)
+    defer {
+      chat.close()
+      http.session.invalidateAndCancel()
+    }
+    chat.approvals.activate()
+    let first = chat.approvals.chatAction(id: id)
+    await first.load()
+    let inline = try XCTUnwrap(first.current.inlineReview)
+    let decision = try XCTUnwrap(first.decide(inline, allow: true, control: UUID()))
+    _ = await decision.value
+
+    let second = chat.approvals.chatAction(id: id)
+    await second.load()
+    for card in [first, second] {
+      XCTAssertEqual(
+        card.current.summary.status,
+        String(localized: "Decision unconfirmed. Check the request status.", table: "Approval"))
+      XCTAssertNil(card.current.inlineReview)
+      XCTAssertTrue(card.current.canDecide)
+    }
+    XCTAssertNil(second.decide(inline, allow: true, control: UUID()))
+    XCTAssertEqual(decisions.withLock { $0 }, [["choice": "approve"]])
+  }
+
+  private static func remoteAction(
     _ id: UUID, durations: [String] = ["1h", "24h"], approved: Bool = false
   ) -> ChatHTTPResponse {
     let options = durations.map { "\"\($0)\"" }.joined(separator: ",")
@@ -162,8 +209,10 @@ final class ChatApprovalTests: XCTestCase {
          "status":"\(approved ? "approved" : "pending")","continued":\(approved),
          "request":{"actionType":"remote.access","arguments":{"items":[
            {"deviceId":"\(storeRunID)","service":"control","reason":"Inspect logs","operations":["exec"]}]}},
-         "dialog":{"title":"Access on Mac","description":"Inspect logs","details":["Mac · control"],
-           "reviewRequired":false,"actions":[\(actions)]}}
+         "dialog":{"title":"Allow control of Mac?","description":"Inspect logs","details":["Across chats"],
+           "groups":[{"type":"group","title":"1 device","icon":"terminal","description":"Run commands",
+             "previewCount":4,"items":[{"label":"Mac","icon":"monitor"}]}],
+           "reviewRequired":true,"actions":[\(actions)]}}
         """)
   }
 }
