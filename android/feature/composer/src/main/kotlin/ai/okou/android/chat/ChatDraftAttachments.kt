@@ -27,25 +27,26 @@ import ai.okou.android.state.rememberSavedKey
 import android.content.Context
 import android.text.format.Formatter
 import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -61,6 +62,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -281,9 +286,12 @@ internal fun ChatDraftAttachmentsSheet(dismiss: () -> Unit, content: @Composable
 }
 
 /**
- * iOS `ChatAttachmentChips`: every attachment is the same chip above the composer, 240 dp wide with
- * a 40 dp picture or the file icon, its name and one line of detail. A failure adds its message and
- * a way to recover below, so neither covers the picture.
+ * Unified 36 dp single-row composer item chip aligned with Web (32 px) and iOS (36 pt):
+ * - Visual media (image / video): 24 dp thumbnail + embedded trailing close button.
+ * - Files: 24 dp leading icon/progress + single-line middle-ellipsized filename + optional upload
+ *   percent + embedded trailing close button.
+ * - Failures: single-row destructive chip (never expands vertically) with retry/reselect action
+ *   and embedded trailing close button.
  */
 @Composable
 private fun ChatDraftAttachmentCard(
@@ -302,8 +310,10 @@ private fun ChatDraftAttachmentCard(
     val okou = LocalOkouColors.current
     val typography = MaterialTheme.typography
     val muted = okou.tokens.mutedForeground
-    val width = minOf(with(LocalDensity.current) { ChipWidth.toDp() }, availableWidth)
+    val maxChipWidth = minOf(with(LocalDensity.current) { ChipMaxWidth.toDp() }, availableWidth)
     val uploading = attachment.failure == null && attachment.reference == null
+    val type = attachment.resolvedContentType()
+    val isVisualMedia = type.isAttachmentImage || type.isAttachmentVideo
     val detail =
         when {
             uploading && percent == null -> stringResource(R.string.chat_attachment_waiting)
@@ -312,9 +322,10 @@ private fun ChatDraftAttachmentCard(
             else ->
                 attachment.size?.let {
                     Formatter.formatShortFileSize(LocalContext.current, it)
-                } ?: attachmentSummary(attachment.resolvedContentType(), null, attachment.filename)
+                } ?: attachmentSummary(type, null, attachment.filename)
         }
     val failure = attachment.failure?.let { stringResource(it.messageRes()) }
+    val failed = failure != null
     val focus = remember { FocusRequester() }
     val inputMode = LocalInputModeManager.current
     val previewFocus =
@@ -323,21 +334,90 @@ private fun ChatDraftAttachmentCard(
                 if (focus.restoreFocusIfKeyboard(inputMode)) onFocusRestored()
             }
         else Modifier
+    val chipShape = RoundedCornerShape(OkouRadius.chip)
     val previewShape = RoundedCornerShape(OkouRadius.thumbnail)
-    Column(
-        Modifier.width(width)
-            .okouFloatingContainer(RoundedCornerShape(OkouRadius.control))
+    val containerModifier =
+        if (failed) {
+            Modifier.background(MaterialTheme.colorScheme.errorContainer, chipShape)
+                .border(
+                    BorderStroke(OkouSpace.hairline, MaterialTheme.colorScheme.error.copy(alpha = 0.36f)),
+                    chipShape,
+                )
+        } else {
+            Modifier.okouFloatingContainer(chipShape)
+        }
+    Row(
+        Modifier.widthIn(max = maxChipWidth)
+            .heightIn(min = OkouControl.composerItemHeight)
+            .then(containerModifier)
             .testTag("chat-draft-attachment")
-            .padding(OkouSpace.ten),
-        verticalArrangement = Arrangement.spacedBy(OkouSpace.six),
+            .padding(start = OkouSpace.six, end = OkouSpace.xs),
+        horizontalArrangement = Arrangement.spacedBy(OkouSpace.xs),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        if (failed) {
+            val actionLabel =
+                when (attachment.failure) {
+                    AttachmentFailure.UploadFailed -> stringResource(R.string.chat_attachment_retry)
+                    AttachmentFailure.SourceUnavailable -> stringResource(R.string.chat_attachment_reselect)
+                    else -> null
+                }
+            val primaryAction = if (actionLabel != null) recover else open
+            val actionEnabled = if (actionLabel != null) editAvailable else true
             Row(
-                Modifier.weight(1f)
-                    .heightIn(min = OkouControl.minimumTarget)
+                Modifier.weight(1f, fill = false)
+                    .heightIn(min = OkouControl.composerItemHeight)
+                    .clip(previewShape)
+                    .then(previewFocus)
+                    .clickable(
+                        enabled = actionEnabled,
+                        interactionSource = null,
+                        indication = ripple(focusRingShape = previewShape),
+                        role = Role.Button,
+                        onClick = primaryAction,
+                    )
+                    .semantics {
+                        contentDescription = attachment.filename
+                        stateDescription = failure
+                    },
+                horizontalArrangement = Arrangement.spacedBy(OkouSpace.six),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.size(OkouControl.composerItemThumbnail),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painterResource(
+                            if (attachment.canRetryUpload) UiR.drawable.okou_ic_update
+                            else UiR.drawable.okou_ic_circle_alert,
+                        ),
+                        null,
+                        Modifier.size(OkouIconSize.badge),
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Text(
+                    actionLabel ?: failure,
+                    color = MaterialTheme.colorScheme.error.copy(
+                        alpha = if (actionEnabled) 1f else DisabledActionAlpha,
+                    ),
+                    style = typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    attachment.filename,
+                    Modifier.weight(1f, fill = false).semantics { hideFromAccessibility() },
+                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.78f),
+                    style = typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
+                )
+            }
+        } else if (isVisualMedia) {
+            Box(
+                Modifier.heightIn(min = OkouControl.composerItemHeight)
                     .clip(previewShape)
                     .then(previewFocus)
                     .clickable(
@@ -348,84 +428,80 @@ private fun ChatDraftAttachmentCard(
                     )
                     .semantics {
                         contentDescription = attachment.filename
-                        stateDescription = failure ?: detail
+                        stateDescription = detail
                     },
-                horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
-                verticalAlignment = Alignment.CenterVertically,
+                contentAlignment = Alignment.Center,
             ) {
-                AttachmentThumbnail(attachment, local, uploading, uploadedImageThumbnail)
-                Column(
-                    Modifier.weight(1f).semantics { hideFromAccessibility() },
-                    verticalArrangement = Arrangement.spacedBy(OkouSpace.two),
-                ) {
-                    Text(
-                        attachment.filename,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        style = typography.labelMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.MiddleEllipsis,
-                    )
-                    Text(
-                        detail,
-                        color = muted,
-                        style = typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                AttachmentThumbnail(attachment, local, uploading, percent, uploadedImageThumbnail)
             }
-            IconButton(
-                onClick = remove,
-                enabled = editAvailable,
-                modifier = Modifier.size(OkouControl.minimumTarget),
-            ) {
-                Icon(
-                    painterResource(UiR.drawable.okou_ic_circle_x),
-                    stringResource(R.string.chat_attachment_remove, attachment.filename),
-                    Modifier.size(OkouIconSize.toolbar),
-                    tint = muted,
-                )
-            }
-        }
-        if (failure != null) {
-            Text(
-                failure,
-                Modifier.semantics { hideFromAccessibility() },
-                color = MaterialTheme.colorScheme.error,
-                style = typography.labelSmall,
-            )
-            // iOS sets the action on the chip's leading edge, under the message.
-            Box(
-                Modifier.fillMaxWidth()
-                    .heightIn(min = OkouControl.minimumTarget)
+        } else {
+            Row(
+                Modifier.weight(1f, fill = false)
+                    .heightIn(min = OkouControl.composerItemHeight)
                     .clip(previewShape)
+                    .then(previewFocus)
                     .clickable(
-                        enabled = editAvailable,
                         interactionSource = null,
                         indication = ripple(focusRingShape = previewShape),
                         role = Role.Button,
-                        onClick = recover,
-                    ),
-                contentAlignment = Alignment.CenterStart,
+                        onClick = open,
+                    )
+                    .semantics {
+                        contentDescription = attachment.filename
+                        stateDescription = detail
+                    },
+                horizontalArrangement = Arrangement.spacedBy(OkouSpace.six),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                AttachmentThumbnail(attachment, local, uploading, percent, uploadedImageThumbnail)
                 Text(
-                    stringResource(
-                        if (attachment.canRetryUpload) R.string.chat_attachment_retry
-                        else R.string.chat_attachment_reselect,
-                    ),
-                    color =
-                        MaterialTheme.colorScheme.onSurface.copy(
-                            alpha = if (editAvailable) 1f else DisabledActionAlpha,
-                        ),
-                    style = typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                    attachment.filename,
+                    Modifier.weight(1f, fill = false).semantics { hideFromAccessibility() },
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
                 )
+                if (uploading && percent != null && percent < 100) {
+                    Text(
+                        "$percent%",
+                        Modifier.semantics { hideFromAccessibility() },
+                        color = muted,
+                        style = typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                    )
+                }
             }
+        }
+        val removeLabel = stringResource(R.string.chat_attachment_remove, attachment.filename)
+        Box(
+            Modifier.size(width = 28.dp, height = OkouControl.composerItemHeight)
+                .clip(previewShape)
+                .clickable(
+                    enabled = editAvailable,
+                    interactionSource = null,
+                    indication = ripple(focusRingShape = previewShape),
+                    role = Role.Button,
+                    onClick = remove,
+                )
+                .semantics { contentDescription = removeLabel },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painterResource(UiR.drawable.okou_ic_close),
+                null,
+                Modifier.size(OkouIconSize.badge),
+                tint =
+                    (if (failed) MaterialTheme.colorScheme.error else muted).copy(
+                        alpha = if (editAvailable) 1f else DisabledActionAlpha,
+                    ),
+            )
         }
     }
 }
 
-/** 240 at the default text size; it grows with the text beside the picture. */
-private val ChipWidth = 240.sp
+/** Max width for text-bearing chips at default scale; media chips wrap tightly around thumb + ×. */
+private val ChipMaxWidth = 220.sp
 
 @StringRes
 internal fun AttachmentFailure.messageRes(): Int =
@@ -435,19 +511,22 @@ internal fun AttachmentFailure.messageRes(): Int =
         AttachmentFailure.UploadFailed -> R.string.chat_attachment_failed
     }
 
-/** The chip's 40 dp square: the picture cropped, a video's first frame, or the file's icon. */
+/** The chip's 24 dp square: the picture cropped, a video's first frame, or the file's icon. */
 @Composable
 private fun AttachmentThumbnail(
     attachment: DraftChatAttachment,
     local: File?,
     uploading: Boolean,
+    percent: Int?,
     uploadedImageThumbnail: (@Composable (ChatAttachmentReference, Modifier) -> Unit)?,
 ) {
     val okou = LocalOkouColors.current
     val type = attachment.resolvedContentType()
     val reference = attachment.reference
+    val isVisualMedia = type.isAttachmentImage || type.isAttachmentVideo
     Box(
-        Modifier.size(40.dp).clip(RoundedCornerShape(OkouRadius.thumbnail)),
+        Modifier.size(OkouControl.composerItemThumbnail)
+            .clip(RoundedCornerShape(OkouRadius.thumbnail)),
         contentAlignment = Alignment.Center,
     ) {
         var localFailed by remember(local) { mutableStateOf(false) }
@@ -486,22 +565,71 @@ private fun AttachmentThumbnail(
                     Icon(
                         painterResource(attachmentIcon(type, attachment.filename)),
                         null,
-                        Modifier.size(OkouIconSize.standard),
+                        Modifier.size(OkouIconSize.badge),
                         tint = okou.tokens.mutedForeground,
                     )
             }
         }
-        if (uploading)
+        if (uploading) {
+            val ringColor =
+                if (isVisualMedia) okou.mediaForeground else MaterialTheme.colorScheme.onSurface
+            val trackColor =
+                if (isVisualMedia) okou.mediaForeground.copy(alpha = 0.3f)
+                else MaterialTheme.colorScheme.outlineVariant
             Box(
-                Modifier.matchParentSize().background(okou.mediaScrim.copy(alpha = UploadScrim)),
+                Modifier.matchParentSize()
+                    .background(
+                        if (isVisualMedia) okou.mediaScrim.copy(alpha = UploadScrim)
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f),
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
-                OkouCircularProgressIndicator(
-                    Modifier.size(OkouIconSize.inline).clearAndSetSemantics {},
-                    color = okou.mediaForeground,
-                    strokeWidth = OkouSpace.two,
+                if (percent != null && percent in 1..99) {
+                    Canvas(Modifier.size(OkouIconSize.badge)) {
+                        val stroke = OkouSpace.two.toPx()
+                        val diameter = (size.minDimension - stroke).coerceAtLeast(0f)
+                        val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
+                        val arcSize = Size(diameter, diameter)
+                        drawArc(
+                            color = trackColor,
+                            startAngle = 0f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = Stroke(stroke),
+                        )
+                        drawArc(
+                            color = ringColor,
+                            startAngle = -90f,
+                            sweepAngle = 360f * (percent / 100f),
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = Stroke(stroke, cap = StrokeCap.Round),
+                        )
+                    }
+                } else {
+                    OkouCircularProgressIndicator(
+                        Modifier.size(OkouIconSize.badge).clearAndSetSemantics {},
+                        color = ringColor,
+                        strokeWidth = OkouSpace.two,
+                    )
+                }
+            }
+        } else if (video && frameReady) {
+            Box(
+                Modifier.matchParentSize().background(okou.mediaScrim.copy(alpha = 0.25f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painterResource(MediaR.drawable.okou_ic_play_arrow),
+                    null,
+                    Modifier.size(10.dp),
+                    tint = okou.mediaForeground,
                 )
             }
+        }
     }
 }
 

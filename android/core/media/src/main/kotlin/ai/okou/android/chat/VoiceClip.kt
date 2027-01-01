@@ -5,6 +5,7 @@ import ai.okou.android.core.media.R
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouRadius
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,6 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -58,7 +60,7 @@ internal enum class VoiceClipStyle(
     val barScale: Float,
 ) {
     Full(245.dp, 48.dp, 12.dp, 32.dp, 48.dp, 22, 1f),
-    Compact(136.dp, 44.dp, 8.dp, 26.dp, 33.dp, 7, 0.67f),
+    Compact(116.dp, OkouControl.composerItemHeight, 4.dp, 24.dp, 30.dp, 7, 0.67f),
 }
 
 internal enum class VoiceClipState {
@@ -90,7 +92,8 @@ internal fun VoiceClip(
 ) {
     val okou = LocalOkouColors.current
     val tokens = okou.tokens
-    val shape = if (style == VoiceClipStyle.Full) CircleShape else RoundedCornerShape(12.dp)
+    val shape =
+        if (style == VoiceClipStyle.Full) CircleShape else RoundedCornerShape(OkouRadius.thumbnail)
     val interactions = remember { MutableInteractionSource() }
     val label =
         stringResource(
@@ -107,7 +110,11 @@ internal fun VoiceClip(
             modifier
                 .widthIn(max = style.width)
                 .fillMaxWidth()
-                .heightIn(min = OkouControl.minimumTarget)
+                .heightIn(
+                    min =
+                        if (style == VoiceClipStyle.Full) OkouControl.minimumTarget
+                        else style.height,
+                )
                 .clickable(
                     interactionSource = interactions,
                     indication = null,
@@ -126,9 +133,10 @@ internal fun VoiceClip(
                 Modifier.fillMaxWidth()
                     .heightIn(min = style.height)
                     .clip(shape)
-                    // The composer's clip is a control alone on the page; the message's is content.
+                    // Full voice messages draw their own card fill; compact composer clips sit
+                    // inside the shared 36 dp composer chip container.
                     .background(
-                        if (style == VoiceClipStyle.Full) okou.cardFill else okou.floatingControl,
+                        if (style == VoiceClipStyle.Full) okou.cardFill else Color.Transparent,
                     )
                     .indication(interactions, ripple(focusRingShape = shape))
                     .padding(horizontal = style.inset)

@@ -541,34 +541,50 @@ private struct ComposerVoiceDraftChip: View {
   let onRemove: () -> Void
 
   var body: some View {
-    HStack(spacing: OkouSpace.xs) {
-      MessageVoicePlayer(
-        fileIDs: fileIDs, style: .compact, playback: playback,
-        identifier: "composer-voice-player"
-      )
-      .id(fileIDs)
-      Button(action: onRemove) {
-        OkouToolbarIcon("circle-x")
-          .foregroundStyle(OkouColor.mutedForeground)
-          .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
-          .contentShape(Rectangle())
+    OkouAttachmentCard {
+      HStack(spacing: OkouSpace.xs) {
+        MessageVoicePlayer(
+          fileIDs: fileIDs, style: .composer, playback: playback,
+          identifier: "composer-voice-player"
+        )
+        .id(fileIDs)
+        OkouAttachmentRemoveButton(
+          name: "voice draft",
+          accessibilityLabelOverride: String(localized: "Remove voice draft"),
+          action: onRemove
+        )
+        .disabled(isDisabled)
+        .accessibilityIdentifier("remove-composer-voice-draft")
       }
-      .okouPlainButtonStyle(.circle)
-      .disabled(isDisabled)
-      .accessibilityLabel("Remove voice draft")
-      .accessibilityIdentifier("remove-composer-voice-draft")
     }
+  }
+}
+
+private struct ComposerProjectChip: View {
+  let project: ChatProject
+  let removeProject: (() -> Void)?
+
+  var body: some View {
+    OkouAttachmentCard {
+      HStack(spacing: OkouSpace.xs) {
+        OkouComposerItemLabel(title: Text(verbatim: project.name)) {
+          OkouIcon("folder", size: OkouIconSize.inline)
+            .foregroundStyle(OkouColor.mutedForeground)
+        }
+        .frame(maxWidth: OkouControl.composerItemMaxWidth, alignment: .leading)
+        if let removeProject {
+          OkouAttachmentRemoveButton(name: project.name, action: removeProject)
+        }
+      }
+    }
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel("Project: \(project.name)")
   }
 }
 
 extension ChatComposerContent {
   fileprivate var composerNotices: some View {
     Group {
-      if let project {
-        OkouBanner(Text(verbatim: project.name), icon: "folder", dismiss: removeProject)
-          .accessibilityLabel("Project: \(project.name)")
-          .disabled(isBusy || needsUpgrade)
-      }
       writeNotice
       let contextLabels = ChatDraftDocument(
         parts: current.draft.document.parts.filter {
@@ -581,20 +597,27 @@ extension ChatComposerContent {
           .padding(.horizontal, OkouSpace.md)
           .accessibilityLabel("Saved context: " + contextLabels.joined(separator: ", "))
       }
-      if !current.voiceClipIDs.isEmpty {
-        ComposerVoiceDraftChip(
-          fileIDs: current.voiceClipIDs,
-          playback: draftState.voicePlayback,
-          isDisabled: isBusy || needsUpgrade || voiceActive,
-          onRemove: { draftState.removeVoiceClips() })
-      }
       SharedAttachmentBanner(sharedFiles: $sharedFiles, attachments: attachments)
         .disabled(isBusy || needsUpgrade || voiceActive || !current.draft.document.isSupported)
       let chosen = templates == nil ? [] : current.draft.document.templates
-      if current.attachments.hasAttachments || !chosen.isEmpty {
+      let hasComposerItems =
+        project != nil || !current.voiceClipIDs.isEmpty || current.attachments.hasAttachments
+        || !chosen.isEmpty
+      if hasComposerItems {
         ChatAttachmentChips(
           draft: attachments, content: current.attachments, isDisabled: isBusy || needsUpgrade
         ) {
+          if let project {
+            ComposerProjectChip(project: project, removeProject: removeProject)
+              .disabled(isBusy || needsUpgrade)
+          }
+          if !current.voiceClipIDs.isEmpty {
+            ComposerVoiceDraftChip(
+              fileIDs: current.voiceClipIDs,
+              playback: draftState.voicePlayback,
+              isDisabled: isBusy || needsUpgrade || voiceActive,
+              onRemove: { draftState.removeVoiceClips() })
+          }
           if let templates {
             ForEach(Array(chosen.enumerated()), id: \.offset) { _, part in
               templateCard(part, source: templates)

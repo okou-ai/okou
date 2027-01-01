@@ -169,7 +169,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture, DraftComposer
     }
 
     @Test
-    fun oversizedImageKeepsTheFullSizeLimitAtLargeFontScale() {
+    fun oversizedImageStaysSingleRowWithSizeLimitStateAtLargeFontScale() {
         val oversized =
             DraftChatAttachment(
                 "c2ce9b6b-aacd-47ac-b905-dcba972ddce2",
@@ -178,15 +178,14 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture, DraftComposer
                 failure = Failure.TooLarge,
             )
         withAttachment(oversized, fontScale = 2f) { _, _ ->
-            val filename = unmergedText("cover.png")
+            desc("cover.png").assert(hasStateDescription("File exceeds 512 MiB"))
             val status = unmergedText("File exceeds 512 MiB")
             assertFalse(status.textLayoutResult().multiParagraph.didExceedMaxLines)
-            assertTrue(filename.bounds().bottom <= status.bounds().top)
         }
     }
 
     @Test
-    fun unavailableAttachmentShowsFileUnavailableAndReselectAtLargeFontScale() {
+    fun unavailableAttachmentStaysSingleRowWithReselectAction() {
         val unavailable =
             DraftChatAttachment(
                 "d4f0f5c4-7f44-4d88-8b2f-27d70d4e2a61",
@@ -195,19 +194,15 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture, DraftComposer
                 size = 0L,
                 failure = Failure.SourceUnavailable,
             )
-        withAttachment(unavailable, fontScale = 2f) { _, _ ->
+        withAttachment(unavailable) { _, _ ->
             desc("clip.mp4").assert(hasStateDescription("File unavailable"))
-            val filename = unmergedText("clip.mp4")
-            val status = unmergedText("File unavailable")
-            assertFalse(status.textLayoutResult().multiParagraph.didExceedMaxLines)
-            assertTrue(filename.bounds().bottom <= status.bounds().top)
             text("Choose file again").assertIsDisplayed()
             unmergedText("Upload failed").assertDoesNotExist()
         }
     }
 
     @Test
-    fun failedUploadAttachmentShowsUploadFailedAndRetry() {
+    fun failedUploadAttachmentStaysSingleRowWithRetryAction() {
         val failed =
             DraftChatAttachment(
                 "8b6a4e4e-8d19-4c72-9d5f-67652c0fa0f1",
@@ -219,7 +214,6 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture, DraftComposer
             )
         withAttachment(failed) { _, _ ->
             desc("report.pdf").assert(hasStateDescription("Upload failed"))
-            unmergedText("Upload failed").assertIsDisplayed()
             text("Retry attachment").assertIsDisplayed()
             unmergedText("File unavailable").assertDoesNotExist()
         }

@@ -4,7 +4,7 @@ import UIKit
 /// A single playback target for a voice message or composer voice draft.
 final class VoiceClipControl: UIControl {
   enum Style: Hashable {
-    case compact, full
+    case composer, compact, full
   }
 
   private static let barHeights: [CGFloat] = [
@@ -104,6 +104,9 @@ final class VoiceClipControl: UIControl {
     let discSize: CGFloat
     let minimumTimeWidth: CGFloat
     switch style {
+    case .composer:
+      (inset, discSize, minimumTimeWidth) = (OkouSpace.xs, OkouControl.composerItemThumbnail, 30)
+      chip.layer.cornerRadius = 0
     case .compact:
       (inset, discSize, minimumTimeWidth) = (OkouSpace.sm, 26, 33)
       chip.layer.cornerRadius = 12
@@ -189,10 +192,15 @@ final class VoiceClipControl: UIControl {
   }
 
   @objc private func updateColors() {
-    let fill = style == .compact ? OkouColor.gray50 : OkouColor.muted
-    chip.backgroundColor = UIColor(isHighlighted ? OkouColor.statePressed : fill)
-    chip.layer.borderWidth = OkouSpace.hairline
-    chip.layer.borderColor = UIColor(OkouColor.border).resolvedColor(with: traitCollection).cgColor
+    if style == .composer {
+      chip.backgroundColor = isHighlighted ? UIColor(OkouColor.statePressed) : .clear
+      chip.layer.borderWidth = 0
+    } else {
+      let fill = style == .compact ? OkouColor.gray50 : OkouColor.muted
+      chip.backgroundColor = UIColor(isHighlighted ? OkouColor.statePressed : fill)
+      chip.layer.borderWidth = OkouSpace.hairline
+      chip.layer.borderColor = UIColor(OkouColor.border).resolvedColor(with: traitCollection).cgColor
+    }
     disc.backgroundColor = UIColor(OkouColor.foreground)
     glyph.tintColor = UIColor(OkouColor.background)
     time.textColor = UIColor(OkouColor.mutedForeground)
@@ -248,8 +256,19 @@ struct MessageVoicePlayer: UIViewRepresentable {
   func sizeThatFits(_ proposal: ProposedViewSize, uiView: VoiceClipControl, context: Context)
     -> CGSize?
   {
-    let width: CGFloat = style == .full ? 245 : 136
-    let height: CGFloat = style == .full ? 48 : OkouControl.minimumTarget
+    let width: CGFloat
+    let height: CGFloat
+    switch style {
+    case .full:
+      width = 245
+      height = 48
+    case .compact:
+      width = 136
+      height = OkouControl.minimumTarget
+    case .composer:
+      width = 112
+      height = OkouControl.composerItemHeight
+    }
     return CGSize(
       width: min(width, proposal.width ?? width), height: max(height, ceil(fontSize * 1.5)))
   }

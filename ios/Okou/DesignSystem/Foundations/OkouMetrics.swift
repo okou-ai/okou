@@ -24,6 +24,7 @@ enum OkouRadius {
   static let inline: CGFloat = 4
   static let thumbnail: CGFloat = 6
   static let small: CGFloat = 8
+  static let chip: CGFloat = 11
   static let control: CGFloat = 14
   static let chat: CGFloat = 16
   static let card: CGFloat = 20
@@ -108,9 +109,14 @@ enum OkouControl {
   static let mediaTile: CGFloat = 88
   static let selectionMark: CGFloat = 22
   static let selectionMarkStroke: CGFloat = 1.5
-  /// The picture on a card above the composer; a 16:9 cover keeps the same height.
+  /// The picture on a sent-template card; a 16:9 cover keeps the same height.
   static let attachmentPicture: CGFloat = 40
   static let attachmentCoverWidth: CGFloat = attachmentPicture * coverAspect
+  /// Single-row composer item chips (files, media, voice, templates, project) above the composer.
+  static let composerItemHeight: CGFloat = chipHeight
+  static let composerItemThumbnail: CGFloat = 24
+  static let composerItemWideCoverWidth: CGFloat = 38
+  static let composerItemMaxWidth: CGFloat = 220
   /// A colour theme's dot, inside its 44 pt target.
   static let swatch: CGFloat = 28
   /// A loading chat's placeholder user bubble and text line (the web's h-10 and h-4).

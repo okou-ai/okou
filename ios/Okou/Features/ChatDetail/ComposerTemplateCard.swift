@@ -18,14 +18,13 @@ struct ComposerTemplateCard: View {
       let unavailable = catalog.isUnavailable(part)
       let template = catalog.template(for: part)
       let name = template?.title ?? part.templateTitle
-      OkouAttachmentCard {
-        HStack(spacing: OkouSpace.sm) {
-          let label = TemplateLabel(
+      OkouAttachmentCard(isProblem: unavailable) {
+        HStack(spacing: OkouSpace.xs) {
+          let label = ComposerTemplateLabel(
             part: part, template: template, isLoading: catalog.isLoading,
             isUnavailable: unavailable
           )
-          .frame(maxWidth: OkouControl.templateCardWidth, alignment: .leading)
-          .fixedSize(horizontal: true, vertical: false)
+          .frame(maxWidth: OkouControl.composerItemMaxWidth, alignment: .leading)
           if let open, template?.mode != nil {
             Button(action: open) { label.contentShape(Rectangle()) }
               .okouPlainButtonStyle()
@@ -33,7 +32,7 @@ struct ComposerTemplateCard: View {
           } else {
             label
           }
-          OkouAttachmentRemoveButton(name: name, action: remove)
+          OkouAttachmentRemoveButton(name: name, isProblem: unavailable, action: remove)
             .disabled(isDisabled)
         }
       }
@@ -65,6 +64,43 @@ struct SentTemplateCard: View {
     .modifier(OkouSurfaceStyle(radius: OkouRadius.control))
     .accessibilityElement(children: .combine)
     .accessibilityIdentifier("sent-template")
+  }
+}
+
+private struct ComposerTemplateLabel: View {
+  let part: MessageJSON
+  let template: ChatTemplate?
+  let isLoading: Bool
+  var isUnavailable = false
+
+  private var cover: URL? { template?.selectedTheme(for: part)?.cover ?? template?.cover }
+
+  var body: some View {
+    let square = template.map { $0.coverAspect <= 1 } ?? !part.hasWideCover
+    let title =
+      isUnavailable
+      ? Text("No longer available")
+      : Text(verbatim: template?.title ?? part.templateTitle)
+    OkouComposerItemLabel(
+      title: title,
+      isProblem: isUnavailable,
+      pictureWidth: square
+        ? OkouControl.composerItemThumbnail : OkouControl.composerItemWideCoverWidth
+    ) {
+      if isUnavailable {
+        OkouIcon("circle-alert", size: OkouIconSize.badge)
+          .foregroundStyle(OkouColor.destructive)
+      } else {
+        TemplateArtwork(
+          url: cover, icon: template?.symbol ?? "layout-grid",
+          isPrivate: template?.isWorkspace == true
+        ) { state in
+          OkouCover(
+            state: template == nil && isLoading ? .loading : state,
+            aspect: square ? 1 : OkouControl.coverAspect, radius: OkouRadius.thumbnail)
+        }
+      }
+    }
   }
 }
 
