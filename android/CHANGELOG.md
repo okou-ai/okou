@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.248.0](https://github.com/okou-ai/okou/compare/android-v0.247.2...android-v0.248.0) (2027-01-01)
+
+
+### Features
+
+* unify global event sourcing sync frontier across clients ([#62053](https://github.com/okou-ai/okou/issues/62053)) ([86fba54](https://github.com/okou-ai/okou/commit/86fba54776b878e7df471e1f25a10ab0ef5a6c74))
+
+
+### Refactoring
+
+* **android:** move saved computer replay into remote devices ([#62040](https://github.com/okou-ai/okou/issues/62040)) ([69c65a7](https://github.com/okou-ai/okou/commit/69c65a7311acfdfee32908de86bc8405bd50a76d))
+
 ## [0.247.2](https://github.com/okou-ai/okou/compare/android-v0.247.1...android-v0.247.2) (2027-01-01)
 
 
