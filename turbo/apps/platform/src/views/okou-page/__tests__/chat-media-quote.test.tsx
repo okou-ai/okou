@@ -311,6 +311,27 @@ test("chat-media-quote-004 a video copies its stable link and opens separately i
   });
 });
 
+test("the video only starts a card drag from a mouse press on its surface", async () => {
+  const url = imagePrefix + "scene.mp4";
+  await installMediaConversation({ markdown: `![Scene](${url})` });
+  const player = await screen.findByLabelText<HTMLVideoElement>("Scene");
+  expect(player).toHaveAttribute("draggable", "false");
+  fireEvent.pointerDown(player, { pointerType: "touch", button: 0 });
+  expect(player.draggable).toBeFalsy();
+  fireEvent.pointerUp(player);
+  fireEvent.pointerDown(player, { pointerType: "mouse", button: 0 });
+  expect(player.draggable).toBeTruthy();
+  const dataTransfer = new DataTransfer();
+  fireEvent.dragStart(player, { dataTransfer });
+  fireEvent.pointerCancel(player);
+  expect(player.draggable).toBeFalsy();
+  const editor = await findComposerEditor();
+  fireEvent.drop(editor, { dataTransfer });
+  fireEvent.dragEnd(player, { dataTransfer });
+  await findAction("button", "Remove Scene");
+  expect(editor).not.toHaveTextContent(url);
+});
+
 test("a second video copies and sends the selected file, leaving other links and prose alone", async () => {
   const sent = context.mocks.deferred<UserMessageDocument | undefined>();
   const first = imagePrefix + "one.mp4";

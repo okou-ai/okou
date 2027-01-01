@@ -1,5 +1,5 @@
 import { useDesktopFileMenu } from "./desktop-menu.ts";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, PointerEvent, ReactNode } from "react";
 import { useMediaLink } from "./media-link.tsx";
 import { TooltipHint } from "@okouai/ui/components/ui/tooltip";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
@@ -460,6 +460,29 @@ function useMediaFrame({
   };
 }
 
+// The browser consumes pointer presses on its own media controls. A permanently
+// draggable video would start a file drag halfway through scrubbing the timeline.
+// Enable a drag only for a mouse press delivered to the video surface itself.
+function videoDragProps(media: ReturnType<typeof useMediaLink>) {
+  if (!media) {
+    return;
+  }
+  const release = (event: PointerEvent<HTMLVideoElement>) => {
+    event.currentTarget.draggable = false;
+  };
+  return {
+    ...media.dragProps,
+    draggable: false,
+    onPointerDown(event: PointerEvent<HTMLVideoElement>) {
+      event.currentTarget.draggable =
+        event.pointerType === "mouse" && event.button === 0;
+    },
+    onPointerUp: release,
+    onPointerLeave: release,
+    onPointerCancel: release,
+  };
+}
+
 function MediaFrame(props: MediaFrameProps) {
   const { item, selection, strip, src, thumbnail, poster } = props;
   const { t } = useTranslation();
@@ -476,7 +499,7 @@ function MediaFrame(props: MediaFrameProps) {
     <>
       {videoSrc && (
         <video
-          {...media?.dragProps}
+          {...videoDragProps(media)}
           src={videoSrc}
           poster={poster}
           aria-label={item.label}
