@@ -57,12 +57,13 @@ private fun DisclosureBoundaries.inspectTitleCode(
     nested: MatchedBlockParser?,
 ): Boolean {
     val summaryEnd = end - start
+    val containers = nested?.markdownContainers().orEmpty()
     val document =
         parseDisclosureParagraph(
-            titleParagraph(start, end),
+            titleParagraph(start, end, containers),
             literals,
             summaryEnd,
-            nested?.markdownContainers().orEmpty(),
+            containers,
         )
     var invalid = false
     var continuationLine = -1

@@ -56,20 +56,17 @@ private val openingTag =
     )
 private val closingTag = Regex("""</details\s*>""", RegexOption.IGNORE_CASE)
 
-// Inline examples can contain several wrapper tags. Only a new wrapper line,
-// a blank line or a section ending the line bounds the title's continuation.
-private val titleBreak =
-    Regex(
-        """^[ \t]*$|^ {0,3}${disclosureTag.pattern}|${closingTag.pattern}[ \t]*$""",
-        disclosureTag.options + RegexOption.MULTILINE,
-    )
-
 // A bare opening tag in a literal block cannot start a section without a summary.
 private val paragraphBreak =
     Regex(
         """^[ \t]*$|^ {0,3}(?:${openingTag.pattern}(?=<summary[\s>])|${closingTag.pattern}[ \t]*$)""",
         disclosureTag.options + RegexOption.MULTILINE,
     )
+
+private val compactEnd = Regex("""${closingTag.pattern}[ \t]*$""", paragraphBreak.options)
+
+private fun Regex.findUnescaped(text: String, from: Int) =
+    findAll(text, from).firstOrNull { !text.isEscaped(it.range.first) }
 
 private fun CharSequence.trailingCloser(before: Int = length): Int? {
     var end = before
@@ -98,9 +95,39 @@ internal class DisclosureBoundaries(private val source: String) {
     fun accepts(offset: Int) = !replay || offset in confirmed
 
     // Check the original paragraph even when replay has split an inline closer.
-    fun titleParagraph(start: Int, end: Int): String {
-        val next = titleBreak.findAll(source, end).firstOrNull { !source.isEscaped(it.range.first) }
-        return source.substring(start, next?.range?.first ?: source.length)
+    fun titleParagraph(start: Int, end: Int, containers: List<Node>): String {
+        val text = source.substring(start, paragraphEnd(end))
+        val closer = compactEnd.findUnescaped(text, end - start)?.range?.first ?: return text
+
+        // A compact section must close its own summary before closing the section.
+        // A nested example such as `<details>Sample</details>` cannot do that.
+        val first = disclosureTag.findUnescaped(text, 1)
+        if (!first?.value.equals("</summary", ignoreCase = true)) return text
+        return if (text.continuesTitle(closer, containers)) text else text.substring(0, closer)
+    }
+
+    // A single backtick in a key must not pair with code after a complete section.
+    // Check for a real summary end in the continuation, ignoring code in that text.
+    private fun String.continuesTitle(closer: Int, containers: List<Node>): Boolean {
+        if (indexOf('`', closer) < 0 || indexOf("</summary", closer, ignoreCase = true) < 0)
+            return false
+        // Start at the closer to keep the first line in its original paragraph.
+        val paragraph =
+            parseDisclosureParagraph(substring(closer), containers = containers).firstChild
+                as? Paragraph ?: return false
+        val inline =
+            generateSequence(paragraph.firstChild) { it.next }
+                .drop(1) // The leading </details> belongs to the candidate.
+                .filterIsInstance<HtmlInline>()
+                .mapNotNull { it.disclosureName }
+                .firstOrNull()
+        // A closing tag on its own line starts an HTML block.
+        val tag =
+            inline
+                ?: (paragraph.next as? HtmlBlock)?.literal?.let {
+                    disclosureTag.matchAt(it.trimStart(), 0)?.value
+                }
+        return tag.equals("</summary", ignoreCase = true)
     }
 
     fun recordTitleCodeSpan(start: Int, first: SourceSpan, last: SourceSpan) {
