@@ -1573,6 +1573,59 @@ describe("FW-6: Test OAuth token resolution", () => {
     expectHourLease(rotated.body.expiresAt);
   });
 
+  it("webhooks-agent-firewall-auth.bdd-078 rejects account conflicts only among referenced aliases and the matched firewall", async () => {
+    const { headers, connectionId } = await testOAuthRun({
+      accessToken: "selected-access",
+      refreshToken: "selected-refresh",
+      expiresIn: 3600,
+    });
+    const token = testOAuthFirewallBody(connectionId);
+    const otherId = randomUUID();
+    const body = {
+      ...token,
+      secretConnectorMap: {
+        ...token.secretConnectorMap,
+        OTHER_TOKEN: "test-oauth",
+      },
+      secretConnectorMetadataMap: {
+        ...token.secretConnectorMetadataMap,
+        OTHER_TOKEN: { sourceType: "connector" as const, sourceId: otherId },
+      },
+    };
+    const response = await accept(
+      firewallAuthApi.firewallAuth({ headers, body }),
+      [200],
+    );
+    expect(response.body.headers.Authorization).toBe("Bearer selected-access");
+
+    for (const conflict of [
+      {
+        authHeaders: {
+          ...token.authHeaders,
+          "X-Other": secretTemplate("OTHER_TOKEN"),
+        },
+      },
+      {
+        matchedFirewall: {
+          name: "test-oauth",
+          apiId: "test-oauth:1",
+          connectorSlug: "test-oauth",
+          sourceId: otherId,
+          routingVariables: {},
+        },
+      },
+    ]) {
+      const denied = await accept(
+        firewallAuthApi.firewallAuth({
+          headers,
+          body: { ...body, ...conflict },
+        }),
+        [400],
+      );
+      expect(denied.body.error.code).toBe("BAD_REQUEST");
+    }
+  });
+
   it(
     "webhooks-agent-firewall-auth.bdd-032 retries an expired Test OAuth token after a provider outage",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -2659,10 +2712,31 @@ describe("webhooks-agent-firewall-auth.bdd", () => {
         "Verify expired static device token requires reconnect and new token resolves",
       );
 
+      const headers = bearerHeaders(launched.execution.firewallToken);
+      const expired = testOAuthDeviceFirewallBody(firstConnectionId);
+      const invalidBinding = await accept(
+        firewallAuthApi.firewallAuth({
+          headers,
+          body: {
+            ...expired,
+            authHeaders: {
+              ...expired.authHeaders,
+              "X-Other": secretTemplate("OTHER_TOKEN"),
+            },
+            secretConnectorMap: {
+              ...expired.secretConnectorMap,
+              OTHER_TOKEN: "test-oauth-device",
+            },
+          },
+        }),
+        [424],
+      );
+      expect(invalidBinding.body.error.code).toBe("CONNECTOR_NOT_CONFIGURED");
+
       const expiredResponse = await accept(
         firewallAuthApi.firewallAuth({
-          headers: bearerHeaders(launched.execution.firewallToken),
-          body: testOAuthDeviceFirewallBody(firstConnectionId),
+          headers,
+          body: expired,
         }),
         [502],
       );
@@ -2687,7 +2761,7 @@ describe("webhooks-agent-firewall-auth.bdd", () => {
 
       const currentResponse = await accept(
         firewallAuthApi.firewallAuth({
-          headers: bearerHeaders(launched.execution.firewallToken),
+          headers,
           body: testOAuthDeviceFirewallBody(secondConnectionId),
         }),
         [200],
