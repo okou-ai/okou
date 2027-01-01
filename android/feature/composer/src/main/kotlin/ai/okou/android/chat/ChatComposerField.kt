@@ -1882,9 +1882,9 @@ private const val ComposerMaximumLines = 6
 
 /** Heights the rows above the card take from a crowded window, gap included. */
 private val NoticeRowHeight = 52.dp
-private val VoiceRowHeight = 56.dp
-private val AttachmentRowHeight = 76.dp
-private val VisualizationRowHeight = 56.dp
+private val VoiceRowHeight = 44.dp
+private val AttachmentRowHeight = 44.dp
+private val VisualizationRowHeight = 44.dp
 /** The toolbar row under quoted passages: a target, its inset, and 6 dp above. */
 private val FeedbackToolbarHeight =
     OkouControl.minimumTarget + OkouComposerSurfaceDefaults.openToolbarInset + OkouSpace.six

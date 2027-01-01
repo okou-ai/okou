@@ -115,7 +115,8 @@ for delivery confirmation. Restoring a recording never sends it automatically.
 
 | Player | Size | Waveform |
 | --- | --- | --- |
-| Compact draft or mixed iOS message | `136 × 44`, `12` corners | `7` bars |
+| Composer voice draft (embedded in `36` chip with trailing `x`) | `112–116 × 36` | `7` bars |
+| Mixed iOS sent message | `136 × 44`, `12` corners | `7` bars |
 | Full message | `245 × 48` capsule | `22` bars |
 
 Make each player one play/pause button with a disc, evenly spaced bars and

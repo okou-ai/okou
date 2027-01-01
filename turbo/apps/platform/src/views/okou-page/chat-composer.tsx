@@ -149,9 +149,9 @@ import {
 } from "./subscription-linking.tsx";
 import { mediaQuoteThumbnailUrl } from "../../lib/media-quote.ts";
 import {
-  ATTACHMENT_REMOVE_BADGE_CLASS,
   AttachmentChips,
-  FILE_CHIP_CLASSES,
+  COMPOSER_ITEM_CHIP_CLASS,
+  COMPOSER_ITEM_REMOVE_BUTTON_CLASS,
 } from "./attachment-chips.tsx";
 import { VoiceMessagePlayer } from "./voice-message-player.tsx";
 import { ComposerModelPanel } from "./components/composer-model-panel.tsx";
@@ -3697,23 +3697,23 @@ function ComposerVoiceDraft({ signals }: { signals: ComposerSignals }) {
       <div className="min-h-0 overflow-hidden">
         {/* 16px on top as well as at the start, matching the card corner. */}
         <div className="flex flex-wrap items-center gap-2 px-(--composer-content-inset,1rem) pt-(--composer-content-inset,1rem)">
-          <div className="relative inline-flex items-center">
+          <div className={COMPOSER_ITEM_CHIP_CLASS}>
             <VoiceMessagePlayer
               key={voiceClipIds.join(",")}
               player={voicePlayer}
-              variant="compact"
+              variant="composer"
             />
             <IconTooltipButton
               type="button"
               onClick={() => {
                 detach(clearVoiceClips(viewSignal), Reason.DomCallback);
               }}
-              className={ATTACHMENT_REMOVE_BADGE_CLASS}
+              className={COMPOSER_ITEM_REMOVE_BUTTON_CLASS}
               aria-label={t(($) => {
                 return $.chat.voice.removeDraft;
               })}
             >
-              <X size={9} />
+              <X size={14} aria-hidden />
             </IconTooltipButton>
           </div>
         </div>
@@ -3747,11 +3747,14 @@ function ComposerQuotedMedia({ signals }: { signals: ComposerSignals }) {
         return (
           <div
             key={item.url}
-            className="relative inline-flex items-center motion-safe:transition-[opacity,scale] motion-safe:duration-150 motion-safe:ease-out motion-safe:starting:scale-95 motion-safe:starting:opacity-0"
+            className={cn(
+              COMPOSER_ITEM_CHIP_CLASS,
+              "motion-safe:transition-[opacity,scale,colors] motion-safe:duration-150 motion-safe:ease-out motion-safe:starting:scale-95 motion-safe:starting:opacity-0",
+            )}
           >
-            <span className={FILE_CHIP_CLASSES}>
-              <span className="relative flex size-5 shrink-0 items-center justify-center overflow-hidden rounded bg-muted text-muted-foreground">
-                <Icon className="size-3.5" />
+            <span className="flex min-w-0 items-center gap-1.5 pl-0.5 pr-0.5">
+              <span className="relative flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted text-muted-foreground">
+                <Icon className="size-3.5" aria-hidden />
                 {thumb ? (
                   <img
                     src={thumb}
@@ -3776,7 +3779,7 @@ function ComposerQuotedMedia({ signals }: { signals: ComposerSignals }) {
                   Reason.DomCallback,
                 );
               }}
-              className={ATTACHMENT_REMOVE_BADGE_CLASS}
+              className={COMPOSER_ITEM_REMOVE_BUTTON_CLASS}
               aria-label={t(
                 ($) => {
                   return $.artifacts.attachments.remove;
@@ -3784,7 +3787,7 @@ function ComposerQuotedMedia({ signals }: { signals: ComposerSignals }) {
                 { filename: item.label },
               )}
             >
-              <X size={9} />
+              <X size={14} aria-hidden />
             </IconTooltipButton>
           </div>
         );

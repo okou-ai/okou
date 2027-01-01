@@ -34,6 +34,7 @@ import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import {
+  CircleAlert,
   Columns2,
   Download,
   Image,
@@ -471,10 +472,17 @@ export function AttachmentLightbox() {
   return <ArtifactPreviewDialog preview={preview} />;
 }
 
-// The 14px remove badge on a composer draft chip. Its `before` layer widens
-// the hit area to 24px without growing the visible badge.
-export const ATTACHMENT_REMOVE_BADGE_CLASS =
-  "absolute -top-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-muted transition-colors before:absolute before:-inset-[5px] hover:bg-destructive hover:text-destructive-foreground";
+// Unified 32px composer item chip shell, aligned with the block template chip
+// (`createTemplateAttachmentNodeView`) across files, media, voice, and quotes.
+export const COMPOSER_ITEM_CHIP_CLASS =
+  "inline-flex h-8 max-w-[240px] items-center gap-1 rounded-lg border border-border/80 bg-background/90 pl-1 pr-1 text-foreground shadow-xs transition-colors";
+
+const COMPOSER_ITEM_ERROR_CHIP_CLASS =
+  "border-destructive/40 bg-destructive/5 text-destructive";
+
+// Embedded 24px remove button inside a 32px composer chip.
+export const COMPOSER_ITEM_REMOVE_BUTTON_CLASS =
+  "flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 // ---------------------------------------------------------------------------
 // FileAttachmentChip — compact chip shown inside sent message bubbles
@@ -483,7 +491,7 @@ export const ATTACHMENT_REMOVE_BADGE_CLASS =
 // Shared visual shape for file attachment chips. Keeps a fixed h-7 (28px)
 // height regardless of upload state, with the filename always visible and
 // truncated with an ellipsis past max-w-[240px].
-export const FILE_CHIP_CLASSES =
+const FILE_CHIP_CLASSES =
   "inline-flex h-7 max-w-[240px] items-center gap-1.5 rounded-md border border-foreground/15 bg-background/80 px-1.5 transition-colors";
 
 function FileChipBody({
@@ -707,6 +715,7 @@ function ComposerMediaPreviewButton({
   openPreview,
   url,
   uploading,
+  uploadPercent,
 }: {
   preview: AttachmentPreviewSignals | null;
   kind: "image" | "video";
@@ -715,6 +724,7 @@ function ComposerMediaPreviewButton({
   openPreview: (url: string, preview: AttachmentPreviewSignals) => void;
   url: string | undefined;
   uploading: boolean;
+  uploadPercent: number | null;
 }) {
   const { t } = useTranslation();
   const status = useGet(load.status$);
@@ -737,12 +747,21 @@ function ComposerMediaPreviewButton({
         disabled
         aria-label={label}
         aria-busy={uploading}
-        className="group/image-preview relative h-9 w-9 overflow-hidden rounded-lg border border-foreground/10 transition-colors hover:border-foreground/25"
+        className="group/image-preview relative size-6 shrink-0 overflow-hidden rounded-md border border-foreground/10 transition-colors hover:border-foreground/25"
       >
         <PlaceholderIcon
-          size={20}
+          size={14}
           className="text-muted-foreground m-auto h-full"
         />
+        {uploading && (
+          <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-overlay/45">
+            <UploadProgressRing
+              filename={filename}
+              percent={uploadPercent}
+              onMedia
+            />
+          </span>
+        )}
       </button>
     );
   }
@@ -756,7 +775,7 @@ function ComposerMediaPreviewButton({
       aria-label={label}
       aria-busy={uploading}
       disabled={uploading}
-      className="group/image-preview relative h-9 w-9 overflow-hidden rounded-lg border border-foreground/10 transition-colors hover:border-foreground/25"
+      className="group/image-preview relative size-6 shrink-0 overflow-hidden rounded-md border border-foreground/10 transition-colors hover:border-foreground/25"
     >
       {status !== "loaded" && (
         <span
@@ -764,9 +783,9 @@ function ComposerMediaPreviewButton({
           className="absolute inset-0 flex items-center justify-center bg-muted/70 text-muted-foreground"
         >
           {status === "loading" ? (
-            <Loader2 size={14} className="animate-spin" />
+            <Loader2 size={12} className="animate-spin" />
           ) : (
-            <PlaceholderIcon size={16} />
+            <PlaceholderIcon size={13} />
           )}
         </span>
       )}
@@ -780,15 +799,21 @@ function ComposerMediaPreviewButton({
       <span
         className={cn(
           "pointer-events-none absolute inset-0 flex items-center justify-center transition-colors group-hover/image-preview:bg-overlay/30",
-          uploading ? "bg-overlay/30" : "bg-transparent",
+          uploading ? "bg-overlay/45" : "bg-transparent",
         )}
       >
-        {!uploading && (
+        {uploading ? (
+          <UploadProgressRing
+            filename={filename}
+            percent={uploadPercent}
+            onMedia
+          />
+        ) : (
           <PreviewIcon
-            size={18}
+            size={12}
             className={cn(
               "text-on-filled drop-shadow group-hover/image-preview:opacity-100",
-              kind === "video" ? "opacity-80" : "opacity-0",
+              kind === "video" ? "opacity-85" : "opacity-0",
             )}
           />
         )}
@@ -797,13 +822,15 @@ function ComposerMediaPreviewButton({
   );
 }
 
-/** Upload progress, in the chip's top-left corner. */
+/** Upload progress embedded inside the chip's leading icon/thumbnail slot. */
 function UploadProgressRing({
   filename,
   percent,
+  onMedia = false,
 }: {
   filename: string;
   percent: number | null;
+  onMedia?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -815,7 +842,7 @@ function UploadProgressRing({
         { filename },
       )}
       percent={percent}
-      className="absolute -top-1 -left-1 size-3.5 rounded-full bg-background p-0.5"
+      className={cn("shrink-0", onMedia ? "size-3.5" : "size-4")}
     />
   );
 }
@@ -836,13 +863,16 @@ function FailedUpload({
     (source.state === "hasData" && !source.data)
   ) {
     return (
-      <span className="text-xs text-destructive">
-        {t(
-          ($) => {
-            return $.chat.attachments.unavailable;
-          },
-          { filename },
-        )}
+      <span className="flex min-w-0 items-center gap-1.5 px-1 text-xs font-medium text-destructive">
+        <CircleAlert className="size-3.5 shrink-0" aria-hidden />
+        <span className="min-w-0 truncate">
+          {t(
+            ($) => {
+              return $.chat.attachments.unavailable;
+            },
+            { filename },
+          )}
+        </span>
       </span>
     );
   }
@@ -851,18 +881,17 @@ function FailedUpload({
       variant="ghost"
       size="sm"
       type="button"
-      className={cn(
-        FILE_CHIP_CLASSES,
-        "text-xs text-destructive hover:bg-muted",
-      )}
+      className="h-6 min-w-0 gap-1.5 rounded-md px-1 text-xs font-medium text-destructive hover:bg-destructive/10 hover:text-destructive"
       onClick={onRetry}
       disabled={source.state === "loading"}
     >
-      <RotateCw className="size-3.5 shrink-0" />
-      {t(($) => {
-        return $.artifacts.actions.retry;
-      })}
-      <span className="truncate">{filename}</span>
+      <RotateCw className="size-3.5 shrink-0" aria-hidden />
+      <span className="shrink-0">
+        {t(($) => {
+          return $.artifacts.actions.retry;
+        })}
+      </span>
+      <span className="min-w-0 truncate">{filename}</span>
     </Button>
   );
 }
@@ -881,6 +910,8 @@ function AttachmentChip({
   const uploadPercent = useGet(attachment.uploadPercent$);
   const preview = useLastResolved(attachment.preview$) ?? null;
   const uploading = infoLoadable.state === "loading";
+  const failed =
+    infoLoadable.state === "hasError" && Boolean(attachment.recovery);
   const url = preview?.url;
   const openAttachmentPreview = useOpenAttachmentPreview();
   const isImage = attachment.contentType.startsWith("image/");
@@ -894,8 +925,14 @@ function AttachmentChip({
   return (
     // A chip fades and scales in as it appears, whether just added or
     // restored with a draft.
-    <div className="relative inline-flex items-center motion-safe:transition-[opacity,scale] motion-safe:duration-150 motion-safe:ease-out motion-safe:starting:scale-95 motion-safe:starting:opacity-0">
-      {infoLoadable.state === "hasError" && attachment.recovery ? (
+    <div
+      className={cn(
+        COMPOSER_ITEM_CHIP_CLASS,
+        "motion-safe:transition-[opacity,scale,colors] motion-safe:duration-150 motion-safe:ease-out motion-safe:starting:scale-95 motion-safe:starting:opacity-0",
+        failed && COMPOSER_ITEM_ERROR_CHIP_CLASS,
+      )}
+    >
+      {failed && attachment.recovery ? (
         <FailedUpload
           filename={attachment.filename}
           recovery={attachment.recovery}
@@ -924,26 +961,44 @@ function AttachmentChip({
           }}
           url={url}
           uploading={uploading}
+          uploadPercent={uploadPercent}
         />
       ) : (
-        <span className={FILE_CHIP_CLASSES}>
-          <FileChipBody
-            filename={attachment.filename}
-            contentType={attachment.contentType}
-            testId="composer-attachment-file-icon"
-          />
+        <span className="flex min-w-0 items-center gap-1.5 pl-0.5 pr-0.5">
+          {uploading ? (
+            <span className="flex size-5 shrink-0 items-center justify-center rounded-md bg-muted">
+              <UploadProgressRing
+                filename={attachment.filename}
+                percent={uploadPercent}
+              />
+            </span>
+          ) : (
+            <FilePreviewIcon
+              filename={attachment.filename}
+              contentType={attachment.contentType}
+              size="sm"
+              className="shrink-0"
+              testId="composer-attachment-file-icon"
+            />
+          )}
+          <span className="min-w-0 truncate text-xs font-medium">
+            {attachment.filename}
+          </span>
+          {uploading && uploadPercent !== null && (
+            <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+              {Math.round(uploadPercent)}%
+            </span>
+          )}
         </span>
-      )}
-      {uploading && (
-        <UploadProgressRing
-          filename={attachment.filename}
-          percent={uploadPercent}
-        />
       )}
       <IconTooltipButton
         type="button"
         onClick={onRemove}
-        className={ATTACHMENT_REMOVE_BADGE_CLASS}
+        className={cn(
+          COMPOSER_ITEM_REMOVE_BUTTON_CLASS,
+          failed &&
+            "text-destructive/75 hover:bg-destructive/10 hover:text-destructive",
+        )}
         aria-label={
           uploading
             ? t(
@@ -964,7 +1019,7 @@ function AttachmentChip({
               )
         }
       >
-        <X size={9} />
+        <X size={14} aria-hidden />
       </IconTooltipButton>
     </div>
   );

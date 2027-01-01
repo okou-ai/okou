@@ -5,12 +5,14 @@ import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.actions.okouFloatingContainer
 import ai.okou.android.designsystem.components.statusandfeedback.OkouBanner
 import ai.okou.android.designsystem.components.statusandfeedback.OkouBannerAction
 import ai.okou.android.designsystem.components.statusandfeedback.OkouBannerTone
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.composer.R
 import ai.okou.android.rememberDestinationResumed
@@ -22,19 +24,25 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -45,11 +53,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -258,7 +268,24 @@ private fun VoiceDraft(
     val file = if (clip.staged) model.attachmentFile(clip.key) else null
     val failure = clip.failure
     val failed = failure != null
+    val shape = RoundedCornerShape(OkouRadius.chip)
+    val surfaceModifier =
+        if (failed) {
+            Modifier.background(MaterialTheme.colorScheme.errorContainer, shape)
+                .border(
+                    BorderStroke(
+                        OkouSpace.hairline,
+                        MaterialTheme.colorScheme.error.copy(alpha = 0.36f),
+                    ),
+                    shape,
+                )
+        } else {
+            Modifier.okouFloatingContainer(shape)
+        }
     Row(
+        Modifier.heightIn(min = OkouControl.composerItemHeight)
+            .then(surfaceModifier)
+            .padding(start = OkouSpace.six, end = OkouSpace.xs),
         horizontalArrangement = Arrangement.spacedBy(OkouSpace.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -269,38 +296,53 @@ private fun VoiceDraft(
             enabled = if (failed) canEdit && clip.canRetryUpload else playable,
             onRetry = if (failed) ({ model.retryAttachment(clip.key) }) else null,
         )
-        if (failure != null)
+        if (failure != null) {
             Text(
                 stringResource(failure.messageRes()),
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
             )
-        else if (clip.reference == null) {
+        } else if (clip.reference == null) {
             val uploading = stringResource(R.string.voice_uploading)
             OkouCircularProgressIndicator(
-                Modifier.padding(horizontal = OkouSpace.xs).size(OkouIconSize.inline).semantics {
+                Modifier.padding(horizontal = OkouSpace.xs).size(OkouIconSize.badge).semantics {
                     contentDescription = uploading
                 },
                 color = LocalOkouColors.current.tokens.mutedForeground,
                 strokeWidth = OkouSpace.two,
             )
         }
-        VoiceButton(UiR.drawable.okou_ic_circle_x, R.string.voice_delete, canEdit, remove)
+        VoiceRemoveButton(canEdit, failed, remove)
     }
 }
 
 @Composable
-private fun VoiceButton(icon: Int, label: Int, enabled: Boolean, onClick: () -> Unit) {
+private fun VoiceRemoveButton(enabled: Boolean, isError: Boolean, onClick: () -> Unit) {
     val interactive = LocalDestinationInteractive.current
-    IconButton(
-        onClick = { if (interactive) onClick() },
-        enabled = enabled,
-        colors =
-            IconButtonDefaults.iconButtonColors(
-                contentColor = LocalOkouColors.current.tokens.mutedForeground,
-            ),
-        modifier = Modifier.size(OkouControl.minimumTarget),
+    val shape = RoundedCornerShape(OkouRadius.thumbnail)
+    val tint =
+        if (isError) MaterialTheme.colorScheme.error
+        else LocalOkouColors.current.tokens.mutedForeground
+    val label = stringResource(R.string.voice_delete)
+    Box(
+        Modifier.size(width = 28.dp, height = OkouControl.composerItemHeight)
+            .clip(shape)
+            .clickable(
+                enabled = enabled,
+                interactionSource = null,
+                indication = ripple(focusRingShape = shape),
+                role = Role.Button,
+                onClick = { if (interactive) onClick() },
+            )
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(icon), stringResource(label), Modifier.size(OkouIconSize.toolbar))
+        Icon(
+            painterResource(UiR.drawable.okou_ic_close),
+            null,
+            Modifier.size(OkouIconSize.badge),
+            tint = tint,
+        )
     }
 }

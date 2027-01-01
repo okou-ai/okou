@@ -114,19 +114,28 @@ available through slow uploads and reopening. The same limits apply to shares.
 | Android | `512 MiB` | `File exceeds 512 MiB` |
 | iOS | `512 MB` | `File too large (max 512 MB).` |
 
-Place a horizontally scrolling row above the composer with `8` gaps. Scale
-chip width with text (`240sp` on Android, `240pt` at the default text size on
-iOS) and cap it at the available width. Each chip has a `40 × 40` thumbnail
-or `file` icon, filename, status and `circle-x` removal. During upload, overlay
-the thumbnail with a scrim and spinner. Show `Waiting to upload…`,
-`Uploading N%` or `Checking uploaded file…`.
+Place a horizontally scrolling `36`-unit single-row strip above the composer with
+`8` gaps (`11pt` Liquid Glass corners on iOS, `10dp` `FloatingControl` corners on
+Android). Every composer item shares the same single-row height and embedded
+trailing `x` removal control:
+
+- Visual media (images and videos) show a `24 × 24` thumbnail (with a centered
+  play glyph on ready videos) beside the embedded `x`, without repeating the
+  filename.
+- Files show a `24 × 24` file-type icon beside one middle-ellipsized filename
+  (capped at `220sp` on Android and `220pt` at default scale on iOS, bounded by
+  available width) and the embedded `x`.
+- During upload, show a determinate progress ring (or spinner while waiting or
+  checking) inside the `24 × 24` leading slot, with an inline tabular percent on
+  file chips and full accessible status (`Waiting to upload…`, `Uploading N%`,
+  or `Checking uploaded file…`).
 
 Block Send during upload. Recover temporary failures quietly. Never
 automatically restart a cancelled, inaccessible or refused upload, or one
-awaiting confirmation after transfer. Preserve other files and text. Show
-the failure in `Error` below the file on Android. On iOS use the shared
-composer notice for upload errors and keep Retry on each affected file,
-including after dismissal. Keep local file recovery instructions on the file.
+awaiting confirmation after transfer. Preserve other files and text. Keep
+failed attachments in the same single-row `36`-unit height with `Error` styling,
+inline retry or reselect action, and embedded `x` removal; expose the full
+failure reason to accessibility and in the shared composer notice when shown.
 
 ### Android files
 
