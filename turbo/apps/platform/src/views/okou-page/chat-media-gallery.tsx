@@ -333,7 +333,8 @@ function MediaPreviewLink({
     },
   );
   const video = item.kind === "video" && ready;
-  const panel = video && item.card;
+  const panel = video && media && item.card;
+  const VideoIcon = item.card ? (panel ? PanelRightOpen : Play) : ExternalLink;
   const action = panel
     ? t(($) => {
         return $.chat.sidebar.openInSidePanel;
@@ -356,7 +357,12 @@ function MediaPreviewLink({
       aria-label={action}
       className={
         video
-          ? "pointer-events-auto grid size-8 shrink-0 place-items-center bg-overlay/50 text-on-filled hover:bg-overlay/70"
+          ? cn(
+              "grid size-8 place-items-center bg-overlay/50 text-on-filled hover:bg-overlay/70",
+              media
+                ? "pointer-events-auto shrink-0"
+                : "absolute top-2 right-2 rounded-full transition-colors",
+            )
           : "absolute inset-y-0 left-0 my-auto block size-full overflow-hidden rounded-[var(--okou-chat-card-radius)]"
       }
       style={ready ? undefined : style}
@@ -379,17 +385,19 @@ function MediaPreviewLink({
       }}
     >
       {children}
-      {video &&
-        (panel ? <PanelRightOpen size={16} /> : <ExternalLink size={16} />)}
+      {video && <VideoIcon size={16} />}
     </a>
   );
   if (!ready) {
     return link;
   }
   if (video) {
+    if (!media) {
+      return link;
+    }
     return (
       <MediaActions label={label}>
-        {media?.button}
+        {media.button}
         <TooltipHint render={link}>{action}</TooltipHint>
       </MediaActions>
     );

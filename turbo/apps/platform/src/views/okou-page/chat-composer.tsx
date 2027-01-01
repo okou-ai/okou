@@ -1,7 +1,10 @@
 import { MEDIA_DRAG_TYPE } from "../../signals/chat-page/media-link.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
-import { composerRoundControls$ } from "../../signals/external/feature-switch.ts";
+import {
+  chatMediaQuoteEnabled$,
+  composerRoundControls$,
+} from "../../signals/external/feature-switch.ts";
 import { AmbientPreview } from "./ambient-preview.tsx";
 import { useGoogleDrivePickerMenuItem } from "./google-drive-picker-menu.tsx";
 
@@ -4063,6 +4066,7 @@ function ComposerCard({
   const actions = useComposerActions(signals);
   const hasTemplateAttachment = useGet(signals.template.hasTemplateAttachment$);
   const dragOver = useGet(signals.draft.dragOver$);
+  const mediaEnabled = useGet(chatMediaQuoteEnabled$);
   const setDragOver = useSet(signals.draft.setDragOver$);
   const transferFiles = useSet(signals.draft.transferFiles$);
   const viewSignal = useViewSignal();
@@ -4091,6 +4095,9 @@ function ComposerCard({
         dragOver && "outline outline-2 outline-blue-400/60",
       )}
       onDropCapture={(event) => {
+        if (!mediaEnabled) {
+          return;
+        }
         const url = event.dataTransfer.getData(MEDIA_DRAG_TYPE);
         if (!url) {
           return;
@@ -4120,7 +4127,9 @@ function ComposerCard({
       }}
       onDragOver={(event) => {
         if (
-          !event.dataTransfer.types.includes(MEDIA_DRAG_TYPE) &&
+          !(
+            mediaEnabled && event.dataTransfer.types.includes(MEDIA_DRAG_TYPE)
+          ) &&
           !containsFiles(event.dataTransfer)
         ) {
           return;

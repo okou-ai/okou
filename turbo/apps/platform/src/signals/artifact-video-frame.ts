@@ -1,5 +1,6 @@
 import { command, state } from "ccstate";
 import { messageArtifactKey } from "../views/okou-page/attachment-url.ts";
+import { chatMediaQuoteEnabled$ } from "./external/feature-switch.ts";
 import { onRef } from "./utils.ts";
 
 const FRAME_ASPECT_RATIO_PROPERTY = "--artifact-video-aspect-ratio";
@@ -12,7 +13,7 @@ const pendingPosition$ = state<{ key: string; time: number } | null>(null);
 export const transferVideoPosition$ = command(
   ({ get, set }, url: string, player?: HTMLVideoElement | null) => {
     set(pendingPosition$, null);
-    if (!player || player.ended) {
+    if (!player || player.ended || !get(chatMediaQuoteEnabled$)) {
       return;
     }
     if (!player.paused) {
@@ -43,7 +44,9 @@ export const artifactVideoFrameRef$ = onRef(
     });
     const position = get(pendingPosition$);
     if (position && position.key === video.dataset.videoKey) {
-      video.currentTime = position.time;
+      if (get(chatMediaQuoteEnabled$)) {
+        video.currentTime = position.time;
+      }
       set(pendingPosition$, null);
     }
 

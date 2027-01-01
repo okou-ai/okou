@@ -392,8 +392,9 @@ function HtmlSitePreviewCard({
   url: string;
 }) {
   const { t } = useTranslation();
-  const publicUrl = currentHostedSiteUrl(
-    publicAttachmentUrl(url),
+  const publicUrl = publicAttachmentUrl(url);
+  const currentUrl = currentHostedSiteUrl(
+    publicUrl,
     useGet(hostedSiteUrlChanges$),
   );
   const openDocument = useOpenAttachmentPreview();
@@ -402,7 +403,7 @@ function HtmlSitePreviewCard({
   const media = useMediaLink({
     kind: "site",
     label: title,
-    url: publicUrl,
+    url: currentUrl,
     thumbnail: previewImageUrl,
   });
 
@@ -410,7 +411,7 @@ function HtmlSitePreviewCard({
     <SitePreviewCard
       actions={media?.button}
       {...media?.dragProps}
-      href={publicUrl}
+      href={media ? currentUrl : publicUrl}
       testId="attachment-preview-html"
       onClick={(event) => {
         if (shouldUseNativeAnchorNavigation(event)) {

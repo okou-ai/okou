@@ -106,6 +106,11 @@ test("chat-media-quote-001 switch off leaves media links as ordinary text", asyn
   await user.click(editor);
   await user.paste(siteUrl);
   expect(editor).toHaveTextContent(siteUrl);
+  const dataTransfer = new DataTransfer();
+  dataTransfer.setData("application/x-okou-media-link", siteUrl);
+  const composer = editor.closest('[data-slot="chat-composer-card"]')!;
+  expect(fireEvent.dragOver(composer, { dataTransfer })).toBeTruthy();
+  fireEvent.drop(composer, { dataTransfer });
   expect(quotedMediaTray()).toBeNull();
 });
 
@@ -272,6 +277,27 @@ test("chat-media-quote-003 a standalone image quote coexists with a text quote",
   });
   expect(feedbackItems()).toHaveLength(1);
   expect(feedbackItems()[0]).toHaveTextContent(passage);
+});
+
+test("switch off keeps the video preview independent of inline playback", async () => {
+  const file = attachment("harbor.mp4", "video/mp4");
+  serveReference(context, file);
+  await installMediaConversation({
+    quote: false,
+    markdown: `![Harbor](${file.path})`,
+  });
+  const player = await screen.findByLabelText<HTMLVideoElement>("Harbor");
+  player.currentTime = 3;
+  expect(queryAction("button", "Copy link Harbor")).toBeNull();
+  const preview = await findAction("link", "Preview Harbor");
+  expect(preview).toHaveAttribute("href", file.path);
+  click(preview);
+  const sidebar = await screen.findByTestId<HTMLVideoElement>(
+    "artifact-sidebar-body-video",
+  );
+  expect(sidebar).toHaveAttribute("src", file.url);
+  expect(sidebar.currentTime).toBe(0);
+  expect(player.currentTime).toBe(3);
 });
 
 test("chat-media-quote-004 a video copies its stable link and opens separately in the side panel", async () => {
