@@ -2540,12 +2540,19 @@ function formatVoiceMessageClock(
   );
 }
 
-const VOICE_DRAFT_TRAY_CLASS = "min-h-12 rounded-xl bg-state-hover";
+function voiceDraftTrayClassName(shape: ButtonProps["shape"]): string {
+  return cn(
+    "min-h-8 bg-state-hover",
+    shape === "round" ? "rounded-full" : "rounded-lg",
+  );
+}
 
 function VoiceDraftSendButton({
+  shape,
   voiceDisabled,
   onVoice,
 }: {
+  shape: ButtonProps["shape"];
   voiceDisabled: boolean;
   onVoice: () => void;
 }) {
@@ -2565,6 +2572,7 @@ function VoiceDraftSendButton({
               type="button"
               variant="default"
               size="icon-sm"
+              shape={shape}
               iconSize="md"
               className="shrink-0"
               aria-label={voiceLabel}
@@ -2588,12 +2596,14 @@ function VoiceDraftSendButton({
 }
 
 function VoiceDraftRecordedTray({
+  shape,
   recordingAvailable,
   voiceMessage,
   failure,
   onDiscard,
   onFinishVoice,
 }: {
+  shape: ButtonProps["shape"];
   recordingAvailable: boolean;
   voiceMessage: string | undefined;
   failure: string | undefined;
@@ -2604,14 +2614,15 @@ function VoiceDraftRecordedTray({
   return (
     <div
       className={cn(
-        "flex w-full items-center gap-3 px-3 py-2",
-        VOICE_DRAFT_TRAY_CLASS,
+        "flex w-full items-center gap-2",
+        shape === "round" ? "ps-3.5" : "ps-3",
+        voiceDraftTrayClassName(shape),
       )}
       data-composer-voice-tray
     >
       <span
         role="status"
-        className="min-w-0 flex-1 text-sm text-muted-foreground"
+        className="min-w-0 flex-1 py-1 text-sm text-muted-foreground"
       >
         {voiceMessage ??
           failure ??
@@ -2628,6 +2639,7 @@ function VoiceDraftRecordedTray({
           type="button"
           variant="quiet"
           size="icon-sm"
+          shape={shape}
           aria-label={t(($) => {
             return $.chat.voice.removeDraft;
           })}
@@ -2637,6 +2649,7 @@ function VoiceDraftRecordedTray({
         </Button>
       )}
       <VoiceDraftSendButton
+        shape={shape}
         voiceDisabled={!recordingAvailable}
         onVoice={onFinishVoice}
       />
@@ -2675,6 +2688,7 @@ function voiceDraftLiveStatus(phase: VoiceDraftLivePhase): string {
  * and every control keep their position and nothing remounts.
  */
 function VoiceDraftLiveTray({
+  shape,
   phase,
   startedAt,
   sampleLimit,
@@ -2683,6 +2697,7 @@ function VoiceDraftLiveTray({
   onDiscard,
   onFinishVoice,
 }: {
+  shape: ButtonProps["shape"];
   phase: VoiceDraftLivePhase;
   sampleLimit: number;
   /** The live clock's origin; null until the microphone delivers audio. */
@@ -2706,8 +2721,8 @@ function VoiceDraftLiveTray({
   return (
     <div
       className={cn(
-        "flex w-full items-center gap-2 py-2 ps-1 pe-2",
-        VOICE_DRAFT_TRAY_CLASS,
+        "flex w-full items-center gap-2",
+        voiceDraftTrayClassName(shape),
       )}
       data-composer-voice-tray
     >
@@ -2727,6 +2742,7 @@ function VoiceDraftLiveTray({
               type="button"
               variant="quiet"
               size="icon-sm"
+              shape={shape}
               className="text-muted-foreground"
               aria-label={discardLabel}
               disabled={!recording}
@@ -2780,6 +2796,7 @@ function VoiceDraftLiveTray({
           inert={handling}
         >
           <VoiceDraftSendButton
+            shape={shape}
             voiceDisabled={!recording}
             onVoice={onFinishVoice}
           />
@@ -2787,7 +2804,8 @@ function VoiceDraftLiveTray({
         <div
           role="status"
           className={cn(
-            "max-w-full pe-1 text-sm font-medium",
+            "max-w-full text-sm font-medium",
+            shape === "round" ? "pe-3" : "pe-2.5",
             !handling && "sr-only",
           )}
         >
@@ -2831,6 +2849,7 @@ function voiceActionFailureMessage(
 function VoiceDraftFooter({
   signals,
   actions,
+  shape,
   status: draftStatus,
   recordingAvailable,
   recordedDurationMs,
@@ -2839,6 +2858,7 @@ function VoiceDraftFooter({
 }: {
   signals: ComposerSignals;
   actions: ComposerActions;
+  shape: ButtonProps["shape"];
   status: ComposerVoiceInputStatus | undefined;
   recordingAvailable: boolean;
   recordedDurationMs: number;
@@ -2894,6 +2914,7 @@ function VoiceDraftFooter({
   if (status === "recorded" || status === "failed") {
     return (
       <VoiceDraftRecordedTray
+        shape={shape}
         recordingAvailable={recordingAvailable}
         voiceMessage={voiceMessage}
         failure={failure}
@@ -2907,6 +2928,7 @@ function VoiceDraftFooter({
 
   return (
     <VoiceDraftLiveTray
+      shape={shape}
       phase={status === "recording" && !capture ? "starting" : status}
       startedAt={capture?.startedAt ?? null}
       sampleLimit={sampleLimit}
@@ -3089,9 +3111,9 @@ interface ComposerLayoutHeightClassNames {
   readonly shell: string;
 }
 
-// The idle footer is 52px tall and an active voice footer is 72px tall. Keep
-// the shell stable and let its flexible input region absorb that 20px change.
-// A template chip reserves the same additional 38px in both footer modes.
+// Idle and active voice footers share the same 32px control row and footer
+// inset, so recording keeps the shell and input height unchanged across empty,
+// drafted, and attachment states. A template chip reserves an extra 38px.
 function composerLayoutHeightClassNames(
   { singleLineOnMobile, forwardComposer }: ComposerSignals["editor"],
   hasTemplateAttachment: boolean,
@@ -3897,18 +3919,12 @@ function ComposerIdleControls({
 }
 
 function composerFooterInsetClassName(
-  voiceTray: boolean,
   task: boolean,
   shape: ButtonProps["shape"],
 ): string {
-  if (voiceTray) {
-    // The tray sits 12px from the card on three sides: the card's 24px
-    // radius minus the tray's 12px keeps both corners concentric.
-    return "p-3";
-  }
   if (shape === "round") {
-    // The same rule for a round 32px button: its 16px radius plus an 8px gap
-    // is the card's radius.
+    // Round 32px controls and the 32px voice capsule both have a 16px radius,
+    // which plus an 8px gap stays concentric with the card's 24px radius.
     return "px-2 pb-2 pt-1";
   }
   return task
@@ -3946,24 +3962,17 @@ function ComposerFooter({
         : voiceDraft?.status === "recording"
           ? "recorded"
           : voiceDraft?.status;
-  const activeVoiceDraftStatus: Exclude<
-    ComposerVoiceInputStatus,
-    "idle"
-  > | null = status !== undefined && status !== "idle" ? status : null;
   return (
     <div
       className={cn(
         "flex shrink-0 flex-wrap items-center gap-1 composer-wide:gap-2",
-        composerFooterInsetClassName(
-          activeVoiceDraftStatus !== null,
-          task !== null,
-          shape,
-        ),
+        composerFooterInsetClassName(task !== null, shape),
       )}
     >
       <VoiceDraftFooter
         signals={signals}
         actions={actions}
+        shape={shape}
         status={status}
         recordingAvailable={Boolean(voiceDraft?.recording)}
         recordedDurationMs={
@@ -4142,9 +4151,8 @@ function ComposerCard({
             actions={actions}
             minimumHeightClassName={layoutHeightClassNames.input}
           />
-          {/* Voice trays share 8px/12px outer spacing so their surfaces stay
-              aligned through handoff; the live tray's discard button sits in
-              its own 4px start padding. */}
+          {/* Idle controls and voice trays share the same footer inset and 32px
+              row height so recording never shifts the composer card. */}
           <ComposerFooter
             key={signals.voice.key}
             signals={signals}
