@@ -674,12 +674,6 @@ class ChatListModel(
     // A conversation can keep list reads active after the list pane leaves the screen.
     private class ListFeedbackScope {
         var unreadConfirmation: UnreadConfirmation? = null
-
-        fun beginUnreadRetry(): Boolean {
-            if (unreadConfirmation != UnreadConfirmation.RetryRequested) return false
-            unreadConfirmation = UnreadConfirmation.Pending
-            return true
-        }
     }
 
     private enum class UnreadConfirmation {
@@ -2161,9 +2155,12 @@ class ChatListModel(
         }
     }
 
-    private fun unreadConfirmationFailureOrder(state: ChatListUiState): Long? {
+    private fun unreadConfirmationFailureOrder(
+        state: ChatListUiState,
+        confirmation: UnreadConfirmation?,
+    ): Long? {
         val scope = visibleListFeedbackScope
-        if (scope?.unreadConfirmation != UnreadConfirmation.Pending)
+        if (scope == null || confirmation == null || scope.unreadConfirmation != confirmation)
             return state.indicatorsRefreshFailureOrder
         scope.unreadConfirmation = null
         return nextPaneFeedbackOrder()
@@ -2177,7 +2174,6 @@ class ChatListModel(
         indicatorRetry.cancelTimer()
         val retryScope = listReadScope.takeIf { needsListRead }
         val feedbackScope = visibleListFeedbackScope
-        val manualRetry = feedbackScope?.beginUnreadRetry() == true
         val verifyInvalidatedCursors = verifyAllCursors || (needsListRead && readCursorChanged)
         if (needsListRead) {
             indicatorsInvalidated = false
@@ -2197,6 +2193,7 @@ class ChatListModel(
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 var writeReads = emptyList<IndicatorWriteRead>()
+                var confirmation: UnreadConfirmation? = null
                 try {
                     var verifyRead: ((String) -> Boolean)? = null
                     if (afterWrite) {
@@ -2215,6 +2212,9 @@ class ChatListModel(
                             writeReads.any { it.verifyPendingRead?.invoke(id) == true }
                         }
                     }
+                    // Only a matching result consumes the request. A list retry can supersede
+                    // this read, or the user can request a retry while this read is in flight.
+                    confirmation = feedbackScope?.unreadConfirmation
                     indicatorsStartedAt = monotonicMillis()
                     val eligible = readMutations.beginIndicatorRead()
                     val result = service.indicators()
@@ -2267,7 +2267,7 @@ class ChatListModel(
                                     indicatorsNonRetryableFailure = true,
                                     indicatorsSkeletonStartedAt = null,
                                     indicatorsRefreshFailureOrder =
-                                        unreadConfirmationFailureOrder(state),
+                                        unreadConfirmationFailureOrder(state, confirmation),
                                 )
                             }
                         } else if (needsListRead && retryScope === listReadScope) {
@@ -2280,10 +2280,10 @@ class ChatListModel(
                                 indicatorsNonRetryableFailure = false,
                                 indicatorsRefreshFailureOrder =
                                     if (
-                                        manualRetry ||
+                                        confirmation == UnreadConfirmation.RetryRequested ||
                                             indicatorRetry.failures >= listRetryProgressThreshold
                                     )
-                                        unreadConfirmationFailureOrder(state)
+                                        unreadConfirmationFailureOrder(state, confirmation)
                                     else state.indicatorsRefreshFailureOrder,
                             )
                         } else {

@@ -863,6 +863,28 @@ internal class ChatListReadMutationModelTest : ChatListTestFixture() {
         }
 
     @Test
+    fun listRetryTakingOverUnreadRetryStillReportsTheFirstFailure() =
+        markAllReadTest { service, model ->
+            service.statusRead = { throw httpError(400) }
+            runStep { model.markAllRead() }
+            val failure = checkNotNull(model.state.indicatorsRefreshFailureOrder)
+            val superseded = deferred<Indicators>()
+            service.statusRead = { superseded.await() }
+            runStep {
+                model.retryUnreadConfirmation(failure)
+                model.dismissListRefreshFailure(failure)
+            }
+
+            val replacement = deferred<Indicators>()
+            service.statusRead = { replacement.await() }
+            runStep { model.retryListReads() }
+            reject(superseded, httpError(400))
+            assertNull(model.state.indicatorsRefreshFailureOrder)
+            reject(replacement, httpError(503))
+            assertNotEquals(failure, checkNotNull(model.state.indicatorsRefreshFailureOrder))
+        }
+
+    @Test
     fun unreadRetryReturning400PreservesTheServerWaitForRealtimeRefresh() =
         markAllReadTest { service, model ->
             service.statusRead = { throw httpError(400) }
