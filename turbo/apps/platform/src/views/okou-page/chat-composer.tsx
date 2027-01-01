@@ -1,3 +1,4 @@
+import { MEDIA_DRAG_TYPE } from "../../signals/chat-page/media-link.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { composerRoundControls$ } from "../../signals/external/feature-switch.ts";
@@ -86,6 +87,7 @@ import {
   Download,
   Globe,
   Image as ImageIcon,
+  Video,
   Loader2,
   Mic,
   Paperclip,
@@ -3750,7 +3752,12 @@ function ComposerQuotedMedia({ signals }: { signals: ComposerSignals }) {
     >
       {quotedMedia.map((item) => {
         const thumb = mediaQuoteThumbnailUrl(item);
-        const Icon = item.kind === "site" ? Globe : ImageIcon;
+        const Icon =
+          item.kind === "site"
+            ? Globe
+            : item.kind === "video"
+              ? Video
+              : ImageIcon;
         return (
           <div
             key={item.url}
@@ -4083,6 +4090,23 @@ function ComposerCard({
         round && "[--composer-content-inset:--spacing(4.5)]",
         dragOver && "outline outline-2 outline-blue-400/60",
       )}
+      onDropCapture={(event) => {
+        const url = event.dataTransfer.getData(MEDIA_DRAG_TYPE);
+        if (!url) {
+          return;
+        }
+        const transfer = transferFiles(
+          { kind: "drop", files: [], mediaUrl: url },
+          rootSignal,
+          viewSignal,
+        );
+        if (transfer) {
+          // Claim the drop before ProseMirror can also insert the link as text.
+          event.preventDefault();
+          event.stopPropagation();
+          detach(transfer, Reason.DomCallback);
+        }
+      }}
       onDrop={(event) => {
         if (!containsFiles(event.dataTransfer)) {
           return;
@@ -4095,7 +4119,10 @@ function ComposerCard({
         );
       }}
       onDragOver={(event) => {
-        if (!containsFiles(event.dataTransfer)) {
+        if (
+          !event.dataTransfer.types.includes(MEDIA_DRAG_TYPE) &&
+          !containsFiles(event.dataTransfer)
+        ) {
           return;
         }
         event.preventDefault();

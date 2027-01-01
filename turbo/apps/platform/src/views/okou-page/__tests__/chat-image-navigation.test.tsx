@@ -1093,11 +1093,15 @@ test("the gallery keeps its original link without the image preview switch", asy
   ).toBeNull();
 });
 
-test("quoting a photo keeps the default sidebar available for the hover preview", async () => {
+test("copying a photo link keeps the default sidebar available for the hover preview", async () => {
   await chatWithImageActions({ [FeatureSwitchKey.ChatMediaQuote]: true });
   const actions = await screen.findByRole("group", { name: "first.png" });
-  click(await findNamedButton("Quote first.png", actions));
-  await expect(findNamedButton("Remove first.png")).resolves.toBeEnabled();
+  const user = userEvent.setup({ delay: null });
+  await user.click(await findNamedButton("Copy link first.png", actions));
+  await expect(
+    findNamedButton("Copied first.png", actions),
+  ).resolves.toBeEnabled();
+  expect(queryNamedButton("Remove first.png")).toBeNull();
   expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
   click(await findNamedButton("View image", actions));
   const panel = await screen.findByTestId("artifact-sidebar");

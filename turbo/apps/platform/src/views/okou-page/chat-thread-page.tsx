@@ -5374,7 +5374,8 @@ function UserMessageMediaQuotes({
     >
       {items.map((item) => {
         const thumb = mediaQuoteThumbnailUrl(item);
-        const Icon = item.kind === "site" ? Globe : Image;
+        const Icon =
+          item.kind === "site" ? Globe : item.kind === "video" ? Video : Image;
         return (
           <a
             key={item.url}
