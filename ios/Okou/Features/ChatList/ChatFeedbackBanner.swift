@@ -7,12 +7,14 @@ import SwiftUI
 struct ChatFeedbackBanner: View {
   let store: WorkspaceStore
   let hasInlineRecovery: Bool
+  let listRead: Loadable<Void>
   /// The selected chat's owner, kept in the workspace session's Store.
   @ResolvedValue private var selected: ConversationStore??
 
-  init(store: WorkspaceStore, hasInlineRecovery: Bool) {
+  init(store: WorkspaceStore, listRead: Loadable<Void>, hasInlineRecovery: Bool) {
     self.store = store
     self.hasInlineRecovery = hasInlineRecovery
+    self.listRead = listRead
     _selected = ResolvedValue(store.selectedConversationValue, equals: { $0 === $1 })
   }
 
@@ -21,7 +23,7 @@ struct ChatFeedbackBanner: View {
       // Passing the selected chat re-binds its sync status when the selection changes.
       ChatFeedbackBannerContent(
         store: store, selected: selected ?? store.selectedConversation,
-        hasInlineRecovery: hasInlineRecovery
+        listRead: listRead, hasInlineRecovery: hasInlineRecovery
       )
       .id(ObjectIdentifier(store))
     }
@@ -34,19 +36,22 @@ private struct ChatFeedbackBannerContent: View {
   let hasInlineRecovery: Bool
   @ResolvedValue private var syncFeedback: WorkspaceSyncFeedback.Presentation?
   @ResolvedValue private var notices: ChatActionNotices?
-  @LoadableValue private var listRead: Loadable<Void>
+  let listRead: Loadable<Void>
   /// The selected chat's synchronization and the chat list's status, kept in the workspace
   /// session's Store.
   @ResolvedValue private var selectedSync: ConversationPresentation.SyncStatus?
   @ResolvedValue private var listStatus: ThreadListStore.Status?
 
-  init(store: WorkspaceStore, selected: ConversationStore?, hasInlineRecovery: Bool) {
+  init(
+    store: WorkspaceStore, selected: ConversationStore?, listRead: Loadable<Void>,
+    hasInlineRecovery: Bool
+  ) {
     self.store = store
     self.selected = selected
     self.hasInlineRecovery = hasInlineRecovery
+    self.listRead = listRead
     _syncFeedback = ResolvedValue(store.syncFeedback.presentation)
     _notices = ResolvedValue(store.navigationActions.noticesValue)
-    _listRead = LoadableValue(task: store.list.listValue)
     _selectedSync = ResolvedValue(selected?.syncStatus ?? ConversationPresentation.idleSync)
     _listStatus = ResolvedValue(store.list.statusValue)
   }
@@ -57,7 +62,7 @@ private struct ChatFeedbackBannerContent: View {
     let failures = (syncFeedback ?? store.syncFeedback.current).notice(
       listFailed: listRead.error != nil,
       indicatorsFailed: (listStatus ?? store.list.status).syncError != nil,
-      history: selected.map { ($0.thread.id, selectedSync ?? $0.currentSyncStatus) },
+      history: selectedSync ?? selected?.currentSyncStatus,
       hasInlineRecovery: hasInlineRecovery)
     let feedback = (notices ?? store.navigationActions.notices).visible(
       in: store.sidebarInteraction)
@@ -119,6 +124,7 @@ private struct ChatFeedbackAnchor: PreferenceKey {
 
 extension EnvironmentValues {
   @Entry var chatFeedbackClearance: CGFloat = 0
+  @Entry var dismissCoveredChatWarning: (@MainActor () -> Void)?
 }
 
 extension View {
@@ -151,9 +157,23 @@ private struct ChatFeedbackOverlay: ViewModifier {
   let store: WorkspaceStore
   let isPresented: Bool
   @State private var feedbackClearance: CGFloat = 0
+  @LoadableValue private var listRead: Loadable<Void>
+
+  init(store: WorkspaceStore, isPresented: Bool) {
+    self.store = store
+    self.isPresented = isPresented
+    _listRead = LoadableValue(task: store.list.listValue)
+  }
 
   func body(content: Content) -> some View {
+    let listFailed = listRead.error != nil
     content
+      .environment(
+        \.dismissCoveredChatWarning,
+        { [store] in
+          store.dismissCoveredChatWarning(listFailed: listFailed)
+        }
+      )
       .environment(\.chatFeedbackClearance, feedbackClearance)
       .overlayPreferenceValue(ChatFeedbackAnchor.self) { anchors in
         GeometryReader { geometry in
@@ -163,15 +183,17 @@ private struct ChatFeedbackOverlay: ViewModifier {
               anchors.controls.map { geometry[$0] }
               .filter { !$0.isEmpty }.map(\.minY).min() ?? barTop
             let hiddenTopSpace = max(0, visibleTop - barTop)
-            ChatFeedbackBanner(store: store, hasInlineRecovery: anchors.hasInlineRecovery)
-              .onGeometryChange(for: CGFloat.self) {
-                max(0, $0.size.height - hiddenTopSpace)
-              } action: {
-                feedbackClearance = $0
-              }
-              .frame(maxHeight: .infinity, alignment: .bottom)
-              .padding(.bottom, max(0, geometry.size.height - visibleTop))
-              .onDisappear { feedbackClearance = 0 }
+            ChatFeedbackBanner(
+              store: store, listRead: listRead, hasInlineRecovery: anchors.hasInlineRecovery
+            )
+            .onGeometryChange(for: CGFloat.self) {
+              max(0, $0.size.height - hiddenTopSpace)
+            } action: {
+              feedbackClearance = $0
+            }
+            .frame(maxHeight: .infinity, alignment: .bottom)
+            .padding(.bottom, max(0, geometry.size.height - visibleTop))
+            .onDisappear { feedbackClearance = 0 }
           }
         }
       }

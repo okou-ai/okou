@@ -254,7 +254,12 @@ final class WorkspaceStore {
         didSend: { [weak self] in self?.requestRefresh(.threadList) },
         didFail: { [weak self] in self?.handle($0) },
         didSettle: { [weak self] in self?.conversations.requestPrune() },
-        syncFeedback: syncFeedback,
+        didRefreshHistory: { [weak self] in
+          // Opening another cached chat can repeat the same warning. Only a successful
+          // refresh of the selected history counts, never a dormant chat's background read.
+          guard let self, selectedThreadID == id else { return }
+          syncFeedback.recovered(.history)
+        },
         modelSelection: ChatModelSelectionStore(
           models: modelStore, thread: thread, lifecycleTasks: lifecycleTasks),
         workflowSource: composerWorkflows,
@@ -741,7 +746,6 @@ extension WorkspaceStore {
     guard !closed else { return false }
     unverifiedDraftThreads.remove(id)
     let wasSelected = selectedThreadID == id
-    syncFeedback.recovered(.history(id))
     conversations.discardDeletedThread(id)
     if wasSelected { selectedThreadID = nil }
     navigation.threadUnavailable(id, wasSelected: wasSelected)

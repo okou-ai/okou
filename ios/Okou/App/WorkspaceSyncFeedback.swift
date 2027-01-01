@@ -7,7 +7,7 @@ final class WorkspaceSyncFeedback {
   enum Source: Hashable {
     case list
     case indicators
-    case history(String)
+    case history
   }
 
   struct Presentation: Equatable {
@@ -15,7 +15,7 @@ final class WorkspaceSyncFeedback {
 
     func notice(
       listFailed: Bool, indicatorsFailed: Bool,
-      history: (id: String, status: ConversationPresentation.SyncStatus)?,
+      history: ConversationPresentation.SyncStatus?,
       hasInlineRecovery: Bool
     ) -> Set<Source>? {
       guard !hasInlineRecovery else { return nil }
@@ -23,7 +23,7 @@ final class WorkspaceSyncFeedback {
       if listFailed { failures.insert(.list) }
       if indicatorsFailed { failures.insert(.indicators) }
       // Automatic read receipts recover independently of the visible history.
-      if let history, history.status.historyError != nil { failures.insert(.history(history.id)) }
+      if history?.historyError != nil { failures.insert(.history) }
       guard !failures.isEmpty, dismissed.isDisjoint(with: failures) else { return nil }
       return failures
     }
@@ -57,5 +57,18 @@ final class WorkspaceSyncFeedback {
     do { try graph.set(state, Presentation(dismissed: sources)) } catch {
       preconditionFailure("Cannot update sync feedback: \(error)")
     }
+  }
+}
+
+extension WorkspaceStore {
+  /// Closing the draft notice also closes the general warning it replaced. A later failure
+  /// without a corresponding failure at dismissal time must remain actionable.
+  func dismissCoveredChatWarning(listFailed: Bool) {
+    guard !isClosed,
+      let covered = syncFeedback.current.notice(
+        listFailed: listFailed, indicatorsFailed: list.status.syncError != nil,
+        history: selectedConversation?.currentSyncStatus, hasInlineRecovery: false)
+    else { return }
+    syncFeedback.dismiss(covered)
   }
 }

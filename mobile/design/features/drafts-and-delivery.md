@@ -31,8 +31,9 @@ in two panes and the Status and Chats widget.
 
 On iOS a failed refresh stays quiet when there is no pending edit. For an
 unsynced edit, including a clear, show a dismissible `Sync draft` notice above
-the editor in place of the general chat sync notice. Dismissal keeps local
-edits and recovery active. A successful read alone does not reset dismissal.
+the editor in place of the general chat sync notice. Closing it dismisses any
+chat warning it covered and keeps local edits and recovery active. A successful
+read alone does not reset draft dismissal.
 For local restore or save failures, enable `Copy draft text` only when the
 editor contains text.
 

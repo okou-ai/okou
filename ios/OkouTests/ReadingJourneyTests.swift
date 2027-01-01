@@ -240,7 +240,7 @@ final class ReadingJourneyTests: XCTestCase {
     XCTAssertNil(
       WorkspaceSyncFeedback.Presentation().notice(
         listFailed: false, indicatorsFailed: false,
-        history: (chat.thread.id, chat.currentSyncStatus),
+        history: chat.currentSyncStatus,
         hasInlineRecovery: false))
     XCTAssertEqual(chat.messages.count, 160)
     service.state.value.withLock { $0.failWrites = false }

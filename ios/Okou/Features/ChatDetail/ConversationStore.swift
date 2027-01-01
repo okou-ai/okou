@@ -182,7 +182,7 @@ final class ConversationStore {
   private let didSend: @MainActor () -> Void
   private let didFail: @MainActor (Error) -> Void
   private let didSettle: @MainActor () -> Void
-  let syncFeedback: WorkspaceSyncFeedback?
+  let didRefreshHistory: @MainActor () -> Void
   private var sendTask: Task<Bool, Never>?
   private var stopTask: Task<Void, Never>?
   private var items: [ConversationItem] { projection.items }
@@ -196,7 +196,7 @@ final class ConversationStore {
     didSend: @escaping @MainActor () -> Void,
     didFail: @escaping @MainActor (Error) -> Void,
     didSettle: @escaping @MainActor () -> Void,
-    syncFeedback: WorkspaceSyncFeedback? = nil,
+    didRefreshHistory: @escaping @MainActor () -> Void = {},
     modelSelection: ChatModelSelectionStore? = nil,
     workflowSource: ComposerWorkflowSource? = nil,
     activitySleep: @escaping @Sendable (Duration) async throws -> Void = {
@@ -254,7 +254,7 @@ final class ConversationStore {
     self.didSend = didSend
     self.didFail = didFail
     self.didSettle = didSettle
-    self.syncFeedback = syncFeedback
+    self.didRefreshHistory = didRefreshHistory
     do {
       var restored =
         try draftStorage?.load(draftTarget.pendingKey, as: [PendingMessage].self) ?? []

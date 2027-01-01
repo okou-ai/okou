@@ -199,7 +199,7 @@ final class ConversationPresentation {
           pending.removeAll { result.persistedEventIDs.contains($0.id) }
           reconcileProjection()
           historySyncError = nil
-          conversation.syncFeedback?.recovered(.history(conversation.thread.id))
+          conversation.didRefreshHistory()
           await markVisibleDeliveryRead()?.value
         } catch is CancellationError {
           return

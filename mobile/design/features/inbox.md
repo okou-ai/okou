@@ -220,8 +220,8 @@ own confirmed snapshot.
   update chats` or, in `Unread`, `Couldn’t refresh unread status. Showing the
   last loaded status.` Clear it on success, filter change or dismissal.
 - **iOS** shows one `Unable to update chats` notice after `300ms` with `Retry`
-  and close. Closing it lasts across retries and navigation until the affected
-  read succeeds. Automatic read receipts recover silently. A specific inline
+  and close. Closing it lasts across retries and chat changes until the affected
+  list or selected history refresh succeeds. Automatic read receipts recover silently. A specific inline
   recovery action takes precedence. Keep cached projects, including an empty
   list, on refresh failure. Without a snapshot, show `Couldn’t load projects`
   and `Retry` below For you.

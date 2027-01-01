@@ -75,13 +75,14 @@ final class WorkspaceSyncFeedbackTests: XCTestCase {
     func notice(inline: Bool = false) -> Set<WorkspaceSyncFeedback.Source>? {
       app.syncFeedback.current.notice(
         listFailed: false, indicatorsFailed: false,
-        history: (chat.thread.id, chat.currentSyncStatus), hasInlineRecovery: inline)
+        history: chat.currentSyncStatus, hasInlineRecovery: inline)
     }
     await chat.refresh()
     status.withLock { $0 = 403 }
     await chat.refresh()
+    XCTAssertNotNil(notice())
     XCTAssertNil(notice(inline: true))
-    app.syncFeedback.dismiss(try XCTUnwrap(notice()))
+    app.dismissCoveredChatWarning(listFailed: false)
     app.selectedThreadID = nil
     await app.list.refresh()
     app.selectedThreadID = ConversationHistoryFixture.threadID
@@ -92,6 +93,39 @@ final class WorkspaceSyncFeedbackTests: XCTestCase {
     await chat.refresh()
     status.withLock { $0 = 403 }
     await chat.refresh()
+    XCTAssertNotNil(notice())
+  }
+
+  func testClosingAWarningKeepsOtherCachedChatsQuietUntilSelectedHistoryRecovers() async throws {
+    let fixture = SearchUnreadFixture()
+    let app = fixture.workspace()
+    defer { app.close() }
+    await app.list.refresh()
+    func notice() -> Set<WorkspaceSyncFeedback.Source>? {
+      app.syncFeedback.current.notice(
+        listFailed: false, indicatorsFailed: false,
+        history: app.selectedConversation?.currentSyncStatus, hasInlineRecovery: false)
+    }
+    app.selectedThreadID = SearchUnreadFixture.id(1)
+    let first = try XCTUnwrap(app.selectedConversation)
+    await first.refresh()
+    app.selectedThreadID = SearchUnreadFixture.id(2)
+    let second = try XCTUnwrap(app.selectedConversation)
+    await second.refresh()
+    fixture.state.value.withLock { $0.historyOffline = true }
+    await second.refresh()
+    app.syncFeedback.dismiss(try XCTUnwrap(notice()))
+    app.selectedThreadID = first.thread.id
+    await first.refresh()
+    XCTAssertNotNil(first.historySyncError)
+    XCTAssertFalse(first.messages.isEmpty)
+    XCTAssertNil(notice())
+    fixture.state.value.withLock { $0.historyOffline = false }
+    await second.refresh()
+    XCTAssertNil(notice(), "A hidden chat cannot rearm the general warning")
+    await first.refresh()
+    fixture.state.value.withLock { $0.historyOffline = true }
+    await first.refresh()
     XCTAssertNotNil(notice())
   }
 }
