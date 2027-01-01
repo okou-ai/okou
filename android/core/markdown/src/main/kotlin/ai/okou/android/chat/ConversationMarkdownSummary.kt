@@ -82,7 +82,8 @@ private val titleBlocks =
         IndentedCodeBlock::class.java,
     )
 
-private class SummaryMarkers(private val content: Int) : AbstractVisitor() {
+private class SummaryMarkers(private val source: String, private val content: Int) :
+    AbstractVisitor() {
     var wrapper: HtmlInline? = null
     var containerEnd: Int? = null
     var lastHtmlLine = -1
@@ -100,8 +101,15 @@ private class SummaryMarkers(private val content: Int) : AbstractVisitor() {
     }
 
     override fun visit(node: Text) {
-        // A truncated HTML token or code span leaves its opener in plain text.
-        if (wrapper == null && ('<' in node.literal || '`' in node.literal)) unfinishedInline = true
+        if (wrapper != null || unfinishedInline) return
+        // CommonMark decodes entities and escapes in Text. Only a source opener
+        // can make a later section part of this HTML token or code span.
+        unfinishedInline =
+            node.sourceSpans.any { span ->
+                span.inputRange.any {
+                    (source[it] == '<' || source[it] == '`') && !source.isEscaped(it)
+                }
+            }
     }
 
     override fun visit(node: Code) {
@@ -165,7 +173,7 @@ internal class SummaryReader(
     }
 
     private fun parseMarkers(text: String, from: Int): SummaryMarkers {
-        val markers = SummaryMarkers(from)
+        val markers = SummaryMarkers(text, from)
         val parser =
             Parser.builder()
                 .enabledBlockTypes(titleBlocks)

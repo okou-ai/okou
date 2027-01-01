@@ -49,6 +49,9 @@ private val disclosureTag = Regex("""</?(?:details|summary)(?=[\s/>])""", RegexO
 internal val HtmlInline.disclosureName: String?
     get() = disclosureTag.matchAt(literal, 0)?.value
 
+internal val SourceSpan.inputRange: IntRange
+    get() = inputIndex until inputIndex + length
+
 private val openingTag =
     Regex(
         """<details(?:\s+(open)(?:\s*=\s*(?:"[^"]*"|'[^']*'|open))?)?\s*>\s*""",
@@ -158,38 +161,44 @@ internal class DisclosureBoundaries(private val source: String) {
     // have closed a summary before the end of that section.
     fun compactTitleEnd(text: String, code: List<SourceSpan>, containers: List<Node>): Int? {
         if (code.size == 1) return null
-        val last = code.last().inputIndex
+        val lastLine = code.last().inputRange
         val first = disclosureTag.findUnescaped(text, code.first().inputIndex) ?: return null
-        if (first.range.first >= last || !first.value.equals("</summary", ignoreCase = true))
-            return null
+        if (first.range.first >= lastLine.first) return null
+        if (!first.value.equals("</summary", ignoreCase = true)) return null
         val closer = compactEnd.findUnescaped(text, first.range.first) ?: return null
-        if (closer.range.first >= last || text.continuesTitle(closer.range.first, containers))
-            return null
+        if (closer.range.first >= lastLine.first) return null
+        if (text.continuesTitle(closer.range.first, lastLine.last, containers)) return null
         return closer.range.last + 1
     }
 
     // After a complete section, code has its own delimiters. A continuation
-    // can end the title's code only at a backtick CommonMark left as text.
-    private fun String.continuesTitle(closer: Int, containers: List<Node>): Boolean {
-        if (indexOf('`', closer) < 0 || indexOf("</summary", closer, ignoreCase = true) < 0)
-            return false
+    // must leave the exact closing backtick as text, even inside emphasis.
+    private fun String.continuesTitle(closer: Int, tick: Int, containers: List<Node>): Boolean {
+        if (indexOf("</summary", tick, ignoreCase = true) < 0) return false
         // Include the closer so the next line keeps its paragraph context.
         val paragraph =
             parseDisclosureParagraph(substring(closer), containers = containers).firstChild
                 as? Paragraph ?: return false
+        val offset = tick - closer
         var unmatchedTick = false
-        for (node in generateSequence(paragraph.firstChild) { it.next }) {
-            if (node is Text && '`' in node.literal) unmatchedTick = true
-            if (!unmatchedTick || node !is HtmlInline) continue
-            val tag = node.disclosureName ?: continue
-            if (tag.equals("</summary", ignoreCase = true)) return true
-            // A new wrapper has its own title.
-            unmatchedTick = false
-        }
+        var wrapper: String? = null
+        paragraph.accept(
+            object : AbstractVisitor() {
+                override fun visit(node: Text) {
+                    if (node.sourceSpans.any { offset in it.inputRange }) unmatchedTick = true
+                }
+
+                override fun visit(node: HtmlInline) {
+                    if (unmatchedTick && wrapper == null) wrapper = node.disclosureName
+                }
+            },
+        )
+        if (!unmatchedTick) return false
+        if (wrapper != null) return wrapper.equals("</summary", ignoreCase = true)
         // A closing tag on its own line starts an HTML block.
         val block = paragraph.next as? HtmlBlock ?: return false
         val tag = disclosureTag.matchAt(block.literal.trimStart(), 0)?.value
-        return unmatchedTick && tag.equals("</summary", ignoreCase = true)
+        return tag.equals("</summary", ignoreCase = true)
     }
 
     fun recordTitleCodeSpan(start: Int, first: SourceSpan, last: SourceSpan) {
@@ -205,8 +214,7 @@ internal class DisclosureBoundaries(private val source: String) {
     fun startsTitleCode(offset: Int) = offset in titleCodeLines
 
     fun hasTitleCodeSpan(line: SourceSpan) =
-        titleCodeSpans.nextSetBit(line.inputIndex) in
-            line.inputIndex until line.inputIndex + line.length
+        titleCodeSpans.nextSetBit(line.inputIndex) in line.inputRange
 
     fun consider(offset: Int) {
         if (!replay) pending.add(offset)

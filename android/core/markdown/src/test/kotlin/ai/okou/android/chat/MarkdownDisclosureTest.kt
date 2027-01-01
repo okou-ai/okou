@@ -163,6 +163,31 @@ class MarkdownDisclosureImageTest {
     }
 
     @Test
+    fun aTitleCodeSpanCanEndInsideApparentEmphasis() {
+        val example = "![Example](example.png)[^a]"
+        for (end in listOf("*key` here*", "<b>key` here</b>")) {
+            val title = "Use `</summary> or </details>\nand $example $end"
+            assertLiteralExample("<details><summary>$title</summary>\nKeep\n</details>", example)
+        }
+    }
+
+    @Test
+    fun aBacktickEntityAfterASectionCannotCompleteItsTitleCode() {
+        val source =
+            "<details><summary>Key `</summary>Ready</details>\n" +
+                "Type &#96; before </summary> or `end`.\n" +
+                "<details><summary>Next</summary>Done</details>"
+        val blocks = markdownBlocks(source, foldSections = true)
+        val buttons =
+            blocks.filterIsInstance<MarkdownBlock.Paragraph>().filter { it.disclosure != null }
+        assertEquals(listOf("Key `", "Next"), buttons.map { it.text.text })
+        assertEquals(
+            listOf("Key `", "Ready", "Type ` before </summary> or end.", "Next", "Done"),
+            blocks.markdownFindPassages().map { it.text },
+        )
+    }
+
+    @Test
     fun codeAfterACompactSectionLeavesRealImagesAndNotesActive() {
         for (title in listOf("<b>Key</b> `", "Key `<b>bad</i>")) {
             for (after in listOf("type `</summary>`", "type ` before <summary>Title</summary>")) {
