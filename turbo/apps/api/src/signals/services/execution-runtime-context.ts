@@ -46,6 +46,7 @@ export type ExecutionContextRun = {
   readonly reasoningEffort: ReasoningEffort | null;
   readonly codexServiceTier: CodexServiceTier | null;
   readonly modelProvider: ModelFirstPin["modelProviderType"];
+  readonly modelProviderId: ModelFirstPin["modelProviderId"];
   readonly selectedModel: string;
   readonly selectedImageModel: ImageModel | null;
   readonly chatThreadId: string;
@@ -69,7 +70,7 @@ function executionPlatform({ run, facts }: ExecutionInput) {
   const framework = run.framework;
   const integration = facts.integration;
   const provider = facts.modelProvider;
-  if (provider.type === "antigravity" && !provider.id) {
+  if (provider.type === "antigravity" && !run.modelProviderId) {
     throw new Error("An Antigravity run requires its member account");
   }
   return {

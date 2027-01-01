@@ -40,6 +40,7 @@ import {
   chooseModelSubscription$,
   PERSONAL_SUBSCRIPTION_PROVIDERS,
   subscriptionLinkingEnabled$,
+  type SubscriptionLinkingProvider,
 } from "../../../signals/okou-page/subscription-linking.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../../signals/utils.ts";
@@ -314,7 +315,12 @@ function groupModelsByProvider(
 function usePlanGroupTitle() {
   const { t } = useTranslation();
   const providerClis = useLastResolved(userModels$)?.providerClis;
-  return (type: PersonalSubscriptionProviderType) => {
+  return (type: SubscriptionLinkingProvider) => {
+    if (type === "grok") {
+      return t(($) => {
+        return $.settings.models.personal.grokGroup;
+      });
+    }
     const cli = providerClis?.[subscriptionTypeToV2ModelProvider(type)];
     if (cli) {
       return `${cli.name} ${cli.version}`;
@@ -342,7 +348,7 @@ function usePlanGroupTitle() {
 function ComposerModelPlanCaption({
   providerType,
 }: {
-  providerType: PersonalSubscriptionProviderType;
+  providerType: SubscriptionLinkingProvider;
 }) {
   const groupTitle = usePlanGroupTitle();
   return (
@@ -378,11 +384,13 @@ function ComposerModelPlanActions({
   model: ComposerSignals["model"];
 }) {
   const { t } = useTranslation();
-  const { providers, title, plans } = useConnectProvider(
-    "composer_model_panel",
-  );
+  const linking = useConnectProvider("composer_model_panel");
   const choose = useSet(chooseModelSubscription$);
   const viewSignal = useViewSignal();
+  if (!linking) {
+    return null;
+  }
+  const { providers, title, detail, disabled, groups } = linking;
   return (
     <div className="flex flex-col gap-0.5 pb-1 empty:hidden">
       {providers
@@ -402,14 +410,19 @@ function ComposerModelPlanActions({
               <button
                 type="button"
                 aria-label={title(providerType)}
+                disabled={disabled(providerType)}
                 aria-describedby={detailId}
                 className={cn(
-                  "relative flex w-full shrink-0 cursor-default select-none items-center gap-2 rounded-lg px-2 text-left font-normal text-foreground outline-none transition-colors hover:bg-state-hover focus-visible:bg-state-hover",
+                  "relative flex w-full shrink-0 cursor-default select-none items-center gap-2 rounded-lg px-2 text-left font-normal text-foreground outline-none transition-colors hover:bg-state-hover focus-visible:bg-state-hover disabled:pointer-events-none disabled:opacity-50",
                   MENU_ROW_HEIGHT_CLASS,
                 )}
                 onClick={() => {
                   detach(
-                    choose(model.setModelPickerOpen$, providerType, viewSignal),
+                    choose(
+                      model.setModelPickerOpen$,
+                      groups[providerType],
+                      viewSignal,
+                    ),
                     Reason.DomCallback,
                   );
                 }}
@@ -417,7 +430,7 @@ function ComposerModelPlanActions({
                 <ProviderIcon type={providerType} size={16} />
                 <SubscriptionPlanRowText
                   title={title(providerType)}
-                  detail={plans(providerType)}
+                  detail={detail(providerType)}
                   detailId={detailId}
                 />
                 <span className="shrink-0 text-xs text-muted-foreground">

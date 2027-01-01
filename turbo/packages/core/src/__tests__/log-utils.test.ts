@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   extractFields,
   formatMessage,
-  redactedErrorFields,
+  redactedRequestError,
   serializeError,
 } from "../log-utils";
 
@@ -254,27 +254,49 @@ describe("extractFields", () => {
   });
 });
 
-describe("redactedErrorFields", () => {
+describe("redactedRequestError", () => {
   it("keeps source locations without exposing application messages or metadata", () => {
     const error = Object.assign(new TypeError("private@example.invalid"), {
       code: "EPIPE",
       token: "private-token",
     });
     error.stack = `TypeError: ${error.message}\n    at worker.js:12:34\n    at handler (/private/worker.js:56:78)`;
-    expect(extractFields(["failed", redactedErrorFields(error)])).toEqual({
+    const { fields, issue } = redactedRequestError(error);
+    expect(fields).toEqual({
       error_class: "TypeError",
       stack: "worker.js:12:34\nworker.js:56:78",
     });
+    expect(extractFields(["failed", fields])).toEqual(fields);
+    expect(issue).toBeInstanceOf(Error);
+    expect(issue.name).toBe("TypeError");
+    expect(issue.message).toBe("Unhandled request error");
+    expect(issue.stack).toBe(
+      "TypeError: Unhandled request error\n    at worker.js:12:34\n    at worker.js:56:78",
+    );
+    expect(issue).not.toHaveProperty("token");
+    expect(error.message).toBe("private@example.invalid");
   });
 
   it("keeps the stack of a message-less error without copying arbitrary names", () => {
     const error = new Error();
     error.name = "private@example.invalid\n    at fake (private.js:5:6)";
     error.stack = `${error.name}\n    at handler (worker.js:1:2)`;
-    expect(redactedErrorFields(error)).toEqual({
+    const { fields, issue } = redactedRequestError(error);
+    expect(fields).toEqual({
       error_class: "Error",
       stack: "worker.js:1:2",
     });
+    expect(issue.stack).toBe(
+      "Error: Unhandled request error\n    at worker.js:1:2",
+    );
+  });
+
+  it("omits unreadable frames without attributing the failure to the reporter", () => {
+    const error = new RangeError("private value");
+    error.stack = "untrusted header\n    at fake.js:1:1";
+    const { fields, issue } = redactedRequestError(error);
+    expect(fields).toEqual({ error_class: "RangeError" });
+    expect(issue.stack).toBe("RangeError: Unhandled request error");
   });
 });
 
@@ -315,13 +337,23 @@ describe("database error logging", () => {
     expect(error.params[0]).toContain("private@example.invalid");
   });
 
-  it("preserves SQLSTATE and safe frames through structured field extraction", () => {
+  it("keeps SQLSTATE in the record and only safe frames in the native error", () => {
     const error = queryFailure();
-    expect(extractFields(["failed", redactedErrorFields(error)])).toEqual({
+    const { fields, issue } = redactedRequestError(error);
+    expect(fields).toEqual({
       error_class: "DatabaseError",
       sqlstate: "23505",
       stack: "accounts.ts:12:3",
     });
+    expect(extractFields(["failed", fields])).toEqual(fields);
+    expect(issue.name).toBe("DatabaseError");
+    expect(issue.message).toBe("Unhandled request error");
+    expect(issue.stack).toBe(
+      "DatabaseError: Unhandled request error\n    at accounts.ts:12:3",
+    );
+    expect(issue.cause).toBeUndefined();
+    expect(issue).not.toHaveProperty("query");
+    expect(issue).not.toHaveProperty("params");
   });
 
   it("redacts query and driver errors before an array becomes the log message", () => {

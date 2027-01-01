@@ -63,7 +63,7 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
         )
 
     @Test
-    fun openingKeepsSavedAccountsUntilSyncIsDisabled() =
+    fun openingKeepsSavedAccountsUntilTheDirectoryIsCleared() =
         withSingleThreadMainModel { fixture, model ->
             model.pause()
             fixture.service.directory.install(initial)
@@ -92,7 +92,7 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
             ConnectorFirewallPolicy.Deny,
             directory.grants("gitlab")!!.getValue("read").policy,
         )
-        val next = checkNotNull(directory.refresh("user", "org"))
+        val next = checkNotNull(directory.refresh("user", "org") { true })
         assertEquals(listOf("second"), next.accounts.upserts.map { it.id })
         assertTrue(directory.grants("gitlab")!!.isEmpty())
         assertTrue(next.accounts.reset && next.accounts.deletes.isEmpty())
@@ -144,7 +144,7 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
         directory.invalidate()
         val loading = async(start = CoroutineStart.UNDISPATCHED) { directory.policies("gitlab") }
         assertFalse(loading.isCompleted)
-        directory.refresh("user", "org")
+        directory.refresh("user", "org") { true }
         assertEquals(emptyMap<String, ConnectorMemberPolicy>(), loading.await())
     }
 

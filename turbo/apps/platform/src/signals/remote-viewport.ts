@@ -65,7 +65,7 @@ function createRemoteViewport(sidebar: boolean) {
               event.defaultPrevented ||
               element.ownerDocument.fullscreenElement ||
               !get(active$) ||
-              get(agentLauncher.intent$) ||
+              get(agentLauncher.open$) ||
               (panel && get(panel.agent.ending$)) ||
               !(event.target instanceof Element) ||
               (!element.contains(event.target) &&

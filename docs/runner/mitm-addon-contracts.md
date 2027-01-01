@@ -1053,9 +1053,8 @@ production-recovery evidence.
 Inference records and quota webhooks use the same account from the Run's
 `subscriptionUsageIdentity`. Match the flow's Run ID and the provider selected
 by the firewall, then verify that the proxy injected all required credentials.
-Routing metadata is optional. A conflicting binding suppresses the report,
-and metadata alone cannot establish an account. The API independently checks
-quota reports against the account bound to the active Run.
+The API independently checks quota reports against the account bound to the
+active Run.
 
 ## Model usage provider and long-context tier
 

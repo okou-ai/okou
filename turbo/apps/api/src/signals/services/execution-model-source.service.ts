@@ -2,7 +2,6 @@ type ModelSourceIdentity =
   | { readonly kind: "built-in"; readonly modelKeyId: string }
   | {
       readonly kind: "member";
-      readonly accountId: string;
       readonly externalAccountId: string | null;
       readonly codexMemberDigest?: string;
     };

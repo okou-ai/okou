@@ -1154,10 +1154,11 @@ starts with a one-byte tag. All integers are big-endian.
 Before each delta payload, the receiver sends one length-prefixed signature
 frame using the tunnel's `[frame_len: u32][body]` framing: a signature body is
 `[raw_len: u32][wire]` (1 B to 2.5 MiB raw, Zstd-compressed when smaller; because
-`raw_len <= 2.5 MiB`, its first byte is always `0x00`), whereas a receiver failure
-sends the standard JSON failure receipt (`{"failed":{"code":"…","message":"…"}}`,
-first byte `{`) and an aborted reuse prefetch sends `"committed"` (first byte
-`"`). Closing the stream during signature computation cancels the scan.
+`raw_len <= 2.5 MiB`, its first byte is always `0x00`). A receiver failure uses the
+standard JSON failure receipt (`{"failed":{"code":"…","message":"…"}}`, first
+byte `{`). During packed reuse the previous batch's `"committed"` receipt (first
+byte `"`) can arrive before the signature. Closing the stream during signature
+computation cancels the scan.
 The sender validates each signature against the offered size and cost rule.
 
 Delta instructions use two opcodes:
@@ -1171,8 +1172,9 @@ For files larger than 8 MiB, the sender streams delta chunks framed as
 Zstd-compressed when smaller), terminated by `raw_len == 0` and a 32-byte
 end-to-end SHA-256 digest of the complete target file. For packed batches up to
 8 MiB that include at least one reuse file, the receiver sends the concatenated
-signatures for all reuse files in batch order (opening at most one basis
-descriptor at a time), and the sender sends one packed frame
+signatures for all reuse files in batch order. On native filesystems, up to
+four workers each open one basis file at a time and share an 8 MiB cache for
+complete basis files in traversal order. The sender sends one packed frame
 `[raw_len: u32][wire_len: u32][wire]` (1 B to 9 MiB raw, Zstd-compressed when
 smaller) containing each `copy` file's raw bytes and each `reuse` file's
 tagged result in traversal order. Tag 0 means a matching whole-file digest,
@@ -1241,11 +1243,11 @@ the process soft file descriptor limit, reserving headroom for sockets and
 non-transfer services across every limit tier
 (`clamp(rlim_cur - max(floor(3 * rlim_cur / 8), 32), 16, 512)` — yielding `512`
 shared transfer slots at `>= 1,024` descriptors, `160` at `256`, and `80` at
-`128`). Each transfer caps its own local preparation and writeback bursts (`18`
-open directories and `56` concurrent staged publication descriptors on Linux;
-`32` open directories and `32` concurrent staged publication descriptors on
-non-Linux hosts), acquiring
-pool leases only for local filesystem phases and never across network I/O.
+`128`). The receiver requests up to `18` directory slots per transfer on
+Linux or `32` on other native hosts. For buffered writes, it also requests
+up to `56` staging slots on Linux or `32` elsewhere. Under contention, the
+pool can grant a smaller lease or make the receiver wait for another local
+operation to release its slots. Leases never span network I/O.
 During manifest inspection the receiver drops transient subdirectory scan
 handles on `"leave"` and between windows rather than retaining verification
 handles across network round trips. At commit time, both endpoints group
@@ -1261,9 +1263,12 @@ publication waves—rechecking each existing directory's identity and full
 version before writing—stay pinned through their writes and permission cleanup,
 and close bottom-up as soon as their last operation finishes (on macOS, volume
 `sync_all` barriers run once per batch after all waves complete).
-The sender keeps only directory cursors for the current traversal stack and
-opens at most one source file or transient verification directory at a time. A nonempty
-regular file can be skipped by precise metadata even without read access.
+The native filesystem sender keeps only directory cursors for the current traversal stack.
+During packed reuse, up to four workers can each open one source file at a
+time. Extra workers on both endpoints use only spare descriptor slots.
+Other reads open at most one source file or transient verification directory
+at a time. A nonempty regular file can be skipped by precise metadata even
+without read access.
 The sender needs a reliable byte count: probe reported zero lengths for EOF
 before offering the file, rejecting non-empty zero-length sources as
 unsupported. For every digest or copy, open without following a replacement
@@ -1361,31 +1366,31 @@ use raw bytes without a length prefix. A pure-`copy` file over 8 MiB follows
 the [large-file rules](#large-file-compression). Batches containing any `reuse`
 file exchange a signature frame first and follow the
 [adaptive block reuse](#adaptive-block-reuse) rules (streaming for a single
-file over 8 MiB, packed for batches up to 8 MiB), opening at most one basis
-file descriptor at a time.
+file over 8 MiB, packed for batches up to 8 MiB).
 
 Recheck source versions, then send `"commit"` to authorize publication.
 Wait for `"committed"` before sending the next commit. While waiting, the
-sender can start writing one more length-prefixed pure-`copy` block, and for a
-following packed (`<= 8 MiB`) `reuse` batch the receiver can send that next
-batch's signature frame (first byte `0x00`) before `"committed"` (first byte
-`"`) while publishing the current batch so the sender can encode and start
-writing the packed reuse payload while awaiting `"committed"` (streaming
-`> 8 MiB` reuse batches remain unpipelined). After sending the current commit,
-the sender can read one such packed batch and compute its source SHA-256
-digests while the receiver prepares signatures. The sender still rechecks
-the source versions before committing that batch. The receiver can decode
-or buffer the next block while publishing the previous one. Neither endpoint
-may discard the earlier outcome because the next block failed. At the last
-commit the sender can instead stream
-the entire following manifest window. Keep reading failures during writes.
+sender can start writing one more length-prefixed pure-`copy` block. For
+a following packed (`<= 8 MiB`) `reuse` batch, the receiver prepares the
+next signature while publishing the current batch. The sender can read and
+hash one batch ahead while waiting for that signature in either reply order.
+
+- If publication finishes first, send `"committed"` immediately. Send the
+  signature or report the next batch's failure when the scan finishes.
+- If signatures are ready first, send the signature frame. The sender can
+  encode and start writing the next payload before `"committed"` arrives.
+  Keep publishing even if the signature write blocks. Finish a started
+  frame before sending the receipt or a publication failure.
+
+The receiver can decode or buffer the next block while publishing the previous
+one. Neither endpoint may discard the earlier outcome because the next block
+failed. The sender still rechecks source versions before each commit. Streaming
+`reuse` batches over 8 MiB remain unpipelined. At the last commit the sender
+can instead stream the entire following manifest window. Keep reading failures
+during writes.
 
 Check skipped versions on both ends at the first commit of a window, before
 any replacements. The receiver holds a decoded block in memory until commit.
-Publish up to 48 files concurrently. With a 68-directory budget, publish
-up to two. A 164-directory receiver can use 48 while no other receiver
-needs the shared slots. Otherwise it also uses two. A second receiver
-can wait for local writeback to finish before opening directories.
 For each published file, flush the stage, set its modification time, sync it,
 and check the pinned parent. Apply the source mode subject to creation defaults
 (umask or inherited permissions) before exclusive creation, retain existing

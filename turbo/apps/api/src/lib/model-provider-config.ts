@@ -13,13 +13,6 @@ import {
  */
 interface SecretFieldConfig {
   required: boolean;
-  /**
-   * When true, this secret is persisted server-side and MUST NOT flow to the
-   * runner/sandbox. Used for OAuth refresh tokens and ID tokens that the
-   * server holds for refresh + plan-type validation but the sandbox must
-   * never see (per #7365). Honored by `resolveMultiAuthProviderSecrets`.
-   */
-  serverOnly?: boolean;
 }
 
 /**
@@ -124,38 +117,15 @@ export const MODEL_PROVIDER_TYPES = {
     framework: "codex" as const,
     label: MODEL_PROVIDER_LABELS["codex-oauth-token"],
     authMethods: {
-      // Paste-based auth: client posts CODEX_AUTH_JSON, server parses it via
-      // codex-auth-json-parser.ts and persists the four derived CHATGPT_*
-      // fields. The raw blob is NEVER stored. The wire-shape secret
-      // (CODEX_AUTH_JSON) is declared optional+serverOnly so the contract
-      // accepts it on POST without persisting; the four CHATGPT_* fields are
-      // the canonical stored secrets and the firewall layer reads from those.
+      // CODEX_AUTH_JSON is accepted on input. Dispatch checks the four
+      // stored references and only exposes the model's declared placeholders.
       auth_json: {
         secrets: {
-          CODEX_AUTH_JSON: {
-            required: false,
-            serverOnly: true,
-          },
-          // CHATGPT_ACCESS_TOKEN and CHATGPT_ACCOUNT_ID reach the sandbox env
-          // as placeholder values (substituted by the firewall token-replacement
-          // layer at egress) — keeping them non-serverOnly preserves the
-          // placeholder injection path. CHATGPT_REFRESH_TOKEN and
-          // CHATGPT_ID_TOKEN stay serverOnly per the #7365 invariant. The
-          // server-side parser populates all four from CODEX_AUTH_JSON.
-          CHATGPT_ACCESS_TOKEN: {
-            required: true,
-          },
-          CHATGPT_REFRESH_TOKEN: {
-            required: true,
-            serverOnly: true,
-          },
-          CHATGPT_ACCOUNT_ID: {
-            required: true,
-          },
-          CHATGPT_ID_TOKEN: {
-            required: true,
-            serverOnly: true,
-          },
+          CODEX_AUTH_JSON: { required: false },
+          CHATGPT_ACCESS_TOKEN: { required: true },
+          CHATGPT_REFRESH_TOKEN: { required: true },
+          CHATGPT_ACCOUNT_ID: { required: true },
+          CHATGPT_ID_TOKEN: { required: true },
         },
       },
     } satisfies Record<string, AuthMethodConfig>,

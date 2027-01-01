@@ -175,7 +175,7 @@ export function createAgentPanel(
   const createSession$ = command(({ get, set }, agent?: Agent) => {
     const id = panelId ?? get(agentConnection$);
     if (id) {
-      set(agentLauncher.show$, "new", {
+      set(agentLauncher.show$, true, {
         id,
         view$: catalog.view$,
         action$,
@@ -385,7 +385,7 @@ function createAgentReader({
                 frame.success,
                 frame.agents,
               );
-              if (installed && !get(agentLauncher.intent$)) {
+              if (installed && !get(agentLauncher.open$)) {
                 set(createSession$, installed);
               }
               break;

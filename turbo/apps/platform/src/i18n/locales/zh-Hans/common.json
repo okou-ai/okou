@@ -80,7 +80,6 @@
       "sidebarTitle": "从侧边栏打开",
       "title": "在右侧打开"
     },
-    "panelTabClosed": "已关闭「{{title}}」",
     "panelTabs": "面板标签页",
     "pwaNavigation": {
       "back": "返回",
@@ -4779,7 +4778,6 @@
     }
   },
   "localAgent": {
-    "agentMissing": "安装对应的 Agent 后才能继续。",
     "alreadyInstalled": "已经安装了？",
     "blocked": "等待输入",
     "change": "更换",
@@ -4794,7 +4792,6 @@
     "error": "出错",
     "format": "以小写字母开头，可用小写字母、数字、短横线和下划线。不能用 t1 这类保留名称。",
     "history": "已结束的会话",
-    "historyHint": "选择电脑，查看这台电脑上的历史会话。",
     "home": {
       "all": "查看全部",
       "explore": "探索功能",
@@ -4820,12 +4817,8 @@
     "installing": "正在安装…",
     "launchFailed": "无法打开会话。请检查电脑、会话名称和目录。",
     "name": "会话名称",
-    "noHistory": "这台电脑还没有历史会话。",
-    "notResumable": "没有可恢复的会话记录。",
     "pickComputer": "选择一台电脑来运行 Agent。",
     "resume": "恢复 {{name}}",
-    "resumeAction": "继续",
-    "sessionHistory": "历史会话",
     "setup": "设置编程 Agent",
     "start": "启动会话",
     "title": "Agent",
@@ -5605,6 +5598,7 @@
         }
       },
       "subscription": {
+        "checkAgain": "重新检查",
         "claudeCode": "Claude Code",
         "codex": "Codex",
         "connect": "连接{{provider}}",
@@ -6233,6 +6227,7 @@
         "disconnectTitle": "要断开与 {{account}} 的连接吗？",
         "estimatedUsage": "Codex 尚未上报最新用量，当前显示的是估算值。",
         "globalReset": "全局重置",
+        "grokGroup": "你的 Grok 套餐",
         "grokTitle": "Grok",
         "loadError": "无法加载你的账号。",
         "loadingAccounts": "正在加载账号…",

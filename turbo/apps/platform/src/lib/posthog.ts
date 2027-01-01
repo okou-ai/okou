@@ -16,6 +16,10 @@ import { resolvePlatformRuntimeConfig } from "./platform-host.ts";
 import { redactProofUrl } from "./redact-proof-url.ts";
 import type { ArtifactDownloadType } from "./artifact-download-type.ts";
 import type { PresentationDeliveryAction } from "@okouai/api-contracts/contracts/presentation-delivery";
+import type {
+  SubscriptionLinkingProvider,
+  SubscriptionLinkingSource,
+} from "../signals/okou-page/subscription-linking.ts";
 
 const RUNTIME_CONFIG = resolvePlatformRuntimeConfig();
 const POSTHOG_HOST = RUNTIME_CONFIG.postHogHost;
@@ -408,9 +412,8 @@ export function captureOnboardingEvent(
 
 export function captureSubscriptionLinkingEvent(
   name: "entry_clicked" | "provider_selected",
-  source:
-    "composer_model_slot" | "composer_model_panel" | "account_menu" | "me_page",
-  provider?: "codex-oauth-token" | "claude-code-oauth-token" | "antigravity",
+  source: SubscriptionLinkingSource,
+  provider?: SubscriptionLinkingProvider,
 ): void {
   runPostHog(() => {
     posthog.capture(`SubscriptionLinking: ${name}`, {

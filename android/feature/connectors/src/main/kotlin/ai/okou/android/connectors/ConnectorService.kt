@@ -611,7 +611,7 @@ class ConnectorService(
     private val reverify: suspend () -> Unit,
 ) {
     private val service = transport.createService<ConnectorsApi>()
-    val directory = ConnectorDirectory { accountsSince, permissionsSince ->
+    internal val directory = ConnectorDirectory { accountsSince, permissionsSince ->
         transport.read(service) { syncConnectors(it, accountsSince, permissionsSince) }
     }
     internal val firewall = ConnectorPermissionService(transport, service, reverify, directory)

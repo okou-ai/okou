@@ -195,13 +195,15 @@ function MeNavigation({
 
   return (
     <div className={surfaceVariants({ className: "flex flex-col gap-1 p-1" })}>
-      {subscriptionEntry.available && (
+      {subscriptionEntry.linking?.unlinked && (
         <MeMenu
           icon={Cpu}
           label={subscriptionEntry.label}
           onOpenChange={subscriptionEntry.onOpenChange}
         >
-          <SubscriptionLinkingProviderItems source="me_page" />
+          <SubscriptionLinkingProviderItems
+            linking={subscriptionEntry.linking}
+          />
         </MeMenu>
       )}
       <MeAction icon={Settings} onClick={actions.handleOpenSettings}>

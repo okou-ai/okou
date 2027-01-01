@@ -104,7 +104,7 @@ export async function completeDirectRunPreparation(
     publication,
   }: Awaited<ReturnType<(typeof prepareDirectRunContext$)["write"]>>,
 ) {
-  const { run, facts } = input;
+  const { run } = input;
   const context = prepared.context;
   const executionContext = await buildExecutionContext({
     run,
@@ -112,14 +112,6 @@ export async function completeDirectRunPreparation(
     preparedContext: context,
     networkPolicyInputs: prepared.networkPolicyInputs,
     contentBundles: publication.contentBundles,
-    subscriptionAccount:
-      facts.modelProvider.credentialOwner === "member" &&
-      facts.modelProvider.subscriptionAccountId
-        ? {
-            providerType: facts.modelProvider.type,
-            accountId: facts.modelProvider.subscriptionAccountId,
-          }
-        : undefined,
   });
   return {
     cachePublication: {

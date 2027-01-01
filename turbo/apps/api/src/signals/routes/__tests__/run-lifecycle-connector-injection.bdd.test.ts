@@ -923,9 +923,9 @@ describe("RUN-02: stored connector injection into dispatched Runs", () => {
         OKOU_CODEX_SERVICE_TIER: "fast",
         OKOU_REASONING_EFFORT: "high",
       });
-      expect(started.execution.secretConnectorMap).toMatchObject({
-        CHATGPT_ACCESS_TOKEN: "codex-oauth-token",
-      });
+      expect(started.execution.subscriptionUsageIdentity.providerType).toBe(
+        "codex-oauth-token",
+      );
     },
   );
 });

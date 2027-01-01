@@ -798,6 +798,11 @@ test("Section shortcuts and arrow keys retain keyboard navigation", async () => 
   fireEvent.keyDown(document, { key: "™", code: "Digit2", altKey: true });
   await expect(button("Build Mac")).resolves.toBeInTheDocument();
   fireEvent.keyDown(document, { key: "k", ctrlKey: true });
+  const agentSearch = screen.getByPlaceholderText("Search sessions");
+  await waitFor(() => {
+    expect(agentSearch).toHaveFocus();
+  });
+  fireEvent.keyDown(document, { key: "k", ctrlKey: true });
   const search = screen.getByPlaceholderText("Search devices");
   await waitFor(() => {
     expect(search).toHaveFocus();
@@ -2873,27 +2878,6 @@ test("Command-Option brackets switch panels and Command-Shift-W closes only the 
   expect(editor).toHaveFocus();
   expect(editor).toHaveTextContent("Keep this draft");
   expect(location.pathname).toBe(threadPath);
-  click(await button("Undo"));
-  await within(panel()).findByText("Ship the build");
-});
-
-test("The panel close shortcut names the open skill and Undo restores it", async () => {
-  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
-  desktop();
-  const workflow = salesWorkflow(context);
-  serveWorkflows(context, () => {
-    return [workflow];
-  });
-  await openWorkspace(threadPath + "?sb_type=workflows");
-  click(await findFastControl("link", "Open Sales Research"));
-  await within(panel()).findByRole("heading", { name: "Sales Research" });
-  fireEvent.keyDown(document, { key: "W", metaKey: true, shiftKey: true });
-  await expect(
-    screen.findByText("Closed Sales Research"),
-  ).resolves.toBeInTheDocument();
-  click(await button("Undo"));
-  await within(panel()).findByRole("heading", { name: "Sales Research" });
-  expect(query().get("pnl_workflowId")).toBe(workflow.id);
 });
 
 test("Only the standalone app takes the close shortcut for a visible panel", async () => {
@@ -2919,8 +2903,9 @@ test("Only the standalone app takes the close shortcut for a visible panel", asy
   click(await button("Toggle right panel"));
   await within(panel()).findByText("Ship the build");
   expect(fireEvent.keyDown(document, close)).toBeFalsy();
-  await screen.findByText("Closed Release.txt");
-  expect(query().has("pnl_type")).toBeFalsy();
+  await waitFor(() => {
+    expect(query().has("pnl_type")).toBeFalsy();
+  });
   expect(location.pathname).toBe(threadPath);
 });
 
@@ -3153,42 +3138,6 @@ test("The folded picker lists recent resources first and returns focus on Escape
   expect(query().has("pnl_collapsed")).toBeFalsy();
 });
 
-test("Undo restores the closed tab in its original position", async () => {
-  await openWorkspace(threadPath + "?sb_type=devices");
-  click(await button("Spare Mac"));
-  await within(panel()).findByRole("heading", { name: "Spare Mac" });
-  click(await button("Artifact"));
-  click(await button("Release.txt"));
-  await within(panel()).findByText("Ship the build");
-  click(await button("Close Spare Mac"));
-  await waitFor(() => {
-    expect(within(panel()).queryByRole("tablist")).toBeNull();
-  });
-  const undo = await button("Undo");
-  click(undo);
-  const rail = await within(panel()).findByRole("tablist", {
-    name: "Panel tabs",
-  });
-  expect(
-    queryAllByRoleFast("tab", rail).map((tab) => {
-      return tab.getAttribute("aria-label");
-    }),
-  ).toStrictEqual(["Spare Mac", "Release.txt"]);
-  expect(query().get("pnl_artifactId")).toBe(documentId);
-  click(await button("Close Release.txt"));
-  await within(panel()).findByRole("heading", { name: "Spare Mac" });
-  // The second action must still be available after the first one leaves.
-  await waitFor(() => {
-    expect(undo).not.toBeInTheDocument();
-  });
-  await expect(
-    screen.findByText("Closed Release.txt"),
-  ).resolves.toBeInTheDocument();
-  click(await button("Undo"));
-  await within(panel()).findByText("Ship the build");
-  expect(query().get("pnl_artifactId")).toBe(documentId);
-});
-
 test("Closing the current tab reveals its neighbor without bringing the closed file back", async () => {
   await openWorkspace(threadPath + "?sb_type=devices");
   click(await button("Spare Mac"));
@@ -3199,7 +3148,6 @@ test("Closing the current tab reveals its neighbor without bringing the closed f
   click(await button("Close Release.txt"));
   await within(panel()).findByRole("heading", { name: "Spare Mac" });
   expect(query().get("sb_type")).toBe("artifacts");
-  const firstNotice = await screen.findByText("Closed Release.txt");
   click(await button("Toggle right panel"));
   click(await button("Panel tabs"));
   const menu = await screen.findByRole("dialog", { name: "Panel tabs" });
@@ -3210,13 +3158,6 @@ test("Closing the current tab reveals its neighbor without bringing the closed f
     expect(query().has("pnl_type")).toBeFalsy();
   });
   expect(query().get("sb_type")).toBe("artifacts");
-  await waitFor(() => {
-    expect(firstNotice).not.toBeInTheDocument();
-  });
-  await expect(
-    screen.findByText("Closed Spare Mac"),
-  ).resolves.toBeInTheDocument();
-  await expect(button("Undo")).resolves.toBeInTheDocument();
 });
 
 test("One open item leaves the panel without a tab row, and full screen returns to it", async () => {
@@ -3712,6 +3653,93 @@ test("Agents and Devices share the Device tab with independent searches", async 
     expect(queryFastControl("button", "Build Mac")).toBeNull();
   });
   await expect(button("Spare Mac")).resolves.toBeInTheDocument();
+});
+
+test("Sidebar search shortcut cycles between session search and device search", async () => {
+  await openWorkspace(threadPath + "?sb_type=devices");
+  const agentsSearch = await screen.findByPlaceholderText("Search sessions");
+  const devicesSearch = await screen.findByPlaceholderText("Search devices");
+  const agentsSection = agentsSearch.closest("[data-sidebar-agents]")!;
+  const devicesSection = devicesSearch.closest("[data-sidebar-devices]")!;
+  const shortcutBadge = (container: Element) => {
+    return container.querySelector("[data-sidebar-search-shortcut]");
+  };
+
+  // Default: shortcut hint targets Search sessions first.
+  expect(agentsSearch).toHaveAttribute("aria-keyshortcuts", "Meta+K Control+K");
+  expect(shortcutBadge(agentsSection)).toBeInTheDocument();
+  expect(devicesSearch).not.toHaveAttribute("aria-keyshortcuts");
+  expect(shortcutBadge(devicesSection)).toBeNull();
+
+  // First Ctrl+K focuses Search sessions and moves the hint to Search devices.
+  fireEvent.keyDown(document, { key: "k", ctrlKey: true });
+  await waitFor(() => {
+    expect(agentsSearch).toHaveFocus();
+  });
+  expect(agentsSearch).not.toHaveAttribute("aria-keyshortcuts");
+  expect(shortcutBadge(agentsSection)).toBeNull();
+  expect(devicesSearch).toHaveAttribute(
+    "aria-keyshortcuts",
+    "Meta+K Control+K",
+  );
+  expect(shortcutBadge(devicesSection)).toBeInTheDocument();
+
+  // Second Ctrl+K focuses Search devices and returns the hint to Search sessions.
+  fireEvent.keyDown(document, { key: "k", ctrlKey: true });
+  await waitFor(() => {
+    expect(devicesSearch).toHaveFocus();
+  });
+  expect(agentsSearch).toHaveAttribute("aria-keyshortcuts", "Meta+K Control+K");
+  expect(shortcutBadge(agentsSection)).toBeInTheDocument();
+  expect(devicesSearch).not.toHaveAttribute("aria-keyshortcuts");
+  expect(shortcutBadge(devicesSection)).toBeNull();
+
+  // Third Ctrl+K cycles back to Search sessions.
+  fireEvent.keyDown(document, { key: "k", ctrlKey: true });
+  await waitFor(() => {
+    expect(agentsSearch).toHaveFocus();
+  });
+  expect(shortcutBadge(devicesSection)).toBeInTheDocument();
+
+  // Blurring Search sessions returns the hint to Search sessions, and non-empty text hides the badge.
+  agentsSearch.blur();
+  await waitFor(() => {
+    expect(shortcutBadge(agentsSection)).toBeInTheDocument();
+  });
+  expect(shortcutBadge(devicesSection)).toBeNull();
+  await fill(agentsSearch, "alpha");
+  agentsSearch.blur();
+  await waitFor(() => {
+    expect(shortcutBadge(devicesSection)).toBeNull();
+  });
+  expect(shortcutBadge(agentsSection)).toBeNull();
+  await fill(agentsSearch, "");
+  agentsSearch.blur();
+  await waitFor(() => {
+    expect(shortcutBadge(agentsSection)).toBeInTheDocument();
+  });
+
+  // Focusing again and switching away resets the hint on return.
+  fireEvent.keyDown(document, { key: "k", ctrlKey: true });
+  await waitFor(() => {
+    expect(agentsSearch).toHaveFocus();
+  });
+  click(await button("Connector"));
+  await screen.findByPlaceholderText("Search connectors");
+  click(await button("Device"));
+  const returnedAgents = await screen.findByPlaceholderText("Search sessions");
+  const returnedDevices = await screen.findByPlaceholderText("Search devices");
+  expect(returnedAgents).toHaveAttribute(
+    "aria-keyshortcuts",
+    "Meta+K Control+K",
+  );
+  expect(
+    shortcutBadge(returnedAgents.closest("[data-sidebar-agents]")!),
+  ).toBeInTheDocument();
+  expect(returnedDevices).not.toHaveAttribute("aria-keyshortcuts");
+  expect(
+    shortcutBadge(returnedDevices.closest("[data-sidebar-devices]")!),
+  ).toBeNull();
 });
 
 test("Agents pane height snaps in discrete rows via drag, keyboard, and double-click reset", async () => {

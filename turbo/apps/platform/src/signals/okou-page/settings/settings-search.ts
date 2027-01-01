@@ -63,6 +63,11 @@ export type SettingId =
 
 const internalQuery$ = state("");
 
+// Keep search-only reads idle while the navigation replaces the result list.
+export const inactiveSearchFact$ = computed(() => {
+  return undefined;
+});
+
 export const settingsSearchQuery$ = computed((get) => {
   return get(internalQuery$);
 });

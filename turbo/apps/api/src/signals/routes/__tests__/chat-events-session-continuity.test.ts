@@ -192,11 +192,9 @@ describe("CHAT-02: run-level model overrides", () => {
         actor,
         firstExec.execution,
       );
-      expect(
-        firstExec.execution.secretConnectorMetadataMap?.CHATGPT_ACCESS_TOKEN,
-      ).toMatchObject({
-        sourceId: accountA.accountSourceId,
-      });
+      expect(firstExec.execution.subscriptionUsageIdentity.accountId).toBe(
+        accountA.accountSourceId,
+      );
       expect(firstAuthHeaders["ChatGPT-Account-ID"]).toBe(
         "chat-codex-account-a",
       );
@@ -216,11 +214,9 @@ describe("CHAT-02: run-level model overrides", () => {
 
       expect(secondExec.execution.continueSession).toBeFalsy();
       expect(secondExec.execution.prompt).toContain(RECOVERY_PROMPT_SNIPPET);
-      expect(
-        secondExec.execution.secretConnectorMetadataMap?.CHATGPT_ACCESS_TOKEN,
-      ).toMatchObject({
-        sourceId: accountB.accountSourceId,
-      });
+      expect(secondExec.execution.subscriptionUsageIdentity.accountId).toBe(
+        accountB.accountSourceId,
+      );
       const secondAuthHeaders = await resolveCodexFirewallAuth(
         actor,
         secondExec.execution,
@@ -244,11 +240,9 @@ describe("CHAT-02: run-level model overrides", () => {
 
       expect(thirdExec.execution.continueSession).toBeTruthy();
       expect(thirdExec.execution.prompt).not.toContain(RECOVERY_PROMPT_SNIPPET);
-      expect(
-        thirdExec.execution.secretConnectorMetadataMap?.CHATGPT_ACCESS_TOKEN,
-      ).toMatchObject({
-        sourceId: accountB.accountSourceId,
-      });
+      expect(thirdExec.execution.subscriptionUsageIdentity.accountId).toBe(
+        accountB.accountSourceId,
+      );
     },
   );
 

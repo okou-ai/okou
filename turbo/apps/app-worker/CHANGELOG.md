@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.22.0](https://github.com/okou-ai/okou/compare/app-worker-v1.21.23...app-worker-v1.22.0) (2027-01-01)
+
+
+### Features
+
+* **api:** enable cloudflare workers issues for pr previews ([#62035](https://github.com/okou-ai/okou/issues/62035)) ([2bc9bcb](https://github.com/okou-ai/okou/commit/2bc9bcbccef38c672fba9b4511950ffa183fa7f3))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.7
+    * @okouai/core bumped to 8.1083.7
+
 ## [1.21.23](https://github.com/okou-ai/okou/compare/app-worker-v1.21.22...app-worker-v1.21.23) (2027-01-01)
 
 

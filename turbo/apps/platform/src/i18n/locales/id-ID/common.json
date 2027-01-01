@@ -80,7 +80,6 @@
       "sidebarTitle": "Buka dari bilah sisi",
       "title": "Buka di panel kanan"
     },
-    "panelTabClosed": "{{title}} ditutup",
     "panelTabs": "Tab panel",
     "pwaNavigation": {
       "back": "Kembali",
@@ -4779,7 +4778,6 @@
     }
   },
   "localAgent": {
-    "agentMissing": "Instal agen ini untuk melanjutkan.",
     "alreadyInstalled": "Sudah terinstal?",
     "blocked": "Perlu masukan",
     "change": "Ubah",
@@ -4794,7 +4792,6 @@
     "error": "Kesalahan",
     "format": "Awali dengan huruf kecil. Gunakan a-z, angka, - atau _. Nama seperti t1 sudah dicadangkan.",
     "history": "Sesi yang berakhir",
-    "historyHint": "Pilih komputer untuk melihat sesi sebelumnya.",
     "home": {
       "all": "Lihat semua",
       "explore": "Jelajahi fitur",
@@ -4820,12 +4817,8 @@
     "installing": "Menginstal…",
     "launchFailed": "Sesi tidak dapat dibuka. Periksa komputer, nama sesi, dan folder.",
     "name": "Nama sesi",
-    "noHistory": "Belum ada sesi sebelumnya di komputer ini.",
-    "notResumable": "Tidak ada sesi tersimpan yang bisa dipulihkan.",
     "pickComputer": "Pilih komputer untuk menjalankan agen Anda.",
     "resume": "Lanjutkan {{name}}",
-    "resumeAction": "Lanjutkan",
-    "sessionHistory": "Riwayat sesi",
     "setup": "Siapkan agen pemrograman",
     "start": "Mulai sesi",
     "title": "Agen",
@@ -5605,6 +5598,7 @@
         }
       },
       "subscription": {
+        "checkAgain": "Periksa lagi",
         "claudeCode": "Claude Code",
         "codex": "Codex",
         "connect": "Hubungkan {{provider}}",
@@ -6233,6 +6227,7 @@
         "disconnectTitle": "Putuskan koneksi ke {{account}}?",
         "estimatedUsage": "Perkiraan hingga Codex melaporkan penggunaan.",
         "globalReset": "Reset global",
+        "grokGroup": "Paket Grok Anda",
         "grokTitle": "Grok",
         "loadError": "Akun Anda tidak dapat dimuat.",
         "loadingAccounts": "Memuat akun…",

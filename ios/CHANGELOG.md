@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.156.5](https://github.com/okou-ai/okou/compare/ios-v0.156.4...ios-v0.156.5) (2027-01-01)
+
+
+### Bug Fixes
+
+* **ios:** center the session restore screen in the window ([#62056](https://github.com/okou-ai/okou/issues/62056)) ([cf76f2a](https://github.com/okou-ai/okou/commit/cf76f2a0fe3ef342d9b744d926e4f4b2d0f3fe94))
+* **ios:** keep weak network sync feedback quiet and dismissible ([#62041](https://github.com/okou-ai/okou/issues/62041)) ([3cc0357](https://github.com/okou-ai/okou/commit/3cc03578ae7455ab1e4cd971c1f4d0caa0815dca))
+
 ## [0.156.4](https://github.com/okou-ai/okou/compare/ios-v0.156.3...ios-v0.156.4) (2027-01-01)
 
 

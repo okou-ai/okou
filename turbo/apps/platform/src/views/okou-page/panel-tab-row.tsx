@@ -221,7 +221,7 @@ function Tab({
       className="group/tab relative flex h-full min-w-31 max-w-50 shrink items-center py-1.5"
       onAuxClick={(event) => {
         if (event.button === 1) {
-          close(tab, event.currentTarget);
+          close(tab.id, event.currentTarget);
         }
       }}
       onContextMenu={(event) => {
@@ -245,7 +245,7 @@ function Tab({
             onKeyDown={(event) => {
               if (event.key === "Delete") {
                 event.preventDefault();
-                close(tab, event.currentTarget);
+                close(tab.id, event.currentTarget);
               }
             }}
           >
@@ -266,7 +266,7 @@ function Tab({
         title={tab.title}
         selected={selected}
         onClose={(trigger) => {
-          close(tab, trigger);
+          close(tab.id, trigger);
         }}
       />
       <DropdownMenu handle={menu.handle}>
@@ -274,7 +274,7 @@ function Tab({
         <DropdownMenuContent anchor={menu.anchor}>
           <DropdownMenuItem
             onClick={(event) => {
-              close(tab, event.currentTarget);
+              close(tab.id, event.currentTarget);
             }}
           >
             {t(($) => {

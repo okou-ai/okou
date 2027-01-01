@@ -1,3 +1,5 @@
+import { CURRENT_CHAT_EVENT_SCHEMA_VERSION } from "@okouai/api-contracts/contracts/chat-event-schema-version";
+import { isChatRunTerminalEventType } from "@okouai/api-contracts/contracts/chat-events";
 import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { command, computed } from "ccstate";
 import {
@@ -12,6 +14,7 @@ import {
   isNull,
   lt,
   lte,
+  notExists,
   or,
   sql,
 } from "drizzle-orm";
@@ -20,8 +23,12 @@ import {
   chatEventTerminalPredicate,
   chatEvents,
 } from "@okouai/db/schema/chat-event";
+import { chatEventSnapshots } from "@okouai/db/schema/chat-event-snapshot";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 
+import { env } from "../../lib/env";
+import { downloadS3Buffer$ } from "../external/s3";
+import { validatedSnapshotBatches } from "./chat-event-snapshot-archive";
 import { chatThreadOrganizationPredicate } from "./chat-thread-organization.service";
 import { pgBooleanDecoder } from "../../lib/db-structured-result";
 import { unreadWindowStart } from "./chat-thread-unread";
@@ -97,6 +104,101 @@ function displayedTerminalWatermark(threadId: string, throughEventId: string) {
     return terminal;
   });
 }
+
+/** Resolve a displayed terminal removed by retention after the ownership check. */
+export const readArchivedTerminalWatermark$ = command(
+  async (
+    { get, set },
+    { threadId, throughEventId }: { threadId: string; throughEventId: string },
+    signal: AbortSignal,
+  ) => {
+    const db = get(db$);
+    // A live input can reuse an archived ID. The newest occurrence wins.
+    const live = db
+      .select({ id: chatEvents.id })
+      .from(chatEvents)
+      .where(
+        and(
+          eq(chatEvents.chatThreadId, threadId),
+          eq(chatEvents.id, throughEventId),
+        ),
+      );
+    // Capture the immutable prefix and the earliest terminal time beyond it
+    // together so a concurrent snapshot and retention cannot hide an overlap.
+    const [head] = await db
+      .select({
+        objectKey: chatEventSnapshots.objectKey,
+        lastSeqId: chatEventSnapshots.lastSeqId,
+        terminalSeqId: chatEventSnapshots.terminalSeqId,
+        terminalEventId: chatEventSnapshots.terminalEventId,
+        earliestTailAt: chatEvents.createdAt,
+      })
+      .from(chatEventSnapshots)
+      .leftJoin(
+        chatEvents,
+        and(
+          eq(chatEvents.chatThreadId, chatEventSnapshots.chatThreadId),
+          chatEventTerminalPredicate(chatEvents.eventType),
+          gt(chatEvents.seqId, chatEventSnapshots.lastSeqId),
+        ),
+      )
+      .where(
+        and(
+          eq(chatEventSnapshots.chatThreadId, threadId),
+          eq(
+            chatEventSnapshots.archiveSchemaVersion,
+            CURRENT_CHAT_EVENT_SCHEMA_VERSION,
+          ),
+          notExists(live),
+        ),
+      )
+      .orderBy(asc(chatEvents.createdAt))
+      .limit(1);
+    signal.throwIfAborted();
+    if (!head || head.terminalSeqId === 0) {
+      return undefined;
+    }
+    const compressed = await set(
+      downloadS3Buffer$,
+      {
+        bucket: env("R2_USER_STORAGES_BUCKET_NAME"),
+        key: head.objectKey,
+      },
+      signal,
+    );
+
+    // Match the live query's maximum timestamp through the displayed sequence.
+    const id = throughEventId.toLowerCase();
+    let found = false;
+    let watermark = -Infinity;
+    let earliestLater = head.earliestTailAt?.getTime() ?? Infinity;
+    for await (const { rows } of validatedSnapshotBatches(
+      threadId.toLowerCase(),
+      compressed,
+      head,
+      signal,
+    )) {
+      for (const row of rows) {
+        if (!isChatRunTerminalEventType(row.eventType)) {
+          continue;
+        }
+        const time = Date.parse(row.createdAt);
+        if (found) {
+          earliestLater = Math.min(earliestLater, time);
+        } else {
+          watermark = Math.max(watermark, time);
+          found = row.id === id;
+        }
+      }
+    }
+    return found
+      ? {
+          watermark: new Date(watermark),
+          overlapsLaterTerminal: earliestLater <= watermark,
+        }
+      : undefined;
+  },
+);
 
 type ThreadReadScope = {
   readonly orgId: string;

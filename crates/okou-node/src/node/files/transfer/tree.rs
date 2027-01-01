@@ -20,6 +20,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use tokio_util::io::{InspectReader, InspectWriter};
+use tokio_util::sync::CancellationToken;
 
 use super::block;
 #[cfg(test)]
@@ -36,6 +37,8 @@ use crate::node::{
     iroh::client::IrohSession,
     ticket::SCOPE_FS,
 };
+
+const MAX_REUSE_WORKERS: usize = 4;
 
 const MAX_POOL_FDS: usize = 512;
 #[cfg(target_os = "linux")]
@@ -83,8 +86,8 @@ struct PoolState {
 // Process-wide descriptor budget shared across all concurrent `svc:fs` tree
 // transfers (both senders and receivers) for every `RLIMIT_NOFILE` tier.
 // Cross-RTT descriptors (root parents, open receiver directories, sender walk
-// cursors) are tracked with RAII `HeldFd` guards. Local bursts (`Tree::prepare`
-// and `Pending::publish`) acquire bounded leases that are never held across
+// cursors) are tracked with RAII `HeldFd` guards. Local bursts (scan, publish
+// and extra reuse workers) acquire bounded leases that are never held across
 // network I/O and never nest; when `active_leases == 0`, a minimal floor is
 // always granted immediately so a lone deep-tree or low-limit transfer cannot
 // deadlock on its own carried-over descriptors.
@@ -145,6 +148,29 @@ impl FdPool {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         state.held_fds += 1;
         HeldFd { pool: self }
+    }
+
+    // The calling thread can already read one file. Only start helpers if
+    // there are spare descriptors, without waiting on an overlapping publish.
+    fn reuse_workers(&'static self, requested: usize) -> (usize, Option<PoolLease>) {
+        if requested == 1 {
+            return (1, None);
+        }
+        let cap = transfer_fd_cap();
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let reserved = (requested - 1).min(cap.saturating_sub(state.held_fds + state.leased_fds));
+        if reserved == 0 {
+            return (1, None);
+        }
+        state.leased_fds += reserved;
+        state.active_leases += 1;
+        let lease = PoolLease {
+            pool: self,
+            reserved,
+            dir_limit: 0,
+            publications: 0,
+        };
+        (1 + reserved, Some(lease))
     }
 
     async fn acquire_prepare(
@@ -248,61 +274,154 @@ impl FdPool {
     }
 }
 
-fn online_cpus() -> usize {
-    // SAFETY: `sysconf(_SC_NPROCESSORS_ONLN)` is a thread-safe read-only query.
-    #[cfg(unix)]
-    let count = unsafe { libc::sysconf(libc::_SC_NPROCESSORS_ONLN) };
-    #[cfg(not(unix))]
-    let count = 1i64;
-    usize::try_from(count).unwrap_or(1).max(1)
-}
+#[derive(Clone, Copy)]
+struct ReuseBudget(usize);
 
-fn cpu_workers(item_count: usize, total_bytes: u64) -> usize {
-    if item_count < 8 || total_bytes < 128 * 1024 {
-        return 1;
+impl Default for ReuseBudget {
+    fn default() -> Self {
+        let cpus = std::thread::available_parallelism().map_or(1, usize::from);
+        // A fractional Linux quota (e.g. 1.9 vCPU) rounds down to one.
+        // Keep the two-worker allowance unless affinity pins us to one CPU.
+        #[cfg(target_os = "linux")]
+        if cpus == 1 && rustix::thread::sched_getaffinity(None).is_ok_and(|set| set.count() >= 2) {
+            return Self(2);
+        }
+        Self(cpus)
     }
-    let avail = std::thread::available_parallelism()
-        .map(std::num::NonZeroUsize::get)
-        .unwrap_or(1);
-    // `available_parallelism()` floors fractional cgroup quotas (e.g. 1.9 vCPU -> 1);
-    // allow up to 2 workers whenever the host exposes at least 2 online CPUs.
-    avail.max(online_cpus().min(2)).clamp(1, 4).min(item_count)
 }
 
-/// Split `items` into up to `workers` non-empty contiguous ranges balanced by
-/// byte weight plus a per-item fixed overhead so mixed small/large batches
-/// utilize cores evenly while preserving exact traversal order.
+impl ReuseBudget {
+    fn during_publish(self, writing: bool) -> Self {
+        Self(self.0.saturating_sub(usize::from(writing)).max(1))
+    }
+
+    fn cpu_workers(self, item_count: usize, total_bytes: u64) -> usize {
+        // MiB-sized files fill an 8 MiB batch before reaching eight items.
+        if item_count < 2
+            || total_bytes < 128 * 1024
+            || (item_count < 8 && total_bytes < 1024 * 1024)
+        {
+            return 1;
+        }
+        self.0.min(MAX_REUSE_WORKERS).min(item_count)
+    }
+
+    // Encoding and apply need workers only for entries that carry file data.
+    fn payload_workers(self, sizes: impl Iterator<Item = usize>) -> usize {
+        if self.0 == 1 {
+            return 1;
+        }
+        let mut files = 0;
+        let mut bytes = 0;
+        for size in sizes.filter(|&size| size > 0) {
+            files += 1;
+            bytes += size as u64;
+        }
+        self.cpu_workers(files, bytes)
+    }
+}
+
+/// Run the first shard locally. Join every helper, preserving traversal order
+/// for both output and errors, even if an earlier shard failed.
+fn run_shards<S: Send, T: Send, E: From<io::Error> + Send>(
+    shards: impl IntoIterator<Item = S>,
+    stop_reads: Option<&CancellationToken>,
+    run: impl Fn(S) -> Result<T, E> + Sync,
+    merge: impl Fn(&mut T, T),
+) -> Result<T, E> {
+    let mut shards = shards.into_iter();
+    let first = shards
+        .next()
+        .ok_or_else(|| io::Error::other("Missing packed shard"))?;
+    let run = &run;
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = shards
+            .map(|shard| scope.spawn(move || run(shard)))
+            .collect();
+        let mut result = run(first);
+        for handle in handles {
+            // Only the ordered join knows which error wins. Stop later reads
+            // before waiting for them, since an old basis can be many GiB.
+            if result.is_err()
+                && let Some(stop) = stop_reads
+            {
+                stop.cancel();
+            }
+            let next = handle
+                .join()
+                .unwrap_or_else(|_| Err(io::Error::other("Packed worker panicked").into()));
+            result = result.and_then(|mut output| {
+                merge(&mut output, next?);
+                Ok(output)
+            });
+        }
+        result
+    })
+}
+
+/// Account for fixed per-file work in addition to bytes processed.
+fn file_weight(bytes: u64) -> u64 {
+    bytes + 4096
+}
+
+/// After reads and hashing, a touch or empty file only needs bookkeeping.
+fn payload_weight(bytes: usize) -> u64 {
+    if bytes == 0 {
+        1
+    } else {
+        file_weight(bytes as u64)
+    }
+}
+
+/// Minimize the heaviest contiguous shard while keeping files in traversal order.
 fn partition_by_weight<T>(
     items: &[T],
     workers: usize,
     weight: impl Fn(&T) -> u64,
 ) -> Vec<std::ops::Range<usize>> {
-    const FIXED_ITEM_WEIGHT: u64 = 4096;
-    if workers <= 1 || items.len() <= 1 {
+    let workers = workers.min(items.len());
+    if workers <= 1 {
         return std::iter::once(0..items.len()).collect();
     }
-    let total: u64 = items
-        .iter()
-        .map(|item| weight(item).saturating_add(FIXED_ITEM_WEIGHT))
-        .sum();
-    let target = (total / workers as u64).max(1);
+
+    let mut prefix = Vec::with_capacity(items.len());
+    let mut total = 0;
+    let mut largest = 0;
+    for item in items {
+        let w = weight(item);
+        total += w;
+        prefix.push(total);
+        largest = largest.max(w);
+    }
+
+    // Try the ideal load first, then binary search for the smallest feasible
+    // limit. Packing each shard greedily leaves the least work for the rest.
+    let mut low = largest.max(total.div_ceil(workers as u64));
+    let mut high = total;
+    let mut limit = low;
     let mut ranges = Vec::with_capacity(workers);
-    let mut start = 0usize;
-    let mut acc = 0u64;
-    for (idx, item) in items.iter().enumerate() {
-        acc = acc.saturating_add(weight(item).saturating_add(FIXED_ITEM_WEIGHT));
-        let remaining_workers = workers.saturating_sub(ranges.len() + 1);
-        let remaining_items = items.len().saturating_sub(idx + 1);
-        if remaining_workers > 0 && remaining_items >= remaining_workers && acc >= target {
-            ranges.push(start..idx + 1);
-            start = idx + 1;
-            acc = 0;
+    loop {
+        ranges.clear();
+        let mut start = 0;
+        for remaining in (0..workers).rev() {
+            // Prefix sums let us find each cut without rescanning the batch.
+            let (done, rest) = prefix.split_at(start);
+            let base = done.last().copied().unwrap_or(0);
+            let count = rest.partition_point(|&end| end - base <= limit);
+            // Leave at least one file for each remaining worker.
+            let end = (start + count).min(items.len() - remaining);
+            ranges.push(start..end);
+            start = end;
         }
+        if start < items.len() {
+            low = limit + 1;
+        } else if limit == low {
+            return ranges;
+        } else {
+            high = limit;
+        }
+        limit = low + (high - low) / 2;
     }
-    if start < items.len() {
-        ranges.push(start..items.len());
-    }
-    ranges
 }
 
 #[derive(Default, Debug, Serialize)]
