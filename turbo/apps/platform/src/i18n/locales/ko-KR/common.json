@@ -71,15 +71,6 @@
     "closeOtherTabs": "다른 탭 닫기",
     "homeTab": "홈",
     "mainTabs": "기본 탭",
-    "panelStart": {
-      "allArtifacts": "모든 아티팩트",
-      "gitChanges": "Git 변경 사항",
-      "openChat": "{{modifier}} 키를 누른 채 사이드바에서 채팅을 클릭하면 여기에 열립니다.",
-      "sidebarDescription": "기기 또는 아티팩트를 클릭하면 여기에 표시됩니다.",
-      "sidebarOpenChat": "채팅은 {{modifier}} 키를 누른 채 클릭하세요.",
-      "sidebarTitle": "사이드바에서 열기",
-      "title": "오른쪽 패널에서 열기"
-    },
     "panelTabs": "패널 탭",
     "pwaNavigation": {
       "back": "뒤로",

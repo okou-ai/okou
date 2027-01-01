@@ -71,15 +71,6 @@
     "closeOtherTabs": "अन्य टैब बंद करें",
     "homeTab": "होम",
     "mainTabs": "मुख्य टैब",
-    "panelStart": {
-      "allArtifacts": "सभी आर्टिफ़ैक्ट",
-      "gitChanges": "Git के बदलाव",
-      "openChat": "किसी चैट को यहाँ खोलने के लिए {{modifier}} दबाकर साइडबार में उस चैट पर क्लिक करें।",
-      "sidebarDescription": "किसी डिवाइस या आर्टिफ़ैक्ट को यहाँ देखने के लिए उस पर क्लिक करें।",
-      "sidebarOpenChat": "चैट पर क्लिक करते समय {{modifier}} दबाए रखें।",
-      "sidebarTitle": "साइडबार से खोलें",
-      "title": "दाएँ पैनल में खोलें"
-    },
     "panelTabs": "पैनल टैब",
     "pwaNavigation": {
       "back": "पीछे",

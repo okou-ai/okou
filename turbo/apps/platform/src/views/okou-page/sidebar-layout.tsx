@@ -24,11 +24,7 @@ import {
 import { ThreadMailButton, MailListPanel } from "./thread-mail.tsx";
 import { MailPanel, ThreadPanelSlot } from "./thread-panel.tsx";
 import { remotePanel$ } from "../../signals/remote-node.ts";
-import {
-  panelStartOpen$,
-  sideChatId$,
-} from "../../signals/chat-page/panel-location.ts";
-import { WorkspacePanelStart } from "./workspace-panel-start.tsx";
+import { sideChatId$ } from "../../signals/chat-page/panel-location.ts";
 import { ImagePanel } from "./image-panel.tsx";
 import {
   imageFullscreen$,
@@ -412,7 +408,6 @@ function useWorkspacePanel(): WorkspacePanel {
 
   const chat = useGet(sideChatId$);
   const queue = useGet(queuePanelOpen$);
-  const start = useGet(panelStartOpen$);
   const directory = useGet(directoryPanel$);
   const directoryFullscreen = useGet(directoryFullscreen$);
   if (location) {
@@ -427,14 +422,6 @@ function useWorkspacePanel(): WorkspacePanel {
       open: true,
       fullscreen: directoryFullscreen,
       content: <DirectoryPanel type={directory} onClose={close} />,
-    };
-  }
-  if (start) {
-    return {
-      open: true,
-      content: <WorkspacePanelStart onClose={close} />,
-      // The guide takes over the toggle immediately, even on the first open.
-      animateEntry: false,
     };
   }
   if (library) {

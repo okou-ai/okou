@@ -20,7 +20,7 @@ import { mockChatLifecycle } from "./chat-test-helpers.ts";
 
 const context = testContext();
 
-async function openBrowser(from: "card" | "guide") {
+async function openBrowser(from: "card" | "menu") {
   const { cdp, viewer } = arrangeNativePage(context);
   context.mocks.api(browserContract.open, ({ respond }) => {
     return respond(200, { browser: viewer.browser, viewer });
@@ -49,13 +49,12 @@ async function openBrowser(from: "card" | "guide") {
     host: "app.okou.ai",
     featureSwitches: {
       [FeatureSwitchKey.CloudBrowserPanel]: true,
-      [FeatureSwitchKey.WorkspaceMode]: from === "guide",
+      [FeatureSwitchKey.WorkspaceMode]: from === "menu",
     },
   });
-  if (from === "guide") {
-    click(await findFastControl("button", "Toggle right panel"));
-    const panel = screen.getByTestId("chat-thread-sidebar-pane");
-    click(await findFastControl("button", "Cloud browser", panel));
+  if (from === "menu") {
+    click(await findFastControl("button", "More actions"));
+    click(await findFastControl("menuitemradio", /Open .*browser/i));
   } else {
     click(await findFastControl("button", /Open .*browser/i));
   }
@@ -72,7 +71,7 @@ async function sidebar() {
 }
 
 test("The cloud browser offers only the toggle and keeps the live view across folds", async () => {
-  const { cdp } = await openBrowser("guide");
+  const { cdp } = await openBrowser("menu");
   expect(queryFastControl("button", "Close cloud browser")).toBeNull();
   const view = screen.getByRole("img", { name: "Live browser view" });
   const name = "Toggle right panel";

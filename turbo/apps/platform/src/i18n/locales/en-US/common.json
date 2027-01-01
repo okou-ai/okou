@@ -71,15 +71,6 @@
     "closeOtherTabs": "Close other tabs",
     "homeTab": "Home",
     "mainTabs": "Main tabs",
-    "panelStart": {
-      "allArtifacts": "All artifacts",
-      "gitChanges": "Git changes",
-      "openChat": "Hold {{modifier}} and click a chat in the sidebar to open it here.",
-      "sidebarDescription": "Click a device or artifact to view it here.",
-      "sidebarOpenChat": "For chats, hold {{modifier}} while you click.",
-      "sidebarTitle": "Open from the sidebar",
-      "title": "Open in the right panel"
-    },
     "panelTabs": "Panel tabs",
     "pwaNavigation": {
       "back": "Back",

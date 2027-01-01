@@ -5,9 +5,9 @@ import { detachedNavigateTo$, navigatePanel$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
 
 import {
-  panelGuideAvailable$,
   panelParams,
   sideChatId$,
+  workspacePanelAvailable$,
 } from "./panel-location.ts";
 
 export const loadLeftThread$ = command(
@@ -25,7 +25,7 @@ export const loadLeftThread$ = command(
 export const canOpenSideChat$ = computed((get) => {
   return (
     Boolean(get(currentChatThreadId$)) ||
-    (get(panelGuideAvailable$) && !get(mobileChatViewport$))
+    (get(workspacePanelAvailable$) && !get(mobileChatViewport$))
   );
 });
 

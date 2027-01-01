@@ -71,15 +71,6 @@
     "closeOtherTabs": "Andere Tabs schließen",
     "homeTab": "Startseite",
     "mainTabs": "Haupttabs",
-    "panelStart": {
-      "allArtifacts": "Alle Artefakte",
-      "gitChanges": "Git-Änderungen",
-      "openChat": "Halte {{modifier}} gedrückt und klicke in der Seitenleiste auf einen Chat, um ihn hier zu öffnen.",
-      "sidebarDescription": "Klicke auf ein Gerät oder ein Artefakt, um es hier anzuzeigen.",
-      "sidebarOpenChat": "Klicke für Chats mit gedrückter {{modifier}}-Taste.",
-      "sidebarTitle": "Über die Seitenleiste öffnen",
-      "title": "Im rechten Bereich öffnen"
-    },
     "panelTabs": "Panel-Tabs",
     "pwaNavigation": {
       "back": "Zurück",

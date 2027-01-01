@@ -326,10 +326,11 @@ test("a saved panel toggle still works alongside a legacy binding", async () => 
   });
   await setupPage({
     context,
-    path: "/",
+    path: "/?pnl_type=queue&pnl_collapsed=1",
     featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
   });
   const toggle = await findAction("button", "Toggle right panel");
+  expect(toggle).toBeEnabled();
   expect(toggle).toHaveAttribute(
     "aria-keyshortcuts",
     "Meta+Alt+P Control+Alt+P",

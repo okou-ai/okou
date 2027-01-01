@@ -576,29 +576,71 @@ test("A saved skill file opens in the panel and can switch sections in place", a
   expect(location.pathname).toBe("/");
 });
 
-test("The sidebar owns the directories while the guide follows the current chat", async () => {
-  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+test("Toggle right panel stays disabled until a panel tab exists and restores the most recent saved tab", async () => {
   await openWorkspace("/");
-  click(await button("Toggle right panel"));
-  const guide = await screen.findByRole("complementary", {
-    name: "Open from the sidebar",
-  });
-  expect(guide).toHaveTextContent(
-    "Click a device or artifact to view it here.",
-  );
-  expect(guide).toHaveTextContent("For chats, hold ⌥ while you click.");
-  expect(queryFastControl("button", "All artifacts", guide)).toBeNull();
-  expect(queryFastControl("button", "Remote devices", guide)).toBeNull();
-  await button("Device");
-  await button("Artifact");
+  const homeToggle = await button("Toggle right panel");
+  expect(homeToggle).toBeDisabled();
+  expect(homeToggle).toHaveAttribute("aria-pressed", "false");
+  fireEvent.keyDown(document, { key: "b", metaKey: true, shiftKey: true });
+  expect(query().has("pnl_type")).toBeFalsy();
+  expect(panel()).toHaveAttribute("aria-hidden", "true");
 
   click(await findFastControl("link", "Launch checklist"));
-  await findFastControl("button", "Cloud browser", panel());
-  expect(panel()).not.toHaveTextContent("Open from the sidebar");
-  expect(queryFastControl("button", "Remote devices")).toBeNull();
-  click(await findFastControl("button", "Artifacts", panel()));
-  await screen.findByTestId("thread-sidebar-artifacts");
-  expect(query().get("pnl_threadId")).toBe(first.id);
+  await findComposerEditor();
+  const chatToggle = await button("Toggle right panel");
+  expect(chatToggle).toBeDisabled();
+  fireEvent.keyDown(document, { key: "b", metaKey: true, shiftKey: true });
+  expect(query().has("pnl_type")).toBeFalsy();
+
+  click(await button("Artifact"));
+  click(await button("Review summary"));
+  await within(panel()).findByRole("heading", { name: "Review summary" });
+  const openToggle = await button("Toggle right panel");
+  expect(openToggle).toBeEnabled();
+  expect(openToggle).toHaveAttribute("aria-pressed", "true");
+
+  // Fold the active panel and confirm the header toggle expands it.
+  click(openToggle);
+  expect(query().get("pnl_collapsed")).toBe("1");
+  const foldedToggle = await button("Toggle right panel");
+  expect(foldedToggle).toBeEnabled();
+  click(foldedToggle);
+  expect(query().has("pnl_collapsed")).toBeFalsy();
+
+  // Close the only tab and confirm the toggle returns to disabled.
+  click(await button("Toggle right panel"));
+  click(await button("Panel tabs"));
+  const menu = await screen.findByRole("dialog", { name: "Panel tabs" });
+  click(await findFastControl("button", "Close Review summary", menu));
+  await waitFor(() => {
+    expect(query().has("pnl_type")).toBeFalsy();
+  });
+  await waitFor(() => {
+    expect(queryFastControl("button", "Toggle right panel")).toBeDisabled();
+  });
+});
+
+test("Toggle right panel restores the most recent saved tab when the URL has no panel query", async () => {
+  await openWorkspace(threadPath + "?sb_type=artifacts");
+  click(await button("Review summary"));
+  await within(panel()).findByRole("heading", { name: "Review summary" });
+  click(await button("Release.txt"));
+  await within(panel()).findByText("Ship the build");
+  await within(panel()).findByRole("tablist", { name: "Panel tabs" });
+  // Step back to the initial URL without pnl_* while both saved tabs remain.
+  window.history.back();
+  await within(panel()).findByRole("heading", { name: "Review summary" });
+  window.history.back();
+  await waitFor(() => {
+    expect(query().has("pnl_type")).toBeFalsy();
+  });
+  await expect(button("Panel tabs")).resolves.toHaveTextContent("2");
+  const toggle = await button("Toggle right panel");
+  expect(toggle).toBeEnabled();
+  expect(toggle).toHaveAttribute("aria-pressed", "false");
+  click(toggle);
+  await within(panel()).findByRole("heading", { name: "Review summary" });
+  expect(query().get("pnl_artifactId")).toBe(share.id);
 });
 
 test("Connector search stays usable while the directory loads and filters the arriving rows", async () => {

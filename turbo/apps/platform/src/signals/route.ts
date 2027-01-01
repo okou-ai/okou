@@ -668,9 +668,6 @@ export function createRouter(
     const key = JSON.stringify([
       get(authenticatedSessionKey$),
       get(panelLocationQuery$),
-      // The same retained guide URL can be active on Home and dormant on
-      // Workflows. Recheck its eligibility without redelivering live panels.
-      get(panelRouteParams$).get("pnl_type") === "start" && route.path,
     ]);
     if (get(deliveredPanel$) !== key) {
       set(deliveredPanel$, key);

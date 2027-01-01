@@ -72,15 +72,6 @@
     "closeOtherTabs": "Chiudi le altre schede",
     "homeTab": "Home",
     "mainTabs": "Schede principali",
-    "panelStart": {
-      "allArtifacts": "Tutti gli artefatti",
-      "gitChanges": "Modifiche Git",
-      "openChat": "Tieni premuto {{modifier}} e fai clic su una chat nella barra laterale per aprirla qui.",
-      "sidebarDescription": "Fai clic su un dispositivo o un artefatto per visualizzarlo qui.",
-      "sidebarOpenChat": "Per le chat, tieni premuto {{modifier}} mentre fai clic.",
-      "sidebarTitle": "Apri dalla barra laterale",
-      "title": "Apri nel pannello di destra"
-    },
     "panelTabs": "Schede del pannello",
     "pwaNavigation": {
       "back": "Indietro",
