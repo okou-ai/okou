@@ -15,6 +15,13 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.23.4](https://github.com/okou-ai/okou/compare/app-v1.23.3...app-v1.23.4) (2027-01-01)
+
+
+### Performance Improvements
+
+* **app:** isolate connector account search edits from list rendering ([#62043](https://github.com/okou-ai/okou/issues/62043)) ([3a56246](https://github.com/okou-ai/okou/commit/3a5624699208a7cd8c0bf8b7c515a7a860c82df0))
+
 ## [1.23.3](https://github.com/okou-ai/okou/compare/app-v1.23.2...app-v1.23.3) (2027-01-01)
 
 
