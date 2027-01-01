@@ -173,9 +173,16 @@ inside code and escaped tags as literal text. Leave incomplete or ambiguous
 sections readable. Show nested groups literally, without collapse controls.
 Resume normal folding at the next top-level section.
 
+Keep emphasis, highlighting, underlining, strikethrough, superscript,
+subscript, keyboard labels and inline code in the summary. Join wrapped
+source lines with a space. Use one button for the entire title. Leave
+sections with empty titles, mismatched tags, attributes on inline styles,
+links or images in the title readable without a toggle.
+
 [Copy reply](conversation.md#reply-actions) and
 [Find messages](conversation.md#find-messages) include the summary and full
-body without the wrapper tags. Selecting text covers visible content only.
+body without the wrapper tags. Workspace Search highlights the matching
+words in the visible title. Selecting text covers visible content only.
 Opening a search result or returning to a footnote reference inside a body
 reveals that section. A match in the summary alone leaves the section as it was.
 

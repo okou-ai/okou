@@ -164,7 +164,7 @@ private class MarkdownExcerpt(
                 appendCopy(start, end, offset, escapes)
             } else {
                 val raw = inlineSource(start, end, escapes)
-                val copies = copiedText(raw, literal, html = node.parent is MarkdownSummary)
+                val copies = copiedText(raw, literal, html = node is SummaryText)
                 for ((copied, visibleStart) in copies) {
                     appendCopy(
                         start + copied.first,
