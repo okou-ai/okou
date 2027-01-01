@@ -808,6 +808,7 @@
         "target": "Mac mini",
         "title": "다른 컴퓨터 원격 제어하기"
       },
+      "copyError": "프롬프트를 복사하지 못했습니다.",
       "examples": "작업 예시",
       "files": {
         "prompt": "Okou로 내 Mac mini에 연결해서 데스크탑에 있는 최신 스크린샷 3개를 나열해 줘.",
@@ -821,8 +822,7 @@
       "paste": "승인 후 {{client}}에 붙여넣으세요",
       "service": "{{brandName}} MCP",
       "stay": "여기 머무르기",
-      "web": "웹에서 Okou 계속 사용",
-      "copyError": "프롬프트를 복사하지 못했습니다."
+      "web": "웹에서 Okou 계속 사용"
     },
     "theme": {
       "darkEnabled": "어두운 테마가 켜졌습니다",

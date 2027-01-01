@@ -808,6 +808,7 @@
         "target": "Mac mini",
         "title": "Kendalikan komputer lain"
       },
+      "copyError": "Prompt tidak dapat disalin.",
       "examples": "Contoh tugas",
       "files": {
         "prompt": "Gunakan Okou untuk menghubungkan Mac mini saya dan tampilkan tiga tangkapan layar terbaru di desktopnya.",
@@ -821,8 +822,7 @@
       "paste": "Tempel di {{client}} setelah memberi izin",
       "service": "{{brandName}} MCP",
       "stay": "Tetap di sini",
-      "web": "Lanjutkan di Okou versi web",
-      "copyError": "Prompt tidak dapat disalin."
+      "web": "Lanjutkan di Okou versi web"
     },
     "theme": {
       "darkEnabled": "Tema gelap diaktifkan",

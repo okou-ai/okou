@@ -808,6 +808,7 @@
         "target": "Mac mini",
         "title": "Deinen anderen Computer steuern"
       },
+      "copyError": "Der Prompt konnte nicht kopiert werden.",
       "examples": "Beispielaufgaben",
       "files": {
         "prompt": "Verbinde meinen Mac mini über Okou und liste die drei neuesten Screenshots auf dem Schreibtisch auf.",
@@ -821,8 +822,7 @@
       "paste": "Nach der Freigabe in {{client}} einfügen",
       "service": "{{brandName}} MCP",
       "stay": "Hier bleiben",
-      "web": "Okou im Browser nutzen",
-      "copyError": "Der Prompt konnte nicht kopiert werden."
+      "web": "Okou im Browser nutzen"
     },
     "theme": {
       "darkEnabled": "Dunkles Design aktiviert",

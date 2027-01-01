@@ -808,6 +808,7 @@
         "target": "Mac mini",
         "title": "Control your other computer"
       },
+      "copyError": "The prompt could not be copied.",
       "examples": "Example tasks",
       "files": {
         "prompt": "Use Okou to connect my Mac mini and list the three newest screenshots on its desktop.",
@@ -821,8 +822,7 @@
       "paste": "Paste in {{client}} after approval",
       "service": "{{brandName}} MCP",
       "stay": "Stay here",
-      "web": "Continue in Okou on the web",
-      "copyError": "The prompt could not be copied."
+      "web": "Continue in Okou on the web"
     },
     "theme": {
       "darkEnabled": "Dark theme enabled",

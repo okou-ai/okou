@@ -808,6 +808,7 @@
         "target": "Mac mini",
         "title": "遠端控制另一台電腦"
       },
+      "copyError": "無法複製提示詞。",
       "examples": "任務範例",
       "files": {
         "prompt": "用 Okou 連接我的 Mac mini，列出桌面上最新的三張螢幕截圖。",
@@ -821,8 +822,7 @@
       "paste": "授權後，貼到 {{client}}",
       "service": "{{brandName}} MCP",
       "stay": "留在此頁",
-      "web": "繼續使用 Okou 網頁版",
-      "copyError": "無法複製提示詞。"
+      "web": "繼續使用 Okou 網頁版"
     },
     "theme": {
       "darkEnabled": "已開啟深色主題",

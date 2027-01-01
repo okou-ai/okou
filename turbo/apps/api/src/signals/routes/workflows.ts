@@ -27,6 +27,10 @@ import {
   workflowVisibilityContract,
   type WorkflowCreateRequest,
 } from "@okouai/api-contracts/contracts/workflows";
+import {
+  workflowDetailIosTransforms,
+  workflowListIosTransforms,
+} from "@okouai/api-contracts/client-transforms/workflow-import-source";
 import { RESERVED_WORKFLOW_NAMES } from "@okouai/core/reserved-workflow-names";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import {
@@ -1601,6 +1605,7 @@ export const workflowsRoutes: readonly RouteEntry[] = [
   {
     route: workflowsCollectionContract.list,
     handler: workflowRoute(listWorkflowsInner$),
+    responseTransforms: workflowListIosTransforms,
   },
   // Registered before the `/:workflowId` routes so the static path wins.
   ...workflowRecencyRoutes,
@@ -1626,6 +1631,7 @@ export const workflowsRoutes: readonly RouteEntry[] = [
   {
     route: workflowsDetailContract.get,
     handler: workflowRoute(getWorkflowDetailInner$),
+    responseTransforms: workflowDetailIosTransforms,
   },
   {
     route: workflowsDetailContract.update,

@@ -812,6 +812,7 @@
         "target": "Mac mini",
         "title": "Contrôlez votre autre ordinateur"
       },
+      "copyError": "Le prompt n’a pas pu être copié.",
       "examples": "Exemples de tâches",
       "files": {
         "prompt": "Utilise Okou pour connecter mon Mac mini et liste les trois dernières captures d’écran sur le bureau.",
@@ -825,8 +826,7 @@
       "paste": "À coller dans {{client}} après autorisation",
       "service": "{{brandName}} MCP",
       "stay": "Rester ici",
-      "web": "Utiliser Okou sur le Web",
-      "copyError": "Le prompt n’a pas pu être copié."
+      "web": "Utiliser Okou sur le Web"
     },
     "theme": {
       "darkEnabled": "Thème sombre activé",

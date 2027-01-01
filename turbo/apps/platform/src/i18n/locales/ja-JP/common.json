@@ -808,6 +808,7 @@
         "target": "Mac mini",
         "title": "別のパソコンを遠隔操作"
       },
+      "copyError": "プロンプトをコピーできませんでした。",
       "examples": "タスクの例",
       "files": {
         "prompt": "Okou で自分の Mac mini に接続して、デスクトップにある最新のスクリーンショットを 3 つリストアップして。",
@@ -821,8 +822,7 @@
       "paste": "承認後に {{client}} に貼り付けてください",
       "service": "{{brandName}} MCP",
       "stay": "このページに戻る",
-      "web": "ウェブ版 Okou に進む",
-      "copyError": "プロンプトをコピーできませんでした。"
+      "web": "ウェブ版 Okou に進む"
     },
     "theme": {
       "darkEnabled": "ダークテーマを有効にしました",

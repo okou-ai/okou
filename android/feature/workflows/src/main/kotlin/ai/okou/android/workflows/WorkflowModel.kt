@@ -541,7 +541,7 @@ class WorkflowModel(
                 },
             )
         }
-        if (catalogChanged) repository.refreshSuggestions(workflowThreads, memberCatalogChanged)
+        if (catalogChanged) repository.refreshSuggestions(workflowThreads, resync)
 
         val threadId = chat.value.threadId ?: return
         if (resync || threadId in affectedChats || connectionsChanged && chatRead.running) {
