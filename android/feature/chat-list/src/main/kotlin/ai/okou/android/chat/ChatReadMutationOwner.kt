@@ -43,17 +43,19 @@ internal class ChatReadMutationOwner(
             get() = receiptCoversIntent || confirmedByReadback
     }
 
-    fun markAllRead(restartIndicatorsAfterBulkRead: () -> Unit) {
+    fun markAllRead(restartIndicatorsAfterBulkRead: (succeeded: Boolean) -> Unit) {
         if (!current() || !remoteAccessVerified()) return
         val state = mutable.value
         if (!state.canMarkAllRead()) return
         mutable.value = state.copy(markingAllRead = true)
         scope.launch {
+            var succeeded = false
             try {
                 requireCurrent()
                 service.markAllRead()
                 requireCurrent()
                 onNotificationsMayBeRead?.invoke(0L)
+                succeeded = true
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -69,9 +71,8 @@ internal class ChatReadMutationOwner(
                 }
             } finally {
                 if (current()) {
-                    // The workspace command returns no per-chat receipts, even after a lost
-                    // response.
-                    restartIndicatorsAfterBulkRead()
+                    // Reconcile even a lost response. A failed command already owns its notice.
+                    restartIndicatorsAfterBulkRead(succeeded)
                     mutable.value = mutable.value.copy(markingAllRead = false)
                 }
             }

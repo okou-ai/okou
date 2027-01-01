@@ -653,7 +653,9 @@ internal class ChatListUnreadModelTest : ChatListTestFixture() {
             assertEquals(1, inverseWrites)
         }
     }
+}
 
+internal class ChatListReadMutationModelTest : ChatListTestFixture() {
     @Test
     fun aBulkReceiptFromARetiredWorkspaceDoesNotPublishNotificationReadback() {
         val original = unreadIndicators()
@@ -769,14 +771,14 @@ internal class ChatListUnreadModelTest : ChatListTestFixture() {
         }
 
     @Test
-    fun repeatedMarkAllReadConfirmationFailuresOfferOneRetryInUnread() =
+    fun repeatedMarkAllReadConfirmationFailuresOfferOneRetryInInbox() =
         markAllReadTest { service, model ->
-            model.selectFilter(Filter.Unread)
             service.statusRead = { throw httpError(503) }
             runStep { model.markAllRead() }
             advanceAndRun(3_000)
             assertNull(model.state.indicatorsRefreshFailureOrder)
             advanceAndRun(3_000)
+            assertTrue(model.isUnread())
             model.dismissListRefreshFailure(checkNotNull(model.state.indicatorsRefreshFailureOrder))
             service.statusRead = { throw httpError(400) }
             advanceAndRun(6_000)
@@ -845,6 +847,22 @@ internal class ChatListUnreadModelTest : ChatListTestFixture() {
             service.statusRead = { throw httpError(400) }
             complete(oldRead, unreadOnly())
             assertEquals(Phase.Failed, model.state.indicatorsPhase)
+            assertNull(model.state.indicatorsRefreshFailureOrder)
+        }
+
+    @Test
+    fun failedMarkAllReadReportsOnlyTheCommandErrorWhenReconciliationAlsoFails() =
+        markAllReadTest { service, model ->
+            service.markAllReadWrite = { throw lostResponse("response lost") }
+            service.statusRead = { throw httpError(503) }
+            runStep { model.markAllRead() }
+            model.dismissMarkAllReadFailure(model.state.markAllReadFailures.single())
+
+            service.statusRead = { throw httpError(400) }
+            advanceAndRun(3_000)
+            assertEquals(Phase.Failed, model.state.indicatorsPhase)
+            assertTrue(model.isUnread())
+            assertTrue(model.state.markAllReadFailures.isEmpty())
             assertNull(model.state.indicatorsRefreshFailureOrder)
         }
 

@@ -206,17 +206,21 @@ Project ordering. The list sort event confirms the move independently of the
 message receipt. Foreground reconciliation uses canonical order for completed
 attempts whose sort event is unavailable.
 
-Mark read, Mark unread, and Mark all as read immediately update chat list
+Mark read and Mark unread immediately update chat list
 unread markers, filters, and collapsed Project counts. A pending read hides
 unread activity through its observed server watermark. A pending read on a
 locally marked unread chat without a server watermark displays as read until
 its own readback. The read endpoint chooses the receipt watermark. A definitive
 rejection removes the failed intent. An indicators refresh reconciles unread
 activity after the write, and an ambiguous receipt can require the thread's
-authoritative read cursor. Bulk feedback distinguishes confirmed, rejected and
-unconfirmed targets. When the writes settle the outcome, feedback can appear
-while indicators continue refreshing. If the batch cannot confirm a target,
-the list returns that target to its latest indicator state.
+authoritative read cursor.
+
+Mark all as read sends one workspace command and refreshes indicators to
+update the badges. After a successful command, a terminal failure or three
+consecutive indicator failures offer one Retry in the originating pane,
+regardless of filter. Retry reads the latest state without repeating the
+command. If the command fails, show its error once and reconcile indicators
+silently in case the response was lost.
 
 Conversation history shares this cache and its workspace authorization lease.
 The Kotlin/JVM `:core:chat` module decodes history events, validates checkpoints

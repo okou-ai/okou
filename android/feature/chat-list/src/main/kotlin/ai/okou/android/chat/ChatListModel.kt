@@ -795,9 +795,11 @@ class ChatListModel(
 
     fun markAllRead() {
         val scope = visibleListFeedbackScope
-        readMutations.markAllRead {
+        readMutations.markAllRead { succeeded ->
             if (needsListRead && remoteAccessVerified()) {
-                viewModelScope.launch { readIndicatorsAfterWrite(confirmationScope = scope) }
+                viewModelScope.launch {
+                    readIndicatorsAfterWrite(confirmationScope = scope.takeIf { succeeded })
+                }
             }
         }
     }
@@ -2253,10 +2255,7 @@ class ChatListModel(
                                 indicatorsPhase = ChatReadPhase.Loading,
                                 indicatorsNonRetryableFailure = false,
                                 indicatorsRefreshFailureOrder =
-                                    if (
-                                        indicatorRetry.failures >= listRetryProgressThreshold &&
-                                            state.filter == ChatListFilter.Unread
-                                    )
+                                    if (indicatorRetry.failures >= listRetryProgressThreshold)
                                         unreadConfirmationFailureOrder(state)
                                     else state.indicatorsRefreshFailureOrder,
                             )

@@ -219,8 +219,9 @@ one, visible without a notice when background refreshes fail together.
 - **Android** continues automatic retries for recoverable failures. Keep the
   first-load error when the active filter lacks required data. If personal
   chats are visible but Projects have never loaded, offer `Retry` for the
-  missing project information. Keep feedback when the app cannot confirm
-  a user action such as `Mark all as read`.
+  missing project information. In any filter, offer `Retry` if the app
+  cannot refresh unread status after a successful `Mark all as read`.
+  If the action itself fails, show only its error.
 - **iOS** also recovers automatic read receipts silently.
   Offer Retry in place when the first load fails. Without a project snapshot,
   show `Couldn’t load projects` and `Retry` below For you or in the picker.
