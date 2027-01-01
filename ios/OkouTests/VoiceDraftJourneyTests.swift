@@ -150,6 +150,24 @@ final class VoiceDraftJourneyTests: XCTestCase {
     XCTAssertFalse(session.draft.hasContent)
   }
 
+  func testDismissingAnOfflineUploadKeepsTheRecordingForExplicitRetry() async throws {
+    let service = VoiceComposerFixture()
+    let session = try await mount(service)
+    service.state.value.withLock { $0.offline = true }
+    await session.voice.start()
+    session.capture.speak(seconds: 1)
+    await session.voice.finish()
+    XCTAssertEqual(session.voice.phase, .saved)
+    XCTAssertEqual(session.voice.error, String(localized: "Couldn’t send recording. Try again."))
+    XCTAssertEqual(session.draft.currentPresentation.notice(deliveryError: nil), .voice)
+    session.draft.dismissWriteNotice()
+    XCTAssertNil(session.draft.currentPresentation.notice(deliveryError: nil))
+    XCTAssertEqual(session.voice.phase, .saved)
+    service.state.value.withLock { $0.offline = false }
+    await session.voice.finish()
+    XCTAssertEqual(session.draft.document.voiceClipIDs, [VoiceComposerFixture.voiceClipID])
+  }
+
   func testSuspendedRecordingCanBeSent() async throws {
     let service = VoiceComposerFixture()
     let session = try await mount(service)

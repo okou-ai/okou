@@ -29,11 +29,14 @@ remote draft and its marker and pause sync silently. Leave each file copy
 independently removable. Show the saved marker again on rejection, including
 in two panes and the Status and Chats widget.
 
-On iOS a failed refresh stays quiet when there is no pending edit. For an
-unsynced edit, including a clear, show a dismissible `Sync draft` notice above
-the editor in place of the general chat sync notice. Closing it dismisses any
-chat warning it covered and keeps local edits and recovery active. A successful
+On iOS a failed refresh stays quiet when there is no pending edit. Show one
+dismissible notice above the editor for a failed write. Give local storage
+and conflict decisions priority, then the failed voice, delivery or import
+action, then an unsynced edit (including a clear) with `Sync draft`.
+Keep per-message and per-file retry controls with the content. Closing the
+notice keeps the recording, local edits and pending writes intact. A successful
 read alone does not reset draft dismissal.
+
 For local restore or save failures, enable `Copy draft text` only when the
 editor contains text.
 

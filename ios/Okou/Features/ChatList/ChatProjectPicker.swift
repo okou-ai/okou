@@ -46,8 +46,8 @@ struct ChatProjectPicker: View {
 
   var body: some View {
     List {
-      if case .hasError(let error) = projectRead {
-        OkouBanner(Text(error.localizedDescription), icon: "folder", tone: .problem) {
+      if projectState.needsRetry(afterFailure: projectRead.error != nil) {
+        OkouBanner(Text("Couldn’t load projects"), icon: "folder", tone: .problem) {
           Button("Retry") { Task { await workspace.projects.refresh() } }
         }
       }

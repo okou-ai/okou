@@ -18,6 +18,7 @@ struct ChatComposerView: View {
   let submit: @MainActor () async -> Void
   let refresh: (@MainActor () async -> Void)?
 
+  var dismissError: (@MainActor () -> Void)?
   var stopRun: (@MainActor () async -> Void)?
   var modelSelection: ChatModelSelectionStore?
   var connectorSelection: ComposerConnectorStore?
@@ -123,7 +124,6 @@ private struct ChatComposerContent: View {
   @State private var stopFeedback = 0
   @State private var mountedVoice: ComposerVoiceInputStore?
   @Environment(\.scenePhase) private var scenePhase
-  @Environment(\.dismissCoveredChatWarning) private var dismissCoveredChatWarning
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.newChatActivation) private var newChatActivation
   @Environment(\.workspaceChatPresentation) private var presentation
@@ -209,9 +209,9 @@ private struct ChatComposerContent: View {
     return followup
   }
 
-  private func dismissDraftWarning() {
-    dismissCoveredChatWarning?()
-    draftState.dismissSyncWarning()
+  private func dismissNotice() {
+    draftState.dismissWriteNotice()
+    if error != nil { configuration.dismissError?() }
   }
 
   var body: some View {
@@ -220,7 +220,6 @@ private struct ChatComposerContent: View {
     } input: {
       composerInput
     }
-    .chatInlineRecovery(current.status.hasPendingSyncIssue || current.error != nil || error != nil)
     .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: voiceActive)
     .animation(focusAnimation, value: mode)
     .animation(focusAnimation, value: offersTasks)
@@ -570,20 +569,7 @@ extension ChatComposerContent {
           .accessibilityLabel("Project: \(project.name)")
           .disabled(isBusy || needsUpgrade)
       }
-      if let voice = draftState.voice, current.voiceHasError {
-        ComposerVoiceInputNotice(voice: voice)
-          .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
-      }
-      // Every notice above the composer is the same quiet banner (OkouBanner): one footnote
-      // sentence, its actions as text buttons, a ✕ where the reader can dismiss it.
-      if !current.draft.document.isSupported {
-        OkouBanner(
-          Text("This draft contains content this app cannot edit. Open it on the web."),
-          icon: "file-warning", tone: .problem
-        ) {
-          Link("Open on web", destination: attachmentURL)
-        }
-      }
+      writeNotice
       let contextLabels = ChatDraftDocument(
         parts: current.draft.document.parts.filter {
           !ComposerAttributedDocument.isInline($0) && !ChatDraftDocument.isTemplate($0)
@@ -594,29 +580,6 @@ extension ChatComposerContent {
           .font(.okou(.footnote)).foregroundStyle(OkouColor.mutedForeground).lineLimit(3)
           .padding(.horizontal, OkouSpace.md)
           .accessibilityLabel("Saved context: " + contextLabels.joined(separator: ", "))
-      }
-      if let draftError = current.error,
-        current.draft.document.isSupported || current.hasLocalFailure
-          || current.status.conflictingRemote != nil
-      {
-        OkouBanner(Text(draftError), icon: "circle-alert", tone: .problem) {
-          if current.status.conflictingRemote != nil {
-            Button("Keep this draft") { draftState.keepLocal() }
-            Button("Use other device's draft") { draftState.useRemote() }
-          } else if current.hasLocalFailure {
-            Button("Copy draft text") { UIPasteboard.general.string = draftState.text }
-              .disabled(current.text.isEmpty)
-            Button("Save on this device") { draftState.retryLocalSave() }
-              .disabled(!current.canRetryLocalSave)
-          } else {
-            Button("Retry draft sync") { Task { await draftState.synchronize() } }
-          }
-        }
-      }
-      if let warning = current.status.syncWarning {
-        OkouBanner(Text(warning), icon: "refresh-cw", dismiss: dismissDraftWarning) {
-          Button("Sync draft") { Task { await draftState.synchronize() } }
-        }
       }
       if !current.voiceClipIDs.isEmpty {
         ComposerVoiceDraftChip(
@@ -639,22 +602,55 @@ extension ChatComposerContent {
           }
         }
       }
-      if let importError = current.attachments.error {
-        OkouBanner(
-          Text(importError), icon: "circle-alert", tone: .problem,
-          dismiss: { attachments.error = nil })
-      }
-      if let error {
-        OkouBanner(Text(error), icon: "circle-alert", tone: .problem) {
-          if let refresh {
-            Button("Refresh") { Task { await refresh() } }
-            Link("Open on web", destination: attachmentURL)
-          }
-        }
-      }
       taskOffer
     }
     .chatFeedbackContentAnchor()
+  }
+
+  @ViewBuilder
+  private var writeNotice: some View {
+    switch current.notice(deliveryError: error) {
+    case .unsupported:
+      OkouBanner(
+        Text("This draft contains content this app cannot edit. Open it on the web."),
+        icon: "file-warning", tone: .problem
+      ) {
+        Link("Open on web", destination: attachmentURL)
+      }
+    case .draft(let message):
+      OkouBanner(Text(message), icon: "circle-alert", tone: .problem) {
+        if current.status.conflictingRemote != nil {
+          Button("Keep this draft") { draftState.keepLocal() }
+          Button("Use other device's draft") { draftState.useRemote() }
+        } else if current.hasLocalFailure {
+          Button("Copy draft text") { UIPasteboard.general.string = draftState.text }
+            .disabled(current.text.isEmpty)
+          Button("Save on this device") { draftState.retryLocalSave() }
+            .disabled(!current.canRetryLocalSave)
+        } else {
+          Button("Retry draft sync") { Task { await draftState.synchronize() } }
+        }
+      }
+    case .voice:
+      if let voice = draftState.voice {
+        ComposerVoiceInputNotice(voice: voice, dismiss: dismissNotice)
+      }
+    case .delivery(let message):
+      OkouBanner(Text(message), icon: "circle-alert", tone: .problem, dismiss: dismissNotice) {
+        if let refresh {
+          Button("Refresh") { Task { await refresh() } }
+          Link("Open on web", destination: attachmentURL)
+        }
+      }
+    case .attachment(let message):
+      OkouBanner(Text(message), icon: "paperclip", tone: .problem, dismiss: dismissNotice)
+    case .sync(let warning):
+      OkouBanner(Text(warning), icon: "refresh-cw", dismiss: dismissNotice) {
+        Button("Sync draft") { Task { await draftState.synchronize() } }
+      }
+    case nil:
+      EmptyView()
+    }
   }
 
   private func openTaskSettings() { templateSheet = .settings }

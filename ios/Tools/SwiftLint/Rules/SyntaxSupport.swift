@@ -127,7 +127,7 @@ func isDeferred(_ closure: ClosureExprSyntax) -> Bool {
   // OkouBanner's trailing `actions` is a ViewBuilder and stays in render scope.
   let trailingActions: Set<String> = [
     "Button", "Task", "asyncCommand", "Command", "OkouCloseButton", "OkouCloseToolbarItem",
-    "OkouChip", "OkouActionRow", "OkouLoadErrorRow", "ChatSyncStatusView", "ConnectorSafariView",
+    "OkouChip", "OkouActionRow", "OkouLoadErrorRow", "ConnectorSafariView",
     "ComposerAddSheet", "UIAction"
   ]
   if label.isEmpty && trailingActions.contains(name) {

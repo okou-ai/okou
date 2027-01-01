@@ -138,7 +138,8 @@ final class AttachmentDraftStore {
               : .unavailable)
           return
         }
-        let message = "Cannot restore \(item.file.filename). " + error.localizedDescription
+        let message =
+          "Cannot restore \(item.file.filename). " + ChatRequestFailure.message(for: error)
         update(item.id, .failed(message, recovery: .validate))
         didFail(error)
       }
@@ -304,7 +305,7 @@ final class AttachmentDraftStore {
           guard !Task.isCancelled, !closed else { return }
           let readable = await AttachmentFileImporter.shared.canUpload(item.file)
           guard !Task.isCancelled, !closed else { return }
-          update(item.id, readable ? .failed(error.localizedDescription) : .unavailable)
+          update(item.id, readable ? .failed(ChatRequestFailure.message(for: error)) : .unavailable)
           didFail(error)
         }
       }
@@ -385,7 +386,7 @@ final class AttachmentDraftStore {
     guard !closed, !Task.isCancelled, (failure as? CocoaError)?.code != .userCancelled else {
       return
     }
-    error = failure.localizedDescription
+    error = ChatRequestFailure.message(for: failure)
     didFail(failure)
   }
 

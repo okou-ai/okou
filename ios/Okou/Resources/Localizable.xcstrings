@@ -75,6 +75,80 @@
         }
       }
     },
+    "Draft not synced.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Entwurf nicht synchronisiert." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Borrador sin sincronizar." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Brouillon non synchronisé." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "ड्राफ़्ट सिंक नहीं हुआ।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Draf belum disinkronkan." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Bozza non sincronizzata." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "下書きが同期されていません。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "초안이 동기화되지 않았습니다." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Rascunho não sincronizado." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "草稿尚未同步。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "草稿尚未同步。" }
+        }
+      }
+    },
+    "Couldn’t send recording. Try again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Aufnahme konnte nicht gesendet werden. Versuche es erneut." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "No se pudo enviar la grabación. Vuelve a intentarlo." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Envoi de l’enregistrement impossible. Réessayez." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "रिकॉर्डिंग नहीं भेजी जा सकी। फिर से कोशिश करें।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Rekaman gagal dikirim. Coba lagi." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Impossibile inviare la registrazione. Riprova." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "録音を送信できませんでした。もう一度お試しください。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "녹음을 보내지 못했습니다. 다시 시도하세요." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Não foi possível enviar a gravação. Tente novamente." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "录音发送失败，请重试。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "录音发送失败，请重试。" }
+        }
+      }
+    },
     "Couldn’t load projects": {
       "localizations": {
         "de": {
@@ -23510,43 +23584,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "需要更新" }
-        }
-      }
-    },
-    "Updating chats…": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Chats werden aktualisiert…" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Actualizando chats…" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Actualisation des discussions…" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "चैट अपडेट हो रही हैं…" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Memperbarui chat…" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Aggiornamento chat…" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "チャットを更新中…" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "채팅 업데이트 중…" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Atualizando conversas…" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "正在更新聊天…" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "正在更新聊天…" }
         }
       }
     },

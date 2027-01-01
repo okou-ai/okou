@@ -40,7 +40,13 @@ final class DraftDecisionTests: XCTestCase {
     editor.text = "first edit"
     await editor.synchronize()
     XCTAssertNotNil(editor.syncWarning)
-    editor.dismissSyncWarning()
+    editor.attachments.error = "Import failed"
+    XCTAssertEqual(
+      editor.currentPresentation.notice(deliveryError: nil), .attachment("Import failed"))
+    XCTAssertEqual(
+      editor.currentPresentation.notice(deliveryError: "Send failed"), .delivery("Send failed"))
+    editor.dismissWriteNotice()
+    XCTAssertNil(editor.currentPresentation.notice(deliveryError: nil))
     editor.text = "latest edit"
     editor.setScenePhase(.background)
     editor.setScenePhase(.active)
