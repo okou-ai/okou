@@ -456,6 +456,10 @@ private class OkouDecoratedScene<T : Any>(
                     val sign = if (layerState.slideOverLeadingRightEdge) -1 else 1
                     val offset = size.width * distance * standardSlideAway.value * sign
                     translationX = offset.roundToInt().toFloat()
+                    if (standardSlideTop) {
+                        android.os.Trace.beginSection("entry:x:${offset.roundToInt()}")
+                        android.os.Trace.endSection()
+                    }
                 }
             } else if (predictiveUnderlayAway != null) {
                 Modifier.graphicsLayer {
