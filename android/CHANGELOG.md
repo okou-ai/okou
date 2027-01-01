@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.250.0](https://github.com/okou-ai/okou/compare/android-v0.249.1...android-v0.250.0) (2027-01-01)
+
+
+### Features
+
+* **android:** replace unreachable posix writes with saf writes for svc:fs ([#62099](https://github.com/okou-ai/okou/issues/62099)) ([a7be67e](https://github.com/okou-ai/okou/commit/a7be67ebed903adf32b3ea21c49085739e2db979))
+* unify composer input item chips across web, ios, and android ([#62104](https://github.com/okou-ai/okou/issues/62104)) ([9645c1b](https://github.com/okou-ai/okou/commit/9645c1bc24cb8d7c06a58d60e02ba643992133c2))
+
+
+### Bug Fixes
+
+* **android:** open chats at the saved position without a blank first view ([#62098](https://github.com/okou-ai/okou/issues/62098)) ([5682969](https://github.com/okou-ai/okou/commit/56829694c0029353f50705bf99c36a180bf72f03))
+
+
+### Refactoring
+
+* **android:** isolate home screen shortcut and widget publishing ([#62095](https://github.com/okou-ai/okou/issues/62095)) ([d656535](https://github.com/okou-ai/okou/commit/d65653576eacf01697d76883afac699fed49e9f8))
+* remove skill import flow across api, app, onboarding, and android ([#62097](https://github.com/okou-ai/okou/issues/62097)) ([70f33b8](https://github.com/okou-ai/okou/commit/70f33b827a062d58e5bbc50f19b17a8851753197))
+* retire twelve fully rolled out feature switches ([#62109](https://github.com/okou-ai/okou/issues/62109)) ([df60f03](https://github.com/okou-ai/okou/commit/df60f03026786afec5ab0d2b1db828d4d5bc1c90))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.249.1](https://github.com/okou-ai/okou/compare/android-v0.249.0...android-v0.249.1) (2027-01-01)
 
 

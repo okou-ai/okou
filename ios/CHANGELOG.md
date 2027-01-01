@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.158.0](https://github.com/okou-ai/okou/compare/ios-v0.157.0...ios-v0.158.0) (2027-01-01)
+
+
+### Features
+
+* unify composer input item chips across web, ios, and android ([#62104](https://github.com/okou-ai/okou/issues/62104)) ([9645c1b](https://github.com/okou-ai/okou/commit/9645c1bc24cb8d7c06a58d60e02ba643992133c2))
+
+
+### Bug Fixes
+
+* preserve mounted editors and attachments during realtime draft sync ([#62103](https://github.com/okou-ai/okou/issues/62103)) ([e715e5a](https://github.com/okou-ai/okou/commit/e715e5a5d4e1160a44f5c4f377ad141df2d2b292))
+
 ## [0.157.0](https://github.com/okou-ai/okou/compare/ios-v0.156.6...ios-v0.157.0) (2027-01-01)
 
 
