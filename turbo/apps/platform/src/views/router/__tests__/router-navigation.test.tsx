@@ -508,7 +508,7 @@ test("A signed-in page picks up an incident, a missed maintenance update and res
     ).toBeTruthy();
   });
 
-  context.mocks.ably.triggerConnectionState("disconnected");
+  context.mocks.ably.triggerConnectionState("suspended");
   update(incidentSnapshot("network", "Slow network"));
   context.mocks.ably.triggerReconnect();
   await screen.findByText("Slow network");

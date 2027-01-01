@@ -65,8 +65,6 @@ const inventory: Readonly<Record<string, Readonly<Record<string, number>>>> = {
     "Promise.allSettled([video.play()])": 1,
   },
   "src/signals/realtime.ts": {
-    // Report Ably listener cleanup errors even when teardown starts on abort.
-    "Promise.allSettled([\n      Promise.resolve(channel.unsubscribe(topic, callback)),\n    ])": 1,
     // Report failed presence changes without replacing the active subscription.
     "Promise.allSettled([\n      visible ? channel.presence.enter() : channel.presence.leave(),\n    ])": 1,
   },

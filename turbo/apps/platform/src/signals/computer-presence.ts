@@ -20,33 +20,23 @@ function sameTarget(
 function createPresenceWatcher(target: RemotePresenceTarget | null) {
   const lifetime$ = resetSignal();
   const value$ = state<boolean | null>(target === null ? false : null);
-  const failed$ = state(false);
 
   const onPresence$ = command(
-    ({ get, set }, online: boolean | undefined, signal: AbortSignal) => {
+    ({ get, set }, online: boolean, signal: AbortSignal) => {
       signal.throwIfAborted();
-      const next = online === undefined ? null : online;
-      set(failed$, online === undefined);
-      if (get(value$) !== next) {
-        set(value$, next);
+      if (get(value$) !== online) {
+        set(value$, online);
       }
     },
   );
 
   const setup$ = command(({ set }, parent: AbortSignal) => {
     const signal = set(lifetime$, parent);
-    set(failed$, false);
     if (!target) {
       set(value$, false);
       return;
     }
     set(setAblyPresenceLoop$, { ...target, loopCommand$: onPresence$ }, signal);
-  });
-
-  const retryIfFailed$ = command(({ get, set }, parent: AbortSignal) => {
-    if (target && get(failed$)) {
-      set(setup$, parent);
-    }
   });
 
   const cleanup$ = command(({ set }) => {
@@ -61,7 +51,6 @@ function createPresenceWatcher(target: RemotePresenceTarget | null) {
       return get(value$);
     }),
     setup$,
-    retryIfFailed$,
     cleanup$,
   };
 }
@@ -124,8 +113,6 @@ export function createDevicePresenceScope() {
           set(watcher.cleanup$);
           next.delete(id);
           changed = true;
-        } else {
-          set(watcher.retryIfFailed$, parent);
         }
       }
       for (const [id, target] of targets) {
@@ -231,9 +218,9 @@ function createSingleDeviceChannel(onOnline$: Command<void, [boolean | null]>) {
   const subscribed$ = state(false);
 
   const onPresence$ = command(
-    ({ set }, online: boolean | undefined, signal: AbortSignal) => {
+    ({ set }, online: boolean, signal: AbortSignal) => {
       signal.throwIfAborted();
-      set(onOnline$, online === undefined ? null : online);
+      set(onOnline$, online);
     },
   );
 
