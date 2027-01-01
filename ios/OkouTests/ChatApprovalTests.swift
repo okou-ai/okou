@@ -95,14 +95,22 @@ final class ChatApprovalTests: XCTestCase {
     let id = UUID()
     let path = "/api/chat/actions/\(id.uuidString.lowercased())"
     let pending = Self.remoteAction(id)
-    let status = Mutex(pending)
+    let checking = expectation(description: "Checking status after a temporary failure")
+    let release = HTTPResponseGate()
+    let status = Mutex((response: pending, hold: false))
     let http = ChatHTTPFixture.api { request in
       guard matchesChatRequest(request, method: "GET", path: path, query: ["details": "grouped"])
       else { throw URLError(.unsupportedURL) }
-      return status.withLock { $0 }
+      let reply = status.withLock { $0 }
+      if reply.hold {
+        checking.fulfill()
+        await release.wait()
+      }
+      return reply.response
     }
     let chat = http.approvalConversation(threadID: storeThreadID)
     defer {
+      release.open()
       chat.close()
       http.session.invalidateAndCancel()
     }
@@ -113,18 +121,34 @@ final class ChatApprovalTests: XCTestCase {
     first.select("24h", for: try XCTUnwrap(first.current.review))
     let earlier = try XCTUnwrap(first.current.review)
 
-    status.withLock { $0 = .init(status: 503, errorCode: "UNAVAILABLE", message: "Offline") }
+    status.withLock {
+      $0.response = .init(status: 503, errorCode: "UNAVAILABLE", message: "Offline")
+    }
     await second.load()
+    XCTAssertEqual(
+      first.current.summary.status,
+      String(localized: "Unable to load this request.", table: "Approval"))
     XCTAssertFalse(first.current.canDecide)
-    status.withLock { $0 = pending }
-    await first.load()
+
+    status.withLock { $0 = (response: pending, hold: true) }
+    let retry = Task { await first.load() }
+    await fulfillment(of: [checking], timeout: 3)
+    for card in [first, second] {
+      XCTAssertEqual(card.current.summary.status, String(localized: "Loading request…"))
+      XCTAssertFalse(card.current.canDecide)
+    }
+    release.open()
+    await retry.value
     XCTAssertEqual(second.current.allowTitle, String(localized: "Allow for 24 hours"))
     XCTAssertNil(first.decide(earlier, allow: true, control: UUID()))
 
-    status.withLock { $0 = .init(status: 403, errorCode: "FORBIDDEN", message: "Access lost") }
+    status.withLock {
+      $0.response = .init(status: 403, errorCode: "FORBIDDEN", message: "Access lost")
+      $0.hold = false
+    }
     await second.load()
     XCTAssertFalse(first.current.canDecide)
-    status.withLock { $0 = pending }
+    status.withLock { $0.response = pending }
     await first.load()
     XCTAssertEqual(second.current.allowTitle, String(localized: "Allow for 1 hour"))
   }

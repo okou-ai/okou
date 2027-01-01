@@ -20,21 +20,20 @@ final class ChatApprovalStore {
     enum ButtonState { case enabled, disabled, submitting }
 
     fileprivate enum Request {
-      case loading
+      case loading(selected: String?)
       case loaded(Review)
       case failed(selected: String?)
 
       var duration: String? {
         switch self {
-        case .loading: nil
         case .loaded(let review): review.duration
-        case .failed(let selected): selected
+        case .loading(let selected), .failed(let selected): selected
         }
       }
     }
 
     var activation: UUID?
-    fileprivate var request = Request.loading
+    fileprivate var request = Request.loading(selected: nil)
     fileprivate var submitting: UUID?
     fileprivate var decisionWarning: String?
 
@@ -224,6 +223,9 @@ final class ChatApprovalStore {
     do {
       if readTask == nil { try graph.set(revision, update: { $0 + 1 }) }
       let task = try graph.get(lookup)
+      if case .failed(let selected) = state.request {
+        update { $0.request = .loading(selected: selected) }
+      }
       result = await task.result
       // A decision or visibility change retires this read for every waiting row.
       guard readTask == task, !closed else { return }
