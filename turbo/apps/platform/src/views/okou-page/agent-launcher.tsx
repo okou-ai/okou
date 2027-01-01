@@ -1,6 +1,6 @@
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { Bot, ChevronRight, History, Laptop, Plus } from "lucide-react";
+import { ChevronRight, History, Laptop, Plus } from "lucide-react";
 import { localAgent } from "@okouai/core/node-tunnel/agent";
 import {
   Button,
@@ -18,7 +18,6 @@ import { agentLauncher } from "../../signals/agent-launcher.ts";
 import {
   agentSearch$,
   catalogHosts,
-  hasSidebarAgentContent$,
   searchAgents$,
 } from "../../signals/agent-catalog.ts";
 import { ownedComputerCatalog$ } from "../../signals/remote-device-directory.ts";
@@ -38,10 +37,6 @@ import { ComputerPresenceBadge } from "./computer-identity.tsx";
 export function AgentShortcuts() {
   const { t } = useTranslation();
   const show = useSet(agentLauncher.show$);
-  const visible = useGet(hasSidebarAgentContent$);
-  if (!visible) {
-    return null;
-  }
   return (
     <>
       <Button
@@ -80,14 +75,14 @@ export function AgentEmpty() {
   const query = useGet(agentSearch$);
   if (query.trim()) {
     return (
-      <div className="flex flex-col items-center gap-2 p-4 text-center text-sm">
+      <div className="flex flex-col items-center gap-1.5 px-3 py-3 text-center text-xs text-muted-foreground">
         <p role="status">
           {t(($) => {
             return $.localAgent.home.noResults;
           })}
         </p>
         <Button
-          size="sm"
+          size="xs"
           variant="outline"
           onClick={() => {
             return search("");
@@ -100,69 +95,15 @@ export function AgentEmpty() {
       </div>
     );
   }
-  return <AgentWelcome />;
-}
-
-function AgentWelcome() {
-  const { t } = useTranslation();
-  const show = useSet(agentLauncher.show$);
-  const devices = useLastLoadable(ownedComputerCatalog$);
-  if (devices.state === "loading") {
-    return <Skeleton className="m-3 h-9" />;
-  }
-  if (devices.state === "hasError") {
-    return <RemoteDeviceLoadError />;
-  }
-  const supported = devices.data.some((d) => {
-    return catalogHosts(d).length > 0;
-  });
   return (
-    <div className="flex flex-col items-center gap-2 px-4 py-8 text-center text-sm">
-      <div className="rounded-xl bg-muted p-2">
-        <Bot size={20} />
-      </div>
-      <h3 className="font-medium">
-        {t(($) => {
-          return $.localAgent.workOnFiles;
-        })}
-      </h3>
-      <p className="mb-2 text-sm text-muted-foreground">
-        {t(($) => {
-          return supported
-            ? $.localAgent.workOnFilesHint
-            : $.localAgent.connectHint;
-        })}
-      </p>
-      {supported ? (
-        <>
-          <Button
-            className="w-full"
-            onClick={() => {
-              return show("new");
-            }}
-          >
-            <Plus />
-            {t(($) => {
-              return $.localAgent.create;
-            })}
-          </Button>
-          <Button
-            variant="quiet"
-            size="sm"
-            onClick={() => {
-              return show("history");
-            }}
-          >
-            <History />
-            {t(($) => {
-              return $.localAgent.sessionHistory;
-            })}
-          </Button>
-        </>
-      ) : (
-        <AddNodeDialog trigger={<Button variant="neutral" />} />
-      )}
-    </div>
+    <p
+      role="status"
+      className="px-3 py-3 text-center text-xs text-muted-foreground"
+    >
+      {t(($) => {
+        return $.localAgent.empty;
+      })}
+    </p>
   );
 }
 

@@ -27,7 +27,7 @@ interface OkouClerkBootstrap {
  * Google SDKs started by `index.html` on the first read of each promise. A
  * promise resolves false when its SDK cannot load.
  */
-interface OkouGoogleSdkBootstrap {
+export interface OkouGoogleSdkBootstrap {
   readonly picker: Promise<boolean>;
   readonly identity: Promise<boolean>;
 }
@@ -110,5 +110,3 @@ declare global {
     __mainStylesheetLoaded?: Promise<"failed" | "loaded">;
   }
 }
-
-export {};

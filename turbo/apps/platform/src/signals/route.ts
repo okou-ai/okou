@@ -399,7 +399,7 @@ export const replacePathSilently$ = command(
   },
 );
 
-interface Route {
+export interface Route {
   path: string;
   setup: Command<Promise<void> | void, [AbortSignal]>;
   analytics?: boolean;

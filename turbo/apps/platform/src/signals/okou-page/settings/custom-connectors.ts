@@ -346,7 +346,7 @@ const setCustomConnectorValues$ = command(
   },
 );
 
-interface CustomConnectorAuthorizationArgs {
+export interface CustomConnectorAuthorizationArgs {
   readonly id: string;
   readonly account: CustomConnectorAccountMutationIntent;
   /** Names the account if the authorization window waits for a click. */

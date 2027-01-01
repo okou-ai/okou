@@ -345,8 +345,9 @@ export function DesktopMenu({
   deviceId,
   active,
   onClose,
-}: Pick<DesktopProps, "signals" | "onClose" | "deviceId"> & {
+}: Pick<DesktopProps, "signals" | "deviceId"> & {
   readonly active: boolean;
+  readonly onClose?: () => void;
 }) {
   const { t } = useTranslation();
   const toggle = useSet(signals.toggle$);
@@ -383,13 +384,17 @@ export function DesktopMenu({
           <DesktopMenuStats signals={signals} />
         </Collapsible.Panel>
       </Collapsible.Root>
-      <DropdownMenuSeparator />
-      <DropdownMenuItem onClick={onClose}>
-        <LogOut />
-        {t(($) => {
-          return $.remoteDesktop.disconnect;
-        })}
-      </DropdownMenuItem>
+      {onClose && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={onClose}>
+            <LogOut />
+            {t(($) => {
+              return $.remoteDesktop.disconnect;
+            })}
+          </DropdownMenuItem>
+        </>
+      )}
     </>
   );
 }

@@ -150,6 +150,7 @@
       },
       "recents": "Recientes",
       "recentsEmpty": "No hay chats recientes",
+      "resizeAgents": "Ajustar la altura del panel de agentes",
       "resizeChatList": "Cambiar el tamaño de la lista de chats",
       "resizeRecents": "Ajustar la altura de los chats recientes",
       "searchWorkspace": "Buscar en el espacio de trabajo",
@@ -3456,7 +3457,7 @@
     "quantity_many": "{{count}} Ordenadores Okou",
     "quantity_other": "{{count}} Ordenadores Okou",
     "queued": "La tarea está en cola y empezará automáticamente cuando haya un ordenador disponible.",
-    "reconnect": "Comprueba que el dispositivo esté activo, conectado a internet y con Okou en ejecución. Si el dispositivo se está actualizando, puede tardar unos minutos en volver a conectarse.",
+    "reconnect": "Comprueba que el dispositivo esté activo, conectado a internet y con Okou en ejecución. Si el dispositivo se está actualizando, volverá a conectarse automáticamente en unos minutos.",
     "rule": "Cada tarea usa un ordenador en la nube hasta que termina.",
     "scopeHint": "Solo se muestran los chats activos recientes. Otras tareas pueden seguir usando un ordenador.",
     "settings": "Ordenadores",
@@ -4842,7 +4843,6 @@
     "check": "Volver a comprobar",
     "choose": "Elige un agente para {{computer}}.",
     "confirm": "¿Finalizar {{name}} en este equipo? Se interrumpirán las tareas en curso.",
-    "connectHint": "Conecta un ordenador para ejecutar un agente de programación.",
     "create": "Nueva sesión",
     "cwd": "Carpeta de trabajo",
     "done": "Listo",
@@ -4887,9 +4887,7 @@
     "start": "Iniciar sesión",
     "title": "Agente",
     "unavailable": "No se pudo abrir la sesión. Revisa el menú Agente antes de volver a intentarlo.",
-    "working": "En curso",
-    "workOnFiles": "Trabaja con archivos locales",
-    "workOnFilesHint": "Usa Codex o Claude Code para revisar y editar archivos en tu ordenador."
+    "working": "En curso"
   },
   "markdown": {
     "tableExport": {
@@ -5905,6 +5903,7 @@
     "memory": "Memoria",
     "moreOptions": "Más opciones para {{name}}",
     "name": "Nombre del dispositivo",
+    "new": "Nuevo",
     "newDesktop": "Nuevo escritorio",
     "noAgents": "No hay agentes locales",
     "noConnections": "Sin conexiones",
@@ -5920,6 +5919,7 @@
     "renameDevice": "Cambiar nombre del dispositivo",
     "retry": "Reintentar",
     "revocationPending": "Revocación pendiente. Reinténtalo para confirmar la desconexión.",
+    "running": "En ejecución",
     "save": "Guardar",
     "saveFailed": "No se pudo guardar el cambio del dispositivo.",
     "serviceLabels": {

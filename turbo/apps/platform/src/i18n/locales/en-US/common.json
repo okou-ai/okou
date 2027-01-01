@@ -149,6 +149,7 @@
       },
       "recents": "Recents",
       "recentsEmpty": "No recent chats",
+      "resizeAgents": "Resize agents",
       "resizeChatList": "Resize chat list",
       "resizeRecents": "Resize recents",
       "searchWorkspace": "Search workspace",
@@ -3422,7 +3423,7 @@
     "quantity_one": "{{count}} Okou Computer",
     "quantity_other": "{{count}} Okou Computers",
     "queued": "Your task is queued and will start automatically when one is available.",
-    "reconnect": "Check that the device is awake, connected to the internet and running Okou. If the device is updating, it may take a few minutes to come back online.",
+    "reconnect": "Check that the device is awake, connected to the internet and running Okou. If the device is updating, it will come back online automatically in a few minutes.",
     "rule": "Each task uses one cloud computer until it finishes.",
     "scopeHint": "Only recent active chats appear here. Other tasks may still use a computer.",
     "settings": "Computers",
@@ -4802,7 +4803,6 @@
     "check": "Check again",
     "choose": "Choose an agent for {{computer}}.",
     "confirm": "Stop {{name}} on this computer? This will interrupt any work in progress.",
-    "connectHint": "Connect a computer to run a coding agent on it.",
     "create": "New session",
     "cwd": "Working folder",
     "done": "Ready",
@@ -4847,9 +4847,7 @@
     "start": "Start session",
     "title": "Agent",
     "unavailable": "Couldn’t open this session. Check the Agent menu before trying again.",
-    "working": "Working",
-    "workOnFiles": "Work on local files",
-    "workOnFilesHint": "Use Codex or Claude Code to review and edit files on your computer."
+    "working": "Working"
   },
   "markdown": {
     "tableExport": {
@@ -5860,6 +5858,7 @@
     "memory": "Memory",
     "moreOptions": "More options for {{name}}",
     "name": "Device name",
+    "new": "New",
     "newDesktop": "New desktop",
     "noAgents": "No local agents",
     "noConnections": "No connections",
@@ -5875,6 +5874,7 @@
     "renameDevice": "Rename device",
     "retry": "Retry",
     "revocationPending": "Revocation pending. Retry to confirm that the connections have closed.",
+    "running": "Running",
     "save": "Save",
     "saveFailed": "Could not save the device change.",
     "serviceLabels": {

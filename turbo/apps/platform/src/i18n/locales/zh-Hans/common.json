@@ -149,6 +149,7 @@
       },
       "recents": "最近对话",
       "recentsEmpty": "暂无最近对话",
+      "resizeAgents": "调整 Agent 区域的高度",
       "resizeChatList": "调整聊天列表宽度",
       "resizeRecents": "调整最近打开区域的高度",
       "searchWorkspace": "搜索工作区",
@@ -3406,7 +3407,7 @@
     "purchase": "提高工作区可同时运行的任务数，按月计费。",
     "quantity_other": "{{count}} 台 Okou 云电脑",
     "queued": "任务已排队，Okou 云电脑空闲后会自动开始。",
-    "reconnect": "请确认设备已唤醒、已联网，并且 Okou 正在运行。如果设备正在升级，可能需要几分钟才能重新上线。",
+    "reconnect": "请确认设备已唤醒、已联网，并且 Okou 正在运行。如果设备正在升级，它会在几分钟后自动上线。",
     "rule": "每项任务占用一台 Okou 云电脑，完成后自动释放。",
     "scopeHint": "这里只显示最近的活跃对话，其他任务可能仍在占用 Okou 云电脑。",
     "settings": "云电脑",
@@ -4785,7 +4786,6 @@
     "check": "重新检测",
     "choose": "选择要在 {{computer}} 上使用的 Agent。",
     "confirm": "要在这台电脑上结束 {{name}} 吗？正在执行的任务会中断。",
-    "connectHint": "先连接一台电脑，就能在上面运行编程助手。",
     "create": "新建会话",
     "cwd": "工作目录",
     "done": "已就绪",
@@ -4830,9 +4830,7 @@
     "start": "启动会话",
     "title": "Agent",
     "unavailable": "无法打开会话。请先在 Agent 菜单里查看会话状态，再重试。",
-    "working": "运行中",
-    "workOnFiles": "处理本地文件",
-    "workOnFilesHint": "用 Codex 或 Claude Code 查看和修改电脑上的文件。"
+    "working": "运行中"
   },
   "markdown": {
     "tableExport": {
@@ -5838,6 +5836,7 @@
     "memory": "内存",
     "moreOptions": "{{name}} 的更多选项",
     "name": "设备名称",
+    "new": "新建",
     "newDesktop": "新建桌面",
     "noAgents": "暂无本地 Agent",
     "noConnections": "暂无连接",
@@ -5853,6 +5852,7 @@
     "renameDevice": "重命名设备",
     "retry": "重试",
     "revocationPending": "撤销待确认。请重试以确认连接已断开。",
+    "running": "运行中",
     "save": "保存",
     "saveFailed": "无法保存设备更改。",
     "serviceLabels": {

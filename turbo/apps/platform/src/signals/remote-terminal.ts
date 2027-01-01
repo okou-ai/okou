@@ -25,7 +25,7 @@ export const terminalConnection$ = computed((get) => {
   return uuid().safeParse(get(searchParams$).get("terminal")).data;
 });
 
-interface View {
+export interface View {
   phase: StreamPhase | "ready" | "unavailable" | "creating";
   ids: string[];
   titles?: Record<string, string>;

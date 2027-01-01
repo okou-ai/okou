@@ -12,7 +12,7 @@ import {
 
 const MAX_CACHED_TEMPLATE_PREVIEWS = 8;
 
-interface CachedTemplatePreview {
+export interface CachedTemplatePreview {
   readonly embedUrl: string;
   readonly slides: readonly PresentationPreviewSlideDocument[];
 }
@@ -27,7 +27,7 @@ export interface SelectTemplatePreview extends TemplatePreviewSelection {
   readonly item: BuiltinPresentationTemplateItem;
 }
 
-interface AdvanceTemplatePreviewBeat {
+export interface AdvanceTemplatePreviewBeat {
   readonly delta: 1 | -1;
   readonly slideCount: number;
 }

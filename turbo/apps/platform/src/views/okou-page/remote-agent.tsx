@@ -217,7 +217,7 @@ export function AgentActions({ panel }: { readonly panel: AgentSignals }) {
   );
 }
 
-function EndedSessions({
+export function EndedSessionItems({
   past,
   panel,
 }: {
@@ -227,6 +227,37 @@ function EndedSessions({
   const { t } = useTranslation();
   const view = useGet(panel.view$);
   const send = useSet(panel.action$);
+  return past.map((s) => {
+    return (
+      <DropdownMenuItem
+        key={s.name}
+        disabled={!s.resumable || !view.agents.includes(s.agent)}
+        onClick={() => {
+          send({ type: "resume", name: s.name });
+        }}
+      >
+        <RotateCw />
+        <span className="truncate">
+          {t(
+            ($) => {
+              return $.localAgent.resume;
+            },
+            { name: s.name },
+          )}
+        </span>
+      </DropdownMenuItem>
+    );
+  });
+}
+
+function EndedSessions({
+  past,
+  panel,
+}: {
+  readonly past: Session[];
+  readonly panel: AgentSignals;
+}) {
+  const { t } = useTranslation();
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger>
@@ -239,27 +270,7 @@ function EndedSessions({
         </span>
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent className="w-64">
-        {past.map((s) => {
-          return (
-            <DropdownMenuItem
-              key={s.name}
-              disabled={!s.resumable || !view.agents.includes(s.agent)}
-              onClick={() => {
-                send({ type: "resume", name: s.name });
-              }}
-            >
-              <RotateCw />
-              <span className="truncate">
-                {t(
-                  ($) => {
-                    return $.localAgent.resume;
-                  },
-                  { name: s.name },
-                )}
-              </span>
-            </DropdownMenuItem>
-          );
-        })}
+        <EndedSessionItems past={past} panel={panel} />
       </DropdownMenuSubContent>
     </DropdownMenuSub>
   );

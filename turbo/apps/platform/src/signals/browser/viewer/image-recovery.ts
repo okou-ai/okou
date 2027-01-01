@@ -40,7 +40,7 @@ export type ImageEvent =
       readonly owner: object;
     };
 
-interface ImageDecision {
+export interface ImageDecision {
   readonly state: ImageRecovery | null;
   readonly accepted: boolean;
   readonly imageReady: boolean;

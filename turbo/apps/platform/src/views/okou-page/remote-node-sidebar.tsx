@@ -29,6 +29,7 @@ import {
   SystemUsage,
 } from "./device-dashboard.tsx";
 import { MacViewerPrompt } from "./mac-viewer-prompt.tsx";
+import { deviceOfflineImg } from "./platform-assets.ts";
 import { AgentList, AgentPanel } from "./remote-agent.tsx";
 import { RemoteDesktop, RemotePanelActions } from "./remote-desktop.tsx";
 import { RemoteTerminal } from "./remote-terminal.tsx";
@@ -337,12 +338,18 @@ export function RemoteNodeSidebar({
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-5 text-center text-sm text-muted-foreground">
             {connection ? (
               <>
-                <p>
+                <img
+                  src={deviceOfflineImg}
+                  alt=""
+                  role="presentation"
+                  className="h-24 w-36 object-contain"
+                />
+                <p className="font-medium text-foreground">
                   {t(($) => {
                     return $.remoteDevices.offline;
                   })}
                 </p>
-                <p className="text-balance">
+                <p className="max-w-md text-balance">
                   {t(($) => {
                     return $.computers.reconnect;
                   })}

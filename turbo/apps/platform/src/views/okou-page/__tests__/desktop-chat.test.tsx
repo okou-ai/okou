@@ -874,10 +874,11 @@ test("this Mac opens its own terminal alongside Agent and blocks its own desktop
   const panel = await screen.findByRole("region", { name: "My laptop" });
   click(await findFastControl("button", "Dashboard", panel));
   await findFastControl("menuitem", "Local agents");
+  click(await findFastControl("button", "New", panel));
   click(await findFastControl("menuitem", "New terminal"));
   await within(panel).findByRole("region", { name: "Terminal" });
   expect(open).not.toHaveBeenCalled();
-  click(await findFastControl("button", "Terminal", panel));
+  click(await findFastControl("button", "New", panel));
   expect(queryFastControl("menuitem", "New desktop")).toBeNull();
   await userEvent.setup().keyboard("{Escape}");
   const before = location.href;
@@ -932,9 +933,10 @@ test("Mac dashboard keeps Agent, Terminal and Desktop in one panel until pop-out
   const panel = await screen.findByRole("region", { name: "Build Mac" });
   click(await findFastControl("button", "Dashboard", panel));
   await findFastControl("menuitem", "Local agents");
+  click(await findFastControl("button", "New", panel));
   click(await findFastControl("menuitem", "New terminal"));
   await within(panel).findByRole("region", { name: "Terminal" });
-  click(await findFastControl("button", "Terminal", panel));
+  click(await findFastControl("button", "New", panel));
   click(await findFastControl("menuitem", "New desktop"));
   await within(panel).findByRole("region", { name: "Desktop" });
   expect(new URLSearchParams(location.search).get("pnl_tool")).toBe("desktop");

@@ -149,6 +149,7 @@
       },
       "recents": "Letzte Chats",
       "recentsEmpty": "Keine aktuellen Chats",
+      "resizeAgents": "Höhe des Agent-Bereichs ändern",
       "resizeChatList": "Größe der Chatliste ändern",
       "resizeRecents": "Höhe der zuletzt geöffneten Chats ändern",
       "searchWorkspace": "Arbeitsbereich durchsuchen",
@@ -3422,7 +3423,7 @@
     "quantity_one": "{{count}} Okou-Computer",
     "quantity_other": "{{count}} Okou-Computer",
     "queued": "Deine Aufgabe wartet und startet automatisch, sobald ein Computer frei ist.",
-    "reconnect": "Prüfe, ob das Gerät wach und online ist und Okou ausgeführt wird. Wenn das Gerät gerade ein Update installiert, kann es einige Minuten dauern, bis es wieder online ist.",
+    "reconnect": "Prüfe, ob das Gerät wach und online ist und Okou ausgeführt wird. Wenn das Gerät gerade ein Update installiert, geht es in wenigen Minuten automatisch wieder online.",
     "rule": "Jede Aufgabe nutzt bis zum Abschluss einen Cloud-Computer.",
     "scopeHint": "Hier siehst du nur kürzlich aktive Chats. Auch andere Aufgaben können Computer belegen.",
     "settings": "Computer",
@@ -4802,7 +4803,6 @@
     "check": "Erneut prüfen",
     "choose": "Wähle einen Agenten für {{computer}} aus.",
     "confirm": "{{name}} auf diesem Computer beenden? Laufende Aufgaben werden unterbrochen.",
-    "connectHint": "Verbinde einen Computer, um dort einen Coding-Agenten zu starten.",
     "create": "Neue Sitzung",
     "cwd": "Arbeitsordner",
     "done": "Bereit",
@@ -4847,9 +4847,7 @@
     "start": "Sitzung starten",
     "title": "Agent",
     "unavailable": "Sitzung konnte nicht geöffnet werden. Prüfe das Agent-Menü vor einem erneuten Versuch.",
-    "working": "In Arbeit",
-    "workOnFiles": "Lokale Dateien bearbeiten",
-    "workOnFilesHint": "Prüfe und bearbeite mit Codex oder Claude Code Dateien auf deinem Computer."
+    "working": "In Arbeit"
   },
   "markdown": {
     "tableExport": {
@@ -5860,6 +5858,7 @@
     "memory": "Speicher",
     "moreOptions": "Weitere Optionen für {{name}}",
     "name": "Gerätename",
+    "new": "Neu",
     "newDesktop": "Neuer Desktop",
     "noAgents": "Keine lokalen Agenten",
     "noConnections": "Keine Verbindungen",
@@ -5875,6 +5874,7 @@
     "renameDevice": "Gerät umbenennen",
     "retry": "Erneut versuchen",
     "revocationPending": "Widerruf ausstehend. Versuche es erneut, um die Trennung zu bestätigen.",
+    "running": "Aktiv",
     "save": "Speichern",
     "saveFailed": "Die Änderung am Gerät konnte nicht gespeichert werden.",
     "serviceLabels": {

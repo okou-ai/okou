@@ -47,6 +47,7 @@ import {
   findFastControl,
   queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
+import { deviceOfflineImg } from "../platform-assets.ts";
 import {
   createRemoteDeviceApprovalHelpers,
   deviceId,
@@ -684,7 +685,7 @@ test.each(["Terminal", "Desktop"])(
     await screen.findByTitle("macOS · office");
     expect(verifySession).not.toHaveBeenCalled();
 
-    click(await findFastControl("button", "Dashboard"));
+    click(await findFastControl("button", "New"));
     click(
       await findFastControl(
         "menuitem",
@@ -881,6 +882,35 @@ test("opening a node from Computers keeps the current chat and opens its Dashboa
   await waitFor(() => {
     expect(panel).not.toBeInTheDocument();
   });
+});
+
+test("an offline node sidebar renders the offline illustration and automatic reconnect guidance", async () => {
+  installMessageExperienceChat({
+    threadId: context.resourceId,
+    chatEvents: [],
+  });
+  mockResourceDevice();
+  const offline = mockResourceHost();
+  const path = `/chats/${context.resourceId}`;
+  await setupPage({
+    context,
+    path,
+  });
+  click(await findFastControl("button", "Remote devices"));
+  click(await findFastControl("button", /Build Mac.*Online/));
+  const panel = await screen.findByRole("region", { name: "Build Mac" });
+  await within(panel).findByTitle("macOS · office");
+  offline();
+  await within(panel).findByText("Offline");
+  expect(
+    within(panel).getByText(
+      "Check that the device is awake, connected to the internet and running Okou. If the device is updating, it will come back online automatically in a few minutes.",
+    ),
+  ).toBeInTheDocument();
+  expect(within(panel).getByRole("presentation")).toHaveAttribute(
+    "src",
+    deviceOfflineImg,
+  );
 });
 
 test("the device tabs show owner sharing scopes and reveal shared search results", async () => {

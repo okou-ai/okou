@@ -1,19 +1,36 @@
-import { AgentEmpty } from "./agent-launcher.tsx";
+import { Separator } from "@base-ui/react/separator";
+import { AgentEmpty, AgentShortcuts } from "./agent-launcher.tsx";
 import {
-  sidebarAgentSessions$,
+  agentSearch$,
   pendingAgentHosts$,
+  searchAgents$,
+  sidebarAgentSessions$,
   verifyCatalog$,
 } from "../../signals/agent-catalog.ts";
 import type { AgentSessionSignals } from "../../signals/agent-device.ts";
 import { AgentIcon } from "./remote-agent.tsx";
 import { useAgentStatusLabel } from "./agent-status.tsx";
 import { AgentRowMenu } from "./agent-session-menu.tsx";
+import { SearchField } from "./search-field.tsx";
 import { SidebarList } from "./sidebar-list.tsx";
 import {
   SIDEBAR_INSET_CLASS,
   SIDEBAR_ICON_SLOT_CLASS,
   SIDEBAR_LINE_CLASS,
+  SIDEBAR_SEARCH_CLASS,
 } from "./sidebar-surface.ts";
+import { shouldHandleShortcutPress } from "../../signals/okou-page/nav.ts";
+import {
+  SIDEBAR_AGENT_LIST_PADDING,
+  SIDEBAR_AGENT_ROW_HEIGHT,
+  keySidebarAgentsRows$,
+  resetSidebarAgentsRows$,
+  resizeSidebarAgents$,
+  sidebarAgentsMaxRows$,
+  sidebarAgentsRows$,
+  sidebarAgentsSplitRef$,
+} from "../../signals/okou-page/sidebar-agents-split.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import { RemoteGuideButton } from "./remote-guide-button.tsx";
 import type { ReactNode } from "react";
@@ -434,7 +451,11 @@ function SharedDeviceRow({
       selected={
         !collapsed &&
         params.get("pnl_type") === "node" &&
-        params.get("pnl_deviceId") === device.id
+        params.get("pnl_deviceId") === device.id &&
+        !(
+          params.get("pnl_tool") === "agent" &&
+          Boolean(params.get("pnl_agentSession"))
+        )
       }
       onClick={() => {
         open({
@@ -842,7 +863,7 @@ function AgentRows() {
     return <AgentEmpty />;
   }
   return (
-    <div className="ph-no-capture flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <DirectoryScroll>
         {sessions.map((session) => {
           return <AgentRow key={session.key} session={session} />;
@@ -911,27 +932,180 @@ function AgentRows() {
   );
 }
 
-export function WorkspaceDirectory({
-  section,
+function AgentsSearchBar() {
+  const { t } = useTranslation();
+  const search = useGet(agentSearch$);
+  const update = useSet(searchAgents$);
+  return (
+    <div
+      className={cn(
+        SIDEBAR_INSET_CLASS,
+        "shrink-0 pb-2 md:border-b md:border-divider md:pt-2",
+      )}
+    >
+      <div className="@container flex items-center gap-1">
+        <div className="@container/search min-w-0 flex-1">
+          <SearchField
+            id="workspace-agent-search"
+            iconSlotClassName={SIDEBAR_ICON_SLOT_CLASS}
+            type="search"
+            label={t(($) => {
+              return $.appShell.sidebar.workspace.searchAgents;
+            })}
+            value={search}
+            onChange={update}
+            inputProps={{
+              autoComplete: "off",
+              className: cn(
+                SIDEBAR_SEARCH_CLASS,
+                "focus:bg-input focus:inset-ring focus:inset-ring-primary",
+              ),
+              onKeyDown: (event) => {
+                if (
+                  event.key === "Enter" &&
+                  shouldHandleShortcutPress(event.nativeEvent)
+                ) {
+                  event.currentTarget
+                    .closest("[data-sidebar-agents]")
+                    ?.querySelector<HTMLButtonElement>("[data-directory-item]")
+                    ?.click();
+                }
+              },
+            }}
+          />
+        </div>
+        <div className="flex shrink-0 items-center">
+          <AgentShortcuts />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AgentsDivider({
+  rows,
+  maxRows,
 }: {
-  readonly section: Exclude<SidebarSection, "chats">;
+  readonly rows: number;
+  readonly maxRows: number;
 }) {
-  const session = useGet(authenticatedSessionKey$);
-  if (section === "agents") {
-    return <AgentRows />;
-  }
-  if (section === "connectors") {
-    return <ConnectorRows />;
-  }
-  if (section === "devices") {
-    return (
-      <>
+  const { t } = useTranslation();
+  const pageSignal = useGet(pageSignal$);
+  const resize = useSet(resizeSidebarAgents$);
+  const reset = useSet(resetSidebarAgentsRows$);
+  const onKey = useSet(keySidebarAgentsRows$);
+  return (
+    <Separator
+      data-slot="resizable-handle"
+      orientation="horizontal"
+      tabIndex={0}
+      aria-label={t(($) => {
+        return $.appShell.sidebar.resizeAgents;
+      })}
+      aria-valuemin={0}
+      aria-valuemax={maxRows}
+      aria-valuenow={rows}
+      className="relative z-10 h-px w-full shrink-0 cursor-row-resize touch-none bg-divider after:absolute after:inset-x-0 after:top-1/2 after:h-3 after:-translate-y-1/2 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden mac-window:after:[app-region:no-drag]"
+      onDoubleClick={() => {
+        reset();
+      }}
+      onKeyDown={(event) => {
+        if (onKey(event.key)) {
+          event.preventDefault();
+        }
+      }}
+      onPointerDown={(event) => {
+        if (event.button === 0) {
+          event.preventDefault();
+          resize(
+            event.currentTarget,
+            {
+              pointerId: event.pointerId,
+              startY: event.clientY,
+            },
+            pageSignal,
+          );
+        }
+      }}
+    />
+  );
+}
+
+function DevicesAndAgentsDirectory({
+  session,
+  devicesHeader,
+  devicesFilter,
+}: {
+  readonly session: string | null;
+  readonly devicesHeader?: ReactNode;
+  readonly devicesFilter?: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const splitRef = useSet(sidebarAgentsSplitRef$);
+  const rows = useGet(sidebarAgentsRows$);
+  const maxRows = useGet(sidebarAgentsMaxRows$);
+  return (
+    <div ref={splitRef} className="flex min-h-0 flex-1 flex-col">
+      <section
+        data-sidebar-agents=""
+        aria-label={t(($) => {
+          return $.localAgent.title;
+        })}
+        className="ph-no-capture flex shrink-0 flex-col"
+      >
+        <AgentsSearchBar />
+        {rows > 0 && (
+          <div
+            data-sidebar-agents-list=""
+            className="flex shrink-0 flex-col overflow-hidden"
+            style={{
+              height: `${rows * SIDEBAR_AGENT_ROW_HEIGHT + SIDEBAR_AGENT_LIST_PADDING}px`,
+            }}
+          >
+            <AgentRows />
+          </div>
+        )}
+      </section>
+      <AgentsDivider rows={rows} maxRows={maxRows} />
+      <section
+        data-sidebar-devices=""
+        aria-label={t(($) => {
+          return $.agentContext.activity.computers;
+        })}
+        className="flex min-h-0 flex-1 flex-col"
+      >
+        {devicesHeader}
+        {devicesFilter}
         <DeviceRows key={session} />
         <div className={cn(SIDEBAR_INSET_CLASS, "flex justify-end py-2")}>
           <RemoteGuideButton />
         </div>
         <RemoteAccessDialogs directoryFocusId="workspace-directory-search" />
-      </>
+      </section>
+    </div>
+  );
+}
+
+export function WorkspaceDirectory({
+  section,
+  devicesHeader,
+  devicesFilter,
+}: {
+  readonly section: Exclude<SidebarSection, "chats">;
+  readonly devicesHeader?: ReactNode;
+  readonly devicesFilter?: ReactNode;
+}) {
+  const session = useGet(authenticatedSessionKey$);
+  if (section === "connectors") {
+    return <ConnectorRows />;
+  }
+  if (section === "devices") {
+    return (
+      <DevicesAndAgentsDirectory
+        session={session}
+        devicesHeader={devicesHeader}
+        devicesFilter={devicesFilter}
+      />
     );
   }
   return (

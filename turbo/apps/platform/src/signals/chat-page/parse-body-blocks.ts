@@ -1008,7 +1008,7 @@ function cardSlotMarkdown(url: string): string {
   return `[${label}](<${url}>)`;
 }
 
-interface EventBodyPlan {
+export interface EventBodyPlan {
   /**
    * The event body as one markdown document. Where the scanner recognized a
    * card, the prose carries a link to the card's URL standing alone in a

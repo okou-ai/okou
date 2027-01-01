@@ -1,6 +1,5 @@
 import { createDevicePresenceScope } from "../computer-presence.ts";
 import { agentLauncher } from "../agent-launcher.ts";
-import { agentSearch$, searchAgents$ } from "../agent-catalog.ts";
 import { customOverview$ } from "./connector-overview.ts";
 import {
   localConnectorAccounts$,
@@ -61,14 +60,9 @@ import {
 
 // Follow the rendered filter and group order, skipping headers and row menus.
 // The open panel marks its row with aria-current. Keep focus in the editor.
-function selectDirectoryRow(
-  section: "agents" | "devices" | "artifacts",
-  direction: SidebarNavigationDirection,
-) {
+function stepRows(selector: string, direction: SidebarNavigationDirection) {
   const rows = Array.from(
-    document.querySelectorAll<HTMLButtonElement>(
-      `[data-workspace-sidebar="${section}"] button[data-directory-item]:not(:disabled)`,
-    ),
+    document.querySelectorAll<HTMLButtonElement>(selector),
   );
   const current = rows.findIndex((row) => {
     return row.getAttribute("aria-current") === "true";
@@ -80,11 +74,28 @@ function selectDirectoryRow(
   target?.click();
 }
 
-export const selectAdjacentAgent$ = command(
-  (_, direction: SidebarNavigationDirection) => {
-    selectDirectoryRow("agents", direction);
-  },
-);
+function selectDirectoryRow(
+  section: "devices" | "artifacts",
+  direction: SidebarNavigationDirection,
+) {
+  if (section === "devices") {
+    const activeAgent = document.querySelector<HTMLButtonElement>(
+      '[data-workspace-sidebar="devices"] [data-sidebar-agents] button[data-directory-item][aria-current="true"]',
+    );
+    const scope = activeAgent
+      ? "[data-sidebar-agents]"
+      : "[data-sidebar-devices]";
+    stepRows(
+      `[data-workspace-sidebar="devices"] ${scope} button[data-directory-item]:not(:disabled)`,
+      direction,
+    );
+    return;
+  }
+  stepRows(
+    `[data-workspace-sidebar="${section}"] button[data-directory-item]:not(:disabled)`,
+    direction,
+  );
+}
 
 export const selectAdjacentDevice$ = command(
   (_, direction: SidebarNavigationDirection) => {
@@ -99,7 +110,6 @@ export const selectAdjacentArtifact$ = command(
 );
 
 export const directoryFilters = {
-  agents: ["all"],
   connectors: ["all", "connected", "attention", "custom"],
   devices: [
     "all",
@@ -150,9 +160,6 @@ export const mountDeviceExpiry$ = onRef(
 );
 
 export const directorySearch$ = computed((get) => {
-  if (get(sidebarSection$) === "agents") {
-    return get(agentSearch$);
-  }
   return get(sidebarSearchParams$).get("sb_search") ?? "";
 });
 export const directoryFilter$ = computed((get): DirectoryFilter => {
@@ -247,10 +254,6 @@ export const searchDirectory$ = command(
   ({ get, set }, search: string, signal: AbortSignal) => {
     signal.throwIfAborted();
     const params = new URLSearchParams(get(sidebarSearchParams$));
-    if (get(sidebarSection$) === "agents") {
-      set(searchAgents$, search);
-      return;
-    }
     if (search) {
       params.set("sb_search", search);
     } else {

@@ -16,7 +16,7 @@ export type PlatformConnectorConnectionStatus =
 type PlatformConnectorConnection = ConnectorAccountConnection;
 
 /** Active UI state derived from canonical accounts, never catalog wire status. */
-interface BuiltinConnectorAccountView {
+export interface BuiltinConnectorAccountView {
   readonly connected: boolean;
   readonly connection: PlatformConnectorConnection | null;
   readonly connectionStatus: PlatformConnectorConnectionStatus | undefined;
