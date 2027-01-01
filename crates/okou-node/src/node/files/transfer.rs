@@ -17,6 +17,7 @@ use hyper::header::{HeaderName, HeaderValue};
 #[cfg(not(target_os = "android"))]
 use rustix::fs::Stat;
 use serde::{Deserialize, Serialize};
+#[cfg(not(target_os = "android"))]
 use std::path::Path;
 
 use super::{Conflict, Error, local::FileVersion};
@@ -166,6 +167,7 @@ async fn open_basis(path: &Path, old: &Stat) -> super::Result<Option<tokio::fs::
     }
 }
 
+#[cfg(not(target_os = "android"))]
 pub fn open_basis_sync(
     path: &Path,
     old: impl Into<FileVersion>,
@@ -186,22 +188,6 @@ pub fn open_basis_sync(
         Err(rustix::io::Errno::ACCESS | rustix::io::Errno::PERM) => Ok(None),
         Err(err) => Err(err.into()),
     }
-}
-
-/// Publish a verified identity match under a provider-pinned parent.
-pub fn touch_basis(
-    path: &Path,
-    expected: &FileVersion,
-    seconds: i64,
-    nanos: u32,
-) -> super::Result<()> {
-    let modified = Stamp {
-        size: expected.size,
-        mtime: seconds,
-        mtime_ns: nanos,
-    }
-    .modified()?;
-    super::local::update_tree_mtime(rustix::fs::CWD, path, expected, modified)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -314,6 +300,7 @@ pub(in crate::node) async fn handle(
         .unwrap_or_else(Error::response)
 }
 
+#[cfg(not(target_os = "android"))]
 fn verify_version(
     before: impl Into<FileVersion>,
     current: impl Into<FileVersion>,

@@ -42,7 +42,6 @@
     <string name="phone_files_read_note">Agen dapat menelusuri dan membaca file.</string>
     <string name="phone_files_write_note">Agen dapat membaca, mengedit, dan mengganti file, membuat dan mengganti nama file dan folder, memindahkannya antar-folder yang dapat ditulisi, serta menghapus file dan seluruh folder secara permanen.</string>
     <string name="phone_files_system">Lokasi ini hanya mengizinkan pembacaan.</string>
-    <string name="phone_files_unsafe">File tidak bisa diganti dengan aman di lokasi ini.</string>
     <string name="phone_files_lost">Akses hilang</string>
     <string name="phone_files_unavailable">Penyimpanan tidak tersedia</string>
     <string name="phone_files_restore">Pilih lagi</string>

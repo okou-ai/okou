@@ -44,7 +44,6 @@
     <string name="phone_files_read_note">Les agents peuvent parcourir et lire les fichiers.</string>
     <string name="phone_files_write_note">Les agents peuvent lire, modifier et remplacer des fichiers, créer et renommer des fichiers et dossiers, les déplacer entre des dossiers accessibles en écriture et supprimer définitivement des fichiers et des dossiers entiers.</string>
     <string name="phone_files_system">Cet emplacement autorise uniquement la lecture.</string>
-    <string name="phone_files_unsafe">Le remplacement sécurisé des fichiers est impossible ici.</string>
     <string name="phone_files_lost">Accès perdu</string>
     <string name="phone_files_unavailable">Stockage indisponible</string>
     <string name="phone_files_restore">Choisir à nouveau</string>

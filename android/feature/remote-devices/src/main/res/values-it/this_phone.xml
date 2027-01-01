@@ -44,7 +44,6 @@
     <string name="phone_files_read_note">Gli agenti possono sfogliare e leggere i file.</string>
     <string name="phone_files_write_note">Gli agenti possono leggere, modificare e sostituire file, creare e rinominare file e cartelle, spostarli tra cartelle con accesso in scrittura ed eliminare definitivamente file e intere cartelle.</string>
     <string name="phone_files_system">Questa posizione consente solo la lettura.</string>
-    <string name="phone_files_unsafe">Qui non è possibile sostituire i file in sicurezza.</string>
     <string name="phone_files_lost">Accesso perso</string>
     <string name="phone_files_unavailable">Spazio di archiviazione non disponibile</string>
     <string name="phone_files_restore">Seleziona di nuovo</string>

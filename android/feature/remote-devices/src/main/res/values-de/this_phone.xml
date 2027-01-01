@@ -43,7 +43,6 @@
     <string name="phone_files_read_note">Agenten können Dateien durchsuchen und lesen.</string>
     <string name="phone_files_write_note">Agenten können Dateien lesen, bearbeiten und ersetzen, Dateien und Ordner erstellen und umbenennen, sie zwischen beschreibbaren Ordnern verschieben und Dateien und ganze Ordner dauerhaft löschen.</string>
     <string name="phone_files_system">Dieser Speicherort erlaubt nur Lesezugriff.</string>
-    <string name="phone_files_unsafe">Hier können Dateien nicht sicher ersetzt werden.</string>
     <string name="phone_files_lost">Zugriff verloren</string>
     <string name="phone_files_unavailable">Speicher nicht verfügbar</string>
     <string name="phone_files_restore">Erneut auswählen</string>

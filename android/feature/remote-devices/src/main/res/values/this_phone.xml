@@ -43,7 +43,6 @@
     <string name="phone_files_read_note">Agents can browse and read files.</string>
     <string name="phone_files_write_note">Agents can read, edit and replace files, create and rename files and folders, move them between writable folders, and permanently delete files and entire folders.</string>
     <string name="phone_files_system">This location only allows reading.</string>
-    <string name="phone_files_unsafe">This location can’t replace files safely.</string>
     <string name="phone_files_lost">Access lost</string>
     <string name="phone_files_unavailable">Storage unavailable</string>
     <string name="phone_files_restore">Select again</string>

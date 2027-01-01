@@ -462,42 +462,50 @@ and scans up to 4,096 entries and 128 directories.
 Use `stat` for metadata and `entries` for a paginated directory listing,
 including hidden files and empty folders. Each request checks live access.
 The host checks names across the full provider cursor in batches. A partial
-cursor cannot establish uniqueness and yields an incomplete result. A local
-directory with an unchanged identity and change times can reuse a bounded
-sorted window for 15 seconds. Reads support a single byte range when the
-opened descriptor reports a length. Otherwise a full read streams to EOF
-and a range request returns `416`. Local regular files expose an opaque
-`X-Okou-File-Version` based on the open descriptor. With `fileVersion`,
-use `expectedVersion` for later ranges and saves. Provider streams without
-a local version omit the header and reject version-bound reads. File
-metadata reports read-only access when either the selection or the
-document's write flag disallows editing.
+cursor cannot establish uniqueness and yields an incomplete result. Reads
+support a single byte range when the opened descriptor reports a length.
+Otherwise a full read streams to EOF and a range request returns `416`. Local
+regular files expose an opaque `X-Okou-File-Version` based on `Os.fstat` on
+the open descriptor. With `fileVersion`, use `expectedVersion` for later
+ranges and saves. Provider streams without a local version omit the header
+and reject version-bound reads. File metadata reports read-only access when
+either the selection or the document's write flag disallows editing.
 
-Read and write access allows atomic uploads, creating directories, moving
-entries between writable selections on the same filesystem, renaming and
-deleting. Creation of missing parents, recursive deletion and replacement
-of regular files on rename each require an explicit request. Tree operations
-can stop after partial progress. A failure after a confirmed change
-includes `error.partial: true`. Recursive removal preserves reserved
-upload files and distinguishes a live transfer from a staging conflict.
-Check each affected selection's persisted grant once at the start of the
-request, including both selections for a move. Selection changes cancel
-affected transfers. Check each child's delete flag during recursive removal.
-Changes require a writable directory descriptor from Android local storage.
-Other locations display the read-only reason. The host has no shell. See the
-[V3 file service](../docs/node-tunnel-protocol.md#svcfs) for feature negotiation.
+Read and write access is enabled whenever the persisted SAF grant includes
+write permission and the selected root advertises `FLAG_DIR_SUPPORTS_CREATE`.
+Writes operate directly through SAF without requesting all-files access or
+pinning POSIX directory descriptors: single-file uploads and large tree files
+stage in app-private cache so cancelled or revoked transfers never truncate
+existing files or leave temporary files in user folders, and commits create
+exact-named SAF documents (guarding against provider ` (1)` collision renames
+and MIME extension drift) or overwrite existing files in place (`wt`, or `rw`
+with `Os.fstat` verification before truncation when `expectedVersion` is set).
+Directory creation (`mkdir`), deletion (`remove`, checking that directories
+are empty before non-recursive `deleteDocument`), same-tree rename/move
+(`rename` with `overwrite=false`), and `POST /v1/fs/tree` uploads all use SAF.
+Android omits `renameOverwrite` from `fsFeatures` and returns `501` for
+`rename(overwrite=true)` and cross-tree moves. Creation of missing parents and
+recursive deletion each require an explicit request; failures after a
+confirmed change report `error.partial: true`. Each request checks the
+persisted grant once at startup, selection changes cancel affected transfers,
+and recursive removal verifies each child's delete flag. The host has no
+shell. See the [V3 file service](../docs/node-tunnel-protocol.md#svcfs) for
+feature negotiation.
 
 On hardware, verify the picker, persisted grants, removal from another
-workspace and renewal after revocation. On a writable local volume, check
-that cancelling a PUT preserves the previous file, and that a completed
-PUT creates or replaces it atomically. Save with the version from a read
-and compare the returned version with the next read. Reuse the old
-`expectedVersion` for a range and another PUT. Both should return `412`
-and preserve the first save. Also check that `If-None-Match: *` never
-replaces an existing file. Change a file during a search.
-The search should finish without a permission error. A new search from
-both home and the mount should reflect the change. Exercise a read-only
-provider and removable storage, including unmounting during a transfer.
+workspace and renewal after revocation. On a writable shared folder, verify
+that cancelling or revoking a PUT preserves the previous file with no temp
+files left behind, and that completed PUTs handle extensionless files
+(`Makefile`), dotfiles (`.gitignore`), and overwrites cleanly. Save with the
+version from a read and compare the returned version with the next read. Reuse
+the old `expectedVersion` for a range and another PUT; both should return
+`412` and preserve the first save. Also check that `If-None-Match: *` never
+replaces an existing file, `remove` refuses non-empty directories unless
+`recursive=true`, and repeat `tree` uploads skip rewriting unchanged files.
+Change a file during a search; the search should finish without a permission
+error and a new search from both home and the mount should reflect the change.
+Exercise a read-only provider and removable storage, including unmounting
+during a transfer.
 
 Before distribution, verify cutoff enforcement at native request
 and stream boundaries, sleep and network transitions, power and data costs

@@ -90,6 +90,7 @@ internal class PhoneFilesPageTest : PhoneFileFixture() {
 
     @Test
     fun folderDetailsExplainReadOnlyAccessAndAllowRemovalWhileOffline() {
+        rootSupportsCreate = false
         installProvider()
         val phone = PhoneFolders({ context }, "test-ui")
         runBlocking { phone.add(phone.inspectSelection(tree, flags, null), false) }
@@ -115,7 +116,7 @@ internal class PhoneFilesPageTest : PhoneFileFixture() {
         }
         compose.onNodeWithText("Offline").assertExists()
         compose.onNodeWithText("Projects").performScrollTo().performClick()
-        compose.onNodeWithText("This location can’t replace files safely.").assertExists()
+        compose.onNodeWithText("This location only allows reading.").assertExists()
         compose.onNodeWithText("Remove folder").performClick()
         compose
             .onNodeWithText("Your files will stay on this phone.", substring = true)
@@ -162,7 +163,7 @@ internal class PhoneFilesTest : PhoneFileFixture() {
         val phone = owner("one")
         val other = owner("two")
         val pick = phone.inspectSelection(tree, flags, null)
-        assertEquals(FolderMode.NoAtomicWrite, pick.entry.mode)
+        assertEquals(FolderMode.Writable, pick.entry.mode)
         assertTrue(phone.resolver.persistedUriPermissions.isEmpty())
         phone.add(pick, true)
         other.refresh()
@@ -498,7 +499,7 @@ internal class PhoneFilesTest : PhoneFileFixture() {
         val phone =
             PhoneFolders({ context }, "one", StandardTestDispatcher(testScheduler)) { store }
         val selection = phone.inspectSelection(tree, flags, null)
-        phone.add(selection, false)
+        phone.add(selection, true)
         val mount = selection.entry.folder.mount
         val path = "/$mount/Reports/note.txt"
         phone.activate(Long.MAX_VALUE)

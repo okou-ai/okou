@@ -3,9 +3,8 @@ package ai.okou.android.remotedevices
 import android.os.ParcelFileDescriptor
 import android.system.OsConstants
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.attribute.FileTime
-import java.time.Instant
+import java.io.FileNotFoundException
+import java.nio.file.FileAlreadyExistsException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -18,23 +17,23 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 
-/** Publish under SAF-resolved local directories or their exclusively created children. */
+/** Publish an incoming tree transfer directly over SAF documents and private cache staging. */
 internal class PhoneTreeTarget(
     private val tree: DocumentTree,
     private val relative: List<String>,
+    private val cache: () -> File,
     private val checkActive: () -> Unit,
-    private val commit: (() -> Unit) -> Unit,
+    private val withTargetLock: (String, () -> Unit) -> Unit,
+    private val guard: (() -> Unit) -> Unit,
+    private val markChanged: () -> Unit,
 ) : AutoCloseable {
     private class Directory(
-        val document: PhoneDocument?,
+        var document: PhoneDocument?,
         val budget: TreeNameBudget = TreeNameBudget(),
         val createdIn: Pair<Directory, String>? = null,
     ) {
-        var identity: Pair<Long, Long>? = null
-        var handle: PhoneDirectory? = null
         var entries: Map<String, PhoneDocument>? = null
         val names = mutableSetOf<String>()
     }
@@ -43,8 +42,7 @@ internal class PhoneTreeTarget(
         val parent: Directory,
         val name: String,
         val current: PhoneDocument?,
-        val version: JsonObject?,
-        val time: FileTime,
+        var basisVersion: String? = null,
     )
 
     private val parentDocument = tree.resolve(relative.dropLast(1))
@@ -52,10 +50,10 @@ internal class PhoneTreeTarget(
     private val stack = ArrayDeque<Directory>()
     private val files = mutableListOf<Target>()
     private val empty = mutableListOf<Directory>()
-    private var current: Directory? = null
-    private var large: AtomicPhoneWrite? = null
+    @Volatile private var large: StagedFile? = null
     private var data: ByteArray? = null
     private var first = true
+
     // Only one name is needed outside the offered tree. Do not index the entire parent.
     private val root =
         if (relative.isEmpty()) parentDocument
@@ -68,59 +66,6 @@ internal class PhoneTreeTarget(
             if (relative.isEmpty()) base else Directory(root)
         } else null
 
-    // Keep the destination directory (or the parent of a file or missing root) open
-    // across offers. Closing it would allow a replacement to reuse its inode.
-    private val anchorDirectory = rootDirectory ?: base
-    private val anchor =
-        tree.localDirectory(checkNotNull(anchorDirectory.document))
-            ?: throw FileOperationFailure(501)
-    private val initial =
-        try {
-            if (rootDirectory == null) version(base, relative.last(), root) else null
-        } catch (failure: Throwable) {
-            anchor.close()
-            throw failure
-        }
-
-    // Keep additional descriptors only for the active path, never for every sibling.
-    private fun pin(dir: Directory, create: Boolean = false): PhoneDirectory {
-        dir.handle?.let {
-            release(dir)
-            return it
-        }
-        val handle =
-            if (dir.document != null) {
-                release()
-                if (dir === anchorDirectory) return anchor
-                tree.localDirectory(dir.document) ?: throw FileOperationFailure(501)
-            } else {
-                val (parent, name) = checkNotNull(dir.createdIn)
-                val pinned = pin(parent, create)
-                if (dir.identity == null) {
-                    check(create)
-                    createDirectory(pinned, name)
-                }
-                pinned.pinChild(name)
-            }
-        if (dir.identity != null && dir.identity != handle.identity) {
-            handle.close()
-            throw FileOperationFailure(409, "directory_changed")
-        }
-        dir.identity = handle.identity
-        dir.handle = handle
-        current = dir
-        return handle
-    }
-
-    private fun release(keep: Directory? = null) {
-        while (current !== keep) {
-            val dir = checkNotNull(current)
-            current = dir.createdIn?.first
-            dir.handle?.close()
-            dir.handle = null
-        }
-    }
-
     private fun find(dir: Directory, name: String): PhoneDocument? {
         val parent = dir.document ?: return null
         val entries =
@@ -129,27 +74,30 @@ internal class PhoneTreeTarget(
         return entries[name]
     }
 
-    private fun version(dir: Directory, name: String, doc: PhoneDocument?): JsonObject? {
-        if (dir.document == null && dir.identity == null) return null
-        val target = File(pin(dir).path, name)
-        val stat =
-            tree.inspectDestination(doc, target, PhoneMove.Upload(doc != null, null)) ?: return null
-        val version = fileVersion(stat) ?: throw FileOperationFailure(501)
-        val readBits = OsConstants.S_IRUSR or OsConstants.S_IRGRP or OsConstants.S_IROTH
-        val writeBits = OsConstants.S_IWUSR or OsConstants.S_IWGRP or OsConstants.S_IWOTH
+    private fun version(doc: PhoneDocument?): JsonObject? {
+        if (doc == null) return null
+        if (doc.directory) throw FileOperationFailure(400, "is_directory")
+        val size = doc.size
+        val modifiedMs = doc.modifiedAt
+        val mtime = if (modifiedMs != null) Math.floorDiv(modifiedMs, 1000L) else 0L
+        val mtimeNs = if (modifiedMs != null) Math.floorMod(modifiedMs, 1000L) * 1_000_000L else 0L
         return buildJsonObject {
-            for ((key, value) in version) put(key, value)
-            put("readable", stat.st_mode and readBits != 0)
-            put("writable", doc?.supportsWrite == true && stat.st_mode and writeBits != 0)
-            put("singleLink", stat.st_nlink == 1L)
+            put("dev", 0L)
+            put("ino", 0L)
+            put("size", size ?: Long.MAX_VALUE)
+            put("mtime", mtime)
+            put("mtime_ns", mtimeNs)
+            put("ctime", 0L)
+            put("ctime_ns", 0L)
+            put("readable", size != null)
+            put("writable", doc.supportsWrite)
+            put("singleLink", true)
         }
     }
 
     @Synchronized
     fun prepare(entries: JsonArray) = buildJsonObject {
         checkActive()
-        anchor.verifyLocation()
-        current?.handle?.verifyLocation()
         val versions = buildJsonArray {
             for (entry in entries) {
                 checkActive()
@@ -189,21 +137,12 @@ internal class PhoneTreeTarget(
                         if (existing == null) Directory(null, parent.budget.child(), parent to name)
                         else if (isRoot && rootDirectory != null) rootDirectory
                         else Directory(existing, parent.budget.child())
-                    if (existing != null) pin(dir)
                     stack.addLast(dir)
                 } else {
                     if (existing?.directory == true) throw FileOperationFailure(400, "is_directory")
-                    val version = if (isRoot) initial else version(parent, name, existing)
-                    val attrs = row[1].jsonArray
-                    val time =
-                        FileTime.from(
-                            Instant.ofEpochSecond(
-                                attrs[1].jsonPrimitive.long,
-                                attrs[2].jsonPrimitive.long,
-                            ),
-                        )
-                    files.add(Target(parent, name, existing, version, time))
-                    add(version ?: JsonNull)
+                    val existingVersion = version(existing)
+                    files.add(Target(parent, name, existing))
+                    add(existingVersion ?: JsonNull)
                 }
             }
         }
@@ -213,21 +152,57 @@ internal class PhoneTreeTarget(
     fun open(index: Int) =
         ParcelFileDescriptor.AutoCloseInputStream(tree.open(checkNotNull(files[index].current)))
 
-    // Only a large file needs a stage while waiting for commit. Its final parent can
-    // still be absent, so keep it on the same mount in the existing root parent.
+    /** Open the SAF file descriptor for Rust delta reads, transferring ownership via detachFd(). */
+    @Synchronized
+    fun openBasis(index: Int): Int {
+        checkActive()
+        val target = files[index]
+        val doc = target.current ?: return -1
+        val expectedSize = doc.size ?: return -1
+        val descriptor =
+            try {
+                tree.open(doc)
+            } catch (_: SecurityException) {
+                checkActive()
+                return -1
+            } catch (_: FileNotFoundException) {
+                throw FileOperationFailure(412, "version_mismatch")
+            }
+        try {
+            val stat = statDescriptor(descriptor)
+            if (stat == null || !OsConstants.S_ISREG(stat.st_mode)) {
+                descriptor.close()
+                return -1
+            }
+            if (stat.st_size != expectedSize) {
+                descriptor.close()
+                throw FileOperationFailure(412, "version_mismatch")
+            }
+            val token = fileVersionToken(stat)
+            val recorded = target.basisVersion
+            if (recorded != null && recorded != token) {
+                descriptor.close()
+                throw FileOperationFailure(412, "version_mismatch")
+            }
+            target.basisVersion = token
+            return descriptor.detachFd()
+        } catch (failure: Throwable) {
+            try {
+                descriptor.close()
+            } catch (_: Exception) {
+                // Best-effort close on failure.
+            }
+            throw failure
+        }
+    }
+
+    // Large files (> 8 MiB) stage in private cache so cancelled streams never touch user storage.
     @Synchronized
     fun stage(index: Int) {
         checkActive()
-        anchor.verifyLocation()
-        large = AtomicPhoneWrite(File(anchor.path, files[index].name))
-    }
-
-    @Synchronized
-    fun basis(index: Int): JsonObject {
-        checkActive()
-        val file = files[index]
-        requireNotNull(file.version)
-        return buildJsonObject { put("path", File(pin(file.parent).path, file.name).path) }
+        require(index in files.indices)
+        large?.close()
+        large = StagedFile(cache())
     }
 
     @Synchronized
@@ -237,96 +212,165 @@ internal class PhoneTreeTarget(
         if (stage == null) data = chunk else stage.append(chunk)
     }
 
-    private fun createDirectory(parent: PhoneDirectory, name: String) {
-        commit {
-            parent.verifyLocation()
-            Files.createDirectory(File(parent.path, name).toPath())
+    private fun ensureDirectory(dir: Directory): PhoneDocument {
+        dir.document?.let {
+            return it
         }
+        val (parent, name) = checkNotNull(dir.createdIn)
+        val parentDoc = ensureDirectory(parent)
+        var resolved: PhoneDocument? = null
+        guard {
+            try {
+                resolved = tree.createDocument(parentDoc, name, directory = true)
+                markChanged()
+            } catch (exists: FileAlreadyExistsException) {
+                val existing = tree.child(parentDoc, name) ?: throw exists
+                if (!existing.directory) throw FileOperationFailure(400, "not_directory")
+                resolved = existing
+            }
+        }
+        return checkNotNull(resolved).also { dir.document = it }
     }
 
     private fun publishEmptyDirectories() {
         for (dir in empty) {
             checkActive()
-            if (dir.document != null) pin(dir).verifyLocation()
+            val existing = dir.document
+            if (existing != null) {
+                val current = tree.existingDocument(existing.uri)
+                if (current == null || !current.directory)
+                    throw FileOperationFailure(409, "directory_changed")
+            }
         }
         for (dir in empty) {
-            val (parent, name) = dir.createdIn ?: continue
-            createDirectory(pin(parent, create = true), name)
+            if (dir.createdIn == null) continue
+            ensureDirectory(dir)
         }
         empty.clear()
     }
 
-    @Synchronized
+    private fun queryExisting(doc: PhoneDocument, name: String): PhoneDocument? =
+        tree.existingDocument(doc.uri)?.takeIf { it.name == name }
+
+    private fun verifyUnchanged(target: Target) {
+        val expected = target.current ?: throw FileOperationFailure(412, "version_mismatch")
+        val current = queryExisting(expected, target.name)
+        if (current == null || current.directory)
+            throw FileOperationFailure(412, "version_mismatch")
+        val expectedToken = target.basisVersion
+        if (expectedToken != null) {
+            val actualToken =
+                try {
+                    tree.open(current).use(::readFileVersion)
+                } catch (_: FileNotFoundException) {
+                    throw FileOperationFailure(412, "version_mismatch")
+                }
+            if (actualToken != expectedToken) throw FileOperationFailure(412, "version_mismatch")
+        } else if (current.size != expected.size || current.modifiedAt != expected.modifiedAt) {
+            throw FileOperationFailure(412, "version_mismatch")
+        }
+    }
+
     fun publish(request: JsonObject) {
         checkActive()
-        anchor.verifyLocation()
         val copies = request.getValue("copies").jsonArray
         val skips = request.getValue("skips").jsonArray
         val touches = request.getValue("touches").jsonArray
         val last = request.getValue("last").jsonPrimitive.boolean
-        // A retained descriptor still resolves the old children after a directory move.
-        // Reopened parents compare identities in pin(). Writes verify location at publication.
-        if (skips.isNotEmpty()) current?.handle?.verifyLocation()
-        // A skip is valid only while the original local revision is still present.
-        for (index in skips) {
-            val target = files[index.jsonPrimitive.int]
-            if (
-                target.version != null &&
-                    version(target.parent, target.name, target.current) != target.version
-            )
-                throw FileOperationFailure(412)
-        }
-        if (last) publishEmptyDirectories()
-        for (index in touches) {
-            val target = files[index.jsonPrimitive.int]
-            val parent = pin(target.parent)
-            val path = File(parent.path, target.name).path.encodeToByteArray()
-            val expected = checkNotNull(target.version).toString().encodeToByteArray()
-            val time = target.time.toInstant()
-            commit {
-                parent.verifyLocation()
-                val status = NodeTransport.touchFile(path, expected, time.epochSecond, time.nano)
-                if (status != 204) throw FileOperationFailure(status)
-            }
-        }
         val stage = large
-        var offset = 0
-        for (copy in copies) {
-            checkActive()
-            val fields = copy.jsonArray
-            val target = files[fields[0].jsonPrimitive.int]
-            val expected = fields[2].jsonPrimitive.contentOrNull
-            val mode = PhoneMove.Upload(expected != null, expected)
-            val parent = pin(target.parent, create = true)
-            val destination = File(parent.path, target.name)
-            (stage ?: AtomicPhoneWrite(destination)).use { write ->
-                if (stage == null) {
-                    val count = fields[1].jsonPrimitive.int
-                    write.append(checkNotNull(data), offset, count)
-                    offset += count
-                }
-                write.finish(target.time)
-                commit {
-                    if (stage != null && parent !== anchor) anchor.verifyLocation()
-                    parent.verifyLocation()
-                    write.commit { source, _ ->
-                        val _ = parent.move(source, destination, mode)
+        val packed = data
+        try {
+            // A skip or unchanged touch is valid only while the original revision is still present.
+            for (index in skips) {
+                checkActive()
+                val target = files[index.jsonPrimitive.int]
+                if (target.current != null) verifyUnchanged(target)
+            }
+            if (last) publishEmptyDirectories()
+            for (index in touches) {
+                checkActive()
+                // SAF cannot reliably set COLUMN_LAST_MODIFIED; verify unchanged and skip rewrite.
+                verifyUnchanged(files[index.jsonPrimitive.int])
+            }
+            var offset = 0
+            for (copy in copies) {
+                checkActive()
+                val fields = copy.jsonArray
+                val target = files[fields[0].jsonPrimitive.int]
+                val count = fields[1].jsonPrimitive.int
+                val overwrite = fields[2].jsonPrimitive.contentOrNull != null
+                val parentDoc = ensureDirectory(target.parent)
+                withTargetLock("${parentDoc.uri}:${target.name}") {
+                    var descriptor: ParcelFileDescriptor? = null
+                    guard {
+                        if (!overwrite) {
+                            val created =
+                                tree.createDocument(parentDoc, target.name, directory = false)
+                            markChanged()
+                            descriptor = tree.openWrite(created.uri, "wt")
+                        } else {
+                            val expected =
+                                target.current
+                                    ?: throw FileOperationFailure(412, "version_mismatch")
+                            val existing =
+                                queryExisting(expected, target.name)
+                                    ?: throw FileOperationFailure(412, "version_mismatch")
+                            if (existing.directory) throw FileOperationFailure(400, "is_directory")
+                            if (!existing.supportsWrite) throw SecurityException()
+                            val expectedToken = target.basisVersion
+                            if (expectedToken != null) {
+                                val rw = tree.openWrite(existing.uri, "rw")
+                                try {
+                                    if (readFileVersion(rw) != expectedToken)
+                                        throw FileOperationFailure(412, "version_mismatch")
+                                    truncateDescriptor(rw)
+                                    markChanged()
+                                    descriptor = rw
+                                } catch (error: Throwable) {
+                                    try {
+                                        rw.close()
+                                    } catch (_: Exception) {
+                                        // Best-effort close on failure.
+                                    }
+                                    throw error
+                                }
+                            } else {
+                                if (
+                                    existing.size != expected.size ||
+                                        existing.modifiedAt != expected.modifiedAt
+                                )
+                                    throw FileOperationFailure(412, "version_mismatch")
+                                descriptor = tree.openWrite(existing.uri, "wt")
+                                markChanged()
+                            }
+                        }
+                    }
+                    checkNotNull(descriptor).use { out ->
+                        if (stage != null) stage.copyTo(out, checkActive)
+                        else
+                            writeBytesToDescriptor(
+                                out,
+                                checkNotNull(packed),
+                                offset,
+                                count,
+                                checkActive,
+                            )
                     }
                 }
+                if (stage == null) offset += count
             }
-        }
-        data = null
-        large = null
-        if (last) {
-            // A newly created root also needs to stay pinned while the walk continues.
-            release(stack.lastOrNull { it.handle != null })
-            files.clear()
+            if (last) files.clear()
+        } finally {
+            stage?.close()
+            large = null
+            data = null
         }
     }
 
-    @Synchronized
     override fun close() {
-        anchor.use { large.use { release() } }
+        val stage = large
+        large = null
         data = null
+        stage?.close()
     }
 }

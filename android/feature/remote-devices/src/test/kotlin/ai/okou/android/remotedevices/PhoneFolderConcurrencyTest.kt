@@ -22,7 +22,24 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
 import org.robolectric.shadow.api.Shadow
+
+@Implements(CancellationSignal::class)
+class ObservingCancellationSignal {
+    @RealObject private lateinit var signal: CancellationSignal
+
+    @Implementation
+    fun __constructor__() {
+        lastSignal = signal
+    }
+
+    companion object {
+        @Volatile var lastSignal: CancellationSignal? = null
+    }
+}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-mdpi")
@@ -54,22 +71,8 @@ internal class PhoneFolderConcurrencyTest : PhoneFileFixture() {
 
     private val root = DocumentsContract.buildTreeDocumentUri(localAuthority, "r")
     private val second = DocumentsContract.buildTreeDocumentUri(localAuthority, "second")
-    private var onPin: (CancellationSignal) -> Unit = {}
 
-    private fun FolderStore.owner(key: String) =
-        PhoneFolders(
-            { context },
-            key,
-            pinDirectory = { _, _, signal ->
-                onPin(signal)
-                val dir = context.cacheDir
-                PhoneDirectory(dir, 1L to 1L, AutoCloseable {}, { dir.path }) { _, _, _ ->
-                    error("Unexpected file change")
-                }
-            },
-        ) {
-            this
-        }
+    private fun FolderStore.owner(key: String) = PhoneFolders({ context }, key) { this }
 
     @Test
     @Config(shadows = [CountingDocumentResolver::class])
@@ -399,18 +402,19 @@ internal class PhoneFolderConcurrencyTest : PhoneFileFixture() {
     }
 
     @Test
+    @Config(shadows = [ObservingCancellationSignal::class])
     fun cancellationReachesTheProviderAndKeepsTheLastConfirmedAccess() = runTest {
         installProvider(localRoot = context.cacheDir)
         val phone = store().owner("one")
         val mount = phone.addReadOnly(root)
         val confirmed = phone.state.value
-        suspend fun cancelDuringPin(operation: suspend () -> Unit) {
+        suspend fun cancelDuringQuery(operation: suspend () -> Unit) {
             val gate = ProviderGate()
             lateinit var observed: CancellationSignal
-            onPin = { signal ->
-                observed = signal
+            onDocumentQuery = {
+                observed = checkNotNull(ObservingCancellationSignal.lastSignal)
                 gate.blockOnce()
-                signal.throwIfCanceled()
+                observed.throwIfCanceled()
             }
             val job = launch { operation() }
             gate.whileBlocked {
@@ -420,10 +424,10 @@ internal class PhoneFolderConcurrencyTest : PhoneFileFixture() {
             job.join()
             assertEquals(confirmed, phone.state.value)
         }
-        cancelDuringPin { phone.inspectSelection(second, flags, null) }
-        cancelDuringPin { phone.refresh() }
-        cancelDuringPin { phone.setReadOnly(mount, false) }
-        onPin = {}
+        cancelDuringQuery { phone.inspectSelection(second, flags, null) }
+        cancelDuringQuery { phone.refresh() }
+        cancelDuringQuery { phone.setReadOnly(mount, false) }
+        onDocumentQuery = null
         phone.refresh()
         assertFalse(phone.selectedFolder(mount, false).writable)
     }
@@ -456,7 +460,7 @@ internal class PhoneFolderConcurrencyTest : PhoneFileFixture() {
         suspend fun confirm(restoring: String?): String {
             val picked = phone.inspectSelection(tree, flags, restoring)
             onRootQuery = { fail("Unexpected lookup during confirmation") }
-            phone.add(picked, true)
+            phone.add(picked, false)
             onRootQuery = null
             assertEquals(picked.entry, phone.readableEntries().single())
             return picked.entry.folder.mount

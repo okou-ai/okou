@@ -79,13 +79,13 @@ otherwise. A settings visit leaves the session deadline and access untouched.
   authorized agent can only use these folders when the phone is online.
   Selecting a folder grants no chat access by itself.
 - Offer `Read only` at confirmation and in folder details. Default to read and
-  write when storage supports safe file replacement; explain that agents can
-  read, edit, and replace files, create and rename files and folders, move them
-  between writable selections on the same storage, and permanently delete
-  folders with their contents. When storage does not support writable access,
-  show a locked `Read only` row with the reason. Enabling `Read only` stops
-  pending changes while leaving reads available. Show ongoing reads and writes
-  on the folder and in its sheet.
+  write when Android grants write permission and the folder supports creating
+  entries; explain that agents can read, edit, and replace files, create,
+  rename, and move files and folders within the shared folder, and permanently
+  delete folders with their contents. When storage only allows reading, show a
+  locked `Read only` row with the reason. Enabling `Read only` stops pending
+  changes while leaving reads available. Show ongoing reads and writes on the
+  folder and in its sheet.
 - Keep an inaccessible folder in the list. For lost permission, `Select again`
   requires the original folder and retains the read-only choice. For temporary
   storage failures, offer `Retry`. `Remove folder` works offline and with lost

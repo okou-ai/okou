@@ -21,7 +21,6 @@ struct Documents {
     length: Option<u64>,
     version: Option<Value>,
     commit_error: Option<(u16, Conflict)>,
-    independent_mounts: Vec<String>,
     selected: Mutex<Option<(u64, u64)>>,
 }
 
@@ -122,7 +121,6 @@ impl Operation for Documents {
                 return Ok(Opened {
                     status: 200,
                     changed: true,
-                    independent_mounts: self.independent_mounts.clone(),
                     version: Some("saved".into()),
                     ..Default::default()
                 });
@@ -198,6 +196,9 @@ impl Operation for Documents {
         self.written.lock().unwrap().extend_from_slice(data);
         self.received.notify_one();
         Ok(200)
+    }
+    fn open_basis(&self, _index: usize) -> files::Result<Option<std::fs::File>> {
+        Ok(None)
     }
 }
 
@@ -321,27 +322,23 @@ async fn file_changes_refresh_home_and_mounted_search_without_a_grant_change() {
 }
 
 #[tokio::test]
-async fn upload_preserves_only_authorized_independent_mounts() {
-    let docs = Arc::new(Documents {
-        independent_mounts: vec!["f2".into()],
-        ..Default::default()
-    });
+async fn upload_invalidates_cached_search_and_directory_pages() {
+    let docs = Arc::new(Documents::default());
     let search = "GET /v1/fs/search?workspace=/f2/work&q=note HTTP/1.1\r\n\r\n";
     assert!(exchange(&docs, search, u64::MAX).await.contains("note"));
-    let mut continuations = Vec::new();
-    for path in ["~/f2/work", "/f20"] {
-        let route = format!("GET /v1/fs/entries?path={path}&limit=1");
-        docs.batches.lock().unwrap().push_back(json!({
-            "entries":[
-                {"name":"a","path":format!("{path}/a"),"kind":"file","readOnly":false},
-                {"name":"b","path":format!("{path}/b"),"kind":"file","readOnly":false}
-            ],"incomplete":false,"directory":path
-        }));
-        let first = exchange(&docs, &format!("{route} HTTP/1.1\r\n\r\n"), u64::MAX).await;
-        let page: Value = serde_json::from_str(first.split_once("\r\n\r\n").unwrap().1).unwrap();
-        let cursor = page["nextCursor"].as_str().unwrap();
-        continuations.push(format!("{route}&cursor={cursor} HTTP/1.1\r\n\r\n"));
-    }
+    assert_eq!(*docs.directory_reads.lock().unwrap(), 1);
+    let route = "GET /v1/fs/entries?path=~/f2/work&limit=1";
+    docs.batches.lock().unwrap().push_back(json!({
+        "entries":[
+            {"name":"a","path":"~/f2/work/a","kind":"file","readOnly":false},
+            {"name":"b","path":"~/f2/work/b","kind":"file","readOnly":false}
+        ],"incomplete":false,"directory":"~/f2/work"
+    }));
+    let first = exchange(&docs, &format!("{route} HTTP/1.1\r\n\r\n"), u64::MAX).await;
+    let page: Value = serde_json::from_str(first.split_once("\r\n\r\n").unwrap().1).unwrap();
+    let cursor = page["nextCursor"].as_str().unwrap();
+    let continuation = format!("{route}&cursor={cursor} HTTP/1.1\r\n\r\n");
+
     let put = "PUT /v1/fs/write?path=/f1/new HTTP/1.1\r\nContent-Length: 0\r\n\r\n";
     assert!(
         exchange(&docs, put, u64::MAX)
@@ -349,24 +346,32 @@ async fn upload_preserves_only_authorized_independent_mounts() {
             .starts_with("HTTP/1.1 204")
     );
     assert!(exchange(&docs, search, u64::MAX).await.contains("note"));
-    assert_eq!(*docs.directory_reads.lock().unwrap(), 1);
-    *docs.deny_search.lock().unwrap() = true;
-    assert!(
-        exchange(&docs, search, u64::MAX)
-            .await
-            .starts_with("HTTP/1.1 403")
-    );
+    assert_eq!(*docs.directory_reads.lock().unwrap(), 2);
 
-    for (path, request) in ["~/f2/work", "/f20"].into_iter().zip(continuations) {
-        docs.batches.lock().unwrap().push_back(json!({
-            "entries":[],"incomplete":false,"directory":path
-        }));
-        let reply = exchange(&docs, &request, u64::MAX).await;
-        if path == "/f20" {
-            assert!(reply.contains("stale_cursor"));
-        } else {
-            assert!(reply.contains("/f2/work/b"));
-        }
+    docs.batches.lock().unwrap().push_back(json!({
+        "entries":[],"incomplete":false,"directory":"~/f2/work"
+    }));
+    let reply = exchange(&docs, &continuation, u64::MAX).await;
+    assert!(reply.contains("stale_cursor"));
+}
+
+#[test]
+fn android_files_handler_advertises_tree_and_omits_rename_overwrite() {
+    assert!(!JavaObject::supports_feature_name("renameOverwrite"));
+    for feature in [
+        "stat",
+        "entries",
+        "mkdir",
+        "remove",
+        "rename",
+        "writeNoOverwrite",
+        "writeConditional",
+        "fileVersion",
+        "mkdirParents",
+        "removeRecursive",
+        "tree",
+    ] {
+        assert!(JavaObject::supports_feature_name(feature), "{feature}");
     }
 }
 
