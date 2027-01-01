@@ -1958,6 +1958,14 @@ fn packed_reuse_scales_with_bytes_and_available_cores() {
     assert_eq!(budget.cpu_workers(8, 128 * 1024 - 1), 1);
     assert_eq!(budget.cpu_workers(8, 128 * 1024), 4);
     assert_eq!(budget.cpu_workers(256, 0), 1);
+
+    // Tags do not increase the count for either payload threshold.
+    let sizes = [0, 0, 0, 0, 0, 0, 0, 1024 * 1024];
+    assert_eq!(budget.payload_workers(sizes.into_iter()), 1);
+    let sizes = [0, 0, 0, 0, 0, 0, 64 * 1024, 64 * 1024];
+    assert_eq!(budget.payload_workers(sizes.into_iter()), 1);
+    let sizes = [0, 0, 0, 0, 0, 0, 512 * 1024, 512 * 1024];
+    assert_eq!(budget.payload_workers(sizes.into_iter()), 2);
     for (cores, touch, write) in [(1, 1, 1), (2, 2, 1), (4, 4, 3), (8, 4, 4)] {
         let budget = ReuseBudget(cores);
         assert_eq!(

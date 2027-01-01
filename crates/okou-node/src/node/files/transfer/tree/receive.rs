@@ -1,8 +1,8 @@
 use super::{
     Conflict, Entry, Error, FD_POOL, HeldFd, LeafArena, LeafRef, MAX_DEPTH, ManifestDecoder,
-    Requests, ReuseBudget, Stats, TransferError, VERIFY_DIRFD_THRESHOLD, WRITEBACK_GROUP, block, check_location,
-    check_name, data_batches, delta, file_weight, files, frame, native, open_verify_dir,
-    partition_by_weight, run_shards, stream,
+    Requests, ReuseBudget, Stats, TransferError, VERIFY_DIRFD_THRESHOLD, WRITEBACK_GROUP, block,
+    check_location, check_name, data_batches, delta, file_weight, files, frame, native,
+    open_verify_dir, partition_by_weight, payload_weight, run_shards, stream,
 };
 use crate::node::files::local::FileVersion;
 use crate::node::files::native::WriteDirectory;
@@ -1750,17 +1750,18 @@ async fn apply_packed_reuse(
             Literal(&'a [u8]),
         }
 
+        fn write_bytes((file, entry): &(CopyFile, ParsedEntry<'_>)) -> usize {
+            match entry {
+                ParsedEntry::Touch => 0,
+                _ => file.size as usize,
+            }
+        }
+
         fn apply_shard(
             items: Vec<(CopyFile, ParsedEntry<'_>)>,
             cancelled: &CancellationToken,
         ) -> files::Result<Vec<BufferedOp>> {
-            let planned_bytes: usize = items
-                .iter()
-                .filter_map(|(file, entry)| match entry {
-                    ParsedEntry::Touch => None,
-                    _ => Some(file.size as usize),
-                })
-                .sum();
+            let planned_bytes = items.iter().map(write_bytes).sum();
             let mut buf = Vec::with_capacity(planned_bytes);
             let mut writes = Vec::with_capacity(items.len());
             let mut files_out = Vec::with_capacity(items.len());
@@ -1867,7 +1868,6 @@ async fn apply_packed_reuse(
         };
         let mut sigs_iter = sigs.into_iter().zip(basis_ranges);
         let mut parsed = Vec::with_capacity(batch.len());
-        let mut write_bytes = 0u64;
         for file in batch {
             native::check_active(cancelled)?;
             let entry = if file.reuse {
@@ -1889,29 +1889,21 @@ async fn apply_packed_reuse(
                         if old.st_nlink == 1 {
                             ParsedEntry::Touch
                         } else {
-                            write_bytes += file.size;
                             ParsedEntry::HardlinkUnchanged { cached }
                         }
                     }
-                    delta::Packed::Delta { ops, digest } => {
-                        write_bytes += file.size;
-                        ParsedEntry::Delta {
-                            sig,
-                            cached,
-                            ops,
-                            digest,
-                        }
-                    }
-                    delta::Packed::Literal(raw) => {
-                        write_bytes += file.size;
-                        ParsedEntry::Literal(raw)
-                    }
+                    delta::Packed::Delta { ops, digest } => ParsedEntry::Delta {
+                        sig,
+                        cached,
+                        ops,
+                        digest,
+                    },
+                    delta::Packed::Literal(raw) => ParsedEntry::Literal(raw),
                 }
             } else {
                 let len = usize::try_from(file.size)
                     .map_err(|_| Error::BadRequest("Invalid target file size"))?;
                 let raw = delta::take_bytes(&mut cursor, len)?;
-                write_bytes += file.size;
                 ParsedEntry::Literal(raw)
             };
             parsed.push((file, entry));
@@ -1920,17 +1912,13 @@ async fn apply_packed_reuse(
             return Err(Error::BadRequest("Trailing bytes in packed reuse batch"));
         }
 
-        let (workers, _lease) =
-            FD_POOL.reuse_workers(budget.cpu_workers(parsed.len(), write_bytes));
+        let requested = budget.payload_workers(parsed.iter().map(write_bytes));
+        let (workers, _lease) = FD_POOL.reuse_workers(requested);
         let ops = if workers == 1 {
             apply_shard(parsed, cancelled)?
         } else {
-            let ranges = partition_by_weight(&parsed, workers, |(file, entry)| {
-                file_weight(match entry {
-                    ParsedEntry::Touch => 0,
-                    _ => file.size,
-                })
-            });
+            let ranges =
+                partition_by_weight(&parsed, workers, |item| payload_weight(write_bytes(item)));
             let mut iter = parsed.into_iter();
             let chunks = ranges
                 .into_iter()

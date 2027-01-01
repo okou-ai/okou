@@ -304,6 +304,20 @@ impl ReuseBudget {
         }
         self.0.min(MAX_REUSE_WORKERS).min(item_count)
     }
+
+    // Encoding and apply need workers only for entries that carry file data.
+    fn payload_workers(self, sizes: impl Iterator<Item = usize>) -> usize {
+        if self.0 == 1 {
+            return 1;
+        }
+        let mut files = 0;
+        let mut bytes = 0;
+        for size in sizes.filter(|&size| size > 0) {
+            files += 1;
+            bytes += size as u64;
+        }
+        self.cpu_workers(files, bytes)
+    }
 }
 
 /// Run the first shard locally. Join every helper, preserving traversal order
@@ -339,6 +353,15 @@ fn run_shards<S: Send, T: Send, E: From<io::Error> + Send>(
 /// Account for fixed per-file work in addition to bytes processed.
 fn file_weight(bytes: u64) -> u64 {
     bytes + 4096
+}
+
+/// After reads and hashing, a touch or empty file only needs bookkeeping.
+fn payload_weight(bytes: usize) -> u64 {
+    if bytes == 0 {
+        1
+    } else {
+        file_weight(bytes as u64)
+    }
 }
 
 /// Minimize the heaviest contiguous shard while keeping files in traversal order.

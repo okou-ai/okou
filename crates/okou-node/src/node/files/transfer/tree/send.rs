@@ -1,8 +1,9 @@
 use super::{
     Conflict, EntryRef, Error, FD_POOL, FileVersion, HeldFd, LeafArena, LeafRef, MAX_DEPTH,
-    MAX_ENTRIES, MAX_HEADER_BYTES, ManifestEncoder, Offer, Requests, ReuseBudget, Stats, TransferError,
-    VERIFY_DIRFD_THRESHOLD, block, check_name, data_batches, delta, file_weight, files, frame,
-    more_frames, native, open_verify_dir, partition_by_weight, read_requests, run_shards, stream,
+    MAX_ENTRIES, MAX_HEADER_BYTES, ManifestEncoder, Offer, Requests, ReuseBudget, Stats,
+    TransferError, VERIFY_DIRFD_THRESHOLD, block, check_name, data_batches, delta, file_weight,
+    files, frame, more_frames, native, open_verify_dir, partition_by_weight, payload_weight,
+    read_requests, run_shards, stream,
 };
 use crate::node::files::transfer::{LocalFile, Plan, Stamp, verify_version};
 use bytes::{Buf, Bytes};
@@ -894,9 +895,8 @@ impl<'a> PackedEntry<'a> {
         use delta::PackedReuse;
         match self {
             Self::Reuse(PackedReuse::Unchanged) => 0,
-            Self::Copy(src) | Self::Reuse(PackedReuse::Literal(src) | PackedReuse::Delta(src, ..)) => {
-                src.len()
-            }
+            Self::Copy(src)
+            | Self::Reuse(PackedReuse::Literal(src) | PackedReuse::Delta(src, ..)) => src.len(),
         }
     }
 }
@@ -905,22 +905,9 @@ fn encoding_ranges(
     entries: &[PackedEntry<'_>],
     budget: ReuseBudget,
 ) -> Option<Vec<std::ops::Range<usize>>> {
-    let mut files = 0;
-    let mut bytes = 0;
-    for entry in entries {
-        let len = entry.work_bytes();
-        if len > 0 {
-            files += 1;
-            bytes += len as u64;
-        }
-    }
-    let workers = budget.cpu_workers(files, bytes);
-    (workers > 1).then(|| {
-        partition_by_weight(entries, workers, |entry| match entry {
-            PackedEntry::Reuse(delta::PackedReuse::Unchanged) => 1,
-            _ => file_weight(entry.work_bytes() as u64),
-        })
-    })
+    let workers = budget.payload_workers(entries.iter().map(PackedEntry::work_bytes));
+    (workers > 1)
+        .then(|| partition_by_weight(entries, workers, |entry| payload_weight(entry.work_bytes())))
 }
 
 enum BlockData {
@@ -1082,7 +1069,9 @@ impl Block {
             for entry in entries {
                 // Move the signature into the shared encoder without cloning it.
                 match std::mem::replace(entry, PackedEntry::Copy(&[])) {
-                    PackedEntry::Reuse(reuse) => reuse.encode_into(delta_scratch, out, out_limit)?,
+                    PackedEntry::Reuse(reuse) => {
+                        reuse.encode_into(delta_scratch, out, out_limit)?
+                    }
                     PackedEntry::Copy(src) => {
                         block::reserve_bounded(out, src.len(), out_limit);
                         out.extend_from_slice(src);
@@ -1785,6 +1774,13 @@ mod tests {
             .map(|_| PackedEntry::Reuse(delta::PackedReuse::Unchanged))
             .collect();
         prefixed.extend(batch(&[0, 1]));
+        let ranges = encoding_ranges(&prefixed, ReuseBudget(2)).unwrap();
+        assert_eq!(ranges[0].end, 513, "{ranges:?}");
+
+        // Empty copy entries also have no file data to encode.
+        for entry in &mut prefixed[..512] {
+            *entry = PackedEntry::Copy(&[]);
+        }
         let ranges = encoding_ranges(&prefixed, ReuseBudget(2)).unwrap();
         assert_eq!(ranges[0].end, 513, "{ranges:?}");
 
