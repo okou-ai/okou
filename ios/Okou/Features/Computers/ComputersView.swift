@@ -208,7 +208,9 @@ struct ComputerLabel: View {
 
   var body: some View {
     ComputerHeader(
-      name: computer.device.displayName, picture: ComputerImage(computer: computer), chevron: chevron
+      name: computer.device.displayName,
+      picture: ComputerImage(computer: computer),
+      chevron: chevron
     ) {
       ComputerStatus(computer: computer, checking: checking)
     }

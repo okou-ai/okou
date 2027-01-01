@@ -28,7 +28,8 @@ struct ComputerCheckpoint: Codable, Sendable {
   var computers: [SavedComputer] {
     rows.values.sorted {
       let names = $0.displayName.localizedStandardCompare($1.displayName)
-      return names == .orderedSame ? $0.id.uuidString < $1.id.uuidString : names == .orderedAscending
+      if names == .orderedSame { return $0.id.uuidString < $1.id.uuidString }
+      return names == .orderedAscending
     }
   }
 

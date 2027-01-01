@@ -5,7 +5,9 @@ import XCTest
 @MainActor
 final class SavedComputersTests: XCTestCase {
   func testLegacyTitleWithoutHostKindStillDecodes() throws {
-    let old = #"{"id":"CC625AD1-C7D3-45F9-91F2-37B767A020AA","displayName":"Studio","osVersion":"macOS"}"#
+    let old = """
+      {"id":"CC625AD1-C7D3-45F9-91F2-37B767A020AA","displayName":"Studio","osVersion":"macOS"}
+      """
     let saved = try JSONDecoder().decode(SavedComputer.self, from: Data(old.utf8))
     XCTAssertEqual(saved.displayName, "Studio")
     XCTAssertNil(saved.hostKind)

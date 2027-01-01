@@ -82,6 +82,7 @@ class ConnectorModel(
         val confirmed = mutableState.value.connected.isConfirmed
         mutableState.update { state ->
             val existing = state.connected
+            if (existing.failure == ConnectorReadFailure.Unavailable) return@update state
             val custom = existing.data.orEmpty().filterKeys { it is ConnectorTarget.Custom }
             val builtins =
                 saved.orEmpty().mapValues { (key, entry) ->
@@ -90,6 +91,11 @@ class ConnectorModel(
             state.copy(
                 connected =
                     existing.copy(
+                        // A newly synced account may still need its service name.
+                        confirmedAt =
+                            existing.confirmedAt.takeUnless {
+                                builtins.values.any { it.entry == null }
+                            },
                         data =
                             (custom + builtins).takeUnless {
                                 saved == null && it.isEmpty()
@@ -107,6 +113,7 @@ class ConnectorModel(
 
     private fun ConnectorRead<Map<ConnectorTarget, ConnectedService>>.forDirectoryEntry():
         ConnectorRead<Map<ConnectorTarget, ConnectedService>> {
+        if (failure == ConnectorReadFailure.Unavailable) return this
         val live = forEntry()
         if (live.isConfirmed || !authorized()) return live
         return live.copy(data = service.directory.current?.overview())

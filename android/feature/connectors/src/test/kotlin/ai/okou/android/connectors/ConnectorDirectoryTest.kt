@@ -11,6 +11,8 @@ import ai.okou.android.api.generated.connectors.ConnectorSyncPagePermissions
 import ai.okou.android.api.generated.connectors.ConnectorSyncPagePermissionsUpsertsItem
 import ai.okou.android.api.generated.connectors.ConnectorSyncPagePermissionsUpsertsItemAction
 import ai.okou.android.state.ConnectorDirectoryScope
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -140,15 +142,46 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
                 val connected = saved.connectorCatalog(ConnectorDirectoryScope.Connected, null, "")
                 assertTrue(connected.pending)
                 assertNull(connected.sections)
+                val target = ConnectorTarget.Custom(id)
+                val failed =
+                    saved.copy(
+                        connected = saved.connected.copy(failure = ConnectorReadFailure.Network),
+                    )
+                assertNull(failed.directoryAccounts(target))
+                assertNull(
+                    failed.connectorCatalog(ConnectorDirectoryScope.Connected, null, "").sections,
+                )
                 val all = saved.connectorCatalog(ConnectorDirectoryScope.All, null, "")
-                assertFalse(checkNotNull(all.sections).containsTarget(ConnectorTarget.Custom(id)))
+                assertFalse(checkNotNull(all.sections).containsTarget(target))
                 gate.countDown()
                 val live = model.await { it.connected.confirmedAt != null }
                 val complete = live.connectorCatalog(ConnectorDirectoryScope.Connected, null, "")
                 assertFalse(complete.pending)
+                assertEquals(1, live.directoryAccounts(target)?.size)
                 assertEquals("Acme", complete.sections?.connected?.single()?.name)
             }
         }
+
+    @Test
+    fun aLaterSyncCannotRestoreSavedAccountsAfterOverviewAccessIsRevoked() {
+        val clock = TestTimeSource()
+        withSingleThreadMainModel(clock = clock) { fixture, model ->
+            fixture.rejectOverviewStatus = 403
+            model.setOpen(true)
+            model.await { it.connected.failure == ConnectorReadFailure.Unavailable }
+            model.pause()
+            fixture.service.directory.install(initial)
+            model.directoryChanged()
+            assertNull(model.uiState.value.connected.data)
+            clock += 1.hours
+            model.enterDirectoryTab(ConnectorDirectoryScope.Connected)
+            assertNull(model.uiState.value.connected.data)
+            val catalog =
+                model.uiState.value.connectorCatalog(ConnectorDirectoryScope.Connected, null, "")
+            assertEquals(ConnectorReadFailure.Unavailable, catalog.failure)
+            assertNull(catalog.sections)
+        }
+    }
 
     @Test
     fun restoresAccountsAndReplaysPermissionResetIndependently() = runBlocking {

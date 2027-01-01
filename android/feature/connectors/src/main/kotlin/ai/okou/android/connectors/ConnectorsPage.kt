@@ -959,7 +959,7 @@ fun ConnectorCatalogBody(
                         ) { index, entry ->
                             ConnectorDirectoryRow(
                                 entry,
-                                directory.accountsFor(entry.target),
+                                directory.directoryAccounts(entry.target),
                                 showDescription = false,
                                 selected == entry.target,
                                 rowModifier(entry.target),
@@ -987,7 +987,7 @@ fun ConnectorCatalogBody(
                         ) { index, entry ->
                             ConnectorDirectoryRow(
                                 entry,
-                                directory.accountsFor(entry.target),
+                                directory.directoryAccounts(entry.target),
                                 showDescription = true,
                                 selected == entry.target,
                                 rowModifier(entry.target),
@@ -1024,7 +1024,7 @@ fun ConnectorCatalogBody(
                         ) { index, entry ->
                             ConnectorDirectoryRow(
                                 entry,
-                                directory.accountsFor(entry.target),
+                                directory.directoryAccounts(entry.target),
                                 showDescription = true,
                                 selected == entry.target,
                                 rowModifier(entry.target),
@@ -1280,15 +1280,25 @@ fun ConnectorFilterButton(
     }
 }
 
-/**
- * A connector in the catalog, as iOS `ComposerConnectorDirectory` draws its card: what it does, or
- * its accounts' state once connected. The trailing "+" marks a connector with no account yet, and
- * the chevron one that has them; the whole card opens the connector.
- */
+// Only offer Add when the corresponding account list is known to be empty.
+internal fun ConnectorUiState.directoryAccounts(
+    target: ConnectorTarget,
+): List<ConnectorSavedAccount>? {
+    val rows = accountsFor(target)
+    if (rows.isNotEmpty() || (this.target == target && accounts.data != null)) return rows
+    if (
+        connected.data == null ||
+            (target is ConnectorTarget.Custom && connected.confirmedAt == null)
+    )
+        return null
+    return rows
+}
+
+/** A chevron opens details. A plus also indicates that another account can be added. */
 @Composable
 fun ConnectorDirectoryRow(
     entry: ConnectorEntry,
-    accounts: List<ConnectorSavedAccount>,
+    accounts: List<ConnectorSavedAccount>?,
     showDescription: Boolean,
     selected: Boolean,
     modifier: Modifier,
@@ -1297,10 +1307,11 @@ fun ConnectorDirectoryRow(
     topOffset: Dp = 0.dp,
     open: () -> Unit,
 ) {
+    val showAdd = accounts != null && accounts.isEmpty()
     val supportingText =
         when {
-            entry.isCustom -> customConnectorSubtitle(entry).takeIf { accounts.isEmpty() }
-            (showDescription || accounts.isEmpty()) && entry.description.isNotBlank() ->
+            entry.isCustom -> customConnectorSubtitle(entry).takeIf { accounts.isNullOrEmpty() }
+            (showDescription || accounts.isNullOrEmpty()) && entry.description.isNotBlank() ->
                 entry.description
             else -> null
         }
@@ -1312,12 +1323,12 @@ fun ConnectorDirectoryRow(
         enabled = enabled,
         position = segmented,
         topOffset = topOffset,
-        isAdded = accounts.isNotEmpty(),
+        isAdded = !showAdd,
         mark = { ConnectorVisualMark(entry.visual, OkouIconSize.partnerLogo) },
     ) {
         if (supportingText != null)
             Text(supportingText, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (accounts.isNotEmpty()) ConnectorDirectoryStatus(accounts, accounts.size)
+        if (!accounts.isNullOrEmpty()) ConnectorDirectoryStatus(accounts, accounts.size)
     }
 }
 
