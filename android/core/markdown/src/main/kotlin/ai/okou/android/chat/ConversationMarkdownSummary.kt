@@ -100,7 +100,9 @@ private class SummaryMarkers(
     }
 
     override fun visit(node: Text) {
-        if (wrapper != null || unfinishedInline) return
+        // Inside a possible link, code or HTML after the apparent closer may
+        // quote a bracket on a later line. Keep the current inline context.
+        if (unfinishedInline || (wrapper != null && !possibleLink)) return
         if (!possibleLink && ('[' in node.literal || ']' in node.literal)) {
             possibleLink =
                 node.sourceSpans.any {
@@ -144,9 +146,11 @@ internal class SummaryReader(
         val title = source.subSequence(content, limit)
         if (requiresLookahead.containsMatchIn(title)) return null
         val end = close.range.last + 1
-        if ('\n' !in title && '\r' !in title && !linkStart.containsMatchIn(title))
+        val possibleLink = linkStart.containsMatchIn(title)
+        if (!possibleLink && '\n' !in title && '\r' !in title)
             return SummaryHeader(end, content until limit)
-        return read(start, source.substring(start, end), truncated = true)
+        // Check brackets before styles split a complete label into separate text nodes.
+        return read(start, source.substring(start, end), truncated = possibleLink)
     }
 
     fun read(start: Int, text: String, truncated: Boolean = false): SummaryHeader? {
@@ -188,7 +192,7 @@ internal class SummaryReader(
         if (!markers.possibleLink || markers.wrapper == null) return markers
         val end = start + text.length
         if (text.endsWith('>') || boundaries.canFinishLinkTitle(text, end)) return null
-        if (boundaries.hasInlineEnd(end, "](") || boundaries.hasInlineEnd(end, "]:")) return null
+        if (boundaries.canFinishLinkLabel(end)) return null
         return markers
     }
 
@@ -197,9 +201,9 @@ internal class SummaryReader(
         if ((marker != '<' && marker != '`') || isEscaped(offset)) return false
         return when {
             marker == '`' -> true
-            startsWith("<!--", offset) -> boundaries.hasInlineEnd(end, "-->")
-            startsWith("<![CDATA[", offset) -> boundaries.hasInlineEnd(end, "]]>")
-            startsWith("<?", offset) -> boundaries.hasInlineEnd(end, "?>")
+            startsWith("<!--", offset) -> boundaries.hasHtmlEnd(end, "-->")
+            startsWith("<![CDATA[", offset) -> boundaries.hasHtmlEnd(end, "]]>")
+            startsWith("<?", offset) -> boundaries.hasHtmlEnd(end, "?>")
             else -> endsInQuotedHtmlAttribute(offset)
         }
     }

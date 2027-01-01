@@ -94,6 +94,8 @@ class MarkdownDisclosureImageTest {
                 "[Docs </summary> `]` more](guide)",
                 "[Docs </summary> [term]](guide)",
                 "[Read </summary>\n</details>\nmore](guide)",
+                "[Docs </summary> `key\n</details>\n[inside` more](guide)",
+                "[Docs </summary> <!--\n</details>\n[example --> more](guide)",
                 "\n\n[guide]: docs \"</summary>\n</details>\nmore\"",
                 "\n\n[guide]: docs\n  \"</summary>\n</details>\nmore\"",
                 "<!-- </summary> -->",
@@ -433,12 +435,15 @@ class MarkdownDisclosureTest {
                 "<?xml",
                 "<!--",
                 "<![CDATA[",
+                "[<b>Android</b>]",
+                "<kbd>[</kbd> Key",
                 "[Open",
                 "[Docs](guide",
                 "[Docs](guide \"unfinished",
             )) {
             val title = "<summary>$label\n<code>app</code></summary>"
-            val input = "$title[Guide](help \"read\")</details>\n"
+            val body = "[Guide](help \"read\") and [`app`](guide) `](url)` <i title=\"](a)\">x</i>"
+            val input = "$title$body</details>\n"
             val section = opening + input
             val paragraph = section.repeat(36)
             val boundaries = DisclosureBoundaries("$paragraph\n?> --> ]]>")

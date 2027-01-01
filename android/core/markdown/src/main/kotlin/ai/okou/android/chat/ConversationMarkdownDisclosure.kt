@@ -12,6 +12,7 @@ import org.commonmark.internal.ListBlockParser
 import org.commonmark.internal.ParagraphParser
 import org.commonmark.node.AbstractVisitor
 import org.commonmark.node.Block
+import org.commonmark.node.Code
 import org.commonmark.node.CustomBlock
 import org.commonmark.node.CustomNode
 import org.commonmark.node.Document
@@ -24,6 +25,7 @@ import org.commonmark.node.Node
 import org.commonmark.node.Paragraph
 import org.commonmark.node.SourceSpan
 import org.commonmark.node.Text
+import org.commonmark.parser.IncludeSourceSpans
 import org.commonmark.parser.InlineParser
 import org.commonmark.parser.Parser
 import org.commonmark.parser.SourceLine
@@ -113,7 +115,8 @@ internal class DisclosureBoundaries(private val source: String) {
     private val splits = mutableListOf<Int>()
     private val summaries = mutableMapOf<Int, SummaryHeader>()
     private var inlineParagraph = IntRange.EMPTY
-    private val inlineEnds = mutableMapOf<String, Int>()
+    private val htmlEnds = mutableMapOf<String, Int>()
+    private val labelContinuations = BitSet()
     // A rejected opener can disappear on replay. Keep the exact lines where
     // CommonMark found code in the title, even if HTML now starts earlier.
     private val titleCodeLines = mutableSetOf<Int>()
@@ -198,23 +201,72 @@ internal class DisclosureBoundaries(private val source: String) {
         }
     }
 
+    fun hasHtmlEnd(from: Int, token: String): Boolean {
+        scanInlineEnds(from)
+        return (htmlEnds[token] ?: -1) >= from
+    }
+
+    fun canFinishLinkLabel(from: Int): Boolean {
+        scanInlineEnds(from)
+        return labelContinuations[from - inlineParagraph.first]
+    }
+
     // A missing terminator is common in a partial reply. Scan the rest of this
     // paragraph once, even when several sections contain the same opener.
-    fun hasInlineEnd(from: Int, token: String): Boolean {
-        if (from !in inlineParagraph) {
-            inlineEnds.clear()
-            var end = source.length
-            for (match in inlineEndOrBlank.findAll(source, from)) {
-                if (match.value.isBlank()) {
-                    end = match.range.first
-                    break
-                }
-                if (match.value.startsWith('[')) continue
-                inlineEnds[match.value] = match.range.first
+    private fun scanInlineEnds(from: Int) {
+        if (from in inlineParagraph) return
+        htmlEnds.clear()
+        labelContinuations.clear()
+        val labels = BitSet()
+        var end = source.length
+        for (match in inlineEndOrBlank.findAll(source, from)) {
+            if (match.value.isBlank()) {
+                end = match.range.first
+                break
             }
-            inlineParagraph = from until end
+            when (match.value.first()) {
+                '[' -> continue
+                ']' -> labels.set(match.range.first - from)
+                else -> htmlEnds[match.value] = match.range.first
+            }
         }
-        return (inlineEnds[token] ?: -1) >= from
+        inlineParagraph = from until end
+        if (!labels.isEmpty) indexLabelEnds(source.substring(from, end), labels)
+    }
+
+    // A bracket in a later link, code span or HTML tag cannot close an earlier
+    // label. Recheck boundaries inside the token in their own title context.
+    private fun indexLabelEnds(text: String, ends: BitSet) {
+        // Only inline syntax matters here, even when the next line starts a block.
+        val paragraph =
+            Parser.builder()
+                .enabledBlockTypes(emptySet())
+                .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES)
+                .build()
+                .parse(text)
+        paragraph.accept(
+            object : AbstractVisitor() {
+                override fun visit(node: Link) = cover(node)
+
+                override fun visit(node: Image) = cover(node)
+
+                override fun visit(node: Code) = cover(node)
+
+                override fun visit(node: HtmlInline) = cover(node)
+
+                override fun visit(node: LinkReferenceDefinition) = cover(node)
+
+                private fun cover(node: Node) {
+                    val start = node.sourceSpans.first().inputIndex
+                    val last = ends.previousSetBit(node.sourceSpans.last().inputRange.last)
+                    if (last < start) return
+                    ends.clear(start, last + 1)
+                    labelContinuations.set(start + 1, last + 1)
+                }
+            },
+        )
+        // An unpaired end could close a label at any earlier boundary.
+        labelContinuations.set(0, ends.length())
     }
 
     // Only an inline code span crossing the end of a compact section can borrow
