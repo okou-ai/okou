@@ -52,24 +52,34 @@ internal class ConversationHistoryModelTest {
     }
 
     @Test
-    fun switchingChatsCancelsTheOldReadAndRetainsAKnownLatestPosition() = runTest {
+    fun switchingChatsCancelsTheOldWaiterAndRetainsAKnownLatestPosition() = runTest {
         val first = CompletableDeferred<Unit>()
+        var reads = 0
         val cache =
             object : ConversationHistoryCache by FakeConversationHistoryCache() {
                 override suspend fun loadReadingAnchor(threadId: String): ConversationAnchor? {
-                    if (threadId == CHAT_PERSONAL) first.await()
+                    if (threadId == CHAT_PERSONAL) {
+                        reads++
+                        first.await()
+                    }
                     return null
                 }
             }
         withHistoryModel(TestHistoryService(), cache, gates = listOf(first)) { model ->
             model.open(testConfirmedChat())
+            val oldRoute = async { model.restoreReadingAnchor(CHAT_PERSONAL) }
             runCurrent()
+            assertFalse(oldRoute.isCompleted)
             model.openReady(CHAT_IN_PROJECT)
             first.complete(Unit)
             runCurrent()
+            assertTrue(oldRoute.isCancelled)
+            assertEquals(1, reads)
             assertNull(model.cachedReadingPosition(CHAT_PERSONAL))
             assertEquals(ReadingPosition(null), model.cachedReadingPosition(CHAT_IN_PROJECT))
             model.open(testConfirmedChat())
+            assertNull(model.restoreReadingAnchor(CHAT_PERSONAL))
+            assertEquals(2, reads)
             model.open(testConfirmedChat(CHAT_IN_PROJECT))
             assertEquals(ReadingPosition(null), model.cachedReadingPosition(CHAT_IN_PROJECT))
         }

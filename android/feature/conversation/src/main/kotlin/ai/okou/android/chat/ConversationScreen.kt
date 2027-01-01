@@ -589,8 +589,8 @@ fun ConversationRoute(
                             },
                         )
                     }
-                if (initialReadingPosition == null) {
-                    LaunchedEffect(model, threadId, linkPosition, returningCode) {
+                if (initialReadingPosition == null && interactive) {
+                    LaunchedEffect(state.generation, linkPosition, returningCode) {
                         initialReadingPosition =
                             ReadingPosition(model.restoreReadingAnchor(threadId))
                     }

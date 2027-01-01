@@ -250,7 +250,12 @@ class ConversationHistoryModel(
     internal fun cachedReadingPosition(threadId: String): ReadingPosition? = reading[threadId]
 
     suspend fun restoreReadingAnchor(threadId: String): ConversationAnchor? {
-        if (threadId !in reading && threadId == mutable.value.thread?.id) readingLoad?.join()
+        if (threadId !in reading && threadId == mutable.value.thread?.id) {
+            val ticket = generation
+            readingLoad?.join()
+            // Joining a cancelled read resumes its waiter even while the old page is exiting.
+            requireCurrent(ticket)
+        }
         return (reading[threadId] ?: loadReadingPosition(threadId)).anchor
     }
 
