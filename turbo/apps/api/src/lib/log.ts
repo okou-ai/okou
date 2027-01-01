@@ -112,66 +112,6 @@ function writeError(...args: unknown[]): void {
   console.error(...args);
 }
 
-// Temporary preflight experiment. Only the allowlisted projection reaches this
-// function. Never copy the original Error, its message, its cause or its stack.
-export function writePreviewIssue(
-  mode: string,
-  fields: { error_class: string; sqlstate?: string; stack?: string },
-) {
-  const message = "Unhandled request error";
-  const label = [fields.error_class, fields.sqlstate].filter(Boolean).join(" ");
-  const safe = new Error(mode === "label" ? label : message);
-  safe.name = fields.error_class;
-  safe.stack = [
-    safe.toString(),
-    ...(fields.stack ?? "").split("\n").map((location) => {
-      return "    at " + location;
-    }),
-  ].join("\n");
-  const record = {
-    _time: nowDate().toISOString(),
-    level: Level.Error,
-    message,
-    source: "api",
-    fields: { ...fields, context: "App" },
-    okou_runtime: "cloudflare-workers",
-    api_commit_sha: env("GIT_COMMIT_SHA"),
-    axiom_dataset: `vm0-web-logs-${env("AXIOM_DATASET_SUFFIX")}`,
-  };
-  switch (mode) {
-    case "native":
-    case "label": {
-      writeError(safe);
-      break;
-    }
-    case "both": {
-      writeError(safe);
-      return false;
-    }
-    case "pair": {
-      writeError(record, safe);
-      break;
-    }
-    case "nested": {
-      writeError({ ...record, error: safe });
-      break;
-    }
-    case "stack": {
-      writeError({ ...record, name: safe.name, stack: safe.stack });
-      break;
-    }
-    case "info": {
-      writeLog(record);
-      writeError(safe);
-      break;
-    }
-    default: {
-      return false;
-    }
-  }
-  return true;
-}
-
 /** Workers export these records through their configured OTel log destination. */
 export function writeNativeTelemetry(
   dataset: string,
