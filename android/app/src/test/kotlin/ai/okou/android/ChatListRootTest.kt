@@ -98,6 +98,34 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
     }
 
     @Test
+    fun markAllReadConfirmationCanBeRetriedBeforeTheFirstChatListLoads() {
+        val app = chatApp
+        val writes = AtomicInteger()
+        app.fixture.events = { httpStatusResponse(400) }
+        app.fixture.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/api/chat-thread-unreads/mark-read") {
+                writes.incrementAndGet()
+                app.fixture.indicators = { httpStatusResponse(400) }
+                httpStatusResponse(204)
+            } else null
+        }
+        app.responseGate.countDown()
+        waitList { it.listPhase == ChatReadPhase.Failed && it.canMarkAllRead() }
+        openFilter("Mark all as read")
+
+        val failure = listFeedback(str(ChatListR.string.chat_refresh_failed))
+        awaitMatch(failure).assertIsDisplayed()
+        text(ChatListR.string.chat_first_load_failed).assertIsDisplayed()
+        app.fixture.indicators = { """{"threads":{},"unreadAt":{}}""".toJsonResponse() }
+        node(listFeedback("Retry")).performClick()
+        waitList {
+            it.indicatorsPhase == ChatReadPhase.Ready && it.listPhase == ChatReadPhase.Failed
+        }
+        node(failure).assertDoesNotExist()
+        assertEquals(1, writes.get())
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS")
     fun unavailableProjectsDoNotRevokeTheWorkspaceOrHideAuthorizedOutsideChats() {
         val app = chatApp

@@ -11,6 +11,7 @@ import ai.okou.android.UndoSnackbarTime
 import ai.okou.android.feature.chatlist.R
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackVisuals
+import androidx.annotation.StringRes
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -288,21 +289,20 @@ fun ChatListPaneFeedback(
     }
     val projectError = deleteFeedback.firstOrNull()
     val batchError = list.markAllReadFailures.firstOrNull()?.takeIf { showChatList }
-    val refreshError =
-        if (
-            showChatList &&
-                list.hasUsableList &&
-                !list.needsProjectsToConfirmEmptyInbox(list.acceptedNewChats)
-        ) {
-            listOfNotNull(
-                    list.indicatorsRefreshFailureOrder?.let { it to R.string.chat_refresh_failed },
-                    list.projectList.refreshFailureOrder?.let {
-                        it to R.string.chat_metadata_unavailable
-                    },
-                )
-                .minByOrNull { it.first }
-        } else null
     val listUndo = list.rowUndo?.takeIf { showChatList }
+
+    fun retryError(order: Long, @StringRes messageId: Int) =
+        PaneFeedbackError(order) {
+            PaneFeedbackRetry(
+                listSnackbar,
+                order,
+                stringResource(messageId),
+                retry = { chats.retryListReads(order) },
+            ) {
+                chats.dismissListRefreshFailure(order)
+            }
+        }
+
     PaneFeedback(
         snackbar = listSnackbar.takeIf { showChatList },
         errors =
@@ -331,18 +331,17 @@ fun ChatListPaneFeedback(
                         }
                     }
                 },
-                refreshError?.let { (order, messageId) ->
-                    PaneFeedbackError(order) {
-                        PaneFeedbackRetry(
-                            listSnackbar,
-                            order,
-                            stringResource(messageId),
-                            retry = { chats.retryListReads(order) },
-                        ) {
-                            chats.dismissListRefreshFailure(order)
-                        }
+                // Mark all as read can run as soon as indicators arrive, even before the list.
+                list.indicatorsRefreshFailureOrder
+                    ?.takeIf { showChatList }
+                    ?.let { retryError(it, R.string.chat_refresh_failed) },
+                list.projectList.refreshFailureOrder
+                    ?.takeIf {
+                        showChatList &&
+                            list.hasUsableList &&
+                            !list.needsProjectsToConfirmEmptyInbox(list.acceptedNewChats)
                     }
-                },
+                    ?.let { retryError(it, R.string.chat_metadata_unavailable) },
                 list.projectList.organizationFailure
                     ?.takeIf { showChatList }
                     ?.let { order ->
