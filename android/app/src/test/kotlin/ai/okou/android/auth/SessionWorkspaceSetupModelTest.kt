@@ -4,7 +4,9 @@ import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.*
+import kotlinx.coroutines.withContext
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -315,6 +317,97 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
             model.assertStage(SessionStage.LoadingWorkspace)
             completeAndRun(acceptGate, Unit)
             model.assertReady(invitation.workspaceId)
+        }
+    }
+
+    @Test
+    fun failedActivationRestoresTheJoinedWorkspaceAndRetriesWithoutAcceptingAgain() {
+        val auth = emptyAuth()
+        val invite = WorkspaceInvitation("inv-1", "org-hint", "Team", "org:member")
+        val joined = WorkspaceMembership("org-confirmed", invite.workspaceName, invite.role)
+        auth.pendingInvitationsList = listOf(invite)
+        val accepted = mutableListOf<String>()
+        auth.acceptInvitationAction = { _, id ->
+            accepted += id
+            auth.pendingInvitationsList = emptyList()
+            auth.available = listOf(joined)
+            auth.setAccess(listOf(MembershipAccess(joined.id, joined.role, null)))
+            joined.id
+        }
+        val targets = mutableListOf<String>()
+        val select = auth.selectAction
+        auth.selectAction = { session, id ->
+            targets += id
+            if (targets.size == 1) error("Activation failed")
+            select(session, id)
+        }
+        checkStarted(auth) { model ->
+            act(model) { acceptInvitation(invite.id, it) }
+            model.assertStage(SessionStage.ChooseWorkspace)
+            val picker = model.uiState.value
+            assertEquals(SessionEntryFailure.Join, picker.entryFailure)
+            assertEquals(listOf(joined), picker.memberships)
+            assertTrue(picker.invitations.isEmpty())
+
+            act(model) { acceptInvitation(invite.id, it) }
+            act(model) { chooseWorkspace(joined.id, it) }
+            model.assertReady(joined.id)
+            assertEquals(listOf(invite.id), accepted)
+            assertEquals(listOf(joined.id, joined.id), targets)
+        }
+    }
+
+    @Test
+    fun failedManualCreationActivationRestoresThePickerWithTheNewMembership() {
+        val auth = emptyAuth()
+        val invite = WorkspaceInvitation("inv-1", "org-team", "Team", "org:member")
+        auth.pendingInvitationsList = listOf(invite)
+        val attempts = mutableListOf<Boolean>()
+        auth.appendAccessOnCreate { attempts += it }
+        var fail = true
+        auth.failSelectWhile({ fail })
+        checkStarted(auth) { model ->
+            act(model) { createWorkspace(it) }
+            model.assertStage(SessionStage.ChooseWorkspace)
+            val picker = model.uiState.value
+            assertEquals(SessionEntryFailure.Create, picker.entryFailure)
+            assertEquals(listOf(invite), picker.invitations)
+            assertEquals(auth.available, picker.memberships)
+            val created = picker.memberships.single()
+            fail = false
+            act(model) { chooseWorkspace(created.id, it) }
+            model.assertReady(created.id)
+            assertEquals(listOf(false), attempts)
+        }
+    }
+
+    @Test
+    fun lateManualCreationCannotActivateOrPublishInAReplacementAccount() {
+        val auth = memberAccessAuth(canCreate = true)
+        val creation = CompletableDeferred<WorkspaceMembership>()
+        auth.createWorkspaceAction = { _, _, _ -> withContext(NonCancellable) { creation.await() } }
+        val selections = mutableListOf<String>()
+        auth.selectAction = { _, id -> selections += id }
+        checkStarted(auth) { model ->
+            val replacement =
+                try {
+                    act(model) { createWorkspace(it) }
+                    assertEquals(
+                        WorkspaceSwitchKind.Create,
+                        model.uiState.value.workspaceSwitch?.kind,
+                    )
+                    runStep {
+                        auth.state.value = testAuthenticationState("user-b", "session-b", "org-b")
+                    }
+                    model.assertReady("org-b")
+                    model.uiState.value
+                } finally {
+                    completeAndRun(creation, WorkspaceMembership("org-late", "Late", "org:admin"))
+                }
+            assertTrue(selections.isEmpty())
+            assertSame(replacement.ready, model.uiState.value.ready)
+            assertEquals(replacement.memberships, model.uiState.value.memberships)
+            assertNull(model.uiState.value.workspaceSwitch)
         }
     }
 
