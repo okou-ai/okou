@@ -214,9 +214,7 @@ class RemoteDeviceDirectoryModel(
     realtimeInvalidations: Flow<RemoteDeviceRealtimeInvalidation> = emptyFlow(),
     private val onDirectoryMutated: () -> Unit = {},
     internal val phone: ThisPhone? = null,
-    private val readDirectory: suspend ((List<SavedComputer>) -> Unit) -> List<RemoteDeviceItem> = {
-        service.listDevices()
-    },
+    private val savedComputers: SavedComputers? = null,
     private val onSessionFailure: (Exception) -> Unit,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(RemoteDeviceDirectoryUiState())
@@ -244,6 +242,9 @@ class RemoteDeviceDirectoryModel(
     // The picker can outlive the screen. Never advance the same member cursor
     // from two overlapping reads.
     private val directoryLock = Mutex()
+
+    private suspend fun readDirectory(publish: (List<SavedComputer>) -> Unit) =
+        savedComputers?.read(service, authorized, publish) ?: service.listDevices()
 
     suspend fun listForMentions(): List<RemoteDeviceItem> = directoryLock.withLock {
         if (!authorized()) throw CancellationException()
