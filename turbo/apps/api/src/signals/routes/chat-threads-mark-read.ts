@@ -11,6 +11,7 @@ import { badRequestMessage, notFound } from "../../lib/error";
 import {
   advanceChatThreadReadCursors$,
   createChatThreadReadPreparation,
+  readArchivedTerminalWatermark$,
 } from "../services/chat-thread-read-state-query";
 import type { RouteEntry } from "../route-entry";
 
@@ -37,13 +38,24 @@ const markReadInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return notFound("Chat thread not found");
   }
 
-  const { threadId, userId, orgId, watermark } = prepared;
-  const bounded = get(markReadQuery$).throughEventId !== undefined;
+  const { threadId, userId, orgId } = prepared;
+  const { throughEventId } = get(markReadQuery$);
+  const bounded = throughEventId !== undefined;
+  const terminal =
+    bounded && prepared.watermark === undefined
+      ? await set(
+          readArchivedTerminalWatermark$,
+          { threadId, throughEventId },
+          signal,
+        )
+      : prepared;
+  signal.throwIfAborted();
+  const { watermark, overlapsLaterTerminal } = terminal ?? {};
   if (bounded) {
     if (watermark === undefined) {
       return notFound("Read boundary not found");
     }
-    if (prepared.overlapsLaterTerminal) {
+    if (overlapsLaterTerminal) {
       return badRequestMessage("Read boundary overlaps a later terminal event");
     }
   }

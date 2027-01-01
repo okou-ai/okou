@@ -21,6 +21,7 @@ import { revokedChatEventIds } from "@okouai/api-contracts/contracts/chat-events
 import {
   chatSearchContract,
   chatThreadDraftContract,
+  chatThreadMarkReadContract,
   chatThreadMetadataContract,
   chatThreadUsageContract,
   chatThreadsContract,
@@ -115,6 +116,7 @@ import { API_TEST_CONNECTOR_CATALOG } from "../../../test-fixtures/connector-cat
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { createDeferredPromise, joinAll } from "../../utils";
 import { chatThreadRoutes } from "../chat-threads";
+import { chatThreadMarkReadRoutes } from "../chat-threads-mark-read";
 import { chatThreadUsageRoutes } from "../chat-threads-usage";
 import { connectorCatalogRoutes } from "../connector-catalog";
 import { connectorCheckRoutes } from "../connector-check";
@@ -998,6 +1000,96 @@ describe("chat event snapshots", () => {
     });
   }
 
+  async function expectReadAfterRetention(
+    archiveAndRetain: () => Promise<void>,
+  ) {
+    const actor = bdd.user();
+    const fixture = createChatEventsFixture(context);
+    fixture.api.acceptTelemetryIngest();
+    fixture.chatCallbacks.disableVapid();
+    mockOptionalEnv("OPENROUTER_API_KEY", undefined);
+    await Promise.all([
+      fixture.api.configureRunnerGroup(),
+      bdd.bootstrapLimitedFreeOnboarding(actor),
+    ]);
+    // Both archived terminals share a timestamp. Only the second can be
+    // acknowledged without implicitly consuming another reply.
+    const threadId = await withMockNowForTest(
+      now() - 31 * 24 * 60 * 60 * 1000,
+      async () => {
+        const first = await fixture.sendChatRun(actor, {
+          prompt: "First draft",
+          model: null,
+        });
+        await fixture.cancelAndCompleteChatRun(actor, first.runId);
+        const second = await fixture.sendChatRun(actor, {
+          threadId: first.threadId,
+          prompt: "Revised draft",
+          model: null,
+        });
+        await fixture.cancelAndCompleteChatRun(actor, second.runId);
+        return first.threadId;
+      },
+    );
+    const next = await fixture.sendChatRun(actor, {
+      threadId,
+      prompt: "Final draft",
+      model: null,
+    });
+    setupVisibilityStorage();
+    await archiveAndRetain();
+    const snapshot = await accept(
+      events(actor).snapshot({ headers, params: { threadId } }),
+      [200],
+    );
+    const rows = await downloadSnapshotRows(snapshot.body.url);
+    const [earlier, displayed] = rows.filter((row) => {
+      return row.eventType === "run.cancelled";
+    });
+    const input = rows.find((row) => {
+      return row.eventType === "input.prompt";
+    });
+    if (!earlier || !displayed || !input) {
+      throw new Error(
+        "Expected the original prompt and both cancelled Runs in the restored transcript",
+      );
+    }
+    // This terminal only exists in the live tail when the old read arrives.
+    await fixture.cancelAndCompleteChatRun(actor, next.runId);
+    await chat.markThreadUnread(actor, threadId);
+    const api = setupApp({ context, routes: chatThreadMarkReadRoutes })(
+      chatThreadMarkReadContract,
+    );
+    function confirm(throughEventId: string) {
+      return api.markRead({
+        headers: signIn(actor),
+        params: { id: threadId.toUpperCase() },
+        query: { throughEventId },
+      });
+    }
+    await accept(confirm(input.id), [404]);
+    await accept(confirm(randomUUID()), [404]);
+    expect(earlier.createdAt).toBe(displayed.createdAt);
+    await accept(confirm(earlier.id), [400]);
+    expect((await chat.readThread(actor, threadId)).lastReadAt).toBeNull();
+    const confirmed = await accept(confirm(displayed.id.toUpperCase()), [200]);
+    expect(confirmed.body.lastReadAt).toBe(displayed.createdAt);
+    expect((await chat.readThread(actor, threadId)).lastReadAt).toBe(
+      displayed.createdAt,
+    );
+    const unread = (await chat.listThreadUnreads(actor)).find((entry) => {
+      return entry.threadId === threadId;
+    });
+    expect(unread).toBeDefined();
+    const latest = await chat.markThreadRead(actor, threadId);
+    expect(latest.lastReadAt).toBe(unread?.unreadAt);
+    const repeated = await accept(confirm(displayed.id), [200]);
+    expect(repeated.body.lastReadAt).toBe(displayed.createdAt);
+    expect((await chat.readThread(actor, threadId)).lastReadAt).toBe(
+      latest.lastReadAt,
+    );
+  }
+
   it("recovers unreadable chat snapshots after retention, replays the MCP sidebar and shares an archived message", async () => {
     const operator = await setupApp({
       context,
@@ -1298,6 +1390,13 @@ describe("chat event snapshots", () => {
     );
     await expectDeviceRecovery(owner, compactDirectories);
     await expectConnectorRecovery(owner, compactDirectories);
+    await expectReadAfterRetention(async () => {
+      await archive();
+      await accept(
+        operator(cronRetainChatEventsContract).retain({ headers: cronHeaders }),
+        [200],
+      );
+    });
   });
 });
 
