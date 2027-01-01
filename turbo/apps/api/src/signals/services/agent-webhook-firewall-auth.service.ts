@@ -768,7 +768,7 @@ interface RefreshExpiredTokensArgs {
   readonly featureSwitchContext: FeatureSwitchContext;
   readonly secrets: Record<string, string>;
   readonly secretConnectorMap: Record<string, string>;
-  readonly secretConnectorMetadataMap?:
+  readonly secretConnectorMetadataMap:
     Record<string, SecretConnectorMetadata> | undefined;
   readonly referencedKeys: Set<string>;
   readonly connectorAccessBySlug: ReadonlyMap<
@@ -1905,21 +1905,6 @@ function referencedMappedSecretEntries(args: {
   return entries;
 }
 
-function buildMetadataByAccessSource(
-  refreshable: Map<string, string>,
-  secretConnectorMetadataMap:
-    Record<string, SecretConnectorMetadata> | undefined,
-): Map<string, SecretConnectorMetadata> {
-  const metadataByAccessSource = new Map<string, SecretConnectorMetadata>();
-  for (const [key, accessSourceKey] of refreshable) {
-    const metadata = secretConnectorMetadataMap?.[key];
-    if (metadata && !metadataByAccessSource.has(accessSourceKey)) {
-      metadataByAccessSource.set(accessSourceKey, metadata);
-    }
-  }
-  return metadataByAccessSource;
-}
-
 const emptyRefreshResult: RefreshResult = Object.freeze({
   expiresAt: null,
   refreshedConnectors: [],
@@ -1928,35 +1913,29 @@ const emptyRefreshResult: RefreshResult = Object.freeze({
   unavailableConnectors: [],
 });
 
-function buildRefreshableMap(
-  secretConnectorMap: Record<string, string>,
-  secretConnectorMetadataMap:
-    Record<string, SecretConnectorMetadata> | undefined,
-  connectorAccessBySlug: ReadonlyMap<string, BuiltinConnectorAccessState>,
-  referencedKeys: Set<string>,
-): Map<string, string> {
-  const refreshable = new Map<string, string>();
+function refreshableEnvVarsByConnector(
+  args: RefreshExpiredTokensArgs,
+): Map<string, readonly string[]> {
+  const envVarsByConnector = new Map<string, string[]>();
   for (const {
     key,
     accessSourceKey,
     metadata,
-  } of referencedMappedSecretEntries({
-    referencedKeys,
-    secretConnectorMap,
-    secretConnectorMetadataMap,
-  })) {
+  } of referencedMappedSecretEntries(args)) {
     if (
       metadata.sourceType === "connector" &&
       refreshableRuntimeSecretNameForConnector({
         key,
         connectorSlug: accessSourceKey,
-        connectorAccessBySlug,
+        connectorAccessBySlug: args.connectorAccessBySlug,
       })
     ) {
-      refreshable.set(key, accessSourceKey);
+      const envVars = envVarsByConnector.get(accessSourceKey) ?? [];
+      envVars.push(key);
+      envVarsByConnector.set(accessSourceKey, envVars);
     }
   }
-  return refreshable;
+  return envVarsByConnector;
 }
 
 function getOwnConnectorOwner(
@@ -2212,25 +2191,14 @@ function firewallAuthReferencedConnectorSlugs(args: {
   return [...slugs];
 }
 
-function builtinConnectorAccountRequestsForMetadata(args: {
-  readonly connectorSlugs: readonly string[];
-  readonly metadataByAccessSource: ReadonlyMap<string, SecretConnectorMetadata>;
-}): readonly ConnectorAccountResolutionRequest[] {
-  return args.connectorSlugs.flatMap((connectorSlug) => {
-    const metadata = args.metadataByAccessSource.get(connectorSlug);
-    if (
-      metadata?.sourceType !== "connector" ||
-      metadata.sourceId === undefined
-    ) {
-      return [];
-    }
-    return [
-      {
-        target: { kind: "builtin" as const, connectorSlug },
-        selection: { kind: "exact" as const, sourceId: metadata.sourceId },
-      },
-    ];
-  });
+function exactBuiltinConnectorRequest(
+  connectorSlug: string,
+  sourceId: string,
+): ConnectorAccountResolutionRequest {
+  return {
+    target: { kind: "builtin", connectorSlug },
+    selection: { kind: "exact", sourceId },
+  };
 }
 
 function builtinConnectorSourceIdsForFirewall(args: {
@@ -2273,12 +2241,7 @@ function builtinConnectorAccountRequestsForFirewall(args: {
     });
     const [sourceId] = sourceIds;
     return sourceIds.size === 1 && sourceId !== undefined
-      ? [
-          {
-            target: { kind: "builtin" as const, connectorSlug },
-            selection: { kind: "exact" as const, sourceId },
-          },
-        ]
+      ? [exactBuiltinConnectorRequest(connectorSlug, sourceId)]
       : [];
   });
 }
@@ -2819,18 +2782,6 @@ function accessSourceKeysNeedingRefresh(args: {
   });
 }
 
-function buildEnvVarsByAccessSource(
-  refreshable: Map<string, string>,
-): Map<string, readonly string[]> {
-  const envVarsByAccessSource = new Map<string, string[]>();
-  for (const [envVar, accessSourceKey] of refreshable) {
-    const envVars = envVarsByAccessSource.get(accessSourceKey) ?? [];
-    envVars.push(envVar);
-    envVarsByAccessSource.set(accessSourceKey, envVars);
-  }
-  return envVarsByAccessSource;
-}
-
 const refreshSelectedTokens$ = command(async function refreshSelectedTokens(
   { set },
   context: RefreshBatchContext,
@@ -3041,27 +2992,34 @@ const refreshExpiredTokens$ = command(async function refreshExpiredTokens(
   { set },
   args: RefreshExpiredTokensArgs,
 ): Promise<RefreshResult> {
-  const refreshable = buildRefreshableMap(
-    args.secretConnectorMap,
-    args.secretConnectorMetadataMap,
-    args.connectorAccessBySlug,
-    args.referencedKeys,
-  );
-  if (refreshable.size === 0) {
+  const envVarsByAccessSource = refreshableEnvVarsByConnector(args);
+  if (envVarsByAccessSource.size === 0) {
     return emptyRefreshResult;
   }
 
-  const accessSourceKeys = [...new Set(refreshable.values())];
-  const metadataByAccessSource = buildMetadataByAccessSource(
-    refreshable,
-    args.secretConnectorMetadataMap,
-  );
+  const accessSourceKeys = [...envVarsByAccessSource.keys()];
   const toRefresh = accessSourceKeysNeedingRefresh({
     accessSourceKeys,
     sourceStateMap: args.connectorAccessBySlug,
     forceRefresh: args.forceRefresh,
   });
-  const envVarsByAccessSource = buildEnvVarsByAccessSource(refreshable);
+
+  // The matched firewall can select the account independently of the alias.
+  const reloadAccess = (connectorSlugs: readonly string[]) => {
+    const requests = connectorSlugs.flatMap((slug) => {
+      const access = args.connectorAccessBySlug.get(slug);
+      return access
+        ? [exactBuiltinConnectorRequest(slug, access.connectorId)]
+        : [];
+    });
+    return set(
+      loadBuiltinConnectorAccessStates$,
+      args.orgId,
+      args.auth.userId,
+      requests,
+      args.connectorCatalogSnapshot,
+    );
+  };
 
   const context: RefreshBatchContext = {
     connectorCatalogSnapshot: args.connectorCatalogSnapshot,
@@ -3085,16 +3043,7 @@ const refreshExpiredTokens$ = command(async function refreshExpiredTokens(
   const skippedConnectorAccessBySlug =
     skippedAccessSourceKeys.length === 0
       ? context.connectorAccessBySlug
-      : await set(
-          loadBuiltinConnectorAccessStates$,
-          args.orgId,
-          args.auth.userId,
-          builtinConnectorAccountRequestsForMetadata({
-            connectorSlugs: skippedAccessSourceKeys,
-            metadataByAccessSource,
-          }),
-          args.connectorCatalogSnapshot,
-        );
+      : await reloadAccess(skippedAccessSourceKeys);
   const skippedResults = await set(
     syncSkippedTokens$,
     {
@@ -3111,16 +3060,7 @@ const refreshExpiredTokens$ = command(async function refreshExpiredTokens(
   const finalSourceStateMap = new Map([
     ...args.connectorAccessBySlug,
     ...(hasCurrentOrRefreshed
-      ? await set(
-          loadBuiltinConnectorAccessStates$,
-          args.orgId,
-          args.auth.userId,
-          builtinConnectorAccountRequestsForMetadata({
-            connectorSlugs: accessSourceKeys,
-            metadataByAccessSource,
-          }),
-          args.connectorCatalogSnapshot,
-        )
+      ? await reloadAccess(accessSourceKeys)
       : skippedConnectorAccessBySlug),
   ]);
 

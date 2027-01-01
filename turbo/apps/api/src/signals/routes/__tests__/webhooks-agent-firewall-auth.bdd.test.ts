@@ -1471,7 +1471,14 @@ describe("FW-6: Test OAuth token resolution", () => {
       })?.connectionStatus;
     }
 
-    return { startMs, auth, refreshWith, connectionStatus };
+    return {
+      startMs,
+      headers,
+      connectionId,
+      auth,
+      refreshWith,
+      connectionStatus,
+    };
   }
 
   function freshToken(accessToken: string) {
@@ -1528,6 +1535,43 @@ describe("FW-6: Test OAuth token resolution", () => {
       expectHourLease(response.body.expiresAt);
     },
   );
+
+  it("webhooks-agent-firewall-auth.bdd-077 uses the matched account for both stored and refreshed tokens", async () => {
+    const { headers, connectionId, refreshWith } = await testOAuthRun({
+      accessToken: "stored-access",
+      refreshToken: "stored-refresh",
+      expiresIn: 600,
+    });
+    const { authHeaders, secretConnectorMap } =
+      testOAuthFirewallBody(connectionId);
+    const body = {
+      authHeaders,
+      secretConnectorMap,
+      matchedFirewall: {
+        name: "test-oauth",
+        apiId: "test-oauth:1",
+        connectorSlug: "test-oauth",
+        sourceId: connectionId,
+        routingVariables: {},
+      },
+    };
+    const stored = await accept(
+      firewallAuthApi.firewallAuth({ headers, body }),
+      [200],
+    );
+    expect(stored.body.headers.Authorization).toBe("Bearer stored-access");
+
+    refreshWith(freshToken("rotated-access"));
+    const rotated = await accept(
+      firewallAuthApi.firewallAuth({
+        headers,
+        body: { ...body, forceRefresh: true },
+      }),
+      [200],
+    );
+    expect(rotated.body.headers.Authorization).toBe("Bearer rotated-access");
+    expectHourLease(rotated.body.expiresAt);
+  });
 
   it(
     "webhooks-agent-firewall-auth.bdd-032 retries an expired Test OAuth token after a provider outage",
