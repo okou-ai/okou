@@ -1,5 +1,5 @@
 import { previewAndShareDesktopFile$ } from "../../signals/artifact-preview-sessions.ts";
-import { useSet } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import type { MouseEvent } from "react";
 import { inSelection, type DesktopMenuChoice } from "../../lib/desktop-menu.ts";
@@ -7,7 +7,7 @@ import { downloadAttachment$ } from "../../signals/attachment-download.ts";
 import { isShareableArtifactReference } from "../../signals/artifact-sharing.ts";
 import { quoteMedia$ } from "../../signals/chat-page/chat-thread-feedback.ts";
 import { isSafeMediaUrl } from "../../lib/media-url.ts";
-import { useChatMediaQuoteEnabled } from "./media-quote-button.tsx";
+import { chatMediaQuoteEnabled$ } from "../../signals/external/feature-switch.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 
 type Actions = Record<
@@ -71,7 +71,7 @@ export function useDesktopFileMenu() {
   const download = useSet(downloadAttachment$);
   const share = useSet(previewAndShareDesktopFile$);
   const quote = useSet(quoteMedia$);
-  const canQuote = useChatMediaQuoteEnabled();
+  const canQuote = useGet(chatMediaQuoteEnabled$);
   return (event: MouseEvent, target: FileTarget) => {
     const { url, filename, image, threadId, preview } = target;
     const transfer = (choice: DesktopMenuChoice) => {

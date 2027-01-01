@@ -1,3 +1,4 @@
+import { transferVideoPosition$ } from "../artifact-video-frame.ts";
 import { imagePreviewMode$ } from "../image-preview-mode.ts";
 import { openSettingsBillingPlansDialog$ } from "./settings/settings-dialog.ts";
 import { command } from "ccstate";
@@ -20,11 +21,12 @@ export const openMessageAttachment$ = command(
     { get, set },
     target: (Extract<MarkdownCardRef, { kind: "artifact" }> | MessageImage) & {
       readonly imagePreviewMode?: "sidebar";
+      readonly player?: HTMLVideoElement | null;
     },
     signal: AbortSignal,
   ) => {
     // Capture the choice before resolving an untyped link's file details.
-    const { imagePreviewMode, ...card } = target;
+    const { imagePreviewMode, player, ...card } = target;
     const dialog =
       imagePreviewMode !== "sidebar" && get(imagePreviewMode$) === "dialog";
     if (card.kind === "image") {
@@ -58,6 +60,9 @@ export const openMessageAttachment$ = command(
       });
       await set(downloadAttachment$, { filename, url }, signal);
       return;
+    }
+    if (kind === "video") {
+      set(transferVideoPosition$, url, player);
     }
     const input = {
       threadId,

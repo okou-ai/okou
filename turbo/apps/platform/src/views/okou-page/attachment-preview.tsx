@@ -1,14 +1,19 @@
+import { useMediaLink } from "./media-link.tsx";
 import {
-  MediaQuoteButton,
-  useChatMediaQuoteEnabled,
-} from "./media-quote-button.tsx";
+  currentHostedSiteUrl,
+  hostedSiteUrlChanges$,
+} from "../../signals/hosted-site-url-changes.ts";
 import {
   useAttachmentLink,
   useOpenAttachmentPreview,
 } from "./attachment-link.ts";
 import type { TFunction } from "i18next";
 import type { AttachmentPreviewSignals } from "../../signals/attachment-resource-url.ts";
-import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
+import type {
+  DragEventHandler,
+  MouseEvent as ReactMouseEvent,
+  ReactNode,
+} from "react";
 import { Download, Eye, FileMusic, Play, Video } from "lucide-react";
 import {
   useGet,
@@ -266,6 +271,8 @@ export function fallbackHtmlPreviewTitle(
  */
 export function SitePreviewCard({
   actions,
+  onDragStart,
+  onDragEnd,
   ariaLabel,
   children,
   href,
@@ -275,6 +282,8 @@ export function SitePreviewCard({
   title,
 }: {
   readonly actions?: ReactNode;
+  readonly onDragStart?: DragEventHandler<HTMLAnchorElement>;
+  readonly onDragEnd?: DragEventHandler<HTMLAnchorElement>;
   readonly ariaLabel?: string;
   readonly children: ReactNode;
   readonly href: string;
@@ -287,6 +296,8 @@ export function SitePreviewCard({
     <a
       data-markdown-ui
       href={href}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
       data-testid={testId}
       onClick={onClick}
       aria-label={ariaLabel}
@@ -382,25 +393,25 @@ function HtmlSitePreviewCard({
 }) {
   const { t } = useTranslation();
   const publicUrl = publicAttachmentUrl(url);
+  const currentUrl = currentHostedSiteUrl(
+    publicUrl,
+    useGet(hostedSiteUrlChanges$),
+  );
   const openDocument = useOpenAttachmentPreview();
-  const mediaQuoteEnabled = useChatMediaQuoteEnabled();
   const previewImageUrl = useLastResolved(preview.previewImageUrl$);
   const title = fallbackHtmlPreviewTitle(filename, url);
+  const media = useMediaLink({
+    kind: "site",
+    label: title,
+    url: currentUrl,
+    thumbnail: previewImageUrl,
+  });
 
   return (
     <SitePreviewCard
-      actions={
-        mediaQuoteEnabled ? (
-          <MediaQuoteButton
-            threadId={threadId}
-            kind="site"
-            label={title}
-            url={publicUrl}
-            thumbnail={previewImageUrl ?? undefined}
-          />
-        ) : undefined
-      }
-      href={publicUrl}
+      actions={media?.button}
+      {...media?.dragProps}
+      href={media ? currentUrl : publicUrl}
       testId="attachment-preview-html"
       onClick={(event) => {
         if (shouldUseNativeAnchorNavigation(event)) {

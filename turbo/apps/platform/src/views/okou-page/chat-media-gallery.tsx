@@ -1,8 +1,16 @@
 import { useDesktopFileMenu } from "./desktop-menu.ts";
-import type { CSSProperties, ReactNode } from "react";
-import { MediaQuoteButton } from "./media-quote-button.tsx";
+import type { CSSProperties, PointerEvent, ReactNode } from "react";
+import { useMediaLink } from "./media-link.tsx";
+import { TooltipHint } from "@okouai/ui/components/ui/tooltip";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
-import { Eye, ExternalLink, ImageOff, Loader2, Play } from "lucide-react";
+import {
+  Eye,
+  ExternalLink,
+  ImageOff,
+  Loader2,
+  PanelRightOpen,
+  Play,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   Button,
@@ -213,80 +221,57 @@ function imageLayout(
   };
 }
 
-function GalleryQuoteButton({
-  item,
-  failed,
-  thumbnail,
-  src,
-}: {
-  item: ChatMedia;
-  failed: boolean;
-  thumbnail?: string;
-  src?: string;
-}) {
-  if (item.kind !== "image" || failed) {
-    return null;
-  }
-  return (
-    <MediaQuoteButton
-      threadId={item.threadId}
-      kind="image"
-      label={item.label}
-      url={item.url}
-      thumbnail={thumbnail ?? src}
-      grouped={Boolean(src)}
-    />
-  );
-}
-
-function ImagePreviewActions({
+function MediaActions({
   label,
-  quote,
-  onOpen,
+  children,
 }: {
   label: string;
-  quote: ReactNode;
-  onOpen: () => void;
+  children: ReactNode;
 }) {
-  const { t } = useTranslation();
-  const previewEnabled = useGet(imagePreviewModeEnabled$);
-  const buttonClass =
-    "pointer-events-auto hidden size-8 shrink-0 bg-overlay/50 p-0 text-on-filled hover:bg-overlay/70 hover:text-on-filled xl:inline-flex";
   return (
-    <div className="@container/image-actions pointer-events-none absolute inset-x-2 top-2">
+    <div className="pointer-events-none absolute inset-x-2 top-2">
       <ButtonGroup
         aria-label={label}
         className="ml-auto max-w-full gap-px [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/quote:opacity-100 group-focus-within/quote:opacity-100"
       >
-        {quote}
-        {/* The preview indicator passes clicks through to the image link,
-          including modified clicks that open the original in another tab. */}
-        <span
-          aria-hidden="true"
-          className={cn(
-            "grid size-8 shrink-0 place-items-center bg-overlay/50 text-on-filled group-hover/quote:bg-overlay/70",
-            previewEnabled && "xl:hidden",
-          )}
-        >
-          <Eye size={16} />
-        </span>
-        {previewEnabled && (
-          <Button
-            type="button"
-            variant="quiet"
-            size="xs"
-            className={buttonClass}
-            showTooltip
-            aria-label={t(($) => {
-              return $.artifacts.actions.viewImage;
-            })}
-            onClick={onOpen}
-          >
-            <Eye size={16} />
-          </Button>
-        )}
+        {children}
       </ButtonGroup>
     </div>
+  );
+}
+
+function ImagePreviewAction({ onOpen }: { onOpen: () => void }) {
+  const { t } = useTranslation();
+  const previewEnabled = useGet(imagePreviewModeEnabled$);
+  return (
+    <>
+      {/* The preview indicator passes clicks through to the image link,
+          including modified clicks that open the original in another tab. */}
+      <span
+        aria-hidden="true"
+        className={cn(
+          "grid size-8 shrink-0 place-items-center bg-overlay/50 text-on-filled group-hover/quote:bg-overlay/70",
+          previewEnabled && "xl:hidden",
+        )}
+      >
+        <Eye size={16} />
+      </span>
+      {previewEnabled && (
+        <Button
+          type="button"
+          variant="quiet"
+          size="icon-sm"
+          className="pointer-events-auto hidden bg-overlay/50 text-on-filled hover:bg-overlay/70 hover:text-on-filled xl:inline-flex"
+          showTooltip
+          aria-label={t(($) => {
+            return $.artifacts.actions.viewImage;
+          })}
+          onClick={onOpen}
+        >
+          <Eye />
+        </Button>
+      )}
+    </>
   );
 }
 
@@ -294,9 +279,13 @@ function useGalleryPreview() {
   const open = useSet(openMessageAttachment$);
   const signal = useGet(pageSignal$);
   const menu = useDesktopFileMenu();
-  const preview = async (item: ChatMedia, imagePreviewMode?: "sidebar") => {
+  const preview = async (
+    item: ChatMedia,
+    imagePreviewMode?: "sidebar",
+    player?: HTMLVideoElement | null,
+  ) => {
     if (item.card) {
-      await open({ ...item.card, imagePreviewMode }, signal);
+      await open({ ...item.card, imagePreviewMode, player }, signal);
     } else if (item.kind === "image") {
       await open({ ...galleryImageInput(item), imagePreviewMode }, signal);
     }
@@ -324,13 +313,13 @@ function MediaPreviewLink({
   item,
   ready,
   style,
-  quote,
+  media,
   children,
 }: {
   item: ChatMedia;
   ready: boolean;
   style?: CSSProperties;
-  quote: ReactNode;
+  media: ReturnType<typeof useMediaLink>;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -343,9 +332,16 @@ function MediaPreviewLink({
       filename: item.label,
     },
   );
-  const showActions = item.kind === "image" && ready;
-  const openPreview = () => {
-    detach(preview(item), Reason.DomCallback);
+  const video = item.kind === "video" && ready;
+  const panel = video && media && item.card;
+  const VideoIcon = item.card ? (panel ? PanelRightOpen : Play) : ExternalLink;
+  const action = panel
+    ? t(($) => {
+        return $.chat.sidebar.openInSidePanel;
+      })
+    : label;
+  const openPreview = (player?: HTMLVideoElement | null) => {
+    detach(preview(item, undefined, player), Reason.DomCallback);
   };
   const link = (
     <a
@@ -357,46 +353,67 @@ function MediaPreviewLink({
       href={item.url}
       target="_blank"
       rel="noopener noreferrer"
-      aria-label={label}
-      className={cn(
-        "group/media block",
-        item.kind === "video" && ready
-          ? "absolute top-2 right-2"
-          : "absolute inset-y-0 left-0 my-auto size-full overflow-hidden rounded-[var(--okou-chat-card-radius)]",
-      )}
-      style={showActions ? undefined : style}
+      {...media?.dragProps}
+      aria-label={action}
+      className={
+        video
+          ? cn(
+              "grid size-8 place-items-center bg-overlay/50 text-on-filled hover:bg-overlay/70",
+              media
+                ? "pointer-events-auto shrink-0"
+                : "absolute top-2 right-2 rounded-full transition-colors",
+            )
+          : "absolute inset-y-0 left-0 my-auto block size-full overflow-hidden rounded-[var(--okou-chat-card-radius)]"
+      }
+      style={ready ? undefined : style}
       onClick={(event) => {
         if (shouldUseNativeAnchorNavigation(event)) {
           return;
         }
         if (item.card || item.kind === "image") {
           event.preventDefault();
-          openPreview();
+          // Only the selected gallery page mounts a player. Read it here so
+          // seeking and playback never cause React renders.
+          openPreview(
+            panel
+              ? event.currentTarget
+                  .closest("[data-markdown-ui]")
+                  ?.querySelector("video")
+              : undefined,
+          );
         }
       }}
     >
       {children}
-      {ready && item.kind === "video" && (
-        <span className="grid size-8 place-items-center rounded-full bg-overlay/50 text-on-filled transition-colors group-hover/media:bg-overlay/70">
-          {item.card ? <Play size={16} /> : <ExternalLink size={16} />}
-        </span>
-      )}
+      {video && <VideoIcon size={16} />}
     </a>
   );
-  return showActions ? (
+  if (!ready) {
+    return link;
+  }
+  if (video) {
+    if (!media) {
+      return link;
+    }
+    return (
+      <MediaActions label={label}>
+        {media.button}
+        <TooltipHint render={link}>{action}</TooltipHint>
+      </MediaActions>
+    );
+  }
+  return (
     <div className="absolute inset-y-0 left-0 my-auto size-full" style={style}>
       {link}
-      <ImagePreviewActions
-        label={item.label}
-        quote={quote}
-        onOpen={openPreview}
-      />
+      <MediaActions label={item.label}>
+        {media?.button}
+        <ImagePreviewAction
+          onOpen={() => {
+            openPreview();
+          }}
+        />
+      </MediaActions>
     </div>
-  ) : (
-    <>
-      {link}
-      {quote}
-    </>
   );
 }
 
@@ -410,46 +427,95 @@ interface GalleryFrameProps {
   readonly strip?: GalleryViewRow["strip"];
 }
 
-function MediaFrame({
-  item,
-  selection,
-  strip,
-  src,
-  thumbnail,
-  poster,
-  failed: unavailable,
-}: GalleryFrameProps & {
+interface MediaFrameProps extends GalleryFrameProps {
   src?: string;
   thumbnail?: string;
   poster?: string;
   failed?: boolean;
-}) {
-  const { t } = useTranslation();
-  const setDisplay = useSet(selection.setDisplay$);
+}
+
+function useMediaFrame({
+  item,
+  selection,
+  src,
+  thumbnail,
+  poster,
+  failed: unavailable,
+}: MediaFrameProps) {
   const last = useGet(selection.displays$).get(item.url);
   const display = last?.src === src ? last : undefined;
   const loaded = display?.status === "ready";
   const failed = unavailable || display?.status === "failed";
+  const ready = !!src && !failed;
+  const media = useMediaLink(
+    ready
+      ? {
+          kind: item.kind,
+          url: item.url,
+          label: item.label,
+          thumbnail: item.kind === "image" ? (thumbnail ?? src) : poster,
+        }
+      : undefined,
+    true,
+  );
+  return {
+    loaded,
+    failed,
+    ready,
+    videoSrc: item.kind === "video" && ready ? src : undefined,
+    media,
+    ...imageLayout(item, display, failed),
+  };
+}
+
+// The browser consumes pointer presses on its own media controls. A permanently
+// draggable video would start a file drag halfway through scrubbing the timeline.
+// Enable a drag only for a mouse press delivered to the video surface itself.
+function videoDragProps(media: ReturnType<typeof useMediaLink>) {
+  if (!media) {
+    return;
+  }
+  const release = (event: PointerEvent<HTMLVideoElement>) => {
+    event.currentTarget.draggable = false;
+  };
+  return {
+    ...media.dragProps,
+    draggable: false,
+    onPointerDown(event: PointerEvent<HTMLVideoElement>) {
+      event.currentTarget.draggable =
+        event.pointerType === "mouse" && event.button === 0;
+    },
+    onPointerUp: release,
+    onPointerLeave: release,
+    onPointerCancel: release,
+  };
+}
+
+function MediaFrame(props: MediaFrameProps) {
+  const { item, selection, strip, src, thumbnail, poster } = props;
+  const { t } = useTranslation();
+  const setDisplay = useSet(selection.setDisplay$);
+  const { loaded, failed, ready, videoSrc, media, crop, style } =
+    useMediaFrame(props);
   // Even if the poster is missing or the aspect ratios differ, keep the
   // image link and its actions in the same frame as the video player.
   const mixed = strip === "mixed";
-  const { crop, style } = imageLayout(item, display, failed);
   // A new full-size request may take much longer than a swipe. Keep the
   // already requested strip image in flow until the new image has dimensions.
   const placeholder = thumbnail !== src ? thumbnail : undefined;
-  const ready = !!src && !failed;
   return (
     <>
-      {item.kind === "video" && ready && (
+      {videoSrc && (
         <video
-          src={src}
+          {...videoDragProps(media)}
+          src={videoSrc}
           poster={poster}
           aria-label={item.label}
           controls
           playsInline
           preload="metadata"
           onError={() => {
-            setDisplay(item.url, { src, status: "failed" });
+            setDisplay(item.url, { src: videoSrc, status: "failed" });
           }}
           className="block size-full bg-overlay object-contain"
         />
@@ -457,14 +523,7 @@ function MediaFrame({
       <MediaPreviewLink
         item={item}
         ready={ready}
-        quote={
-          <GalleryQuoteButton
-            item={item}
-            failed={failed}
-            thumbnail={thumbnail}
-            src={src}
-          />
-        }
+        media={media}
         style={item.layout || mixed ? undefined : style}
       >
         {failed ? (
