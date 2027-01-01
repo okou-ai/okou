@@ -158,7 +158,10 @@ internal class HomeScreenWidgetDraftOrderingIntegrationTest : AppFilesFixture() 
                     composerService.editor(journalStore, identity, chats).also {
                         store.put("composer", it)
                     }
-                homeSync.update(this, HomeScreenSource.Active(identity, chats, composer))
+                homeSync.update(
+                    this,
+                    HomeScreenSource.Active(identity, WorkspaceHomeScreenInputs(chats, composer)),
+                )
                 chats.refresh()
                 settleAfter { composer.open(target) }
                 assertEquals(true, widgetStore.peekCached()?.chats?.single()?.hasDraft)

@@ -1155,11 +1155,13 @@ and any UI hierarchy and emulator diagnostics captured during the run.
   receipts with unread indicators. The workspace supplies its API and signed transfer
   clients. History shares the list's read writer and the `:core:chat` archive download
   path.
-- `:feature:home-screen` ranks confirmed chats for dynamic shortcuts and the
-  Status & Chats widget. It serializes widget reads, publication, push updates
+- `:feature:home-screen` owns `HomeScreenSync`, which ranks confirmed chats for
+  dynamic shortcuts and the Status & Chats widget and orders publication after
+  privacy clears. The feature serializes widget reads, publication, push updates
   and clears, with separate recovery for storage and launcher failures.
-  `:app` owns `HomeScreenSync`, the application scope, the single no-backup
-  snapshot store binding, shortcut intents, widget providers and RemoteViews.
+  `:app` binds confirmed chat snapshots and draft markers to one application-scoped
+  coordinator. It owns the single no-backup snapshot store binding, shortcut
+  intents, widget providers and RemoteViews.
 - `:core:ui` defines the shared native theme, `OkouTheme`, and the frame layout
   used by Markdown and conversation cards.
 - `:core:action-cards` tracks mounted cards and exclusive work per key, reconciles

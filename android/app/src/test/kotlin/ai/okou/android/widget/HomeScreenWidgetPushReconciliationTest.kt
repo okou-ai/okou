@@ -46,6 +46,7 @@ import ai.okou.android.entry.DynamicShortcutStore
 import ai.okou.android.entry.HomeScreenSource
 import ai.okou.android.entry.HomeScreenSync
 import ai.okou.android.entry.OkouDynamicShortcutPublisher
+import ai.okou.android.entry.WorkspaceHomeScreenInputs
 import ai.okou.android.testConfirmedChat
 import ai.okou.android.testModel
 import ai.okou.android.withTestMain
@@ -79,7 +80,7 @@ private class WidgetPushComposerService : ChatComposerService by TestChatCompose
 private class WidgetPushHarness(
     val listService: FakeChatListService,
     val chats: ChatListModel,
-    val composer: ChatComposerModel,
+    val rebind: () -> Unit,
     val widgetStore: InMemoryWidgetSnapshotStore,
     val publisher: StatusChatsWidgetPublisher,
     val refreshes: MutableList<StatusChatsWidgetSnapshot?>,
@@ -179,13 +180,22 @@ internal class HomeScreenWidgetPushReconciliationTest : AppFilesFixture(), ChatL
                             sendActions = chats.composerSendActions(),
                         )
                         .also { store.put("composer", it) }
-                homeSync.update(this, HomeScreenSource.Active(identity, chats, composer))
+                fun bind() {
+                    homeSync.update(
+                        this,
+                        HomeScreenSource.Active(
+                            identity,
+                            WorkspaceHomeScreenInputs(chats, composer),
+                        ),
+                    )
+                }
+                bind()
                 chats.refresh()
                 advanceUntilIdle()
                 WidgetPushHarness(
                         listService = listService,
                         chats = chats,
-                        composer = composer,
+                        rebind = ::bind,
                         widgetStore = widgetStore,
                         publisher = publisher,
                         refreshes = refreshes,
@@ -199,6 +209,23 @@ internal class HomeScreenWidgetPushReconciliationTest : AppFilesFixture(), ChatL
                 runCurrent()
                 journalStore.close()
             }
+        }
+    }
+
+    @Test
+    fun equivalentBindingKeepsPushUntilListConfirmsAtTheSameTime() = runTest {
+        runHarness(archiveSecond = true, wallMillis = { 1_000L }) {
+            val confirmed = checkNotNull(widgetStore.peekCached())
+            assertEquals(listOf("Alpha"), confirmed.chats.map { it.title })
+            publisher.onRunPushReceived(widgetPushPayload(threadId = CHAT_IN_PROJECT))
+            assertEquals(setOf(CHAT_IN_PROJECT), widgetStore.peekCached()?.unreadThreadIds)
+
+            rebind()
+            runCurrent()
+            assertEquals(setOf(CHAT_IN_PROJECT), widgetStore.peekCached()?.unreadThreadIds)
+
+            refreshList(chats, settle = true)
+            assertEquals(confirmed, widgetStore.peekCached())
         }
     }
 

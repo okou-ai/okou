@@ -1,5 +1,7 @@
 package ai.okou.android.widget
 
+import ai.okou.android.push.AndroidPushPayload
+import ai.okou.android.push.AndroidPushRunStatus as RunStatus
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -17,6 +19,25 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.withContext
+
+fun widgetPushPayload(
+    userId: String = "user-a",
+    workspaceId: String = "org-a",
+    threadId: String = "t-pushed",
+    status: RunStatus = RunStatus.Completed,
+    title: String = "Finished report",
+): AndroidPushPayload =
+    AndroidPushPayload(
+        version = 1,
+        userId = userId,
+        workspaceId = workspaceId,
+        threadId = threadId,
+        runId = "run-1",
+        status = status,
+        notificationId = "run-1:${status.wireValue}",
+        title = title,
+        body = "Done",
+    )
 
 class FaultInjectingDataStore(scope: CoroutineScope, file: File) : DataStore<Preferences> {
     private val delegate =

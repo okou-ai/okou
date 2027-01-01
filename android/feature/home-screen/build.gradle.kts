@@ -19,6 +19,7 @@ dependencies {
     implementation(libs.serialization.json)
     testFixturesApi(project(":core:auth"))
     testFixturesApi(project(":core:chat"))
+    testFixturesApi(project(":core:push"))
     testFixturesApi(libs.coroutines.test)
     testFixturesApi(libs.datastore.preferences.core)
     testFixturesImplementation(testFixtures(project(":core:chat")))
