@@ -14,10 +14,9 @@ import ai.okou.android.designsystem.components.identity.OkouWordmark
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
-import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.entryPagePadding
-import ai.okou.android.feature.signin.R
+import ai.okou.android.feature.account.R
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.openWebLink
 import ai.okou.android.pageBottomInset
@@ -65,7 +64,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
@@ -88,10 +86,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.clerk.api.ui.ClerkColors
-import com.clerk.api.ui.ClerkDesign
-import com.clerk.api.ui.ClerkTheme
-import com.clerk.api.ui.ClerkTypography
 import com.clerk.ui.auth.AuthView
 import kotlin.math.ceil
 import kotlin.time.Duration.Companion.seconds
@@ -639,10 +633,11 @@ private fun SignInLegal(model: NativeAuthModel, modifier: Modifier = Modifier) {
  */
 @Composable
 private fun ClerkAuthentication(email: String, close: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
     val shortWindow = isShortWindowHeight(currentWindowSizeDp().height)
     LiveDestinationBackHandler(onBack = close)
     Box(
-        Modifier.fillMaxSize().pageGround(MaterialTheme.colorScheme.background).pageBottomInset(),
+        Modifier.fillMaxSize().pageGround(colors.background).pageBottomInset(),
         contentAlignment = Alignment.TopCenter,
     ) {
         // Clerk 1.5 leaves 18dp on each side of its form; the rest of the inset is ours.
@@ -654,7 +649,9 @@ private fun ClerkAuthentication(email: String, close: () -> Unit) {
                 .padding(horizontal = EntryPageInset - 18.dp),
         ) {
             AuthView(
-                clerkTheme = signInClerkTheme(),
+                // Tonal fields and provider buttons blend their outlines into the page.
+                clerkTheme =
+                    accountClerkTheme(muted = colors.surfaceVariant, border = colors.background),
                 logo = { OkouWordmark(width = 76.dp) },
                 initialIdentifier = email,
                 isDismissible = true,
@@ -663,51 +660,6 @@ private fun ClerkAuthentication(email: String, close: () -> Unit) {
             )
         }
     }
-}
-
-/** Okou's look for Clerk's fallback `AuthView`, hiding borders against the page background. */
-@Composable
-private fun signInClerkTheme(): ClerkTheme {
-    val colors = MaterialTheme.colorScheme
-    val type = MaterialTheme.typography
-    val okou = LocalOkouColors.current
-    return ClerkTheme(
-        colors =
-            ClerkColors(
-                // Clerk shares primary between text actions (Resend) and filled buttons (Continue).
-                primary = okou.tokens.brandText,
-                primaryForeground = colors.background,
-                background = colors.background,
-                foreground = colors.onBackground,
-                // Fields and provider buttons are tonal fills with no outline, as in the app.
-                input = okou.fieldFill.compositeOver(colors.background),
-                inputForeground = colors.onSurface,
-                muted = colors.surfaceVariant,
-                mutedForeground = colors.onSurfaceVariant,
-                border = colors.background,
-                ring = colors.onSurface,
-                danger = colors.error,
-                secondaryButtonBackground = okou.tonalFill.compositeOver(colors.background),
-                secondaryButtonForeground = colors.onSurface,
-                shadow = Color.Transparent,
-            ),
-        // iOS rounds the provider buttons, field and Continue at the control radius.
-        design = ClerkDesign(borderRadius = OkouRadius.control),
-        typography =
-            ClerkTypography(
-                displaySmall = type.displaySmall,
-                headlineLarge = type.headlineLarge,
-                headlineMedium = type.headlineMedium,
-                headlineSmall = type.headlineSmall,
-                titleMedium = type.titleMedium,
-                titleSmall = type.titleSmall,
-                bodyLarge = type.bodyLarge,
-                bodyMedium = type.bodyMedium,
-                bodySmall = type.bodySmall,
-                labelMedium = type.labelMedium,
-                labelSmall = type.labelSmall,
-            ),
-    )
 }
 
 private val SignInMark = 64.dp

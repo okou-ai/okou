@@ -1,8 +1,6 @@
 package ai.okou.android.auth
 
 import ai.okou.android.OkouNavRouteMetadataKey
-import ai.okou.android.designsystem.foundations.LocalOkouColors
-import ai.okou.android.designsystem.foundations.OkouRadius
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,8 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -34,18 +30,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.scene.SceneInfo
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.clerk.api.Clerk
-import com.clerk.api.ui.ClerkColors
-import com.clerk.api.ui.ClerkDesign
-import com.clerk.api.ui.ClerkTheme
-import com.clerk.api.ui.ClerkTypography
 import com.clerk.api.user.fullName
 import com.clerk.ui.R as ClerkR
 import com.clerk.ui.userprofile.UserProfileView
 
 @Composable
-internal fun NativeAccountProfile(onDismiss: () -> Unit) {
-    val background = MaterialTheme.colorScheme.background
-    BoxWithConstraints(Modifier.fillMaxSize().background(background).safeDrawingPadding()) {
+fun NativeAccountProfile(onDismiss: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    BoxWithConstraints(Modifier.fillMaxSize().background(colors.background).safeDrawingPadding()) {
         // The overview and editor cannot scroll themselves. The nested lists need a finite
         // height, but should fill the window even when the overview is short.
         val overviewHeight = accountProfileHeight(constraints.maxWidth)
@@ -56,58 +48,13 @@ internal fun NativeAccountProfile(onDismiss: () -> Unit) {
         val scroll = if (nested) rememberScrollState() else overviewScroll
         Box(Modifier.fillMaxWidth().verticalScroll(scroll).height(height)) {
             UserProfileView(
+                // Clerk uses the border color for the profile's row dividers.
                 clerkTheme =
-                    accountProfileClerkTheme(
-                        muted = background,
-                        line = MaterialTheme.colorScheme.onSurface,
-                    ),
+                    accountClerkTheme(muted = colors.background, border = colors.onSurface),
                 onDismiss = onDismiss,
             )
         }
     }
-}
-
-/** Okou's look for Clerk's account profile, passing [line] for the dividers between rows. */
-@Composable
-private fun accountProfileClerkTheme(muted: Color, line: Color): ClerkTheme {
-    val colors = MaterialTheme.colorScheme
-    val type = MaterialTheme.typography
-    val okou = LocalOkouColors.current
-    return ClerkTheme(
-        colors =
-            ClerkColors(
-                // Clerk shares primary between text actions (Add email) and filled buttons (Save).
-                primary = okou.tokens.brandText,
-                primaryForeground = colors.background,
-                background = colors.background,
-                foreground = colors.onBackground,
-                input = okou.fieldFill.compositeOver(colors.background),
-                inputForeground = colors.onSurface,
-                muted = muted,
-                mutedForeground = colors.onSurfaceVariant,
-                border = line,
-                ring = colors.onSurface,
-                danger = colors.error,
-                secondaryButtonBackground = okou.tonalFill.compositeOver(colors.background),
-                secondaryButtonForeground = colors.onSurface,
-                shadow = Color.Transparent,
-            ),
-        design = ClerkDesign(borderRadius = OkouRadius.control),
-        typography =
-            ClerkTypography(
-                displaySmall = type.displaySmall,
-                headlineLarge = type.headlineLarge,
-                headlineMedium = type.headlineMedium,
-                headlineSmall = type.headlineSmall,
-                titleMedium = type.titleMedium,
-                titleSmall = type.titleSmall,
-                bodyLarge = type.bodyLarge,
-                bodyMedium = type.bodyMedium,
-                bodySmall = type.bodySmall,
-                labelMedium = type.labelMedium,
-                labelSmall = type.labelSmall,
-            ),
-    )
 }
 
 // Clerk 1.5.3 exposes no destination callback. The overview leaves Back to Okou, Security

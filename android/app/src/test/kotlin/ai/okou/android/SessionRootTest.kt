@@ -1,7 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.auth.*
-import ai.okou.android.feature.signin.R as SignInR
+import ai.okou.android.feature.account.R as AccountR
 import androidx.annotation.StringRes
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.input.InputMode
@@ -57,24 +57,24 @@ internal class SessionRootTest : MainActivityComposeFixture {
     @Test
     fun signInRetainsEmailAcrossRecreationAndTransitionsToWorkspace() {
         updateAuth { state.value = AuthenticationState(initialized = true) }
-        waitText(SignInR.string.sign_in_welcome)
-        desc(string(SignInR.string.sign_in_email))
+        waitText(AccountR.string.sign_in_welcome)
+        desc(string(AccountR.string.sign_in_email))
             .performScrollTo()
             .performTextInput("member@example.com")
-        text(SignInR.string.sign_in_continue).assertIsEnabled()
+        text(AccountR.string.sign_in_continue).assertIsEnabled()
         tag("chat_list").assertDoesNotExist()
 
         compose.activityRule.scenario.recreate()
-        waitText(SignInR.string.sign_in_welcome)
-        desc(string(SignInR.string.sign_in_email)).assertTextContains("member@example.com")
-        text(SignInR.string.sign_in_continue).assertIsEnabled()
+        waitText(AccountR.string.sign_in_welcome)
+        desc(string(AccountR.string.sign_in_email)).assertTextContains("member@example.com")
+        text(AccountR.string.sign_in_continue).assertIsEnabled()
 
         updateAuth { state.value = testAuthenticationState() }
         waitWorkspaceReady("Workspace A")
-        text(SignInR.string.sign_in_welcome).assertDoesNotExist()
+        text(AccountR.string.sign_in_welcome).assertDoesNotExist()
 
         updateAuth { state.value = AuthenticationState(initialized = true) }
-        waitText(SignInR.string.sign_in_welcome)
+        waitText(AccountR.string.sign_in_welcome)
         assertMissing(tag("chat_list"), desc("Settings"))
     }
 

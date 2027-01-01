@@ -8,7 +8,7 @@ import com.clerk.ui.reverification.ReverificationResult
 import com.clerk.ui.reverification.reverify
 import java.io.IOException
 
-internal suspend fun presentClerkReverification(): ReverificationOutcome =
+suspend fun presentClerkReverification(): ReverificationOutcome =
     classifyClerkReverificationResult(Clerk.reverify(ReverificationConfig.Strict))
 
 internal fun classifyClerkReverificationResult(

@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "ai.okou.android.feature.signin"
+    namespace = "ai.okou.android.feature.account"
     testOptions {
         unitTests.isIncludeAndroidResources = true
         animationsDisabled = true
@@ -12,6 +12,7 @@ android {
 }
 
 dependencies {
+    api(project(":core:auth"))
     implementation(project(":core:ui"))
     implementation(libs.clerk.api)
     implementation(libs.clerk.ui)
