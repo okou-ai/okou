@@ -678,13 +678,16 @@ internal class ConnectorPermissionReadTest : ConnectorModelTestFixture() {
         withSingleThreadMainModel(permissionInvalidations = changes) { fixture, model ->
             model.setOpen(true, loadBrowse = false)
             model.await { it.connected.data?.get(calendarTarget) != null }
-            val accounts = LatchGate()
+            val accountReply = RequestBarrier()
             var syncBefore = 0
-            fixture.onAccountListReply = accounts::hold
+            fixture.onAccountListReply = accountReply::hold
             try {
                 model.select(calendarTarget)
-                model.await { it.detail.data?.hasPermissions == true }
-                accounts.started.awaitReady()
+                // Account inspection follows its own connector-sync, which must succeed before 403.
+                withTimeout(10.seconds) {
+                    accountReply.await()
+                    model.uiState.first { it.detail.data?.hasPermissions == true }
+                }
                 syncBefore = fixture.syncReads.size
                 fixture.firewallGrantReadStatus = 403
                 model.showPermissions()
@@ -697,7 +700,7 @@ internal class ConnectorPermissionReadTest : ConnectorModelTestFixture() {
                 fixture.firewallGrantReadStatus = null
             } finally {
                 fixture.onAccountListReply = null
-                accounts.release.countDown()
+                accountReply.release()
             }
 
             val settled = model.await { it.accounts.data != null }
