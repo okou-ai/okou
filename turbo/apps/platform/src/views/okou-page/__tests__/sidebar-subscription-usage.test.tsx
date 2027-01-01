@@ -488,12 +488,27 @@ test("Four subscriptions show the Google AI quota windows and the active Grok mo
   ).toHaveAttribute("aria-valuenow", "12");
 });
 
-test("Connected Google AI remains visible before plan and quota data arrive", async () => {
-  context.mocks.data.personalModelProviders([account("Google AI", null)]);
+test("Connected subscriptions stay visible without quota and ignore a previous account's low balance", async () => {
+  context.mocks.data.personalModelProviders([
+    account("ChatGPT", null),
+    account("Claude", null),
+    account("Google AI", null),
+    {
+      ...grokAccount,
+      id: crypto.randomUUID(),
+      isActive: false,
+      createdAt: timestamp,
+      subscriptionUsage: { fiveHour: null, weekly: quota(3, 168) },
+    },
+    grokAccount,
+  ]);
   await visit();
   const { rail, panel } = await preview(ordinary);
-  expect(rail).toHaveAccessibleDescription("Google AI: —");
-  expect(within(panel).getByText("Usage unavailable")).toBeInTheDocument();
+  expect(rail).toHaveAccessibleDescription(
+    "ChatGPT: —; Claude: —; Google AI: —; Grok: —",
+  );
+  expect(within(panel).getAllByText("Usage unavailable")).toHaveLength(4);
+  expect(within(panel).queryByRole("meter")).toBeNull();
 });
 
 test("ChatGPT shows its default account when an older account follows another provider", async () => {

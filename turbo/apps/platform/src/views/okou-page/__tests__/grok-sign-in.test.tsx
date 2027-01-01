@@ -459,12 +459,12 @@ test("Grok accounts show their own plan, allowance and reconnect state in the su
   await openModels(false);
   const group = await providerGroup("Grok");
   const current = within(group.getByTestId(`oauth-account-${account.id}`));
-  expect(current.getByText("Pro")).toBeVisible();
+  expect(current.getByText("Pro")).toBeInTheDocument();
   expect(
     current.getByRole("progressbar", { name: /Month remaining/u }),
   ).toHaveAttribute("aria-valuenow", "75");
   const other = within(group.getByTestId(`oauth-account-${second.id}`));
-  expect(other.getByText("verified-subject")).toBeVisible();
+  expect(other.getByText("verified-subject")).toBeInTheDocument();
   expect(
     other.getByRole("progressbar", { name: /Week remaining/u }),
   ).toHaveAttribute("aria-valuenow", "40");

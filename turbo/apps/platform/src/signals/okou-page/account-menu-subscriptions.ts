@@ -6,7 +6,6 @@ import type {
 import {
   fallbackSubscriptionUsage,
   formatSubscriptionPlan,
-  subscriptionUsageDisplayWindows,
   subscriptionUsageWindowRemainingPercent,
   subscriptionUsageWindows,
 } from "../../lib/subscription-usage-windows.ts";
@@ -97,16 +96,12 @@ function accountMenuSubscriptionUsageRows(
       return [];
     }
     const usage = fallbackSubscriptionUsage(provider);
+    if (provider.needsReconnect && !usage) {
+      return [];
+    }
     const credits = provider.needsReconnect
       ? undefined
       : provider.subscriptionCredits;
-    if (
-      (provider.type !== "antigravity" || provider.needsReconnect) &&
-      subscriptionUsageDisplayWindows(usage).length === 0 &&
-      credits === undefined
-    ) {
-      return [];
-    }
     const plan =
       provider.type === "antigravity" ? formatSubscriptionPlan(provider) : null;
     return [
