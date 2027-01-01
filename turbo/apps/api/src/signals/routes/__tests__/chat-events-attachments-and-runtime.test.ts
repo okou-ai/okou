@@ -1244,7 +1244,6 @@ describe("connector failure isolation in dispatched Runs", () => {
               authHeaders: {
                 Authorization: `Bearer ${secretTemplate("CLAUDE_CODE_OAUTH_TOKEN")}`,
               },
-              authBase: "https://api.anthropic.com/v1/messages",
               ...sharedConnectorMaps,
             },
           }),

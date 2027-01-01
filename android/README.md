@@ -480,10 +480,11 @@ of regular files on rename each require an explicit request. Tree operations
 can stop after partial progress. A failure after a confirmed change
 includes `error.partial: true`. Recursive removal preserves reserved
 upload files and distinguishes a live transfer from a staging conflict.
-Recheck both grants before moves, and
-check each child's permissions during removal. Changes require a writable
-directory descriptor from Android local storage. Other locations display the
-read-only reason. The host has no shell. See the
+Check each affected selection's persisted grant once at the start of the
+request, including both selections for a move. Selection changes cancel
+affected transfers. Check each child's delete flag during recursive removal.
+Changes require a writable directory descriptor from Android local storage.
+Other locations display the read-only reason. The host has no shell. See the
 [V3 file service](../docs/node-tunnel-protocol.md#svcfs) for feature negotiation.
 
 On hardware, verify the picker, persisted grants, removal from another
@@ -1118,6 +1119,9 @@ and any UI hierarchy and emulator diagnostics captured during the run.
   The list projection reconciles local edits, acknowledged writes and outgoing
   sends with replayed rows. The timeline derives chat origin and workflow IDs
   from confirmed events in server order before grouping events by run for display.
+- `:feature:artifacts` restores, validates, refreshes and saves one directory
+  for the library, chat resources and search. The app supplies the workspace
+  lease's snapshot, owns the observer lifetime and notifies those consumers.
 - `:feature:authenticated-web` owns the [signed-in web surface](../docs/android/android-development.md#authenticated-in-app-webview).
   Run `:feature:authenticated-web:testDebugUnitTest` for policy and rendering.
   Activity, workspace authorization and routing tests run in `:app:testDebugUnitTest`.
@@ -1129,9 +1133,11 @@ and any UI hierarchy and emulator diagnostics captured during the run.
   and searches messages with the workspace API client. It supplies
   highlights in the readable excerpt and the original range for navigation.
   `:app` combines those hits with results from other features.
-  Conversation also owns chat approval reads, decisions and receipts for each
-  mounted action. The app supplies the workspace transport and identity check,
-  routes mail and connector reviews, and applies distribution policy.
+  Conversation shares approval reads, duration selections, decisions and receipts
+  across cards for the same action and source chat in a workspace. Submitted
+  decisions and their readbacks survive removal of the initiating card. The app
+  supplies the workspace scope, transport and identity check, routes mail and
+  connector reviews, and applies distribution policy.
 - `:feature:chat-list` owns chat and project list requests and reconciles read
   receipts with unread indicators. The workspace supplies its API and signed transfer
   clients. History shares the list's read writer and the `:core:chat` archive download

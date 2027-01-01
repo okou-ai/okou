@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.288.59](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.58...runner-rs-v0.288.59) (2027-01-01)
+
+
+### Refactoring
+
+* **api:** bind personal firewall credentials to the active run ([#61958](https://github.com/okou-ai/okou/issues/61958)) ([56bdf02](https://github.com/okou-ai/okou/commit/56bdf02db64d54300a02d520f362b1af9c7d3428))
+
+## [0.288.58](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.57...runner-rs-v0.288.58) (2027-01-01)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.288.57](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.56...runner-rs-v0.288.57) (2027-01-01)
 
 ### Release Dependencies

@@ -1,3 +1,5 @@
+mod tree;
+
 use super::*;
 use okou_node_test_support::{REPORTS, check_file_contract};
 use std::sync::Mutex;
@@ -202,7 +204,7 @@ impl Operation for Documents {
 async fn exchange(docs: &Arc<Documents>, req: &str, expires: u64) -> String {
     let (mut client, server) = tokio::io::duplex(1024);
     let files = docs.clone();
-    let serve = http::serve_once(server, move |req, _| handle(req, files, expires));
+    let serve = http::serve_once(server, move |req, slot| handle(req, slot, files, expires));
     let read = async move {
         client.write_all(req.as_bytes()).await.unwrap();
         client.shutdown().await.unwrap();
@@ -576,7 +578,7 @@ async fn removing_access_interrupts_a_stalled_put_without_waiting_for_another_ch
     let (mut peer, stream) = tokio::io::duplex(1024);
     let job = Job::register();
     let id = job.id;
-    let serve = http::serve_once(stream, move |req, _| handle(req, files, u64::MAX));
+    let serve = http::serve_once(stream, move |req, slot| handle(req, slot, files, u64::MAX));
     let task = tokio::spawn(job.run(serve));
     peer.write_all(b"PUT /v1/fs/write?path=/f1/note HTTP/1.1\r\nContent-Length: 6\r\n\r\nabc")
         .await

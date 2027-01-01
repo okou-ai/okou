@@ -42,30 +42,28 @@ function isQueryMessage(value: unknown): boolean {
   return typeof value === "string" && value.includes("Failed query:");
 }
 
-function databaseStack(error: object) {
+function stackLocations(error: object) {
   const stack = safeReadValue(() => {
     return "stack" in error ? error.stack : undefined;
   });
-  const message = safeReadValue(() => {
-    return "message" in error ? error.message : undefined;
+  const header = safeReadValue(() => {
+    return Error.prototype.toString.call(error);
   });
-  if (typeof stack !== "string" || typeof message !== "string" || !message) {
+  if (typeof stack !== "string" || typeof header !== "string" || !header) {
     return undefined;
   }
 
   // Bound parameters can include newlines and even text resembling a frame.
   // Parse only source locations after the complete exception message.
-  const start = stack.indexOf(message);
-  if (start < 0) return undefined;
+  if (!stack.startsWith(header + "\n")) return undefined;
   const frames = stack.slice(
-    start + message.length,
-    start + message.length + SERIALIZED_STRING_MAX_LENGTH,
+    header.length,
+    header.length + SERIALIZED_STRING_MAX_LENGTH,
   );
   const locations: string[] = [];
   for (const line of frames.split("\n")) {
-    const match = /^ +at .*[/ (]([\w.-]{1,128}\.[cm]?[jt]s:\d+:\d+)\)?$/.exec(
-      line,
-    );
+    const match =
+      /^ +at (?:.*[/ (])?([\w.-]{1,128}\.[cm]?[jt]s:\d+:\d+)\)?$/.exec(line);
     if (match?.[1]) locations.push(match[1]);
   }
   return locations.slice(0, 10).join("\n");
@@ -133,11 +131,41 @@ function databaseFailure(value: object) {
   }
   if (!database) return undefined;
 
-  const stack = databaseStack(value);
+  const stack = stackLocations(value);
   return {
     name: "DatabaseError",
     message: DATABASE_FAILURE,
     ...(sqlState && { code: sqlState }),
+    ...(stack && { stack }),
+  };
+}
+
+const SAFE_ERROR_NAMES = new Set([
+  "AggregateError",
+  "EvalError",
+  "RangeError",
+  "ReferenceError",
+  "SyntaxError",
+  "TimeoutError",
+  "TypeError",
+  "URIError",
+  "ZodError",
+]);
+
+/** Only emit known classes and source locations. Even error names can contain user data. */
+export function redactedErrorFields(error: Error) {
+  const database = databaseFailure(error);
+  const name = safeReadValue(() => {
+    return error.name;
+  });
+  const errorClass =
+    typeof name === "string" && SAFE_ERROR_NAMES.has(name) ? name : "Error";
+  const stack = database ? database.stack : stackLocations(error);
+  // Keep SQLSTATE separate from the Error shape so extractFields does not
+  // parse the already redacted locations as a raw database stack again.
+  return {
+    error_class: database?.name ?? errorClass,
+    ...(database?.code && { sqlstate: database.code }),
     ...(stack && { stack }),
   };
 }

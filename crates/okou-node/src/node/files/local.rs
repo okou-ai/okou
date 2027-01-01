@@ -24,8 +24,8 @@ pub struct FileVersion {
     dev: i64,
     ino: i64,
     pub(super) size: u64,
-    mtime: i64,
-    mtime_ns: i64,
+    pub(super) mtime: i64,
+    pub(super) mtime_ns: i64,
     ctime: i64,
     ctime_ns: i64,
 }
@@ -59,6 +59,10 @@ impl From<&rustix::fs::Stat> for FileVersion {
 }
 
 impl FileVersion {
+    pub fn identity(&self) -> (i64, i64) {
+        (self.dev, self.ino)
+    }
+
     pub fn token(&self) -> String {
         let digest = Sha256::new()
             .chain_update(self.dev.to_le_bytes())
@@ -484,7 +488,6 @@ pub(super) fn publish_tree_prepared(
 
 /// Update `mtime` in place on an existing non-hardlinked regular file once its
 /// bytes have been verified unchanged, preserving destination mode, owner, and ACLs.
-#[cfg(not(target_os = "android"))]
 pub(super) fn update_tree_mtime(
     directory: BorrowedFd<'_>,
     leaf: &Path,

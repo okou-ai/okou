@@ -243,6 +243,7 @@ describe("Runner built-in and personal dispatch", () => {
         {
           authHeaders: {
             Authorization: `Bearer ${secretTemplate("CHATGPT_ACCESS_TOKEN")}`,
+            "ChatGPT-Account-ID": secretTemplate("CHATGPT_ACCOUNT_ID"),
           },
           secretConnectorMap: execution.secretConnectorMap ?? undefined,
           secretConnectorMetadataMap:

@@ -13,10 +13,14 @@ import ai.okou.android.api.generated.ChatActionDecisionVariant2Choice
 import ai.okou.android.api.generated.ChatActionView
 import ai.okou.android.api.generated.ChatActionViewStatus
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 
@@ -66,7 +70,11 @@ enum class ApprovalError {
     Failed,
 }
 
-data class ApprovalState(
+/**
+ * Each pending snapshot represents a particular review, even if a later GET returns equal facts.
+ */
+class ApprovalState
+internal constructor(
     val view: ChatActionView? = null,
     val busy: Boolean = false,
     val error: ApprovalError? = null,
@@ -80,85 +88,162 @@ data class ApprovalState(
     val duration = selected?.takeIf { it in durations } ?: durations.firstOrNull()
 }
 
-/** One mounted action. The card's main-thread scope owns reads and explicit decisions. */
-class ApprovalModel(
-    private val service: ApprovalService,
-    private val actionId: String,
-    private val threadId: String?,
-) {
-    private val mutable = MutableStateFlow(ApprovalState())
-    val state = mutable.asStateFlow()
-    private var readVersion = 0L
+/** One authorized workspace. Card events and request transitions run on its main scope. */
+class ApprovalModel(private val service: ApprovalService, private val scope: CoroutineScope) {
+    private data class Key(val actionId: String, val threadId: String?)
 
-    suspend fun refresh() {
-        val current = mutable.value
-        if (current.busy || (current.view != null && current.pending == null)) return
-        mutable.value = current.copy(error = null)
-        read()
+    private val mounted = VisibleConversationCards<Key>()
+    private val reads = ConversationCardTracker<Key>(scope)
+    private val states = MutableStateFlow<Map<Key, ApprovalState>>(emptyMap())
+    private val loading = ApprovalState()
+
+    /** A row can stop accepting input while another copy still displays the same request. */
+    inner class Card(actionId: String, threadId: String?) {
+        private val key = Key(actionId, threadId)
+        private var active = false
+
+        val current: ApprovalState
+            get() = states.value[key] ?: loading
+
+        val state = states.map { it[key] ?: loading }.distinctUntilChanged()
+
+        fun mount() {
+            mounted.enter(key)
+        }
+
+        fun unmount() {
+            pause()
+            mounted.leave(key)
+            prune(key)
+        }
+
+        fun resume() {
+            active = true
+            if (reads.activate(key)) refresh()
+        }
+
+        fun pause() {
+            if (!active) return
+            active = false
+            if (reads.deactivate(key)) reads.cancel(key)
+        }
+
+        fun refresh() {
+            val prior = current
+            if (!active || prior.busy || (prior.view != null && prior.pending == null)) return
+            reads.launchExclusive(key) {
+                if (prior.view == null && prior.error != null)
+                    publish(key, ApprovalState(selected = prior.selected))
+                read(key)
+            }
+        }
+
+        fun isCurrent(reviewed: ApprovalState): Boolean =
+            active && scope.isActive && current === reviewed && !reviewed.busy
+
+        fun selectDuration(reviewed: ApprovalState, duration: String) {
+            if (isCurrent(reviewed) && duration in reviewed.durations)
+                publish(
+                    key,
+                    ApprovalState(reviewed.view, error = reviewed.error, selected = duration),
+                )
+        }
+
+        /**
+         * The row awaits its own sheet result. Only the workspace can cancel a submitted decision.
+         */
+        suspend fun decide(reviewed: ApprovalState, allow: Boolean): Boolean {
+            val pending = reviewed.pending ?: return false
+            if (!isCurrent(reviewed) || !reviewed.canApprove || (!allow && !reviewed.canDeny))
+                return false
+
+            reads.cancel(key)
+            val submitting = ApprovalState(pending, busy = true, selected = reviewed.selected)
+            publish(key, submitting)
+            return scope
+                .async {
+                    try {
+                        submit(key, pending, allow, reviewed.duration)
+                    } finally {
+                        if (current === submitting && scope.isActive) unavailable(key)
+                        prune(key)
+                    }
+                }
+                .await()
+        }
     }
 
-    fun selectDuration(duration: String) {
-        val current = mutable.value
-        if (!current.busy && duration in current.durations)
-            mutable.value = current.copy(selected = duration)
-    }
-
-    /** Only a matching decision response closes the review. Readback may still find a receipt. */
-    suspend fun decide(reviewed: ApprovalState, allow: Boolean): Boolean {
-        val pending = reviewed.pending ?: return false
-        if (
-            reviewed != mutable.value ||
-                reviewed.busy ||
-                !reviewed.canApprove ||
-                (!allow && !reviewed.canDeny)
-        )
-            return false
-
-        // A pre-decision read is stale even when reconciliation leaves the action pending.
-        readVersion++
-        mutable.value = reviewed.copy(busy = true, error = null)
+    private suspend fun submit(
+        key: Key,
+        pending: ChatActionView,
+        allow: Boolean,
+        duration: String?,
+    ): Boolean {
         try {
-            accept(service.decide(pending, allow, reviewed.duration))
+            val next = service.decide(pending, allow, duration)
+            accept(key, next)
             return true
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (failure: Exception) {
             currentCoroutineContext().ensureActive()
             read(
+                key,
                 if ((failure as? ApiFailure.Http)?.status == 409) ApprovalError.Changed
                 else ApprovalError.Failed,
             )
             return false
-        } finally {
-            mutable.value = mutable.value.copy(busy = false)
         }
     }
 
-    private suspend fun read(pendingError: ApprovalError? = null) {
-        val version = ++readVersion
+    private suspend fun read(key: Key, pendingError: ApprovalError? = null) {
         try {
-            val next = service.read(actionId)
-            if (version == readVersion) accept(next, pendingError)
+            accept(key, service.read(key.actionId), pendingError)
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
             currentCoroutineContext().ensureActive()
-            if (version == readVersion)
-                mutable.value = mutable.value.copy(view = null, error = ApprovalError.Unavailable)
+            unavailable(key)
         }
     }
 
-    private fun accept(next: ChatActionView, pendingError: ApprovalError? = null) {
+    private suspend fun accept(
+        key: Key,
+        next: ChatActionView,
+        pendingError: ApprovalError? = null,
+    ) {
+        currentCoroutineContext().ensureActive()
         check(
-            next.actionId == actionId &&
-                (threadId == null || next.threadId == null || next.threadId == threadId),
+            next.actionId == key.actionId &&
+                (key.threadId == null || next.threadId == null || next.threadId == key.threadId),
         )
         val options = next.approveAction?.durations.orEmpty()
-        mutable.value =
+        publish(
+            key,
             ApprovalState(
                 view = next,
-                selected = mutable.value.selected?.takeIf { it in options },
+                selected = states.value[key]?.selected?.takeIf { it in options },
                 error = pendingError?.takeIf { next.status == ChatActionViewStatus.PENDING },
-            )
+            ),
+        )
+    }
+
+    private fun unavailable(key: Key) {
+        publish(
+            key,
+            ApprovalState(
+                error = ApprovalError.Unavailable,
+                selected = states.value[key]?.selected,
+            ),
+        )
+    }
+
+    private fun publish(key: Key, state: ApprovalState) {
+        states.value = states.value + (key to state)
+    }
+
+    private fun prune(key: Key) {
+        if (!scope.isActive || (key !in mounted && states.value[key]?.busy != true))
+            states.value = states.value - key
     }
 }

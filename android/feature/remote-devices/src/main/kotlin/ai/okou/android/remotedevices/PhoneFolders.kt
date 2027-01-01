@@ -183,6 +183,7 @@ internal constructor(
     private val packages by lazy { context().packageManager }
     private val key = stringPreferencesKey(workspaceKey)
     internal val resolver by lazy { context().contentResolver }
+    internal val transferCache by lazy { context().cacheDir }
     private val mutableState = MutableStateFlow(FolderState())
     internal val state = mutableState.asStateFlow()
     private val nextRevision = AtomicLong()
@@ -246,6 +247,9 @@ internal constructor(
             else PhoneSearchScope(++searchRevision, roots).also { cachedScope = it }
         }
     }
+
+    internal fun isCurrentSearch(revision: Long) =
+        synchronized(commitLock) { cachedScope?.revision == revision }
 
     internal fun <T> commit(operation: () -> T) = synchronized(commitLock, operation)
 
@@ -347,8 +351,9 @@ internal constructor(
             publishedRevision = revision
             if (mutableState.value != next) cachedScope = null
             mutableState.value = next
+            // Mark affected sessions cancelled before another publication can start.
+            session?.revokeChanged(next)
         }
-        session?.revokeChanged(next)
     }
 
     private fun validate(

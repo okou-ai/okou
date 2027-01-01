@@ -111,7 +111,7 @@ internal data class ConversationActionCardStores(
                 ai.okou.android.connectors.ConnectorVisual?,
             >)? =
         null,
-    val approvals: ApprovalService? = null,
+    val approvals: ApprovalModel? = null,
     val financialCards: FinancialCardStores? = null,
     val mailDrafts: MailDraftModel? = null,
     val mailReconnectAuthorization: ConnectorModel? = null,
@@ -360,7 +360,7 @@ private constructor(
                 val mailConnectors = owner.connectors
                 val continuation = ChatActionContinuation(owner.composer, history)
                 ConversationActionCardStores(
-                    approvals = owner.approvals,
+                    approvals = owner.approvals?.let { ApprovalModel(it, scope) },
                     confirmationVisual =
                         mailConnectors?.let {
                             approvalMetadata(onSessionFailure, it::confirmationVisual)

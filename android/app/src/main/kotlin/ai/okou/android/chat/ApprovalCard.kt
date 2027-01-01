@@ -47,7 +47,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -95,25 +94,14 @@ internal class ApprovalReviewHost(
 
 internal val LocalApprovalReviewHost = compositionLocalOf<ApprovalReviewHost?> { null }
 
-@Composable
-internal fun ApprovalCard(
-    action: ExternalConversationActionBlock.Approval,
-    service: ApprovalService,
-    modifier: Modifier,
-    links: ConversationLinkActions?,
-    focusKey: String,
-    unavailable: @Composable () -> Unit,
-) {
-    key(service, action) {
-        val model = remember { ApprovalModel(service, action.id, action.threadId) }
-        val resumed = rememberDestinationResumed()
-        LaunchedEffect(model, resumed) { if (resumed) model.refresh() }
-        ApprovalCardContent(action, model, modifier, links, focusKey, unavailable)
-    }
+private enum class ApprovalControl {
+    Inline,
+    Approve,
+    Deny,
 }
 
 @Composable
-private fun ApprovalCardContent(
+internal fun ApprovalCard(
     action: ExternalConversationActionBlock.Approval,
     model: ApprovalModel,
     modifier: Modifier,
@@ -121,9 +109,35 @@ private fun ApprovalCardContent(
     focusKey: String,
     unavailable: @Composable () -> Unit,
 ) {
+    key(model, action, focusKey) {
+        val card = remember { model.Card(action.id, action.threadId) }
+        DisposableEffect(card) {
+            card.mount()
+            onDispose { card.unmount() }
+        }
+        if (rememberDestinationResumed()) {
+            DisposableEffect(card) {
+                card.resume()
+                onDispose { card.pause() }
+            }
+        }
+        ApprovalCardContent(action, card, modifier, links, focusKey, unavailable)
+    }
+}
+
+@Composable
+private fun ApprovalCardContent(
+    action: ExternalConversationActionBlock.Approval,
+    card: ApprovalModel.Card,
+    modifier: Modifier,
+    links: ConversationLinkActions?,
+    focusKey: String,
+    unavailable: @Composable () -> Unit,
+) {
     val scope = rememberCoroutineScope()
-    var open by remember { mutableStateOf(false) }
-    val state = model.state.collectAsStateWithLifecycle().value
+    var openSheet by remember { mutableStateOf<Any?>(null) }
+    val sheet = openSheet
+    val state = card.state.collectAsStateWithLifecycle(card.current).value
     val view = state.view
     val pending = state.pending
     val busy = state.busy
@@ -207,21 +221,39 @@ private fun ApprovalCardContent(
         )
         return
     }
-    fun decide(allow: Boolean) {
-        scope.launch { if (model.decide(state, allow)) open = false }
+    val host = LocalApprovalReviewHost.current
+    var submitting by remember { mutableStateOf<ApprovalControl?>(null) }
+    fun canAct(): Boolean {
+        if (sheet !== openSheet || !card.isCurrent(state)) return false
+        val interaction = host?.interaction ?: return true
+        return (pending?.threadId == null || pending.threadId == interaction.threadId) &&
+            interaction.canAct()
+    }
+
+    fun decide(control: ApprovalControl) {
+        scope.launch {
+            if (!canAct()) return@launch
+            submitting = control
+            try {
+                if (card.decide(state, allow = control != ApprovalControl.Deny)) openSheet = null
+            } finally {
+                submitting = null
+            }
+        }
     }
     val decisionLabel =
         if (pending?.request?.actionType == "subscription.reset")
             stringResource(R.string.chat_approval_reset)
         else allowLabel(state.duration)
-    val allow: @Composable () -> Unit = {
+    val allow: @Composable (ApprovalControl) -> Unit = { control ->
         ApprovalAllow(
             state.durations,
             state.duration,
             decisionLabel,
             busy,
-            model::selectDuration,
-            { decide(true) },
+            submitting == control,
+            { if (canAct()) card.selectDuration(state, it) },
+            { decide(control) },
         )
     }
     val title = view?.dialog?.title ?: stringResource(R.string.chat_approval_title)
@@ -251,7 +283,7 @@ private fun ApprovalCardContent(
             onOpen =
                 if (busy || (view == null && error == null)) null
                 else {
-                    { open = true }
+                    { openSheet = Any() }
                 },
             separateActions = quick,
         ) {
@@ -263,11 +295,11 @@ private fun ApprovalCardContent(
                 ) {
                     OkouActionButton(
                         label = details,
-                        onClick = { open = true },
+                        onClick = { openSheet = Any() },
                         enabled = !busy,
                         treatment = OkouActionTreatment.Text,
                     )
-                    allow()
+                    allow(ApprovalControl.Inline)
                 }
             } else if (view != null || error != null) {
                 val action =
@@ -284,17 +316,16 @@ private fun ApprovalCardContent(
             }
         }
     }
-    if (!open) return
+    if (sheet == null) return
     val reviewHost =
         if (pending != null && !state.canApprove)
-            LocalApprovalReviewHost.current?.takeIf {
+            host?.takeIf {
                 pending.threadId == null || pending.threadId == it.interaction.threadId
             }
         else null
-    val sheet = remember(reviewHost) { Any() }
     if (reviewHost != null) {
         // The modal covers the transcript, so only this sheet should display its Snackbar.
-        DisposableEffect(sheet) {
+        DisposableEffect(reviewHost, sheet) {
             reviewHost.activeSheet = sheet
             onDispose {
                 if (reviewHost.activeSheet === sheet) reviewHost.activeSheet = null
@@ -303,7 +334,7 @@ private fun ApprovalCardContent(
     }
     ConversationApprovalSheet(
         title = stringResource(R.string.chat_approval_title),
-        onDismiss = { open = false },
+        onDismiss = { if (openSheet === sheet) openSheet = null },
         dismissible = !busy,
         feedback = reviewHost?.feedback?.takeIf { reviewHost.activeSheet === sheet },
         footer =
@@ -320,13 +351,7 @@ private fun ApprovalCardContent(
                             label = stringResource(R.string.chat_approval_review),
                             enabled = reviewHost != null && target != null,
                             onClick = {
-                                if (
-                                    open &&
-                                        model.state.value == state &&
-                                        reviewHost != null &&
-                                        reviewHost.activeSheet === sheet &&
-                                        reviewHost.interaction.canAct()
-                                )
+                                if (canAct() && reviewHost?.activeSheet === sheet)
                                     target?.open(link, focusKey)
                             },
                         )
@@ -335,11 +360,12 @@ private fun ApprovalCardContent(
                             if (state.canDeny)
                                 OkouActionButton(
                                     label = stringResource(R.string.chat_approval_deny),
-                                    onClick = { decide(false) },
+                                    onClick = { decide(ApprovalControl.Deny) },
                                     enabled = !busy,
+                                    pending = submitting == ApprovalControl.Deny,
                                     treatment = OkouActionTreatment.Text,
                                 )
-                            allow()
+                            allow(ApprovalControl.Approve)
                         }
                     }
                 }
@@ -392,7 +418,7 @@ private fun ApprovalCardContent(
         if (view == null && error != null) {
             OkouActionButton(
                 label = stringResource(R.string.chat_approval_check),
-                onClick = { scope.launch { model.refresh() } },
+                onClick = card::refresh,
             )
         }
     }
@@ -464,6 +490,7 @@ private fun ApprovalAllow(
     duration: String?,
     decisionLabel: String,
     busy: Boolean,
+    submitting: Boolean,
     select: (String) -> Unit,
     submit: () -> Unit,
 ) {
@@ -472,7 +499,7 @@ private fun ApprovalAllow(
             label = decisionLabel,
             onClick = submit,
             enabled = !busy,
-            pending = busy,
+            pending = submitting,
             modifier = Modifier.weight(1f, fill = false),
         )
         if (options.size > 1) {

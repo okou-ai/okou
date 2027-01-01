@@ -19,6 +19,7 @@ dependencies {
     api(project(":core:network"))
     api(project(":core:realtime"))
     api(project(":core:ui"))
+    api(project(":core:workspace-cache"))
     api(libs.androidx.pdf.core)
     api(libs.lifecycle.viewmodel.ktx)
     implementation(project(":core:api-artifacts"))

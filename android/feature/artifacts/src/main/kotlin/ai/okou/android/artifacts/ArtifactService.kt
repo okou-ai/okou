@@ -41,6 +41,7 @@ import ai.okou.android.api.isTransientApiFailure
 import ai.okou.android.api.parseApiTimestampMillis
 import ai.okou.android.api.parseHttpsUrl
 import ai.okou.android.api.withoutImageSignature
+import ai.okou.android.cache.WorkspaceSnapshot
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.TrustedPlatformUrls
 import ai.okou.android.chat.downloadChatArchive
@@ -51,9 +52,15 @@ import coil3.memory.MemoryCache
 import java.io.File
 import java.io.OutputStream
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
@@ -390,22 +397,58 @@ class ArtifactService(
 
     val directoryAvailable = directorySource.available
     private val directoryWrites = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val directoryChanges = directoryWrites.asSharedFlow()
     internal val localFavorites
         get() = directorySource.current?.favoriteTimes
 
     fun closeDirectory() = directorySource.close()
 
-    fun directoryFailed(error: Exception) = directorySource.failed(error)
+    /** Run once in the workspace scope. All catalogs and search read this service's directory. */
+    suspend fun observeDirectory(
+        userId: String,
+        workspaceId: String,
+        cache: WorkspaceSnapshot,
+        invalidations: Flow<Unit>,
+        foreground: StateFlow<Boolean>,
+        authorized: () -> Boolean,
+        onFailure: (Exception) -> Unit,
+        invalidate: () -> Unit,
+    ) {
+        val serializer = ArtifactSyncPage.serializer()
+        val saved = cache.read(serializer)?.takeIf { it.canRestore(userId, workspaceId) }
+        if (saved != null && installDirectory(saved, authorized)) invalidate()
+        merge(foreground.filter { it }.map { Unit }, directoryWrites, invalidations)
+            .conflate()
+            .collect {
+                if (!foreground.value || !authorized()) return@collect
+                try {
+                    if (refreshDirectory(userId, workspaceId, authorized)) {
+                        val snapshot = directorySource.current?.snapshot ?: return@collect
+                        invalidate()
+                        cache.write(serializer, snapshot)
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    directorySource.failed(error)
+                    onFailure(error)
+                }
+            }
+    }
 
-    suspend fun installDirectory(snapshot: ArtifactSyncPage) {
-        directorySource.install(
-            withContext(Dispatchers.Default) { OwnedArtifactDirectory(snapshot) },
-        )
+    internal suspend fun installDirectory(
+        snapshot: ArtifactSyncPage,
+        authorized: () -> Boolean,
+    ): Boolean {
+        val directory = withContext(Dispatchers.Default) { OwnedArtifactDirectory(snapshot) }
+        return authorized() && directorySource.install(directory)
     }
 
     @OptIn(ExperimentalSerializationApi::class)
-    suspend fun refreshDirectory(owner: String, workspace: String): ArtifactSyncPage? {
+    suspend fun refreshDirectory(
+        owner: String,
+        workspace: String,
+        authorized: () -> Boolean,
+    ): Boolean {
         val decision = frontier?.takeArtifacts()
         val previous = directorySource.current?.snapshot
         if (
@@ -415,7 +458,7 @@ class ArtifactService(
                 previous != null &&
                 previous.favorites != null
         ) {
-            return null
+            return false
         }
         var next = previous
         if (
@@ -446,8 +489,7 @@ class ArtifactService(
                     decision.second.action == SyncFrontierStreamAction.UPTODATE &&
                     next.favorites != null
             ) {
-                installDirectory(next)
-                return next
+                return installDirectory(next, authorized)
             }
         }
         do {
@@ -457,9 +499,7 @@ class ArtifactService(
                 }
             next = withContext(Dispatchers.Default) { page.applyTo(next, owner, workspace) }
         } while (page.more || page.favorites?.more == true)
-        if (next === previous) return null
-        installDirectory(next)
-        return next
+        return next !== previous && installDirectory(next, authorized)
     }
 
     suspend fun page(

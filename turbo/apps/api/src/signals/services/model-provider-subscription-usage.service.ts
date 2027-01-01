@@ -14,13 +14,15 @@ import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely$ } from "../external/realtime";
 import { settleIncludingAbort } from "../utils";
-import { resolveCurrentPersonalSubscriptionBundleForApi$ } from "./agent-webhook-firewall-auth.service";
 import {
   consumeCodexRateLimitResetCredit,
   type CodexRateLimitResetCreditOutcome,
 } from "./codex-usage.service";
 import { userFeatureSwitchContext } from "./feature-switches.service";
-import { connectedPersonalAccounts } from "./model-provider-account.service";
+import {
+  connectedPersonalAccounts,
+  readStoredSubscriptionCredentials$,
+} from "./model-provider-account.service";
 
 type NotFoundResponse = ReturnType<typeof notFound>;
 
@@ -42,7 +44,7 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly idempotencyKey: string;
-      readonly modelProviderAccountId?: string;
+      readonly modelProviderAccountId: string;
     },
     signal: AbortSignal,
   ): Promise<
@@ -57,37 +59,28 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
     signal.throwIfAborted();
 
     const accessTokenResult = await set(
-      resolveCurrentPersonalSubscriptionBundleForApi$,
+      readStoredSubscriptionCredentials$,
       {
         orgId: args.orgId,
         userId: args.userId,
-        key: "CHATGPT_ACCESS_TOKEN",
-        providerKey: "codex-oauth-token",
-        metadata: {
-          sourceType: "model-provider",
-          sourceUserId: args.userId,
-          ...(args.modelProviderAccountId
-            ? { sourceId: args.modelProviderAccountId }
-            : {}),
-          metadataKey: "codex-oauth-token",
-        },
+        type: "codex-oauth-token",
+        sourceId: args.modelProviderAccountId,
         featureSwitchContext,
       },
       signal,
     );
     signal.throwIfAborted();
-    if (accessTokenResult.status === "unavailable") {
-      if (!accessTokenResult.reconnectState) {
-        return notFound("Resource not found");
-      }
+    if (!accessTokenResult) {
+      return notFound("Resource not found");
+    }
+    const accessToken = accessTokenResult.values.get("CHATGPT_ACCESS_TOKEN");
+    if (accessTokenResult.account.needsReconnect || !accessToken?.trim()) {
       throw new Error(
         "Codex access token unavailable for reset-credit request",
       );
     }
-
     const accountId = accessTokenResult.values.get("CHATGPT_ACCOUNT_ID");
-    const accessToken = accessTokenResult.values.get("CHATGPT_ACCESS_TOKEN");
-    if (!accountId || !accessToken) {
+    if (!accountId) {
       return notFound("Resource not found");
     }
 

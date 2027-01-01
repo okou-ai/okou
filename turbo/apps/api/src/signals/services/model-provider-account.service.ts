@@ -1550,12 +1550,12 @@ export function disconnectedPersonalAccountCleanupSql(
   ];
 }
 
-export interface PersonalSubscriptionCredentialScope {
+interface PersonalSubscriptionCredentialScope {
   readonly orgId: string;
   readonly userId: string;
-  readonly type: PersonalSubscriptionProviderType;
+  readonly type: typeof CODEX_TYPE | typeof CLAUDE_CODE_TYPE;
   readonly featureSwitchContext: FeatureSwitchContext;
-  readonly sourceId?: string;
+  readonly sourceId: string;
   readonly runId?: string;
 }
 
@@ -1668,7 +1668,40 @@ export async function personalSubscriptionCredentialValues(
   return values;
 }
 
-export type PersonalSubscriptionCredentialBundle = {
-  account: AccountRow;
-  values: Awaited<ReturnType<typeof personalSubscriptionCredentialValues>>;
-} | null;
+/** Read the stored access credentials together, without performing a refresh. */
+export const readStoredSubscriptionCredentials$ = command(
+  async (
+    { get },
+    args: PersonalSubscriptionCredentialScope,
+    signal: AbortSignal,
+  ) => {
+    const plan = personalSubscriptionAccountCiphertextsReadPlan(args);
+    const rows = await get(db$)
+      .select(plan.columns)
+      .from(plan.from)
+      .leftJoin(plan.join.table, plan.join.on)
+      .where(plan.where);
+    signal.throwIfAborted();
+    const bundle = personalSubscriptionAccountCiphertextsFromRows(rows);
+    if (!bundle) {
+      return null;
+    }
+    const credentials = bundle.secrets.filter(({ name }) => {
+      return args.type === CODEX_TYPE
+        ? name === "CHATGPT_ACCESS_TOKEN" || name === CODEX_ACCOUNT_ID_SECRET
+        : name === "CLAUDE_CODE_OAUTH_TOKEN";
+    });
+    const values = await settle(
+      personalSubscriptionCredentialValues(
+        credentials,
+        args.featureSwitchContext,
+      ),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!values.ok) {
+      throw new SubscriptionCredentialDecryptionError(args.type, values.error);
+    }
+    return { account: bundle.account, values: values.value };
+  },
+);

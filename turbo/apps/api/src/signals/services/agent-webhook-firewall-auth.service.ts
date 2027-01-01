@@ -23,13 +23,8 @@ import { Buffer } from "node:buffer";
 import { isDeepStrictEqual } from "node:util";
 import {
   SubscriptionCredentialDecryptionError,
-  isPersonalSubscriptionProviderType,
-  personalSubscriptionAccountCiphertextsReadPlan,
-  personalSubscriptionAccountCiphertextsFromRows,
-  personalSubscriptionCredentialValues,
-  type PersonalSubscriptionAccountCiphertexts,
-  type PersonalSubscriptionCredentialScope,
-  type PersonalSubscriptionCredentialBundle,
+  readStoredSubscriptionCredentials$,
+  type StoredAccountType,
 } from "./model-provider-account.service";
 import {
   isFetchNetworkError,
@@ -44,15 +39,9 @@ import type {
   ConnectorSlug,
 } from "@okouai/api-contracts/contracts/connector-identity";
 import type { ConnectorCredentialReconnectReason } from "@okouai/api-contracts/contracts/connector-schemas";
-import {
-  getModelProviderEnvBindings,
-  getSecretNameForType,
-  MODEL_PROVIDER_TYPES,
-} from "../../lib/model-provider-config";
-import {
-  modelProviderTypeSchema,
-  type ModelProviderType,
-} from "@okouai/api-contracts/contracts/model-providers";
+import { MODEL_PROVIDER_TYPES } from "../../lib/model-provider-config";
+import { MODEL_PROVIDER_FIREWALL_CONFIGS } from "../../lib/model-provider-firewalls";
+import { modelProviderTypeSchema } from "@okouai/api-contracts/contracts/model-providers";
 import type { SecretConnectorMetadata } from "@okouai/api-contracts/contracts/runners";
 import { refreshConnectorAuthProviderAccessTokenWithMethod } from "@okouai/connectors/auth-providers";
 import { isOAuthProviderHttpError } from "@okouai/connectors/auth-providers/oauth/error";
@@ -158,7 +147,6 @@ import {
 import { readLegacyDataRouterCredits$ } from "./data-router-billing.service";
 import { resolveOrgCreditAvailability$ } from "./run-admission.service";
 
-type AccessSecretSource = SecretConnectorMetadata["sourceType"];
 type FirewallAuthFailureReason = "upstream_provider" | "reconnect_required";
 const NORMAL_BILLABLE_FIREWALL_LEASE_SECONDS = 30;
 const LOW_BILLABLE_FIREWALL_LEASE_SECONDS = 5;
@@ -230,50 +218,6 @@ interface FirewallAuthResolutionContext {
   >;
 }
 
-type PersonalSubscriptionCredentialReadArgs =
-  PersonalSubscriptionCredentialScope;
-
-async function decryptPersonalSubscriptionBundle(
-  ciphertexts: PersonalSubscriptionAccountCiphertexts | null,
-  args: PersonalSubscriptionCredentialReadArgs,
-): Promise<PersonalSubscriptionCredentialBundle> {
-  if (!ciphertexts) {
-    return null;
-  }
-  const values = await settle(
-    personalSubscriptionCredentialValues(
-      ciphertexts.secrets,
-      args.featureSwitchContext,
-    ),
-  );
-  if (!values.ok) {
-    throw new SubscriptionCredentialDecryptionError(args.type, values.error);
-  }
-  return { account: ciphertexts.account, values: values.value };
-}
-
-async function readPersonalSubscriptionBundle(
-  db: ReadonlyDb,
-  args: PersonalSubscriptionCredentialReadArgs,
-): Promise<PersonalSubscriptionCredentialBundle> {
-  if (!args.sourceId) {
-    return null;
-  }
-  const plan = personalSubscriptionAccountCiphertextsReadPlan({
-    ...args,
-    sourceId: args.sourceId,
-  });
-  const rows = await db
-    .select(plan.columns)
-    .from(plan.from)
-    .leftJoin(plan.join.table, plan.join.on)
-    .where(plan.where);
-  return decryptPersonalSubscriptionBundle(
-    personalSubscriptionAccountCiphertextsFromRows(rows),
-    args,
-  );
-}
-
 async function readFirewallFeatureSwitchContext(
   db: ReadonlyDb,
   orgId: string,
@@ -338,29 +282,46 @@ interface PreparedCustomFirewallAuth {
 
 interface PreparedRunSubscriptionFirewallAuth {
   readonly kind: "run-subscription";
-  readonly provider: keyof typeof RUN_ACCESS_SECRETS;
+  readonly provider: StoredAccountType;
   readonly accountId: string;
   readonly featureSwitchContext: FeatureSwitchContext;
 }
 
-function runSubscriptionProvider(secrets: ReadonlySet<string>) {
+function bufferedSubscriptionProvider(secrets: ReadonlySet<string>) {
   return (["antigravity", "grok"] as const).find((type) => {
     return secrets.has(RUN_ACCESS_SECRETS[type]);
   });
 }
 
-interface DeferredCodexRuntimeGroup {
-  readonly providerKey: string;
-  readonly userId: string;
-  readonly sourceId: string;
-  readonly outputs: readonly { readonly key: string; readonly name: string }[];
+function runSubscriptionProvider(
+  secrets: ReadonlySet<string>,
+): StoredAccountType | undefined {
+  if (
+    secrets.has(getChatgptSecretName()) ||
+    secrets.has("CHATGPT_ACCOUNT_ID")
+  ) {
+    return "codex-oauth-token";
+  }
+  if (secrets.has(MODEL_PROVIDER_TYPES["claude-code-oauth-token"].secretName)) {
+    return "claude-code-oauth-token";
+  }
+  return bufferedSubscriptionProvider(secrets);
+}
+
+function runSubscriptionHeaders(provider: StoredAccountType) {
+  if (provider === "codex-oauth-token") {
+    return MODEL_PROVIDER_FIREWALL_CONFIGS[provider].apis[0].auth.headers;
+  }
+  const secret =
+    provider === "claude-code-oauth-token"
+      ? MODEL_PROVIDER_TYPES[provider].secretName
+      : RUN_ACCESS_SECRETS[provider];
+  return { Authorization: `Bearer \${{ secrets.${secret} }}` };
 }
 
 interface PreparedNonCustomFirewallAuth {
   readonly kind: "non-custom";
   readonly builtinMcpExpiresAt: number | null;
-  readonly subscriptionExpiresAt: number | null;
-  readonly deferredCodexGroups: readonly DeferredCodexRuntimeGroup[];
   readonly connectorCatalogSnapshot: ConnectorRuntimeAuthSelection;
   readonly featureSwitchContext: FeatureSwitchContext;
   readonly secrets: Record<string, string>;
@@ -857,66 +818,23 @@ interface BasicArgContext extends BasicAuthTemplateArg {
 }
 
 const L = logger("webhook:firewall-auth");
-const CONNECTOR_SECRET_REF_PREFIX = "$secrets.";
 const REFRESH_BUFFER_SECS = 60;
 const DEFAULT_ACCESS_TOKEN_EXPIRES_IN_SECS = 15 * 60;
 const TEMPLATE_RE = /\$\{\{\s*(secrets|vars)\.([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}/g;
-
-function inferAccessSourceType(accessSourceKey: string): AccessSecretSource {
-  return modelProviderTypeForProviderKey(accessSourceKey)
-    ? "model-provider"
-    : "connector";
-}
-
-function modelProviderTypeForProviderKey(
-  providerKey: string,
-): ModelProviderType | undefined {
-  const parsedProviderType = modelProviderTypeSchema.safeParse(providerKey);
-  return parsedProviderType.success ? parsedProviderType.data : undefined;
-}
-
-function assertModelProviderOwner(
-  userId: string,
-  sourceUserId?: string,
-): string {
-  if (sourceUserId !== userId) {
-    throw new Error("Personal subscription credential owner mismatch");
-  }
-  return userId;
-}
 
 function resolveRefreshMetadata(
   accessSourceKey: string,
   metadata: SecretConnectorMetadata | undefined,
 ): SecretConnectorMetadata {
   const sourceType =
-    metadata?.sourceType ?? inferAccessSourceType(accessSourceKey);
+    metadata?.sourceType ??
+    (modelProviderTypeSchema.safeParse(accessSourceKey).success
+      ? "model-provider"
+      : "connector");
   return {
     sourceType,
-    sourceUserId:
-      sourceType === "model-provider" ? metadata?.sourceUserId : undefined,
-    sourceId:
-      sourceType === "model-provider" || sourceType === "connector"
-        ? metadata?.sourceId
-        : undefined,
-    metadataKey:
-      sourceType === "model-provider"
-        ? (metadata?.metadataKey ??
-          modelProviderTypeForProviderKey(accessSourceKey))
-        : undefined,
+    sourceId: sourceType === "connector" ? metadata?.sourceId : undefined,
   };
-}
-
-function modelProviderTypeForMetadata(
-  providerKey: string,
-  metadata: SecretConnectorMetadata,
-): ModelProviderType | undefined {
-  const providerType =
-    metadata.metadataKey ?? modelProviderTypeForProviderKey(providerKey);
-  const parsedProviderType = providerType
-    ? modelProviderTypeSchema.safeParse(providerType)
-    : undefined;
-  return parsedProviderType?.success ? parsedProviderType.data : undefined;
 }
 
 function refreshFailureReasonFromError(
@@ -1032,31 +950,6 @@ function isExpiredAwsSigninRefreshState(
     state.needsReconnect &&
     state.reconnectReason === "credential_expired"
   );
-}
-
-function modelProviderRuntimeSecretName(args: {
-  readonly key: string;
-  readonly providerKey: string;
-  readonly metadata: SecretConnectorMetadata;
-}): string | undefined {
-  const providerType = modelProviderTypeForMetadata(
-    args.providerKey,
-    args.metadata,
-  );
-  if (!providerType) {
-    return undefined;
-  }
-
-  const providerSecretName = getSecretNameForType(providerType);
-  if (providerSecretName && args.key === providerSecretName) {
-    return providerSecretName;
-  }
-
-  const valueRef = getModelProviderEnvBindings(providerType)?.[args.key];
-  if (valueRef?.startsWith(CONNECTOR_SECRET_REF_PREFIX)) {
-    return valueRef.slice(CONNECTOR_SECRET_REF_PREFIX.length);
-  }
-  return undefined;
 }
 
 function refreshableRuntimeSecretNameForConnector(args: {
@@ -2046,49 +1939,13 @@ function buildMetadataByAccessSource(
   return metadataByAccessSource;
 }
 
-function hasForbiddenModelProviderOwner(
-  auth: FirewallAuth,
-  secretConnectorMap: Record<string, string>,
-  secretConnectorMetadataMap:
-    Record<string, SecretConnectorMetadata> | undefined,
-  referencedKeys: Set<string>,
-): boolean {
-  for (const {
-    key,
-    accessSourceKey: providerKey,
-    metadata,
-  } of referencedMappedSecretEntries({
-    referencedKeys,
-    secretConnectorMap,
-    secretConnectorMetadataMap,
-  })) {
-    if (metadata.sourceType !== "model-provider") {
-      continue;
-    }
-    const ownerUserId = metadata.sourceUserId;
-    if (
-      ownerUserId !== auth.userId ||
-      !metadata.sourceId ||
-      !isPersonalSubscriptionProviderType(metadata.metadataKey ?? providerKey)
-    ) {
-      L.warn(`[${auth.runId}] Rejected forbidden model-provider owner`, {
-        ownerUserId,
-        providerKey,
-        secretKey: key,
-      });
-      return true;
-    }
-  }
-  return false;
-}
-
-const emptyRefreshResult = Object.freeze({
+const emptyRefreshResult: RefreshResult = Object.freeze({
   expiresAt: null,
   refreshedConnectors: [],
   refreshedSecrets: [],
   failedConnectors: [],
   unavailableConnectors: [],
-}) satisfies RefreshResult;
+});
 
 function buildRefreshableMap(
   secretConnectorMap: Record<string, string>,
@@ -2154,50 +2011,6 @@ function connectorRuntimePlatformSecretName(
       );
 }
 
-interface ModelProviderRuntimeSecretForApiArgs {
-  readonly runId?: string;
-  readonly orgId: string;
-  readonly userId: string;
-  readonly key: string;
-  readonly providerKey: string;
-  readonly metadata: SecretConnectorMetadata;
-  readonly featureSwitchContext: FeatureSwitchContext;
-}
-
-interface ResolvedModelProviderRuntimeSecretLookup {
-  readonly metadata: SecretConnectorMetadata;
-  readonly sourceId: string;
-  readonly providerType: ModelProviderType;
-  readonly secretName: string;
-  readonly userId: string;
-}
-
-function resolveModelProviderRuntimeSecretLookup(
-  args: ModelProviderRuntimeSecretForApiArgs,
-): ResolvedModelProviderRuntimeSecretLookup | null {
-  const metadata = resolveRefreshMetadata(args.providerKey, args.metadata);
-  if (metadata.sourceType !== "model-provider") {
-    return null;
-  }
-  const providerType = modelProviderTypeForMetadata(args.providerKey, metadata);
-  const secretName = modelProviderRuntimeSecretName({
-    key: args.key,
-    providerKey: args.providerKey,
-    metadata,
-  });
-  if (!providerType || !secretName || !metadata.sourceId) {
-    return null;
-  }
-
-  return {
-    metadata,
-    sourceId: metadata.sourceId,
-    providerType,
-    secretName,
-    userId: assertModelProviderOwner(args.userId, metadata.sourceUserId),
-  };
-}
-
 function syncPlatformRuntimeSecrets(args: {
   readonly secrets: Record<string, string>;
   readonly secretConnectorMap: Record<string, string> | undefined;
@@ -2234,11 +2047,9 @@ function syncPlatformRuntimeSecrets(args: {
 
 const syncFirewallRuntimeSecrets$ = command(
   async function syncFirewallRuntimeSecrets(
-    { get, set },
+    { get },
     args: {
-      readonly auth: FirewallAuth;
       readonly body: FirewallAuthBody;
-      readonly orgId: string;
       readonly secrets: Record<string, string>;
       readonly referencedKeys: Set<string>;
       readonly connectorAccessBySlug: ReadonlyMap<
@@ -2247,11 +2058,7 @@ const syncFirewallRuntimeSecrets$ = command(
       >;
       readonly featureSwitchContext: FeatureSwitchContext;
     },
-  ): Promise<{
-    readonly expiresAt: number | null;
-    readonly reconnectRequiredProviderKeys: readonly string[];
-    readonly deferredCodexGroups: readonly DeferredCodexRuntimeGroup[];
-  }> {
+  ): Promise<void> {
     if (args.body.secretConnectorMap) {
       const lookups = referencedMappedSecretEntries({
         secretConnectorMap: args.body.secretConnectorMap,
@@ -2314,23 +2121,6 @@ const syncFirewallRuntimeSecrets$ = command(
         }
       }
     }
-    const syncedSubscriptions = args.body.secretConnectorMap
-      ? await set(syncPersonalSubscriptionRuntimeBundles$, {
-          runId: args.auth.runId,
-          orgId: args.orgId,
-          userId: args.auth.userId,
-          secrets: args.secrets,
-          secretConnectorMap: args.body.secretConnectorMap,
-          secretConnectorMetadataMap: args.body.secretConnectorMetadataMap,
-          referencedKeys: args.referencedKeys,
-          featureSwitchContext: args.featureSwitchContext,
-          forceRefresh: args.body.forceRefresh === true,
-        })
-      : {
-          expiresAt: null,
-          reconnectRequiredProviderKeys: [],
-          deferredCodexGroups: [],
-        };
     syncPlatformRuntimeSecrets({
       secrets: args.secrets,
       secretConnectorMap: args.body.secretConnectorMap,
@@ -2338,7 +2128,6 @@ const syncFirewallRuntimeSecrets$ = command(
       referencedKeys: args.referencedKeys,
       connectorAccessBySlug: args.connectorAccessBySlug,
     });
-    return syncedSubscriptions;
   },
 );
 
@@ -2723,17 +2512,6 @@ const prepareFirewallConnectorBindings$ = command(
     if (!body) {
       return { ok: false, response: connectorNotConfigured() };
     }
-    if (
-      body.secretConnectorMap &&
-      hasForbiddenModelProviderOwner(
-        args.auth,
-        body.secretConnectorMap,
-        body.secretConnectorMetadataMap,
-        referenced.secrets,
-      )
-    ) {
-      return { ok: false, response: forbiddenModelProviderOwner() };
-    }
     return { ok: true, body, connectorAccessBySlug };
   },
 );
@@ -2754,8 +2532,6 @@ const prepareFirewallAuthResolutionContext$ = command(
     | {
         readonly ok: true;
         readonly context: FirewallAuthResolutionContext;
-        readonly subscriptionExpiresAt: number | null;
-        readonly deferredCodexGroups: readonly DeferredCodexRuntimeGroup[];
       }
     | { readonly ok: false; readonly response: ResolveFirewallAuthResult }
   > {
@@ -2774,13 +2550,7 @@ const prepareFirewallAuthResolutionContext$ = command(
         referencedKeys: referenced.secrets,
       }).some(({ key, accessSourceKey, metadata }) => {
         if (metadata.sourceType === "model-provider") {
-          return (
-            modelProviderRuntimeSecretName({
-              key,
-              providerKey: accessSourceKey,
-              metadata,
-            }) === undefined
-          );
+          return true;
         }
         const connectorAccess = connectorAccessBySlug.get(accessSourceKey);
         if (!connectorAccess) {
@@ -2807,34 +2577,16 @@ const prepareFirewallAuthResolutionContext$ = command(
         response: connectorReconnectRequired(reconnectRequiredConnectorSlugs),
       };
     }
-    const syncedSubscriptions = await set(syncFirewallRuntimeSecrets$, {
-      auth: args.auth,
+    await set(syncFirewallRuntimeSecrets$, {
       body,
-      orgId: args.orgId,
       secrets: args.secrets,
       referencedKeys: referenced.secrets,
       connectorAccessBySlug,
       featureSwitchContext: args.featureSwitchContext,
     });
-    if (syncedSubscriptions.reconnectRequiredProviderKeys.length > 0) {
-      return {
-        ok: false,
-        response: connectorReconnectRequired(
-          syncedSubscriptions.reconnectRequiredProviderKeys,
-        ),
-      };
-    }
-    const deferredCodexSecretKeys = new Set(
-      syncedSubscriptions.deferredCodexGroups.flatMap((group) => {
-        return group.outputs.map((output) => {
-          return output.key;
-        });
-      }),
-    );
     const hasMissingSecrets = [...referenced.secrets].some((key) => {
       return (
         !Object.hasOwn(args.secrets, key) &&
-        !deferredCodexSecretKeys.has(key) &&
         !canResolveMissingAccessSecret({
           key,
           secretConnectorMap: body.secretConnectorMap,
@@ -2861,8 +2613,6 @@ const prepareFirewallAuthResolutionContext$ = command(
         vars,
         connectorAccessBySlug,
       },
-      subscriptionExpiresAt: syncedSubscriptions.expiresAt,
-      deferredCodexGroups: syncedSubscriptions.deferredCodexGroups,
     };
   },
 );
@@ -3004,7 +2754,7 @@ export const admitPreparedFirewallAuthResponse$ = command(
       // Decryption, refresh and final Run admission can outlast the host deadline.
       const { expiresAt, resolvedSecrets } = response.body;
       if (expiresAt !== null && expiresAt <= currentSecond()) {
-        const provider = runSubscriptionProvider(new Set(resolvedSecrets));
+        const provider = bufferedSubscriptionProvider(new Set(resolvedSecrets));
         if (provider) {
           return tokenRefreshFailed([provider], "upstream_provider");
         }
@@ -4130,8 +3880,6 @@ const prepareNonCustomFirewallAuth$ = command(
             ?.runtimeMethod.method.grant.kind !== "none"
             ? builtinMcpExpiresAt
             : null,
-        subscriptionExpiresAt: prepared.subscriptionExpiresAt,
-        deferredCodexGroups: prepared.deferredCodexGroups,
         connectorCatalogSnapshot,
         featureSwitchContext,
         secrets,
@@ -4244,97 +3992,6 @@ const readMatchedFirewallVariables$ = command(
   },
 );
 
-const resolveDeferredCodexFirewallGroups$ = command(
-  async function resolveDeferredCodexFirewallGroups(
-    { set },
-    args: {
-      readonly auth: FirewallAuth;
-      readonly prepared: PreparedNonCustomFirewallAuth;
-    },
-    signal: AbortSignal,
-  ): Promise<{
-    readonly expiresAt: number | null;
-    readonly refreshedConnectors: readonly string[];
-    readonly refreshedSecrets: readonly string[];
-    readonly failedConnectors: readonly string[];
-    readonly reconnectRequiredConnectors: readonly string[];
-    readonly unavailableConnectors: readonly string[];
-  }> {
-    const accessSecretName = getChatgptSecretName();
-    let expiresAt: number | null = null;
-    const refreshedConnectors: string[] = [];
-    const refreshedSecrets: string[] = [];
-    const failedConnectors: string[] = [];
-    const reconnectRequiredConnectors: string[] = [];
-    const unavailableConnectors: string[] = [];
-
-    for (const group of args.prepared.deferredCodexGroups) {
-      signal.throwIfAborted();
-      const result = await set(
-        refreshCodexAccountOnDemand$,
-        {
-          orgId: args.auth.orgId,
-          userId: group.userId,
-          accountId: group.sourceId,
-          runId: args.auth.runId,
-          featureSwitchContext: args.prepared.featureSwitchContext,
-          requestedSecretNames: group.outputs.map((output) => {
-            return output.name;
-          }),
-        },
-        signal,
-      );
-      if (result.kind === "unavailable") {
-        unavailableConnectors.push(group.providerKey);
-        break;
-      }
-      if (result.kind === "reconnect-required") {
-        reconnectRequiredConnectors.push(group.providerKey);
-        continue;
-      }
-      if (result.kind === "refresh-failed") {
-        failedConnectors.push(group.providerKey);
-        continue;
-      }
-      expiresAt = mergeExpiresAt(
-        expiresAt,
-        result.tokenExpiresAt
-          ? Math.floor(result.tokenExpiresAt.getTime() / 1000)
-          : undefined,
-      );
-      for (const output of group.outputs) {
-        const value = result.values.get(output.name);
-        if (value?.trim()) {
-          args.prepared.secrets[output.key] = value;
-        } else {
-          delete args.prepared.secrets[output.key];
-        }
-      }
-      if (result.refreshed) {
-        refreshedConnectors.push(group.providerKey);
-        refreshedSecrets.push(
-          ...group.outputs
-            .filter((output) => {
-              return output.name === accessSecretName;
-            })
-            .map((output) => {
-              return output.key;
-            }),
-        );
-      }
-    }
-
-    return {
-      expiresAt,
-      refreshedConnectors,
-      refreshedSecrets,
-      failedConnectors,
-      reconnectRequiredConnectors,
-      unavailableConnectors,
-    };
-  },
-);
-
 const resolveNonCustomFirewallAuthMaterial$ = command(
   async function resolveNonCustomFirewallAuthMaterial(
     { set },
@@ -4346,77 +4003,31 @@ const resolveNonCustomFirewallAuthMaterial$ = command(
     signal: AbortSignal,
   ): Promise<FirewallAuthMaterialResolution> {
     const { connectorAccessBySlug, referenced } = args.prepared.context;
-    let expiresAt = mergeExpiresAt(
-      args.prepared.builtinMcpExpiresAt,
-      args.prepared.subscriptionExpiresAt ?? undefined,
-    );
-    const refreshedConnectors: string[] = [];
-    const refreshedSecrets: string[] = [];
-    const failedConnectors: string[] = [];
-    const reconnectRequiredConnectors: string[] = [];
-    const unavailableConnectors: string[] = [];
-    let failureReason: FirewallAuthFailureReason | undefined;
-
-    if (args.body.secretConnectorMap) {
-      const result = await set(refreshExpiredTokens$, {
-        connectorCatalogSnapshot: args.prepared.connectorCatalogSnapshot,
-        auth: args.auth,
-        secrets: args.prepared.secrets,
-        secretConnectorMap: args.body.secretConnectorMap,
-        secretConnectorMetadataMap: args.body.secretConnectorMetadataMap,
-        referencedKeys: referenced.secrets,
-        connectorAccessBySlug,
-        orgId: args.auth.orgId,
-        featureSwitchContext: args.prepared.featureSwitchContext,
-        forceRefresh: args.body.forceRefresh ?? false,
-      });
-      signal.throwIfAborted();
-      expiresAt = mergeExpiresAt(expiresAt, result.expiresAt ?? undefined);
-      refreshedConnectors.push(...result.refreshedConnectors);
-      refreshedSecrets.push(...result.refreshedSecrets);
-      failedConnectors.push(...result.failedConnectors);
-      unavailableConnectors.push(...result.unavailableConnectors);
-      failureReason = result.failureReason;
-    }
-
-    if (
-      unavailableConnectors.length === 0 &&
-      failedConnectors.length === 0 &&
-      args.prepared.deferredCodexGroups.length > 0
-    ) {
-      const codexResult = await set(
-        resolveDeferredCodexFirewallGroups$,
-        { auth: args.auth, prepared: args.prepared },
-        signal,
-      );
-      expiresAt = mergeExpiresAt(expiresAt, codexResult.expiresAt ?? undefined);
-      refreshedConnectors.push(...codexResult.refreshedConnectors);
-      refreshedSecrets.push(...codexResult.refreshedSecrets);
-      reconnectRequiredConnectors.push(
-        ...codexResult.reconnectRequiredConnectors,
-      );
-      unavailableConnectors.push(...codexResult.unavailableConnectors);
-      if (codexResult.failedConnectors.length > 0) {
-        failedConnectors.push(...codexResult.failedConnectors);
-        failureReason ??= "upstream_provider";
-      }
-    }
-
-    if (unavailableConnectors.length > 0) {
+    const result = args.body.secretConnectorMap
+      ? await set(refreshExpiredTokens$, {
+          connectorCatalogSnapshot: args.prepared.connectorCatalogSnapshot,
+          auth: args.auth,
+          secrets: args.prepared.secrets,
+          secretConnectorMap: args.body.secretConnectorMap,
+          secretConnectorMetadataMap: args.body.secretConnectorMetadataMap,
+          referencedKeys: referenced.secrets,
+          connectorAccessBySlug,
+          orgId: args.auth.orgId,
+          featureSwitchContext: args.prepared.featureSwitchContext,
+          forceRefresh: args.body.forceRefresh ?? false,
+        })
+      : emptyRefreshResult;
+    signal.throwIfAborted();
+    if (result.unavailableConnectors.length > 0) {
       return { ok: false, response: connectorNotConfigured() };
     }
-    if (reconnectRequiredConnectors.length > 0) {
+    if (result.failedConnectors.length > 0) {
       return {
         ok: false,
-        response: connectorReconnectRequired(
-          [...new Set(reconnectRequiredConnectors)].sort(),
+        response: tokenRefreshFailed(
+          result.failedConnectors,
+          result.failureReason,
         ),
-      };
-    }
-    if (failedConnectors.length > 0) {
-      return {
-        ok: false,
-        response: tokenRefreshFailed(failedConnectors, failureReason),
       };
     }
     const missingSecretsResponse = missingResolvedSecretsResponse({
@@ -4444,9 +4055,12 @@ const resolveNonCustomFirewallAuthMaterial$ = command(
       material: {
         secrets: args.prepared.secrets,
         vars,
-        expiresAt,
-        refreshedConnectors,
-        refreshedSecrets,
+        expiresAt: mergeExpiresAt(
+          args.prepared.builtinMcpExpiresAt,
+          result.expiresAt ?? undefined,
+        ),
+        refreshedConnectors: result.refreshedConnectors,
+        refreshedSecrets: result.refreshedSecrets,
         missingSecretFailure: {
           kind: "token-access-resolution",
           secretConnectorMap: args.body.secretConnectorMap,
@@ -4456,6 +4070,30 @@ const resolveNonCustomFirewallAuthMaterial$ = command(
   },
 );
 
+function storedSubscriptionMaterial(
+  values: ReadonlyMap<string, string>,
+  tokenExpiresAt: Date | null,
+  refreshed: boolean,
+): FirewallAuthMaterialResolution {
+  return {
+    ok: true,
+    material: {
+      secrets: Object.fromEntries(
+        [...values].filter(([, value]) => {
+          return value.trim().length > 0;
+        }),
+      ),
+      vars: {},
+      expiresAt: tokenExpiresAt
+        ? Math.floor(tokenExpiresAt.getTime() / 1000)
+        : null,
+      refreshedConnectors: refreshed ? ["codex-oauth-token"] : [],
+      refreshedSecrets: refreshed ? [getChatgptSecretName()] : [],
+      missingSecretFailure: { kind: "connector-not-configured" },
+    },
+  };
+}
+
 const resolveRunSubscriptionFirewallAuthMaterial$ = command(
   async (
     { set },
@@ -4464,19 +4102,79 @@ const resolveRunSubscriptionFirewallAuthMaterial$ = command(
     prepared: PreparedRunSubscriptionFirewallAuth,
     signal: AbortSignal,
   ): Promise<FirewallAuthMaterialResolution> => {
-    const { provider } = prepared;
+    const { provider, accountId, featureSwitchContext } = prepared;
+    const scope = {
+      orgId: auth.orgId,
+      userId: auth.userId,
+      runId: auth.runId,
+      featureSwitchContext,
+    };
+    if (provider === "codex-oauth-token" && body.forceRefresh) {
+      const result = await set(
+        refreshCodexAccountOnDemand$,
+        {
+          ...scope,
+          accountId,
+          requestedSecretNames: [getChatgptSecretName(), "CHATGPT_ACCOUNT_ID"],
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      switch (result.kind) {
+        case "unavailable": {
+          return { ok: false, response: connectorNotConfigured() };
+        }
+        case "reconnect-required": {
+          return {
+            ok: false,
+            response: connectorReconnectRequired([provider]),
+          };
+        }
+        case "refresh-failed": {
+          return {
+            ok: false,
+            response: tokenRefreshFailed([provider], "upstream_provider"),
+          };
+        }
+        case "available": {
+          return storedSubscriptionMaterial(
+            result.values,
+            result.tokenExpiresAt,
+            result.refreshed,
+          );
+        }
+      }
+    }
+    if (
+      provider === "codex-oauth-token" ||
+      provider === "claude-code-oauth-token"
+    ) {
+      const bundle = await set(
+        readStoredSubscriptionCredentials$,
+        { ...scope, type: provider, sourceId: accountId },
+        signal,
+      );
+      if (!bundle) {
+        return { ok: false, response: connectorNotConfigured() };
+      }
+      if (bundle.account.needsReconnect) {
+        return { ok: false, response: connectorReconnectRequired([provider]) };
+      }
+      return storedSubscriptionMaterial(
+        bundle.values,
+        bundle.account.tokenExpiresAt,
+        false,
+      );
+    }
     const secret = RUN_ACCESS_SECRETS[provider];
     const grant = await settle(
       set(
         resolveRunAccessToken$,
         {
+          ...scope,
           type: provider,
-          orgId: auth.orgId,
-          userId: auth.userId,
-          accountId: prepared.accountId,
-          runId: auth.runId,
+          accountId,
           forceRefresh: body.forceRefresh === true,
-          featureSwitchContext: prepared.featureSwitchContext,
         },
         signal,
       ),
@@ -4737,6 +4435,38 @@ function rejectInvalidFirewallAuthRequest(
   return null;
 }
 
+// Only the Run selects the subscription. Reject conflicting routing metadata
+// when the host supplies it.
+function rejectConflictingSubscriptionMappings(
+  body: FirewallAuthBody,
+  keys: ReadonlySet<string>,
+  userId: string,
+  provider: StoredAccountType,
+  accountId: string,
+): ResolveFirewallAuthErrorResult | null {
+  for (const key of keys) {
+    const owner = body.secretConnectorMap?.[key];
+    if (owner !== undefined && owner !== provider) {
+      return connectorNotConfigured();
+    }
+    const metadata = body.secretConnectorMetadataMap?.[key];
+    if (!metadata) {
+      continue;
+    }
+    if (metadata.sourceUserId !== userId || !metadata.sourceId) {
+      return forbiddenModelProviderOwner();
+    }
+    if (
+      metadata.sourceType !== "model-provider" ||
+      metadata.sourceId !== accountId ||
+      (metadata.metadataKey !== undefined && metadata.metadataKey !== provider)
+    ) {
+      return connectorNotConfigured();
+    }
+  }
+  return null;
+}
+
 const prepareFirewallAuthRequest$ = command(
   async function prepareFirewallAuthRequest(
     { get, set },
@@ -4781,22 +4511,31 @@ const prepareFirewallAuthRequest$ = command(
     let preparation: FirewallAuthPreparation<PreparedFirewallAuth>;
     const provider = runSubscriptionProvider(referenced.secrets);
     if (provider) {
-      // Model firewall rules are installed by the trusted Runner. The request
-      // identifies an alias only; account authority comes from the Run row.
-      const authHeader = `Bearer \${{ secrets.${RUN_ACCESS_SECRETS[provider]} }}`;
       if (
         run.modelProvider !== provider ||
-        (provider === "grok" &&
-          run.modelProviderCredentialScope !== "member") ||
+        run.modelProviderCredentialScope !== "member" ||
         !run.modelProviderId ||
         body.matchedFirewall !== undefined ||
-        body.authHeaders.Authorization !== authHeader ||
-        Object.keys(body.authHeaders).length !== 1 ||
+        !isDeepStrictEqual(
+          body.authHeaders,
+          runSubscriptionHeaders(provider),
+        ) ||
         body.authBase !== undefined ||
         body.authQuery !== undefined ||
-        body.authAwsSigv4 !== undefined
+        body.authAwsSigv4 !== undefined ||
+        body.mcpRequest !== undefined
       ) {
         return { ok: false, response: connectorNotConfigured() };
+      }
+      const conflict = rejectConflictingSubscriptionMappings(
+        body,
+        referenced.secrets,
+        auth.userId,
+        provider,
+        run.modelProviderId,
+      );
+      if (conflict) {
+        return { ok: false, response: conflict };
       }
       preparation = {
         ok: true,
@@ -4947,187 +4686,5 @@ export const prepareFirewallAuthResponse$ = command(
       return tokenAccessResolutionFailed([resolved.error.providerType]);
     }
     throw resolved.error;
-  },
-);
-
-function personalSubscriptionRuntimeGroups(args: {
-  readonly runId?: string;
-  readonly orgId: string;
-  readonly userId: string;
-  readonly secrets: Record<string, string>;
-  readonly secretConnectorMap: Record<string, string> | undefined;
-  readonly secretConnectorMetadataMap:
-    Record<string, SecretConnectorMetadata> | undefined;
-  readonly referencedKeys: Set<string>;
-  readonly featureSwitchContext: FeatureSwitchContext;
-}) {
-  const groups = new Map<
-    string,
-    {
-      readonly providerKey: string;
-      readonly type: "claude-code-oauth-token" | "codex-oauth-token";
-      readonly userId: string;
-      readonly sourceId: string;
-      readonly outputs: { readonly key: string; readonly name: string }[];
-    }
-  >();
-  for (const {
-    key,
-    accessSourceKey: providerKey,
-    metadata,
-  } of referencedMappedSecretEntries(args)) {
-    if (metadata.sourceType !== "model-provider") {
-      continue;
-    }
-    const type = modelProviderTypeForMetadata(providerKey, metadata);
-    const name = modelProviderRuntimeSecretName({ key, providerKey, metadata });
-    // Run-bound Bearer credentials are resolved separately from mapped secrets.
-    if (
-      !type ||
-      !isPersonalSubscriptionProviderType(type) ||
-      type === "antigravity" ||
-      !name ||
-      !metadata.sourceId
-    ) {
-      continue;
-    }
-    const userId = assertModelProviderOwner(args.userId, metadata.sourceUserId);
-    const groupKey = JSON.stringify([type, userId, metadata.sourceId]);
-    const group = groups.get(groupKey) ?? {
-      providerKey,
-      type,
-      userId,
-      sourceId: metadata.sourceId,
-      outputs: [],
-    };
-    group.outputs.push({ key, name });
-    groups.set(groupKey, group);
-  }
-  return groups.values();
-}
-
-const syncPersonalSubscriptionRuntimeBundles$ = command(
-  async function syncPersonalSubscriptionRuntimeBundles(
-    { get },
-    args: {
-      readonly runId?: string;
-      readonly orgId: string;
-      readonly userId: string;
-      readonly secrets: Record<string, string>;
-      readonly secretConnectorMap: Record<string, string> | undefined;
-      readonly secretConnectorMetadataMap:
-        Record<string, SecretConnectorMetadata> | undefined;
-      readonly referencedKeys: Set<string>;
-      readonly featureSwitchContext: FeatureSwitchContext;
-      readonly forceRefresh?: boolean;
-    },
-  ): Promise<{
-    readonly expiresAt: number | null;
-    readonly reconnectRequiredProviderKeys: readonly string[];
-    readonly deferredCodexGroups: readonly DeferredCodexRuntimeGroup[];
-  }> {
-    const db = get(db$);
-    let expiresAt: number | null = null;
-    const reconnectRequiredProviderKeys = new Set<string>();
-    const deferredCodexGroups: DeferredCodexRuntimeGroup[] = [];
-    const accessSecretName = getChatgptSecretName();
-    for (const group of personalSubscriptionRuntimeGroups(args)) {
-      if (
-        args.forceRefresh === true &&
-        group.type === "codex-oauth-token" &&
-        group.outputs.some((output) => {
-          return output.name === accessSecretName;
-        })
-      ) {
-        for (const output of group.outputs) {
-          delete args.secrets[output.key];
-        }
-        deferredCodexGroups.push({
-          providerKey: group.providerKey,
-          userId: group.userId,
-          sourceId: group.sourceId,
-          outputs: group.outputs,
-        });
-        continue;
-      }
-      const bundle = await readPersonalSubscriptionBundle(db, {
-        orgId: args.orgId,
-        userId: group.userId,
-        type: group.type,
-        sourceId: group.sourceId,
-        runId: args.runId,
-        featureSwitchContext: args.featureSwitchContext,
-      });
-      if (bundle?.account.needsReconnect) {
-        reconnectRequiredProviderKeys.add(group.providerKey);
-      }
-      expiresAt = mergeExpiresAt(
-        expiresAt,
-        bundle?.account.tokenExpiresAt
-          ? Math.floor(bundle.account.tokenExpiresAt.getTime() / 1000)
-          : undefined,
-      );
-      for (const output of group.outputs) {
-        const value = bundle?.values.get(output.name);
-        if (value?.trim() && !bundle?.account.needsReconnect) {
-          args.secrets[output.key] = value;
-        } else {
-          delete args.secrets[output.key];
-        }
-      }
-    }
-    return {
-      expiresAt,
-      reconnectRequiredProviderKeys: [...reconnectRequiredProviderKeys].sort(),
-      deferredCodexGroups,
-    };
-  },
-);
-
-/** Read stored token, account ID and ancillary credentials together.
- * Scheduled cron owns Codex token refresh; callers assume stored tokens are fresh. */
-export const resolveCurrentPersonalSubscriptionBundleForApi$ = command(
-  async function resolveCurrentPersonalSubscriptionBundleForApi(
-    { get },
-    args: ModelProviderRuntimeSecretForApiArgs,
-    signal: AbortSignal,
-  ) {
-    if (!args.metadata.sourceId) {
-      return { status: "unavailable" as const, reconnectState: null };
-    }
-    const lookup = resolveModelProviderRuntimeSecretLookup(args);
-    if (!lookup || !isPersonalSubscriptionProviderType(lookup.providerType)) {
-      throw new Error("Expected a personal subscription credential lookup");
-    }
-    const bundleArgs = {
-      orgId: args.orgId,
-      userId: lookup.userId,
-      type: lookup.providerType,
-      sourceId: lookup.sourceId,
-      runId: args.runId,
-      featureSwitchContext: args.featureSwitchContext,
-    };
-    const bundle = await readPersonalSubscriptionBundle(get(db$), bundleArgs);
-    signal.throwIfAborted();
-    if (
-      bundle &&
-      !bundle.account.needsReconnect &&
-      bundle.values.get(lookup.secretName)?.trim()
-    ) {
-      return {
-        status: "available" as const,
-        account: bundle.account,
-        values: bundle.values,
-      };
-    }
-    return {
-      status: "unavailable" as const,
-      reconnectState: bundle
-        ? {
-            needsReconnect: bundle.account.needsReconnect,
-            lastRefreshErrorCode: bundle.account.lastRefreshErrorCode,
-          }
-        : null,
-    };
   },
 );

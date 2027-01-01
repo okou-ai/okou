@@ -12,6 +12,7 @@ import android.provider.DocumentsContract.Document
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
+import android.system.StructStat
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -22,6 +23,7 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.attribute.FileTime
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.json.Json
@@ -29,6 +31,18 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okio.utf8Size
+
+// Match the native receiver's charge per retained name. A child inherits the
+// space left by its ancestors and releases its own names when the walk leaves it.
+internal class TreeNameBudget(private var remaining: Long = 32L * 1024 * 1024) {
+    fun child() = TreeNameBudget(remaining)
+
+    fun retain(name: String) {
+        remaining -= name.utf8Size() + 48
+        require(remaining >= 0) { "Too many names in open directories" }
+    }
+}
 
 internal data class PhoneDocument(
     val uri: Uri,
@@ -186,6 +200,31 @@ internal class DocumentTree(
         )
     }
 
+    // A transfer resolves names from one complete listing. A partial page cannot establish
+    // uniqueness. Scope every returned URI to this grant, just as for individual lookups.
+    fun transferChildren(
+        parent: PhoneDocument,
+        names: Set<String>? = null,
+        budget: TreeNameBudget? = null,
+    ): Map<String, PhoneDocument> =
+        query(childrenUri(parent)) { cursor ->
+            val limit = 65536
+            if (names == null && cursor.count > limit) throw IncompleteDirectory()
+            val results = linkedMapOf<String, PhoneDocument>()
+            val rows =
+                cursor.documents(limit + 1) { name, _ ->
+                    if (names != null && name !in names) return@documents false
+                    budget?.retain(name)
+                    true
+                }
+            for (child in rows) {
+                if (child.uri == root || child.uri == parent.uri) throw SecurityException()
+                if (results.put(child.name, child) != null) throw AmbiguousDocument()
+            }
+            if (results.size > limit) throw IncompleteDirectory()
+            results
+        }
+
     fun children(
         parent: PhoneDocument,
         limit: Int,
@@ -322,27 +361,32 @@ internal class DocumentTree(
         return dir.use { FolderMode.Writable to it.localRoot() }
     }
 
-    private fun localDirectory(parent: PhoneDocument): PhoneDirectory? {
+    fun localDirectory(parent: PhoneDocument): PhoneDirectory? {
         if (!local || !parent.directory || parent.flags and Document.FLAG_DIR_SUPPORTS_CREATE == 0)
             return null
         return pinDirectory(resolver, parent.uri, signal)
     }
 
-    private fun checkDestination(parent: PhoneDocument, target: File, mode: PhoneMove) {
-        val existing = child(parent, target.name)
-        val occupied = Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS)
-        if (!mode.overwrite && (existing != null || occupied))
-            throw FileAlreadyExistsException(target.name)
-        if (occupied != (existing != null)) throw SecurityException()
-        if (existing?.directory == true) {
+    fun inspectDestination(existing: PhoneDocument?, target: File, mode: PhoneMove): StructStat? {
+        if (existing == null) {
+            if (!Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS)) return null
+            if (!mode.overwrite) throw FileAlreadyExistsException(target.name)
+            throw SecurityException()
+        }
+        if (!mode.overwrite) throw FileAlreadyExistsException(target.name)
+        if (existing.directory) {
             if (mode is PhoneMove.Rename) throw FileOperationFailure(409, "invalid_replacement")
             throw FileOperationFailure(400, "is_directory")
         }
-        if (
-            existing != null &&
-                (!existing.supportsWrite || !OsConstants.S_ISREG(Os.lstat(target.path).st_mode))
-        )
-            throw SecurityException()
+        val stat = Os.lstat(target.path)
+        if (!OsConstants.S_ISREG(stat.st_mode)) throw SecurityException()
+        return stat
+    }
+
+    private fun checkDestination(parent: PhoneDocument, target: File, mode: PhoneMove) {
+        val existing = child(parent, target.name)
+        inspectDestination(existing, target, mode)
+        if (existing != null && !existing.supportsWrite) throw SecurityException()
     }
 
     fun upload(parent: PhoneDocument, name: String, mode: PhoneMove.Upload): PhoneUpload {
@@ -556,7 +600,7 @@ internal class DocumentTree(
                 verifyTarget()
                 verifySource()
                 commit {
-                    // Either parent can move during the other lookup or the final grant checks.
+                    // Either parent can move during the other lookup.
                     from.verifyLocation()
                     to.verifyLocation()
                     source.verifySource(key)
@@ -564,11 +608,6 @@ internal class DocumentTree(
                 }
             }
         }
-    }
-
-    fun verifyParent(parent: PhoneDocument, upload: PhoneUpload) {
-        checkDestination(parent, upload.write.target, upload.mode)
-        verifyDirectory(parent, upload.directory)
     }
 
     private fun verifyDirectory(parent: PhoneDocument, pinned: PhoneDirectory) {
@@ -593,6 +632,7 @@ internal class PhoneDirectory(
     handle: AutoCloseable,
     private val readLocation: () -> String,
     val changeStamp: String? = null,
+    private val openChild: (File) -> PhoneDirectory = ::pinLocalChild,
     val move: (File, File, PhoneMove) -> String?,
 ) : AutoCloseable by handle {
     private val openedAt = readLocation()
@@ -607,6 +647,34 @@ internal class PhoneDirectory(
     fun verifyLocation() {
         if (readLocation() != openedAt) throw FileOperationFailure(409, "directory_changed")
     }
+
+    // Only descend one validated component from a pinned local parent. The child may
+    // have moved between open and readlink, before its own verifyLocation can detect it.
+    fun pinChild(name: String): PhoneDirectory {
+        val child = openChild(File(path, name))
+        if (child.openedAt != File(openedAt, name).path) {
+            child.close()
+            throw FileOperationFailure(409, "directory_changed")
+        }
+        return child
+    }
+}
+
+private fun pinLocalChild(child: File): PhoneDirectory {
+    // fstat below checks the type. Do not block if a FIFO replaced the new directory.
+    val flags =
+        OsConstants.O_RDONLY or
+            OsConstants.O_NOFOLLOW or
+            OsConstants.O_NONBLOCK or
+            OsConstants.O_CLOEXEC
+    val fd = Os.open(child.path, flags, 0)
+    val descriptor =
+        try {
+            ParcelFileDescriptor.dup(fd)
+        } finally {
+            Os.close(fd)
+        }
+    return pinPhoneDirectory(descriptor) ?: throw FileOperationFailure(501)
 }
 
 internal fun pinPhoneDirectory(
@@ -624,6 +692,10 @@ internal fun pinPhoneDirectory(
         } catch (_: UnsupportedOperationException) {
             null
         } ?: return null
+    return pinPhoneDirectory(descriptor)
+}
+
+private fun pinPhoneDirectory(descriptor: ParcelFileDescriptor): PhoneDirectory? {
     try {
         val stat = Os.fstat(descriptor.fileDescriptor)
         val path = "/proc/self/fd/${descriptor.fd}"
@@ -641,7 +713,7 @@ internal fun pinPhoneDirectory(
                 else
                     "${stat.st_dev}:${stat.st_ino}:${stat.st_mtim.tv_sec}:${stat.st_mtim.tv_nsec}:" +
                         "${stat.st_ctim.tv_sec}:${stat.st_ctim.tv_nsec}",
-                ::movePhoneFile,
+                move = ::movePhoneFile,
             )
     } catch (_: ErrnoException) {
         // This provider cannot supply a writable local directory.
@@ -699,12 +771,13 @@ internal class AtomicPhoneWrite(val target: File) : AutoCloseable {
         }
     }
 
-    fun append(bytes: ByteArray) {
-        val buffer = ByteBuffer.wrap(bytes)
+    fun append(bytes: ByteArray, offset: Int = 0, count: Int = bytes.size) {
+        val buffer = ByteBuffer.wrap(bytes, offset, count)
         while (buffer.hasRemaining()) output.write(buffer)
     }
 
-    fun finish() {
+    fun finish(modified: FileTime? = null) {
+        if (modified != null) Files.setLastModifiedTime(temp, modified)
         output.force(true)
         output.close()
     }

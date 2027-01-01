@@ -11,6 +11,7 @@ import request_streaming
 import subscription_usage
 from tests.flow_helpers import response_stream
 from tests.model_provider_flow_helpers import (
+    make_model_provider_flow,
     make_model_provider_sse_flow,
     make_openai_responses_websocket_flow,
 )
@@ -34,22 +35,23 @@ def records(monkeypatch):
     return entries
 
 
-def _attribute(flow, provider, *, resolved_alias="SUBSCRIPTION_TOKEN"):
-    subscription_usage.record_attribution(
-        flow,
-        f"model-provider:{provider}",
-        {
-            "subscriptionUsageIdentity": {"userId": "user_run", "orgId": "org_run"},
-            "secretConnectorMetadataMap": {
-                "SUBSCRIPTION_TOKEN": {
-                    "sourceType": "model-provider",
-                    "metadataKey": provider,
-                    "sourceId": "account-1",
-                },
-            },
+def _sandbox(provider: str) -> dict:
+    return {
+        "runId": "run-abc-123",
+        "subscriptionUsageIdentity": {
+            "userId": "user_run",
+            "orgId": "org_run",
+            "providerType": provider,
+            "accountId": "account-1",
         },
-    )
-    flow.metadata[metadata_keys.AUTH_RESOLVED_SECRETS] = [resolved_alias]
+    }
+
+
+def _attribute(flow, provider, resolved):
+    firewall = f"model-provider:{provider}"
+    flow.metadata[metadata_keys.FIREWALL_NAME] = firewall
+    subscription_usage.record_attribution(flow, firewall, _sandbox(provider))
+    flow.metadata[metadata_keys.AUTH_RESOLVED_SECRETS] = resolved
     flow.metadata[metadata_keys.FIREWALL_BILLABLE] = False
 
 
@@ -66,7 +68,7 @@ def test_claude_http_uses_final_usage_and_selectively_reads_compressed_effort(
     )
     flow.request.method = "POST"
     flow.request.headers["content-encoding"] = "gzip"
-    _attribute(flow, "claude-code-oauth-token")
+    _attribute(flow, "claude-code-oauth-token", ["CLAUDE_CODE_OAUTH_TOKEN"])
     request_streaming.configure_request_stream(flow)
     wire = gzip.compress(b'{"messages":[{"content":"private"}],"output_config":{"effort":"high"}}')
     request_stream = flow.request.stream
@@ -124,26 +126,11 @@ def test_antigravity_missing_cache_write_and_credential_attribution(real_flow, t
     flow.request.content = (
         b'{"request":{"generationConfig":{"thinkingConfig":{"thinkingLevel":"HIGH"}}}}'
     )
-    # Antigravity resolves its token from the persisted run account binding and
-    # intentionally sends no secretConnectorMetadataMap entry for itself.
-    antigravity_sandbox = {
-        "subscriptionUsageIdentity": {
-            "userId": "user_run",
-            "orgId": "org_run",
-            "providerType": "antigravity",
-            "accountId": "account-agy-1",
-        },
-        "secretConnectorMetadataMap": None,
-    }
-    subscription_usage.record_attribution(flow, "model-provider:antigravity", antigravity_sandbox)
-    flow.metadata[metadata_keys.AUTH_RESOLVED_SECRETS] = ["UNRELATED_SECRET"]
-    flow.metadata[metadata_keys.FIREWALL_BILLABLE] = False
+    _attribute(flow, "antigravity", ["UNRELATED_SECRET"])
     subscription_usage.report_http(flow, latency_ms=10)
     assert records == []
 
-    subscription_usage.record_attribution(flow, "model-provider:antigravity", antigravity_sandbox)
-    flow.metadata[metadata_keys.AUTH_RESOLVED_SECRETS] = ["ANTIGRAVITY_ACCESS_TOKEN"]
-    flow.metadata[metadata_keys.FIREWALL_BILLABLE] = False
+    _attribute(flow, "antigravity", ["ANTIGRAVITY_ACCESS_TOKEN"])
     mitm_addon.responseheaders(flow)
     response_stream(flow)(
         b'data: {"response":{"responseId":"google-response","modelVersion":"gemini-4-neon",'
@@ -163,7 +150,7 @@ def test_antigravity_missing_cache_write_and_credential_attribution(real_flow, t
         row["cache_write_tokens"],
     ) == (
         "antigravity",
-        "account-agy-1",
+        "account-1",
         "gemini-4-neon",
         "high",
         10,
@@ -173,12 +160,57 @@ def test_antigravity_missing_cache_write_and_credential_attribution(real_flow, t
     )
 
 
+def test_codex_metadata_cannot_supply_or_override_run_identity(real_flow, tmp_path, records):
+    provider = "codex-oauth-token"
+    firewall = f"model-provider:{provider}"
+    sandbox = _sandbox(provider)
+    sandbox["secretConnectorMetadataMap"] = {
+        "CHATGPT_ACCESS_TOKEN": {
+            "sourceType": "model-provider",
+            "sourceUserId": "user_run",
+            "metadataKey": provider,
+            "sourceId": "account-1",
+        }
+    }
+    credentials = ["CHATGPT_ACCESS_TOKEN", "CHATGPT_ACCOUNT_ID"]
+
+    def report(context, resolved):
+        flow = make_model_provider_flow(
+            real_flow,
+            tmp_path,
+            host="chatgpt.com",
+            original_url="https://chatgpt.com/backend-api/codex/responses",
+            firewall_name=firewall,
+            firewall_billable=False,
+            method="POST",
+        )
+        subscription_usage.record_attribution(flow, firewall, context)
+        flow.metadata[metadata_keys.AUTH_RESOLVED_SECRETS] = resolved
+        subscription_usage.report_http(flow, latency_ms=10)
+
+    report(sandbox, ["CHATGPT_ACCESS_TOKEN"])
+    report(sandbox, ["CHATGPT_ACCOUNT_ID"])
+    report({**sandbox, "runId": "another-run"}, credentials)
+    identity = sandbox["subscriptionUsageIdentity"]
+    for other in (
+        {"userId": "user_run", "orgId": "org_run"},
+        {**identity, "accountId": "account-2"},
+        {**identity, "providerType": "antigravity"},
+    ):
+        report({**sandbox, "subscriptionUsageIdentity": other}, credentials)
+    assert records == []
+
+    report(sandbox, credentials)
+    [row] = records
+    assert row["subscription_account_id"] == "account-1"
+
+
 @pytest.mark.asyncio
 async def test_codex_reports_each_correlated_response_once_without_prewarm(
     real_flow, tmp_path, records
 ):
     flow = make_openai_responses_websocket_flow(real_flow, tmp_path)
-    _attribute(flow, "codex-oauth-token")
+    _attribute(flow, "codex-oauth-token", ["CHATGPT_ACCESS_TOKEN", "CHATGPT_ACCOUNT_ID"])
     mitm_addon.responseheaders(flow)
 
     for response_id, generates in (("warm", False), ("first", True), ("second", True)):
@@ -213,6 +245,7 @@ async def test_codex_reports_each_correlated_response_once_without_prewarm(
         feed_websocket_server_message(flow, terminal)
 
     assert [row["response_id"] for row in records] == ["first", "second"]
+    assert all(row["subscription_account_id"] == "account-1" for row in records)
     assert all(row["transport"] == "websocket" for row in records)
     assert all(row["effort"] == "xhigh" and row["service_tier"] == "priority" for row in records)
     assert all(row["input_tokens"] == 10 and row["cache_write_tokens"] is None for row in records)
@@ -223,7 +256,7 @@ async def test_codex_disconnect_reports_missing_usage_for_pending_generation(
     real_flow, tmp_path, records
 ):
     flow = make_openai_responses_websocket_flow(real_flow, tmp_path)
-    _attribute(flow, "codex-oauth-token")
+    _attribute(flow, "codex-oauth-token", ["CHATGPT_ACCESS_TOKEN", "CHATGPT_ACCOUNT_ID"])
     mitm_addon.responseheaders(flow)
     feed_websocket_client_message(flow, b'{"type":"response.create","reasoning":{"effort":"low"}}')
 
