@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [4.5.2](https://github.com/okou-ai/okou/compare/api-v4.5.1...api-v4.5.2) (2027-01-01)
+
+
+### Refactoring
+
+* **app:** unify device presence and resource stream loops ([#61991](https://github.com/okou-ai/okou/issues/61991)) ([af70e94](https://github.com/okou-ai/okou/commit/af70e945f4511f335e443370606fd274664601ba))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.3
+    * @okouai/core bumped to 8.1083.2
+    * @okouai/db bumped to 3.66.13
+    * @okouai/pi-agent-runtime bumped to 1.59.131
+
 ## [4.5.1](https://github.com/okou-ai/okou/compare/api-v4.5.0...api-v4.5.1) (2027-01-01)
 
 

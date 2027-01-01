@@ -18,6 +18,22 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [11.81.3](https://github.com/okou-ai/okou/compare/cli-v11.81.2...cli-v11.81.3) (2027-01-01)
+
+
+### Documentation
+
+* archive completed months of the cli changelog ([#62013](https://github.com/okou-ai/okou/issues/62013)) ([c5be8f5](https://github.com/okou-ai/okou/commit/c5be8f54e916e44622d66649247196dd910c342a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 4.4.3
+    * @okouai/core bumped to 8.1083.2
+    * @okouai/pi-agent-runtime bumped to 1.59.131
+
 ## [11.81.2](https://github.com/okou-ai/okou/compare/cli-v11.81.1...cli-v11.81.2) (2027-01-01)
 
 

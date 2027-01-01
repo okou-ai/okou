@@ -14,6 +14,32 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.21.0](https://github.com/okou-ai/okou/compare/app-v1.20.1...app-v1.21.0) (2027-01-01)
+
+
+### Features
+
+* **app:** add offline device illustration and automatic reconnect copy ([#62014](https://github.com/okou-ai/okou/issues/62014)) ([37f4aa8](https://github.com/okou-ai/okou/commit/37f4aa89d24e32490519e9a462944801b821db99))
+
+
+### Refactoring
+
+* **app:** unify device presence and resource stream loops ([#61991](https://github.com/okou-ai/okou/issues/61991)) ([af70e94](https://github.com/okou-ai/okou/commit/af70e945f4511f335e443370606fd274664601ba))
+
+
+### Performance Improvements
+
+* **app:** deduplicate member directory startup syncs ([#62015](https://github.com/okou-ai/okou/issues/62015)) ([eebdaf7](https://github.com/okou-ai/okou/commit/eebdaf776d49a7e681ee475d6e53a3defeeb05d2))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.3
+    * @okouai/core bumped to 8.1083.2
+    * @okouai/ui bumped to 1.42.5
+
 ## [1.20.1](https://github.com/okou-ai/okou/compare/app-v1.20.0...app-v1.20.1) (2027-01-01)
 
 

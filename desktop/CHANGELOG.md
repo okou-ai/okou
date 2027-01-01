@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.72.3](https://github.com/okou-ai/okou/compare/desktop-v1.72.2...desktop-v1.72.3) (2027-01-01)
+
+
+### Refactoring
+
+* **app:** unify device presence and resource stream loops ([#61991](https://github.com/okou-ai/okou/issues/61991)) ([af70e94](https://github.com/okou-ai/okou/commit/af70e945f4511f335e443370606fd274664601ba))
+
 ## [1.72.2](https://github.com/okou-ai/okou/compare/desktop-v1.72.1...desktop-v1.72.2) (2027-01-01)
 
 ### Release Dependencies
