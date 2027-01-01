@@ -337,7 +337,7 @@ fun ChatListPaneFeedback(
                             listSnackbar,
                             order,
                             stringResource(messageId),
-                            retry = chats::retryListReads,
+                            retry = { chats.retryListReads(order) },
                         ) {
                             chats.dismissListRefreshFailure(order)
                         }

@@ -21,7 +21,6 @@ internal class ChatReadMutationOwner(
     private val onFailure: (Exception) -> Unit,
     private val onNotificationsMayBeRead: ((Long) -> Unit)?,
     private val invalidateIndicators: () -> Unit,
-    private val restartIndicatorsAfterBulkRead: () -> Unit,
     private val indicatorsReading: () -> Boolean,
     private val readIndicatorsAfterWrite: suspend ((String) -> Boolean) -> Unit,
     private val readCoordinator: ChatReadCoordinator,
@@ -44,7 +43,7 @@ internal class ChatReadMutationOwner(
             get() = receiptCoversIntent || confirmedByReadback
     }
 
-    fun markAllRead() {
+    fun markAllRead(restartIndicatorsAfterBulkRead: () -> Unit) {
         if (!current() || !remoteAccessVerified()) return
         val state = mutable.value
         if (!state.canMarkAllRead()) return
