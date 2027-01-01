@@ -81,7 +81,7 @@ Projects, end the default list at the last group.
 | State | Presentation |
 | --- | --- |
 | First read | Inline spinner row beside `Loading chats…` below `For you` (not a full-page skeleton; delayed on Android, immediate on iOS) |
-| First read failed | `Your chats could not be loaded. Try updating again.` with inline `Retry` on Android and floating retry on iOS |
+| First read failed | `Your chats could not be loaded. Try updating again.` with inline `Retry` |
 | No chats | `Your chats will appear here.` |
 | Only archived chats | `Your inbox is empty` followed by `Show archived chats` |
 | Empty filter | `No unread chats`, `No archived chats` or `No muted chats` |
@@ -223,9 +223,9 @@ one, visible without a notice when background refreshes fail together.
   cannot refresh unread status after a successful `Mark all as read`.
   Keep that offer across filter changes until dismissal, recovery or leaving
   the list. If the action itself fails, show only its error.
-- **iOS** also recovers automatic read receipts silently.
-  Offer Retry in place when the first load fails. Without a project snapshot,
-  show `Couldn’t load projects` and `Retry` below For you or in the picker.
+- **iOS** also recovers automatic read receipts silently. If Projects fail to
+  load and no snapshot is available, show `Couldn’t load projects` and `Retry`
+  below For you or in the picker.
   Start reads on demand without waiting on a timer. Let Ably maintain the
   connection. Once both subscriptions are ready, catch up the workspace once
   per recovery. Resume interrupted reads and queued changes on foregrounding.
