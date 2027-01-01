@@ -250,6 +250,9 @@ const runWithChannel$ = command(
         topic,
         callback,
         run: async () => {
+          if (action.kind === "invalidate") {
+            channel.watchRecovery?.(pokeLoop, signal);
+          }
           options?.onSubscribed?.();
           L.debug("subscribed to topic: " + topic);
 

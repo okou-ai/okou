@@ -719,7 +719,9 @@ internal class ConnectorPermissionReadTest : ConnectorModelTestFixture() {
         withDeniedCalendarGrants { fixture, model ->
             val syncBefore = fixture.syncReads.size
             val grants = LatchGate()
-            fixture.onPermissionReadReply = grants::hold
+            fixture.onPermissionReadReply = {
+                if (model.uiState.value.permissionGrants.startedAt != null) grants.hold()
+            }
             withLatch({ gate ->
                 if (overviewFirst) fixture.accountsReplyGate = gate
                 else fixture.overviewReplyGate = gate
@@ -842,12 +844,13 @@ internal class ConnectorPermissionReadTest : ConnectorModelTestFixture() {
             model.editPermissions(listOf("创建和更新日程"), ConnectorFirewallChoice.Deny)
             assertFalse(model.uiState.value.permissionDraft.edits.isEmpty())
 
-            // Direct grants 403 clears grants and draft while keeping the catalog readable.
+            // Sync 403 clears grants and draft while keeping the catalog readable.
             fixture.firewallGrantReadStatus = 403
             model.pauseAndResume()
             val grantsDenied = model.await {
-                it.permissionGrants.failure == ConnectorReadFailure.Unavailable &&
-                    it.permissionGrants.startedAt == null
+                it.permissionAccess == ConnectorPermissionAccess.Denied &&
+                    it.permissionGrants.startedAt == null &&
+                    it.accounts.startedAt == null
             }
             assertNull(grantsDenied.permissionGrants.data)
             assertTrue(grantsDenied.permissionDraft.edits.isEmpty())

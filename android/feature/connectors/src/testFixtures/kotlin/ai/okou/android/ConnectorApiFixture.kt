@@ -481,6 +481,17 @@ class ConnectorApiFixture(
                             )
                     }
                     if (path == "/api/connector-accounts/connections") accountsReplyGate?.await()
+                    if (path == "/api/connector-sync") {
+                        val gate = syncReplyGate
+                        syncReplyStarted?.countDown()
+                        gate?.await()
+                    }
+                    if (
+                        path == "/api/connector-accounts/inspect" &&
+                            url.queryParameter("includeSetup") == "true"
+                    ) {
+                        accountsReplyGate?.await()
+                    }
                     if (path == "/api/custom-connectors" && request.method == "GET") {
                         customConnectorRequests.incrementAndGet()
                         val gate = customConnectorsReplyGate
@@ -971,9 +982,6 @@ class ConnectorApiFixture(
 
         return when {
             path == "/api/connector-sync" -> {
-                val gate = syncReplyGate
-                syncReplyStarted?.countDown()
-                gate?.await()
                 syncReads +=
                     url.queryParameter("accountsSince") to url.queryParameter("permissionsSince")
                 firewallGrantReadStatus?.let {
@@ -1212,7 +1220,6 @@ class ConnectorApiFixture(
                         ?.jsonPrimitive
                         ?.contentOrNull
                         ?.let { setupInspectionReads += it }
-                    accountsReplyGate?.await()
                     if (denyAccountReads) return rejected(403)
                     if (failAccountReads) {
                         val response = rejected(503)
@@ -1656,8 +1663,9 @@ class ConnectorApiFixture(
                                 ?: if (account.expired) "authorization_expired_or_revoked"
                                 else null,
                         )
-                        put("createdAt", "2026-01-${(index + 1).toString().padStart(2, '0')}")
-                        put("updatedAt", "2026-01-${(index + 1).toString().padStart(2, '0')}")
+                        val day = (28 - index).coerceAtLeast(1).toString().padStart(2, '0')
+                        put("createdAt", "2026-01-${day}T00:00:00Z")
+                        put("updatedAt", "2026-01-${day}T00:00:00Z")
                     }
                 }
         val grantRows = buildList {
