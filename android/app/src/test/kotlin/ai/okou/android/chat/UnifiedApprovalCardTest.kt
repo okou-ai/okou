@@ -80,13 +80,11 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
 
     private fun renderCards(
         actions: ConversationLinkActions = links,
-        fontScale: Float? = null,
         content: @Composable () -> Unit,
         stores: (CoroutineScope) -> ConversationActionCardStores,
     ) =
         compose.renderConversationCard(
             content = { ReviewContent(actions, content) },
-            fontScale = fontScale,
             stores = stores,
         )
 
@@ -266,7 +264,7 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    @Config(qualifiers = "en-rUS-w320dp-h640dp")
+    @Config(qualifiers = "en-rUS-w320dp-h640dp", fontScale = 2f)
     fun loadingKeepsItsHeightAndLargeReviewActionsRemainReachable() {
         val loading = SuspendGate()
         withMockApiTransport(
@@ -278,7 +276,6 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
         ) { server, transport ->
             server.enqueueJson(grouped)
             renderCards(
-                fontScale = 2f,
                 content = {
                     ActionCardMarkdown("/actions/$id", ConversationActionContext(thread))
                     Spacer(Modifier.size(8.dp).testTag("after-request"))

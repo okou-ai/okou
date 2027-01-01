@@ -143,7 +143,7 @@ class ApprovalModel(private val service: ApprovalService, private val scope: Cor
             val prior = current
             if (!active || prior.busy || (prior.view != null && prior.pending == null)) return
             reads.launchExclusive(key) {
-                if (prior.view == null && prior.error != null)
+                if (prior.error == ApprovalError.Unavailable)
                     publish(key, ApprovalState(selected = prior.selected))
                 read(key)
             }
@@ -216,7 +216,7 @@ class ApprovalModel(private val service: ApprovalService, private val scope: Cor
             currentCoroutineContext().ensureActive()
             if (failure.isAuthorizationLostOrNotFound())
                 publish(key, ApprovalState(error = ApprovalError.AccessLost))
-            else unavailable(key)
+            else if (states.value[key]?.error != ApprovalError.AccessLost) unavailable(key)
         }
     }
 

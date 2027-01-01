@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.ChatActionViewStatus
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
@@ -9,6 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
@@ -209,9 +211,18 @@ class ApprovalModelTest {
 
     @Test
     fun losingAccessRetiresTheSelectionAndThePreviouslyReviewedDecision() = runTest {
-        withMockApiTransport { server, transport ->
+        val recheck = SuspendGate()
+        var checkingAccess = false
+        withMockApiTransport(
+            tokens =
+                WorkspaceTokenProvider {
+                    if (checkingAccess) recheck.hold()
+                    "token"
+                },
+        ) { server, transport ->
             server.enqueueJson(view())
             server.enqueue("{}".toJsonResponse(403))
+            server.enqueue("{}".toJsonResponse(503))
             server.enqueueJson(view())
             val card = model(transport).mount()
             card.selectDuration(card.awaitView(), "24h")
@@ -220,11 +231,21 @@ class ApprovalModelTest {
             card.refresh()
             val lost = card.state.first { it.error == ApprovalError.AccessLost }
             assertNull(lost.view)
+            checkingAccess = true
+            card.refresh()
+            completeOnExit(recheck.release) {
+                recheck.started.await()
+                assertEquals(ApprovalError.AccessLost, card.current.error)
+            }
+            joinFixtureJobs(coroutineContext.job.children.toList())
+            assertEquals(ApprovalError.AccessLost, card.current.error)
+            assertNull(card.current.view)
+            assertFalse(card.decide(prior, allow = false))
             card.refresh()
             assertEquals("1h", card.awaitView().duration)
             assertFalse(card.decide(prior, allow = false))
-            repeat(3) { server.requireRequest("GET", readPath) }
-            assertEquals(3, server.requestCount)
+            repeat(4) { server.requireRequest("GET", readPath) }
+            assertEquals(4, server.requestCount)
         }
     }
 
