@@ -584,40 +584,6 @@ export function createAppWithRoutes({
     );
   });
 
-  // Temporary draft verification on the PR Worker only. No database or user data.
-  app.use("*", (context, next) => {
-    if (
-      isCorsPreflightRequest(context) &&
-      context.req.path === "/" &&
-      requestHeader(context, "origin") === "https://issues-b52a191d.invalid" &&
-      env("ENV") === "preview" &&
-      env("APP_URL") === "https://pr-62064-app.omby.ai" &&
-      currentRequestRuntime()
-    ) {
-      const kind = requestHeader(context, "x-okou-preview-case");
-      if (kind === "type") {
-        throw Object.assign(new TypeError("hidden_b52a_type"), {
-          token: "hidden_b52a_value",
-        });
-      }
-      if (kind === "db" || kind === "repeat") {
-        const value =
-          kind === "db" ? "hidden_b52a_first" : "hidden_b52a_second";
-        throw new Error(
-          `Failed query: SELECT 'hidden_b52a_sql'\nparams: ${value}\n    at hidden_b52a_fake.js:7:9`,
-          {
-            cause: {
-              severity: "ERROR",
-              code: "42P01",
-              detail: "hidden_b52a_detail",
-            },
-          },
-        );
-      }
-    }
-    return next();
-  });
-
   // Browser cross-origin requests (e.g. https://app.okou.ai -> api.okou.ai). Must
   // wrap access checks as well as route handlers so preview denials remain
   // readable and OPTIONS preflight short-circuits before authentication.
