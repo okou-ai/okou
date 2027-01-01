@@ -64,11 +64,12 @@ function workerObservability(base, ref) {
     ref === "production"
       ? base
       : { ...base, traces: { ...base.traces, head_sampling_rate: 1 } };
-  // Staging shares the preview deployment path. Only PR APIs opt into Issues.
+  // Staging shares the preview deployment path. Keep it and private tails out of Issues.
   return {
-    api: ref.startsWith("pr-")
-      ? { ...shared, issues: { enabled: true } }
-      : shared,
+    api:
+      ref === "production" || ref.startsWith("pr-")
+        ? { ...shared, issues: { enabled: true } }
+        : shared,
     tail: {
       ...shared,
       logs: { ...shared.logs, invocation_logs: false },

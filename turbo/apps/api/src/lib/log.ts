@@ -8,13 +8,14 @@ import { Axiom } from "@axiomhq/js";
 import {
   formatMessage,
   extractFields,
+  redactedRequestError,
   serializeError,
   serializeLogValue,
 } from "@okouai/core/log-utils";
 
 import { AXIOM_EDGE_DOMAIN, createAxiomFetch } from "./axiom-fetch";
 import { env } from "./env";
-import { currentRequestRuntime } from "./request-runtime";
+import { currentRequestRuntime, type RequestRoute } from "./request-runtime";
 import { singleton } from "./singleton";
 import { nowDate } from "./time";
 
@@ -131,12 +132,25 @@ export function writeWorkerTelemetry(
   event: Readonly<Record<string, unknown>>,
   level: Level = Level.Info,
 ): void {
-  const record = {
+  writeWorkerRecord(level, workerRecord(dataset, event));
+}
+
+function workerRecord(
+  dataset: string,
+  event: Readonly<Record<string, unknown>>,
+) {
+  return {
     ...event,
     axiom_dataset: dataset,
     okou_runtime: "cloudflare-workers",
     api_commit_sha: env("GIT_COMMIT_SHA"),
   };
+}
+
+function writeWorkerRecord(
+  level: Level,
+  record: Readonly<Record<string, unknown>>,
+) {
   // Passing an object preserves structured fields and lets the Workers runtime
   // serialize values without making JSON serialization part of the request.
   console[level === Level.Info ? "log" : level](record);
@@ -442,6 +456,36 @@ export async function flushLogs(): Promise<void> {
 
 // ── Logger creation ──────────────────────────────────────────────────────
 
+function workerLogRecord(
+  level: Level,
+  context: string,
+  message: string,
+  fields: Record<string, unknown>,
+) {
+  return workerRecord(`vm0-web-logs-${env("AXIOM_DATASET_SUFFIX")}`, {
+    _time: nowDate().toISOString(),
+    level,
+    message,
+    source: "api",
+    ...rootEventFields(fields),
+    fields: { ...fields, context },
+  });
+}
+
+export function logWorkerRequestError(
+  error: Error,
+  request: RequestRoute & { readonly method: string; readonly status: number },
+) {
+  const { fields, issue } = redactedRequestError(error);
+  const record = workerLogRecord(Level.Error, "App", issue.message, {
+    type: "unhandled_request_error",
+    ...request,
+    ...fields,
+  });
+  // Two console calls would count the same failure twice in Workers Issues.
+  writeError(record, issue);
+}
+
 function createLogger(name: string): Logger {
   const debugEnabled = isDebugEnabled(name);
 
@@ -451,18 +495,14 @@ function createLogger(name: string): Logger {
       // Match the existing Axiom info threshold while retaining opt-in debug
       // console output. Emit only once: the runtime owns export and delivery.
       if (shouldLog) {
-        const fields = extractFields(args);
-        writeNativeTelemetry(
-          `vm0-web-logs-${env("AXIOM_DATASET_SUFFIX")}`,
-          {
-            _time: nowDate().toISOString(),
-            level,
-            message: formatMessage(args),
-            source: "api",
-            ...rootEventFields(fields),
-            fields: { ...fields, context: name },
-          },
+        writeWorkerRecord(
           level,
+          workerLogRecord(
+            level,
+            name,
+            formatMessage(args),
+            extractFields(args),
+          ),
         );
       }
       return;
