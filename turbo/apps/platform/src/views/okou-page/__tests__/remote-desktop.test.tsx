@@ -6,9 +6,11 @@ import { ByteStreamChannel } from "@okouai/core/node-tunnel/v3/mux";
 import { setPureBrowserIrohDialer$ } from "../../../signals/node-tunnel-transport.ts";
 import {
   hasSidebarAgentContent$,
+  liveAgentSessions$,
   pendingAgentHosts$,
   sidebarAgentSessions$,
 } from "../../../signals/agent-catalog.ts";
+import { agentSessionKey } from "../../../signals/agent-device.ts";
 
 import { serveNodeFs } from "../../../__tests__/node-tunnel-fixture.ts";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
@@ -40,6 +42,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
 import { FitAddon, type ITerminalOptions } from "ghostty-web";
 import {
@@ -2564,7 +2567,7 @@ test("a named Agent keeps its device menu in the editor and message after the se
     },
   });
   const session = liveAgent("private-build", "private-folder");
-  const { id, setActive } = agentComputers(
+  const { id, setActive, status } = agentComputers(
     [session],
     [liveAgent("private-build", "private-folder")],
   );
@@ -2575,6 +2578,10 @@ test("a named Agent keeps its device menu in the editor and message after the se
     name: /private-build.*Agent session · Codex · Build Mac/,
   });
   expect(agentOption.querySelector("img")).toBeInTheDocument();
+  const agentMeta = within(agentOption).getByTitle(
+    "Agent session · Codex · Build Mac",
+  );
+  expect(within(agentMeta).getByText("Build Mac")).toBeInTheDocument();
   await fill(editor, "Check @session");
   await screen.findByRole("option", {
     name: /private-build.*Agent session · Codex · Desk/,
@@ -2602,9 +2609,43 @@ test("a named Agent keeps its device menu in the editor and message after the se
     editor,
   );
   expect(chip.querySelector("img")).toBeInTheDocument();
+  const liveSession = context.store
+    .get(liveAgentSessions$)
+    .get(agentSessionKey(id, session.name))!;
+  const liveMapChanges = vi.fn<() => void>();
+  const agentChanges = vi.fn<() => void>();
+  const chipMutations = vi.fn<MutationCallback>();
+  const observer = new MutationObserver(chipMutations);
+  observer.observe(chip, {
+    attributes: true,
+    characterData: true,
+    childList: true,
+    subtree: true,
+  });
+  const stopWatching = [
+    context.store.watch(liveAgentSessions$, liveMapChanges),
+    context.store.watch(liveSession.agent$, agentChanges),
+  ];
+  {
+    using _cleanup = {
+      [Symbol.dispose]() {
+        observer.disconnect();
+        for (const stop of stopWatching) {
+          stop();
+        }
+      },
+    };
+    await status(session.name, "blocked");
+    await waitFor(() => {
+      expect(context.store.get(liveSession.row$).state).toBe("blocked");
+    });
+    expect(liveMapChanges).not.toHaveBeenCalled();
+    expect(agentChanges).not.toHaveBeenCalled();
+    expect(chipMutations).not.toHaveBeenCalled();
+  }
   await user.click(chip);
   const openSession = await findFastControl("button", /Open agent session/);
-  expect(openSession).toHaveTextContent("Working");
+  expect(openSession).toHaveTextContent("Needs input");
   await screen.findByText("Remove reference");
   await user.click(openSession);
   await waitFor(() => {
@@ -2638,6 +2679,29 @@ test("a named Agent keeps its device menu in the editor and message after the se
   await expect(menu.findByText("Agent sessions")).resolves.toBeInTheDocument();
   await expect(menu.findByText("Agent access")).resolves.toBeInTheDocument();
   expect(menu.queryByText("Remove reference")).toBeNull();
+});
+
+test("localized Agent session mentions match space-free queries like @Agent会话", async () => {
+  // Give the session label a spaced CJK translation without depending on locale files.
+  context.mocks.http.get("*/locales/zh-Hans/common.json", () => {
+    return HttpResponse.json({
+      localAgent: { session: "Agent 会话" },
+    });
+  });
+  context.mocks.browser.cookie("__Secure-okou-locale=v1.zh-Hans");
+  agentComputers([liveAgent("private-build", "private-folder")]);
+  await setupPage({ context, path: "/", locale: "zh-Hans" });
+  await waitFor(() => {
+    expect(document.documentElement).toHaveAttribute("lang", "zh-Hans");
+  });
+  const editor = await findComposerEditor();
+  await fill(editor, "查看 @Agent会话");
+  const option = await screen.findByRole("option", {
+    name: /private-build.*Agent 会话 · Codex · Build Mac/,
+  });
+  expect(
+    within(option).getByTitle("Agent 会话 · Codex · Build Mac"),
+  ).toBeInTheDocument();
 });
 
 test("home merges computers, updates status and opens only the selected Agent session", async () => {

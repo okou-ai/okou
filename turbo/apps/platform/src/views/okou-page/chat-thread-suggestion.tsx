@@ -102,6 +102,30 @@ function SuggestionIcon({
   );
 }
 
+function LocalAgentMeta({
+  suggestion,
+}: {
+  readonly suggestion: Extract<
+    ComposerChatThreadSuggestion,
+    { kind: "local_agent" }
+  >;
+}) {
+  const { t } = useTranslation();
+  const detail = `${t(($) => {
+    return $.localAgent.session;
+  })} · ${suggestion.provider}`;
+  return (
+    <span
+      title={`${detail} · ${suggestion.computer}`}
+      className="flex min-w-0 max-w-[65%] shrink items-center text-xs text-muted-foreground"
+    >
+      <span className="min-w-0 truncate">{detail}</span>
+      <span className="shrink-0 whitespace-pre">{" · "}</span>
+      <span className="max-w-28 shrink-0 truncate">{suggestion.computer}</span>
+    </span>
+  );
+}
+
 function ComposerMentionSuggestionItem({
   suggestion,
   selected,
@@ -113,7 +137,6 @@ function ComposerMentionSuggestionItem({
   readonly onSelect: () => void;
   readonly onHighlight: () => void;
 }) {
-  const { t } = useTranslation();
   const project =
     suggestion.kind === undefined ? suggestion.sourceProject : undefined;
   return (
@@ -151,12 +174,7 @@ function ComposerMentionSuggestionItem({
       </span>
       {project && <ChatProjectLabel project={project} />}
       {suggestion.kind === "local_agent" && (
-        <span className="max-w-[65%] truncate text-xs text-muted-foreground">
-          {t(($) => {
-            return $.localAgent.session;
-          })}{" "}
-          · {suggestion.provider} · {suggestion.computer}
-        </span>
+        <LocalAgentMeta suggestion={suggestion} />
       )}
       <ArtifactSource suggestion={suggestion} />
     </button>

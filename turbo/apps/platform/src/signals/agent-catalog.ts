@@ -103,6 +103,24 @@ export function catalogRows(host: AgentComputer) {
   return typeof host.reading === "string" ? [] : host.reading;
 }
 
+const EMPTY_LIVE_AGENT_SESSIONS: ReadonlyMap<string, AgentSessionSignals> =
+  new Map();
+
+export const liveAgentSessions$ = computed(
+  (get): ReadonlyMap<string, AgentSessionSignals> => {
+    if (get(directory$)?.owner !== get(authenticatedSessionKey$)) {
+      return EMPTY_LIVE_AGENT_SESSIONS;
+    }
+    const sessions = new Map<string, AgentSessionSignals>();
+    for (const computer of get(computers$).values()) {
+      for (const session of get(computer.sessions$)) {
+        sessions.set(session.key, session);
+      }
+    }
+    return sessions.size > 0 ? sessions : EMPTY_LIVE_AGENT_SESSIONS;
+  },
+);
+
 export const localAgents$ = computed((get) => {
   return get(catalogComputers$).flatMap(catalogRows);
 });
@@ -114,6 +132,7 @@ export const agentNames = Object.freeze({
 });
 
 export function agentSearchText(row: AgentSessionRow, sessionLabel?: string) {
+  const compactLabel = sessionLabel?.replace(/\s+/g, "");
   return [
     row.name,
     row.computer,
@@ -123,6 +142,7 @@ export function agentSearchText(row: AgentSessionRow, sessionLabel?: string) {
     "agent-session",
     "agentsession",
     ...(sessionLabel ? [sessionLabel] : []),
+    ...(compactLabel && compactLabel !== sessionLabel ? [compactLabel] : []),
   ]
     .join("\n")
     .toLowerCase();

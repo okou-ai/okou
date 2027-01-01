@@ -9,11 +9,11 @@ import {
   PopoverTrigger,
   TooltipTrigger,
 } from "@okouai/ui";
-import { useLastResolved, useSet } from "ccstate-react";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { Bot, X, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { AgentSessionRow } from "../../signals/agent-device.ts";
+import type { AgentSessionSignals } from "../../signals/agent-device.ts";
 import { openThreadRemote$ } from "../../signals/chat-page/panel-coordinator.ts";
 import { canOpenBrowserPanel } from "../../signals/remote-device-directory.ts";
 import { deviceAccessAllowed } from "../../signals/remote-devices.ts";
@@ -37,8 +37,7 @@ interface Props {
   readonly onRemove?: () => void;
   readonly chromeProfiles?: ReactNode;
   readonly agentSession?: {
-    readonly name: string;
-    readonly live?: AgentSessionRow;
+    readonly session?: AgentSessionSignals;
   };
   readonly accessOnly?: boolean;
 }
@@ -76,6 +75,43 @@ export function FolderDeviceMenu({
   );
 }
 
+function LiveAgentSessionMenuItem({
+  session,
+  deviceId,
+  projectId,
+  threadId,
+}: {
+  readonly session: AgentSessionSignals;
+  readonly deviceId: string;
+  readonly projectId?: string;
+  readonly threadId: string | undefined;
+}) {
+  const { t } = useTranslation();
+  const open = useSet(openThreadRemote$);
+  const row = useGet(session.row$);
+  return (
+    <PopoverClose
+      render={<PopoverItem />}
+      onClick={() => {
+        open(threadId, {
+          deviceId,
+          projectId,
+          type: "agent",
+          agentSession: session.name,
+        });
+      }}
+    >
+      <AgentIcon agent={row.agent} />
+      <span className="min-w-0 flex-1 truncate">
+        {t(($) => {
+          return $.localAgent.openSession;
+        })}
+      </span>
+      <AgentStatus session={row} />
+    </PopoverClose>
+  );
+}
+
 function AgentSessionMenuItem({
   agentSession,
   device,
@@ -99,7 +135,16 @@ function AgentSessionMenuItem({
   ) {
     return null;
   }
-  const { live, name } = agentSession;
+  if (agentSession.session) {
+    return (
+      <LiveAgentSessionMenuItem
+        session={agentSession.session}
+        deviceId={paired.id}
+        projectId={projectId}
+        threadId={threadId}
+      />
+    );
+  }
   return (
     <PopoverClose
       render={<PopoverItem />}
@@ -108,17 +153,15 @@ function AgentSessionMenuItem({
           deviceId: paired.id,
           projectId,
           type: "agent",
-          ...(live ? { agentSession: name } : {}),
         });
       }}
     >
-      {live ? <AgentIcon agent={live.agent} /> : <Bot />}
+      <Bot />
       <span className="min-w-0 flex-1 truncate">
         {t(($) => {
-          return live ? $.localAgent.openSession : $.remoteDevices.localAgents;
+          return $.remoteDevices.localAgents;
         })}
       </span>
-      {live && <AgentStatus session={live} />}
     </PopoverClose>
   );
 }

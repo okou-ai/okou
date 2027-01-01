@@ -4,7 +4,11 @@ import { ChromeProfilePicker } from "./chrome-profile-picker.tsx";
 import { InlineReferenceContent, inlineReferenceVariants } from "@okouai/ui";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { Bot, ChevronDown, Laptop, Smartphone } from "lucide-react";
-import { localAgents$ } from "../../signals/agent-catalog.ts";
+import { liveAgentSessions$ } from "../../signals/agent-catalog.ts";
+import {
+  agentSessionKey,
+  type AgentSessionSignals,
+} from "../../signals/agent-device.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import type { LocalAgentChip } from "../../signals/okou-page/composer-local-agent-mention-node.ts";
 import type { DeviceChip } from "../../signals/okou-page/composer-device-mention-node.ts";
@@ -17,6 +21,17 @@ import { AgentIcon } from "./remote-agent.tsx";
 import { FolderDeviceMenu } from "../projects/folder-device-menu.tsx";
 import { LocalFolderStatusDot } from "../projects/composer-project.tsx";
 
+function LiveAgentSessionIcon({
+  session,
+  size,
+}: {
+  readonly session: AgentSessionSignals;
+  readonly size: number;
+}) {
+  const agent = useGet(session.agent$);
+  return <AgentIcon agent={agent} size={size} />;
+}
+
 function AgentSessionReference({
   part,
   threadId,
@@ -28,13 +43,16 @@ function AgentSessionReference({
 }) {
   const devices = useLastResolved(remoteDeviceDirectory$);
   const time = useDeviceAccessTime();
-  const liveSession = useGet(localAgents$).find((row) => {
-    return row.deviceId === part.deviceId && row.name === part.name;
-  });
+  const session = useGet(liveAgentSessions$).get(
+    agentSessionKey(part.deviceId, part.name),
+  );
   const device = devices?.find((item) => {
     return item.id === part.deviceId;
   });
-  const connection = device?.connections[0];
+  const connection =
+    device?.connections.find((c) => {
+      return c.id === part.deviceId;
+    }) ?? device?.connections[0];
   const chip = (
     <span
       className={inlineReferenceVariants({
@@ -42,8 +60,8 @@ function AgentSessionReference({
         className: "ph-no-capture max-w-full select-none",
       })}
     >
-      {liveSession ? (
-        <AgentIcon agent={liveSession.agent} size={14} />
+      {session ? (
+        <LiveAgentSessionIcon session={session} size={14} />
       ) : (
         <Bot size={14} aria-hidden />
       )}
@@ -78,7 +96,7 @@ function AgentSessionReference({
       device={device}
       deviceId={connection.id}
       threadId={threadId}
-      agentSession={{ name: part.name, live: liveSession }}
+      agentSession={{ session }}
       onRemove={onRemove}
     >
       {chip}
