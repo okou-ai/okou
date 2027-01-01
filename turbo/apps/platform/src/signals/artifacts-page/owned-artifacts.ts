@@ -356,7 +356,6 @@ export const applyArtifactFrontier$ = command(
       }
     }
     set(reconcileDirectory$);
-    await get(initialRead$);
   },
 );
 

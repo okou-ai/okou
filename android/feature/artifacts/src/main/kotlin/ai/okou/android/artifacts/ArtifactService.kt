@@ -402,6 +402,16 @@ class ArtifactService(
 
     fun closeDirectory() = directorySource.close()
 
+    suspend fun cachedDirectoryCursors(
+        userId: String,
+        workspaceId: String,
+        cache: WorkspaceSnapshot,
+    ): Pair<Long, Long?>? =
+        cache
+            .read(ArtifactSyncPage.serializer())
+            ?.takeIf { it.canRestore(userId, workspaceId) }
+            ?.let { it.throughSeq to it.favorites?.throughSeq }
+
     /** Run once in the workspace scope. All catalogs and search read this service's directory. */
     suspend fun observeDirectory(
         userId: String,

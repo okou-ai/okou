@@ -14,6 +14,7 @@ android {
 }
 
 dependencies {
+    api(project(":core:api"))
     api(project(":core:markdown"))
     api(project(":core:media"))
     api(project(":core:network"))

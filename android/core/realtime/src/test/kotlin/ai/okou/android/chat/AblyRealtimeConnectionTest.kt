@@ -38,7 +38,6 @@ class AblyRealtimeConnectionTest {
 
             val chatChanges =
                 ChatChanges(
-                    resync = true,
                     mailConnectorSlugs = setOf("gmail"),
                     connectorSlugs = setOf("github", "gmail", "custom:$customId"),
                     connectorPermissions = true,
@@ -361,7 +360,11 @@ class AblyRealtimeConnectionTest {
                         workspaceId = "org-a",
                         target = target,
                         output = { selected, signal -> outputDelta.complete(selected to signal) },
-                        observe = { if (it.changes != ChatChanges()) changes.send(it) },
+                        observe = {
+                            if (it.changes != ChatChanges() || it.phase == Phase.Connected) {
+                                changes.send(it)
+                            }
+                        },
                         clientFactory = remote::client,
                         token = remote::jwt,
                     )

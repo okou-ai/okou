@@ -608,8 +608,13 @@ internal sealed interface ConnectorDeviceResult {
 class ConnectorService(
     private val transport: ApiTransport,
     private val reverify: suspend () -> Unit,
-    frontier: SyncFrontierStore? = null,
+    frontier: SyncFrontierStore?,
 ) {
+    constructor(
+        transport: ApiTransport,
+        reverify: suspend () -> Unit,
+    ) : this(transport, reverify, null)
+
     private val service = transport.createService<ConnectorsApi>()
     val directory =
         ConnectorDirectory(frontier) { accountsSince, permissionsSince ->

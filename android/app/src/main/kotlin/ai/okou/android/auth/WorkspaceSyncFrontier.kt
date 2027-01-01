@@ -3,7 +3,6 @@ package ai.okou.android.auth
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.SyncFrontierCursors
 import ai.okou.android.api.SyncFrontierStore
-import ai.okou.android.api.generated.artifacts.ArtifactSyncPage
 import ai.okou.android.api.generated.connectors.ConnectorSyncPage
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceSyncPage
 import ai.okou.android.chat.ChatCacheStore
@@ -40,7 +39,7 @@ internal suspend fun observeSyncFrontier(
             }
             frontier.begin()
             try {
-                val cursors = readCachedFrontierCursors(identity, cache)
+                val cursors = readCachedFrontierCursors(owner, identity, cache)
                 val response = owner.readSyncFrontier(cursors)
                 if (response == null) {
                     frontier.release()
@@ -61,6 +60,7 @@ internal suspend fun observeSyncFrontier(
 }
 
 private suspend fun readCachedFrontierCursors(
+    owner: WorkspaceSession,
     identity: WorkspaceIdentity,
     cache: ChatCacheStore.Lease,
 ): SyncFrontierCursors = coroutineScope {
@@ -70,13 +70,11 @@ private suspend fun readCachedFrontierCursors(
     }
     val artifacts = async {
         runCatching {
-            cache.artifactDirectory.read(ArtifactSyncPage.serializer())?.takeIf {
-                it.reset &&
-                    !it.more &&
-                    it.userId == identity.userId &&
-                    it.orgId == identity.workspaceId &&
-                    it.favorites?.let { fav -> fav.reset && !fav.more } != false
-            }
+            owner.artifacts.cachedDirectoryCursors(
+                identity.userId,
+                identity.workspaceId,
+                cache.artifactDirectory,
+            )
         }
             .getOrNull()
     }
@@ -99,13 +97,13 @@ private suspend fun readCachedFrontierCursors(
         }
             .getOrNull()
     }
-    val artifactPage = artifacts.await()
+    val artifactCursors = artifacts.await()
     val connectorPage = connectors.await()
     SyncFrontierCursors(
         chatThreads = chatThreads.await(),
         projects = projects.await(),
-        artifacts = artifactPage?.throughSeq,
-        artifactFavorites = artifactPage?.favorites?.throughSeq,
+        artifacts = artifactCursors?.first,
+        artifactFavorites = artifactCursors?.second,
         connectorAccounts = connectorPage?.accounts?.throughSeq,
         connectorPermissions = connectorPage?.permissions?.throughSeq,
         devices = devices.await()?.throughSeq,
