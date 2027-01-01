@@ -79,18 +79,6 @@ export const integrationsAgentPhoneContract: ClientDescriptor<
       401: true,
     },
   },
-  startLink: {
-    method: "POST",
-    path: "/api/integrations/agentphone/link",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      409: true,
-      429: true,
-      503: true,
-    },
-  },
   createLinkCode: {
     method: "POST",
     path: "/api/integrations/agentphone/link-code",

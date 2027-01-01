@@ -621,7 +621,6 @@ export const clientContractImportManifest = [
     contracts: [
       "customConnectorByIdContract",
       "customConnectorOAuth2Contract",
-      "customConnectorProposalContract",
       "customConnectorValuesContract",
       "customConnectorsContract",
     ],
@@ -1292,11 +1291,6 @@ export const clientContractImportManifest = [
   {
     module: "proactive-suggestions",
     contracts: ["proactiveSuggestionsContract"],
-    bindings: [],
-  },
-  {
-    module: "project-chat",
-    contracts: ["projectChatContract"],
     bindings: [],
   },
   {

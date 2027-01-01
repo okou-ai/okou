@@ -30,7 +30,6 @@ import {
   createCustomConnectorBodySchema,
   setCustomConnectorValuesResponseSchema,
   startCustomConnectorOAuth2ResponseSchema,
-  saveCustomConnectorProposalResponseSchema,
 } from "../custom-connectors";
 import { connectorPermissionsContract } from "../connector-permissions";
 import { initClient } from "../trpc-contract";
@@ -150,10 +149,6 @@ describe("connector client response contracts", () => {
           authorization,
         ),
       ).toStrictEqual(authorization);
-      const proposal = { connector: customHttpConnectorPayload, ...identity };
-      expect(
-        saveCustomConnectorProposalResponseSchema.parse(proposal),
-      ).toStrictEqual(proposal);
     },
   );
 

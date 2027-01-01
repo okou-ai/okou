@@ -4,7 +4,6 @@
 import type {
   customConnectorByIdContract as OriginalCustomConnectorByIdContract,
   customConnectorOAuth2Contract as OriginalCustomConnectorOAuth2Contract,
-  customConnectorProposalContract as OriginalCustomConnectorProposalContract,
   customConnectorValuesContract as OriginalCustomConnectorValuesContract,
   customConnectorsContract as OriginalCustomConnectorsContract,
 } from "../contracts/custom-connectors";
@@ -95,23 +94,6 @@ export const customConnectorOAuth2Contract: ClientDescriptor<
     statuses: {
       200: true,
       307: true,
-    },
-  },
-};
-
-export const customConnectorProposalContract: ClientDescriptor<
-  typeof OriginalCustomConnectorProposalContract
-> = {
-  save: {
-    method: "POST",
-    path: "/api/custom-connectors/proposals/save",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      500: true,
     },
   },
 };

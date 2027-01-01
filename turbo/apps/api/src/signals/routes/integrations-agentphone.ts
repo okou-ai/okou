@@ -1,7 +1,6 @@
 import { validatePhoneMembership$ } from "../services/agentphone-membership.service";
 import { requestIO } from "../context/request-io";
 import { publishGetStartedTaskRefresh$ } from "../services/get-started-task-facts.service";
-import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import {
   linkAgentPhoneIdentity$,
   switchAgentPhoneIdentity$,
@@ -14,27 +13,13 @@ import {
 } from "@okouai/api-contracts/contracts/integrations-agentphone";
 import { agentphoneMessages } from "@okouai/db/schema/agentphone-message";
 import { agentPhoneMessageVisibleTo } from "../services/agentphone-message-access";
-import { agentphoneVerificationSendCooldowns } from "@okouai/db/schema/agentphone-verification-send-cooldown";
 import { agentphoneConnectionCodes } from "@okouai/db/schema/agentphone-connection-code";
 import { agentphoneUserLinks } from "@okouai/db/schema/agentphone-user-link";
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
 import { command, computed } from "ccstate";
-import {
-  and,
-  asc,
-  DrizzleQueryError,
-  eq,
-  gt,
-  gte,
-  ilike,
-  isNotNull,
-  lte,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, asc, eq, gt, gte, ilike, isNotNull, lte, or } from "drizzle-orm";
 import {
   iso,
-  literal,
   object,
   record,
   string,
@@ -47,7 +32,6 @@ import { env, optionalEnv } from "../../lib/env";
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { logger } from "../../lib/log";
 import { now } from "../../lib/time";
-import { parseRawRows } from "../../lib/db-raw-rows";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, queryOf } from "../context/request";
@@ -63,7 +47,6 @@ import {
   type AgentPhoneConnectionCodeConsumeResult,
 } from "../services/agentphone-connection-code.service";
 import {
-  buildAgentPhoneConnectUrl,
   describeAgentPhoneHandleShape,
   handleAgentPhoneMessage$,
   isAgentPhoneChannel,
@@ -98,12 +81,6 @@ interface AgentPhoneConfig {
   readonly configured: boolean;
 }
 
-interface ConfiguredAgentPhoneConfig extends AgentPhoneConfig {
-  readonly agentphoneAgentId: string;
-  readonly apiBaseUrl: string;
-  readonly apiKey: string;
-}
-
 const agentPhoneAuthOptions = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
@@ -113,10 +90,8 @@ const agentPhoneGroupHistoryAuthOptions = {
   agentAccess: true,
 } as const;
 
-const VERIFICATION_SEND_COOLDOWN_MS = 60_000;
 const log = logger("api:agentphone:link");
 
-const startLinkBody$ = bodyResultOf(integrationsAgentPhoneContract.startLink);
 const groupHistoryQuery$ = queryOf(integrationsAgentPhoneContract.groupHistory);
 const connectBody$ = bodyResultOf(
   integrationsAgentPhoneContract.connectAgentPhone,
@@ -132,62 +107,7 @@ const groupHistoryCursorSchema = object({
   id: uuid(),
 });
 
-type VerificationSendCooldownScope = "phone" | "user_org";
-
-interface VerificationSendCooldownKey {
-  readonly scope: VerificationSendCooldownScope;
-  readonly scopeKey: string;
-}
-
-const COOLDOWN_RESERVATION_DENIED = "__TX0019_COOLDOWN_DENIED__";
-const cooldownReservationRowSchema = object({ guard: literal(0) });
-
-function verificationCooldownReservationSql(
-  keys: readonly VerificationSendCooldownKey[],
-  attemptedAt: Date,
-) {
-  const table = agentphoneVerificationSendCooldowns;
-  const input = keys.map((key, ordinal) => {
-    return { ...key, ordinal };
-  });
-  const cutoff = new Date(
-    attemptedAt.getTime() - VERIFICATION_SEND_COOLDOWN_MS,
-  );
-  return sql`WITH keys AS MATERIALIZED (
-    SELECT DISTINCT ON (scope, "scopeKey") scope, "scopeKey", ordinal
-    FROM jsonb_to_recordset(${JSON.stringify(input)}::jsonb)
-      AS input(scope text, "scopeKey" text, ordinal integer)
-    ORDER BY scope, "scopeKey", ordinal
-  ), reserved AS (
-    INSERT INTO ${table} (scope, scope_key, last_sent_at, updated_at)
-    SELECT scope, "scopeKey", ${sql.param(attemptedAt, table.lastSentAt)},
-      ${sql.param(attemptedAt, table.updatedAt)}
-    FROM keys ORDER BY ordinal
-    ON CONFLICT (scope, scope_key) DO UPDATE
-      SET last_sent_at = EXCLUDED.last_sent_at,
-          updated_at = EXCLUDED.updated_at
-      WHERE ${table.lastSentAt} IS NULL
-        OR date_trunc('milliseconds', ${table.lastSentAt})
-          <= ${sql.param(cutoff, table.lastSentAt)}
-    RETURNING scope
-  ) SELECT (CASE
-    WHEN (SELECT count(*) FROM reserved) = (SELECT count(*) FROM keys)
-      THEN '0' ELSE ${COOLDOWN_RESERVATION_DENIED}
-    END)::integer AS guard`;
-}
-
-function isCooldownReservationDenied(error: unknown): boolean {
-  return (
-    error instanceof DrizzleQueryError &&
-    error.cause instanceof Error &&
-    "code" in error.cause &&
-    error.cause.code === "22P02" &&
-    error.cause.message ===
-      `invalid input syntax for type integer: "${COOLDOWN_RESERVATION_DENIED}"`
-  );
-}
-
-function agentPhoneStatusError<const S extends 429 | 503>(
+function agentPhoneStatusError<const S extends 503>(
   status: S,
   code: string,
   message: string,
@@ -220,29 +140,6 @@ function getAgentPhoneConfig(): AgentPhoneConfig {
   };
 }
 
-function agentPhoneCooldownKeys(params: {
-  readonly orgId: string;
-  readonly userId: string;
-  readonly phoneHandle: string;
-}): readonly VerificationSendCooldownKey[] {
-  const keys: VerificationSendCooldownKey[] = [
-    {
-      scope: "phone",
-      scopeKey: params.phoneHandle,
-    },
-    {
-      scope: "user_org",
-      scopeKey: `${params.orgId}:${params.userId}`,
-    },
-  ];
-
-  return keys.sort((left, right) => {
-    return `${left.scope}:${left.scopeKey}`.localeCompare(
-      `${right.scope}:${right.scopeKey}`,
-    );
-  });
-}
-
 function maskPhoneHandle(value: string): string {
   const normalized = value.trim().replace(/[^\d+]/gu, "");
   if (normalized.length <= 4) {
@@ -250,62 +147,6 @@ function maskPhoneHandle(value: string): string {
   }
   return `***${normalized.slice(-4)}`;
 }
-
-function truncateForLog(value: string): string {
-  return value.length > 500 ? `${value.slice(0, 500)}...` : value;
-}
-
-async function sendAgentPhoneVerificationMessage(
-  params: {
-    readonly config: ConfiguredAgentPhoneConfig;
-    readonly toNumber: string;
-    readonly body: string;
-  },
-  signal: AbortSignal,
-): Promise<boolean> {
-  const result = await settle(
-    accept(
-      fetch(`${params.config.apiBaseUrl}/v1/messages`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${params.config.apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          agent_id: params.config.agentphoneAgentId,
-          to_number: params.toNumber,
-          body: params.body,
-        }),
-        signal,
-      }),
-      [200, 201],
-    ),
-    signal,
-  );
-
-  if (!result.ok) {
-    if (!(result.error instanceof HttpStatusError)) {
-      throw result.error;
-    }
-    const response = result.error.response;
-    log.warn("AgentPhone verification text provider rejected send", {
-      agentphoneAgentId: params.config.agentphoneAgentId,
-      phoneHandle: maskPhoneHandle(params.toNumber),
-      status: response.status,
-      statusText: response.statusText,
-      body: truncateForLog(
-        (await tapError(response.text())) ?? "[unavailable]",
-      ),
-    });
-    return false;
-  }
-
-  return true;
-}
-
-// `startLink` only ever delivers via SMS, so we hard-code the channel for
-// signing.
-const APPS_API_CONNECT_CHANNEL: AgentPhoneChannel = "sms";
 
 function verifiedConnectParams(body: AgentPhoneConnectRequest): {
   readonly phoneHandle: string;
@@ -443,188 +284,6 @@ const createLinkCode$ = command(async ({ get, set }, signal: AbortSignal) => {
       linkAttemptId: code.linkAttemptId,
       expiresAt: code.expiresAt.toISOString(),
     },
-  };
-});
-
-const sendAgentPhoneVerificationText$ = command(
-  async (
-    { set },
-    params: {
-      readonly config: ConfiguredAgentPhoneConfig;
-      readonly cooldownKeys: readonly VerificationSendCooldownKey[];
-      readonly phoneHandle: string;
-      readonly connectUrl: string;
-    },
-    signal: AbortSignal,
-  ) => {
-    const db = set(writeDb$);
-    const attemptedAt = new Date(now());
-    // ON CONFLICT checks the current row after waits. The guard rolls back
-    // every reservation if either scope is cooling down; key order is retained.
-    signal.throwIfAborted();
-    const reservation = await settle(
-      (async () => {
-        const rows = parseRawRows(
-          cooldownReservationRowSchema,
-          await db.execute(
-            verificationCooldownReservationSql(
-              params.cooldownKeys,
-              attemptedAt,
-            ),
-          ),
-        );
-        signal.throwIfAborted();
-        if (rows.length !== 1) {
-          throw new Error(
-            "Verification cooldown reservation returned no guard",
-          );
-        }
-      })(),
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!reservation.ok) {
-      if (isCooldownReservationDenied(reservation.error)) {
-        return {
-          ok: false as const,
-          response: agentPhoneStatusError(
-            429,
-            "TOO_MANY_REQUESTS",
-            "A verification text was recently requested. Wait a minute before trying again.",
-          ),
-        };
-      }
-      throw reservation.error;
-    }
-
-    // Keep the committed cooldown even if delivery fails or is uncertain.
-    const sent =
-      (await tapError(
-        sendAgentPhoneVerificationMessage(
-          {
-            config: params.config,
-            toNumber: params.phoneHandle,
-            body: `Confirm this phone number for ${BRAND_PRESENTATION.brandName}: ${params.connectUrl}`,
-          },
-          signal,
-        ),
-        (error) => {
-          log.error("AgentPhone verification text send failed", {
-            agentphoneAgentId: params.config.agentphoneAgentId,
-            phoneHandle: maskPhoneHandle(params.phoneHandle),
-            error,
-          });
-        },
-      )) ?? false;
-    signal.throwIfAborted();
-
-    return sent
-      ? { ok: true as const }
-      : {
-          ok: false as const,
-          response: agentPhoneStatusError(
-            503,
-            "PROVIDER_UNAVAILABLE",
-            "Unable to confirm the verification text was sent. Wait a minute before trying again.",
-          ),
-        };
-  },
-);
-
-const startLink$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const auth = get(organizationAuthContext$);
-
-  const bodyResult = await get(startLinkBody$);
-  signal.throwIfAborted();
-  if (!bodyResult.ok) {
-    return bodyResult.response;
-  }
-
-  const phoneHandle = bodyResult.data.phoneHandle
-    .trim()
-    .replace(/[^\d+]/gu, "");
-  if (!isValidAgentPhoneHandle(phoneHandle, APPS_API_CONNECT_CHANNEL)) {
-    return badRequestMessage(
-      "Enter a phone number with country code, like +1 555 555 1212",
-    );
-  }
-
-  const config = getAgentPhoneConfig();
-  const agentphoneAgentId = config.agentphoneAgentId;
-  const apiBaseUrl = config.apiBaseUrl;
-  const apiKey = config.apiKey;
-  if (!config.configured || !agentphoneAgentId || !apiBaseUrl || !apiKey) {
-    return notConfigured();
-  }
-
-  const existingLinks = await get(db$)
-    .select({
-      orgId: agentphoneUserLinks.orgId,
-      userId: agentphoneUserLinks.userId,
-      phoneHandle: agentphoneUserLinks.phoneHandle,
-    })
-    .from(agentphoneUserLinks)
-    .where(
-      or(
-        and(
-          eq(agentphoneUserLinks.orgId, auth.orgId),
-          eq(agentphoneUserLinks.userId, auth.userId),
-        ),
-        eq(agentphoneUserLinks.phoneHandle, phoneHandle),
-      ),
-    );
-  signal.throwIfAborted();
-
-  if (
-    existingLinks.some((row) => {
-      return row.orgId === auth.orgId && row.userId === auth.userId;
-    })
-  ) {
-    return connectConflict("org-linked");
-  }
-  if (
-    existingLinks.some((row) => {
-      return row.phoneHandle === phoneHandle;
-    })
-  ) {
-    return connectConflict("phone-handle-linked");
-  }
-
-  const connectUrl = buildAgentPhoneConnectUrl({
-    phoneHandle,
-    agentphoneAgentId,
-    channel: APPS_API_CONNECT_CHANNEL,
-    secret: env("SECRETS_ENCRYPTION_KEY"),
-  });
-
-  const cooldownKeys = agentPhoneCooldownKeys({
-    orgId: auth.orgId,
-    userId: auth.userId,
-    phoneHandle,
-  });
-  const sendResult = await set(
-    sendAgentPhoneVerificationText$,
-    {
-      config: {
-        ...config,
-        agentphoneAgentId,
-        apiBaseUrl,
-        apiKey,
-      },
-      cooldownKeys,
-      phoneHandle,
-      connectUrl,
-    },
-    signal,
-  );
-
-  if (!sendResult.ok) {
-    return sendResult.response;
-  }
-
-  return {
-    status: 200 as const,
-    body: { phoneHandle, verificationSent: true as const },
   };
 });
 
@@ -1771,10 +1430,6 @@ export const integrationsAgentPhoneRoutes: readonly RouteEntry[] = [
   {
     route: integrationsAgentPhoneContract.getLinkStatus,
     handler: authRoute(agentPhoneAuthOptions, getLinkStatus$),
-  },
-  {
-    route: integrationsAgentPhoneContract.startLink,
-    handler: authRoute(agentPhoneAuthOptions, startLink$),
   },
   {
     route: integrationsAgentPhoneContract.createLinkCode,

@@ -22,7 +22,6 @@ const ONBOARDING_GUARDED_PATHS = [
   ROUTES.exportData,
   ROUTES.githubConnect,
   ROUTES.home,
-  ROUTES.ideas,
   ROUTES.prompt,
   ROUTES.settings,
   ROUTES.settingsFeishu,
