@@ -52,16 +52,11 @@ export const captureSourceOnboardingStepViewed$ = command(
   },
 );
 
-/** Only a successful completion counts. A copied prompt is not an import. */
 export const captureSourceOnboardingCompleted$ = command(
   ({ get, set }): void => {
-    const { provider, skillImportOutcome } = get(sourcesFirstDraft$);
+    const { provider } = get(sourcesFirstDraft$);
     set(captureStepEvent$, "ready", "Completed", {
       provider: provider ?? "none",
-      skill_import:
-        get(sourcesFirstFlow$).developer || !provider
-          ? "not_offered"
-          : (skillImportOutcome ?? "unknown"),
     });
   },
 );
@@ -122,20 +117,6 @@ export const captureSourceOnboardingExperienceAnswered$ = command(
     });
   },
 );
-
-export const captureSourceOnboardingImportPromptShown$ = command(
-  ({ set }): void => {
-    set(captureStepEvent$, "skills", "ImportPromptShown");
-  },
-);
-
-/**
- * The prompt carries this session's token, so only the copy is reported: what
- * was copied stays in the browser and on the clipboard.
- */
-export const captureSourceOnboardingPromptCopied$ = command(({ set }): void => {
-  set(captureStepEvent$, "skills", "PromptCopied");
-});
 
 export const captureSourceOnboardingSlackInstallStarted$ = command(
   ({ set }): void => {

@@ -18,7 +18,6 @@ import { createDesktopSignals } from "./remote-desktop.ts";
 import { createAgentPanel } from "./remote-agent.ts";
 import { createTerminalSignals } from "./remote-terminal.ts";
 
-import { accessExpiry$ } from "./owned-computers.ts";
 import {
   remoteDeviceDirectory$,
   terminalDevice,
@@ -129,7 +128,6 @@ interface PanelConnection {
 
 const connection$ = computed(
   async (get): Promise<PanelConnection | undefined> => {
-    get(accessExpiry$);
     const node = await get(panelDevice$);
     if (!node?.connection || node.offline) {
       return;

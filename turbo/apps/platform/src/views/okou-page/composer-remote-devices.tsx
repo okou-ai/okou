@@ -1,4 +1,4 @@
-import { useDeviceAccessTime } from "./device-access-expiry.tsx";
+import { now } from "../../lib/time.ts";
 import { NodeActions } from "./remote-node-actions.tsx";
 import { ServicePermissionButton } from "./remote-service-permissions.tsx";
 import { openThreadRemote$ } from "../../signals/chat-page/panel-coordinator.ts";
@@ -125,6 +125,6 @@ export function NodeShortcut({
 export function useComposerDevices() {
   const load = useLoadable(computerCatalog$);
   const devices = useLastResolved(computerCatalog$);
-  const time = useDeviceAccessTime();
+  const time = now();
   return { load, devices, time };
 }

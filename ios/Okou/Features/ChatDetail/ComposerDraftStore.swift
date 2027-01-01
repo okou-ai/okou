@@ -564,16 +564,16 @@ extension ComposerDraftStore {
         content.sync = nil
         if content != value {
           let newDocument = content.draftUserMessage ?? ChatDraftDocument()
-          // Preserve the mounted native editor, focus and selection for text-only updates.
-          if content.draftAttachments == value.draftAttachments,
-            document.parts.allSatisfy({ $0["type"]?.string == "text" }),
-            newDocument.parts.allSatisfy({ $0["type"]?.string == "text" })
-          {
+          applying = true
+          metadata = content.draftAttachments ?? []
+          if ComposerDraftReads.preservesEditors(from: document, to: newDocument) {
             document = newDocument
-            cleared = false
           } else {
-            apply(content)
+            resetEditors(with: newDocument)
           }
+          cleared = false
+          attachments.reconcileRemote(content)
+          applying = false
         }
       }
       return true

@@ -152,21 +152,19 @@ function registerNewAccounts(...userIds: string[]) {
 }
 
 describe("Onboarding draft", () => {
-  it("restores the developer plan and its skill import reference for this member", async () => {
+  it("restores the developer plan for this member", async () => {
     const { orgId, memberId } = newWorkspace();
     signIn(memberId, orgId, "org:member");
     const draft = draftApi();
     const body = {
       revision: null,
-      step: "skills" as const,
+      step: "ready" as const,
       answers: {
         ...draftBody(null).answers,
         industry: null,
         experienced: true,
         provider: "codex" as const,
         flow: "developer" as const,
-        skillImportKey: randomUUID(),
-        skillImportOutcome: "imported" as const,
       },
     };
     const saved = await accept(draft.save({ headers, body }), [200]);

@@ -315,16 +315,6 @@ internal abstract class WorkflowModelTestFixture {
             request: UpdateWorkflowAccessRequest,
         ) = share(request)
 
-        var startImport: suspend (CreateSkillImportSessionRequest) -> SkillImportSession = {
-            error("Unexpected import")
-        }
-        var results: suspend (String) -> List<WorkflowSummary> = { error("Unexpected import read") }
-
-        override suspend fun createImport(request: CreateSkillImportSessionRequest) =
-            startImport(request)
-
-        override suspend fun importedSkills(sessionId: String) = results(sessionId)
-
         val summary =
             WorkflowSummary(
                 id = "a1111111-1111-4111-8111-111111111111",
@@ -337,7 +327,6 @@ internal abstract class WorkflowModelTestFixture {
                 canManage = true,
                 canPublish = true,
                 official = null,
-                importSource = null,
             )
         var detail =
             testWorkflowDetail(

@@ -1,7 +1,5 @@
 import type { SyncFrontierStream } from "@okouai/api-contracts/contracts/sync-frontier";
 import { panelRouter, syncRoutePanel$ } from "./route.ts";
-import { onExpiry } from "./wait-until-expiry.ts";
-import { now } from "../lib/time.ts";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import { command, computed, state, type Command } from "ccstate";
 import { remoteDeviceSyncContract } from "@okouai/api-contracts/client/remote-device-sync";
@@ -298,56 +296,6 @@ const refreshNode$ = command(({ get, set }) => {
   }
 });
 
-function accessDeadlines(devices: readonly RemoteDirectoryDevice[]) {
-  const deadlines: number[] = [];
-  for (const device of devices) {
-    if (device.accessExpiresAt) {
-      deadlines.push(Date.parse(device.accessExpiresAt));
-    }
-    for (const service of device.services ?? []) {
-      if (service.expiresAt) {
-        deadlines.push(Date.parse(service.expiresAt));
-      }
-    }
-  }
-  return deadlines.sort((a, b) => {
-    return a - b;
-  });
-}
-
-const replaceDeadline$ = resetSignal();
-const expiredAt$ = state(0);
-export const accessExpiry$ = computed((get) => {
-  return get(expiredAt$);
-});
-
-// Keep the previous deadlines until a fresh directory has actually arrived.
-// Reading the directory and crossing a deadline never schedule a list request.
-const scheduleAccessExpiry$ = command(
-  ({ set }, devices: readonly RemoteDirectoryDevice[], parent: AbortSignal) => {
-    const signal = set(replaceDeadline$, parent);
-    const deadlines = accessDeadlines(devices);
-    function scheduleNext() {
-      const time = now();
-      const next = deadlines.find((at) => {
-        return at > time;
-      });
-      if (next !== undefined) {
-        onExpiry(
-          next,
-          () => {
-            set(expiredAt$, next);
-            set(refreshNode$);
-            scheduleNext();
-          },
-          signal,
-        );
-      }
-    }
-    scheduleNext();
-  },
-);
-
 const readDirectory$ = command(async ({ get, set }, parent: AbortSignal) => {
   const signal = set(supersede$, parent);
   let devices = await set(refresh$, signal);
@@ -366,7 +314,6 @@ const readDirectory$ = command(async ({ get, set }, parent: AbortSignal) => {
       })
       .map(readDirectoryItem);
   }
-  set(scheduleAccessExpiry$, devices, parent);
   const owner = get(active$);
   if (owner) {
     set(notifyOwnedComputers$, owner.key, devices);

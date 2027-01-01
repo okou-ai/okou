@@ -579,9 +579,22 @@ fun ConversationRoute(
                 val runningFrame = rememberRunningWaveFrame(position, runningRows)
                 val scope = rememberCoroutineScope()
                 var initialReadingPosition by
-                    remember(linkPosition) {
-                        mutableStateOf<ReadingPosition?>(null)
+                    remember(linkPosition, returningCode) {
+                        val source = linkPosition?.source
+                        mutableStateOf(
+                            when {
+                                returningCode != null -> ReadingPosition(returningCode.anchor)
+                                source != null -> ReadingPosition(source.anchor)
+                                else -> model.cachedReadingPosition(threadId)
+                            },
+                        )
                     }
+                if (initialReadingPosition == null && interactive) {
+                    LaunchedEffect(state.generation, linkPosition, returningCode) {
+                        initialReadingPosition =
+                            ReadingPosition(model.restoreReadingAnchor(threadId))
+                    }
+                }
                 var positioned by remember(linkPosition, searchTarget) { mutableStateOf(false) }
                 var transcriptShown by remember { mutableStateOf(false) }
                 var findViewport by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -622,17 +635,6 @@ fun ConversationRoute(
                         derivedStateOf { position.pastEnd(jumpDistance, recentKeys, recentSizes) }
                     }
                 SideEffect { recentSizes.keys.retainAll(recentKeys.toSet()) }
-                LaunchedEffect(model, threadId, linkPosition, returningCode) {
-                    val source = linkPosition?.source
-                    initialReadingPosition =
-                        ReadingPosition(
-                            when {
-                                returningCode != null -> returningCode.anchor
-                                source != null -> source.anchor
-                                else -> model.restoreReadingAnchor(threadId)
-                            },
-                        )
-                }
                 val foundIndex =
                     remember(targetMessageId, structuralTimeline) {
                         if (targetMessageId == null) -1
@@ -812,17 +814,7 @@ fun ConversationRoute(
                             }
                         }
                     }
-                val waitingForTimeline = waitingForHistory || !showTimeline
-                val showSkeleton =
-                    waitingForTimeline &&
-                        thread != null &&
-                        key(threadId) {
-                            rememberContentPresentationSkeleton(
-                                state.readRound,
-                                preparing = !showTimeline,
-                                readScope = Unit,
-                            )
-                        }
+                val waitingForTimeline = waitingForHistory || (historyAvailable && !showTimeline)
                 val jumpIndex = if (pendingFind == null) -1 else foundIndex
                 if (showTimeline && hasContent && !missing && !transcriptShown) {
                     SideEffect { transcriptShown = true }
@@ -1814,14 +1806,17 @@ fun ConversationRoute(
                                             missing ->
                                                 ContentReadFeedback(UiR.string.history_missing)
                                             waitingForTimeline ->
-                                                if (showSkeleton)
-                                                    OkouChatSkeleton(
-                                                        showReplyAvatars = showReplyAvatars,
-                                                        contentDescription =
-                                                            stringResource(
-                                                                R.string.history_loading,
-                                                            ),
-                                                    )
+                                                OkouChatSkeleton(
+                                                    showReplyAvatars = showReplyAvatars,
+                                                    contentDescription =
+                                                        stringResource(R.string.history_loading),
+                                                    shimmer =
+                                                        rememberContentPresentationSkeleton(
+                                                            state.readRound,
+                                                            preparing = true,
+                                                            readScope = Unit,
+                                                        ),
+                                                )
                                             firstReadFailed ->
                                                 ConversationLoadFailure(
                                                     onRetryLoad,
@@ -2069,8 +2064,6 @@ private fun ConversationMessage.continues(above: ConversationMessage): Boolean =
             message.runId != null &&
             message.runId == above.message.runId &&
             above.message.hasReplyBody()
-
-private data class ReadingPosition(val anchor: ConversationAnchor?)
 
 private fun LazyListState.captureSharePosition(): ConversationSharePosition {
     val index = firstVisibleItemIndex

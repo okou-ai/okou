@@ -31,7 +31,6 @@ export const SOURCES_FIRST_STEP_ROUTES: Readonly<
   industry: ROUTES.onboarding,
   sources: ROUTES.onboardingSources,
   experience: ROUTES.onboardingExperience,
-  skills: ROUTES.onboardingSkills,
   slack: ROUTES.onboardingSlack,
   ready: ROUTES.onboardingReady,
 };
@@ -43,7 +42,7 @@ export type ChatChannelId = "telegram" | "imessage" | "teams" | "discord";
 
 export interface SourcesFirstDraft extends Pick<
   OnboardingDraftPayload["answers"],
-  "flow" | "skillImportKey" | "skillImportOutcome"
+  "flow"
 > {
   readonly industry: OnboardingIndustry | null;
   /** Null until the step is answered, so nothing is pre-chosen for the user. */
@@ -99,8 +98,6 @@ function restoredDraft(
   return {
     ...emptyDraft(),
     flow: saved.flow,
-    skillImportKey: saved.skillImportKey,
-    skillImportOutcome: saved.skillImportOutcome,
     industry: saved.industry,
     experienced: saved.experienced,
     provider: saved.provider,
@@ -210,10 +207,6 @@ const syncSourcesFirstDraft$ = command(({ get, set }): void => {
 
 export const saveSourcesFirstStep$ = command(
   ({ get, set }, step: SourcesFirstStep): void => {
-    const draft = get(internalDraft$);
-    if (step === "skills" && !draft.skillImportKey) {
-      set(internalDraft$, { ...draft, skillImportKey: crypto.randomUUID() });
-    }
     if (get(internalDraftIdentity$) === null) {
       return;
     }
@@ -251,27 +244,6 @@ export const claimSourcesFirstStartEvent$ = command(({ get, set }): boolean => {
   return true;
 });
 
-/** Transient screen state: this flow has no React-local state by convention. */
-interface SourcesFirstUi {
-  readonly importPromptShown: boolean;
-}
-
-const internalUi$ = state<SourcesFirstUi>({
-  importPromptShown: false,
-});
-
-export const sourcesFirstUi$ = computed((get) => {
-  return get(internalUi$);
-});
-
-export const updateSourcesFirstUi$ = command(
-  ({ set }, patch: Partial<SourcesFirstUi>) => {
-    set(internalUi$, (current) => {
-      return { ...current, ...patch };
-    });
-  },
-);
-
 export const sourcesFirstFlow$ = computed((get): SourcesFirstFlow => {
   return {
     isOwner: get(internalOwner$),
@@ -303,9 +275,6 @@ export const updateSourcesFirstDraft$ = command(
   ) => {
     const draft = get(internalDraft$);
     const next = { ...draft, ...patch };
-    if (next.provider !== draft.provider) {
-      next.skillImportOutcome = undefined;
-    }
     if (patch.startingPromptKey === "") {
       next.startingPromptOutput = null;
     }
@@ -345,9 +314,6 @@ export const sourcesFirstSteps$ = computed(
     if (get(sourcesFirstFlow$).developer) {
       return ["experience", "ready"];
     }
-    const { provider } = get(sourcesFirstDraft$);
-    const plan: SourcesFirstStep[] =
-      provider === null ? ["experience"] : ["experience", "skills"];
-    return ["industry", "sources", ...plan, "slack", "ready"];
+    return ["industry", "sources", "experience", "slack", "ready"];
   },
 );

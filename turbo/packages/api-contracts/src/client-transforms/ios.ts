@@ -31,6 +31,10 @@ import {
   mailDraftSendIosTransforms,
 } from "./mail-draft-queued";
 import { remoteDirectoryTransforms } from "./remote-directory";
+import {
+  workflowDetailIosTransforms,
+  workflowListIosTransforms,
+} from "./workflow-import-source";
 import type { ClientResponseTransform } from "./types";
 
 // Complete compatibility inventory for build-time checks. Runtime routes import
@@ -57,6 +61,8 @@ export const iosResponseTransforms: readonly ClientResponseTransform[] = [
   ...mailDraftGetIosTransforms,
   ...mailDraftSendIosTransforms,
   ...mailDraftBatchGetIosTransforms,
+  ...workflowListIosTransforms,
+  ...workflowDetailIosTransforms,
 ].filter((entry) => {
   return entry.client === "ios";
 });

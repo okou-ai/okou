@@ -19,13 +19,13 @@ visibility and trigger. Pair schedules with `calendar`, chat with
 for manual or mixed triggers, naming mixed types in supporting text. Pair
 `Enabled`, `Paused` and `Needs connection` with
 [standard indicators](../shared/components.md#tool-directories-and-actions).
-Use the shared directory header for `Import skills` and `+ New`. Wrap actions
+Use the shared directory header for `+ New`. Wrap actions
 when narrow.
 
 Keep the directory, detail and composer consistent with confirmed workspace
 commands. Use
 [catalog refresh](../shared/state-and-feedback.md#catalog-memory-cache) after
-creation, import, changes to automations or connections and reconnect. Preserve
+creation, changes to automations or connections and reconnect. Preserve
 the current suggestion query, visible order and unsaved edits. Recent use
 follows the confirmed command for an accepted send.
 
@@ -33,19 +33,6 @@ A private command takes priority over a shared namesake. Keep the shared
 workflow and its personal automations manageable. After a rename offer each
 command only for its confirmed owner. Withhold obsolete actions while the new
 name is unknown.
-
-### Import skills
-
-Offer Claude Code and Codex in a scrollable dialog. Explain that sensitive
-instructions belong only in the member’s desktop session. Copy on explicit
-request without showing the instructions. Reuse an unexpired session for
-another copy. Always allow Close.
-
-Show waiting feedback, then confirmed names as imports arrive. Update the
-directory and active suggestions even after closing. Keep results through a
-failed copy or expiry. Offer a fresh copy after expiry and a separate retry for
-failed result checks. Changing provider, closing or leaving the workspace
-clears the selection and sign-in information.
 
 ### Workflow detail
 
@@ -245,7 +232,6 @@ comparing equivalent durations or preset and saved cron spellings.
 
 - Check scope, private overrides, renamed commands and draft handoff without
   sending.
-- Check import privacy, expiry and separate copy and result recovery.
 - Check viewer, editor and owner access, including a role change during a
   sharing edit and revocation with a draft.
 - Verify file limits, replacement review, cancellation and conflicting changes.

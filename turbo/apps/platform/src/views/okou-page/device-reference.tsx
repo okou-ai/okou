@@ -16,7 +16,7 @@ import {
   remoteDeviceDirectory$,
   deviceAccessAllowed,
 } from "../../signals/remote-devices.ts";
-import { useDeviceAccessTime } from "./device-access-expiry.tsx";
+import { now } from "../../lib/time.ts";
 import { AgentIcon } from "./remote-agent.tsx";
 import { FolderDeviceMenu } from "../projects/folder-device-menu.tsx";
 import { LocalFolderStatusDot } from "../projects/composer-project.tsx";
@@ -42,7 +42,7 @@ function AgentSessionReference({
   readonly onRemove?: () => void;
 }) {
   const devices = useLastResolved(remoteDeviceDirectory$);
-  const time = useDeviceAccessTime();
+  const time = now();
   const session = useGet(liveAgentSessions$).get(
     agentSessionKey(part.deviceId, part.name),
   );
@@ -119,7 +119,7 @@ function ComputerDeviceReference({
   readonly onRemove?: () => void;
 }) {
   const devices = useLastResolved(remoteDeviceDirectory$);
-  const time = useDeviceAccessTime();
+  const time = now();
   const device = devices?.find((item) => {
     return item.id === part.deviceId;
   });

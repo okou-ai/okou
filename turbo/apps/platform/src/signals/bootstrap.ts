@@ -88,7 +88,6 @@ import {
   setupOnboardingExperiencePage$,
   setupOnboardingSourcesPage$,
   setupOnboardingReadyPage$,
-  setupOnboardingSkillsPage$,
   setupOnboardingSlackPage$,
   setupOnboardingTeamPage$,
   setupOnboardingCapabilitiesPage$,
@@ -542,10 +541,6 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.onboardingExperience,
     authenticatedSetupWithHandoff: setupOnboardingExperiencePage$,
-  },
-  {
-    path: ROUTES.onboardingSkills,
-    authenticatedSetupWithHandoff: setupOnboardingSkillsPage$,
   },
   {
     path: ROUTES.onboardingSlack,

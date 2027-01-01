@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import type { WorkflowSummary } from "@okouai/api-contracts/contracts/workflows";
-import { ArrowUpDown, Download, Filter } from "lucide-react";
+import { ArrowUpDown, Filter } from "lucide-react";
 import {
   surfaceVariants,
   Badge,
@@ -50,8 +50,6 @@ import { Link } from "../router/link.tsx";
 import { emptyWorkflowImg } from "../okou-page/platform-assets.ts";
 import { SIDEBAR_INSET_CLASS } from "../okou-page/sidebar-surface.ts";
 import { workflowTitle } from "./workflow-shared.tsx";
-import { skillImportDialogOpen$ } from "../../signals/skill-import/skill-import-dialog.ts";
-import { SkillImportDialog } from "../skill-import/skill-import-dialog.tsx";
 import {
   type WorkflowAutomationEntryMap,
   workflowAutomationEntryMap,
@@ -59,7 +57,6 @@ import {
   VisibilityIcon,
   ConnectorCell,
   WorkflowRowIcon,
-  useImportSkills,
   WorkflowsHeaderActions,
 } from "./workflow-list-shared.tsx";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
@@ -105,17 +102,6 @@ function WorkflowRow({
                   {i18n.t(($) => {
                     return $.workflows.workspace.overridden;
                   })}
-                </Badge>
-              ) : null}
-              {workflow.importSource ? (
-                <Badge className="shrink-0 py-0 text-xs text-muted-foreground">
-                  {workflow.importSource === "codex"
-                    ? i18n.t(($) => {
-                        return $.workflows.skillImport.source.codex;
-                      })
-                    : i18n.t(($) => {
-                        return $.workflows.skillImport.source.claudeCode;
-                      })}
                 </Badge>
               ) : null}
             </span>
@@ -556,11 +542,9 @@ function WorkflowFilterBar({
 }
 
 function WorkflowEmptyAction({
-  onImportSkills,
   searching,
   filtered,
 }: {
-  readonly onImportSkills: () => void;
   readonly searching: boolean;
   readonly filtered: boolean;
 }) {
@@ -587,21 +571,7 @@ function WorkflowEmptyAction({
           : $.workflows.list.clearFilters;
       })}
     </Button>
-  ) : (
-    <Button
-      type="button"
-      variant="neutral"
-      size="sm"
-      // The sidebar is narrower than this label, which wraps there.
-      className="mt-4 h-auto min-h-8 max-w-full whitespace-normal py-1"
-      onClick={onImportSkills}
-    >
-      <Download size={16} />
-      {t(($) => {
-        return $.workflows.skillImport.emptyAction;
-      })}
-    </Button>
-  );
+  ) : null;
 }
 
 function DirectoryDescription({
@@ -634,7 +604,6 @@ function WorkflowList() {
   const automationEntriesLoadable = useLastLoadable(
     allWorkflowAutomationEntries$,
   );
-  const importSkills = useImportSkills();
   const workflowsFailed = workflowsLoadable.state === "hasError";
   const automationsFailed = automationEntriesLoadable.state === "hasError";
   const error =
@@ -733,11 +702,7 @@ function WorkflowList() {
               })
         }
         emptyAction={
-          <WorkflowEmptyAction
-            onImportSkills={importSkills}
-            searching={searching}
-            filtered={filtered}
-          />
+          <WorkflowEmptyAction searching={searching} filtered={filtered} />
         }
         automationEntriesByWorkflowId={automationEntriesByWorkflowId}
       />
@@ -746,7 +711,6 @@ function WorkflowList() {
 }
 
 export function WorkflowSidebar() {
-  const importSkills = useImportSkills();
   const sortMode = useGet(workflowSortMode$);
   return (
     <>
@@ -757,7 +721,7 @@ export function WorkflowSidebar() {
           sortMode={sortMode}
           searchId="workspace-directory-search"
         />
-        <WorkflowsHeaderActions onImportSkills={importSkills} />
+        <WorkflowsHeaderActions />
       </div>
       <PageScrollArea className="px-2 pb-2">
         <WorkflowList />
@@ -768,19 +732,16 @@ export function WorkflowSidebar() {
 
 /** The list inside Settings, whose dialog supplies the title and scrolling. */
 export function SkillsSection() {
-  const importSkills = useImportSkills();
   const sortMode = useGet(workflowSortMode$);
-  const importing = useGet(skillImportDialogOpen$);
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-2">
         <div className="min-w-0 flex-[1_1_20rem]">
           <WorkflowFilterBar sortMode={sortMode} />
         </div>
-        <WorkflowsHeaderActions onImportSkills={importSkills} />
+        <WorkflowsHeaderActions />
       </div>
       <WorkflowList />
-      {importing ? <SkillImportDialog inSettings /> : null}
     </div>
   );
 }
@@ -793,7 +754,6 @@ export function WorkflowDirectoryPage({
   const brandName = useGet(brandName$);
   const labels = useDirectoryLabels();
   const sortMode = useGet(workflowSortMode$);
-  const importSkills = useImportSkills();
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <title>{`${labels.title} | ${brandName}`}</title>
@@ -818,7 +778,7 @@ export function WorkflowDirectoryPage({
               {/* h-9 actions sit 4px above the 28px title line so both share a
                 vertical center. */}
               <div className="max-w-full md:-mt-1">
-                <WorkflowsHeaderActions onImportSkills={importSkills} />
+                <WorkflowsHeaderActions />
               </div>
             </header>
             <WorkflowFilterBar

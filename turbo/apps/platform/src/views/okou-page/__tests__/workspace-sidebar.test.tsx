@@ -1495,25 +1495,6 @@ test("Settings shows Skills and Channels in place without leaving the chat", asy
   expect(screen.getByPlaceholderText("Search devices")).toHaveValue("");
 });
 
-test("Closing the skill import returns to the Skills list in Settings", async () => {
-  serveWorkflows(context, () => {
-    return [];
-  });
-  await openWorkspace(threadPath + "?settings=skills");
-  const settings = await screen.findByRole("dialog", { name: "Settings" });
-  click((await screen.findAllByText("Import skills"))[0]!);
-  const importing = await screen.findByRole("dialog", {
-    name: "Import your skills",
-  });
-  expect(queryFastControl("link", "View workflows", importing)).toBeNull();
-  click(within(importing).getAllByText("Close")[0]!);
-  await waitFor(() => {
-    return expect(importing).not.toBeInTheDocument();
-  });
-  expect(settings).toBeInTheDocument();
-  expect(query().get("settings")).toBe("skills");
-});
-
 test("Back restores each sidebar choice with its panel, without restarting the chat", async () => {
   await openWorkspace(threadPath + "?sb_type=unknown");
   await fill(await findComposerEditor(), "Review the release draft");

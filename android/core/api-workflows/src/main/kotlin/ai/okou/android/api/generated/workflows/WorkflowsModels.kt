@@ -85,12 +85,6 @@ data class WorkflowSummaryShadowedBy(
 )
 
 @Serializable
-enum class WorkflowSummaryImportSource {
-    @SerialName("claudeCode") CLAUDECODE,
-    @SerialName("codex") CODEX,
-}
-
-@Serializable
 data class WorkflowSummary(
     val `id`: String,
     val `name`: String,
@@ -103,7 +97,6 @@ data class WorkflowSummary(
     val `canPublish`: Boolean,
     val `official`: WorkflowSummaryOfficial?,
     val `shadowedBy`: WorkflowSummaryShadowedBy? = null,
-    val `importSource`: WorkflowSummaryImportSource?,
 )
 
 @Serializable
@@ -1974,12 +1967,6 @@ data class WorkflowDetailShadowedBy(
 )
 
 @Serializable
-enum class WorkflowDetailImportSource {
-    @SerialName("claudeCode") CLAUDECODE,
-    @SerialName("codex") CODEX,
-}
-
-@Serializable
 data class WorkflowDetailRecapStepsItem(
     val `title`: String,
     val `description`: String? = null,
@@ -2019,7 +2006,6 @@ data class WorkflowDetail(
     val `canPublish`: Boolean,
     val `official`: WorkflowDetailOfficial?,
     val `shadowedBy`: WorkflowDetailShadowedBy? = null,
-    val `importSource`: WorkflowDetailImportSource?,
     val `recap`: WorkflowDetailRecap?,
     val `createdByUserId`: String,
     val `updatedByUserId`: String,
@@ -2101,39 +2087,6 @@ data class UpdateWorkflowAccessRequest(
     val `visibility`: UpdateWorkflowAccessRequestVisibility,
     val `organizationRole`: UpdateWorkflowAccessRequestOrganizationRole,
 )
-
-@Serializable
-enum class CreateSkillImportSessionRequestProvider {
-    @SerialName("claudeCode") CLAUDECODE,
-    @SerialName("codex") CODEX,
-}
-
-@Serializable
-data class CreateSkillImportSessionRequest(
-    val `provider`: CreateSkillImportSessionRequestProvider,
-    val `onboardingImportKey`: String? = null,
-)
-
-@Serializable
-data class SkillImportSessionLimits(
-    val `maxSkillsPerSession`: Long,
-    val `maxInstructionBytes`: Long,
-    val `maxFilesPerSkill`: Long,
-    val `maxFileBytes`: Long,
-    val `maxTotalFileBytes`: Long,
-    val `maxRequestBytes`: Long,
-)
-
-@Serializable
-class SkillImportSession(
-    val `sessionId`: String,
-    val `uploadUrl`: String,
-    val `token`: String,
-    val `expiresAt`: String,
-    val `limits`: SkillImportSessionLimits,
-)
-
-typealias ImportedSkills = List<WorkflowSummary>
 
 @Serializable
 data class WorkspaceWorkflowAutomationsItem(

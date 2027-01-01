@@ -2,7 +2,7 @@ import { standaloneTerminal } from "../../signals/remote-terminal.ts";
 import { PanelBody, PanelTitle, Button } from "@okouai/ui";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { useDeviceAccessTime } from "./device-access-expiry.tsx";
+import { now } from "../../lib/time.ts";
 import { confirmMacViewer$ } from "../../signals/remote-desktop.ts";
 import { thisMac$ } from "../../signals/desktop-computer.ts";
 import { remoteDeviceDirectory$ } from "../../signals/remote-device-directory.ts";
@@ -34,9 +34,7 @@ export function MacViewerPrompt({
     return c.id === deviceId;
   });
   const available =
-    getNodeCapabilities(device, connection, useDeviceAccessTime(), mac)[
-      action
-    ] &&
+    getNodeCapabilities(device, connection, now(), mac)[action] &&
     (action !== "terminal" ||
       onConfirm ||
       !sessionId ||

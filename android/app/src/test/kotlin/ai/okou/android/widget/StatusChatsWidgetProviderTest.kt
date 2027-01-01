@@ -2,7 +2,6 @@ package ai.okou.android.widget
 
 import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.entry.*
 import ai.okou.android.widget.WidgetChatState as ChatState
 import android.appwidget.*
@@ -569,11 +568,7 @@ class StatusChatsWidgetProviderTest {
     @Test
     fun identicalConfirmationsReformatIdleRowWithoutAdvancingUpdateTime() = runTest {
         with24HourClock("Asia/Shanghai") {
-            val confirmed =
-                ChatListUiState(
-                    threads = listOf(homeSurfaceChat("t1", "15:15:00")),
-                    confirmedAt = 1_000L,
-                )
+            val confirmed = homeSurfaceProjection(listOf(homeSurfaceChat("t1", "15:15:00")))
             val firstUpdate = Instant.parse("2026-12-17T15:59:00Z").toEpochMilli()
             var now = firstUpdate
             val store = InMemoryWidgetSnapshotStore()
@@ -636,11 +631,7 @@ class StatusChatsWidgetProviderTest {
     fun identicalConfirmationsRestoreLegacyRowsAfterAnIndependentListReload() = runBlocking {
         with24HourClock("Asia/Shanghai") {
             val now = Instant.parse("2026-12-17T15:59:00Z").toEpochMilli()
-            val confirmed =
-                ChatListUiState(
-                    threads = listOf(homeSurfaceChat("t1", "15:15:00")),
-                    confirmedAt = now,
-                )
+            val confirmed = homeSurfaceProjection(listOf(homeSurfaceChat("t1", "15:15:00")))
             val auth = TestAuthentication()
             val store = InMemoryWidgetSnapshotStore()
             var notified = false
@@ -742,5 +733,32 @@ class StatusChatsWidgetProviderTest {
         const val THREAD_1 = "11111111-1111-4111-8111-111111111111"
         const val THREAD_2 = "22222222-2222-4222-8222-222222222222"
         const val THREAD_3 = "33333333-3333-4333-8333-333333333333"
+    }
+}
+
+class WidgetSizeTest {
+    @Test
+    fun widgetSizeSelectorsMatchStatusChatsAndQuickCaptureBreakpoints() {
+        for ((widthDp, heightDp, expected) in
+            listOf(
+                Triple(0, 0, StatusChatsWidgetSize.SizeList),
+                Triple(110, 110, StatusChatsWidgetSize.Size2x2),
+                Triple(150, 220, StatusChatsWidgetSize.Size2x2),
+                Triple(220, 110, StatusChatsWidgetSize.SizeList),
+                Triple(220, 180, StatusChatsWidgetSize.SizeList),
+                Triple(360, 240, StatusChatsWidgetSize.SizeList),
+            )) assertEquals(expected, selectStatusChatsWidgetSize(widthDp, heightDp))
+        for ((widthDp, heightDp, expected) in
+            listOf(
+                Triple(0, 0, QuickCaptureWidgetSize.Size4x1),
+                Triple(110, 40, QuickCaptureWidgetSize.Size2x1),
+                Triple(110, 109, QuickCaptureWidgetSize.Size2x1),
+                Triple(250, 40, QuickCaptureWidgetSize.Size4x1),
+                Triple(250, 109, QuickCaptureWidgetSize.Size4x1),
+                Triple(320, 40, QuickCaptureWidgetSize.Size5x1),
+                Triple(110, 110, QuickCaptureWidgetSize.Size2x2),
+                Triple(220, 110, QuickCaptureWidgetSize.Size4x2),
+                Triple(250, 110, QuickCaptureWidgetSize.Size4x2),
+            )) assertEquals(expected, selectQuickCaptureWidgetSize(widthDp, heightDp))
     }
 }

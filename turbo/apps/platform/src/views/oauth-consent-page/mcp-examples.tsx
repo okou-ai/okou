@@ -303,7 +303,7 @@ function ExamplePrompt({
           onCopyFailed={() => {
             toast.error(
               t(($) => {
-                return $.onboarding.sourcesFirst.skills.copyError;
+                return $.auth.mcp.copyError;
               }),
             );
           }}

@@ -26,8 +26,11 @@ import {
   workflowsDetailContract,
   workflowVisibilityContract,
   type WorkflowCreateRequest,
-  type WorkflowImportSource,
 } from "@okouai/api-contracts/contracts/workflows";
+import {
+  workflowDetailIosTransforms,
+  workflowListIosTransforms,
+} from "@okouai/api-contracts/client-transforms/workflow-import-source";
 import { RESERVED_WORKFLOW_NAMES } from "@okouai/core/reserved-workflow-names";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import {
@@ -90,7 +93,6 @@ import { updateWorkflow$ } from "../services/workflow-update.service";
 import { createUserMessageDocument } from "../services/chat-user-message.service";
 import {
   prepareWorkflowAttachments$,
-  WorkflowAttachmentError,
   publishWorkflowContentBundle$,
   workflowAttachmentFiles,
   type PreparedWorkflowAttachments,
@@ -243,14 +245,11 @@ const listComposerWorkflowsInner$ = computed(async (get) => {
   };
 });
 
-export interface WorkflowCreationInput {
+interface WorkflowCreationInput {
   readonly orgId: string;
   readonly member: WorkflowMember;
   readonly body: WorkflowCreateRequest;
   readonly visibility: "public" | "private";
-  /** Set only by the skill import, for the tool the skill came from. */
-  readonly importSource?: WorkflowImportSource | null;
-  readonly importSessionId?: string | null;
 }
 
 function workflowCreationRowValues(
@@ -268,8 +267,6 @@ function workflowCreationRowValues(
     ownerUserId: member.userId,
     displayName: body.displayName ?? null,
     description: body.description ?? null,
-    importSource: args.importSource ?? null,
-    importSessionId: args.importSessionId ?? null,
     createdBy: member.userId,
     updatedBy: member.userId,
     createdAt: currentTime,
@@ -406,13 +403,12 @@ function workflowCreationSource(
       officialDefinitionName: sql`NULL`
         .mapWith(nullableDriverValueDecoder(workflows.officialDefinitionName))
         .as("official_definition_name"),
-      importSource: sql`${sql.param(v.importSource, workflows.importSource)}`
+      importSource: sql`NULL`
         .mapWith(nullableDriverValueDecoder(workflows.importSource))
         .as("import_source"),
-      importSessionId:
-        sql`${sql.param(v.importSessionId, workflows.importSessionId)}`
-          .mapWith(nullableDriverValueDecoder(workflows.importSessionId))
-          .as("import_session_id"),
+      importSessionId: sql`NULL::uuid`
+        .mapWith(nullableDriverValueDecoder(workflows.importSessionId))
+        .as("import_session_id"),
       createdBy: sql`${sql.param(v.createdBy, workflows.createdBy)}`
         .mapWith(workflows.createdBy)
         .as("created_by"),
@@ -544,44 +540,32 @@ const prepareAndCreateWorkflow$ = command(
       },
       signal,
     );
-    const publicationPreparation = await settle(
-      set(
-        publishWorkflowContentBundle$,
-        {
-          orgId: args.orgId,
-          workflowId,
-          ...definition,
-          attachments: prepared.attachments,
-          files: body.files ?? [],
-        },
-        signal,
-      ),
+    const { contentBundle, files } = await set(
+      publishWorkflowContentBundle$,
+      {
+        orgId: args.orgId,
+        workflowId,
+        ...definition,
+        attachments: prepared.attachments,
+        files: body.files ?? [],
+      },
       signal,
     );
-    if (!publicationPreparation.ok) {
-      if (args.importSource && args.body.files?.length) {
-        throw new WorkflowAttachmentError(publicationPreparation.error);
-      }
-      throw publicationPreparation.error;
-    }
-    const { contentBundle, files } = publicationPreparation.value;
-    const { recap, recapTarget } = args.importSource
-      ? { recap: body.recap, recapTarget: null }
-      : await set(
-          prepareRecapWrite$,
-          {
-            operation: "create",
-            recap: body.recap,
-            recapOperationId: body.recapOperationId,
-            definition: {
-              ...definition,
-              displayName: body.displayName ?? null,
-              files,
-              recap: null,
-            },
-          },
-          signal,
-        );
+    const { recap, recapTarget } = await set(
+      prepareRecapWrite$,
+      {
+        operation: "create",
+        recap: body.recap,
+        recapOperationId: body.recapOperationId,
+        definition: {
+          ...definition,
+          displayName: body.displayName ?? null,
+          files,
+          recap: null,
+        },
+      },
+      signal,
+    );
     const pendingPublication = set(
       commitPreparedWorkflow$,
       {
@@ -603,13 +587,6 @@ const prepareAndCreateWorkflow$ = command(
         kind: "error" as const,
         response: workflowSlugConflict(args.visibility, args.body.name),
       };
-    }
-    if (args.importSource && publication.value.kind === "created") {
-      await set(
-        publishMemberSignal$,
-        { userId: args.member.userId, orgId: args.orgId },
-        "skillImportChanged",
-      );
     }
     signal.throwIfAborted();
     return publication.value;
@@ -642,7 +619,7 @@ type WorkflowCreationOutcome =
  * statement. Callers own request parsing, their own admission rules, and how
  * they render the created workflow.
  */
-export const createWorkflowRecord$ = command(
+const createWorkflowRecord$ = command(
   async (
     { set },
     args: WorkflowCreationInput,
@@ -1628,6 +1605,7 @@ export const workflowsRoutes: readonly RouteEntry[] = [
   {
     route: workflowsCollectionContract.list,
     handler: workflowRoute(listWorkflowsInner$),
+    responseTransforms: workflowListIosTransforms,
   },
   // Registered before the `/:workflowId` routes so the static path wins.
   ...workflowRecencyRoutes,
@@ -1653,6 +1631,7 @@ export const workflowsRoutes: readonly RouteEntry[] = [
   {
     route: workflowsDetailContract.get,
     handler: workflowRoute(getWorkflowDetailInner$),
+    responseTransforms: workflowDetailIosTransforms,
   },
   {
     route: workflowsDetailContract.update,

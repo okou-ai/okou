@@ -673,6 +673,47 @@ internal class ConnectorPermissionReadTest : ConnectorModelTestFixture() {
     }
 
     @Test
+    fun lateAccountListDoesNotRetryGrantsDeniedWithTheSameOverviewAccounts() {
+        val changes = MutableSharedFlow<Unit>()
+        withSingleThreadMainModel(permissionInvalidations = changes) { fixture, model ->
+            model.setOpen(true, loadBrowse = false)
+            model.await { it.connected.data?.get(calendarTarget) != null }
+            val accounts = LatchGate()
+            var syncBefore = 0
+            fixture.onAccountListReply = accounts::hold
+            try {
+                model.select(calendarTarget)
+                model.await { it.detail.data?.hasPermissions == true }
+                accounts.started.awaitReady()
+                syncBefore = fixture.syncReads.size
+                fixture.firewallGrantReadStatus = 403
+                model.showPermissions()
+                val denied = model.await {
+                    it.permissionGrants.failure == ConnectorReadFailure.Unavailable
+                }
+                assertNotNull(denied.accounts.startedAt)
+                assertNull(denied.accounts.data)
+                assertEquals(syncBefore + 1, fixture.syncReads.size)
+                fixture.firewallGrantReadStatus = null
+            } finally {
+                fixture.onAccountListReply = null
+                accounts.release.countDown()
+            }
+
+            val settled = model.await { it.accounts.data != null }
+            assertEquals(ConnectorPermissionAccess.Denied, settled.permissionAccess)
+            assertNull(settled.permissionGrants.data)
+            assertEquals(syncBefore + 1, fixture.syncReads.size)
+
+            changes.emit(Unit)
+            val recovered = model.await { it.permissionGrants.data != null }
+            assertTrue(recovered.canEditPermissions)
+            assertEquals(syncBefore + 2, fixture.syncReads.size)
+            assertTrue(fixture.firewallReads.isEmpty())
+        }
+    }
+
+    @Test
     fun reauthorizationRechecksDeniedGrantsWhenOverviewArrivesFirst() =
         checkExternalReauthorization(overviewFirst = true)
 

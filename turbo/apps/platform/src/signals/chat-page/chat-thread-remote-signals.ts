@@ -7,6 +7,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import {
   createRestoredAttachment,
+  type ChatAttachment,
   type DraftSignals,
 } from "../okou-page/chat-draft.ts";
 import { userMessageDraftState } from "../okou-page/user-message-document-codec.ts";
@@ -244,6 +245,48 @@ interface DraftSyncState {
   readonly queuedRemote$: State<ChatThreadDraft | null>;
 }
 
+function addReusableAttachment(
+  reusable: Map<string, ChatAttachment[]>,
+  id: string,
+  attachment: ChatAttachment,
+) {
+  const group = reusable.get(id);
+  if (group) {
+    group.push(attachment);
+  } else {
+    reusable.set(id, [attachment]);
+  }
+}
+
+const resolveReusableAttachments$ = command(
+  async ({ get }, draft: DraftSignals, signal: AbortSignal) => {
+    const reusable = new Map<string, ChatAttachment[]>();
+    const uploads: ChatAttachment[] = [];
+    for (const existing of get(draft.attachments$)) {
+      if (existing.restoredFileId) {
+        addReusableAttachment(reusable, existing.restoredFileId, existing);
+      } else {
+        uploads.push(existing);
+      }
+    }
+    if (uploads.length > 0) {
+      const infos = await Promise.allSettled(
+        uploads.map((existing) => {
+          return get(existing.fileInfo$);
+        }),
+      );
+      signal.throwIfAborted();
+      for (const [index, existing] of uploads.entries()) {
+        const info = infos[index];
+        if (info?.status === "fulfilled" && info.value) {
+          addReusableAttachment(reusable, info.value.id, existing);
+        }
+      }
+    }
+    return reusable;
+  },
+);
+
 function createDraftReader(
   draft: DraftSignals,
   threadId: string | null,
@@ -269,6 +312,26 @@ function createDraftReader(
           );
     return chatThreadDraftSchema.parse(result.body);
   });
+  const deferIfBusy$ = command(
+    (
+      { get, set },
+      remote: ChatThreadDraft,
+      sync: DraftSnapshot,
+      previous: DraftSnapshot | null,
+    ) => {
+      if (!get(dirty$) && !get(draft.composerDraftHandoff$)) {
+        return false;
+      }
+      const queued = get(queuedRemote$)?.sync;
+      if (!queued || queued.revision < sync.revision) {
+        set(queuedRemote$, remote);
+      }
+      if (!previous) {
+        set(snapshot$, sync);
+      }
+      return true;
+    },
+  );
   const receive$ = command(
     async ({ get, set }, remote: ChatThreadDraft, signal: AbortSignal) => {
       signal.throwIfAborted();
@@ -276,35 +339,51 @@ function createDraftReader(
         return;
       }
       const previous = get(snapshot$);
-      if (alreadyApplied(previous, remote.sync)) {
+      if (
+        alreadyApplied(previous, remote.sync) ||
+        set(deferIfBusy$, remote, remote.sync, previous)
+      ) {
         return;
       }
-      if (get(dirty$) || get(draft.composerDraftHandoff$)) {
-        const queued = get(queuedRemote$)?.sync;
-        if (!queued || queued.revision < remote.sync.revision) {
-          set(queuedRemote$, remote);
-        }
-        if (!previous) {
-          set(snapshot$, remote.sync);
-        }
+      if (
+        previous?.epoch === remote.sync.epoch &&
+        previous.ydoc === remote.sync.ydoc
+      ) {
+        set(queuedRemote$, null);
+        set(snapshot$, remote.sync);
+        return;
+      }
+      const restored = userMessageDraftState(remote);
+      const reusable =
+        restored && restored.attachments.length > 0
+          ? await set(resolveReusableAttachments$, draft, signal)
+          : new Map<string, ChatAttachment[]>();
+      const latest = get(snapshot$);
+      if (
+        alreadyApplied(latest, remote.sync) ||
+        set(deferIfBusy$, remote, remote.sync, latest)
+      ) {
         return;
       }
       set(queuedRemote$, null);
       set(snapshot$, remote.sync);
       if (
-        previous?.epoch === remote.sync.epoch &&
-        previous.ydoc === remote.sync.ydoc
+        latest?.epoch === remote.sync.epoch &&
+        latest.ydoc === remote.sync.ydoc
       ) {
         return;
       }
-      const restored = userMessageDraftState(remote);
       if (restored) {
         await set(
           draft.seed$,
           {
             content: restored.content,
             userMessage: restored.userMessage,
-            attachments: restored.attachments.map(createRestoredAttachment),
+            attachments: restored.attachments.map((file) => {
+              return (
+                reusable.get(file.id)?.shift() ?? createRestoredAttachment(file)
+              );
+            }),
             suggestionDirection: remote.suggestionPreset
               ? { ...remote.suggestionPreset, direction_type: "preset" }
               : undefined,
@@ -312,7 +391,7 @@ function createDraftReader(
           signal,
         );
       } else if (
-        previous ||
+        latest ||
         get(draft.hasLocalInput$) ||
         get(draft.quotedMedia$).length
       ) {
@@ -704,6 +783,8 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
   };
 }
 
+const DRAFT_SAVE_DEBOUNCE_MS = 500;
+
 function scheduleDraftWrites({
   write$,
   changes$,
@@ -716,15 +797,23 @@ function scheduleDraftWrites({
   sending$: State<DraftSubmission | null>;
 }) {
   const reset$ = resetSignal();
-  const debouncedWrite$ = debounceCommand(write$, 500);
-  // The draft can survive its editor. Give each owner its own trailing save
+  const debouncedWrite$ = debounceCommand(write$, DRAFT_SAVE_DEBOUNCE_MS);
+  // Wait for a typing pause without aborting an in-flight realtime PUT,
+  // whose receipt advances the Yjs baseline for the next edit.
+  const waitLiveDebounce$ = debounceCommand(
+    command((_ctx, _signal: AbortSignal) => {
+      return undefined;
+    }),
+    DRAFT_SAVE_DEBOUNCE_MS,
+  );
+  // The draft can survive its editor. Give each owner its own serialized save
   // so a pending authentication request cannot block a later editor.
   const editorKeys = new WeakMap<AbortSignal, symbol>();
   const writeLive$ = throttleCommand(
     command(({ set }, _editor: symbol, signal: AbortSignal) => {
       return set(write$, "save", signal);
     }),
-    150,
+    0,
     (editor) => {
       return editor;
     },
@@ -766,6 +855,11 @@ function scheduleDraftWrites({
             return;
           }
         }
+        if (revision !== get(changes$)) {
+          return;
+        }
+        await set(waitLiveDebounce$, set(reset$, signal));
+        signal.throwIfAborted();
         if (revision === get(changes$)) {
           await set(saveLiveDraft$, signal);
         }

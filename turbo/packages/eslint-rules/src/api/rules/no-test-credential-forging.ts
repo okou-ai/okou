@@ -6,7 +6,6 @@ import { apiTestingDoc, isEntry, lintedFile } from "../test-boundary.ts";
 const credentialForgingHelpers = [
   "signSandboxJwtForTests",
   "signPatJwtForTests",
-  "signSkillImportJwtForTests",
   "generateSandboxToken",
   "verifyOkouToken",
 ] as const;

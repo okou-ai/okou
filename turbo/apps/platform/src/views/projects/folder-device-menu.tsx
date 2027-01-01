@@ -1,4 +1,4 @@
-import { useDeviceAccessTime } from "../okou-page/device-access-expiry.tsx";
+import { now } from "../../lib/time.ts";
 import { NodeActions } from "../okou-page/remote-node-actions.tsx";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import {
@@ -180,7 +180,7 @@ function DeviceMenuContent({
   const { t } = useTranslation();
   const open = useSet(openThreadRemote$);
   const target = { deviceId, projectId };
-  const time = useDeviceAccessTime();
+  const time = now();
 
   const paired = device.connections.find((c) => {
     return c.id === deviceId;

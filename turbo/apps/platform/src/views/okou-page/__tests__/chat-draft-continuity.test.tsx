@@ -1378,3 +1378,181 @@ test("Returning to New chat saves fresh edits while the previous page's draft sa
     expect(saved).toStrictEqual(["fresh"]);
   });
 });
+
+test("Realtime draft typing coalesces rapid edits and serializes behind an in-flight save", async () => {
+  const initial = {
+    epoch: 0,
+    revision: 1,
+    ydoc: "AAA=",
+    signature: "1".repeat(64),
+  };
+  const firstStarted = context.mocks.deferred<AbortSignal>();
+  const releaseFirst = context.mocks.deferred<void>();
+  const requests: { readonly text: string; readonly revision: number }[] = [];
+  let revision = initial.revision;
+  context.mocks.api(composerDraftContract.get, ({ respond }) => {
+    return respond(200, {
+      draftUserMessage: null,
+      draftAttachments: null,
+      sync: initial,
+    });
+  });
+  context.mocks.api(
+    composerDraftContract.sync,
+    async ({ body, request, respond }) => {
+      if (!body.sync) {
+        throw new Error("Expected realtime draft sync baseline");
+      }
+      const text = draftPlainText(body.draftUserMessage);
+      requests.push({ text, revision: body.sync.revision });
+      if (requests.length === 1) {
+        firstStarted.resolve(request.signal);
+        await releaseFirst.promise;
+      }
+      revision += 1;
+      return respond(200, {
+        sync: {
+          ...body.sync,
+          revision,
+          ydoc: `rev-${revision}`,
+          signature: String(revision).repeat(64),
+        },
+        refresh: false,
+      });
+    },
+  );
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
+  });
+  const editor = await findComposerEditor();
+  const user = userEvent.setup({ delay: null });
+  await user.click(editor);
+  await user.type(editor, "abc");
+  const firstSignal = await firstStarted.promise;
+  expect(requests).toStrictEqual([{ text: "abc", revision: 1 }]);
+
+  await user.type(editor, "def");
+  expect(firstSignal.aborted).toBeFalsy();
+  releaseFirst.resolve();
+
+  await waitFor(() => {
+    expect(requests).toStrictEqual([
+      { text: "abc", revision: 1 },
+      { text: "abcdef", revision: 2 },
+    ]);
+  });
+});
+
+test("realtime remote text updates reuse mounted attachments without re-fetching file URLs", async () => {
+  const thread = continuityThread(774, 1, "Circuit debug");
+  const photo = continuityAttachment(
+    774,
+    1,
+    "photo.jpg",
+    "image/jpeg",
+    4_100_000,
+  );
+  const notes = continuityAttachment(774, 2, "notes.txt", "text/plain", 128);
+  const resolvedFileIds: string[] = [];
+  const workspace = installContinuityWorkspace(context, {
+    caseId: 774,
+    threads: [thread],
+    resolveAttachment(fileId) {
+      resolvedFileIds.push(fileId);
+      return "available";
+    },
+  });
+  function draftWithFiles(
+    text: string,
+    files: readonly (typeof photo)[],
+    revision: number,
+  ) {
+    return {
+      ...continuityDraft(
+        [
+          { type: "text", text },
+          ...files.map((file) => {
+            return {
+              type: "file" as const,
+              fileId: file.id,
+              filenameSnapshot: file.filename,
+              contentType: file.contentType,
+            };
+          }),
+        ],
+        [...files],
+      ),
+      sync: {
+        epoch: 0,
+        revision,
+        ydoc: `rev-${revision}`,
+        signature: String(revision).repeat(64),
+      },
+    };
+  }
+  let current = draftWithFiles("Draft v1", [photo], 1);
+  context.mocks.api(chatThreadDraftContract.get, ({ respond }) => {
+    return respond(200, current);
+  });
+  await setupPage({
+    context,
+    path: "/chats/" + thread.id,
+    ...workspace.pageOptions,
+    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
+  });
+  const editor = await findComposerEditor();
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("Draft v1");
+  });
+  const initialPhotoRemoveButton = await findAction(
+    "button",
+    "Remove photo.jpg",
+  );
+  expect(resolvedFileIds).toStrictEqual([photo.id]);
+
+  current = draftWithFiles("Draft v2 from phone", [photo], 2);
+  context.mocks.ably.trigger("draftChanged:" + thread.id, {
+    epoch: 0,
+    revision: 2,
+    signature: current.sync.signature,
+  });
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("Draft v2 from phone");
+  });
+  expect(queryFastControl("button", "Remove photo.jpg")).toBe(
+    initialPhotoRemoveButton,
+  );
+  expect(resolvedFileIds).toStrictEqual([photo.id]);
+
+  current = draftWithFiles("Draft v3 with second file", [photo, notes], 3);
+  context.mocks.ably.trigger("draftChanged:" + thread.id, {
+    epoch: 0,
+    revision: 3,
+    signature: current.sync.signature,
+  });
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("Draft v3 with second file");
+    expect(queryFastControl("button", "Remove notes.txt")).toBeInTheDocument();
+  });
+  expect(queryFastControl("button", "Remove photo.jpg")).toBe(
+    initialPhotoRemoveButton,
+  );
+  expect(resolvedFileIds).toStrictEqual([photo.id, notes.id]);
+
+  current = draftWithFiles("Draft v4 photo removed", [notes], 4);
+  context.mocks.ably.trigger("draftChanged:" + thread.id, {
+    epoch: 0,
+    revision: 4,
+    signature: current.sync.signature,
+  });
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("Draft v4 photo removed");
+    expect(
+      queryFastControl("button", "Remove photo.jpg"),
+    ).not.toBeInTheDocument();
+  });
+  expect(queryFastControl("button", "Remove notes.txt")).toBeInTheDocument();
+  expect(resolvedFileIds).toStrictEqual([photo.id, notes.id]);
+});

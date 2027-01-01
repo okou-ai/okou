@@ -177,7 +177,7 @@ describe("createApp", () => {
 
   it.each([
     ["App", "1.16.0", webClientCompatibility.minimumSupportedVersion],
-    ["Android", "0.237.0", "0.238.0"],
+    ["Android", "0.247.0", "0.248.0"],
   ])(
     "checks the %s floor before authorizing artifact reads",
     async (type, older, minimum) => {
@@ -246,18 +246,18 @@ describe("createApp", () => {
   it("enforces the published Android boundary before route dispatch", async () => {
     const request = setupRawAppRequest({ context, routes: healthRoutes });
     const previous = await request("/health", {
-      headers: { "x-client-type": "Android", "x-client-version": "0.237.0" },
+      headers: { "x-client-type": "Android", "x-client-version": "0.247.0" },
     });
     expect(previous.status).toBe(426);
     expect(previous.headers.get("cache-control")).toBe("no-store");
     expect(previous.body).toMatchObject({
       error: { code: "ANDROID_UPDATE_REQUIRED" },
-      minimumSupportedVersion: "0.238.0",
+      minimumSupportedVersion: "0.248.0",
     });
     await expect(
       checkHealth({
         "x-client-type": "Android",
-        "x-client-version": "0.238.0",
+        "x-client-version": "0.248.0",
       }),
     ).resolves.toMatchObject({ status: 200 });
   });

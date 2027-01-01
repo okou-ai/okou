@@ -43,10 +43,15 @@ const mocks = createRouteMocks(context);
 describe("member composer draft", () => {
   it("reads the draft saved by the current workspace member", async () => {
     mocks.clerk.session(`user_${randomUUID()}`, `org_${randomUUID()}`);
-    const drafts = setupApp({ context, routes: composerDraftRoutes })(composerDraftContract);
+    const drafts = setupApp({ context, routes: composerDraftRoutes })(
+      composerDraftContract,
+    );
     const headers = { authorization: "Bearer clerk-session" };
     const body = {
-      draftUserMessage: { version: 1 as const, parts: [{ type: "text" as const, text: "Hello" }] },
+      draftUserMessage: {
+        version: 1 as const,
+        parts: [{ type: "text" as const, text: "Hello" }],
+      },
       draftAttachments: null,
     };
     await accept(drafts.patch({ headers, body }), [204]);
@@ -557,7 +562,7 @@ Obtain credentials through the real sign-in, chat send, heartbeat and Runner
 execution flow. `api/no-test-credential-forging` rejects test use of
 `generateSandboxToken` and `verifyOkouToken`, including aliased, namespace and
 destructured access. It also keeps rejecting the removed test signers
-`signSandboxJwtForTests`, `signPatJwtForTests` and `signSkillImportJwtForTests`
+`signSandboxJwtForTests` and `signPatJwtForTests`
 so they cannot return. No file is exempt.
 
 ### Test Lint Exceptions
@@ -617,15 +622,15 @@ the first nonzero exit or signal. This avoids launching a new pnpm process for
 every stage. Commands have one definition; dispatch never evaluates command text
 from configuration or arguments.
 
-| Project                         | Root ownership                                                                              | Declaration dependencies                                 |
-| ------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| `gateways`                      | The explicit SDK gateway files                                                              | Pi runtime build                                         |
-| `foundation`                    | The explicit database, billing, artifact and remote-access dependency closure               | Gateways                                                 |
-| `admission`                     | The explicit execution admission, queued-launch and integration callback dependency closure | Gateways, foundation                                     |
-| `core`                          | Remaining services, libraries, mocks and production scripts                                 | Gateways, foundation, admission                          |
-| `routes`                        | Production files under `src/signals/routes`                                                 | Gateways, foundation, admission, core                    |
-| `bootstrap`                     | The four production entry/registration modules                                              | Gateways, foundation, admission, core, routes            |
-| `tests-0`, `tests-1`, `tests-2` | The canonical test, bench and fixture roots, partitioned by path                            | Gateways, foundation, admission, core, routes            |
+| Project                         | Root ownership                                                                              | Declaration dependencies                      |
+| ------------------------------- | ------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| `gateways`                      | The explicit SDK gateway files                                                              | Pi runtime build                              |
+| `foundation`                    | The explicit database, billing, artifact and remote-access dependency closure               | Gateways                                      |
+| `admission`                     | The explicit execution admission, queued-launch and integration callback dependency closure | Gateways, foundation                          |
+| `core`                          | Remaining services, libraries, mocks and production scripts                                 | Gateways, foundation, admission               |
+| `routes`                        | Production files under `src/signals/routes`                                                 | Gateways, foundation, admission, core         |
+| `bootstrap`                     | The four production entry/registration modules                                              | Gateways, foundation, admission, core, routes |
+| `tests-0`, `tests-1`, `tests-2` | The canonical test, bench and fixture roots, partitioned by path                            | Gateways, foundation, admission, core, routes |
 
 `tsconfig.tests.json` is the authoritative test-root manifest; it is not an
 additional checked program. `scripts/prepare-typecheck-tests.mjs` parses it with

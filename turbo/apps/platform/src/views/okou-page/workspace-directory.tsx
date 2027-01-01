@@ -97,9 +97,7 @@ import {
 import { connectedConnectorTargetKeys$ } from "../../signals/okou-page/connector-accounts.ts";
 import { matchesConnectorSearch } from "../../signals/okou-page/settings/connectors.ts";
 import {
-  deviceAccessExpiry$,
   deviceSidebarPresence,
-  mountDeviceExpiry$,
   directoryCategory$,
   directoryFilter$,
   directorySearch$,
@@ -247,7 +245,6 @@ function useDeviceGrant(
   row: ReturnType<typeof useDeviceRow>,
 ) {
   const { t } = useTranslation();
-  const mountExpiry = useSet(mountDeviceExpiry$);
   if (!row.allowed) {
     return;
   }
@@ -272,8 +269,6 @@ function useDeviceGrant(
         delay={200}
         render={
           <span
-            ref={until ? mountExpiry : undefined}
-            data-expires-at={until}
             className="inline-flex shrink-0 text-nav-copy-muted"
             role="img"
             aria-label={permission}
@@ -649,7 +644,6 @@ function OwnedDevicesSection({
 
 function DeviceRows() {
   const open = useOpenDevice();
-  useGet(deviceAccessExpiry$);
   const filter = useGet(directoryFilter$);
   const updateList = useLastLoadable(computerUpdates$);
   const term = useGet(directorySearch$).trim().toLocaleLowerCase();

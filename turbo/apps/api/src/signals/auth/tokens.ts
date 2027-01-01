@@ -6,10 +6,6 @@ import {
 } from "@okouai/api-contracts/contracts/capabilities";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
-  workflowImportSourceSchema,
-  type WorkflowImportSource,
-} from "@okouai/api-contracts/contracts/workflow-import-source";
-import {
   array,
   boolean,
   literal,
@@ -32,19 +28,12 @@ import {
   CliAuth,
   FirewallAuth,
   SandboxAuth,
-  SkillImportAuth,
 } from "../../types/auth";
 import { singleton } from "../../lib/singleton";
-
-const SKILL_IMPORT_SESSION_TTL_SECONDS = 24 * 60 * 60;
 
 const SANDBOX_TOKEN_PREFIX = "vm0_sandbox_";
 const FIREWALL_TOKEN_PREFIX = "vm0_firewall_";
 const PAT_TOKEN_PREFIX = "vm0_pat_";
-// Skill import sessions carry their own prefix so the upload handler is the
-// only code that can accept them. They are never registered as a general auth
-// token type, so no other route can be reached with one.
-const SKILL_IMPORT_TOKEN_PREFIX = "vm0_skillimport_v2_";
 // Covers the runner's two-hour execution budget plus claim, startup,
 // finalization, and terminal report time.
 const RUN_CONTROL_TOKEN_TTL_SECONDS = 3 * 60 * 60;
@@ -120,19 +109,11 @@ const cliTokenPayloadSchema = jwtBaseSchema.extend({
   tokenId: string().min(1),
 });
 
-const skillImportTokenPayloadSchema = jwtBaseSchema.extend({
-  scope: literal("skill-import"),
-  orgId: string().min(1),
-  provider: workflowImportSourceSchema,
-  sessionId: uuid(),
-});
-
 type JwtPayloadInput =
   | input<typeof sandboxTokenPayloadSchema>
   | input<typeof firewallTokenPayloadSchema>
   | input<typeof okouTokenPayloadSchema>
-  | input<typeof cliTokenPayloadSchema>
-  | input<typeof skillImportTokenPayloadSchema>;
+  | input<typeof cliTokenPayloadSchema>;
 
 function base64UrlEncode(data: Buffer | string): string {
   const buffer = typeof data === "string" ? Buffer.from(data) : data;
@@ -404,47 +385,6 @@ export function generateOkouToken(
     exp: nowSeconds + 2 * 60 * 60,
   };
   return SANDBOX_TOKEN_PREFIX + signJwt(payload);
-}
-
-export function verifySkillImportToken(token: string): SkillImportAuth | null {
-  const parsed = skillImportTokenPayloadSchema.safeParse(
-    verifyPrefixedToken(token, SKILL_IMPORT_TOKEN_PREFIX),
-  );
-
-  if (!parsed.success) {
-    return null;
-  }
-
-  return {
-    userId: parsed.data.userId,
-    orgId: parsed.data.orgId,
-    provider: parsed.data.provider,
-    sessionId: parsed.data.sessionId,
-  };
-}
-
-export function generateSkillImportToken(
-  userId: string,
-  orgId: string,
-  provider: WorkflowImportSource,
-  sessionId: string,
-): { readonly token: string; readonly expiresAt: Date } {
-  const nowSeconds = Math.floor(now() / 1000);
-  const expiresAtSeconds = nowSeconds + SKILL_IMPORT_SESSION_TTL_SECONDS;
-  const payload: zInfer<typeof skillImportTokenPayloadSchema> = {
-    scope: "skill-import",
-    userId,
-    orgId,
-    provider,
-    sessionId,
-    iat: nowSeconds,
-    exp: expiresAtSeconds,
-  };
-
-  return {
-    token: SKILL_IMPORT_TOKEN_PREFIX + signJwt(payload),
-    expiresAt: new Date(expiresAtSeconds * 1000),
-  };
 }
 
 export function generateCliToken(

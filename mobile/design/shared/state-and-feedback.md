@@ -115,7 +115,9 @@ failure without shifting existing items.
   `44dp` tool tile placeholders (`27%` corners, `12dp` gap) and reserve the
   detail title's scaled line height.
 - **Android:** First-read skeletons reveal after `250ms` (multi-read pages keep
-  one deadline until content or failure replaces them). Keep search/filter
+  one deadline until content or failure replaces them). See the
+  [conversation exception](../features/conversation.md#reading-and-live-history)
+  for chat entry. Keep search/filter
   controls in place (unavailable actions disabled), match the first group
   heading, slots, and card action area, and keep placeholders non-interactive.
   Refresh progress overlays a full-width indeterminate Material 3
