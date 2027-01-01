@@ -5604,6 +5604,7 @@
         }
       },
       "subscription": {
+        "checkAgain": "再確認",
         "claudeCode": "Claude Code",
         "codex": "Codex",
         "connect": "{{provider}} をつなぐ",
@@ -6232,6 +6233,7 @@
         "disconnectTitle": "{{account}}の接続を解除しますか？",
         "estimatedUsage": "Codex から最新の使用量が届くまで、推定値を表示します。",
         "globalReset": "一斉リセット",
+        "grokGroup": "Grokのプラン",
         "grokTitle": "Grok",
         "loadError": "アカウントを読み込めませんでした。",
         "loadingAccounts": "アカウントを読み込み中…",

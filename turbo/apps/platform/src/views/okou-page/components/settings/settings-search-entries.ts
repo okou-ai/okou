@@ -14,6 +14,7 @@ import type {
   SettingId,
 } from "../../../../signals/okou-page/settings/settings-search.ts";
 import { OKOU_PAID_TOOL_IDS } from "../../../../signals/okou-page/settings/paid-tools.ts";
+import { personalProviderTitle } from "./provider-ui-config.ts";
 import { shortcutActionLabels } from "./shortcut-action-labels.ts";
 
 /** What decides which settings a page shows right now. */
@@ -22,6 +23,8 @@ export interface SettingsFacts {
   readonly isAdmin: boolean;
   readonly languages: boolean;
   readonly imagePreview: boolean;
+  readonly antigravity: boolean;
+  readonly grok: boolean;
   readonly families: readonly DataRouterFamily[];
   readonly hasShortcut: (action: ShortcutAction) => boolean;
   readonly mac: DesktopComputer | null | undefined;
@@ -471,24 +474,32 @@ const general: PageSettings = (t: TFunction<"common">) => {
   ];
 };
 
-const model: PageSettings = (t: TFunction<"common">) => {
+const model: PageSettings = (t: TFunction<"common">, _locale, facts) => {
+  const terms = [
+    t(($) => {
+      return $.settings.models.personal.autoDescription;
+    }),
+    personalProviderTitle("claude-code-oauth-token", t),
+    personalProviderTitle("codex-oauth-token", t),
+  ];
+  if (facts.antigravity) {
+    terms.push(
+      personalProviderTitle("antigravity", t),
+      "Antigravity",
+      "agy",
+      "Gemini",
+    );
+  }
+  if (facts.grok) {
+    terms.push(personalProviderTitle("grok", t));
+  }
   return [
     {
       id: "model-accounts",
       title: t(($) => {
         return $.settings.models.personal.autoTitle;
       }),
-      terms: [
-        t(($) => {
-          return $.settings.models.personal.autoDescription;
-        }),
-        t(($) => {
-          return $.settings.models.personal.claudeTitle;
-        }),
-        t(($) => {
-          return $.settings.models.personal.codexTitle;
-        }),
-      ],
+      terms,
     },
   ];
 };

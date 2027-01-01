@@ -5667,6 +5667,7 @@
         }
       },
       "subscription": {
+        "checkAgain": "Vérifier à nouveau",
         "claudeCode": "Claude Code",
         "codex": "Codex",
         "connect": "Connecter {{provider}}",
@@ -6304,6 +6305,7 @@
         "disconnectTitle": "Déconnecter {{account}} ?",
         "estimatedUsage": "Estimation en attendant les données d’utilisation de Codex.",
         "globalReset": "Réinitialisation globale",
+        "grokGroup": "Votre forfait Grok",
         "grokTitle": "Grok",
         "loadError": "Impossible de charger vos comptes.",
         "loadingAccounts": "Chargement des comptes…",

@@ -1,6 +1,5 @@
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/client/antigravity-device-auth";
 import { ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES } from "@okouai/api-contracts/validators/antigravity-device-auth";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { command, computed, state } from "ccstate";
 
@@ -9,12 +8,8 @@ import { accept } from "../../../lib/accept.ts";
 import { checkGeminiCallback } from "../../../lib/gemini-callback.ts";
 import { now } from "../../../lib/time.ts";
 import { apiClient$ } from "../../api-client.ts";
-import { featureSwitches$ } from "../../external/feature-switch.ts";
 import { reloadThirdPartySubscriptions$ } from "../../external/third-party-subscriptions.ts";
-
-export const antigravitySignInEnabled$ = computed(async (get) => {
-  return (await get(featureSwitches$))[FeatureSwitchKey.GeminiAntigravity];
-});
+import { cancelPersonalSignIn$ } from "../personal-accounts.ts";
 
 interface SignInDialog {
   readonly mode: "connect" | "reconnect";
@@ -25,6 +20,7 @@ interface SignInSession {
   readonly sessionToken: string;
   readonly browserUrl: string;
   readonly expiresAtMs: number;
+  readonly submitted: boolean;
 }
 
 const internalDialog$ = state<SignInDialog | null>(null);
@@ -101,6 +97,7 @@ const startSession$ = command(
       sessionToken: started.body.sessionToken,
       browserUrl: started.body.browserUrl,
       expiresAtMs: now() + started.body.expiresIn * 1000,
+      submitted: false,
     });
   },
 );
@@ -227,6 +224,8 @@ const completeSignIn$ = command(
     }
     set(internalAddress$, address);
     set(internalError$, null);
+    const submitted = { ...session, submitted: true };
+    set(internalSession$, submitted);
     const client = get(apiClient$)(antigravityDeviceAuthContract);
     const completed = await accept(
       client.complete({
@@ -246,7 +245,7 @@ const completeSignIn$ = command(
     ) {
       set(reloadThirdPartySubscriptions$);
     }
-    if (get(internalSession$) !== session) {
+    if (get(internalSession$) !== submitted) {
       return;
     }
     if (completed.status !== 200) {
@@ -285,6 +284,12 @@ export const closeAntigravitySignIn$ = command(
     if (!session) {
       return;
     }
-    await set(cancelSession$, session.sessionToken, signal);
+    await set(
+      cancelPersonalSignIn$,
+      "antigravity",
+      cancelSession$,
+      session,
+      signal,
+    );
   },
 );
