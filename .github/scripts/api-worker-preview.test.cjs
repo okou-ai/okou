@@ -1,6 +1,39 @@
 const assert = require("node:assert/strict");
+const { createRequire } = require("node:module");
+const { resolve } = require("node:path");
 const { test } = require("node:test");
-const { identities, previewOrigin } = require("./api-worker-preview.cjs");
+const {
+  identities,
+  previewOrigin,
+  workerObservability,
+} = require("./api-worker-preview.cjs");
+
+test("only PR API Workers enable Issues, preserving sampling and tail log policy", () => {
+  const apps = resolve(__dirname, "../../turbo/apps");
+  const { experimental_readRawConfig } = createRequire(
+    resolve(apps, "app-worker/package.json"),
+  )("wrangler");
+  const { rawConfig } = experimental_readRawConfig({
+    config: resolve(apps, "api/wrangler.jsonc"),
+  });
+  const base = rawConfig.observability;
+  const original = structuredClone(base);
+  for (const ref of ["pr-7", "staging", "production"]) {
+    const { api, tail } = workerObservability(base, ref);
+    const shared = structuredClone(original);
+    if (ref !== "production") shared.traces.head_sampling_rate = 1;
+    assert.deepEqual(
+      api,
+      ref === "pr-7" ? { ...shared, issues: { enabled: true } } : shared,
+    );
+    assert.deepEqual(tail, {
+      ...shared,
+      logs: { ...shared.logs, invocation_logs: false },
+    });
+    assert.equal(tail.issues, undefined);
+  }
+  assert.deepEqual(base, original);
+});
 
 test("CI publishes the exact API peer without renaming Workers or database branches", () => {
   for (const ref of ["pr-59648", "pr-7", "staging"]) {
