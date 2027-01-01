@@ -14,6 +14,27 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.22.0](https://github.com/okou-ai/okou/compare/app-v1.21.0...app-v1.22.0) (2027-01-01)
+
+
+### Features
+
+* **app:** split remote device switcher and header actions ([#62021](https://github.com/okou-ai/okou/issues/62021)) ([8f6079c](https://github.com/okou-ai/okou/commit/8f6079c0ea800488a174d7d1c9282231d7f971ce))
+
+
+### Performance Improvements
+
+* **app:** isolate platform tests behind production declaration boundary ([#62019](https://github.com/okou-ai/okou/issues/62019)) ([7a482a1](https://github.com/okou-ai/okou/commit/7a482a179a8dbe1954fd0bf50645ece9c5e550de))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.4
+    * @okouai/core bumped to 8.1083.3
+    * @okouai/ui bumped to 1.42.6
+
 ## [1.21.0](https://github.com/okou-ai/okou/compare/app-v1.20.1...app-v1.21.0) (2027-01-01)
 
 
