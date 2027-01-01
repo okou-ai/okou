@@ -90,12 +90,12 @@ interface ResolvedCatalogQuery extends CatalogQuery {
   readonly favorites?: ReadonlyMap<string, string>;
 }
 
-interface CatalogPage {
+export interface CatalogPage {
   readonly artifacts: readonly CatalogEntry[];
   readonly nextCursor: string | null;
 }
 
-interface ArtifactCatalogQuery {
+export interface ArtifactCatalogQuery {
   readonly favoritesEnabled: boolean;
   readonly category: ArtifactCatalogCategory | null;
   readonly kind: ArtifactCatalogKind | null;

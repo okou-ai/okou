@@ -1,4 +1,8 @@
-import { createInstance, type Resource } from "i18next";
+import {
+  createInstance,
+  type i18n as I18nInstance,
+  type Resource,
+} from "i18next";
 import { initReactI18next } from "react-i18next";
 import { ASSISTANT_NAME, BRAND_NAME } from "../signals/branding.ts";
 import {
@@ -11,7 +15,7 @@ import {
   type SupportedLocale,
 } from "./resources.ts";
 
-export const i18n = createInstance().use(initReactI18next);
+export const i18n: I18nInstance = createInstance().use(initReactI18next);
 
 // bootstrap$ awaits initializeI18n before rendering production callers.
 export function currentLocale(): string {

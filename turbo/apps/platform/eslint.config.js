@@ -542,6 +542,7 @@ export default [
   },
   {
     ignores: [
+      ".typecheck/**",
       "dist/**",
       "public/**",
       "vite.config.ts",

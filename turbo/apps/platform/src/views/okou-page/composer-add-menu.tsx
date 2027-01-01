@@ -20,7 +20,7 @@ import {
   TooltipTrigger,
 } from "@okouai/ui";
 
-interface ComposerAddMenuRow {
+export interface ComposerAddMenuRow {
   readonly id: string;
   /** A Lucide glyph, or a brand mark that keeps its own colours. */
   readonly Icon: ComponentType<{

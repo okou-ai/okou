@@ -37,7 +37,7 @@ import { selectArtifactPreviewSessions$ } from "../artifact-preview-sessions.ts"
 // Lightbox state — tracks which attachment is open in the global preview UI
 // ---------------------------------------------------------------------------
 
-interface AttachmentNamedLightboxBase {
+export interface AttachmentNamedLightboxBase {
   readonly contentType?: string | undefined;
   readonly artifactKind?: "hosted-site" | "presentation-html" | undefined;
   readonly threadId?: string;

@@ -727,7 +727,7 @@ async function isConnectedDefaultBuiltinAccount(
 
 const resetBuiltinConnectorConnectionSignal$ = resetSignal();
 
-interface GrantParams {
+export interface GrantParams {
   readonly connectorSlug: ConnectorSlug;
   readonly authMethod: ConnectorAuthMethodId;
   readonly options: PostConnectOptions;
@@ -1451,7 +1451,7 @@ const waitForConnectorAuthorization$ = command(
 // Connect command
 // ---------------------------------------------------------------------------
 
-interface BrowserGrantParams {
+export interface BrowserGrantParams {
   readonly connectorSlug: ConnectorSlug;
   readonly method: PublicConnectorCatalogAuthMethodDetail;
   readonly options: BrowserAuthPostConnectOptions;

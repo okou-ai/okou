@@ -28,7 +28,7 @@ export interface ArtifactShareIdentity {
   readonly sharedThreadSnapshot?: true;
 }
 
-interface AttachmentPresignedToken {
+export interface AttachmentPresignedToken {
   readonly voiceDurationSeconds?: number;
   /** The temporary URL that authorizes this browser to load the resource. */
   readonly token: string;

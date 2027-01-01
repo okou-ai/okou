@@ -29,6 +29,7 @@ dist
 !packages/tunnel-wasm/dist/**
 *.tsbuildinfo
 /apps/api/.typecheck/
+/apps/platform/.typecheck/
 
 # Fumadocs generated content
 .contentlayer

@@ -18,7 +18,7 @@ export const skillImportOwner$ = computed((get) => {
   return { member: get(authenticatedSessionKey$), root: get(rootVersion$) };
 });
 
-interface ImportSession {
+export interface ImportSession {
   readonly owner: ReturnType<typeof skillImportOwner$.read>;
   readonly provider: SkillImportProvider;
   readonly onboardingImportKey?: string;
