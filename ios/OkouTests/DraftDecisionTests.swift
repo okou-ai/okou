@@ -427,7 +427,9 @@ final class DraftDecisionTests: XCTestCase {
     XCTAssertFalse(unassigned.hasContent)
     XCTAssertEqual(restored.text, "assigned")
   }
+}
 
+extension DraftDecisionTests {
   private func liveAttachmentDraft(
     _ text: String, files: [ChatAttachment], revision: Int, marker: String
   ) throws -> ComposerDraft {

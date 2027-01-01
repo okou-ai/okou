@@ -1,4 +1,5 @@
 import ChatData
+import ChatDomain
 import Foundation
 
 /// Scoped to one active composer. A restored merge base is not a confirmed server version.
@@ -48,6 +49,22 @@ struct ComposerDraftReads {
     guard let base, let confirmed, !requiresRead else { return false }
     return confirmed.epoch == base.epoch && confirmed.revision == base.revision
       && confirmed.signature == base.signature
+  }
+
+  /// Preserves mounted native editors when supportability and quote boundaries stay the same.
+  static func preservesEditors(
+    from current: ChatDraftDocument, to next: ChatDraftDocument
+  ) -> Bool {
+    current.isSupported == next.isSupported
+      && feedbackHeaders(in: current) == feedbackHeaders(in: next)
+  }
+
+  private static func feedbackHeaders(in document: ChatDraftDocument) -> [MessageJSON] {
+    document.parts.compactMap { part in
+      guard part["type"]?.string == "feedback", case .object(var header) = part else { return nil }
+      header.removeValue(forKey: "note")
+      return .object(header)
+    }
   }
 
   private func covers(_ version: DraftVersion) -> Bool {

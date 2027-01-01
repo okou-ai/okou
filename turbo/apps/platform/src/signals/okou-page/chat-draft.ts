@@ -524,8 +524,6 @@ export interface ChatAttachment {
   readonly source: "upload" | "restored";
   /** Persisted identity available synchronously for restored references. */
   readonly restoredFileId?: string;
-  /** Persisted file id once known (immediately for restored files, after upload completes for local uploads). */
-  readonly fileId$: Computed<string | null>;
   filename: string;
   contentType: string;
   /** Load state of the chip's image thumbnail, for image attachments. */
@@ -559,34 +557,6 @@ function createComposerAttachmentPreview(
   };
 }
 
-function createAttachmentRecovery(
-  failedFile$: State<File | null>,
-  upload$: Command<
-    Promise<AttachmentFileInfo | null>,
-    [AttachmentUploadSource, AbortSignal]
-  >,
-): NonNullable<ChatAttachment["recovery"]> {
-  return {
-    readable$: computed(async (get) => {
-      const file = get(failedFile$);
-      if (!file) {
-        return false;
-      }
-      await probeUploadSource(file);
-      return true;
-    }),
-    retry$: command(async ({ get, set }, signal: AbortSignal) => {
-      signal.throwIfAborted();
-      const file = get(failedFile$);
-      if (!file) {
-        return;
-      }
-      set(failedFile$, null);
-      await set(upload$, file, signal);
-    }),
-  };
-}
-
 function createChatAttachment({ name, type }: Pick<File, "name" | "type">) {
   const contentType = inferUploadContentType({ name, type });
   const imageLoad = createImageLoadSignals();
@@ -594,7 +564,6 @@ function createChatAttachment({ name, type }: Pick<File, "name" | "type">) {
   const localPreview$ = state<ComposerAttachmentPreview | null>(null);
   const uploadedBytes$ = state(0);
   const uploadSize$ = state<number | null>(null);
-  const uploadedFileId$ = state<string | null>(null);
   // Retain the selected bytes only while a failed chip owns them. Never keep
   // a provider's download callback or its credentials for a storage retry.
   const failedFile$ = state<File | null>(null);
@@ -607,7 +576,6 @@ function createChatAttachment({ name, type }: Pick<File, "name" | "type">) {
   const cancel$ = command(({ set }) => {
     set(resetSignal$);
     set(failedFile$, null);
-    set(uploadedFileId$, null);
   });
 
   const transfer$ = command(
@@ -649,7 +617,6 @@ function createChatAttachment({ name, type }: Pick<File, "name" | "type">) {
         signal,
       );
       signal.throwIfAborted();
-      set(uploadedFileId$, uploaded.id);
       return uploaded;
     },
   );
@@ -657,7 +624,6 @@ function createChatAttachment({ name, type }: Pick<File, "name" | "type">) {
   const upload$ = command(
     ({ set }, source: AttachmentUploadSource, parent: AbortSignal) => {
       const signal = set(resetSignal$, parent);
-      set(uploadedFileId$, null);
       const promise = set(transfer$, source, signal);
       set(internalUpload$, promise);
       return promise;
@@ -667,14 +633,29 @@ function createChatAttachment({ name, type }: Pick<File, "name" | "type">) {
   const attachment: ChatAttachment = {
     key: crypto.randomUUID(),
     source: "upload",
-    fileId$: computed((get) => {
-      return get(uploadedFileId$);
-    }),
     filename: name,
     contentType,
     imageLoad,
     fileInfo$,
-    recovery: createAttachmentRecovery(failedFile$, upload$),
+    recovery: {
+      readable$: computed(async (get) => {
+        const file = get(failedFile$);
+        if (!file) {
+          return false;
+        }
+        await probeUploadSource(file);
+        return true;
+      }),
+      retry$: command(async ({ get, set }, signal: AbortSignal) => {
+        signal.throwIfAborted();
+        const file = get(failedFile$);
+        if (!file) {
+          return;
+        }
+        set(failedFile$, null);
+        await set(upload$, file, signal);
+      }),
+    },
     uploadPercent$: computed((get) => {
       const size = get(uploadSize$);
       return size === null
@@ -871,9 +852,6 @@ export function createRestoredAttachment(
     key: crypto.randomUUID(),
     source: "restored",
     restoredFileId: persisted.id,
-    fileId$: computed(() => {
-      return persisted.id;
-    }),
     filename: persisted.filename,
     contentType: persisted.contentType,
     imageLoad: createImageLoadSignals(),
