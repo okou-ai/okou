@@ -173,8 +173,8 @@ const directoryItems$ = command(
   async (
     { get, set },
     liveOnly: boolean,
+    includeShared: boolean,
     signal: AbortSignal,
-    includeShared: boolean = true,
   ) => {
     const owner = get(organizationAuthContext$);
     const devices = await set(
@@ -210,7 +210,7 @@ const sync$ = command(async ({ get, set }, signal: AbortSignal) => {
     return { status: 200 as const, body };
   }
   const includeShared = live === "1";
-  const devices = await set(directoryItems$, true, signal, includeShared);
+  const devices = await set(directoryItems$, true, includeShared, signal);
   signal.throwIfAborted();
   const shared = includeShared
     ? devices.filter((device) => {
@@ -239,7 +239,7 @@ const sync$ = command(async ({ get, set }, signal: AbortSignal) => {
 
 const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "no-store");
-  const devices = await set(directoryItems$, false, signal);
+  const devices = await set(directoryItems$, false, true, signal);
   signal.throwIfAborted();
   // Installed iOS only displays Off, Always or a single deadline. A partial
   // grant must not look like Always or offer a device-wide approval.
