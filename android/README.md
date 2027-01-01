@@ -1130,9 +1130,11 @@ and any UI hierarchy and emulator diagnostics captured during the run.
   and searches messages with the workspace API client. It supplies
   highlights in the readable excerpt and the original range for navigation.
   `:app` combines those hits with results from other features.
-  Conversation also owns chat approval reads, decisions and receipts for each
-  mounted action. The app supplies the workspace transport and identity check,
-  routes mail and connector reviews, and applies distribution policy.
+  Conversation shares approval reads, duration selections, decisions and receipts
+  across cards for the same action and source chat in a workspace. Submitted
+  decisions and their readbacks survive removal of the initiating card. The app
+  supplies the workspace scope, transport and identity check, routes mail and
+  connector reviews, and applies distribution policy.
 - `:feature:chat-list` owns chat and project list requests and reconciles read
   receipts with unread indicators. The workspace supplies its API and signed transfer
   clients. History shares the list's read writer and the `:core:chat` archive download
