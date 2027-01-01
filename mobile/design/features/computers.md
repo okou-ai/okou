@@ -34,9 +34,10 @@ session access, breaking ties by name in natural numeric order.
   response replaces all saved rows, including when empty. Remove saved rows
   on access loss.
 - On Android, show the linked phone once under `This phone` and keep other
-  phones with the same name in `My computers`. Include saved name
-  matches in `All` search and wait for the directory before showing totals,
-  no matches or an empty shared list.
+  phones with the same name in `My computers`. In `All` search, show saved
+  name matches with room for one status line so titles stay in place when
+  status arrives. Wait for the directory before enabling remote actions or
+  showing totals, no matches or an empty shared list.
 - When empty, show `Connect your first computer`,
   `View your desktop, use a terminal or let your agent work on your computer.`
   and a primary `Connect a computer` button.

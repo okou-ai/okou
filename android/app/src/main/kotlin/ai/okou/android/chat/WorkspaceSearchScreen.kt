@@ -989,12 +989,11 @@ private fun SearchResults(
                         val live = hit.device as? RemoteDeviceItem
                         val metadata = live?.let {
                             remoteDeviceSummaryText(
-                                    device = it,
-                                    presence = hit.presence,
-                                    now = checkNotNull(computerNow),
-                                    dates = checkNotNull(dates),
-                                )
-                                .ifEmpty { null }
+                                device = it,
+                                presence = hit.presence,
+                                now = checkNotNull(computerNow),
+                                dates = checkNotNull(dates),
+                            )
                         }
                         SearchResult(
                             search,
@@ -1010,7 +1009,8 @@ private fun SearchResults(
                                     hit.device.isAndroidHost -> R.string.chat_search_android_match
                                     else -> R.string.chat_search_computer_match
                                 },
-                            metadata = metadata,
+                            // Reserve the status line while only a saved name is available.
+                            metadata = metadata.orEmpty(),
                             onOpen =
                                 if (live == null) null
                                 else {
