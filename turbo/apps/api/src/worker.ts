@@ -1,3 +1,4 @@
+// Preview QA marker for 2027-01-01.
 import { createStore } from "ccstate";
 import { tracing } from "cloudflare:workers";
 import type {
