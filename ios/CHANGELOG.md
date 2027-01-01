@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.158.1](https://github.com/okou-ai/okou/compare/ios-v0.158.0...ios-v0.158.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **ios:** keep answers steady when toggling work history ([#62142](https://github.com/okou-ai/okou/issues/62142)) ([5545602](https://github.com/okou-ai/okou/commit/5545602969872556e09ef8fdb9f2008b6df6390c))
+* **ios:** keep image previews zoomable while originals load ([#62144](https://github.com/okou-ai/okou/issues/62144)) ([79c4809](https://github.com/okou-ai/okou/commit/79c48095c091c8b54d28676d022a3bfde7d73772))
+* **ios:** keep voice input recording across audio route changes ([#62145](https://github.com/okou-ai/okou/issues/62145)) ([27c5df2](https://github.com/okou-ai/okou/commit/27c5df2c5ce43f8d8d003636e73622b203ff8b94))
+* **ios:** raise live voice waveform sample cap to fill full tray ([#62129](https://github.com/okou-ai/okou/issues/62129)) ([6d3d122](https://github.com/okou-ai/okou/commit/6d3d12201c6fae5936c528adc7edd9fee0679535))
+
 ## [0.158.0](https://github.com/okou-ai/okou/compare/ios-v0.157.0...ios-v0.158.0) (2027-01-01)
 
 

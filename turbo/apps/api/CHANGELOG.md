@@ -12,6 +12,29 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [4.7.3](https://github.com/okou-ai/okou/compare/api-v4.7.2...api-v4.7.3) (2027-01-01)
+
+
+### Refactoring
+
+* **api:** simplify subscription refresh and unify the production rollback floor ([#62134](https://github.com/okou-ai/okou/issues/62134)) ([6686759](https://github.com/okou-ai/okou/commit/6686759e335bb40ed584d370c5ad47ca0f78260b))
+* remove retired /ideas page, unused api routes, and drained db tables ([#62141](https://github.com/okou-ai/okou/issues/62141)) ([6a03306](https://github.com/okou-ai/okou/commit/6a0330675d9e62293a1e4a56a061dd4878ff6fd7))
+
+
+### Performance Improvements
+
+* **app:** load sidebar connectors from connected endpoint and remove /ideas ([#62143](https://github.com/okou-ai/okou/issues/62143)) ([be768f0](https://github.com/okou-ai/okou/commit/be768f06b5d56e4d2a87bb98369cb433436a05d6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.6.3
+    * @okouai/core bumped to 8.1083.12
+    * @okouai/db bumped to 3.66.24
+    * @okouai/pi-agent-runtime bumped to 1.59.141
+
 ## [4.7.2](https://github.com/okou-ai/okou/compare/api-v4.7.1...api-v4.7.2) (2027-01-01)
 
 
