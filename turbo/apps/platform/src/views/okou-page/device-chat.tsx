@@ -1,4 +1,4 @@
-import { useDeviceAccessTime } from "./device-access-expiry.tsx";
+import { now } from "../../lib/time.ts";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@okouai/ui";
 import { Clock, ChevronDown } from "lucide-react";
@@ -54,7 +54,7 @@ function AccessRow({
   readonly named: boolean;
 }) {
   const { t } = useTranslation();
-  const time = useDeviceAccessTime();
+  const time = now();
   const connection = device.connections[0];
   if (!connection) {
     return null;

@@ -1,9 +1,8 @@
 import type { GrokAccount } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { command, computed, state } from "ccstate";
-import { delay } from "signal-timers";
 import { iso, object } from "zod";
 import { fetchResource } from "../../../lib/resource-fetch.ts";
-import { resetSignal, setLoop } from "../../utils.ts";
+import { setLoop } from "../../utils.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import type { ResetPersonalModelProviderSubscriptionUsageResponse } from "@okouai/api-contracts/contracts/personal-model-providers";
@@ -177,13 +176,11 @@ export const watchCodexResets$ = command(
   },
 );
 
-const resetClock$ = state(0);
-const settingsUsage$ = computed(async (get) => {
-  get(resetClock$);
-  const accounts = await get(personalConfiguredProviders$);
-  const time = now();
-  const globalReset = get(codexResetAt$);
-  let nextReset = Infinity;
+export function projectSettingsUsage(
+  accounts: readonly ModelProviderResponse[],
+  globalReset: string | null,
+  time: number,
+): SettingsAccount[] {
   function project<T extends Usage["fiveHour"]>(
     window: T,
     resetAt: string | null,
@@ -198,8 +195,7 @@ const settingsUsage$ = computed(async (get) => {
     if (!deadline) {
       return window;
     }
-    const reset = Date.parse(deadline);
-    if (reset <= time) {
+    if (Date.parse(deadline) <= time) {
       return {
         ...window,
         usedPercent: 0,
@@ -207,13 +203,10 @@ const settingsUsage$ = computed(async (get) => {
         resetAt: deadline,
       };
     }
-    if (reset < nextReset) {
-      nextReset = reset;
-    }
     return window;
   }
 
-  const providers = accounts.map((account): SettingsAccount => {
+  return accounts.map((account): SettingsAccount => {
     const previous = account.subscriptionUsageBeforeReset;
     const usage = previous ?? account.subscriptionUsage;
     if (!usage || account.needsReconnect) {
@@ -240,56 +233,14 @@ const settingsUsage$ = computed(async (get) => {
       },
     };
   });
-  return { providers, nextReset };
-});
+}
 
 export const settingsProviders$ = computed(async (get) => {
   const { revision, grokAccounts } = await get(thirdPartySubscriptions$);
-  const { providers } = await get(settingsUsage$);
-  return { revision, subscriptions: providers, grokAccounts };
+  const subscriptions = await get(personalConfiguredProviders$);
+  const globalReset = get(codexResetAt$);
+  return { revision, subscriptions, grokAccounts, globalReset };
 });
-
-// Sleep until the earliest visible reset. A new report replaces the wait,
-// and leaving Models cancels it. Ticks never invalidate the API response.
-const replaceDeadline$ = resetSignal();
-const MAX_TIMEOUT_MS = 2_147_483_647;
-export const scheduleUsageResets$ = command(
-  ({ get, set }, owner: AbortSignal) => {
-    const signal = set(replaceDeadline$, owner);
-    set(resetClock$, (tick) => {
-      return tick + 1;
-    });
-    let previous: Promise<unknown> | undefined;
-    setLoop(
-      async () => {
-        const snapshot = get(settingsUsage$);
-        // A failed read belongs to the table's loadable. Wait for invalidation.
-        if (snapshot === previous) {
-          return true;
-        }
-        previous = snapshot;
-        const { nextReset } = await snapshot;
-        signal.throwIfAborted();
-        if (!Number.isFinite(nextReset)) {
-          return true;
-        }
-        await delay(Math.min(MAX_TIMEOUT_MS, Math.max(0, nextReset - now())), {
-          signal,
-        });
-        signal.throwIfAborted();
-        previous = undefined;
-        if (now() >= nextReset) {
-          set(resetClock$, (tick) => {
-            return tick + 1;
-          });
-        }
-        return false;
-      },
-      0,
-      signal,
-    );
-  },
-);
 
 export const activatePersonalOAuthCredentialAccount$ = command(
   async (

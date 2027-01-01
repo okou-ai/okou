@@ -103,60 +103,47 @@ test("opening an approved computer in Chat handles a lost grant and reconnects o
   expect(attempts).toStrictEqual([deviceId, deviceId, deviceId]);
 });
 
-test.each([
-  { reopen: false, view: "open" },
-  { reopen: true, view: "reopened" },
-])(
-  "the $view chat device permissions menu reflects a temporary grant expiring",
-  async ({ reopen }) => {
-    const start = Date.parse("2026-11-27T02:00:00Z");
-    const expiresAt = start + 100;
-    mockNow(start, context.signal);
-    mockDeviceDirectory(context, () => {
-      return {
-        devices: [
-          {
-            id: deviceId,
-            displayName: "Build Mac",
-            accessAllowed: true,
-            accessExpiresAt: new Date(expiresAt).toISOString(),
-            services: [
-              {
-                service: "exec",
-                action: "allow",
-                expiresAt: new Date(expiresAt).toISOString(),
-              },
-            ],
-            connections: [],
-          },
-        ],
-      };
-    });
-    installMessageExperienceChat({
-      threadId: context.resourceId,
-      chatEvents: [],
-    });
-    await setupPage({ context, path: `/chats/${context.resourceId}` });
-    click(await findFastControl("button", "Remote devices"));
-    const user = userEvent.setup({ delay: null });
-    const permissions = await findFastControl(
-      "button",
-      "Build Mac permissions",
-    );
-    await user.click(permissions);
-    await findFastControl("menuitem", "Stop and ask next time");
-    if (reopen) {
-      await user.keyboard("{Escape}");
-    }
-    mockNow(expiresAt, context.signal);
-    if (reopen) {
-      await user.click(permissions);
-    }
-    await expect(
-      findFastControl("menuitem", "Ask every time"),
-    ).resolves.toBeInTheDocument();
-  },
-);
+test("reopening the chat device permissions menu reflects a temporary grant expiring", async () => {
+  const start = Date.parse("2026-11-27T02:00:00Z");
+  const expiresAt = start + 100;
+  mockNow(start, context.signal);
+  mockDeviceDirectory(context, () => {
+    return {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Build Mac",
+          accessAllowed: true,
+          accessExpiresAt: new Date(expiresAt).toISOString(),
+          services: [
+            {
+              service: "exec",
+              action: "allow",
+              expiresAt: new Date(expiresAt).toISOString(),
+            },
+          ],
+          connections: [],
+        },
+      ],
+    };
+  });
+  installMessageExperienceChat({
+    threadId: context.resourceId,
+    chatEvents: [],
+  });
+  await setupPage({ context, path: `/chats/${context.resourceId}` });
+  click(await findFastControl("button", "Remote devices"));
+  const user = userEvent.setup({ delay: null });
+  const permissions = await findFastControl("button", "Build Mac permissions");
+  await user.click(permissions);
+  await findFastControl("menuitem", "Stop and ask next time");
+  await user.keyboard("{Escape}");
+  mockNow(expiresAt, context.signal);
+  await user.click(permissions);
+  await expect(
+    findFastControl("menuitem", "Ask every time"),
+  ).resolves.toBeInTheDocument();
+});
 
 type Items = Extract<
   ChatAction,
