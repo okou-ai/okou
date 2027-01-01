@@ -31,9 +31,12 @@ internal class ConnectorAccountRenameRetryTest : ConnectorModelTestFixture() {
             ) { fixture, model ->
                 model.setOpen(true, loadBrowse = false)
                 model.select(calendarTarget)
-                // Let the overview and its inspection request obtain their tokens first.
+                // The selected account can populate connected rows before the overview
+                // starts its inspection. Keep that token read out of the rename attempts.
                 model.uiState.first {
-                    it.detail.data != null && it.accounts.data != null && it.connected.data != null
+                    it.detail.data != null &&
+                        it.accounts.data != null &&
+                        it.accountDirectory.complete
                 }
                 runCurrent()
                 exercise(fixture, model)
