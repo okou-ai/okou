@@ -3886,18 +3886,11 @@ const resolveRunSubscriptionFirewallAuthMaterial$ = command(
       orgId: auth.orgId,
       userId: auth.userId,
       runId: auth.runId,
+      accountId,
       featureSwitchContext,
     };
     if (provider === "codex-oauth-token" && body.forceRefresh) {
-      const result = await set(
-        refreshCodexAccountOnDemand$,
-        {
-          ...scope,
-          accountId,
-          requestedSecretNames: [getChatgptSecretName(), "CHATGPT_ACCOUNT_ID"],
-        },
-        signal,
-      );
+      const result = await set(refreshCodexAccountOnDemand$, scope, signal);
       signal.throwIfAborted();
       switch (result.kind) {
         case "unavailable": {
@@ -3930,7 +3923,7 @@ const resolveRunSubscriptionFirewallAuthMaterial$ = command(
     ) {
       const bundle = await set(
         readStoredSubscriptionCredentials$,
-        { ...scope, type: provider, sourceId: accountId },
+        { ...scope, type: provider },
         signal,
       );
       if (!bundle) {
@@ -3952,7 +3945,6 @@ const resolveRunSubscriptionFirewallAuthMaterial$ = command(
         {
           ...scope,
           type: provider,
-          accountId,
           forceRefresh: body.forceRefresh === true,
         },
         signal,

@@ -3,7 +3,7 @@ import {
   modelProviderAccounts,
   modelProviderAccountSecrets,
 } from "@okouai/db/schema/model-provider-account";
-import { command, computed } from "ccstate";
+import { command } from "ccstate";
 import {
   and,
   count,
@@ -13,44 +13,16 @@ import {
   notExists,
   sql,
   type AnyColumn,
-  type QueryPromise,
 } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import { settleIncludingAbort } from "../utils";
 import { encryptStoredSecretValue } from "./crypto.utils";
 import {
-  personalSubscriptionAccountAccessCondition,
-  type StoredAccountType,
+  personalSubscriptionAccountCondition,
+  type PersonalSubscriptionAccountScope,
 } from "./model-provider-account.service";
-
-// Each HTTP request has its own store. A Google credential read or renewal can
-// finish alongside another account's quota. Start only one lazy Drizzle
-// statement at a time, leaving provider and KMS calls outside this sequence.
-export const runSubscriptionQuery$ = computed(() => {
-  let previous: Promise<unknown> = Promise.resolve();
-  return <T>(query: QueryPromise<T>, signal: AbortSignal): Promise<T> => {
-    const result = (async () => {
-      await previous;
-      signal.throwIfAborted();
-      return await query.execute();
-    })();
-    // The caller receives the original rejection. A different account only
-    // needs to wait for this statement to finish.
-    previous = settleIncludingAbort(result);
-    return result;
-  };
-});
-
-export interface PersonalSubscriptionRefreshScope {
-  readonly orgId: string;
-  readonly userId: string;
-  readonly accountId: string;
-  readonly type: StoredAccountType;
-  readonly runId?: string;
-}
 
 export interface ExpectedRefreshSecret {
   readonly name: string;
@@ -101,19 +73,15 @@ async function encryptPersonalSubscriptionSecretWrites(
 }
 
 function grantAccountCondition(
-  args: PersonalSubscriptionRefreshScope & {
+  args: PersonalSubscriptionAccountScope & {
     readonly requireNotNeedsReconnect?: boolean;
   },
 ) {
   return and(
-    eq(modelProviderAccounts.id, args.accountId),
-    eq(modelProviderAccounts.orgId, args.orgId),
-    eq(modelProviderAccounts.userId, args.userId),
-    eq(modelProviderAccounts.type, args.type),
-    ...(args.requireNotNeedsReconnect === true
-      ? [eq(modelProviderAccounts.needsReconnect, false)]
-      : []),
-    personalSubscriptionAccountAccessCondition(args.runId),
+    personalSubscriptionAccountCondition(args),
+    args.requireNotNeedsReconnect
+      ? eq(modelProviderAccounts.needsReconnect, false)
+      : undefined,
   );
 }
 
@@ -167,8 +135,8 @@ function codexRefreshCredentialStateSql(refreshedAtMs: number) {
  */
 export const persistPersonalSubscriptionRefresh$ = command(
   async (
-    { get, set },
-    args: PersonalSubscriptionRefreshScope & {
+    { set },
+    args: PersonalSubscriptionAccountScope & {
       readonly expectedRefreshSecret: ExpectedRefreshSecret;
       readonly requireNotNeedsReconnect?: boolean;
       readonly clearReconnectState?: boolean;
@@ -266,7 +234,7 @@ export const persistPersonalSubscriptionRefresh$ = command(
         })
         .returning({ id: modelProviderAccountSecrets.id }),
     );
-    const persist = db
+    const [persisted] = await db
       .with(account, matchingGrant, updatedAccount, upsertedSecrets)
       .select({
         id: updatedAccount.id,
@@ -274,7 +242,6 @@ export const persistPersonalSubscriptionRefresh$ = command(
       })
       .from(updatedAccount)
       .where(gte(db.select({ count: count() }).from(upsertedSecrets), 0));
-    const [persisted] = await get(runSubscriptionQuery$)(persist, signal);
     signal.throwIfAborted();
     return persisted ?? null;
   },
@@ -288,8 +255,8 @@ export const persistPersonalSubscriptionRefresh$ = command(
  */
 export const markPersonalSubscriptionGrantRejected$ = command(
   async (
-    { get, set },
-    args: PersonalSubscriptionRefreshScope & {
+    { set },
+    args: PersonalSubscriptionAccountScope & {
       readonly refreshSecretName: string;
       readonly expectedRefreshSecretEncryptedValue: string | null;
       readonly accessTokenSecretName: string;
@@ -357,7 +324,8 @@ export const markPersonalSubscriptionGrantRejected$ = command(
           )
           .returning({ id: modelProviderAccountSecrets.id }),
       );
-    const rejectGrant = db
+    signal.throwIfAborted();
+    const [marked] = await db
       .with(account, matchingGrant, clearedAccessToken)
       .update(modelProviderAccounts)
       .set({
@@ -386,7 +354,6 @@ export const markPersonalSubscriptionGrantRejected$ = command(
         id: modelProviderAccounts.id,
         disconnectedAt: modelProviderAccounts.disconnectedAt,
       });
-    const [marked] = await get(runSubscriptionQuery$)(rejectGrant, signal);
     signal.throwIfAborted();
     return marked ?? null;
   },

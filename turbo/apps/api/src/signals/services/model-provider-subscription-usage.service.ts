@@ -64,7 +64,7 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
         orgId: args.orgId,
         userId: args.userId,
         type: "codex-oauth-token",
-        sourceId: args.modelProviderAccountId,
+        accountId: args.modelProviderAccountId,
         featureSwitchContext,
       },
       signal,
