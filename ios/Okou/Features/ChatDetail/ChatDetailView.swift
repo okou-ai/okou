@@ -472,33 +472,35 @@ extension ChatDetailView {
           .textSelection(.enabled)
           .padding(.leading, OkouSpace.six)
       } else if !message.text.isEmpty {
-        MessageBodyView(
-          text: message.text, baseURL: conversation.webURL, markdown: conversation.messageMarkdown,
-          actionContext: message.role == .assistant
-            ? messageActionContext(message) : nil,
-          approvals: message.role == .assistant ? conversation.approvals : nil,
-          artifacts: message.role == .assistant ? conversation.artifacts : nil,
-          artifactGroup: conversation.artifactGroup(for: message.id),
-          loadsActions: presentation.loadsAttachments,
-          loadsDiagrams: presentation.loadsAttachments,
-          leadingProseInset: message.role == .assistant
-            ? ConversationCollectionRow.assistantLeadingInset : 0
-        )
-        .equatable()
-        .foregroundStyle(
-          presentation.isWorkHistory ? OkouColor.mutedForeground : OkouColor.foreground
-        )
-      }
-      if message.role == .assistant, !presentation.isWorkHistory,
-        !presentation.collapsedWorkSources.isEmpty
-      {
-        MessageRemainingArtifactsView(
-          hiddenSources: presentation.collapsedWorkSources, finalSource: message.text,
-          markdown: conversation.messageMarkdown, viewer: conversation.artifacts,
-          artifactGroup: conversation.artifactGroup(for: message.id),
-          loadsContent: presentation.loadsAttachments
-        )
-        .equatable()
+        // The answer and any remaining deliverables share one slot in the outer stack.
+        VStack(alignment: .leading, spacing: 0) {
+          MessageBodyView(
+            text: message.text, baseURL: conversation.webURL, markdown: conversation.messageMarkdown,
+            actionContext: message.role == .assistant
+              ? messageActionContext(message) : nil,
+            approvals: message.role == .assistant ? conversation.approvals : nil,
+            artifacts: message.role == .assistant ? conversation.artifacts : nil,
+            artifactGroup: conversation.artifactGroup(for: message.id),
+            loadsActions: presentation.loadsAttachments,
+            loadsDiagrams: presentation.loadsAttachments,
+            leadingProseInset: message.role == .assistant
+              ? ConversationCollectionRow.assistantLeadingInset : 0
+          )
+          .equatable()
+          .foregroundStyle(
+            presentation.isWorkHistory ? OkouColor.mutedForeground : OkouColor.foreground
+          )
+          if message.role == .assistant, !presentation.isWorkHistory,
+            !presentation.collapsedWorkSources.isEmpty,
+            let remaining = MessageRemainingArtifactsView(
+              hiddenSources: presentation.collapsedWorkSources, finalSource: message.text,
+              markdown: conversation.messageMarkdown, viewer: conversation.artifacts,
+              artifactGroup: conversation.artifactGroup(for: message.id),
+              loadsContent: presentation.loadsAttachments)
+          {
+            remaining.equatable()
+          }
+        }
       }
       if !message.attachments.isEmpty {
         MessageAttachmentsView(
