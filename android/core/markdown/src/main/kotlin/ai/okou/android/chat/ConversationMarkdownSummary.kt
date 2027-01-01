@@ -23,6 +23,7 @@ internal class SummaryLabel(val content: Node, val literal: String, val end: Int
 private val summaryStart = Regex("""<summary[ \t]*>""", RegexOption.IGNORE_CASE)
 private val possibleCode = Regex("""`|~~~|^ {4}|^ {0,3}\t""")
 private val summaryPart = Regex("""<(/?)([A-Za-z]+)[ \t]*>|[^<\r\n]+|\r\n?|\n""")
+private val partialTag = Regex("""</?[A-Za-z]*[ \t]*\z""")
 
 // A backtick in a key or code label cannot open a Markdown span. Let CommonMark
 // consume it normally when it closes a span that started outside the label.
@@ -158,7 +159,10 @@ internal fun String.readSummary(
     }
     val hasCodeMarkup =
         mayContainCode && boundaries.inspectTitleCode(start.range.first, offset, closed, literals)
-    if (!closed || hasCodeMarkup) return null
+    if (hasCodeMarkup) return null
+    // Keep the extent of a streaming prefix, including a partly typed tag.
+    // A malformed tag followed by other content cannot claim those lines.
+    if (!closed && offset < length && !partialTag.matchesAt(this, offset)) return null
     space?.unlink()
-    return SummaryLabel(root, text.toString(), offset)
+    return SummaryLabel(root, text.toString(), if (closed) offset else length)
 }

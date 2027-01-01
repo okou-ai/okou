@@ -104,10 +104,20 @@ class MarkdownDisclosureTest {
     }
 
     @Test
-    fun aRejectedSummaryLineCannotCreateImagesOrFootnoteReferences() {
-        val start = "<details><summary>Example</summary>![Image](sample.png)[^a]"
+    fun aRejectedSummaryCannotCreateImagesOrFootnoteReferences() {
+        val image = "![Image](sample.png)[^a]"
+        val start = "<details><summary>Example</summary>$image"
+        val wrapped = "<details><summary>Build\n<b>Example</b></summary>$image"
         val unfinishedFence = "<details><summary>Code</summary>```html"
-        for (example in listOf(start, "$start</details>Extra", "$unfinishedFence\n$start")) {
+        for (example in
+            listOf(
+                start,
+                wrapped,
+                "$start</details>Extra",
+                "$wrapped</details>Extra",
+                "$unfinishedFence\n$start",
+                "$unfinishedFence\n$wrapped",
+            )) {
             val source = "$example\nLater\n\n[^a]: Example note"
             val document = parseHistoryMarkdownDocument(source)
             assertTrue(example, document.markdownImages().none())
@@ -116,6 +126,42 @@ class MarkdownDisclosureTest {
                 generateSequence(document.firstChild) { it.next }.filterIsInstance<HtmlBlock>()
             assertEquals(example, lines.joinToString("\n") { it.literal })
             assertEquals("Later", (document.lastChild.firstChild as Text).literal)
+        }
+    }
+
+    @Test
+    fun aWrappedSummaryReleasesItsInlineBodyOnlyWhenConfirmed() {
+        val start = "<details><summary>Build\r\n<code>app.apk</code></summary>![Preview](image.png)"
+        val next = "<details><summary>Next</summary>OK</details>"
+        val source = "$start</details>Extra\r\n$next"
+        val document = parseSearchMarkdown(source)
+        assertTrue(document.markdownImages().none())
+        val offset = source.indexOf("Preview")
+        val excerpt =
+            workspaceSearchMarkdownExcerpt(source, listOf(offset until offset + 7), document)
+        assertEquals("Preview", excerpt.text.substring(excerpt.ranges.single()))
+        assertTrue("![Preview](image.png)" in excerpt.text)
+        val buttons =
+            generateSequence(document.firstChild) { it.next }.filterIsInstance<MarkdownSummary>()
+        assertEquals("Next", buttons.single().label.literal)
+
+        val complete = parseHistoryMarkdownDocument("$start</details>\r\n$next")
+        assertEquals("Build app.apk", (complete.firstChild as MarkdownSummary).label.literal)
+        assertEquals("image.png", complete.markdownImages().single().destination)
+    }
+
+    @Test
+    fun aWrappedCodeLabelKeepsImageSyntaxLiteralDuringStreaming() {
+        val example = "![Preview](image.png)"
+        val source = "<details><summary>Example\n<code>$example</code></summary>OK</details>"
+        for (end in source.indexOf(example) + example.length..source.length) {
+            val partial = source.take(end)
+            val document = parseHistoryMarkdownDocument(partial)
+            assertTrue(partial, document.markdownImages().none())
+            val blocks = markdownBlocks(partial, foldSections = true, requireUrlTerminator = true)
+            assertTrue(partial, blocks.markdownFindPassages().any { example in it.text })
+            val button = (blocks.first() as MarkdownBlock.Paragraph).disclosure
+            assertEquals(partial, end == source.length, button != null)
         }
     }
 

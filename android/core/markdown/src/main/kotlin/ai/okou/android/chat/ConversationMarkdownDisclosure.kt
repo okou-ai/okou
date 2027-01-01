@@ -303,10 +303,15 @@ private class DisclosureLine(
 
 private class LiteralInlines : CustomNode()
 
-private open class LiteralLineParser(private val node: HtmlBlock) : AbstractBlockParser() {
+private open class LiteralBlockParser(private val node: HtmlBlock, private val end: Int) :
+    AbstractBlockParser() {
     override fun getBlock() = node
 
-    override fun tryContinue(state: ParserState): BlockContinue? = BlockContinue.none()
+    override fun tryContinue(state: ParserState): BlockContinue? {
+        val offset = checkNotNull(state.line.sourceSpan).inputIndex
+        if (offset >= end) return BlockContinue.none()
+        return BlockContinue.atIndex(minOf(end - offset, state.line.content.length))
+    }
 }
 
 private fun MatchedBlockParser.withParser(parser: BlockParser) =
@@ -470,7 +475,7 @@ internal class DisclosureBlockFactory(
         }
         if (boundaries.isSplit(lineStart, line.content)) {
             val end = DisclosureLine(span, null, null, true, "<" + line.content)
-            return BlockStart.of(LiteralLineParser(end)).atIndex(start)
+            return BlockStart.of(LiteralBlockParser(end, lineStart + span.length)).atIndex(start)
         }
         if (state.indent >= 4 || line.content.getOrNull(start) != '<') return BlockStart.none()
         if (!disclosureTag.matchesAt(line.content, start)) {
@@ -480,10 +485,6 @@ internal class DisclosureBlockFactory(
         // Isolate even unsupported wrappers. Their real tags still affect nesting, and
         // CommonMark's HTML block would otherwise take the following section with them.
         val literal = line.content.subSequence(start, line.content.length).trimEnd().toString()
-        if (!boundaries.accepts(lineStart)) {
-            val raw = HtmlBlock().apply { this.literal = literal }
-            return BlockStart.of(LiteralLineParser(raw)).atIndex(start)
-        }
         val opening = openingTag.matchAt(literal, 0)
         val afterOpening = opening?.value?.length ?: 0
         val label =
@@ -497,6 +498,19 @@ internal class DisclosureBlockFactory(
                     if (it < 0) source.length else it
                 }
             else lineStart + span.length
+        // A title reaching EOF has no closing </details>. Like a rejected
+        // section on replay, keep its entire last line literal.
+        if (label?.end == source.length || !boundaries.accepts(lineStart)) {
+            val raw = HtmlBlock()
+            raw.literal =
+                if (multiline)
+                    source
+                        .substring(lineStart + start, end)
+                        .replace("\r\n", "\n")
+                        .replace('\r', '\n')
+                else literal
+            return BlockStart.of(LiteralBlockParser(raw, end)).atIndex(start)
+        }
         val tail = source.subSequence(bodyStart, end).trim()
         val closes = closingTag.matches(tail)
         val node =
@@ -509,16 +523,8 @@ internal class DisclosureBlockFactory(
         if (state.index == 0) nextParagraph = lineStart.takeIf { label != null && !closes }
         if (startsBody || multiline) boundaries.consider(lineStart)
         return BlockStart.of(
-                object : LiteralLineParser(node) {
+                object : LiteralBlockParser(node, bodyStart) {
                     override fun isContainer() = startsBody
-
-                    override fun tryContinue(state: ParserState): BlockContinue? {
-                        val offset = checkNotNull(state.line.sourceSpan).inputIndex
-                        if (offset >= bodyStart) return BlockContinue.none()
-                        return BlockContinue.atIndex(
-                            minOf(bodyStart - offset, state.line.content.length),
-                        )
-                    }
 
                     override fun parseInlines(inlineParser: InlineParser) {
                         if (node.parent is Document && (startsBody || !hasTail)) return
