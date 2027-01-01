@@ -18,6 +18,7 @@ import { deviceNodeContract } from "@okouai/api-contracts/contracts/computer-use
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { MCP_VOICE_UPLOAD_TOOL } from "@okouai/api-contracts/contracts/mcp-server";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
+import { redactedErrorFields } from "@okouai/core/log-utils";
 import { command } from "ccstate";
 // oxlint-disable-next-line no-restricted-imports -- app factory owns the Hono instance
 import { Hono, type Context, type Next } from "hono";
@@ -469,7 +470,7 @@ function recordRequestLifecycle(
 }
 
 function handleError(
-  error: unknown,
+  error: Error,
   context: Context,
   captureException?: (error: unknown) => void,
 ): Response {
@@ -498,6 +499,16 @@ function handleError(
   }
 
   if (!(error instanceof HTTPException) || error.status >= 500) {
+    // Hono turns the exception into a response before the Worker can observe it.
+    if (currentRequestRuntime()) {
+      L.error("Unhandled request error", {
+        type: "unhandled_request_error",
+        method: context.req.method,
+        ...requestRoute(context),
+        status: error instanceof HTTPException ? error.status : 500,
+        ...redactedErrorFields(error),
+      });
+    }
     captureException?.(error);
   }
 

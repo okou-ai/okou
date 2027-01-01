@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { extractFields, formatMessage, serializeError } from "../log-utils";
+import {
+  extractFields,
+  formatMessage,
+  redactedErrorFields,
+  serializeError,
+} from "../log-utils";
 
 describe("serializeError", () => {
   it("preserves nested cause chains and enumerable error metadata", () => {
@@ -249,6 +254,30 @@ describe("extractFields", () => {
   });
 });
 
+describe("redactedErrorFields", () => {
+  it("keeps source locations without exposing application messages or metadata", () => {
+    const error = Object.assign(new TypeError("private@example.invalid"), {
+      code: "EPIPE",
+      token: "private-token",
+    });
+    error.stack = `TypeError: ${error.message}\n    at worker.js:12:34\n    at handler (/private/worker.js:56:78)`;
+    expect(extractFields(["failed", redactedErrorFields(error)])).toEqual({
+      error_class: "TypeError",
+      stack: "worker.js:12:34\nworker.js:56:78",
+    });
+  });
+
+  it("keeps the stack of a message-less error without copying arbitrary names", () => {
+    const error = new Error();
+    error.name = "private@example.invalid\n    at fake (private.js:5:6)";
+    error.stack = `${error.name}\n    at handler (worker.js:1:2)`;
+    expect(redactedErrorFields(error)).toEqual({
+      error_class: "Error",
+      stack: "worker.js:1:2",
+    });
+  });
+});
+
 describe("database error logging", () => {
   function queryFailure() {
     const query = 'insert into "accounts" ("email") values ($1)';
@@ -284,6 +313,15 @@ describe("database error logging", () => {
       },
     });
     expect(error.params[0]).toContain("private@example.invalid");
+  });
+
+  it("preserves SQLSTATE and safe frames through structured field extraction", () => {
+    const error = queryFailure();
+    expect(extractFields(["failed", redactedErrorFields(error)])).toEqual({
+      error_class: "DatabaseError",
+      sqlstate: "23505",
+      stack: "accounts.ts:12:3",
+    });
   });
 
   it("redacts query and driver errors before an array becomes the log message", () => {
