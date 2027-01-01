@@ -129,10 +129,8 @@ describe("chat thread workspace routes and prompt injection", () => {
           expect.objectContaining({ chatThreadId: created.body.id, workspace }),
         ]),
       });
-      const folder =
-        clientHeaders === appHeaders ? legacy : { deviceId: hostId, path };
       expect(projects.body).toMatchObject({
-        events: [{ projectId: id, ...folder }],
+        events: [{ projectId: id, deviceId: hostId, path }],
       });
     }
   });

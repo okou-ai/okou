@@ -162,7 +162,6 @@ final class SavedComputerDirectory {
       if let status = (error as? APIClientError)?.statusCode, [401, 403, 404].contains(status) {
         try graph.set(rows, [])
         try await sync.forgetComputers()
-        if status == 404 { return nil }
       }
       throw error
     }

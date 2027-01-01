@@ -497,16 +497,16 @@ internal class SavedComputersTest : SavedComputersFixture() {
     }
 
     @Test
-    fun deniedListAfterSyncWithoutLiveClearsBothDirectorySnapshots() = withDirectory {
+    fun deniedListWithoutSyncClearsBothDirectorySnapshots() = withDirectory {
         sync = { initial.copy(live = live) }
         runStep { model.setOpen(true) }
         assertEquals("Studio", ui.myDevices.single().displayName)
         runStep { model.setOpen(false) }
         model.onExternalChange()
 
-        sync = { initial.copy(throughSeq = 2) }
+        sync = { null }
         service.listDevicesHandler = {
-            assertEquals(2L, cache.read(serializer)?.throughSeq)
+            assertEquals(initial, cache.read(serializer))
             throw httpError(403)
         }
         assertEquals(403, expectFailure<ApiFailure.Http> { model.listForMentions() }.status)
@@ -520,7 +520,7 @@ internal class SavedComputersTest : SavedComputersFixture() {
     @Test
     fun directoryWaitsForCancelledPickerToEvictADeniedCheckpoint() = withDirectory {
         cache.write(serializer, initial)
-        val response = CompletableDeferred<RemoteDeviceSyncPage>()
+        val response = CompletableDeferred<RemoteDeviceSyncPage?>()
         sync = { response.await() }
         service.listDevicesHandler = { throw httpError(403) }
         val picker = launch { model.listForMentions() }
@@ -528,8 +528,7 @@ internal class SavedComputersTest : SavedComputersFixture() {
         assertEquals("Studio", ui.savedComputers.single().displayName)
 
         snapshotLock.withLock {
-            // Confirming a clean file needs no write. Only the denial waits for the lock.
-            runStep { response.complete(unchanged.copy(live = null)) }
+            runStep { response.complete(null) }
             assertEquals(1, service.listCalls)
             assertTrue(ui.savedComputers.isEmpty())
             picker.cancel()
@@ -630,26 +629,25 @@ internal class SavedComputersTest : SavedComputersFixture() {
     }
 
     @Test
-    fun unsupportedSyncMissingLiveAndNotFoundEachListOnceWithTheRightCheckpoint() = withDirectory {
+    fun directoryOnlyServiceKeepsTheSavedCheckpoint() = withDirectory {
         cache.write(serializer, initial)
         val devices = listOf(RemoteDeviceItem("desktop", "Desktop"))
         service.listDevicesHandler = { devices }
         assertEquals(devices, model.listForMentions())
         assertEquals(initial, cache.read(serializer))
-        val newer = initial.copy(throughSeq = 2)
-        sync = { newer }
-        assertEquals(devices, model.listForMentions())
-        assertEquals(newer, cache.read(serializer))
+        assertEquals(listOf(1L), cursors)
+        assertEquals(1, service.listCalls)
+    }
+
+    @Test
+    fun missingDirectoryEvictsSavedTitlesAndPropagatesTheFailure() = withDirectory {
+        cache.write(serializer, initial)
         sync = { throw httpError(404) }
-        service.listDevicesHandler = {
-            assertNull(cache.read(serializer))
-            devices
-        }
-        runStep { model.setOpen(true) }
-        assertEquals(devices, ui.devices)
+        assertEquals(404, expectFailure<ApiFailure.Http> { model.listForMentions() }.status)
+        assertNull(cache.read(serializer))
         assertTrue(ui.savedComputers.isEmpty())
-        assertEquals(listOf(1L, 1L, 2L), cursors)
-        assertEquals(3, service.listCalls)
+        assertEquals(listOf(1L), cursors)
+        assertEquals(0, service.listCalls)
     }
 
     @Test
