@@ -909,7 +909,7 @@ function BrowserNavigation({
         embedded
           ? cn(
               "col-span-2 row-start-2 h-10 px-2.5",
-              "group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:col-span-1 group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:col-start-2 group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:row-start-1 group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:h-auto group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:px-0",
+              "group-has-[[data-panel-tab-row]]/panel-frame:@[48rem]/browser-header:col-span-1 group-has-[[data-panel-tab-row]]/panel-frame:@[48rem]/browser-header:col-start-2 group-has-[[data-panel-tab-row]]/panel-frame:@[48rem]/browser-header:row-start-1 group-has-[[data-panel-tab-row]]/panel-frame:@[48rem]/browser-header:h-auto group-has-[[data-panel-tab-row]]/panel-frame:@[48rem]/browser-header:px-0",
             )
           : cn("shrink-0 border-b border-divider py-1.5", TOOLBAR_INSET),
       )}
@@ -1292,7 +1292,7 @@ function BrowserTabDropdown({
             aria-label={t(($) => {
               return $.browserViewer.allTabs;
             })}
-            className="min-w-0 max-w-full shrink gap-1.5 px-2"
+            className="min-w-0 max-w-full shrink justify-start gap-1.5 overflow-hidden px-2"
           />
         }
       >
@@ -1305,7 +1305,7 @@ function BrowserTabDropdown({
             className="shrink-0 text-muted-foreground"
           />
         )}
-        <span className="truncate" dir="auto">
+        <span className="min-w-0 truncate" dir="auto">
           {activeTitle}
         </span>
         {tabs.length > 1 && (
@@ -1410,26 +1410,22 @@ function BrowserEmbeddedHeader({
       data-browser-toolbar
       className={cn(
         "@container/browser-header relative z-10 grid shrink-0 grid-cols-[minmax(0,1fr)_auto] border-b border-divider bg-background",
-        "group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:h-(--panel-header-height)",
-        "group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:grid-cols-[auto_minmax(0,1fr)_auto]",
-        "group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:items-center",
-        "group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:gap-1",
-        "group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:px-2",
+        "group-has-[[data-panel-tab-row]]/panel-frame:@[48rem]/browser-header:h-(--panel-header-height)",
+        "group-has-[[data-panel-tab-row]]/panel-frame:@[48rem]/browser-header:grid-cols-[minmax(0,auto)_minmax(14rem,1fr)_auto]",
+        "group-has-[[data-panel-tab-row]]/panel-frame:@[48rem]/browser-header:items-center",
+        "group-has-[[data-panel-tab-row]]/panel-frame:@[48rem]/browser-header:gap-1",
+        "group-has-[[data-panel-tab-row]]/panel-frame:@[48rem]/browser-header:px-2",
       )}
     >
       <div
         ref={tabsRef}
         className={cn(
           "col-start-1 row-start-1 flex h-(--panel-header-height) min-w-0 items-center border-b border-divider pr-1 pl-2 mac-window:[app-region:drag] mac-control:[app-region:no-drag]",
-          "group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:h-auto group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:max-w-48 group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:border-b-0 group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:px-0",
+          "group-has-[[data-panel-tab-row]]/panel-frame:@[48rem]/browser-header:h-auto group-has-[[data-panel-tab-row]]/panel-frame:@[48rem]/browser-header:max-w-52 group-has-[[data-panel-tab-row]]/panel-frame:@[48rem]/browser-header:border-b-0 group-has-[[data-panel-tab-row]]/panel-frame:@[48rem]/browser-header:px-0",
         )}
       >
-        <span className="flex shrink-0 items-center gap-1.5 px-2 text-sm text-muted-foreground group-has-[[data-panel-tab-row]]/panel-frame:hidden">
-          <Globe
-            size={16}
-            aria-hidden
-            className="shrink-0 @max-sm/browser-header:hidden"
-          />
+        <span className="hidden min-w-0 shrink items-center gap-1.5 px-2 text-sm text-muted-foreground group-not-has-[[data-panel-tab-row]]/panel-frame:@xl/browser-header:flex">
+          <Globe size={16} aria-hidden className="shrink-0" />
           <span className="truncate">
             {t(($) => {
               return $.browserSession.title;
@@ -1438,7 +1434,7 @@ function BrowserEmbeddedHeader({
         </span>
         <span
           aria-hidden
-          className="text-muted-foreground group-has-[[data-panel-tab-row]]/panel-frame:hidden"
+          className="hidden shrink-0 text-muted-foreground group-not-has-[[data-panel-tab-row]]/panel-frame:@xl/browser-header:inline"
         >
           /
         </span>
@@ -1449,7 +1445,7 @@ function BrowserEmbeddedHeader({
           onSelect={onSelect}
           onCreate={onCreate}
         />
-        <PanelSeparator className="hidden group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:inline-block" />
+        <PanelSeparator className="hidden group-has-[[data-panel-tab-row]]/panel-frame:@[48rem]/browser-header:inline-block" />
       </div>
       <BrowserNavigation
         embedded
@@ -1460,7 +1456,7 @@ function BrowserEmbeddedHeader({
         ref={actionsRef}
         className={cn(
           "col-start-2 row-start-1 flex h-(--panel-header-height) shrink-0 items-center gap-1 border-b border-divider pr-2 pl-1 mac-window:[app-region:drag] mac-control:[app-region:no-drag]",
-          "group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:col-start-3 group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:h-auto group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:border-b-0 group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:px-0",
+          "group-has-[[data-panel-tab-row]]/panel-frame:@[48rem]/browser-header:col-start-3 group-has-[[data-panel-tab-row]]/panel-frame:@[48rem]/browser-header:h-auto group-has-[[data-panel-tab-row]]/panel-frame:@[48rem]/browser-header:border-b-0 group-has-[[data-panel-tab-row]]/panel-frame:@[48rem]/browser-header:px-0",
         )}
       >
         {presence}
