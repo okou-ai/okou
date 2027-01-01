@@ -1544,6 +1544,75 @@ struct PreparedReuseSigs {
     basis_ranges: Vec<Option<Range<usize>>>,
 }
 
+impl PreparedReuseSigs {
+    async fn send(
+        mut self,
+        writer: &mut (impl AsyncWrite + Unpin),
+        compressor: &mut Option<zstd::bulk::Compressor<'static>>,
+    ) -> files::Result<Self> {
+        let raw = std::mem::take(&mut self.raw_sigs);
+        delta::write_signature_frame(writer, &raw, compressor).await?;
+        Ok(self)
+    }
+}
+
+// Send whichever reply is ready first. Only a signature sent while publication
+// is still in progress leaves a receipt to send alongside the next payload.
+async fn start_packed_reuse<P>(
+    writer: &mut (impl AsyncWrite + Unpin),
+    mut publish: P,
+    scan: impl Future<Output = Result<PreparedReuseSigs, TransferError>>,
+    compressor: &mut Option<zstd::bulk::Compressor<'static>>,
+) -> Result<(PreparedReuseSigs, Option<P>), TransferError>
+where
+    P: Future<Output = files::Result<()>> + Unpin,
+{
+    tokio::pin!(scan);
+    let prepared = tokio::select! {
+        biased;
+        result = &mut publish => {
+            result?;
+            // Keep watching for disconnects during the write. A failed scan
+            // must not interrupt the receipt for an authorized publication.
+            let ((), prepared) = tokio::try_join!(
+                frame::write_json(writer, &stream::COMMITTED),
+                async { Ok(scan.await) }
+            )?;
+            return Ok((prepared?.send(writer, compressor).await?, None));
+        }
+        result = &mut scan => result,
+    };
+
+    // Keep publishing if the peer stops reading. Finish a started signature
+    // frame before reporting a publication failure on the same stream.
+    let prepared = match prepared {
+        Ok(sigs) => {
+            let send = sigs.send(writer, compressor);
+            tokio::pin!(send);
+            tokio::select! {
+                result = &mut publish => {
+                    let sent = send.await;
+                    result?;
+                    Ok(sent?)
+                }
+                sent = &mut send => match sent {
+                    Ok(sigs) => return Ok((sigs, Some(publish))),
+                    Err(err) => {
+                        publish.await?;
+                        return Err(err.into());
+                    }
+                }
+            }
+        }
+        Err(err) => {
+            publish.await?;
+            Err(err)
+        }
+    };
+    frame::write_json(writer, &stream::COMMITTED).await?;
+    Ok((prepared?, None))
+}
+
 async fn scan_packed_reuse_sigs(
     io: &mut (impl AsyncRead + Unpin),
     batch: &[CopyFile],
@@ -2250,9 +2319,9 @@ impl Prepared {
                             }
                         }
                     } else if has_reuse {
-                        let prepared =
-                            scan_packed_reuse_sigs(io, &batch, budget, basis_cache).await?;
-                        delta::write_signature_frame(io, &prepared.raw_sigs, sig_compressor)
+                        let prepared = scan_packed_reuse_sigs(io, &batch, budget, basis_cache)
+                            .await?
+                            .send(io, sig_compressor)
                             .await?;
                         let (raw_len, wire_len) =
                             delta::read_packed_reuse_wire(io, decoder).await?;
@@ -2335,63 +2404,25 @@ impl Prepared {
                     let publish = async {
                         commit.publish(caches, stats).await?;
                         writing.store(false, Ordering::Relaxed);
-                        Ok::<_, TransferError>(())
-                    };
-                    tokio::pin!(publish);
-
-                    // Until we send the signature the sender must wait. Stop the
-                    // scan on disconnect without cancelling the authorized commit.
-                    let (mut prepared, mut pending) = {
-                        let scan =
-                            scan_packed_reuse_sigs(io, &next_batch, reuse_budget(), basis_cache);
-                        tokio::pin!(scan);
-                        tokio::select! {
-                            result = &mut publish => {
-                                result?;
-                                (scan.await, None)
-                            }
-                            result = &mut scan => (result, Some(publish)),
-                        }
-                    };
-                    let sent = if let Ok(sigs) = &mut prepared {
-                        let raw = std::mem::take(&mut sigs.raw_sigs);
-                        let send = delta::write_signature_frame(io, &raw, sig_compressor);
-                        if let Some(publish) = pending.as_mut() {
-                            // A stalled reader must not stall the authorized commit
-                            // or pin its descriptor lease. Finish a started frame
-                            // before reporting a publication failure on this stream.
-                            tokio::pin!(send);
-                            tokio::select! {
-                                result = publish => {
-                                    pending = None;
-                                    let sent = send.await;
-                                    result?;
-                                    sent
-                                }
-                                sent = &mut send => sent,
-                            }
-                        } else {
-                            send.await
-                        }
-                    } else {
                         Ok(())
                     };
-                    let finish = async {
-                        if let Some(publish) = pending {
-                            publish.await?;
-                        }
-                        Ok::<_, TransferError>(())
-                    };
-                    if let Err(err) = sent {
-                        finish.await?;
-                        return Err(err.into());
-                    }
-
-                    // A failed scan or payload must not supersede the earlier
-                    // receipt. Read ahead only after the signature frame is sent.
+                    tokio::pin!(publish);
                     let (mut reader, mut writer) = tokio::io::split(&mut *io);
+                    let (prepared, pending) = start_packed_reuse(
+                        &mut writer,
+                        publish,
+                        scan_packed_reuse_sigs(
+                            &mut reader,
+                            &next_batch,
+                            reuse_budget(),
+                            basis_cache,
+                        ),
+                        sig_compressor,
+                    )
+                    .await?;
+
+                    // A failed payload must not supersede the earlier receipt.
                     let receive = async {
-                        let prepared = prepared?;
                         let (raw_len, wire_len) =
                             delta::read_packed_reuse_wire(&mut reader, decoder).await?;
                         let (ops, used_cache) = apply_packed_reuse(
@@ -2407,8 +2438,10 @@ impl Prepared {
                     };
                     let ((), received) = tokio::try_join!(
                         async {
-                            finish.await?;
-                            frame::write_json(&mut writer, &stream::COMMITTED).await?;
+                            if let Some(publish) = pending {
+                                publish.await?;
+                                frame::write_json(&mut writer, &stream::COMMITTED).await?;
+                            }
                             Ok::<_, TransferError>(())
                         },
                         async { Ok::<_, TransferError>(receive.await) }
@@ -2965,6 +2998,51 @@ pub(super) async fn tree(
 mod tests {
     use super::*;
     use std::time::UNIX_EPOCH;
+
+    #[tokio::test]
+    async fn packed_reuse_acknowledges_publication_before_a_slow_scan_finishes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("next");
+        let data = b"basis";
+        fs::write(&path, data).unwrap();
+        let old = statat(CWD, &path, AtFlags::SYMLINK_NOFOLLOW).unwrap();
+        let (mut peer, mut writer) = tokio::io::duplex(64);
+        let started = tokio::sync::Notify::new();
+        let resume = tokio::sync::Notify::new();
+        let publish = async {
+            started.notified().await;
+            Ok(())
+        };
+        tokio::pin!(publish);
+        let scan = async {
+            started.notify_one();
+            resume.notified().await;
+            let specs = vec![(path, old, data.len() as u64)];
+            Ok(prepare_packed_reuse_sigs(specs, ReuseBudget(1), Vec::new()).await?)
+        };
+        let sender = async {
+            assert_eq!(
+                frame::read_json::<String>(&mut peer).await.unwrap(),
+                stream::COMMITTED
+            );
+            resume.notify_one();
+            let raw = delta::read_signature_frame(&mut peer, &mut None)
+                .await
+                .unwrap();
+            let sig = delta::Signature::decode_from(&mut raw.as_slice()).unwrap();
+            assert!(sig.matches_whole(data.len() as u64, &delta::sha256_bytes(data)));
+        };
+        let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            let mut compressor = None;
+            tokio::join!(
+                start_packed_reuse(&mut writer, publish, scan, &mut compressor),
+                sender
+            )
+        })
+        .await
+        .expect("the receipt must not depend on the next signature");
+        assert!(result.unwrap().1.is_none());
+    }
 
     fn attrs() -> FileAttributes {
         FileAttributes {

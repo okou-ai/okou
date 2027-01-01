@@ -1154,10 +1154,11 @@ starts with a one-byte tag. All integers are big-endian.
 Before each delta payload, the receiver sends one length-prefixed signature
 frame using the tunnel's `[frame_len: u32][body]` framing: a signature body is
 `[raw_len: u32][wire]` (1 B to 2.5 MiB raw, Zstd-compressed when smaller; because
-`raw_len <= 2.5 MiB`, its first byte is always `0x00`), whereas a receiver failure
-sends the standard JSON failure receipt (`{"failed":{"code":"…","message":"…"}}`,
-first byte `{`) and an aborted reuse prefetch sends `"committed"` (first byte
-`"`). Closing the stream during signature computation cancels the scan.
+`raw_len <= 2.5 MiB`, its first byte is always `0x00`). A receiver failure uses the
+standard JSON failure receipt (`{"failed":{"code":"…","message":"…"}}`, first
+byte `{`). During packed reuse the previous batch's `"committed"` receipt (first
+byte `"`) can arrive before the signature. Closing the stream during signature
+computation cancels the scan.
 The sender validates each signature against the offered size and cost rule.
 
 Delta instructions use two opcodes:
@@ -1369,20 +1370,24 @@ file over 8 MiB, packed for batches up to 8 MiB).
 
 Recheck source versions, then send `"commit"` to authorize publication.
 Wait for `"committed"` before sending the next commit. While waiting, the
-sender can start writing one more length-prefixed pure-`copy` block, and for a
-following packed (`<= 8 MiB`) `reuse` batch the receiver can send that next
-batch's signature frame (first byte `0x00`) before `"committed"` (first byte
-`"`) while publishing the current batch so the sender can encode and start
-writing the packed reuse payload while awaiting `"committed"` (streaming
-`> 8 MiB` reuse batches remain unpipelined). After sending the current commit,
-the sender can read one such packed batch and compute its source SHA-256
-digests while the receiver prepares signatures. The sender still rechecks
-the source versions before committing that batch. The receiver can decode
-or buffer the next block while publishing the previous one. A blocked signature
-write must not prevent local publication of the authorized batch. Neither
-endpoint may discard the earlier outcome because the next block failed. At the last
-commit the sender can instead stream
-the entire following manifest window. Keep reading failures during writes.
+sender can start writing one more length-prefixed pure-`copy` block. For
+a following packed (`<= 8 MiB`) `reuse` batch, the receiver prepares the
+next signature while publishing the current batch. The sender can read and
+hash one batch ahead while waiting for that signature in either reply order.
+
+- If publication finishes first, send `"committed"` immediately. Send the
+  signature or report the next batch's failure when the scan finishes.
+- If signatures are ready first, send the signature frame. The sender can
+  encode and start writing the next payload before `"committed"` arrives.
+  Keep publishing even if the signature write blocks. Finish a started
+  frame before sending the receipt or a publication failure.
+
+The receiver can decode or buffer the next block while publishing the previous
+one. Neither endpoint may discard the earlier outcome because the next block
+failed. The sender still rechecks source versions before each commit. Streaming
+`reuse` batches over 8 MiB remain unpipelined. At the last commit the sender
+can instead stream the entire following manifest window. Keep reading failures
+during writes.
 
 Check skipped versions on both ends at the first commit of a window, before
 any replacements. The receiver holds a decoded block in memory until commit.

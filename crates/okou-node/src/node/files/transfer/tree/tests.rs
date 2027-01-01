@@ -848,7 +848,8 @@ async fn blocked_reuse_signature_allows_the_previous_commit_to_finish() {
         peer.write_u32(encoded.len() as u32).await.unwrap();
         peer.write_all(&encoded).await.unwrap();
         frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
-        assert!(peer.read_u32().await.unwrap() > 16);
+        let len = peer.read_u32().await.unwrap();
+        assert!(len > 16);
         let path = dst.path().join("first");
         assert!(!path.exists());
         drop(lease);
@@ -856,6 +857,20 @@ async fn blocked_reuse_signature_allows_the_previous_commit_to_finish() {
             FD_POOL.notify.notified().await;
         }
         assert_eq!(fs::read(path).unwrap(), first);
+
+        // The receipt must follow the entire frame, even if the publication
+        // finished while the peer was stalled in the middle of it.
+        let prefix = len.to_be_bytes();
+        let mut stream = prefix.as_slice().chain(&mut peer);
+        let raw = delta::read_signature_frame(&mut stream, &mut None)
+            .await
+            .unwrap();
+        let sig = delta::Signature::decode_from(&mut raw.as_slice()).unwrap();
+        assert_eq!(sig.basis_size(), size);
+        assert_eq!(
+            frame::read_json::<String>(&mut peer).await.unwrap(),
+            stream::COMMITTED
+        );
         drop(peer);
     };
     let (result, ()) = tokio::join!(
@@ -4540,8 +4555,17 @@ async fn tree_reuse_disconnect_during_prefetch_preserves_the_previous_commit() {
                     "sent a prefetched signature after the sender disconnected"
                 );
             } else {
-                // The frame cannot fit, so disconnect while it is being written.
-                assert!(peer.read_u32().await.unwrap() > 16);
+                // The receipt can precede the signature. Disconnect after
+                // reading only the length of the blocked signature frame.
+                let mut len = peer.read_u32().await.unwrap();
+                let receipt = serde_json::to_vec(stream::COMMITTED).unwrap();
+                if len as usize == receipt.len() {
+                    let mut bytes = vec![0; receipt.len()];
+                    peer.read_exact(&mut bytes).await.unwrap();
+                    assert_eq!(bytes, receipt);
+                    len = peer.read_u32().await.unwrap();
+                }
+                assert!(len > 16);
             }
             drop(peer);
         };
@@ -4567,6 +4591,7 @@ async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
         RejectCommitAndChangeSource,
         RejectSignature,
         CommittedBeforeSignature,
+        CommittedAndChangeSource,
     }
 
     // Force two batches in one window. Both files match the basis in either scan order.
@@ -4582,6 +4607,7 @@ async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
         Case::RejectCommitAndChangeSource,
         Case::RejectSignature,
         Case::CommittedBeforeSignature,
+        Case::CommittedAndChangeSource,
     ] {
         let tmp = tempfile::tempdir().unwrap();
         let src = tmp.path().to_owned();
@@ -4590,7 +4616,10 @@ async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
         let (mut peer, io) = duplex(64 * 1024);
         let mock_receiver = async {
             let entries = read_manifest(&mut peer).await.unwrap();
-            if matches!(case, Case::RejectCommitAndChangeSource) {
+            if matches!(
+                case,
+                Case::RejectCommitAndChangeSource | Case::CommittedAndChangeSource
+            ) {
                 let Some(Entry::File(next, _)) = entries.get(2) else {
                     panic!("expected the second file");
                 };
@@ -4612,7 +4641,12 @@ async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
                 frame::read_json::<String>(&mut peer).await.unwrap(),
                 stream::COMMIT
             );
-            if matches!(case, Case::RejectSignature | Case::CommittedBeforeSignature) {
+            if matches!(
+                case,
+                Case::RejectSignature
+                    | Case::CommittedBeforeSignature
+                    | Case::CommittedAndChangeSource
+            ) {
                 frame::write_json(&mut peer, &stream::COMMITTED)
                     .await
                     .unwrap();
@@ -4632,6 +4666,12 @@ async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
                     frame::write_json(&mut peer, &json!({"failed": {"code": "conflict"}}))
                         .await
                         .unwrap();
+                    return;
+                }
+                Case::CommittedAndChangeSource => {
+                    // Withhold the signature. A failed prefetch after the
+                    // receipt should close the stream without waiting for it.
+                    assert_eq!(peer.read(&mut [0]).await.unwrap(), 0);
                     return;
                 }
                 Case::CommittedBeforeSignature => {
@@ -4682,7 +4722,9 @@ async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
                 continue;
             }
             Case::RejectBeforeSignature | Case::RejectCommitAndChangeSource => "insufficient_space",
-            Case::RejectCommit | Case::RejectSignature => "version_mismatch",
+            Case::RejectCommit | Case::RejectSignature | Case::CommittedAndChangeSource => {
+                "version_mismatch"
+            }
         };
         assert!(
             matches!(&sent, Err(TransferError::Rejected(msg)) if msg.contains(expected)),
@@ -4810,17 +4852,25 @@ async fn tree_reuse_pipelining_fault_injection_preserves_commit_and_avoids_deadl
             peer.write_u32(body0.len() as u32).await.unwrap();
             peer.write_all(&body0).await.unwrap();
             frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
-            // Receiver pipelines batch 1: read sig_1, then read COMMITTED_0, then drop peer
-            // (simulating sender aborting after prepare_reuse_packed(1) sees source changed).
+            // Abort after both replies, regardless of which finished first.
             let mut dec = None;
-            let sig_reply = delta::read_signature_frame_or_receipt(&mut peer, &mut dec)
+            match delta::read_signature_frame_or_receipt(&mut peer, &mut dec)
                 .await
-                .unwrap();
-            assert!(matches!(sig_reply, delta::SignatureOrReceipt::Signature(_)));
-            assert_eq!(
-                frame::read_json::<String>(&mut peer).await.unwrap(),
-                stream::COMMITTED
-            );
+                .unwrap()
+            {
+                delta::SignatureOrReceipt::Committed => {
+                    delta::read_signature_frame(&mut peer, &mut dec)
+                        .await
+                        .unwrap();
+                }
+                delta::SignatureOrReceipt::Signature(_) => {
+                    assert_eq!(
+                        frame::read_json::<String>(&mut peer).await.unwrap(),
+                        stream::COMMITTED
+                    );
+                }
+                delta::SignatureOrReceipt::Failure(msg) => panic!("{msg}"),
+            }
             drop(peer);
         };
         let (received, ()) = tokio::time::timeout(Duration::from_secs(10), async {

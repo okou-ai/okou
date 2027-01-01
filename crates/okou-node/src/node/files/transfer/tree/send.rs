@@ -1453,18 +1453,25 @@ async fn commit_then_reuse<W: AsyncWrite + Unpin>(
             }
         }
     };
-    let prepare = async move |raw: Vec<u8>, scratch: BlockScratch| {
-        let input = match loaded {
-            Some(result) => result?,
-            None => load.await?,
-        };
+    let input = async {
+        match loaded {
+            Some(result) => result,
+            None => load.await,
+        }
+        .map_err(TransferError::from)
+    };
+    let prepare = async move |input: PackedInput, raw: Vec<u8>, scratch: BlockScratch| {
         let sigs = decode_batch_sigs(&input.batch, &raw)?;
         Block::prepare_reuse_packed(input, sigs, next_size, scratch).await
     };
     let Some(raw_sigs) = raw_sigs else {
-        // The peer committed before sending signatures. Reuse the same source read.
-        let raw = delta::read_signature_frame(&mut reader, &mut scratch.decompressor).await?;
-        return prepare(raw, scratch).await;
+        // The previous outcome is known. Keep reading the source while waiting
+        // for signatures and let either side abort the next batch on error.
+        let (raw, input) = tokio::try_join!(
+            delta::read_signature_frame(&mut reader, &mut scratch.decompressor),
+            input
+        )?;
+        return prepare(input, raw, scratch).await;
     };
     let receipt = async move {
         let result = frame::read_json::<stream::Receipt>(&mut reader).await;
@@ -1474,7 +1481,7 @@ async fn commit_then_reuse<W: AsyncWrite + Unpin>(
     let acknowledged = tokio::sync::Notify::new();
     let stop = acknowledged.notified();
     let write = async {
-        let (mut ready, scratch) = prepare(raw_sigs, scratch).await?;
+        let (mut ready, scratch) = prepare(input.await?, raw_sigs, scratch).await?;
         if let BlockData::Packed(data) = &mut ready.data {
             tokio::select! {
                 biased;

@@ -761,8 +761,8 @@ pub(super) enum SignatureOrReceipt {
     Failure(String),
 }
 
-/// Read one signature frame, `"committed"` receipt (when pipelining aborted reuse
-/// prefetch), or `Receipt::Failure` JSON frame sent by the receiver.
+/// Read a packed signature, the previous batch's receipt if it finished
+/// first, or a failure from the receiver.
 pub(super) async fn read_signature_frame_or_receipt(
     reader: &mut (impl AsyncRead + Unpin),
     decompressor: &mut Option<zstd::bulk::Decompressor<'static>>,
