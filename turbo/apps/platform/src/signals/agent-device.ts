@@ -255,10 +255,7 @@ export function createAgentDeviceSignals({
         signal,
       );
     } else {
-      // Rollout fallback (surface: new web/app -> old API): older API snapshots
-      // omit presence (`undefined`). Remove after API versions omitting presence
-      // are no longer serving or retained for production rollback.
-      set(onPresence$, presence === undefined, signal);
+      set(onPresence$, false, signal);
     }
   });
   const reconcile$ = command(({ get, set }, name: string) => {

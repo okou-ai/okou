@@ -110,7 +110,7 @@ class SavedComputers(
 
     internal suspend fun clear() {
         // Finish an accepted eviction even if the screen closes while waiting for the file lock.
-        // The lease still checks ownership. A cancelled sync must not proceed to list devices.
+        // The lease still checks ownership.
         withContext(NonCancellable) { lock.withLock { write(null) } }
         currentCoroutineContext().ensureActive()
     }
@@ -140,50 +140,43 @@ class SavedComputers(
         authorized: () -> Boolean,
         publish: (List<SavedComputer>) -> Unit,
     ): List<RemoteDeviceItem>? {
-        try {
-            while (true) {
-                val (readRevision, saved) =
-                    lock.withLock {
-                        val page = load()
-                        if (page != null) publish(page.titles())
-                        revision to page
-                    }
-                // The frontier producer needs cachedCursor() before it can release this reader.
-                val decision = frontier?.takeDevices()
-                if (
-                    decision?.action == SyncFrontierStreamAction.UPTODATE &&
-                        saved != null &&
-                        saved.upserts.isEmpty()
-                ) {
-                    // The cursor covers only owned devices. The caller still needs live shares.
-                    return null
-                }
-                var checkpoint = saved
-                var page: RemoteDeviceSyncPage
-                var next: RemoteDeviceSyncPage
-                do {
-                    page = service.syncComputers(checkpoint?.throughSeq) ?: return null
-                    currentCoroutineContext().ensureActive()
-                    if (!authorized()) throw CancellationException()
-                    next = page.applyChanges(checkpoint)
-                    checkpoint = next
-                } while (page.more)
-                val complete = next.forStorage()
-                val rows = complete.titles()
+        while (true) {
+            val (readRevision, saved) =
                 lock.withLock {
-                    // A picker read that crossed a confirmation must replay the corrected snapshot.
-                    if (revision != readRevision) continue
-                    if (complete != saved) write(complete)
-                    publish(rows)
+                    val page = load()
+                    if (page != null) publish(page.titles())
+                    revision to page
                 }
-                return page.live?.devicesFor(rows)
+            // The frontier producer needs cachedCursor() before it can release this reader.
+            val decision = frontier?.takeDevices()
+            if (
+                decision?.action == SyncFrontierStreamAction.UPTODATE &&
+                    saved != null &&
+                    saved.upserts.isEmpty()
+            ) {
+                // The cursor covers only owned devices. The caller still needs live shares.
+                return null
             }
-        } catch (error: ApiFailure.Http) {
-            if (error.status != 404) throw error
-            currentCoroutineContext().ensureActive()
-            publish(emptyList())
-            clear()
-            return null
+            var checkpoint = saved
+            var page: RemoteDeviceSyncPage
+            var next: RemoteDeviceSyncPage
+            do {
+                page = service.syncComputers(checkpoint?.throughSeq) ?: return null
+                currentCoroutineContext().ensureActive()
+                if (!authorized()) throw CancellationException()
+                next = page.applyChanges(checkpoint)
+                checkpoint = next
+            } while (page.more)
+            val live = page.live ?: throw ApiFailure.IncompatibleResponse()
+            val complete = next.forStorage()
+            val rows = complete.titles()
+            lock.withLock {
+                // A picker read that crossed a confirmation must replay the corrected snapshot.
+                if (revision != readRevision) continue
+                if (complete != saved) write(complete)
+                publish(rows)
+            }
+            return live.devicesFor(rows)
         }
     }
 }

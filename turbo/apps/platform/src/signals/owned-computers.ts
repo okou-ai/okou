@@ -1,6 +1,5 @@
 import type { SyncFrontierStream } from "@okouai/api-contracts/contracts/sync-frontier";
 import { panelRouter, syncRoutePanel$ } from "./route.ts";
-import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import { command, computed, state, type Command } from "ccstate";
 import { remoteDeviceSyncContract } from "@okouai/api-contracts/client/remote-device-sync";
 import type { RemoteDevicePage } from "@okouai/api-contracts/contracts/remote-device-sync";
@@ -241,14 +240,13 @@ const refresh$ = command(async ({ get, set }, signal: AbortSignal) => {
   const { owner, cache } = ready;
   const client = get(apiClient$)(remoteDeviceSyncContract);
   let checkpoint = owner.snapshot;
-  let liveParam: "owned" | "1" = "owned";
   for (;;) {
     const response = await accept(
       client.read({
-        query: { since: checkpoint?.throughSeq, live: liveParam },
+        query: { since: checkpoint?.throughSeq, live: "owned" },
         fetchOptions: { signal },
       }),
-      liveParam === "owned" ? [200, 400, 401, 403, 404] : [200, 401, 403, 404],
+      [200, 401, 403],
       signal,
       { showErrorToast: false },
     );
@@ -256,24 +254,21 @@ const refresh$ = command(async ({ get, set }, signal: AbortSignal) => {
     if (get(active$) !== owner) {
       return [];
     }
-    // Rollout fallback (surface: new web/app -> old API): older API versions
-    // validate live as /^1$/ and return 400 for live=owned. Remove once older
-    // API builds are excluded from rollback.
-    if (response.status === 400 && liveParam === "owned") {
-      liveParam = "1";
-      continue;
-    }
     if (response.status !== 200) {
       set(current$, { ...owner, snapshot: undefined });
       await cache.retire();
       signal.throwIfAborted();
-      // A rolled-back API can return 404 for sync while still serving the directory.
-      return response.status === 404 ? undefined : [];
+      return [];
     }
     const page = response.body;
     checkpoint = replay(owner, checkpoint, page);
     if (page.more) {
       continue;
+    }
+    if (!page.live) {
+      throw new Error(
+        "Missing live access on the final personal computer directory page",
+      );
     }
     // A grant, connection or share may change without a personal event.
     let snapshot = owner.snapshot;
@@ -285,7 +280,7 @@ const refresh$ = command(async ({ get, set }, signal: AbortSignal) => {
       }
       set(current$, { ...owner, snapshot });
     }
-    return page.live ? joinOwnedComputers(snapshot, page.live) : undefined;
+    return joinOwnedComputers(snapshot, page.live);
   }
 });
 
@@ -298,22 +293,8 @@ const refreshNode$ = command(({ get, set }) => {
 
 const readDirectory$ = command(async ({ get, set }, parent: AbortSignal) => {
   const signal = set(supersede$, parent);
-  let devices = await set(refresh$, signal);
+  const devices = await set(refresh$, signal);
   signal.throwIfAborted();
-  if (!devices) {
-    // API 3.142.0 can gate sync (404). Pre-live pages also need current grants.
-    const { body } = await accept(
-      get(apiClient$)(remoteDevicesContract).list({ fetchOptions: { signal } }),
-      [200],
-      signal,
-    );
-    signal.throwIfAborted();
-    devices = body.devices
-      .filter((device) => {
-        return !device.sharedWithMe;
-      })
-      .map(readDirectoryItem);
-  }
   const owner = get(active$);
   if (owner) {
     set(notifyOwnedComputers$, owner.key, devices);

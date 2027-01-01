@@ -1,7 +1,4 @@
-import {
-  appDeviceTransforms,
-  projectDeviceTransforms,
-} from "@okouai/api-contracts/client-transforms/device-workspace";
+import { projectDeviceTransforms } from "@okouai/api-contracts/client-transforms/device-workspace";
 import { command, computed } from "ccstate";
 import { and, asc, eq, gt } from "drizzle-orm";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
@@ -366,7 +363,7 @@ export const projectRoutes: readonly RouteEntry[] = [
   },
   {
     route: projectsContract.events,
-    responseTransforms: [...projectDeviceTransforms, ...appDeviceTransforms],
+    responseTransforms: projectDeviceTransforms,
     handler: authRoute(projectReadAuth, events$),
   },
   {

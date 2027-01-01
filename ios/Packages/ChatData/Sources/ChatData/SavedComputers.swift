@@ -140,12 +140,13 @@ extension ChatSync {
       try Task.checkCancellation()
       let next = try ComputerCheckpoint.applying(page, to: checkpoint, for: member)
       if !page.more {
+        guard let live = page.live else { throw APIClientError.invalidResponse }
         if page.reset || saved?.throughSeq != next.throughSeq {
           try await cache?.saveComputers(next)
           try Task.checkCancellation()
           try await publish(next.computers)
         }
-        return page.live?.devices(for: next.rows)
+        return live.devices(for: next.rows)
       }
       checkpoint = next
     }

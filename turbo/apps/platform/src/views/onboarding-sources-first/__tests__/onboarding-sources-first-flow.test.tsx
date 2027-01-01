@@ -411,12 +411,6 @@ test("onboarding-sources-first-flow-009 the invited member receives the delayed 
               prompt,
               kind: "task",
               outcome: "Decide which replies to send",
-              profile: {
-                overview: "Marketing",
-                professionalIdentity: [],
-                communicationStyle: [],
-                priorities: [],
-              },
             },
           }
         : { jobId, status: "running" },

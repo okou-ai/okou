@@ -6,6 +6,7 @@ import ai.okou.android.RenameForm
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isAuthorizationLostFailure
+import ai.okou.android.api.isAuthorizationLostOrNotFound
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.retryUnexecutedWrite
@@ -248,7 +249,7 @@ class RemoteDeviceDirectoryModel(
             } ?: service.listDevices()
         } catch (error: ApiFailure) {
             coroutineContext.ensureActive()
-            if (error.isAuthorizationLostFailure() && authorized()) {
+            if (error.isAuthorizationLostOrNotFound() && authorized()) {
                 // Either endpoint can deny a picker read while the catalog is closed.
                 retireEditor(clearMembers = true)
                 releasesRead.cancel()

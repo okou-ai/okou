@@ -28,10 +28,6 @@ import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifac
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
 import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom-connectors";
 import {
-  computerUseHostsContract,
-  computerUseHostSchema,
-} from "@okouai/api-contracts/contracts/computer-use";
-import {
   remoteDevicesContract,
   type RemoteDeviceWireItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
@@ -1118,6 +1114,7 @@ test("A device panel survives sidebar changes, then yields to a file without nav
 
 async function openDeviceUpdates() {
   const page = workspacePage(threadPath + "?sb_type=devices");
+  const clientId = "test-user-123";
   const devices = [
     "Build Mac",
     "Linux",
@@ -1128,6 +1125,11 @@ async function openDeviceUpdates() {
     "Shared",
   ].map((displayName, index) => {
     const id = crypto.randomUUID();
+    const channelName = `computer-use-host:${clientId}:org:${id}:first`;
+    context.mocks.ably.setPresenceMembers(
+      channelName,
+      displayName === "Offline" ? [] : [clientId],
+    );
     return {
       id,
       displayName,
@@ -1141,7 +1143,13 @@ async function openDeviceUpdates() {
         supportsRemoteUpdate: displayName !== "Manual",
       },
       connections: [
-        { id, displayName, kind: "desktop" as const, lastSeenAt: null },
+        {
+          id,
+          displayName,
+          kind: "desktop" as const,
+          lastSeenAt: null,
+          presence: { channelName, clientId },
+        },
       ],
     };
   });
@@ -1151,27 +1159,19 @@ async function openDeviceUpdates() {
   context.mocks.api(remoteDevicesContract.releases, ({ respond }) => {
     return respond(200, { desktop: "1.10.0", node: "1.11.0" });
   });
-  const offline = new Set(["Offline"]);
-  context.mocks.api(computerUseHostsContract.get, ({ params, respond }) => {
-    const host = devices.find(({ id }) => {
-      return id === params.hostId;
+  function setOnline(name: string, online: boolean) {
+    const device = devices.find((item) => {
+      return item.displayName === name;
     });
-    const lastSeenAt = "2026-12-14T12:00:00Z";
-    return respond(
-      200,
-      computerUseHostSchema.parse({
-        id: params.hostId,
-        displayName: host?.displayName,
-        status: host && offline.has(host.displayName) ? "offline" : "online",
-        lastSeenAt,
-        createdAt: lastSeenAt,
-        appVersion: host?.software.version,
-        osVersion: "macOS 15",
-        supportedCapabilities: [],
-        permissions: { accessibility: true, screenRecording: true },
-      }),
+    const target = device?.connections[0]?.presence;
+    if (!target) {
+      throw new Error(`Unknown test device: ${name}`);
+    }
+    context.mocks.ably.setPresenceMembers(
+      target.channelName,
+      online ? [clientId] : [],
     );
-  });
+  }
   const requests: unknown[] = [];
   context.mocks.api(remoteDevicesContract.updateMany, ({ body, respond }) => {
     requests.push(body);
@@ -1191,12 +1191,10 @@ async function openDeviceUpdates() {
     devices,
     requests,
     disconnect(name: string) {
-      offline.add(name);
-      context.mocks.ably.trigger("computerUseHostsChanged");
+      setOnline(name, false);
     },
     reconnect(name: string) {
-      offline.delete(name);
-      context.mocks.ably.trigger("computerUseHostsChanged");
+      setOnline(name, true);
     },
   };
 }
