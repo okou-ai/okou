@@ -81,7 +81,6 @@
       "sidebarTitle": "Abrir pela barra lateral",
       "title": "Abrir no painel direito"
     },
-    "panelTabClosed": "«{{title}}» foi fechado",
     "panelTabs": "Abas do painel",
     "pwaNavigation": {
       "back": "Voltar",
@@ -4836,7 +4835,6 @@
     }
   },
   "localAgent": {
-    "agentMissing": "Instale este agente para retomar.",
     "alreadyInstalled": "Já instalou?",
     "blocked": "Aguardando resposta",
     "change": "Alterar",
@@ -4851,7 +4849,6 @@
     "error": "Erro",
     "format": "Comece com uma letra minúscula. Use a-z, números, - ou _. Nomes como t1 são reservados.",
     "history": "Sessões encerradas",
-    "historyHint": "Escolha um computador para ver as sessões anteriores.",
     "home": {
       "all": "Ver tudo",
       "explore": "Explorar recursos",
@@ -4877,12 +4874,8 @@
     "installing": "Instalando…",
     "launchFailed": "Não foi possível abrir a sessão. Verifique o computador, o nome da sessão e a pasta.",
     "name": "Nome da sessão",
-    "noHistory": "Nenhuma sessão anterior neste computador.",
-    "notResumable": "Nenhuma sessão salva para restaurar.",
     "pickComputer": "Escolha onde executar o agente.",
     "resume": "Retomar {{name}}",
-    "resumeAction": "Retomar",
-    "sessionHistory": "Histórico de sessões",
     "setup": "Configurar um agente de programação",
     "start": "Iniciar sessão",
     "title": "Agente",
@@ -5668,6 +5661,7 @@
         }
       },
       "subscription": {
+        "checkAgain": "Verificar novamente",
         "claudeCode": "Claude Code",
         "codex": "Codex",
         "connect": "Conectar {{provider}}",
@@ -6305,6 +6299,7 @@
         "disconnectTitle": "Desconectar {{account}}?",
         "estimatedUsage": "Estimativa até o Codex informar o uso.",
         "globalReset": "Redefinição global",
+        "grokGroup": "Seu plano do Grok",
         "grokTitle": "Grok",
         "loadError": "Não foi possível carregar suas contas.",
         "loadingAccounts": "Carregando contas…",

@@ -18,7 +18,10 @@ import {
   findAction,
   getAction,
 } from "./connector-integrations-test-helpers.ts";
-import { providerGroup } from "./personal-account-settings-fixtures.ts";
+import {
+  antigravityAccount,
+  providerGroup,
+} from "./personal-account-settings-fixtures.ts";
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import { composerModelTrigger } from "./chat-composer-test-helpers.ts";
 
@@ -27,22 +30,6 @@ const browserUrl =
   "https://accounts.google.com/o/oauth2/v2/auth?client_id=agy&state=state-1";
 const redirect =
   "http://localhost:51121/oauth-callback?state=state-1&code=4/0AeaYSHB-code";
-function antigravityAccount(
-  overrides: Partial<ModelProviderResponse> = {},
-): ModelProviderResponse {
-  return {
-    id: "da000062-0000-4000-8000-000000000071",
-    type: "antigravity",
-    framework: "claude-code",
-    accountEmail: "pilot@gmail.com",
-    isActive: true,
-    needsReconnect: false,
-    lastRefreshErrorCode: null,
-    createdAt: "2026-11-25T00:00:00Z",
-    updatedAt: "2026-11-25T00:00:00Z",
-    ...overrides,
-  };
-}
 
 function serveSignIn() {
   const calls = {
@@ -245,7 +232,7 @@ test("closing the dialog ignores an outstanding clipboard read", async () => {
   expect(calls.complete).toStrictEqual([]);
 });
 
-test("closing the dialog cancels the pending sign-in", async () => {
+test("closing before submitting the Google redirect keeps retry available with the account list offline", async () => {
   const calls = serveSignIn();
   await openModels(true);
   const group = await providerGroup("Google AI");
@@ -254,11 +241,21 @@ test("closing the dialog cancels the pending sign-in", async () => {
     name: "Connect your Gemini plan",
   });
   await findAction("link", "Continue with Google", dialog);
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    return respond(500, {
+      error: { code: "INTERNAL_SERVER_ERROR", message: "Accounts unavailable" },
+    });
+  });
   click(getAction("button", "Close", dialog));
   await waitFor(() => {
-    return expect(calls.cancel).toBe(1);
+    expect(calls.cancel).toBe(1);
+    expect(group.button("Connect account")).toBeEnabled();
   });
   expect(dialog).not.toBeInTheDocument();
+  click(group.button("Connect account"));
+  await expect(
+    screen.findByRole("dialog", { name: "Connect your Gemini plan" }),
+  ).resolves.toBeInTheDocument();
 });
 
 test("hides the Google AI group without an account or permission to add one", async () => {
@@ -637,6 +634,7 @@ test("refreshes the Google AI account list when sign-in completion hits a 409 co
 test("closing the dialog while completion is in flight reloads Google AI accounts when the server commits", async () => {
   const completeStarted = context.mocks.deferred<void>();
   const completeRelease = context.mocks.deferred<void>();
+  const cancel = context.mocks.deferred<void>();
   let connected = false;
   const cancelledTokens: string[] = [];
   context.mocks.api(antigravityDeviceAuthContract.start, ({ respond }) => {
@@ -663,8 +661,9 @@ test("closing the dialog while completion is in flight reloads Google AI account
   );
   context.mocks.api(
     antigravityDeviceAuthContract.cancel,
-    ({ body, respond }) => {
+    async ({ body, respond }) => {
       cancelledTokens.push(body.sessionToken);
+      await cancel.promise;
       return respond(200, { status: "cancelled" });
     },
   );
@@ -697,7 +696,8 @@ test("closing the dialog while completion is in flight reloads Google AI account
   await waitFor(() => {
     expect(cancelledTokens).toStrictEqual(["session-inflight-complete"]);
   });
-
+  expect(group.button("Connect account")).toBeDisabled();
+  cancel.resolve();
   completeRelease.resolve();
   const refreshed = await providerGroup("Google AI");
   await expect(

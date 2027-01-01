@@ -81,7 +81,6 @@
       "sidebarTitle": "Ouvrir depuis la barre latérale",
       "title": "Ouvrir dans le panneau de droite"
     },
-    "panelTabClosed": "« {{title}} » a été fermé",
     "panelTabs": "Onglets du panneau",
     "pwaNavigation": {
       "back": "Retour",
@@ -4836,7 +4835,6 @@
     }
   },
   "localAgent": {
-    "agentMissing": "Installez cet agent pour reprendre la session.",
     "alreadyInstalled": "Déjà installé ?",
     "blocked": "Action requise",
     "change": "Changer",
@@ -4851,7 +4849,6 @@
     "error": "Erreur",
     "format": "Commencez par une minuscule. Utilisez a-z, des chiffres, - ou _. Les noms comme t1 sont réservés.",
     "history": "Sessions terminées",
-    "historyHint": "Choisissez un ordinateur pour voir ses sessions précédentes.",
     "home": {
       "all": "Tout voir",
       "explore": "Explorer les fonctions",
@@ -4877,12 +4874,8 @@
     "installing": "Installation…",
     "launchFailed": "Impossible d’ouvrir la session. Vérifiez l’ordinateur, le nom de la session et le dossier.",
     "name": "Nom de la session",
-    "noHistory": "Aucune session précédente sur cet ordinateur.",
-    "notResumable": "Aucune session enregistrée à restaurer.",
     "pickComputer": "Choisissez l’ordinateur où exécuter votre agent.",
     "resume": "Reprendre {{name}}",
-    "resumeAction": "Reprendre",
-    "sessionHistory": "Historique des sessions",
     "setup": "Configurer un agent de programmation",
     "start": "Démarrer la session",
     "title": "Agent",
@@ -5668,6 +5661,7 @@
         }
       },
       "subscription": {
+        "checkAgain": "Vérifier à nouveau",
         "claudeCode": "Claude Code",
         "codex": "Codex",
         "connect": "Connecter {{provider}}",
@@ -6305,6 +6299,7 @@
         "disconnectTitle": "Déconnecter {{account}} ?",
         "estimatedUsage": "Estimation en attendant les données d’utilisation de Codex.",
         "globalReset": "Réinitialisation globale",
+        "grokGroup": "Votre forfait Grok",
         "grokTitle": "Grok",
         "loadError": "Impossible de charger vos comptes.",
         "loadingAccounts": "Chargement des comptes…",

@@ -12,15 +12,18 @@ import {
   findAction,
   getAction,
 } from "./connector-integrations-test-helpers.ts";
-import { providerGroup } from "./personal-account-settings-fixtures.ts";
+import {
+  grokAccount as account,
+  providerGroup,
+} from "./personal-account-settings-fixtures.ts";
 
 const context = testContext();
-const account = Object.freeze({
-  id: "da000062-0000-4000-8000-000000000071",
-  label: "tester@example.com",
-  isActive: true,
-});
 const browserUrl = "https://accounts.x.ai/device";
+const second = Object.freeze({
+  id: "da000062-0000-4000-8000-000000000072",
+  label: "second@example.com",
+  isActive: false,
+});
 function openModels(enabled: boolean) {
   return setupPage({
     context,
@@ -37,15 +40,22 @@ test("grok-sign-in-001 hides Grok without the switch or a connected account", as
 
 test("grok-sign-in-002 shows device instructions until approval, then displays the connected account", async () => {
   const release = context.mocks.deferred<void>();
+  const refresh = context.mocks.deferred<void>();
   const starts: unknown[] = [];
   const completions: string[] = [];
   let connected = false;
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
-    return respond(200, {
-      subscriptions: [],
-      grokAccounts: connected ? [account] : [],
-    });
-  });
+  context.mocks.api(
+    thirdPartySubscriptionsMainContract.list,
+    async ({ respond }) => {
+      if (connected) {
+        await refresh.promise;
+      }
+      return respond(200, {
+        subscriptions: [],
+        grokAccounts: connected ? [account] : [],
+      });
+    },
+  );
   context.mocks.api(grokDeviceAuthContract.start, ({ body, respond }) => {
     starts.push(body);
     return respond(200, {
@@ -90,13 +100,76 @@ test("grok-sign-in-002 shows device instructions until approval, then displays t
   expect(link).toHaveAttribute("href", browserUrl);
   expect(starts).toStrictEqual([{ scope: "personal", mode: "add" }]);
   release.resolve();
+  await screen.findByText("Grok connected");
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  expect(group.button("Connect account")).toBeDisabled();
+  refresh.resolve();
   const linked = await providerGroup("Grok");
   await linked.findByText(account.label);
   expect(linked.getByText("Connected")).toBeInTheDocument();
-  await screen.findByText("Grok connected");
+  expect(linked.queryByText("Connect account")).toBeNull();
   expect(linked.queryByText("No accounts connected.")).toBeNull();
   expect(completions).toStrictEqual(["session", "session"]);
-  expect(dialog).not.toBeInTheDocument();
+});
+
+test("closing Grok after approval keeps Connect disabled through cancellation and account confirmation", async () => {
+  const approved = context.mocks.deferred<void>();
+  const completion = context.mocks.deferred<void>();
+  const cancel = context.mocks.deferred<void>();
+  const refreshing = context.mocks.deferred<void>();
+  const refresh = context.mocks.deferred<void>();
+  context.mocks.api(grokDeviceAuthContract.start, ({ respond }) => {
+    return respond(200, {
+      sessionToken: "approved",
+      browserUrl,
+      verificationCode: "TEST-CODE",
+      expiresIn: 120,
+      interval: 1,
+    });
+  });
+  context.mocks.api(grokDeviceAuthContract.complete, async ({ respond }) => {
+    approved.resolve();
+    await completion.promise;
+    return respond(200, { status: "complete" });
+  });
+  context.mocks.api(grokDeviceAuthContract.cancel, async ({ respond }) => {
+    await cancel.promise;
+    return respond(200, { status: "cancelled" });
+  });
+  context.mocks.api(
+    thirdPartySubscriptionsMainContract.list,
+    async ({ respond }) => {
+      if (!approved.settled()) {
+        return respond(200, { subscriptions: [] });
+      }
+      refreshing.resolve();
+      await refresh.promise;
+      return respond(200, { subscriptions: [], grokAccounts: [account] });
+    },
+  );
+
+  await openModels(true);
+  const group = await providerGroup("Grok");
+  click(group.button("Connect account"));
+  const dialog = await screen.findByRole("dialog", { name: "Connect Grok" });
+  await approved.promise;
+  click(getAction("button", "Close", dialog));
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  completion.resolve();
+  expect(group.button("Connect account")).toBeDisabled();
+  expect(
+    (await providerGroup("Claude")).button("Connect account"),
+  ).toBeEnabled();
+  cancel.resolve();
+  await refreshing.promise;
+  expect(group.button("Connect account")).toBeDisabled();
+  refresh.resolve();
+  await group.findByText(account.label);
+  expect(group.queryByText("Connect account")).toBeNull();
 });
 
 test("grok-sign-in-003 allows reconnect, cancel and removal of an existing identity with the switch off", async () => {
@@ -174,6 +247,79 @@ test("grok-sign-in-003 allows reconnect, cancel and removal of an existing ident
   await waitFor(() => {
     expect(screen.queryByRole("region", { name: "Grok" })).toBeNull();
   });
+});
+
+test("reconnecting a second Grok account works while the first cancellation is pending", async () => {
+  const cancel = context.mocks.deferred<void>();
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    const first = cancel.settled()
+      ? { ...account, label: "updated@example.com" }
+      : account;
+    return respond(200, { subscriptions: [], grokAccounts: [first, second] });
+  });
+  context.mocks.api(grokDeviceAuthContract.start, ({ body, respond }) => {
+    const id = body.modelProviderId;
+    return respond(200, {
+      sessionToken: `session-${id}`,
+      browserUrl,
+      verificationCode: id === second.id ? "SECOND" : "FIRST",
+      expiresIn: 120,
+      interval: 5,
+    });
+  });
+  context.mocks.api(grokDeviceAuthContract.complete, ({ never }) => {
+    return never();
+  });
+  context.mocks.api(grokDeviceAuthContract.cancel, async ({ respond }) => {
+    await cancel.promise;
+    return respond(200, { status: "cancelled" });
+  });
+  await openModels(false);
+  const group = await providerGroup("Grok");
+  async function reconnect(index: number) {
+    click(group.getAllByLabelText("More options")[index]!);
+    click(
+      await within(await screen.findByRole("menu")).findByText("Reconnect"),
+    );
+    return screen.findByRole("dialog", { name: "Reconnect Grok" });
+  }
+  const first = await reconnect(0);
+  await within(first).findByText("FIRST");
+  click(getAction("button", "Close", first));
+  await waitFor(() => {
+    expect(first).not.toBeInTheDocument();
+  });
+  const next = await reconnect(1);
+  await within(next).findByText("SECOND");
+  cancel.resolve();
+  await group.findByText("updated@example.com");
+  expect(within(next).getByText("SECOND")).toBeInTheDocument();
+});
+
+test("closing a failed Grok start keeps the confirmed accounts available for retry", async () => {
+  context.mocks.api(grokDeviceAuthContract.start, ({ respond }) => {
+    return respond(503, {
+      error: { code: "PROVIDER_UNAVAILABLE", message: "Grok unavailable" },
+    });
+  });
+  await openModels(true);
+  const group = await providerGroup("Grok");
+  click(group.button("Connect account"));
+  const dialog = await screen.findByRole("dialog", { name: "Connect Grok" });
+  await within(dialog).findByText("Grok unavailable");
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    return respond(500, {
+      error: { code: "INTERNAL_SERVER_ERROR", message: "Accounts unavailable" },
+    });
+  });
+  click(getAction("button", "Close", dialog));
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  click(group.button("Connect account"));
+  await expect(
+    screen.findByRole("dialog", { name: "Connect Grok" }),
+  ).resolves.toBeInTheDocument();
 });
 
 test("grok-sign-in-004 retries a failed poll with a new sign-in and shows a subsequent denial", async () => {
@@ -276,10 +422,6 @@ test("grok-sign-in-006 shows the same expiry message when the server ends sign-i
 });
 
 test("grok-sign-in-007 switching a linked account confirms the new selection with the switch off", async () => {
-  const second = {
-    id: "da000062-0000-4000-8000-000000000072",
-    label: "second@example.com",
-  };
   let activeId: string = account.id;
   context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
     return respond(200, {

@@ -18,6 +18,7 @@ interface Pending {
   readonly browserUrl: string;
   readonly expiresAtMs: number;
   readonly authorizationCode: string;
+  readonly submitted: boolean;
   readonly errorMessage: string | null;
 }
 
@@ -27,6 +28,7 @@ export type ClaudeCodeDeviceAuthFlowState =
 
 const dialog = createPersonalDeviceDialog<void, Pending, Expired>(
   claudeCodeDeviceAuthContract,
+  "claude-code-oauth-token",
 );
 
 export const claudeCodeDeviceAuthDialogStatePersonal$ = dialog.dialogState$;
@@ -51,6 +53,7 @@ const start$ = command(
       browserUrl: body.browserUrl,
       expiresAtMs: now() + body.expiresIn * 1000,
       authorizationCode: "",
+      submitted: false,
       errorMessage: null,
     });
   },
@@ -59,19 +62,7 @@ const start$ = command(
 export const runClaudeCodeDeviceAuthPersonal$ = command(
   async ({ set }, parentSignal: AbortSignal) => {
     const signal = set(dialog.reset$, parentSignal);
-    // A session can outlive startup. Navigation, replacement and close still
-    // invalidate the account read even if no code was submitted.
-    signal.addEventListener(
-      "abort",
-      () => {
-        set(reloadThirdPartySubscriptions$);
-      },
-      { once: true },
-    );
-    const operation = set(dialog.run$, start$, signal);
-    await operation.finally(() => {
-      set(reloadThirdPartySubscriptions$);
-    });
+    await set(dialog.run$, start$, signal);
   },
 );
 
@@ -102,7 +93,6 @@ export const submitClaudeCodeDeviceAuthPersonal$ = command(
       return false;
     }
     if (current.expiresAtMs <= now()) {
-      set(reloadThirdPartySubscriptions$);
       set(dialog.showFailure$, {
         status: "expired",
         message: i18n.t(($) => {
@@ -123,7 +113,11 @@ export const submitClaudeCodeDeviceAuthPersonal$ = command(
 
     // Editing the code replaces the form, but only a new session replaces its start.
     const session = get(dialog.operation$);
-    set(dialog.showPending$, { ...current, errorMessage: null });
+    set(dialog.showPending$, {
+      ...current,
+      submitted: true,
+      errorMessage: null,
+    });
     const client = get(apiClient$)(claudeCodeDeviceAuthContract);
     const completed = await accept(
       client.complete({

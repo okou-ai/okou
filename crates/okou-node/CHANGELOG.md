@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.60.1](https://github.com/okou-ai/okou/compare/okou-node-v1.60.0...okou-node-v1.60.1) (2027-01-01)
+
+
+### Performance Improvements
+
+* **okou-node:** parallelize packed reuse batches within cpu and fd limits ([#61867](https://github.com/okou-ai/okou/issues/61867)) ([042d33f](https://github.com/okou-ai/okou/commit/042d33f20c690196c549410bb3f64c8ff679ad0a))
+
 ## [1.60.0](https://github.com/okou-ai/okou/compare/okou-node-v1.59.2...okou-node-v1.60.0) (2027-01-01)
 
 

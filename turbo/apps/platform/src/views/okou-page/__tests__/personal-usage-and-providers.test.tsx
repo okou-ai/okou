@@ -667,9 +667,9 @@ test("personal-providers-tab-012 Claude add mode is personal and cancellation re
   expect(request()).toMatchObject({ scope: "personal", mode: "add" });
   click(getAction("button", "Close", dialog));
   await waitFor(() => {
-    return expect(dialog).not.toBeInTheDocument();
+    expect(dialog).not.toBeInTheDocument();
+    expect(area.button("Connect account")).toBeEnabled();
   });
-  expect(area.button("Connect account")).toBeEnabled();
 });
 test("personal-providers-tab-013 submitting the code adds the Pro identity and both usage windows", async () => {
   serveClaudeLogin(context);

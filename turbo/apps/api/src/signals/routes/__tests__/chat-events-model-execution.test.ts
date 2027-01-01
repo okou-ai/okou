@@ -350,16 +350,11 @@ describe("personal Codex subscription native execution", () => {
         OKOU_CODEX_SERVICE_TIER: "fast",
         OKOU_REASONING_EFFORT: "high",
       });
-      expect(execution.secretConnectorMap).toMatchObject({
-        CHATGPT_ACCESS_TOKEN: "codex-oauth-token",
-      });
-      expect(execution.secretConnectorMetadataMap).toMatchObject({
-        CHATGPT_ACCESS_TOKEN: {
-          sourceType: "model-provider",
-          sourceUserId: actor.userId,
-          sourceId: codexAccountSourceId,
-          metadataKey: "codex-oauth-token",
-        },
+      expect(execution.subscriptionUsageIdentity).toStrictEqual({
+        userId: actor.userId,
+        orgId: actor.orgId,
+        providerType: "codex-oauth-token",
+        accountId: codexAccountSourceId,
       });
       expect(execution.billableFirewalls).toStrictEqual([]);
     },
@@ -416,13 +411,11 @@ describe("personal Codex subscription native execution", () => {
         OPENAI_MODEL: "gpt-6-luna",
         CODEX_OAUTH_ACCOUNT_ID: accountId,
       });
-      expect(execution.secretConnectorMetadataMap).toMatchObject({
-        CHATGPT_ACCESS_TOKEN: {
-          sourceType: "model-provider",
-          sourceUserId: actor.userId,
-          sourceId: codex.accountSourceId,
-          metadataKey: "codex-oauth-token",
-        },
+      expect(execution.subscriptionUsageIdentity).toStrictEqual({
+        userId: actor.userId,
+        orgId: actor.orgId,
+        providerType: "codex-oauth-token",
+        accountId: codex.accountSourceId,
       });
       expect(execution.billableFirewalls).toStrictEqual([]);
     },
@@ -1048,9 +1041,9 @@ describe("personal native subscription activation", () => {
       ]);
 
       expect(run.status).toBe("completed");
-      expect(execution.secretConnectorMap).toMatchObject({
-        CLAUDE_CODE_OAUTH_TOKEN: "claude-code-oauth-token",
-      });
+      expect(execution.subscriptionUsageIdentity.providerType).toBe(
+        "claude-code-oauth-token",
+      );
       expect(
         threadPage.events
           .filter((event) => {
@@ -1141,9 +1134,9 @@ describe("personal native subscription activation", () => {
       ]);
 
       expect(run.status).toBe("completed");
-      expect(execution.secretConnectorMap).toMatchObject({
-        CLAUDE_CODE_OAUTH_TOKEN: "claude-code-oauth-token",
-      });
+      expect(execution.subscriptionUsageIdentity.providerType).toBe(
+        "claude-code-oauth-token",
+      );
       expect(
         threadPage.events
           .filter((event) => {

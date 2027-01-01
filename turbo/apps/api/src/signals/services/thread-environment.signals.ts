@@ -6,39 +6,34 @@ import {
 } from "@okouai/api-contracts/contracts/paid-tools";
 import { expandVariables } from "@okouai/core/variable-expander";
 import { compactRecord } from "./connector-runtime-preparation.service";
-import type { Environment } from "./run-environment";
+import { emptyEnvironment, type Environment } from "./run-environment";
 import type {
   PermissionManifest,
   ResolvedModelProviderEnvironment,
 } from "./agent-run-contracts";
 
-/** The selected model provider's placeholders, source metadata and firewall. */
+/** The selected model provider's placeholders and firewall. */
 export function modelProviderEnvironment(
   modelProvider: ResolvedModelProviderEnvironment,
   vars: Record<string, string> | undefined,
   manifest: PermissionManifest | undefined,
 ): Environment {
   return {
-    vars: undefined,
+    ...emptyEnvironment(),
     environment: compactRecord(
       expandVariables(modelProvider.environment, {
         vars,
         secrets: manifest?.environmentSecretPlaceholders,
       }).result,
     ),
-    platformEnvironment: undefined,
-    secretConnectorMap: modelProvider.secretConnectorMap,
-    secretConnectorMetadataMap: modelProvider.secretConnectorMetadataMap,
     firewalls: manifest?.firewalls ?? [],
     networkPolicies: manifest?.networkPolicies ?? {},
     environmentSecretPlaceholders: manifest?.environmentSecretPlaceholders,
     billableFirewalls: manifest?.billableFirewalls ?? [],
-    runtimeTargets: [],
-    // Managed model names belong to the Run even without a startup value.
-    reservedSecretAliases:
-      modelProvider.credentialOwner === "builtin"
-        ? Object.keys(manifest?.environmentSecretPlaceholders ?? {})
-        : [],
+    // A connector must never claim a model firewall alias.
+    reservedSecretAliases: Object.keys(
+      manifest?.environmentSecretPlaceholders ?? {},
+    ),
   };
 }
 

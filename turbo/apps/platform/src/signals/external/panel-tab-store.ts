@@ -6,7 +6,6 @@ export interface PanelTab {
   readonly query: string;
   readonly icon: PanelType;
   readonly title: string;
-  readonly opened?: number;
 }
 
 export const { read: readPanelTabs, write: writePanelTab } =

@@ -80,7 +80,6 @@
       "sidebarTitle": "Open from the sidebar",
       "title": "Open in the right panel"
     },
-    "panelTabClosed": "Closed {{title}}",
     "panelTabs": "Panel tabs",
     "pwaNavigation": {
       "back": "Back",
@@ -4796,7 +4795,6 @@
     }
   },
   "localAgent": {
-    "agentMissing": "Install this agent to resume.",
     "alreadyInstalled": "Already installed?",
     "blocked": "Needs input",
     "change": "Change",
@@ -4811,7 +4809,6 @@
     "error": "Error",
     "format": "Use lowercase letters, digits, - or _. Start with a letter. Names like t1 are reserved.",
     "history": "Ended sessions",
-    "historyHint": "Choose a computer to see its past sessions.",
     "home": {
       "all": "View all",
       "explore": "Explore features",
@@ -4837,12 +4834,8 @@
     "installing": "Installing…",
     "launchFailed": "Couldn’t open the session. Check the computer, session name and folder.",
     "name": "Session name",
-    "noHistory": "No previous sessions on this computer.",
-    "notResumable": "No saved session to restore.",
     "pickComputer": "Choose where to run your agent.",
     "resume": "Resume {{name}}",
-    "resumeAction": "Resume",
-    "sessionHistory": "Session history",
     "setup": "Set up a coding agent",
     "start": "Start session",
     "title": "Agent",
@@ -5625,6 +5618,7 @@
         }
       },
       "subscription": {
+        "checkAgain": "Check again",
         "claudeCode": "Claude Code",
         "codex": "Codex",
         "connect": "Connect {{provider}}",
@@ -6257,6 +6251,7 @@
         "disconnectTitle": "Disconnect {{account}}?",
         "estimatedUsage": "Estimated until Codex reports usage.",
         "globalReset": "Global reset",
+        "grokGroup": "Your Grok plan",
         "grokTitle": "Grok",
         "loadError": "Couldn’t load your accounts.",
         "loadingAccounts": "Loading accounts…",

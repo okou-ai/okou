@@ -130,6 +130,55 @@ function archiveGzip() {
   return { writer, writeRows, finish };
 }
 
+/** Consume the entire stream before trusting a result, including its final cursor. */
+export async function* validatedSnapshotBatches(
+  chatThreadId: string,
+  compressed: Buffer,
+  source: SnapshotPrefix,
+  signal: AbortSignal,
+) {
+  const digest = /-([0-9a-f]{64})\.ndjson\.gz$/u.exec(source.objectKey)?.[1];
+  if (
+    !digest ||
+    createHash("sha256").update(compressed).digest("hex") !== digest
+  ) {
+    throw new SnapshotDecodeFailure("checksum");
+  }
+  let seqId: number | null = null;
+  let eventId: string | null = null;
+  for await (const { bytes, rows } of snapshotBatches(compressed, signal)) {
+    const validated = safeSync(() => {
+      return validateChatEventSnapshotRows(rows);
+    });
+    if ("error" in validated) {
+      throw new SnapshotDecodeFailure(
+        "projection",
+        validated.error instanceof ChatEventSnapshotProjectionError
+          ? validated.error
+          : undefined,
+      );
+    }
+    for (const row of rows) {
+      if (
+        row.chatThreadId !== chatThreadId ||
+        (seqId !== null && row.seqId <= seqId) ||
+        row.seqId > source.lastSeqId
+      ) {
+        throw new SnapshotDecodeFailure("prefix");
+      }
+      seqId = row.seqId;
+      eventId = row.id;
+    }
+    yield { bytes, rows };
+  }
+  if (
+    (seqId ?? 0) !== source.terminalSeqId ||
+    eventId !== source.terminalEventId
+  ) {
+    throw new SnapshotDecodeFailure("terminal");
+  }
+}
+
 export function createChatEventArchive(chatThreadId: string) {
   const ids = createArchiveIdNormalizer(chatThreadId);
   const output = archiveGzip();
@@ -139,48 +188,18 @@ export function createChatEventArchive(chatThreadId: string) {
     source: SnapshotPrefix,
     signal: AbortSignal,
   ) {
-    const digest = /-([0-9a-f]{64})\.ndjson\.gz$/u.exec(source.objectKey)?.[1];
-    if (
-      !digest ||
-      createHash("sha256").update(compressed).digest("hex") !== digest
-    ) {
-      throw new SnapshotDecodeFailure("checksum");
-    }
-    let seqId: number | null = null;
-    let eventId: string | null = null;
-    for await (const { bytes, rows } of snapshotBatches(compressed, signal)) {
-      const validated = safeSync(() => {
-        return validateChatEventSnapshotRows(rows);
-      });
-      if ("error" in validated) {
-        throw new SnapshotDecodeFailure(
-          "projection",
-          validated.error instanceof ChatEventSnapshotProjectionError
-            ? validated.error
-            : undefined,
-        );
-      }
+    for await (const { bytes, rows } of validatedSnapshotBatches(
+      chatThreadId,
+      compressed,
+      source,
+      signal,
+    )) {
       for (const row of rows) {
-        if (
-          row.chatThreadId !== chatThreadId ||
-          (seqId !== null && row.seqId <= seqId) ||
-          row.seqId > source.lastSeqId
-        ) {
-          throw new SnapshotDecodeFailure("prefix");
-        }
         ids.observe(row);
-        seqId = row.seqId;
-        eventId = row.id;
       }
       // Preserve original NDJSON bytes, including whitespace and property order.
       await output.writer.write(bytes);
       signal.throwIfAborted();
-    }
-    if (
-      (seqId ?? 0) !== source.terminalSeqId ||
-      eventId !== source.terminalEventId
-    ) {
-      throw new SnapshotDecodeFailure("terminal");
     }
   }
 

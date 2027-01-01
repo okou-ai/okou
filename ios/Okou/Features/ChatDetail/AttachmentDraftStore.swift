@@ -23,6 +23,13 @@ final class AttachmentDraftStore {
     var importingCount = 0
     var error: String?
 
+    var uploadError: String? {
+      for item in items {
+        if case .failed(let message?, .upload) = item.state { return message }
+      }
+      return nil
+    }
+
     var hasAttachments: Bool { !items.isEmpty || importingCount > 0 }
     var isReady: Bool {
       importingCount == 0
@@ -138,7 +145,8 @@ final class AttachmentDraftStore {
               : .unavailable)
           return
         }
-        let message = "Cannot restore \(item.file.filename). " + error.localizedDescription
+        let message =
+          "Cannot restore \(item.file.filename). " + ChatRequestFailure.message(for: error)
         update(item.id, .failed(message, recovery: .validate))
         didFail(error)
       }
@@ -304,8 +312,24 @@ final class AttachmentDraftStore {
           guard !Task.isCancelled, !closed else { return }
           let readable = await AttachmentFileImporter.shared.canUpload(item.file)
           guard !Task.isCancelled, !closed else { return }
-          update(item.id, readable ? .failed(error.localizedDescription) : .unavailable)
+          let message =
+            error is URLError
+            ? String(localized: "Couldn’t upload attachment.")
+            : ChatRequestFailure.message(for: error)
+          update(item.id, readable ? .failed(message) : .unavailable)
           didFail(error)
+        }
+      }
+    }
+  }
+
+  func dismissNotice() {
+    guard error != nil || snapshot.uploadError != nil else { return }
+    update { content in
+      content.error = nil
+      for index in content.items.indices {
+        if case .failed(_, .upload) = content.items[index].state {
+          content.items[index].state = .failed(nil)
         }
       }
     }
@@ -385,7 +409,7 @@ final class AttachmentDraftStore {
     guard !closed, !Task.isCancelled, (failure as? CocoaError)?.code != .userCancelled else {
       return
     }
-    error = failure.localizedDescription
+    error = ChatRequestFailure.message(for: failure)
     didFail(failure)
   }
 

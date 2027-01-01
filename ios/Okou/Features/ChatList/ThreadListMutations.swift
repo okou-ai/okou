@@ -431,7 +431,7 @@ final class ThreadListMutations {
 
   func show(_ failure: Error) {
     guard !closed, !Task.isCancelled else { return }
-    actionError = failure.localizedDescription
+    actionError = ChatRequestFailure.message(for: failure)
     blocked = (failure as? APIClientError)?.statusCode == 426
     didFail(failure)
   }

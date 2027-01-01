@@ -61,13 +61,10 @@ final class ThreadListStore {
   private let client: APIClient
   private let sync: ChatSync
   private let resources: WorkspaceResources
-  private let feedback: WorkspaceSyncFeedback
   private let commands: ChatCommands
   private let didRefresh: @MainActor ([ChatThread]) -> Void
   private let didChangeReadState: @MainActor () -> Void
   private let didFail: @MainActor (Error) -> Void
-  private let readRetrySleep: @Sendable (Duration) async throws -> Void
-  private let indicatorsBootstrap: WorkspaceReadBootstrap?
   private var refreshAgain = false
   private var indicatorsAgain = false
   private var refreshGeneration = UUID()
@@ -102,15 +99,11 @@ final class ThreadListStore {
 
   init(
     client: APIClient, sync: ChatSync, commands: ChatCommands, resources: WorkspaceResources,
-    feedback: WorkspaceSyncFeedback, didRefresh: @escaping @MainActor ([ChatThread]) -> Void,
+    didRefresh: @escaping @MainActor ([ChatThread]) -> Void,
     didFail: @escaping @MainActor (Error) -> Void,
     didDelete: @escaping @MainActor (String) -> Bool = { _ in true },
     confirmAbsences: @escaping @MainActor (Set<String>) async -> Set<String> = { _ in [] },
     didChangeReadState: @escaping @MainActor () -> Void = {},
-    readRetrySleep: @escaping @Sendable (Duration) async throws -> Void = {
-      try await Task.sleep(for: $0)
-    },
-    indicatorsBootstrap: WorkspaceReadBootstrap? = nil,
     lifecycleTasks: LifecycleTasks? = nil
   ) {
     self.lifecycleTasks = lifecycleTasks ?? LifecycleTasks()
@@ -145,14 +138,11 @@ final class ThreadListStore {
     self.sync = sync
     self.resources = resources
     self.commands = commands
-    self.feedback = feedback
     self.didRefresh = didRefresh
     self.didDelete = didDelete
     self.confirmAbsences = confirmAbsences
     self.didChangeReadState = didChangeReadState
     self.didFail = didFail
-    self.readRetrySleep = readRetrySleep
-    self.indicatorsBootstrap = indicatorsBootstrap
   }
 
   var stateStore: CCState.Store { resources.store }
@@ -183,7 +173,7 @@ final class ThreadListStore {
             let revision = readRevision
             let creation = creationRevision
             let cursor = appliedCursor
-            let response = try await ChatReadRecovery.read("chat list", sleep: readRetrySleep) {
+            let response = try await ChatRead.perform("chat list") {
               let seed = self.startupList?.seed
               self.discardStartupList()
               return try await self.sync.threadList(reusing: seed)
@@ -226,7 +216,6 @@ final class ThreadListStore {
               appliedIndicatorsRevision = cachedUnread.revision
               unreadThreadIDs = Set(cachedUnread.unreadAt.keys)
             }
-            feedback.recovered(.list)
             removedByCachedSnapshot.removeAll()
             await applyList(response, threads: result, confirming: confirmed)
           } catch {
@@ -366,10 +355,8 @@ final class ThreadListStore {
     }
   }
 
-  func refreshIndicators(waitForSubscriptions: Bool = false) async {
+  func refreshIndicators() async {
     guard !closed, !blocked, !Task.isCancelled else { return }
-    // Real invalidations must also release a startup read still waiting for attachment.
-    if !waitForSubscriptions { indicatorsBootstrap?.allowHTTP() }
     if let indicatorsTask {
       indicatorsAgain = true
       await indicatorsTask.value
@@ -388,11 +375,8 @@ final class ThreadListStore {
       repeat {
         indicatorsAgain = false
         do {
-          try await indicatorsBootstrap?.wait()
-          try Task.checkCancellation()
-          indicatorsBootstrap?.didScheduleRead()
           let revision = readRevision
-          let result = try await ChatReadRecovery.read("chat indicators", sleep: readRetrySleep) {
+          let result = try await ChatRead.perform("chat indicators") {
             try await sync.liveIndicators()
           }
           try Task.checkCancellation()
@@ -702,7 +686,6 @@ extension ThreadListStore {
       return updated
     }
     syncError = nil
-    feedback.recovered(.indicators)
     // Indicators cannot establish list membership before metadata arrives.
     if hasLoadedThreads { didRefresh(threads) }
   }

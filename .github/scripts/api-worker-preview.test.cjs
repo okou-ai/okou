@@ -8,7 +8,7 @@ const {
   workerObservability,
 } = require("./api-worker-preview.cjs");
 
-test("only PR API Workers enable Issues, preserving sampling and tail log policy", () => {
+test("production and PR API Workers enable Issues, preserving sampling and tail log policy", () => {
   const apps = resolve(__dirname, "../../turbo/apps");
   const { experimental_readRawConfig } = createRequire(
     resolve(apps, "app-worker/package.json"),
@@ -24,7 +24,7 @@ test("only PR API Workers enable Issues, preserving sampling and tail log policy
     if (ref !== "production") shared.traces.head_sampling_rate = 1;
     assert.deepEqual(
       api,
-      ref === "pr-7" ? { ...shared, issues: { enabled: true } } : shared,
+      ref === "staging" ? shared : { ...shared, issues: { enabled: true } },
     );
     assert.deepEqual(tail, {
       ...shared,

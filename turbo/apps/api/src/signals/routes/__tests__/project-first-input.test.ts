@@ -249,9 +249,7 @@ test(
       environment: expect.objectContaining({
         ANTHROPIC_MODEL: "claude-fable-5-1",
       }),
-      secretConnectorMap: expect.objectContaining({
-        CLAUDE_CODE_OAUTH_TOKEN: "claude-code-oauth-token",
-      }),
+      subscriptionUsageIdentity: { providerType: "claude-code-oauth-token" },
     });
   },
 );

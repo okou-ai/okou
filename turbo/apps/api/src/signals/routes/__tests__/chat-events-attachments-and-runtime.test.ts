@@ -1181,17 +1181,13 @@ describe("connector failure isolation in dispatched Runs", () => {
       });
       const firstExec = await fixture.runExecution(firstRun.runId);
       tracker.track(firstRun.runId, firstExec.execution.sandboxToken);
-      expect(
-        firstExec.execution.secretConnectorMetadataMap?.LARK_TOKEN,
-      ).toStrictEqual({
-        sourceType: "connector",
-        sourceId: larkAccountId,
+      expect(firstExec.execution.secretConnectorMap).toStrictEqual({
+        LARK_TOKEN: "lark",
+        FIGMA_TOKEN: "figma",
       });
-      expect(
-        firstExec.execution.secretConnectorMetadataMap?.FIGMA_TOKEN,
-      ).toStrictEqual({
-        sourceType: "connector",
-        sourceId: figmaAccountId,
+      expect(firstExec.execution.secretConnectorMetadataMap).toStrictEqual({
+        LARK_TOKEN: { sourceType: "connector", sourceId: larkAccountId },
+        FIGMA_TOKEN: { sourceType: "connector", sourceId: figmaAccountId },
       });
 
       // Owner deletes the admitted Lark account while Run 1 is active.

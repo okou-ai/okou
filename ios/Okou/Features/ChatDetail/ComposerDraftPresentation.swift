@@ -13,7 +13,7 @@ struct ComposerDraftStatus: Equatable {
   var syncIssue: SyncIssue?
   var syncWarning: String? {
     guard syncIssue == .unsaved, localError == nil, syncError == nil else { return nil }
-    return "This draft has not synced to your other devices. Try again when connected."
+    return String(localized: "Draft not synced.")
   }
   var hasPendingSyncIssue: Bool { syncIssue == .unsaved || syncIssue == .dismissed }
   var conflictingRemote: ComposerDraft?
@@ -44,6 +44,25 @@ struct ComposerDraftPresentation: Equatable {
   var error: String? { status.localError ?? status.syncError }
   var hasLocalFailure: Bool { status.localError != nil }
   var canRetryLocalSave: Bool { !status.localReadFailed }
+
+  enum Notice: Equatable {
+    case draft(String)
+    case unsupported, voice
+    case delivery(String)
+    case attachment(String)
+    case sync(String)
+  }
+
+  /// A decision needed to protect local data takes precedence over a retryable action.
+  func notice(deliveryError: String?) -> Notice? {
+    if let error, hasLocalFailure || status.conflictingRemote != nil { return .draft(error) }
+    guard draft.document.isSupported else { return .unsupported }
+    if let error { return .draft(error) }
+    if voiceHasError { return .voice }
+    if let deliveryError { return .delivery(deliveryError) }
+    if let message = attachments.error ?? attachments.uploadError { return .attachment(message) }
+    return status.syncWarning.map(Notice.sync)
+  }
 
   /// The send action inserts its clip before it finishes. Keep that clip in the voice tray.
   var containsOnlyFinishingRecording: Bool {
@@ -134,6 +153,18 @@ struct ComposerEditorBlock: Identifiable, Equatable {
 
 /// What the composer reads from the draft's graph.
 extension ComposerDraftStore {
+  var syncWarning: String? { signals.statusSnapshot.syncWarning }
+  func dismissSyncWarning() {
+    if syncWarning != nil { signals.updateStatus { $0.syncIssue = .dismissed } }
+  }
+
+  /// Dismiss the current failure episode together, leaving all unsent content intact.
+  func dismissWriteNotice() {
+    voice?.dismissError()
+    attachments.dismissNotice()
+    dismissSyncWarning()
+  }
+
   var presentation: Computed<ComposerDraftPresentation> { signals.presentation }
   var currentPresentation: ComposerDraftPresentation { signals.currentPresentation }
   var unsentContent: Computed<Bool> { signals.unsentContent }

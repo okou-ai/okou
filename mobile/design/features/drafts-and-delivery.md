@@ -29,11 +29,16 @@ remote draft and its marker and pause sync silently. Leave each file copy
 independently removable. Show the saved marker again on rejection, including
 in two panes and the Status and Chats widget.
 
-On iOS a failed refresh stays quiet when there is no pending edit. For an
-unsynced edit, including a clear, show a dismissible `Sync draft` notice above
-the editor in place of the general chat sync notice. Closing it dismisses any
-chat warning it covered and keeps local edits and recovery active. A successful
-read alone does not reset draft dismissal.
+On iOS a failed refresh stays quiet when there is no pending edit. Show one
+dismissible notice above the editor for a failed write. Give local storage
+and conflict decisions priority, then the failed voice, delivery or import
+action, then an unsynced edit (including a clear) with `Sync draft`.
+Keep per-message and per-file retry controls with the content. Closing the
+notice keeps the recording, local edits and pending writes intact. A successful
+read alone does not reset draft dismissal. When realtime recovers, check the
+remote draft before uploading pending edits, including a clear or an edit made
+before the first successful load. Keep conflict resolution explicit.
+
 For local restore or save failures, enable `Copy draft text` only when the
 editor contains text.
 
@@ -119,7 +124,9 @@ the thumbnail with a scrim and spinner. Show `Waiting to upload…`,
 Block Send during upload. Recover temporary failures quietly. Never
 automatically restart a cancelled, inaccessible or refused upload, or one
 awaiting confirmation after transfer. Preserve other files and text. Show
-the failure in `Error` below the file.
+the failure in `Error` below the file on Android. On iOS use the shared
+composer notice for upload errors and keep Retry on each affected file,
+including after dismissal. Keep local file recovery instructions on the file.
 
 ### Android files
 

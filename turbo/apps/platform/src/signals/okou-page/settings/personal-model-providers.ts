@@ -244,7 +244,9 @@ const settingsUsage$ = computed(async (get) => {
 });
 
 export const settingsProviders$ = computed(async (get) => {
-  return (await get(settingsUsage$)).providers;
+  const { revision, grokAccounts } = await get(thirdPartySubscriptions$);
+  const { providers } = await get(settingsUsage$);
+  return { revision, subscriptions: providers, grokAccounts };
 });
 
 // Sleep until the earliest visible reset. A new report replaces the wait,

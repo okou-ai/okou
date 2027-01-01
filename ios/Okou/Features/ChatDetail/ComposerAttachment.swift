@@ -13,7 +13,8 @@ struct ComposerAttachment: Identifiable, Equatable {
     case uploading(Double)
     case ready(ChatAttachment)
     case checking(ChatAttachment)
-    case failed(String, recovery: Recovery = .upload)
+    /// A dismissed upload keeps its retry action and local file.
+    case failed(String?, recovery: Recovery = .upload)
 
     static var unavailable: Self {
       .failed(

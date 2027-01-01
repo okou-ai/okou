@@ -14,8 +14,9 @@ export const reloadThirdPartySubscriptions$ = command(({ set }) => {
 });
 
 export const thirdPartySubscriptions$ = computed(async (get) => {
-  get(subscriptionReload$);
+  const revision = get(subscriptionReload$);
   const client = get(apiClient$)(thirdPartySubscriptionsMainContract);
   const result = await accept(client.list(), [200]);
-  return result.body;
+  const { subscriptions, grokAccounts = [] } = result.body;
+  return { revision, subscriptions, grokAccounts };
 });

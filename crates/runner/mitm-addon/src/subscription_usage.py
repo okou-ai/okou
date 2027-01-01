@@ -73,25 +73,6 @@ def resolve_identity(
     if not user_id or not org_id or not account_id:
         return None
 
-    # Routing metadata can contradict the Run, but cannot supply a missing identity.
-    sources = sandbox.get("secretConnectorMetadataMap")
-    if sources is not None and not isinstance(sources, dict):
-        return None
-    for alias, source in (sources or {}).items():
-        matches_provider = (
-            isinstance(source, dict)
-            and source.get("sourceType") == "model-provider"
-            and source.get("metadataKey") == provider
-        )
-        if not matches_provider and alias not in _REQUIRED_SECRETS[provider]:
-            continue
-        if (
-            not matches_provider
-            or source.get("sourceId") != account_id
-            or source.get("sourceUserId") != user_id
-        ):
-            return None
-
     return {
         "run_id": run_id,
         "provider_type": provider,

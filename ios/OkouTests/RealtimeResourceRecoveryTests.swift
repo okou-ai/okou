@@ -14,6 +14,7 @@ final class LiveWorkspaceTests: XCTestCase {
   private let presence = ProtocolProbe()
   private let user = UUID().uuidString
   private let workspace = UUID().uuidString
+  private var reconnectDelay: TimeInterval = 60
   private var ready: XCTestExpectation?
   private var offline: XCTestExpectation?
   private var changes = [ChatInvalidation]()
@@ -39,7 +40,7 @@ final class LiveWorkspaceTests: XCTestCase {
       default: break
       }
     },
-    createRealtime: { [wire] options in
+    createRealtime: { [wire, reconnectDelay] options in
       let transport = FixtureTransport(server: wire)
       options.testOptions.transportFactory = transport
       options.testOptions.httpExecutor = transport
@@ -49,7 +50,7 @@ final class LiveWorkspaceTests: XCTestCase {
       options.restHost = "rest.invalid"
       options.useBinaryProtocol = false
       options.fallbackHosts = []
-      options.disconnectedRetryTimeout = 60
+      options.disconnectedRetryTimeout = reconnectDelay
       return ARTRealtime(options: options)
     })
 
@@ -127,7 +128,19 @@ final class LiveWorkspaceTests: XCTestCase {
     live.setForeground(true)
     await fulfillment(of: [repaired], timeout: 3)
     XCTAssertTrue(live.hasContinuousSubscription)
-    XCTAssertTrue(changes.contains(.realtimeGap))
+    XCTAssertEqual(changes, [.reconnected])
+  }
+
+  func testSDKRecoveryTriggersOneCatchUpWithoutForegroundingOrManualRetry() async throws {
+    reconnectDelay = 0.1
+    try await connect()
+    let restored = expectation(description: "Ably restored the transport and channel subscriptions")
+    received = { if $0 == .reconnected { restored.fulfill() } }
+    wire.attachAutomatically()
+    try wire.disconnect()
+    await fulfillment(of: [restored], timeout: 3)
+    XCTAssertTrue(live.hasContinuousSubscription)
+    XCTAssertEqual(changes, [.reconnected])
   }
 
   func testManualReconnectRecoversTheThreadListAfterTransportLoss() async throws {
@@ -145,7 +158,7 @@ final class LiveWorkspaceTests: XCTestCase {
     received = { if $0 == .threadList { update.fulfill() } }
     try wire.notify("threadListChanged", channel: wire.workspaceChannel)
     await fulfillment(of: [update], timeout: 3)
-    XCTAssertEqual(changes.last, .threadList)
+    XCTAssertEqual(changes, [.reconnected, .threadList])
     XCTAssertTrue(live.hasContinuousSubscription)
   }
 }

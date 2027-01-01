@@ -81,7 +81,6 @@
       "sidebarTitle": "Apri dalla barra laterale",
       "title": "Apri nel pannello di destra"
     },
-    "panelTabClosed": "«{{title}}» chiuso",
     "panelTabs": "Schede del pannello",
     "pwaNavigation": {
       "back": "Indietro",
@@ -4836,7 +4835,6 @@
     }
   },
   "localAgent": {
-    "agentMissing": "Installa questo agente per riprendere.",
     "alreadyInstalled": "Già installato?",
     "blocked": "In attesa",
     "change": "Cambia",
@@ -4851,7 +4849,6 @@
     "error": "Errore",
     "format": "Inizia con una lettera minuscola. Usa a-z, numeri, - o _. Nomi come t1 sono riservati.",
     "history": "Sessioni terminate",
-    "historyHint": "Scegli un computer per vederne le sessioni precedenti.",
     "home": {
       "all": "Mostra tutto",
       "explore": "Esplora funzioni",
@@ -4877,12 +4874,8 @@
     "installing": "Installazione…",
     "launchFailed": "Impossibile aprire la sessione. Controlla il computer, il nome della sessione e la cartella.",
     "name": "Nome sessione",
-    "noHistory": "Nessuna sessione precedente su questo computer.",
-    "notResumable": "Nessuna sessione salvata da ripristinare.",
     "pickComputer": "Scegli dove eseguire l’agente.",
     "resume": "Riprendi {{name}}",
-    "resumeAction": "Riprendi",
-    "sessionHistory": "Cronologia sessioni",
     "setup": "Configura un agente di programmazione",
     "start": "Avvia sessione",
     "title": "Agente",
@@ -5668,6 +5661,7 @@
         }
       },
       "subscription": {
+        "checkAgain": "Controlla di nuovo",
         "claudeCode": "Claude Code",
         "codex": "Codex",
         "connect": "Collega {{provider}}",
@@ -6305,6 +6299,7 @@
         "disconnectTitle": "Disconnettere {{account}}?",
         "estimatedUsage": "Stima in attesa dei dati di utilizzo di Codex.",
         "globalReset": "Ripristino globale",
+        "grokGroup": "Il tuo piano Grok",
         "grokTitle": "Grok",
         "loadError": "Impossibile caricare i tuoi account.",
         "loadingAccounts": "Caricamento degli account…",

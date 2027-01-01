@@ -152,10 +152,6 @@ final class ChatProjectStore {
   /// (here and in `refresh`), so it continues each one itself instead of subscribing to it.
   func activate() async {
     guard !closed, !blocked, !Task.isCancelled else { return }
-    do { try resources.retryProjects() } catch {
-      didFail(error)
-      return
-    }
     active = true
     confirmProjects()
     await publication?.value
@@ -373,7 +369,7 @@ final class ChatProjectStore {
       } catch is CancellationError {
       } catch {
         guard !closed, !Task.isCancelled else { return }
-        updateActions { $0.error = error.localizedDescription }
+        updateActions { $0.error = ChatRequestFailure.message(for: error) }
         let status = (error as? APIClientError)?.statusCode
         blocked = status == 426
         // A missing source chat and a revoked share both return 404.

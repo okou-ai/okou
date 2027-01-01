@@ -21,7 +21,12 @@ import {
   openConnectorDirectory$,
   retireConnectorDirectory$,
 } from "./connector-directory.ts";
-import { applyComputersFrontier$, openComputers$ } from "./owned-computers.ts";
+import {
+  applyComputersFrontier$,
+  failComputersInitialRead$,
+  openComputers$,
+  retireComputers$,
+} from "./owned-computers.ts";
 import {
   hydrateProjectEventCache$,
   initializeProjectEventSourceWithFrontier$,
@@ -200,18 +205,20 @@ export const runSyncFrontier$ = command(
     const { cursors, computersReady } = await set(readCursors$, signal);
     signal.throwIfAborted();
     let frontier: SyncFrontierResponse | null;
-    // eslint-disable-next-line no-restricted-syntax -- settle pending artifact initial read on frontier failure
+    // eslint-disable-next-line no-restricted-syntax -- settle pending initial reads on frontier failure
     try {
       frontier = await set(fetchFrontier$, cursors, signal);
     } catch (error) {
       throwIfAbort(error);
       set(failArtifactInitialRead$, error);
+      set(failComputersInitialRead$, error);
       throw error;
     }
     signal.throwIfAborted();
     if (!frontier) {
       set(retireConnectorDirectory$);
       set(retireArtifactDirectory$);
+      set(retireComputers$);
       return;
     }
     await set(applyFrontier$, frontier, "initial", computersReady, signal);

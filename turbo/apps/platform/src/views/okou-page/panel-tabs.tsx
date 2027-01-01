@@ -72,8 +72,8 @@ export const panelTabIcons = {
 export function useClosePanelTab() {
   const close = useSet(closePanelTab$);
   const signal = useViewSignal();
-  return (tab: PanelTab, trigger: HTMLElement) => {
-    detach(close(tab, trigger, signal), Reason.DomCallback);
+  return (id: string, trigger: HTMLElement) => {
+    detach(close(id, trigger, signal), Reason.DomCallback);
   };
 }
 
@@ -249,7 +249,7 @@ function PanelTabList() {
                         { title: tab.title },
                       )}
                       onClick={(event) => {
-                        close(tab, event.currentTarget);
+                        close(tab.id, event.currentTarget);
                       }}
                     >
                       <X />

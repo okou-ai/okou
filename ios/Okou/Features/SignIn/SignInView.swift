@@ -39,16 +39,19 @@ private struct AccountMembershipReader: View {
 struct SignInView: View {
   let authentication: AuthenticationService
   let webURL: URL
+
   var body: some View {
+    let isLoading = authentication.isLoading
     Group {
-      if let clerk = authentication.clerk, !authentication.isLoading,
+      if let clerk = authentication.clerk, !isLoading,
         !authentication.needsWorkspaceSelection, clerk.environment != nil
       {
         NativeAuthView(clerk: clerk) { await authentication.refresh() }
       } else {
-        SignInPage(webURL: webURL) {
-          if authentication.isLoading {
+        SignInPage(webURL: webURL, alignment: isLoading ? .center : .leading) {
+          if isLoading {
             ProgressView("Restoring your session…")
+              .multilineTextAlignment(.center)
           } else if authentication.needsWorkspaceSelection {
             WorkspaceSignInView(authentication: authentication)
           } else {

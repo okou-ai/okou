@@ -52,22 +52,17 @@ final class ChatModelStore {
     resources.featureSnapshot.confirmedValue
   }
   private let ownsResources: Bool
-  let readRetrySleep: @Sendable (Duration) async throws -> Void
   private let didFail: @MainActor (Error) -> Void
 
   init(
     client: APIClient, resources: WorkspaceResources? = nil,
-    readRetrySleep: @escaping @Sendable (Duration) async throws -> Void = {
-      try await Task.sleep(for: $0)
-    },
     didFail: @escaping @MainActor (Error) -> Void
   ) {
-    self.readRetrySleep = readRetrySleep
     let service = ChatModelService(client: client)
     self.service = service
     self.resources =
       resources
-      ?? WorkspaceResources(client: client, sync: ChatSync(client: client), sleep: readRetrySleep)
+      ?? WorkspaceResources(client: client, sync: ChatSync(client: client))
     ownsResources = resources == nil
     connectorAccess = self.resources.connectorAccess
     connectorAuthorization = ChatConnectorService(client: client)
@@ -323,7 +318,6 @@ final class ChatModelSelectionStore {
       service: models.connectorAccess, authorizationService: models.connectorAuthorization,
       graph: models.stateStore, threadID: threadID,
       remoteDevices: models.remoteDevices,
-      readRetrySleep: models.readRetrySleep,
       didFail: models.report)
     self.threadID = threadID
     let status = CCState.State(Status(stored: cachedSelection, hasLoaded: threadID == nil))
@@ -438,9 +432,8 @@ final class ChatModelSelectionStore {
       let demand = try get(metadataDemand)
       let signal = options.signal
       let service = models.service
-      let sleep = models.readRetrySleep
       let task: Task<ChatModelSelection?, Error> =
-        Task { @MainActor [weak self, service, sleep, threadID] in
+        Task { @MainActor [weak self, service, threadID] in
           try Task.checkCancellation()
           try signal.checkCancellation()
           guard let self, !closed else { throw CancellationError() }
@@ -453,7 +446,7 @@ final class ChatModelSelectionStore {
             }
           }
           do {
-            let value = try await ChatReadRecovery.read("saved model selection", sleep: sleep) {
+            let value = try await ChatRead.perform("saved model selection") {
               try await service.selection(threadID: threadID)
             }
             try Task.checkCancellation()

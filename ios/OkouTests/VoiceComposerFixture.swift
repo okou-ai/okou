@@ -45,6 +45,7 @@ final class VoiceCaptureFixture: VoiceAudioCapture {
 
 final class VoiceComposerState: Sendable {
   struct State: Sendable {
+    var offline = false
     var staged: XCTestExpectation?
     var discardGate: VoiceResponseGate?
     var packetOffsets: [Int] = []
@@ -64,6 +65,7 @@ final class VoiceComposerState: Sendable {
       if let gate = value.withLock({ $0.discardGate }) { await gate.wait() }
       return ChatHTTPResponse(body: #"{"offset":0}"#)
     }
+    if value.withLock({ $0.offline }) { throw URLError(.secureConnectionFailed) }
     value.withLock {
       $0.packetOffsets.append(patch.offset)
       $0.samples = patch.samples

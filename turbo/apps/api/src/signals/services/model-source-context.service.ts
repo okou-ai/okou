@@ -167,7 +167,6 @@ export function memberAccountSourceFromSnapshot(
   return {
     identity: {
       kind: "member",
-      accountId,
       externalAccountId: first.account.externalAccountId,
       ...(first.account.type === "codex-oauth-token"
         ? { codexMemberDigest: codexMemberDigest(first.account) }

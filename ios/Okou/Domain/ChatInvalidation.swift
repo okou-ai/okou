@@ -27,9 +27,6 @@ struct DraftVersion: Decodable, Hashable, Sendable {
 /// Realtime signals select durable reads; their payloads are never chat state.
 enum ChatInvalidation: Hashable, Sendable {
   case startup
-  case foregroundResume
-  case realtimeResume
-  case realtimeGap
   case computerAccess
   case artifactDirectory
   case connectorAccounts
@@ -49,17 +46,9 @@ enum ChatInvalidation: Hashable, Sendable {
 
   var requiresFullRefresh: Bool {
     self == .startup || self == .reconnected
-      || self == .foregroundResume || self == .realtimeGap
   }
 
-  /// Match Web's list baseline: startup, explicit changes, manual retry, and lost continuity.
-  var refreshesThreadList: Bool {
-    self == .startup || self == .threadList || self == .reconnected || self == .realtimeGap
-  }
-
-  var coordinatesModelRecovery: Bool {
-    self == .foregroundResume || self == .realtimeResume || self == .realtimeGap
-  }
+  var refreshesThreadList: Bool { requiresFullRefresh || self == .threadList }
 
   init?(notification: String, data: Any? = nil) {
     switch notification {
@@ -114,17 +103,4 @@ enum ChatInvalidation: Hashable, Sendable {
 
 enum RealtimeConnectionStatus: Sendable {
   case connecting, connected, unavailable, disconnected
-}
-
-enum ChatSynchronizationState: Equatable {
-  case updating, updateFailed
-
-  var isFailure: Bool { self == .updateFailed }
-
-  var label: String {
-    switch self {
-    case .updating: String(localized: "Updating chats…")
-    case .updateFailed: String(localized: "Unable to update chats")
-    }
-  }
 }
