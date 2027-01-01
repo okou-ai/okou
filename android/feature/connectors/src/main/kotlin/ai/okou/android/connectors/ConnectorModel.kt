@@ -361,15 +361,25 @@ class ConnectorModel(
             onFailure = { error, denied ->
                 val read =
                     error.toConnectorRead<Map<ConnectorTarget, ConnectedService>>(snapshotClock)
+                // A service read started during this overview can independently confirm access.
+                val withdrawn =
+                    mutableState.value.target?.takeIf {
+                        denied && it !in overviewAttempt?.updates.orEmpty()
+                    }
                 if (denied) {
                     service.directory.rejectAccounts()
                     inspectionRead.cancel()
                     memberPolicies.clearAll()
                     clearRecentServiceAccounts()
+                    withdrawn?.let(::invalidateRename)
                 }
                 mutableState.update { state ->
                     state.copy(
                         connected = read.retaining(state.connected),
+                        accounts =
+                            if (withdrawn != null && state.accounts.data != null)
+                                state.accounts.copy(data = null, confirmedAt = null)
+                            else state.accounts,
                         cachedAccounts = state.cachedAccounts.takeUnless { denied },
                     )
                 }

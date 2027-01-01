@@ -181,7 +181,14 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 fixture.rejectOverviewStatus = 403
                 fixture.accountsReplyGate = accountsGate
                 model.pauseAndResume()
-                model.await { it.connected.failure == ConnectorReadFailure.Unavailable }
+                val denied = model.await {
+                    it.connected.failure == ConnectorReadFailure.Unavailable
+                }
+                assertNull(denied.selectedAccountContent)
+                assertNull(denied.directoryAccounts(slackTarget))
+                assertTrue(denied.accountsFor(slackTarget).isEmpty())
+                assertFalse(denied.canChangeAccounts)
+                assertEquals(ConnectorPermissionAccess.Pending, denied.permissionAccess)
 
                 // Directory overview 403 cancels pending policy writes and clears failures.
                 assertTrue(policies.state.value.pendingPolicies.isEmpty())
@@ -904,6 +911,60 @@ internal class ConnectorPermissionReadTest : ConnectorModelTestFixture() {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ConnectorOverviewReadTest : ConnectorModelTestFixture() {
+    @Test
+    fun overviewDenialWithdrawsTheOpenAccountListUntilMembershipIsConfirmedAgain() =
+        withModel(CONNECTOR_CALENDAR, awaitOverviewFirst = true) { fixture, model ->
+            assertEquals(2, model.uiState.value.selectedAccountContent?.size)
+            model.openRename(CONNECTOR_CALENDAR_PRIMARY, "Calendar")
+            assertNotNull(model.renameEditor)
+            fixture.rejectOverviewStatus = 403
+            model.enterDirectoryTab(ConnectorDirectoryScope.Connected)
+            val denied = model.await { it.connected.failure == ConnectorReadFailure.Unavailable }
+            assertNull(denied.selectedAccountContent)
+            assertNull(denied.directoryAccounts(calendarTarget))
+            assertEquals(ConnectorPermissionAccess.Denied, denied.permissionAccess)
+            assertFalse(denied.canChangeAccounts)
+            assertNull(model.renameEditor)
+
+            fixture.rejectOverviewStatus = null
+            fixture.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
+            model.enterDirectoryTab(ConnectorDirectoryScope.Connected)
+            val fresh = model.await { it.connected.data != null }
+            assertEquals(
+                listOf(CONNECTOR_CALENDAR_PRIMARY),
+                fresh.directoryAccounts(calendarTarget)?.map { it.id },
+            )
+            assertNull(fresh.selectedAccountFailure)
+            assertFalse(fresh.canChangeAccounts)
+            model.pauseAndResume()
+            model.await { it.canChangeAccounts }
+        }
+
+    @Test
+    fun lateOverviewDenialPreservesANewerServiceConfirmation() =
+        withSingleThreadMainModel { fixture, model ->
+            val overview = LatchGate()
+            releaseLatches(overview.release) {
+                fixture.rejectOverviewStatus = 403
+                fixture.overviewReplyStarted = overview.started
+                fixture.overviewReplyGate = overview.release
+                model.setOpen(true)
+                overview.started.awaitReady()
+                model.select(calendarTarget)
+                val verified = model.await { it.accounts.data != null }
+                assertEquals(2, verified.selectedAccountContent?.size)
+                overview.release.countDown()
+                val settled = model.await {
+                    it.connected.failure == ConnectorReadFailure.Unavailable
+                }
+                assertEquals(
+                    verified.selectedAccountContent,
+                    settled.directoryAccounts(calendarTarget),
+                )
+                assertTrue(settled.canChangeAccounts)
+            }
+        }
+
     private fun withCalendarOverviewInFlight(
         exercise: suspend (ConnectorApiFixture, ConnectorModel, CountDownLatch) -> Unit,
     ) = withSingleThreadMainModel { fixture, model ->

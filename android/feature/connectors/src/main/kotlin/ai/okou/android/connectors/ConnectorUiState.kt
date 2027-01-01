@@ -267,6 +267,16 @@ data class ConnectorUiState(
                 detail.failure != ConnectorReadFailure.Unavailable &&
                 detail.data?.hasPermissions != false
 
+    // An overview denial applies until the open service has its own result or active read.
+    internal val selectedAccountFailure: ConnectorReadFailure?
+        get() =
+            accounts.failure
+                ?: connected.failure?.takeIf {
+                    it == ConnectorReadFailure.Unavailable &&
+                        accounts.data == null &&
+                        accounts.startedAt == null
+                }
+
     val permissionAccess: ConnectorPermissionAccess
         get() {
             if (
@@ -278,7 +288,7 @@ data class ConnectorUiState(
             val content = selectedAccountContent
             return when {
                 content == null ->
-                    if (accounts.failure == ConnectorReadFailure.Unavailable)
+                    if (selectedAccountFailure == ConnectorReadFailure.Unavailable)
                         ConnectorPermissionAccess.Denied
                     else ConnectorPermissionAccess.Pending
                 content.isEmpty() -> ConnectorPermissionAccess.Unconnected

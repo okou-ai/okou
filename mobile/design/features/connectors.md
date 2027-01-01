@@ -32,8 +32,10 @@ for the account overview before placing a custom service in an unconnected
 group or concluding that the workspace has no connected accounts. If the
 overview fails, keep available service details accessible with a chevron.
 Show the add indicator only for a confirmed empty account list. If access to
-the overview or a built-in account list is denied, hide the affected accounts.
-Keep them hidden until access is confirmed again, even across app restarts.
+the overview or a built-in account list is denied, hide the affected accounts
+in search, the catalog and the open service. Keep them hidden until access is
+confirmed again, even across app restarts. A newer account list for the open
+service can confirm its own accounts independently.
 
 Combine scope with `Any category` and sorted built-in categories in the
 [secondary filter](../shared/components.md#search-bars-and-filters). Selecting
