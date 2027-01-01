@@ -1,8 +1,9 @@
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { Laptop, Plus } from "lucide-react";
+import { Laptop, Plug, Plus, Terminal } from "lucide-react";
 import {
   Button,
+  Card,
   Dialog,
   DialogBody,
   DialogContent,
@@ -24,13 +25,17 @@ import {
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ownedComputerCatalog$ } from "../../signals/remote-device-directory.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { SessionForm, useComputerName } from "./remote-agent.tsx";
+import { AgentIcon, SessionForm, useComputerName } from "./remote-agent.tsx";
 import {
   useDeviceOnline,
   RemoteDeviceLoadError,
 } from "./remote-device-directory.tsx";
 import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
 import { ComputerPresenceBadge } from "./computer-identity.tsx";
+import {
+  agentConnectEverythingImg,
+  deviceOfflineImg,
+} from "./platform-assets.ts";
 
 export function AgentShortcuts() {
   const { t } = useTranslation();
@@ -117,6 +122,103 @@ function ComputerOption({
   );
 }
 
+function NoComputersEmpty() {
+  const { t } = useTranslation();
+  return (
+    <DialogBody className="grid gap-4">
+      <figure className="flex justify-center rounded-xl bg-muted p-4">
+        <img
+          src={agentConnectEverythingImg}
+          alt=""
+          role="presentation"
+          width={240}
+          height={160}
+          className="h-40 w-60 object-contain"
+        />
+      </figure>
+      <div className="grid gap-1 text-center">
+        <h3 className="text-base font-semibold tracking-tight">
+          {t(($) => {
+            return $.localAgent.noComputersTitle;
+          })}
+        </h3>
+        <p className="text-sm text-balance text-muted-foreground">
+          {t(($) => {
+            return $.localAgent.noComputersDescription;
+          })}
+        </p>
+      </div>
+      <Card className="divide-y divide-divider px-3.5 text-sm">
+        <div className="flex items-start gap-3 py-2.5">
+          <Terminal
+            size={16}
+            aria-hidden
+            className="mt-0.5 shrink-0 text-muted-foreground"
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-medium">
+                {t(($) => {
+                  return $.localAgent.highlightAgentsTitle;
+                })}
+              </span>
+              <span className="flex shrink-0 items-center gap-1.5" aria-hidden>
+                <AgentIcon agent="codex" size={14} />
+                <AgentIcon agent="claude" size={14} />
+                <AgentIcon agent="antigravity" size={14} />
+              </span>
+            </div>
+            <div className="text-xs text-muted-foreground">
+              {t(($) => {
+                return $.localAgent.highlightAgentsDescription;
+              })}
+            </div>
+          </div>
+        </div>
+        <div className="flex items-start gap-3 py-2.5">
+          <Plug
+            size={16}
+            aria-hidden
+            className="mt-0.5 shrink-0 text-muted-foreground"
+          />
+          <div className="min-w-0">
+            <div className="font-medium">
+              {t(($) => {
+                return $.localAgent.highlightMcpTitle;
+              })}
+            </div>
+            <div className="text-xs text-muted-foreground">
+              {t(($) => {
+                return $.localAgent.highlightMcpDescription;
+              })}
+            </div>
+          </div>
+        </div>
+        <div className="flex items-start gap-3 py-2.5">
+          <Laptop
+            size={16}
+            aria-hidden
+            className="mt-0.5 shrink-0 text-muted-foreground"
+          />
+          <div className="min-w-0">
+            <div className="font-medium">
+              {t(($) => {
+                return $.localAgent.highlightControlTitle;
+              })}
+            </div>
+            <div className="text-xs text-muted-foreground">
+              {t(($) => {
+                return $.localAgent.highlightControlDescription;
+              })}
+            </div>
+          </div>
+        </div>
+      </Card>
+      <AddNodeDialog trigger={<Button className="w-full" />} />
+    </DialogBody>
+  );
+}
+
 function ComputerSelector({ disabled }: { readonly disabled: boolean }) {
   const { t } = useTranslation();
   const devices = useLastLoadable(ownedComputerCatalog$);
@@ -131,7 +233,7 @@ function ComputerSelector({ disabled }: { readonly disabled: boolean }) {
   }
   const hosts = devices.data.flatMap(catalogHosts);
   if (!hosts.length) {
-    return <AddNodeDialog trigger={<Button variant="neutral" />} />;
+    return <NoComputersEmpty />;
   }
   const options = hosts.map((host) => {
     return {
@@ -179,11 +281,29 @@ function ComputerSelector({ disabled }: { readonly disabled: boolean }) {
         </SelectContent>
       </Select>
       {allOffline && (
-        <p role="status" className="text-xs text-muted-foreground">
-          {t(($) => {
-            return $.localAgent.noOnlineComputers;
-          })}
-        </p>
+        <div className="mt-2 flex flex-col items-center gap-3 rounded-xl bg-muted p-5 text-center">
+          <img
+            src={deviceOfflineImg}
+            alt=""
+            role="presentation"
+            width={144}
+            height={96}
+            className="h-24 w-36 object-contain"
+          />
+          <div className="grid gap-1">
+            <p role="status" className="text-sm font-medium text-foreground">
+              {t(($) => {
+                return $.localAgent.noOnlineComputers;
+              })}
+            </p>
+            <p className="text-xs text-balance text-muted-foreground">
+              {t(($) => {
+                return $.computers.reconnect;
+              })}
+            </p>
+          </div>
+          <AddNodeDialog trigger={<Button variant="outline" size="sm" />} />
+        </div>
       )}
     </div>
   );
@@ -221,8 +341,16 @@ function Preparation() {
   }
   if (phase === "denied" || phase === "disconnected") {
     return (
-      <DialogBody className="grid gap-3">
-        <p role="alert" className="text-sm">
+      <DialogBody className="flex flex-col items-center gap-3 rounded-xl bg-muted p-5 text-center">
+        <img
+          src={deviceOfflineImg}
+          alt=""
+          role="presentation"
+          width={144}
+          height={96}
+          className="h-24 w-36 object-contain"
+        />
+        <p role="alert" className="text-sm font-medium text-foreground">
           {t(($) => {
             return phase === "denied"
               ? $.webTerminal.denied
@@ -231,6 +359,7 @@ function Preparation() {
         </p>
         <Button
           variant="outline"
+          size="sm"
           onClick={() => {
             retry(signal);
           }}
@@ -273,7 +402,7 @@ export function AgentLauncher() {
       }}
     >
       <DialogContent
-        maxWidth="sm"
+        maxWidth="lg"
         hideWhenNestedOpen
         showCloseButton={!busy}
         contentClassName="ph-no-capture"

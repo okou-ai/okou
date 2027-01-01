@@ -46,6 +46,9 @@ export const computerUseInstallIllustrationImg = pageAssetUrl(
 export const deviceOfflineImg = pageAssetUrl(
   "assets/device-offline-scene-9350aa22da01.webp",
 );
+export const agentConnectEverythingImg = pageAssetUrl(
+  "assets/agent-connect-everything-scene-81b450a04e4f.webp",
+);
 export const noConnectorImg = pageAssetUrl(
   "assets/empty-connector-scene-84a9bc8692bb.webp",
 );

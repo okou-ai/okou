@@ -3998,6 +3998,31 @@ test("device panel with zero installed CLIs and ended sessions shows Set up agen
     findFastControl("button", "Start session", dialog),
   ).resolves.toBeDisabled();
   await findFastControl("button", "Install Claude Code", dialog);
+  expect(
+    within(dialog).getByText("Install a coding agent to get started"),
+  ).toBeInTheDocument();
+});
+
+test("Agent sidebar New session with zero computers shows product highlights and Connect device CTA", async () => {
+  context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
+  });
+  click(await findFastControl("button", "Device"));
+  click(await findFastControl("button", "New session"));
+  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  await within(dialog).findByText("Run coding agents on your computer");
+  expect(within(dialog).getByText("One MCP, 6,000+ apps")).toBeInTheDocument();
+  expect(dialog.querySelector("img")).toHaveAttribute(
+    "src",
+    expect.stringContaining("agent-connect-everything-scene-81b450a04e4f.webp"),
+  );
+  click(await findFastControl("button", "Connect device", dialog));
+  await screen.findByRole("dialog", { name: "Connect device" });
 });
 
 test("Agent sidebar New session preselects the computer open in the device panel", async () => {

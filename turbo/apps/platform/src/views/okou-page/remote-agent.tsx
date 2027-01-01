@@ -52,6 +52,7 @@ import {
 } from "../components/desktop-folder-picker.tsx";
 import { closeRemotePanel$ } from "../../signals/remote-desktop.ts";
 import { AgentStatus } from "./agent-status.tsx";
+import { agentConnectEverythingImg } from "./platform-assets.ts";
 import { StandaloneSessionHeader } from "./standalone-session-header.tsx";
 
 type AgentSignals = typeof standaloneAgent;
@@ -563,7 +564,31 @@ function AgentSelector({
     return !agents.includes(agent);
   });
   return (
-    <div className="grid gap-1.5 text-sm">
+    <div className="grid gap-2 text-sm">
+      {agents.length === 0 && (
+        <div className="flex items-center gap-3 rounded-xl bg-muted p-3">
+          <img
+            src={agentConnectEverythingImg}
+            alt=""
+            role="presentation"
+            width={96}
+            height={64}
+            className="h-16 w-24 shrink-0 object-contain"
+          />
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-foreground">
+              {t(($) => {
+                return $.localAgent.setupBannerTitle;
+              })}
+            </p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {t(($) => {
+                return $.localAgent.setupBannerDescription;
+              })}
+            </p>
+          </div>
+        </div>
+      )}
       <div className="flex items-center justify-between gap-2">
         <span>
           {t(($) => {
@@ -814,6 +839,14 @@ function AgentSetupPanel({ panel, deviceId }: AgentPanelProps) {
   const computer = useComputerName(deviceId);
   return (
     <div className="m-auto w-full max-w-sm text-center">
+      <img
+        src={agentConnectEverythingImg}
+        alt=""
+        role="presentation"
+        width={192}
+        height={128}
+        className="mx-auto mb-3 h-32 w-48 object-contain"
+      />
       <h2 className="text-xl font-semibold tracking-tight">
         {t(($) => {
           return $.localAgent.setup;
