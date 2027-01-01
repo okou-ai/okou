@@ -174,6 +174,7 @@ internal class ConnectorDetailLoadingTest : ActivityComposeFixture() {
             compose.withConnectorHost(
                 configure = {
                     it.overviewReplyGate = release
+                    it.syncReplyGate = release
                     it.accountsReplyGate = release
                 },
                 content = { DirectConnectorDetailScreen(it, slug) {} },

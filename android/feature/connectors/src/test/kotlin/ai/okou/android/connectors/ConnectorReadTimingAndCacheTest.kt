@@ -678,7 +678,7 @@ internal class ConnectorPermissionReadTest : ConnectorModelTestFixture() {
         withSingleThreadMainModel(permissionInvalidations = changes) { fixture, model ->
             model.setOpen(true, loadBrowse = false)
             model.await { it.connected.data?.get(calendarTarget) != null }
-            val syncBefore: Int
+            var syncBefore = 0
             withLatch({ fixture.accountsReplyGate = it }) {
                 model.select(calendarTarget)
                 model.await { it.detail.data?.hasPermissions == true }

@@ -62,8 +62,13 @@ function buildFrontierQuery(cursors: FrontierCursors) {
 const activeStartupFrontier$ = state<Promise<void> | null>(null);
 const resetOnlineRecheck$ = resetSignal();
 
+interface ReadCursorsResult {
+  readonly cursors: FrontierCursors;
+  readonly computersReady: boolean;
+}
+
 const readCursors$ = command(
-  async ({ get, set }, signal: AbortSignal): Promise<FrontierCursors> => {
+  async ({ get, set }, signal: AbortSignal): Promise<ReadCursorsResult> => {
     await get(chatDatabaseReady$);
     signal.throwIfAborted();
     const [chatThreads, projects, artifacts, connectors, computers] =
@@ -82,14 +87,17 @@ const readCursors$ = command(
     const computerCursors =
       computers.status === "fulfilled" ? computers.value : {};
     return {
-      chatThreads:
-        chatThreads.status === "fulfilled" ? chatThreads.value : undefined,
-      projects: projects.status === "fulfilled" ? projects.value : undefined,
-      artifacts: artifactCursors.artifacts,
-      artifactFavorites: artifactCursors.artifactFavorites,
-      connectorAccounts: connectorCursors.connectorAccounts,
-      connectorPermissions: connectorCursors.connectorPermissions,
-      devices: computerCursors.devices,
+      cursors: {
+        chatThreads:
+          chatThreads.status === "fulfilled" ? chatThreads.value : undefined,
+        projects: projects.status === "fulfilled" ? projects.value : undefined,
+        artifacts: artifactCursors.artifacts,
+        artifactFavorites: artifactCursors.artifactFavorites,
+        connectorAccounts: connectorCursors.connectorAccounts,
+        connectorPermissions: connectorCursors.connectorPermissions,
+        devices: computerCursors.devices,
+      },
+      computersReady: computers.status === "fulfilled",
     };
   },
 );
@@ -119,6 +127,7 @@ const applyFrontier$ = command(
     { set },
     frontier: SyncFrontierResponse,
     mode: "initial" | "recheck",
+    computersReady: boolean,
     signal: AbortSignal,
   ): Promise<void> => {
     const chatSync =
@@ -145,7 +154,9 @@ const applyFrontier$ = command(
       accounts: frontier.connectorAccounts,
       permissions: frontier.connectorPermissions,
     });
-    set(applyComputersFrontier$, frontier.devices);
+    if (computersReady) {
+      set(applyComputersFrontier$, frontier.devices);
+    }
     await Promise.all([
       chatSync,
       projectSync,
@@ -165,20 +176,20 @@ const applyFrontier$ = command(
 const recheckSyncFrontier$ = command(
   async ({ set }, parent: AbortSignal): Promise<void> => {
     const signal = set(resetOnlineRecheck$, parent);
-    const cursors = await set(readCursors$, signal);
+    const { cursors, computersReady } = await set(readCursors$, signal);
     signal.throwIfAborted();
     const frontier = await set(fetchFrontier$, cursors, signal);
     signal.throwIfAborted();
     if (!frontier) {
       return;
     }
-    await set(applyFrontier$, frontier, "recheck", signal);
+    await set(applyFrontier$, frontier, "recheck", computersReady, signal);
   },
 );
 
 export const runSyncFrontier$ = command(
   async ({ set }, signal: AbortSignal): Promise<void> => {
-    const cursors = await set(readCursors$, signal);
+    const { cursors, computersReady } = await set(readCursors$, signal);
     signal.throwIfAborted();
     const frontier = await set(fetchFrontier$, cursors, signal);
     signal.throwIfAborted();
@@ -186,7 +197,7 @@ export const runSyncFrontier$ = command(
       set(retireConnectorDirectory$);
       return;
     }
-    await set(applyFrontier$, frontier, "initial", signal);
+    await set(applyFrontier$, frontier, "initial", computersReady, signal);
     signal.throwIfAborted();
     set(startChatEventWarming$, signal);
   },

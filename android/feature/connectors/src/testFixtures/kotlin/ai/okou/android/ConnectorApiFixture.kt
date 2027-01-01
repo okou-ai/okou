@@ -979,6 +979,7 @@ class ConnectorApiFixture(
                 firewallGrantReadStatus?.let {
                     return rejected(it)
                 }
+                if (denyAccountReads) return rejected(403)
                 syncPage?.toJsonResponse() ?: defaultConnectorSyncPage()
             }
             path == "/api/feature-switches/enabled" -> """{"enabled":[]}""".toJsonResponse()

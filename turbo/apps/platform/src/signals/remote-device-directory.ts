@@ -70,7 +70,15 @@ export const ownedLiveDevices$ = computed((get) => {
 });
 
 export const ownedLiveById$ = computed(async (get) => {
-  const devices = await get(ownedLiveDevices$);
+  const session = get(authenticatedSessionKey$);
+  if (!session) {
+    return new Map<string, RemoteDirectoryDevice>();
+  }
+  const read = get(syncedComputers$);
+  if (read?.key !== session) {
+    return undefined;
+  }
+  const devices = await read.result;
   return new Map(
     devices.map((device) => {
       return [device.id, device];

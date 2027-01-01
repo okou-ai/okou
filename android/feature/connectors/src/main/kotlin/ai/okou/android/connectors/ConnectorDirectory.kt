@@ -153,7 +153,7 @@ internal class ConnectorDirectory(
         canInstall: () -> Boolean,
     ): ConnectorSyncPage? {
         val decision = frontier?.takeConnectors()
-        val base = saved
+        val base = saved?.takeIf { it.userId == userId && it.orgId == orgId }
         if (
             decision != null &&
                 decision.first.action == SyncFrontierStreamAction.UPTODATE &&
