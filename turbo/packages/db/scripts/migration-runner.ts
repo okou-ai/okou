@@ -24,11 +24,6 @@ const REPLAYED_MIGRATIONS = [
 const batchCursorSchema = tuple([object({ next_cursor: guid().nullable() })]);
 
 export interface ApplyPendingMigrationsOptions {
-  /**
-   * Stop before the first migration whose journal `when` is at or after this
-   * value. Migration tests use it to seed data in the preceding schema.
-   */
-  readonly beforeMillis?: number;
   /** Production still serves the outgoing API during the pre-promotion pass. */
   readonly beforeApiPromotion?: boolean;
   /** Disposable smoke clones only: a diagnostic replay can commit its batch. */
@@ -131,12 +126,6 @@ export async function applyPendingMigrations(
   const lastDbMigration = dbMigrations[0];
 
   for (const migration of migrations) {
-    if (
-      options.beforeMillis !== undefined &&
-      migration.folderMillis >= options.beforeMillis
-    ) {
-      break;
-    }
     if (
       lastDbMigration &&
       Number(lastDbMigration.created_at) >= migration.folderMillis

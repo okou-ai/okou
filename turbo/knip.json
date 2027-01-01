@@ -6,11 +6,7 @@
   ],
   "workspaces": {
     ".": {
-      "ignoreBinaries": ["caddy"],
-      "entry": [
-        "scripts/benchmark-client-contracts/vitest.config.ts",
-        "scripts/benchmark-client-contracts/evaluate.d.mts"
-      ]
+      "ignoreBinaries": ["caddy"]
     },
     "apps/cli": {
       "entry": [
