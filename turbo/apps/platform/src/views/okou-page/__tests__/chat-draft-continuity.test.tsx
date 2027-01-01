@@ -1379,6 +1379,72 @@ test("Returning to New chat saves fresh edits while the previous page's draft sa
   });
 });
 
+test("Realtime draft typing coalesces rapid edits and serializes behind an in-flight save", async () => {
+  const initial = {
+    epoch: 0,
+    revision: 1,
+    ydoc: "AAA=",
+    signature: "1".repeat(64),
+  };
+  const firstStarted = context.mocks.deferred<AbortSignal>();
+  const releaseFirst = context.mocks.deferred<void>();
+  const requests: { readonly text: string; readonly revision: number }[] = [];
+  let revision = initial.revision;
+  context.mocks.api(composerDraftContract.get, ({ respond }) => {
+    return respond(200, {
+      draftUserMessage: null,
+      draftAttachments: null,
+      sync: initial,
+    });
+  });
+  context.mocks.api(
+    composerDraftContract.sync,
+    async ({ body, request, respond }) => {
+      if (!body.sync) {
+        throw new Error("Expected realtime draft sync baseline");
+      }
+      const text = draftPlainText(body.draftUserMessage);
+      requests.push({ text, revision: body.sync.revision });
+      if (requests.length === 1) {
+        firstStarted.resolve(request.signal);
+        await releaseFirst.promise;
+      }
+      revision += 1;
+      return respond(200, {
+        sync: {
+          ...body.sync,
+          revision,
+          ydoc: `rev-${revision}`,
+          signature: String(revision).repeat(64),
+        },
+        refresh: false,
+      });
+    },
+  );
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
+  });
+  const editor = await findComposerEditor();
+  const user = userEvent.setup({ delay: null });
+  await user.click(editor);
+  await user.type(editor, "abc");
+  const firstSignal = await firstStarted.promise;
+  expect(requests).toStrictEqual([{ text: "abc", revision: 1 }]);
+
+  await user.type(editor, "def");
+  expect(firstSignal.aborted).toBeFalsy();
+  releaseFirst.resolve();
+
+  await waitFor(() => {
+    expect(requests).toStrictEqual([
+      { text: "abc", revision: 1 },
+      { text: "abcdef", revision: 2 },
+    ]);
+  });
+});
+
 test("realtime remote text updates reuse mounted attachments without re-fetching file URLs", async () => {
   const thread = continuityThread(774, 1, "Circuit debug");
   const photo = continuityAttachment(

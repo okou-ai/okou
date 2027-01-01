@@ -783,6 +783,8 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
   };
 }
 
+const DRAFT_SAVE_DEBOUNCE_MS = 500;
+
 function scheduleDraftWrites({
   write$,
   changes$,
@@ -795,15 +797,23 @@ function scheduleDraftWrites({
   sending$: State<DraftSubmission | null>;
 }) {
   const reset$ = resetSignal();
-  const debouncedWrite$ = debounceCommand(write$, 500);
-  // The draft can survive its editor. Give each owner its own trailing save
+  const debouncedWrite$ = debounceCommand(write$, DRAFT_SAVE_DEBOUNCE_MS);
+  // Wait for a typing pause without aborting an in-flight realtime PUT,
+  // whose receipt advances the Yjs baseline for the next edit.
+  const waitLiveDebounce$ = debounceCommand(
+    command((_ctx, _signal: AbortSignal) => {
+      return undefined;
+    }),
+    DRAFT_SAVE_DEBOUNCE_MS,
+  );
+  // The draft can survive its editor. Give each owner its own serialized save
   // so a pending authentication request cannot block a later editor.
   const editorKeys = new WeakMap<AbortSignal, symbol>();
   const writeLive$ = throttleCommand(
     command(({ set }, _editor: symbol, signal: AbortSignal) => {
       return set(write$, "save", signal);
     }),
-    150,
+    0,
     (editor) => {
       return editor;
     },
@@ -845,6 +855,11 @@ function scheduleDraftWrites({
             return;
           }
         }
+        if (revision !== get(changes$)) {
+          return;
+        }
+        await set(waitLiveDebounce$, set(reset$, signal));
+        signal.throwIfAborted();
         if (revision === get(changes$)) {
           await set(saveLiveDraft$, signal);
         }

@@ -185,6 +185,10 @@ export class ChatDatabaseRuntime {
     string,
     PendingChatEventSyncTarget
   >();
+  private readonly rebaseThresholdByDataset = new Map<
+    MetadataEventSource<MetadataSnapshot, MetadataEvent>["dataset"],
+    number
+  >();
   private readonly onVersionChange: () => void;
   private readonly createContractClient: ChatDatabaseClientFactory;
 
@@ -209,6 +213,7 @@ export class ChatDatabaseRuntime {
         this.databaseEntry?.database?.close();
         this.databaseEntry = null;
         this.pendingChatEventSyncTargets.clear();
+        this.rebaseThresholdByDataset.clear();
       },
       { once: true },
     );
@@ -884,15 +889,30 @@ export class ChatDatabaseRuntime {
     state: MetadataEventRemoteState<TSnapshot, TEvent>,
     signal: AbortSignal,
   ): Promise<MetadataEventRemoteState<TSnapshot, TEvent>> {
-    if (
-      source.rebaseThreshold === null ||
-      state.replacement ||
-      state.result.events.length <= source.rebaseThreshold
-    ) {
+    if (state.replacement) {
+      this.rebaseThresholdByDataset.delete(source.dataset);
       return state;
     }
-    const snapshot = await source.snapshot(signal);
+    const { rebase } = source;
+    if (!rebase) {
+      return state;
+    }
+    const threshold =
+      this.rebaseThresholdByDataset.get(source.dataset) ?? rebase.threshold;
+    if (state.result.events.length <= threshold) {
+      return state;
+    }
+    const currentSnapshotSeqId = state.result.snapshot?.latestSeqId ?? 0;
+    const snapshot = await rebase.snapshotIfNewer(currentSnapshotSeqId, signal);
     signal.throwIfAborted();
+    if (snapshot === null) {
+      this.rebaseThresholdByDataset.set(
+        source.dataset,
+        state.result.events.length + rebase.threshold,
+      );
+      return state;
+    }
+    this.rebaseThresholdByDataset.delete(source.dataset);
     return await loadMetadataEventTail(
       source,
       {
