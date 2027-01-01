@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.60.0](https://github.com/okou-ai/okou/compare/okou-node-v1.59.2...okou-node-v1.60.0) (2027-01-01)
+
+
+### Features
+
+* **okou-node:** support android tree transfers and check folder grants once per request ([#61854](https://github.com/okou-ai/okou/issues/61854)) ([a7cbb0b](https://github.com/okou-ai/okou/commit/a7cbb0bcc022223832b6fc86a2fe2652a974ac47))
+
 ## [1.59.2](https://github.com/okou-ai/okou/compare/okou-node-v1.59.1...okou-node-v1.59.2) (2027-01-01)
 
 

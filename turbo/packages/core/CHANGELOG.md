@@ -17,6 +17,13 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1083.6](https://github.com/okou-ai/okou/compare/core-v8.1083.5...core-v8.1083.6) (2027-01-01)
+
+
+### Bug Fixes
+
+* **api:** log redacted worker request exceptions ([#62031](https://github.com/okou-ai/okou/issues/62031)) ([0ce6c98](https://github.com/okou-ai/okou/commit/0ce6c98639477b32a26a2ac1436cdd3eecb9021a))
+
 ## [8.1083.5](https://github.com/okou-ai/okou/compare/core-v8.1083.4...core-v8.1083.5) (2027-01-01)
 
 
