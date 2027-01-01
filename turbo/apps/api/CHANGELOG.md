@@ -12,6 +12,25 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [4.5.7](https://github.com/okou-ai/okou/compare/api-v4.5.6...api-v4.5.7) (2027-01-01)
+
+
+### Documentation
+
+* rotate api and platform changelogs for 2027-01 ([#62030](https://github.com/okou-ai/okou/issues/62030)) ([7dec48e](https://github.com/okou-ai/okou/commit/7dec48eeda3073a1abb6bdc8d8dabbd43ee67877))
+
+
+### Refactoring
+
+* **api:** bind personal firewall credentials to the active run ([#61958](https://github.com/okou-ai/okou/issues/61958)) ([56bdf02](https://github.com/okou-ai/okou/commit/56bdf02db64d54300a02d520f362b1af9c7d3428))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/db bumped to 3.66.18
+
 ## [4.5.6](https://github.com/okou-ai/okou/compare/api-v4.5.5...api-v4.5.6) (2027-01-01)
 
 
