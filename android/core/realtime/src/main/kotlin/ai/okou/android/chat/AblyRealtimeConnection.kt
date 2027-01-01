@@ -278,6 +278,13 @@ internal class AblyRealtimeConnection(
                                 else null
                             "userPreferenceChanged" ->
                                 if (name == memberChannel) preferenceChange(message.data) else null
+                            "wallet:changed" ->
+                                if (
+                                    name == memberChannel &&
+                                        payloadString(message.data, "orgId") == workspaceId
+                                )
+                                    ChatChanges(wallet = true)
+                                else null
                             "connector:changed" -> connectorChange(message.data)
                             "browserSessionChanged" -> browserSessionChange(message.data)
                             else -> chatChanges(message.name)

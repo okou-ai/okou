@@ -288,6 +288,7 @@ private constructor(
     }
 
     internal fun onChatChanges(changes: ChatChanges) {
+        approvals?.onChatChanges(changes)
         financialCards?.onChatChanges(changes)
         mailDrafts?.onChatChanges(changes)
         browserSessions?.onChatChanges(changes)
@@ -361,7 +362,10 @@ private constructor(
                 val mailConnectors = owner.connectors
                 val continuation = ChatActionContinuation(owner.composer, history)
                 ConversationActionCardStores(
-                    approvals = owner.approvals?.let { ApprovalModel(it, scope) },
+                    approvals =
+                        owner.approvals?.let {
+                            ApprovalModel(it, scope, ::allowNativeApproval, onSessionFailure)
+                        },
                     confirmationVisual =
                         mailConnectors?.let {
                             approvalMetadata(onSessionFailure, it::confirmationVisual)

@@ -162,6 +162,8 @@ internal abstract class MailAppPanelFixture : ActivityComposeFixture() {
                                     error("Opening mail does not authorize")
                                 },
                                 scope,
+                                ::allowNativeApproval,
+                                { throw AssertionError(it) },
                             ),
                         mailDrafts =
                             MailDraftModel(

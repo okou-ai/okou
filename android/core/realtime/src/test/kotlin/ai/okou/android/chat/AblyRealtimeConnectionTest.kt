@@ -47,6 +47,23 @@ class AblyRealtimeConnectionTest {
         }
 
     @Test
+    fun walletChangesAreBatchedOnlyForTheActiveMemberAndWorkspace() =
+        withAblyConnection { remote, sdk ->
+            val revision = sdk.takeObservation().revision
+            val payload = """{"orgId":"org-a"}"""
+            remote.output(orgChannel, "wallet:changed", payload)
+            remote.output(memberChannel, "wallet:changed", """{"orgId":"org-b"}""")
+            remote.message(memberChannel, "billing:changed")
+            sdk.state.first { it.revision > revision }
+            sdk.assertChanges(ChatChanges(billing = true))
+
+            remote.output(memberChannel, "wallet:changed", payload)
+            remote.message(memberChannel, "remoteDevicesChanged")
+            sdk.state.first { it.revision >= revision + 3 }
+            sdk.assertChanges(ChatChanges(wallet = true, remoteDevices = true))
+        }
+
+    @Test
     fun workspaceSkillsUseOnlyTheUserOrgChannelAndSurviveBatchedChanges() =
         withAblyConnection { remote, sdk ->
             val revision = sdk.takeObservation().revision
