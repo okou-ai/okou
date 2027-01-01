@@ -135,9 +135,6 @@ function useActiveTab(): SidebarSection | "me" {
 export function usePwaLabels() {
   const { t } = useTranslation();
   return {
-    agents: t(($) => {
-      return $.localAgent.title;
-    }),
     workflows: t(($) => {
       return $.appShell.sidebar.navigation.workflows;
     }),

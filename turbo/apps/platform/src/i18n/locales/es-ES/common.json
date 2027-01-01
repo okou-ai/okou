@@ -150,6 +150,7 @@
       },
       "recents": "Recientes",
       "recentsEmpty": "No hay chats recientes",
+      "resizeAgents": "Ajustar la altura del panel de agentes",
       "resizeChatList": "Cambiar el tamaño de la lista de chats",
       "resizeRecents": "Ajustar la altura de los chats recientes",
       "searchWorkspace": "Buscar en el espacio de trabajo",
@@ -4842,7 +4843,6 @@
     "check": "Volver a comprobar",
     "choose": "Elige un agente para {{computer}}.",
     "confirm": "¿Finalizar {{name}} en este equipo? Se interrumpirán las tareas en curso.",
-    "connectHint": "Conecta un ordenador para ejecutar un agente de programación.",
     "create": "Nueva sesión",
     "cwd": "Carpeta de trabajo",
     "done": "Listo",
@@ -4887,9 +4887,7 @@
     "start": "Iniciar sesión",
     "title": "Agente",
     "unavailable": "No se pudo abrir la sesión. Revisa el menú Agente antes de volver a intentarlo.",
-    "working": "En curso",
-    "workOnFiles": "Trabaja con archivos locales",
-    "workOnFilesHint": "Usa Codex o Claude Code para revisar y editar archivos en tu ordenador."
+    "working": "En curso"
   },
   "markdown": {
     "tableExport": {

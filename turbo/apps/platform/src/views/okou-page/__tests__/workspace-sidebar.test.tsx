@@ -712,9 +712,9 @@ test("The sidebar and keyboard help advertise the same workspace search shortcut
 });
 
 test.each([
-  ["Macintosh; Intel Mac OS X", "Meta", "⌘3"],
-  ["Windows NT 10.0; Win64; x64", "Control", "Ctrl+3"],
-  ["X11; Linux x86_64", "Control", "Ctrl+3"],
+  ["Macintosh; Intel Mac OS X", "Meta", "⌘2"],
+  ["Windows NT 10.0; Win64; x64", "Control", "Ctrl+2"],
+  ["X11; Linux x86_64", "Control", "Ctrl+2"],
 ])(
   "Electron switches sidebar sections by position on %s",
   async (os, modifier, hint) => {
@@ -723,18 +723,18 @@ test.each([
     await openWorkspace(threadPath);
     const user = userEvent.setup({ delay: null });
     const device = await button("Device");
-    expect(device).toHaveAttribute("aria-keyshortcuts", `${modifier}+3 Alt+3`);
+    expect(device).toHaveAttribute("aria-keyshortcuts", `${modifier}+2 Alt+2`);
     await user.hover(device);
     await screen.findByRole("tooltip", { name: "Device " + hint });
     const editor = await findComposerEditor();
     await fill(editor, "Unsent draft");
     await user.click(editor);
-    await user.keyboard(`{${modifier}>}3{/${modifier}}`);
+    await user.keyboard(`{${modifier}>}2{/${modifier}}`);
     await button("Build Mac");
     await user.click(screen.getByPlaceholderText("Search devices"));
-    await user.keyboard(`{${modifier}>}4{/${modifier}}`);
+    await user.keyboard(`{${modifier}>}3{/${modifier}}`);
     await button("GitHub");
-    await user.keyboard(`{${modifier}>}5{/${modifier}}`);
+    await user.keyboard(`{${modifier}>}4{/${modifier}}`);
     await button("Release.txt");
     await user.keyboard(`{${modifier}>}1{/${modifier}}`);
     await button("Search chats");
@@ -780,16 +780,14 @@ test("Section shortcuts and arrow keys retain keyboard navigation", async () => 
   fireEvent.keyDown(chats, { key: "ArrowRight", altKey: true });
   expect(chats).toHaveAttribute("aria-pressed", "true");
   fireEvent.keyDown(chats, { key: "ArrowRight" });
-  const agents = await button("Agent");
-  expect(agents).toHaveFocus();
-  fireEvent.keyDown(agents, { key: "End" });
+  const devices = await button("Device");
+  expect(devices).toHaveFocus();
+  fireEvent.keyDown(devices, { key: "End" });
   const artifact = await button("Artifact");
   expect(artifact).toHaveFocus();
   fireEvent.keyDown(artifact, { key: "ArrowRight" });
   expect(chats).toHaveFocus();
   fireEvent.keyDown(chats, { key: "ArrowRight" });
-  fireEvent.keyDown(agents, { key: "ArrowRight" });
-  const devices = await button("Device");
   expect(devices).toHaveFocus();
   expect(within(devices).getByText("Device")).toBeVisible();
   expect(within(chats).getByText("Okou")).not.toBeVisible();
@@ -797,7 +795,7 @@ test("Section shortcuts and arrow keys retain keyboard navigation", async () => 
   fireEvent.keyDown(devices, { key: "ArrowRight" });
   await expect(button("Connector")).resolves.toHaveFocus();
   await button("GitHub");
-  fireEvent.keyDown(document, { key: "£", code: "Digit3", altKey: true });
+  fireEvent.keyDown(document, { key: "™", code: "Digit2", altKey: true });
   await expect(button("Build Mac")).resolves.toBeInTheDocument();
   fireEvent.keyDown(document, { key: "k", ctrlKey: true });
   const search = screen.getByPlaceholderText("Search devices");
@@ -1400,7 +1398,7 @@ test("The sidebar can be reopened without the rail, including over a split chat 
   await openWorkspace(threadPath);
   click(await button("Hide sidebar"));
   click(await button("Show sidebar"));
-  fireEvent.keyDown(document, { key: "3", code: "Digit3", altKey: true });
+  fireEvent.keyDown(document, { key: "2", code: "Digit2", altKey: true });
   click(await button("Spare Mac"));
   click(await button("Show sidebar"));
   const drawer = await screen.findByRole("dialog", { name: "Sidebar" });
@@ -3692,4 +3690,90 @@ test("Mod+Alt+E toggles panel fullscreen from the composer, respects ownership, 
     altKey: true,
   });
   expect(panel().querySelector("[data-panel-fullscreen]")).toBeNull();
+});
+
+test("Agents and Devices share the Device tab with independent searches and legacy sb_type=agents support", async () => {
+  await openWorkspace(threadPath + "?sb_type=agents");
+  const agentsSearch = await screen.findByPlaceholderText("Search sessions");
+  const devicesSearch = await screen.findByPlaceholderText("Search devices");
+  await button("Build Mac");
+  await button("Spare Mac");
+
+  await fill(agentsSearch, "alpha");
+  expect(query().has("sb_search")).toBeFalsy();
+  expect(devicesSearch).toHaveValue("");
+  await expect(button("Build Mac")).resolves.toBeInTheDocument();
+  await expect(button("Spare Mac")).resolves.toBeInTheDocument();
+
+  await fill(devicesSearch, "Spare");
+  expect(query().get("sb_search")).toBe("Spare");
+  expect(agentsSearch).toHaveValue("alpha");
+  await waitFor(() => {
+    expect(queryFastControl("button", "Build Mac")).toBeNull();
+  });
+  await expect(button("Spare Mac")).resolves.toBeInTheDocument();
+});
+
+test("Agents pane height snaps in discrete rows via drag, keyboard, and double-click reset", async () => {
+  await openWorkspace(threadPath + "?sb_type=devices");
+  await button("Build Mac");
+  const divider = await screen.findByRole("separator", {
+    name: "Resize agents",
+  });
+  expect(divider).toHaveAttribute("aria-valuenow", "3");
+  expect(
+    document.querySelector<HTMLElement>("[data-sidebar-agents-list]")?.style
+      .height,
+  ).toBe("120px");
+
+  // Dragging down by one 36px row step increases height from 3 to 4 rows.
+  vi.spyOn(divider, "setPointerCapture").mockImplementation(() => {});
+  vi.spyOn(divider, "releasePointerCapture").mockImplementation(() => {});
+  vi.spyOn(divider, "hasPointerCapture").mockImplementation(() => {
+    return true;
+  });
+  fireEvent.pointerDown(divider, { button: 0, pointerId: 1, clientY: 200 });
+  fireEvent.pointerMove(divider, {
+    buttons: 1,
+    pointerId: 1,
+    clientY: 236,
+  });
+  fireEvent.pointerUp(divider, { pointerId: 1, clientY: 236 });
+  expect(divider).toHaveAttribute("aria-valuenow", "4");
+  expect(
+    document.querySelector<HTMLElement>("[data-sidebar-agents-list]")?.style
+      .height,
+  ).toBe("156px");
+
+  // Keyboard Home collapses to 0 rows, ArrowDown steps to 1 row, double-click resets to 3.
+  fireEvent.keyDown(divider, { key: "Home" });
+  expect(divider).toHaveAttribute("aria-valuenow", "0");
+  expect(document.querySelector("[data-sidebar-agents-list]")).toBeNull();
+
+  fireEvent.keyDown(divider, { key: "ArrowDown" });
+  expect(divider).toHaveAttribute("aria-valuenow", "1");
+  expect(
+    document.querySelector<HTMLElement>("[data-sidebar-agents-list]")?.style
+      .height,
+  ).toBe("48px");
+
+  // Switching away and back restores the persisted discrete row count.
+  click(await button("Okou"));
+  await button("Search chats");
+  click(await button("Device"));
+  const reloadedDivider = await screen.findByRole("separator", {
+    name: "Resize agents",
+  });
+  expect(reloadedDivider).toHaveAttribute("aria-valuenow", "1");
+  expect(
+    document.querySelector<HTMLElement>("[data-sidebar-agents-list]")?.style
+      .height,
+  ).toBe("48px");
+
+  fireEvent.doubleClick(reloadedDivider);
+  expect(reloadedDivider).toHaveAttribute("aria-valuenow", "3");
+  expect(
+    document.querySelector<HTMLElement>("[data-sidebar-agents-list]")?.style
+      .height,
+  ).toBe("120px");
 });

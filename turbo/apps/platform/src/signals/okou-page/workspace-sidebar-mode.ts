@@ -6,10 +6,8 @@ export const desktopWorkspaceMode$ = computed((get) => {
   return get(workspaceModeEnabled$) && !get(mobileChatViewport$);
 });
 
-// Agent is a desktop workspace switch. Keep the mobile bottom bar stable.
 export const sidebarSections = [
   "chats",
-  "agents",
   "devices",
   "connectors",
   "artifacts",
@@ -39,6 +37,9 @@ export function sidebarSection(params: URLSearchParams): WorkspaceSection {
   const section = params.get("sb_type");
   if (section === "workflows" || section === "skills") {
     return "workflows";
+  }
+  if (section === "agents") {
+    return "devices";
   }
   return (
     sidebarSections.find((value) => {

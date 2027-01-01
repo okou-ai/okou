@@ -149,6 +149,7 @@
       },
       "recents": "最近對話",
       "recentsEmpty": "目前沒有最近的對話",
+      "resizeAgents": "調整 Agent 區域的高度",
       "resizeChatList": "調整聊天列表寬度",
       "resizeRecents": "調整最近開啟區域的高度",
       "searchWorkspace": "搜尋工作區",
@@ -4785,7 +4786,6 @@
     "check": "重新偵測",
     "choose": "選擇要在 {{computer}} 上使用的 Agent。",
     "confirm": "要在這台電腦上結束 {{name}} 嗎？執行中的工作會中斷。",
-    "connectHint": "先連接一部電腦，就能在上面執行程式設計助理。",
     "create": "新增工作階段",
     "cwd": "工作目錄",
     "done": "已就緒",
@@ -4830,9 +4830,7 @@
     "start": "啟動工作階段",
     "title": "Agent",
     "unavailable": "無法開啟工作階段。請先在 Agent 選單中查看狀態，再試一次。",
-    "working": "執行中",
-    "workOnFiles": "處理本機檔案",
-    "workOnFilesHint": "用 Codex 或 Claude Code 查看及修改電腦上的檔案。"
+    "working": "執行中"
   },
   "markdown": {
     "tableExport": {

@@ -668,17 +668,7 @@
       "count": 1,
       "kind": "third-party-dom-adapter",
       "owner": "frontend-platform",
-      "rationale": "PostHog checks this marker to exclude decrypted Agent directory rows from autocapture.",
-      "upstream": "posthog-js autocapture opt-out",
-      "removal": "Remove when PostHog is retired or no longer uses this opt-out marker."
-    },
-    {
-      "file": "apps/platform/src/views/okou-page/workspace-sidebar.tsx",
-      "token": "ph-no-capture",
-      "count": 1,
-      "kind": "third-party-dom-adapter",
-      "owner": "frontend-platform",
-      "rationale": "PostHog checks this marker to exclude local Agent search text from autocapture.",
+      "rationale": "PostHog checks this marker to exclude decrypted Agent directory rows and search text from autocapture.",
       "upstream": "posthog-js autocapture opt-out",
       "removal": "Remove when PostHog is retired or no longer uses this opt-out marker."
     },

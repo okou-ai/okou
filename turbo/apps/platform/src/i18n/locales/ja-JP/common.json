@@ -149,6 +149,7 @@
       },
       "recents": "最近のチャット",
       "recentsEmpty": "最近のチャットはありません",
+      "resizeAgents": "エージェント領域の高さを変更",
       "resizeChatList": "チャットリストのサイズを変更する",
       "resizeRecents": "最近開いたチャットの高さを変更",
       "searchWorkspace": "ワークスペースを検索",
@@ -4785,7 +4786,6 @@
     "check": "再確認",
     "choose": "{{computer}} で使用するエージェントを選んでください。",
     "confirm": "このコンピューターで {{name}} を終了しますか？作業中のタスクは中断されます。",
-    "connectHint": "パソコンを接続すると、その端末でコーディングエージェントを実行できます。",
     "create": "新しいセッション",
     "cwd": "作業フォルダー",
     "done": "準備完了",
@@ -4830,9 +4830,7 @@
     "start": "セッションを開始",
     "title": "エージェント",
     "unavailable": "セッションを開けませんでした。エージェントメニューで状態を確認してください。",
-    "working": "実行中",
-    "workOnFiles": "ローカルファイルを操作",
-    "workOnFilesHint": "Codex や Claude Code で、パソコン上のファイルを確認・編集できます。"
+    "working": "実行中"
   },
   "markdown": {
     "tableExport": {
