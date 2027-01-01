@@ -1248,6 +1248,7 @@
       "starting": "Beginnt",
       "stopped": "Angehalten"
     },
+    "stop": "Browser stoppen",
     "title": "Cloud-Browser",
     "unavailable": {
       "title": "Browser nicht verfügbar"

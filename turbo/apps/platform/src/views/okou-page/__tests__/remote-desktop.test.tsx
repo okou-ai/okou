@@ -2089,8 +2089,8 @@ test.each(["Mac", "Web"])(
       "button",
       platform === "Mac" ? "Open Terminal" : "Build",
     );
-    click(await findFastControl("button", "Open in the right panel", panel));
-    click(await findFastControl("menuitem", "Artifacts"));
+    click(await findFastControl("button", "More actions"));
+    click(await screen.findByText("Automations"));
     const device = await findFastControl("tab", "Build Mac", panel);
     await waitFor(() => {
       expect(device).toHaveAttribute("aria-selected", "false");
@@ -2741,8 +2741,8 @@ test("A computer's tab follows its agent while another item is open", async () =
     featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
   });
   const panel = await screen.findByTestId("chat-thread-sidebar-pane");
-  click(await findFastControl("button", "Open in the right panel", panel));
-  click(await findFastControl("menuitem", "Artifacts"));
+  click(await findFastControl("button", "More actions"));
+  click(await screen.findByText("Automations"));
   const tab = await findFastControl("tab", "Build Mac", panel);
   expect(tab).toHaveAttribute("aria-selected", "false");
   await waitFor(() => {
@@ -2779,8 +2779,8 @@ test("Escape leaves full screen while focus stays on the panel's corner button",
     await findFastControl("button", "Enter fullscreen", panel);
   };
   await leaveWithEscape();
-  click(await findFastControl("button", "Open in the right panel", panel));
-  click(await findFastControl("menuitem", "Cloud browser"));
+  click(await findFastControl("button", "More actions"));
+  click(await screen.findByText("Open browser"));
   await findFastControl("tab", "Cloud browser", panel);
   await leaveWithEscape();
 });

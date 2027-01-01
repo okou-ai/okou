@@ -6,11 +6,7 @@ import { RUN_THREAD_ID } from "./chat-capability-test-helpers.ts";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import {
-  click,
-  queryAllByRoleFast,
-  setupPage,
-} from "../../../__tests__/page-helper.ts";
+import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   mockBrowserViewer,
@@ -156,72 +152,68 @@ test("A new chat turn leaves the browser under member control until explicit han
   await giveBack();
 });
 
-function titles() {
-  return queryAllByRoleFast("tab").map((tab) => {
-    return tab.getAttribute("aria-label") ?? tab.textContent?.trim();
-  });
-}
-async function chooseLast() {
+async function chooseTab(title: string) {
   click(await findFastControl("button", "All tabs"));
-  click(
-    (await screen.findByText("Page 12", { exact: true })).closest(
-      '[role="menuitemradio"]',
-    )!,
-  );
+  click(await findFastControl("button", title));
 }
-function tabGeometry() {
-  let width = 240,
-    host = 420;
-  const original = HTMLElement.prototype.getBoundingClientRect;
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-    function (this: HTMLElement) {
-      if (Object.hasOwn(this.dataset, "browserTabBudget")) {
-        return new DOMRect(0, 0, width, 32);
-      }
-      if (this.matches('[data-sidebar-layout-owner="panel"]')) {
-        return new DOMRect(0, 0, host, 660);
-      }
-      return original.call(this);
-    },
-  );
-  return (next: number, panel: number) => {
-    width = next;
-    host = panel;
-    window.dispatchEvent(new Event("resize"));
-  };
-}
-test("chat-navigation-browser-008 A selected overflow tab survives an unchanged resize and the wide budget then admits all twelve", async () => {
-  const resize = tabGeometry(),
-    { open } = await openBrowserChat(context, "live", false, { many: true });
+
+test("chat-navigation-browser-008 The breadcrumb tab menu lists all twelve pages, switches to Page 12, and closes a tab", async () => {
+  const { open } = await openBrowserChat(context, "live", false, {
+    many: true,
+  });
   click(open);
   await remoteBrowserInput();
+  const picker = await findFastControl("button", "All tabs");
+  expect(picker).toHaveTextContent("Example");
+  expect(picker).toHaveTextContent("12");
+  await chooseTab("Page 12");
   await waitFor(() => {
-    return expect(titles()).toStrictEqual(["Example", "Page 2", "Page 3"]);
+    expect(picker).toHaveTextContent("Page 12");
+    expect(screen.getByLabelText("Address")).toHaveValue(
+      "https://page12.example",
+    );
   });
-  await chooseLast();
+  click(picker);
+  await expect(
+    findFastControl("button", "Example"),
+  ).resolves.toBeInTheDocument();
+  click(await findFastControl("button", "Close Page 12"));
   await waitFor(() => {
-    return expect(titles()).toStrictEqual(["Example", "Page 2", "Page 12"]);
+    expect(picker).toHaveTextContent("11");
   });
-  resize(240, 420);
-  await expect(findFastControl("button", "All tabs")).resolves.toBeVisible();
-  await expect(findFastControl("tab", "Page 12")).resolves.toHaveAttribute(
-    "aria-selected",
-    "true",
+});
+
+test("The embedded cloud browser header aligns with Device panel controls and stops on Power", async () => {
+  context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  const { open, closedThreads } = await openBrowserChat(
+    context,
+    "live",
+    false,
+    {
+      workspaceMode: true,
+    },
   );
-  resize(800, 1000);
+  click(open);
+  await remoteBrowserInput();
+  const panel = screen.getByTestId("chat-thread-sidebar-pane");
+  await expect(
+    findFastControl("button", "All tabs", panel),
+  ).resolves.toHaveTextContent("Invoices");
+  await expect(
+    findFastControl("button", "Take over", panel),
+  ).resolves.toBeInTheDocument();
+  await expect(
+    findFastControl("button", "New tab", panel),
+  ).resolves.toBeInTheDocument();
+  await expect(
+    findFastControl("button", "Browser settings", panel),
+  ).resolves.toBeInTheDocument();
+  click(await findFastControl("button", "Stop browser", panel));
   await waitFor(() => {
-    return expect(titles()).toStrictEqual([
-      "Example",
-      ...Array.from({ length: 11 }, (_, i) => {
-        return "Page " + (i + 2);
-      }),
-    ]);
+    expect(closedThreads).toHaveLength(1);
   });
-  expect(screen.queryByLabelText("All tabs")).toBeNull();
-  await expect(findFastControl("tab", "Page 12")).resolves.toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
 });
 test("chat-navigation-browser-021 Workspace search belongs to the chat editor and returns focus there after Escape", async () => {
   const { open } = await openBrowserChat(context, "live");
