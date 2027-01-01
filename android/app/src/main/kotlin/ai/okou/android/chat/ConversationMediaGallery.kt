@@ -126,8 +126,7 @@ internal fun List<MarkdownBlock>.replyMediaSpans(
                         image.viewerFocusKey(prefix, path),
                         imageRatio(image.title),
                         layout,
-                        if (layout == MarkdownImageLayout.List)
-                            content.text.trimmedSlice(image.end)
+                        if (layout == MarkdownImageLayout.List) content.text.trimmedSlice(image.end)
                         else null,
                     ),
                 )
