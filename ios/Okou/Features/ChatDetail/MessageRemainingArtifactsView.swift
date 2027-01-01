@@ -111,7 +111,7 @@ struct MessageRemainingArtifactsView: View, Equatable {
   @State private var pendingEntry: MessageRemainingArtifacts.Entry?
   @Environment(\.openURL) private var openURL
 
-  init(
+  init?(
     hiddenSources: [String], finalSource: String, markdown: MessageMarkdownCache,
     viewer: MessageArtifactStore, artifactGroup: MessageArtifactGroup? = nil,
     loadsContent: Bool = false
@@ -129,6 +129,7 @@ struct MessageRemainingArtifactsView: View, Equatable {
     let cached = Self.cachedEntries(
       for: request, markdown: markdown,
       resolve: { ChatArtifactReference.parse($0, webURL: request.webURL, apiURL: request.apiURL) })
+    guard cached?.isEmpty != true else { return nil }
     self.cached = cached
     _resolved = State(initialValue: cached.map { (request, $0) })
   }
@@ -196,6 +197,7 @@ struct MessageRemainingArtifactsView: View, Equatable {
         Color.clear.frame(height: 0).preference(key: MessagePreparationPending.self, value: true)
       }
     }
+    .padding(.top, entries.isEmpty ? 0 : OkouSpace.sm)
     .task(id: request) {
       guard cached == nil, resolved?.request != request else { return }
       var hiddenContents: [AttributedString] = []

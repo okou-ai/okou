@@ -209,13 +209,6 @@ function createActivitySetup(
         });
         syncVisibility();
       }
-      window.addEventListener(
-        "online",
-        () => {
-          set(syncVisibleRows$);
-        },
-        { signal },
-      );
       set(subscribe$, signal);
     },
   );

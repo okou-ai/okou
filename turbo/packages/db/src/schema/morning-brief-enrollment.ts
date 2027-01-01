@@ -10,14 +10,6 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
-/** The migration establishes the cohort boundary once, independently of deploy retries. */
-export const morningBriefRollout = pgTable("morning_brief_rollout", {
-  name: text("name").primaryKey(),
-  activatedAt: timestamp("activated_at")
-    .default(sql`(now() AT TIME ZONE 'UTC')`)
-    .notNull(),
-});
-
 /** One-time enrollment intent. Installed automations retain ownership of their enabled state. */
 export const morningBriefEnrollments = pgTable(
   "morning_brief_enrollments",

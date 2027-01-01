@@ -1,29 +1,18 @@
 import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
-import {
-  readStoredDraftMessage,
-  RECENT_CHAT_THREAD_LIMIT,
-  type SuggestionPreset,
-} from "@okouai/api-contracts/validators/chat-threads";
+import { RECENT_CHAT_THREAD_LIMIT } from "@okouai/api-contracts/validators/chat-threads";
 
 import { db$, writeDb$ } from "../external/db";
-import {
-  deleteChatThreadDraft$,
-  persistChatThreadDraft$,
-} from "./chat-thread-draft-write.service";
+import { deleteChatThreadDraft$ } from "./chat-thread-draft-write.service";
 import { cancelRun$ } from "./agent-run-cancellation.service";
 import { reconcileAutomationEventWatches$ } from "./automation-event-watch-lifecycle.service";
 import { array, boolean, object, string, uuid, unknown as zUnknown } from "zod";
 import { chatRelations } from "@okouai/db/schema/chat-relation";
 import { command, computed, type Computed } from "ccstate";
-import {
-  type ChatThreadDraft,
-  type ChatThreadWorkspace,
-  type CodexServiceTier,
-  type PersistedAttachment,
-  type UserMessageInputDocument,
-  type Indicator,
-  type Indicators,
-  persistedAttachmentSchema,
+import type {
+  ChatThreadWorkspace,
+  CodexServiceTier,
+  Indicator,
+  Indicators,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import type { ModelSettings } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
@@ -74,54 +63,6 @@ import {
   prepareChatThreadInsert,
   createdChatThreadFromRow,
 } from "./chat-thread-create.service";
-
-export function chatThreadDraft(args: {
-  readonly legacyMemberDraft?: boolean;
-  readonly orgId: string;
-  readonly threadId: string;
-  readonly userId: string;
-}): Computed<Promise<ChatThreadDraft | null>> {
-  return computed(async (get): Promise<ChatThreadDraft | null> => {
-    const db = get(db$);
-    const [draft] = await db
-      .select({
-        draftUserMessage: chatThreadDrafts.draftUserMessage,
-        draftAttachments: chatThreadDrafts.draftAttachments,
-      })
-      .from(chatThreads)
-      .leftJoin(
-        chatThreadDrafts,
-        and(
-          eq(chatThreadDrafts.chatThreadId, chatThreads.id),
-          eq(chatThreadDrafts.userId, args.userId),
-        ),
-      )
-      .where(
-        and(
-          eq(chatThreads.id, args.threadId),
-          chatThreadOrganizationPredicate(args.orgId),
-          args.legacyMemberDraft
-            ? undefined
-            : eq(chatThreads.userId, args.userId),
-        ),
-      )
-      .limit(1);
-    if (!draft) {
-      return null;
-    }
-    const marker = draft.draftUserMessage?.parts.find((part) => {
-      return part.type === "suggestion_preset";
-    });
-    return {
-      ...(marker ? { suggestionPreset: marker.preset } : {}),
-      ...readStoredDraftMessage(draft.draftUserMessage),
-      draftAttachments: persistedAttachmentSchema
-        .array()
-        .nullable()
-        .parse(draft.draftAttachments),
-    };
-  });
-}
 
 const INDICATOR_LIMIT_PER_SOURCE = 50;
 /** Unread candidates read per request: the newest threads within the lookback. */
@@ -689,39 +630,5 @@ export const deleteChatThread$ = command(
     );
     signal.throwIfAborted();
     return { deleted: true, cancelledRuns };
-  },
-);
-
-export const updateChatThreadDraft$ = command(
-  async (
-    { set },
-    args: {
-      readonly legacyMemberDraft?: boolean;
-      readonly threadId: string;
-      readonly userId: string;
-      readonly orgId: string;
-      readonly suggestionPreset?: SuggestionPreset;
-      readonly draftUserMessage: UserMessageInputDocument | null;
-      readonly draftAttachments: readonly PersistedAttachment[] | null;
-    },
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    const saved = await set(
-      persistChatThreadDraft$,
-      {
-        chatThreadId: args.threadId,
-        legacyMemberDraft: args.legacyMemberDraft,
-        orgId: args.orgId,
-        userId: args.userId,
-        suggestionPreset: args.suggestionPreset,
-        draftUserMessage: args.draftUserMessage,
-        draftAttachments: args.draftAttachments
-          ? [...args.draftAttachments]
-          : null,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    return saved;
   },
 );

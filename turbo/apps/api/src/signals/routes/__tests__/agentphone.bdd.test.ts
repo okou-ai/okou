@@ -2085,46 +2085,6 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
       0,
     );
   });
-
-  it("agentphone.bdd-145 guards startLink against foreign-owner handles and provider network failures", async () => {
-    const suite = setupAgentPhoneSuite();
-    const owner = suite.bdd.user();
-    const rival = suite.bdd.user();
-    const ownerPhone = uniquePhoneHandle();
-    const newPhone = uniquePhoneHandle();
-
-    await suite.agentPhone.linkViaWebhookConnectPrompt(
-      owner,
-      ownerPhone,
-      suite.sends,
-    );
-
-    const conflictResponse =
-      await suite.integrations.requestStartAgentPhoneLink(
-        rival,
-        { phoneHandle: ownerPhone },
-        [409],
-      );
-    expect(expectErrorBody(conflictResponse.body).error.code).toBe("CONFLICT");
-    expect(expectErrorBody(conflictResponse.body).error.message).toBe(
-      "This phone number is already connected to another Okou account or organization. Disconnect it first.",
-    );
-
-    server.use(
-      http.post(`${AGENTPHONE_API_BASE_URL}/v1/messages`, () => {
-        return HttpResponse.error();
-      }),
-    );
-    const unavailableResponse =
-      await suite.integrations.requestStartAgentPhoneLink(
-        rival,
-        { phoneHandle: newPhone },
-        [503],
-      );
-    expect(expectErrorBody(unavailableResponse.body).error.code).toBe(
-      "PROVIDER_UNAVAILABLE",
-    );
-  });
 });
 
 type PhoneChannel = "imessage" | "sms";

@@ -37,7 +37,6 @@ import { browserUserActionRoutes } from "./browser-user-actions";
 import { buildInfoRoutes } from "./build-info";
 import { builtInGenerationRoutes } from "./built-in-generation";
 import { chatEventsRoutes } from "./chat-events";
-import { projectChatRoutes } from "./project-chat";
 import { projectRoutes } from "./projects";
 import { chatThreadRoutes } from "./chat-threads";
 import {
@@ -351,7 +350,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...billingUsagePackCreditsRoutes,
   ...bankingRoutes,
   ...projectRoutes,
-  ...projectChatRoutes,
   ...chatThreadRoutes,
   ...welcomeChatThreadRoutes,
   ...chatEventsRoutes,

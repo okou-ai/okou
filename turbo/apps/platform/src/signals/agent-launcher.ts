@@ -3,6 +3,7 @@ import {
   agentChannel,
   type AgentAction,
   type AgentCatalog,
+  type AgentUnavailableReason,
 } from "@okouai/core/node-tunnel/agent";
 import {
   catalogHosts,
@@ -54,6 +55,11 @@ type Target = { id: string; name: string };
 interface Draft {
   agent?: Agent;
   cwd: string;
+  focusName?: boolean;
+}
+interface FailedStart {
+  name: string;
+  reason?: AgentUnavailableReason;
 }
 interface Preset extends Draft {
   id: string;
@@ -73,7 +79,42 @@ const data$ = state<AgentCatalog>({ agents: [], sessions: [] });
 const input = createTerminalIO<AgentAction>();
 const catalog = createAgentCatalog(data$, phase$, input);
 const pending$ = state<string | null>(null);
-const failed$ = state(false);
+const failed$ = state<FailedStart | null>(null);
+
+function hasSessionName(sessions: AgentCatalog["sessions"], name: string) {
+  return sessions.some((session) => {
+    return session.name === name;
+  });
+}
+
+const recordFailure$ = command(
+  (
+    { get, set },
+    name: string | null,
+    explicitReason?: AgentUnavailableReason,
+  ) => {
+    set(pending$, null);
+    if (!name) {
+      set(failed$, { name: "" });
+      return;
+    }
+    const reason =
+      explicitReason ??
+      (hasSessionName(get(catalog.view$).sessions, name)
+        ? "alreadyExists"
+        : undefined);
+    set(failed$, { name, reason });
+  },
+);
+
+const reconcileFailureReason$ = command(
+  ({ get, set }, sessions: AgentCatalog["sessions"]) => {
+    const failed = get(failed$);
+    if (failed && !failed.reason && hasSessionName(sessions, failed.name)) {
+      set(failed$, { ...failed, reason: "alreadyExists" });
+    }
+  },
+);
 
 const syncDraftAfterCatalog$ = command(
   (
@@ -101,7 +142,7 @@ const reset$ = command(({ set }, phase: StreamPhase) => {
   set(draft$, null);
   set(folderBrowser.reset$);
   set(pending$, null);
-  set(failed$, false);
+  set(failed$, null);
 });
 
 const receive$ = command(
@@ -159,8 +200,9 @@ const receive$ = command(
                 set(opened$, session.name);
                 return;
               }
-              set(failed$, true);
-              set(pending$, null);
+              set(recordFailure$, name);
+            } else {
+              set(reconcileFailureReason$, frame.sessions);
             }
             const first = get(phase$) === "connecting";
             set(syncDraftAfterCatalog$, frame.agents, first, checking);
@@ -187,8 +229,11 @@ const receive$ = command(
           case "unavailable":
           case "detached": {
             confirmed = false;
-            set(pending$, null);
-            set(failed$, true);
+            set(
+              recordFailure$,
+              get(pending$),
+              frame.type === "unavailable" ? frame.reason : undefined,
+            );
             set(phase$, "unavailable");
             if (frame.type === "detached") {
               set(input.send$, { type: "list" });
@@ -213,7 +258,16 @@ const show$ = command(({ set }, open: boolean, preset?: Preset) => {
   set(closeConnection$);
   set(folderBrowser.reset$);
   set(target$, preset ?? null);
-  set(draft$, preset ? { agent: preset.agent, cwd: preset.cwd } : null);
+  set(
+    draft$,
+    preset
+      ? {
+          agent: preset.agent,
+          cwd: preset.cwd,
+          focusName: preset.focusName,
+        }
+      : null,
+  );
   set(open$, open);
 });
 const opened$ = command(({ get, set }, name: string) => {
@@ -236,7 +290,7 @@ const action$ = command(({ get, set }, action: SessionAction) => {
     return;
   }
   set(phase$, "pending");
-  set(failed$, false);
+  set(failed$, null);
   set(pending$, action.name);
   set(input.send$, action);
 });
@@ -290,7 +344,8 @@ const view$ = computed((get) => {
     target,
     locked: Boolean(preset),
     open: get(open$),
-    failed: !preset && get(failed$),
+    failed: !preset && get(failed$) !== null,
+    failedStart: !preset ? get(failed$) : null,
     name: undefined,
   };
 });

@@ -226,7 +226,10 @@ async function rotatesCallbackCredentials(platform: Platform) {
   ]);
 
   const removed = await accept(
-    client.remove({ headers: signIn(admin) }),
+    client.removeInstallation({
+      headers: signIn(admin),
+      params: { installationId },
+    }),
     [200],
   );
   return removed.body;
@@ -356,7 +359,16 @@ async function keepsOneAppPerOrganization(platform: Platform) {
   );
   expect(replacement.body.installationId).not.toBe(installationId);
   expect(replacement.body.installations).toHaveLength(1);
-  await accept(client.remove({ headers: signIn(admin) }), [200]);
+  if (!replacement.body.installationId) {
+    throw new Error("Expected replacement installationId");
+  }
+  await accept(
+    client.removeInstallation({
+      headers: signIn(admin),
+      params: { installationId: replacement.body.installationId },
+    }),
+    [200],
+  );
   return removed.body;
 }
 

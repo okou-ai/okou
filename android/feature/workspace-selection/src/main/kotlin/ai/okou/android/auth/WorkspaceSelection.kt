@@ -56,6 +56,59 @@ class WorkspaceSelection(
     fun canCreateWorkspace(session: NativeSession): Boolean =
         setupFor(session)?.creationDenied != true && authentication.canCreateWorkspace(session)
 
+    fun chooseWorkspace(
+        choices: EntryWorkspaces,
+        id: String,
+        readyWorkspaceId: String?,
+    ): WorkspaceAction.Select? {
+        if (id == readyWorkspaceId || choices.memberships.none { it.id == id }) return null
+        return WorkspaceAction.Select(id)
+    }
+
+    fun join(choices: EntryWorkspaces, invitationId: String): WorkspaceAction.Join? {
+        val invitation = choices.invitations.firstOrNull { it.id == invitationId } ?: return null
+        return WorkspaceAction.Join(invitation)
+    }
+
+    fun manualCreation(choices: EntryWorkspaces): WorkspaceAction.Create? =
+        if (choices.canCreateWorkspace) WorkspaceAction.Create(defaultWorkspaceName()) else null
+
+    suspend fun prepare(session: NativeSession, action: WorkspaceAction): WorkspaceActionResult =
+        when (action) {
+            is WorkspaceAction.Select -> WorkspaceActionResult(action.id)
+            is WorkspaceAction.Join -> {
+                val invitation = action.invitation
+                val id = authentication.acceptInvitation(session, invitation.id)
+                WorkspaceActionResult(
+                    id,
+                    WorkspaceMembership(
+                        id,
+                        invitation.workspaceName,
+                        invitation.role,
+                        invitation.uploadedImageUrl,
+                    ),
+                    acceptedInvitationId = invitation.id,
+                )
+            }
+            is WorkspaceAction.Create -> {
+                val created =
+                    authentication.createWorkspace(session, action.name, deterministicSlug = false)
+                WorkspaceActionResult(created.id, created)
+            }
+        }
+
+    fun choicesAfterFailure(
+        session: NativeSession,
+        choices: EntryWorkspaces,
+        result: WorkspaceActionResult?,
+        error: Exception,
+    ): EntryWorkspaces {
+        val updated = result?.applyTo(choices) ?: choices
+        if (error !is WorkspaceCreationForbiddenException) return updated
+        creationDenied(session)
+        return updated.copy(canCreateWorkspace = false)
+    }
+
     suspend fun resolve(
         session: NativeSession,
         entry: EntryWorkspaces,

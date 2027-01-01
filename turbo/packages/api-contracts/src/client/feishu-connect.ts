@@ -72,16 +72,6 @@ export const feishuConnectContract: ClientDescriptor<
       404: true,
     },
   },
-  remove: {
-    method: "DELETE",
-    path: "/api/integrations/feishu",
-    statuses: {
-      200: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
   disconnect: {
     method: "DELETE",
     path: "/api/integrations/feishu/connect",
@@ -152,16 +142,6 @@ export const larkConnectContract: ClientDescriptor<
   disconnectInstallation: {
     method: "DELETE",
     path: "/api/integrations/lark/installations/:installationId/connect",
-    statuses: {
-      200: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
-  remove: {
-    method: "DELETE",
-    path: "/api/integrations/lark",
     statuses: {
       200: true,
       401: true,

@@ -37,16 +37,14 @@ import { readJwtExp } from "./codex-auth-json-parser";
 import { decryptStoredSecretValue } from "./crypto.utils";
 import {
   SubscriptionCredentialDecryptionError,
-  personalSubscriptionAccountCiphertextsFromRows,
-  personalSubscriptionAccountCiphertextsReadPlan,
-  personalSubscriptionCredentialValues,
+  decryptStoredSubscriptionCredentials,
+  readPersonalSubscriptionAccountCiphertexts$,
   type PersonalSubscriptionAccountCiphertexts,
 } from "./model-provider-account.service";
 import { OAUTH_REFRESH_TIMEOUT_MS } from "./oauth-refresh-failure.service";
 import {
   markPersonalSubscriptionGrantRejected$,
   persistPersonalSubscriptionRefresh$,
-  runSubscriptionQuery$,
   type PersonalSubscriptionSecretWrite,
 } from "./personal-subscription-refresh-persistence.service";
 import { subscriptionOAuthClientId } from "./subscription-oauth-client-id";
@@ -85,18 +83,25 @@ export interface RejectedCodexAccount {
   readonly expectedRefreshSecretEncryptedValue: string | null;
 }
 
-interface CodexGroupRefreshOutcome {
-  readonly kind: "refreshed" | "rejected" | "failed";
+type CodexGroupRefreshOutcome = {
   readonly refreshed: number;
   readonly updatedAccounts: number;
-  readonly updatedAccountIds: ReadonlySet<string>;
   readonly reconnectMarked: number;
-  readonly markedAccountIds: ReadonlySet<string>;
   readonly failedGroups: number;
   readonly changedMembers: readonly RealtimeMember[];
-  readonly accessToken: string | null;
-  readonly tokenExpiresAt: Date | null;
-}
+} & (
+  | {
+      readonly kind: "refreshed";
+      readonly updatedAccountIds: ReadonlySet<string>;
+      readonly accessToken: string;
+      readonly tokenExpiresAt: Date;
+    }
+  | {
+      readonly kind: "rejected";
+      readonly markedAccountIds: ReadonlySet<string>;
+    }
+  | { readonly kind: "failed" }
+);
 
 type CodexOnDemandRefreshResult =
   | {
@@ -110,6 +115,7 @@ type CodexOnDemandRefreshResult =
   | { readonly kind: "unavailable" };
 
 interface CodexAccountScope {
+  readonly featureSwitchContext: FeatureSwitchContext;
   readonly orgId: string;
   readonly userId: string;
   readonly accountId: string;
@@ -237,33 +243,6 @@ function isWithinRefreshCooldown(
   return (
     account.tokenExpiresAt !== null && account.tokenExpiresAt.getTime() > nowMs
   );
-}
-
-async function decryptRequestedCodexSecrets(
-  secrets: readonly {
-    readonly name: string;
-    readonly encryptedValue: string;
-  }[],
-  requestedNames: readonly string[],
-  featureSwitchContext: FeatureSwitchContext,
-  signal: AbortSignal,
-): Promise<Map<string, string>> {
-  const requestedSet = new Set(requestedNames);
-  const matchingRows = secrets.filter((row) => {
-    return requestedSet.has(row.name);
-  });
-  const decrypted = await settle(
-    personalSubscriptionCredentialValues(matchingRows, featureSwitchContext),
-    signal,
-  );
-  signal.throwIfAborted();
-  if (!decrypted.ok) {
-    throw new SubscriptionCredentialDecryptionError(
-      CODEX_ACCOUNT_TYPE,
-      decrypted.error,
-    );
-  }
-  return new Map(decrypted.value);
 }
 
 export const publishChangedCodexMembers$ = command(
@@ -440,13 +419,10 @@ export const refreshCodexGroup$ = command(
           kind: "rejected",
           refreshed: 0,
           updatedAccounts: 0,
-          updatedAccountIds: new Set(),
           reconnectMarked: rejected.reconnectMarked,
           markedAccountIds: rejected.markedAccountIds,
           failedGroups: 0,
           changedMembers: rejected.changedMembers,
-          accessToken: null,
-          tokenExpiresAt: null,
         };
       }
       L.warn("Codex token refresh failed", {
@@ -468,13 +444,9 @@ export const refreshCodexGroup$ = command(
         kind: "failed",
         refreshed: 0,
         updatedAccounts: 0,
-        updatedAccountIds: new Set(),
         reconnectMarked: 0,
-        markedAccountIds: new Set(),
         failedGroups: 1,
         changedMembers: [],
-        accessToken: null,
-        tokenExpiresAt: null,
       };
     }
 
@@ -503,36 +475,11 @@ export const refreshCodexGroup$ = command(
       updatedAccounts: persisted.updatedAccounts,
       updatedAccountIds: persisted.updatedAccountIds,
       reconnectMarked: 0,
-      markedAccountIds: new Set(),
       failedGroups: 0,
       changedMembers: persisted.changedMembers,
       accessToken: refreshResult.value.accessToken,
       tokenExpiresAt,
     };
-  },
-);
-
-const readCodexAccountCiphertexts$ = command(
-  async (
-    { get },
-    args: CodexAccountScope,
-    signal: AbortSignal,
-  ): Promise<PersonalSubscriptionAccountCiphertexts | null> => {
-    const plan = personalSubscriptionAccountCiphertextsReadPlan({
-      orgId: args.orgId,
-      userId: args.userId,
-      type: CODEX_ACCOUNT_TYPE,
-      sourceId: args.accountId,
-      ...(args.runId === undefined ? {} : { runId: args.runId }),
-    });
-    const read = get(db$)
-      .select(plan.columns)
-      .from(plan.from)
-      .leftJoin(plan.join.table, plan.join.on)
-      .where(plan.where);
-    const rows = await get(runSubscriptionQuery$)(read, signal);
-    signal.throwIfAborted();
-    return personalSubscriptionAccountCiphertextsFromRows(rows);
   },
 );
 
@@ -550,7 +497,8 @@ const loadOnDemandCodexSiblingMembers$ = command(
     if (!identityMatch) {
       return [];
     }
-    const read = get(db$)
+    signal.throwIfAborted();
+    const candidates = await get(db$)
       .select({
         id: modelProviderAccounts.id,
         orgId: modelProviderAccounts.orgId,
@@ -578,7 +526,6 @@ const loadOnDemandCodexSiblingMembers$ = command(
         ),
       )
       .orderBy(asc(modelProviderAccounts.id));
-    const candidates = await get(runSubscriptionQuery$)(read, signal);
     signal.throwIfAborted();
 
     const matchingSiblings: CodexRefreshGroupMember[] = [];
@@ -618,78 +565,96 @@ const loadOnDemandCodexSiblingMembers$ = command(
   },
 );
 
+async function codexFirewallCredentials(
+  scope: CodexAccountScope,
+  bundle: PersonalSubscriptionAccountCiphertexts,
+  refreshedAccessToken: string | undefined,
+  signal: AbortSignal,
+): Promise<ReadonlyMap<string, string>> {
+  // Completion repairs the binding in place without returning credentials.
+  if (scope.runId === undefined) {
+    return new Map();
+  }
+  return await decryptStoredSubscriptionCredentials(
+    {
+      type: CODEX_ACCOUNT_TYPE,
+      secrets: bundle.secrets,
+      featureSwitchContext: scope.featureSwitchContext,
+      refreshedAccessToken,
+    },
+    signal,
+  );
+}
+
+async function currentCodexResult(
+  scope: CodexAccountScope,
+  bundle: PersonalSubscriptionAccountCiphertexts,
+  signal: AbortSignal,
+): Promise<CodexOnDemandRefreshResult | null> {
+  const accessSecretName = getChatgptSecretName();
+  const hasAccessToken = bundle.secrets.some((row) => {
+    return row.name === accessSecretName;
+  });
+  if (!hasAccessToken) {
+    return null;
+  }
+  const values = await codexFirewallCredentials(
+    scope,
+    bundle,
+    undefined,
+    signal,
+  );
+  if (scope.runId !== undefined && !values.get(accessSecretName)?.trim()) {
+    return null;
+  }
+  return {
+    kind: "available",
+    refreshed: false,
+    tokenExpiresAt: bundle.account.tokenExpiresAt,
+    values,
+  };
+}
+
 const reloadAfterCodexCasLoss$ = command(
   async (
     { set },
-    args: {
-      readonly scope: CodexAccountScope;
-      readonly expectedRefreshSecretEncryptedValue: string | null;
-      readonly featureSwitchContext: FeatureSwitchContext;
-      readonly requestedSecretNames?: readonly string[];
-    },
+    scope: CodexAccountScope,
+    expectedRefreshSecretEncryptedValue: string | null,
     signal: AbortSignal,
   ): Promise<CodexOnDemandRefreshResult> => {
-    const current = await set(readCodexAccountCiphertexts$, args.scope, signal);
+    const current = await set(
+      readPersonalSubscriptionAccountCiphertexts$,
+      { ...scope, type: CODEX_ACCOUNT_TYPE },
+      signal,
+    );
     if (!current) {
       return { kind: "unavailable" };
     }
     if (current.account.needsReconnect) {
       return { kind: "reconnect-required" };
     }
-    const refreshSecretName = getChatgptRefreshSecretName();
-    const accessSecretName = getChatgptSecretName();
     const currentRefreshSecret = current.secrets.find((row) => {
-      return row.name === refreshSecretName;
+      return row.name === getChatgptRefreshSecretName();
     });
-    const currentAccessSecret = current.secrets.find((row) => {
-      return row.name === accessSecretName;
-    });
-    const grantChanged =
-      args.expectedRefreshSecretEncryptedValue === null
-        ? currentRefreshSecret !== undefined
-        : currentRefreshSecret?.encryptedValue !==
-          args.expectedRefreshSecretEncryptedValue;
-    if (!grantChanged || !currentAccessSecret) {
-      return { kind: "refresh-failed" };
-    }
-    if (!args.requestedSecretNames) {
-      return {
-        kind: "available",
-        refreshed: false,
-        tokenExpiresAt: current.account.tokenExpiresAt,
-        values: new Map(),
-      };
-    }
-    const values = await decryptRequestedCodexSecrets(
-      current.secrets,
-      args.requestedSecretNames,
-      args.featureSwitchContext,
-      signal,
-    );
     if (
-      args.requestedSecretNames.includes(accessSecretName) &&
-      !values.get(accessSecretName)?.trim()
+      (currentRefreshSecret?.encryptedValue ?? null) ===
+      expectedRefreshSecretEncryptedValue
     ) {
       return { kind: "refresh-failed" };
     }
-    return {
-      kind: "available",
-      refreshed: false,
-      tokenExpiresAt: current.account.tokenExpiresAt,
-      values,
-    };
+    return (
+      (await currentCodexResult(scope, current, signal)) ?? {
+        kind: "refresh-failed",
+      }
+    );
   },
 );
 
 const markMissingCodexRefreshToken$ = command(
   async (
     { set },
-    args: {
-      readonly scope: CodexAccountScope;
-      readonly expectedRefreshSecretEncryptedValue: string | null;
-      readonly featureSwitchContext: FeatureSwitchContext;
-      readonly requestedSecretNames?: readonly string[];
-    },
+    scope: CodexAccountScope,
+    expectedRefreshSecretEncryptedValue: string | null,
     signal: AbortSignal,
   ): Promise<CodexOnDemandRefreshResult> => {
     const rejected = await set(
@@ -697,14 +662,11 @@ const markMissingCodexRefreshToken$ = command(
       {
         accounts: [
           {
-            orgId: args.scope.orgId,
-            userId: args.scope.userId,
-            id: args.scope.accountId,
-            ...(args.scope.runId === undefined
-              ? {}
-              : { runId: args.scope.runId }),
-            expectedRefreshSecretEncryptedValue:
-              args.expectedRefreshSecretEncryptedValue,
+            orgId: scope.orgId,
+            userId: scope.userId,
+            id: scope.accountId,
+            ...(scope.runId === undefined ? {} : { runId: scope.runId }),
+            expectedRefreshSecretEncryptedValue,
           },
         ],
         errorCode: null,
@@ -712,10 +674,15 @@ const markMissingCodexRefreshToken$ = command(
       signal,
     );
     await set(publishChangedCodexMembers$, rejected.changedMembers, signal);
-    if (rejected.markedAccountIds.has(args.scope.accountId)) {
+    if (rejected.markedAccountIds.has(scope.accountId)) {
       return { kind: "reconnect-required" };
     }
-    return await set(reloadAfterCodexCasLoss$, args, signal);
+    return await set(
+      reloadAfterCodexCasLoss$,
+      scope,
+      expectedRefreshSecretEncryptedValue,
+      signal,
+    );
   },
 );
 
@@ -728,8 +695,6 @@ const executeOnDemandCodexRefresh$ = command(
       readonly clientId: string;
       readonly encryptedRefreshToken: string;
       readonly plaintextRefreshToken: string;
-      readonly featureSwitchContext: FeatureSwitchContext;
-      readonly requestedSecretNames?: readonly string[];
     },
     signal: AbortSignal,
   ): Promise<CodexOnDemandRefreshResult> => {
@@ -738,7 +703,7 @@ const executeOnDemandCodexRefresh$ = command(
       {
         triggeringAccount: args.ciphertexts.account,
         plaintextRefreshToken: args.plaintextRefreshToken,
-        featureSwitchContext: args.featureSwitchContext,
+        featureSwitchContext: args.scope.featureSwitchContext,
       },
       signal,
     );
@@ -759,7 +724,7 @@ const executeOnDemandCodexRefresh$ = command(
         clientId: args.clientId,
         refreshToken: args.plaintextRefreshToken,
         members,
-        featureSwitchContext: args.featureSwitchContext,
+        featureSwitchContext: args.scope.featureSwitchContext,
       },
       signal,
     );
@@ -768,64 +733,29 @@ const executeOnDemandCodexRefresh$ = command(
     if (outcome.kind === "failed") {
       return { kind: "refresh-failed" };
     }
-    if (outcome.kind === "rejected") {
-      if (outcome.markedAccountIds.has(args.scope.accountId)) {
-        return { kind: "reconnect-required" };
-      }
-      return await set(
-        reloadAfterCodexCasLoss$,
-        {
-          scope: args.scope,
-          expectedRefreshSecretEncryptedValue: args.encryptedRefreshToken,
-          featureSwitchContext: args.featureSwitchContext,
-          ...(args.requestedSecretNames === undefined
-            ? {}
-            : { requestedSecretNames: args.requestedSecretNames }),
-        },
-        signal,
-      );
-    }
-    if (!outcome.updatedAccountIds.has(args.scope.accountId)) {
-      return await set(
-        reloadAfterCodexCasLoss$,
-        {
-          scope: args.scope,
-          expectedRefreshSecretEncryptedValue: args.encryptedRefreshToken,
-          featureSwitchContext: args.featureSwitchContext,
-          ...(args.requestedSecretNames === undefined
-            ? {}
-            : { requestedSecretNames: args.requestedSecretNames }),
-        },
-        signal,
-      );
-    }
-    if (!args.requestedSecretNames) {
-      return {
-        kind: "available",
-        refreshed: true,
-        tokenExpiresAt: outcome.tokenExpiresAt,
-        values: new Map(),
-      };
-    }
-    const accessSecretName = getChatgptSecretName();
-    const otherRequestedNames = args.requestedSecretNames.filter((name) => {
-      return name !== accessSecretName;
-    });
-    const values =
-      otherRequestedNames.length > 0
-        ? await decryptRequestedCodexSecrets(
-            args.ciphertexts.secrets,
-            otherRequestedNames,
-            args.featureSwitchContext,
-            signal,
-          )
-        : new Map<string, string>();
     if (
-      args.requestedSecretNames.includes(accessSecretName) &&
-      outcome.accessToken !== null
+      outcome.kind === "rejected" &&
+      outcome.markedAccountIds.has(args.scope.accountId)
     ) {
-      values.set(accessSecretName, outcome.accessToken);
+      return { kind: "reconnect-required" };
     }
+    if (
+      outcome.kind !== "refreshed" ||
+      !outcome.updatedAccountIds.has(args.scope.accountId)
+    ) {
+      return await set(
+        reloadAfterCodexCasLoss$,
+        args.scope,
+        args.encryptedRefreshToken,
+        signal,
+      );
+    }
+    const values = await codexFirewallCredentials(
+      args.scope,
+      args.ciphertexts,
+      outcome.accessToken,
+      signal,
+    );
     return {
       kind: "available",
       refreshed: true,
@@ -834,52 +764,6 @@ const executeOnDemandCodexRefresh$ = command(
     };
   },
 );
-
-async function resolveCooldownCodexResult(
-  args: {
-    readonly ciphertexts: PersonalSubscriptionAccountCiphertexts;
-    readonly featureSwitchContext: FeatureSwitchContext;
-    readonly requestedSecretNames?: readonly string[];
-  },
-  signal: AbortSignal,
-): Promise<CodexOnDemandRefreshResult | null> {
-  const accessSecretName = getChatgptSecretName();
-  const accessSecret = args.ciphertexts.secrets.find((row) => {
-    return row.name === accessSecretName;
-  });
-  if (
-    accessSecret === undefined ||
-    !isWithinRefreshCooldown(args.ciphertexts.account, now())
-  ) {
-    return null;
-  }
-  if (!args.requestedSecretNames) {
-    return {
-      kind: "available",
-      refreshed: false,
-      tokenExpiresAt: args.ciphertexts.account.tokenExpiresAt,
-      values: new Map(),
-    };
-  }
-  const values = await decryptRequestedCodexSecrets(
-    args.ciphertexts.secrets,
-    args.requestedSecretNames,
-    args.featureSwitchContext,
-    signal,
-  );
-  if (
-    args.requestedSecretNames.includes(accessSecretName) &&
-    !values.get(accessSecretName)?.trim()
-  ) {
-    return null;
-  }
-  return {
-    kind: "available",
-    refreshed: false,
-    tokenExpiresAt: args.ciphertexts.account.tokenExpiresAt,
-    values,
-  };
-}
 
 /**
  * Refresh a single Codex personal subscription binding on demand (firewall
@@ -890,110 +774,69 @@ async function resolveCooldownCodexResult(
 export const refreshCodexAccountOnDemand$ = command(
   async (
     { get, set },
-    args: CodexAccountScope & {
-      readonly featureSwitchContext: FeatureSwitchContext;
-      readonly requestedSecretNames?: readonly string[];
-    },
+    scope: CodexAccountScope,
     signal: AbortSignal,
   ): Promise<CodexOnDemandRefreshResult> => {
-    const scope: CodexAccountScope = {
-      orgId: args.orgId,
-      userId: args.userId,
-      accountId: args.accountId,
-      ...(args.runId === undefined ? {} : { runId: args.runId }),
-    };
-    const ciphertexts = await set(readCodexAccountCiphertexts$, scope, signal);
+    const ciphertexts = await set(
+      readPersonalSubscriptionAccountCiphertexts$,
+      { ...scope, type: CODEX_ACCOUNT_TYPE },
+      signal,
+    );
     if (!ciphertexts) {
       return { kind: "unavailable" };
     }
     if (ciphertexts.account.needsReconnect) {
       return { kind: "reconnect-required" };
     }
-
-    const cooledDown = await resolveCooldownCodexResult(
-      {
-        ciphertexts,
-        featureSwitchContext: args.featureSwitchContext,
-        ...(args.requestedSecretNames === undefined
-          ? {}
-          : { requestedSecretNames: args.requestedSecretNames }),
-      },
-      signal,
-    );
-    if (cooledDown) {
-      return cooledDown;
+    if (isWithinRefreshCooldown(ciphertexts.account, now())) {
+      const current = await currentCodexResult(scope, ciphertexts, signal);
+      if (current) {
+        return current;
+      }
     }
 
-    const refreshSecretName = getChatgptRefreshSecretName();
     const refreshSecret = ciphertexts.secrets.find((row) => {
-      return row.name === refreshSecretName;
+      return row.name === getChatgptRefreshSecretName();
     });
+    let plaintextRefreshToken = "";
+    if (refreshSecret) {
+      const decrypted = await settle(
+        decryptStoredSecretValue(
+          refreshSecret.encryptedValue,
+          scope.featureSwitchContext,
+        ),
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!decrypted.ok) {
+        throw new SubscriptionCredentialDecryptionError(
+          CODEX_ACCOUNT_TYPE,
+          decrypted.error,
+        );
+      }
+      plaintextRefreshToken = decrypted.value.trim();
+    }
+
+    // Persist a rotated grant even if the HTTP caller aborts during exchange.
     const rootSignal = get(rootSignal$);
-    if (!refreshSecret) {
+    if (!refreshSecret || !plaintextRefreshToken) {
       const outcome = await set(
         markMissingCodexRefreshToken$,
-        {
-          scope,
-          expectedRefreshSecretEncryptedValue: null,
-          featureSwitchContext: args.featureSwitchContext,
-          ...(args.requestedSecretNames === undefined
-            ? {}
-            : { requestedSecretNames: args.requestedSecretNames }),
-        },
+        scope,
+        refreshSecret?.encryptedValue ?? null,
         rootSignal,
       );
       signal.throwIfAborted();
       return outcome;
     }
-
-    const decryptedRefresh = await settle(
-      decryptStoredSecretValue(
-        refreshSecret.encryptedValue,
-        args.featureSwitchContext,
-      ),
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!decryptedRefresh.ok) {
-      throw new SubscriptionCredentialDecryptionError(
-        CODEX_ACCOUNT_TYPE,
-        decryptedRefresh.error,
-      );
-    }
-    const plaintextRefreshToken = decryptedRefresh.value.trim();
-    if (!plaintextRefreshToken) {
-      const outcome = await set(
-        markMissingCodexRefreshToken$,
-        {
-          scope,
-          expectedRefreshSecretEncryptedValue: refreshSecret.encryptedValue,
-          featureSwitchContext: args.featureSwitchContext,
-          ...(args.requestedSecretNames === undefined
-            ? {}
-            : { requestedSecretNames: args.requestedSecretNames }),
-        },
-        rootSignal,
-      );
-      signal.throwIfAborted();
-      return outcome;
-    }
-
-    const clientId = subscriptionOAuthClientId("CODEX_OAUTH_CLIENT_ID");
-
-    // Upstream token exchange and DB publication follow the API root lifecycle
-    // so a rotated refresh token is persisted even if the HTTP caller aborts.
     const outcome = await set(
       executeOnDemandCodexRefresh$,
       {
         scope,
         ciphertexts,
-        clientId,
+        clientId: subscriptionOAuthClientId("CODEX_OAUTH_CLIENT_ID"),
         encryptedRefreshToken: refreshSecret.encryptedValue,
         plaintextRefreshToken,
-        featureSwitchContext: args.featureSwitchContext,
-        ...(args.requestedSecretNames === undefined
-          ? {}
-          : { requestedSecretNames: args.requestedSecretNames }),
       },
       rootSignal,
     );

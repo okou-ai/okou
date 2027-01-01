@@ -37,12 +37,10 @@ test("rollback checks the API, Runner tag and App against current main", (t) => 
   }
   const old = release("1.0.0", "1.0.0");
   git("tag", "runner-rs-v1.0.0");
-  const floor = release("1.1.0", "1.1.0");
-  git("tag", "runner-rs-v1.1.0");
-  writeFileSync(policy, floor + "\n");
-  const pair = release("2.0.0", "2.0.0");
+  const floor = release("2.0.0", "2.0.0");
   git("tag", "runner-rs-v2.0.0");
-  const staleRunner = release("2.1.0", "1.1.0");
+  writeFileSync(policy, floor + "\n");
+  const staleRunner = release("2.1.0", "1.0.0");
   const current = release("2.2.0", "2.0.0");
 
   // Only the host probe and release service are external to the resolver.
@@ -85,33 +83,32 @@ echo '{"assets":[{"name":"runner-v2.0.0-x86_64-linux"}]}'
   }
   reject(resolve(old), /API target predates/);
   reject(resolve(old, "app"), /App artifact predates/);
-  const pairPolicy = join(cwd, ".github/rollback-floors/api-runner");
-  reject(resolve(current), /Cannot read the api-runner rollback floor/);
-  writeFileSync(pairPolicy, pair + "\n");
-  git("add", pairPolicy);
-  git("commit", "-qm", "set the API and Runner release minimum");
-  reject(resolve(floor), /API target predates the api-runner rollback floor/);
   reject(
     resolve(staleRunner),
-    /Runner release .* predates the api-runner rollback floor/,
+    /Runner release .* predates the production rollback floor/,
   );
   assert.throws(() => readFileSync(output), { code: "ENOENT" });
-  for (const target of [pair, current]) {
+  for (const target of [floor, current]) {
+    writeFileSync(output, "");
     const result = resolve(target);
     assert.equal(result.status, 0, result.stderr);
-    assert.ok(readFileSync(output, "utf8").includes("target_commit=" + target));
+    const lines = readFileSync(output, "utf8").split("\n");
+    assert.ok(lines.includes("target_commit=" + target));
+    assert.ok(lines.includes("runner_tag=runner-rs-v2.0.0"));
   }
 
-  writeFileSync(pairPolicy, "bad revision\n");
-  git("commit", "-qam", "invalid API and Runner policy");
-  reject(resolve(current), /Invalid api-runner rollback floor/);
-
   // A historical artifact cannot supply its own more permissive policy.
-  writeFileSync(pairPolicy, pair + "\n");
   writeFileSync(policy, "bad revision\n");
   git("commit", "-qam", "invalid current policy");
-  reject(resolve(current), /Invalid production rollback floor/);
+  for (const component of ["production", "app"]) {
+    reject(resolve(current, component), /Invalid production rollback floor/);
+  }
   git("rm", "-q", ".github/rollback-floors/production");
   git("commit", "-qm", "missing current policy");
-  reject(resolve(current), /Cannot read the production rollback floor/);
+  for (const component of ["production", "app"]) {
+    reject(
+      resolve(current, component),
+      /Cannot read the production rollback floor/,
+    );
+  }
 });

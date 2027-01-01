@@ -793,7 +793,11 @@ describe("Codex runtime OAuth refresh", () => {
         [200],
       );
       expect(winnerRes.body).toMatchObject({
-        headers: { Authorization: `Bearer ${winnerAccessToken}` },
+        headers: {
+          Authorization: `Bearer ${winnerAccessToken}`,
+          "ChatGPT-Account-ID": sharedAccountId,
+        },
+        expiresAt: winnerExpSeconds,
         refreshedConnectors: ["codex-oauth-token"],
       });
 
@@ -801,7 +805,11 @@ describe("Codex runtime OAuth refresh", () => {
       releaseLoser.resolve(undefined);
       const loserRes = await pendingLoser;
       expect(loserRes.body).toMatchObject({
-        headers: { Authorization: `Bearer ${winnerAccessToken}` },
+        headers: {
+          Authorization: `Bearer ${winnerAccessToken}`,
+          "ChatGPT-Account-ID": sharedAccountId,
+        },
+        expiresAt: winnerExpSeconds,
         refreshedConnectors: [],
         refreshedSecrets: [],
       });
@@ -1012,6 +1020,7 @@ describe("Codex runtime OAuth refresh", () => {
   });
 
   it("self-heals member Codex bindings on webhook:complete invalid_credentials and skips during cooldown", async () => {
+    mockSecretKmsApplicationEnvHttp();
     mockOptionalEnv("CODEX_OAUTH_CLIENT_ID", "codex-runtime-client-id");
     mockNow(BASE_TIME);
 
@@ -1052,7 +1061,14 @@ describe("Codex runtime OAuth refresh", () => {
     });
 
     const refreshCalls: string[] = [];
+    let decrypts = 0;
     server.use(
+      http.post("https://kms.us-west-2.amazonaws.com/", ({ request }) => {
+        if (request.headers.get("x-amz-target") === "TrentService.Decrypt") {
+          decrypts += 1;
+        }
+        return undefined;
+      }),
       codexRefreshHandler(
         [healRefreshToken, healRotatedToken],
         (refreshToken) => {
@@ -1094,10 +1110,15 @@ describe("Codex runtime OAuth refresh", () => {
       [200],
     );
     expect(checkB.body).toMatchObject({
-      headers: { Authorization: `Bearer ${healAccessToken}` },
+      headers: {
+        Authorization: `Bearer ${healAccessToken}`,
+        "ChatGPT-Account-ID": healAccountId,
+      },
     });
 
-    // Sibling B completing with invalid_credentials within 2 minutes skips OpenAI.
+    // Completing during cooldown needs neither an exchange nor plaintext credentials.
+    expect(decrypts).toBeGreaterThan(0);
+    const beforeCompletion = decrypts;
     await webhooks.requestAgentComplete(
       {
         runId: runB.runId,
@@ -1108,6 +1129,7 @@ describe("Codex runtime OAuth refresh", () => {
       [200],
     );
     expect(refreshCalls).toStrictEqual([healRefreshToken]);
+    expect(decrypts).toBe(beforeCompletion);
   });
 
   it("marks member Codex siblings needsReconnect on webhook:complete invalid_credentials and skips when already marked", async () => {

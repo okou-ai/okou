@@ -313,7 +313,7 @@ final class ConversationRowMeasurer<Content: View> {
 
   private static var rendererVersion: String {
     let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
-    return build + "/upstream-render-units-3/"
+    return build + "/upstream-render-units-4/"
       + ProcessInfo.processInfo.operatingSystemVersionString
   }
 

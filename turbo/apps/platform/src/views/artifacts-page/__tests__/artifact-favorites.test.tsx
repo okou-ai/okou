@@ -230,7 +230,7 @@ test("A restart shows cached personal favorites before the first response and hi
   });
 });
 
-test("Favorites joins only owned rows, sorts by saved time and id, and replays changes on reconnect", async () => {
+test("Favorites joins only owned rows, sorts by saved time and id, and replays notified changes", async () => {
   const another = "a0000000-0000-4000-a000-000000000004";
   const newer = "a0000000-0000-4000-a000-000000000005";
   const rows = [
@@ -301,7 +301,7 @@ test("Favorites joins only owned rows, sorts by saved time and id, and replays c
     "Sketch B.png",
   ]);
   version = 9;
-  window.dispatchEvent(new Event("online"));
+  context.mocks.ably.trigger("artifact:changed");
   await waitFor(() => {
     expect(titles()).toStrictEqual(["Sketch B.png"]);
   });

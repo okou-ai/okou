@@ -3,7 +3,6 @@ import {
   boolean,
   check,
   foreignKey,
-  index,
   integer,
   pgTable,
   primaryKey,
@@ -89,28 +88,6 @@ export const remoteMemberVersions = pgTable(
         foreignColumns: [remoteShares.deviceId],
       }).onDelete("cascade"),
       primaryKey({ columns: [t.deviceId, t.userId] }),
-    ];
-  },
-);
-
-// Schema only. The outgoing API can still write this table during promotion.
-// Drop it separately once those instances and their rollback window have drained.
-export const remotePipes = pgTable(
-  "remote_pipes",
-  {
-    pipeId: text("pipe_id").primaryKey(),
-    orgId: text("org_id").notNull(),
-    userId: text("user_id").notNull(),
-    ownerId: text("owner_id").notNull(),
-    deviceId: uuid("connection_id").notNull(),
-    services: text("services").array().notNull(),
-    expiresAt: timestamp("expires_at").notNull(),
-  },
-  (t) => {
-    return [
-      index("remote_pipes_connection").on(t.deviceId, t.userId),
-      index("remote_pipes_member").on(t.orgId, t.userId),
-      index("remote_pipes_expiry").on(t.expiresAt),
     ];
   },
 );

@@ -25,22 +25,31 @@ function remainingPercent(row: AccountMenuSubscriptionUsageRow) {
 
 export function SubscriptionUsageRing({
   rows,
+  size = "md",
 }: {
   readonly rows: readonly AccountMenuSubscriptionUsageRow[];
+  readonly size?: "sm" | "md";
 }) {
   const { t } = useTranslation();
   const percentFormat = useGet(percentFormat$);
   const single = rows.length === 1 ? rows[0] : undefined;
+  const compact = size === "sm";
   return (
     <>
       <span
-        className="relative flex size-8 shrink-0 items-center justify-center"
+        className={
+          compact
+            ? "relative flex size-6 shrink-0 items-center justify-center"
+            : "relative flex size-8 shrink-0 items-center justify-center"
+        }
         aria-hidden="true"
       >
         <svg
           viewBox="0 0 32 32"
           fill="none"
-          className="absolute inset-0 size-8!"
+          className={
+            compact ? "absolute inset-0 size-6!" : "absolute inset-0 size-8!"
+          }
         >
           {rows.map((row, index) => {
             return (
@@ -62,9 +71,15 @@ export function SubscriptionUsageRing({
           })}
         </svg>
         {single ? (
-          <ProviderIcon type={single.type} size={14} />
+          <ProviderIcon type={single.type} size={compact ? 12 : 14} />
         ) : (
-          <span className="size-1.75 rotate-45 rounded-xs bg-muted-foreground/25" />
+          <span
+            className={
+              compact
+                ? "size-1.5 rotate-45 rounded-xs bg-muted-foreground/25"
+                : "size-1.75 rotate-45 rounded-xs bg-muted-foreground/25"
+            }
+          />
         )}
       </span>
       <span id="sidebar-subscription-ring-summary" className="sr-only">

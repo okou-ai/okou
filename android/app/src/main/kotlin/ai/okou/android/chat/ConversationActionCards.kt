@@ -262,6 +262,7 @@ private constructor(
                 mailDrafts?.reconnect?.value?.presented == true
             },
             onDismissExtra = {
+                approvals?.discardSelections()
                 mailDrafts?.hideReconnect()
                 overlaySlot.state.value.activeMailReview?.review?.let(::closeMailDraftReview)
                 mailDrafts?.closeAllDraftReviews()

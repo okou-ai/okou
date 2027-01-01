@@ -28,14 +28,11 @@ import {
 import {
   customConnectorByIdContract,
   customConnectorOAuth2Contract,
-  customConnectorProposalContract,
   customConnectorValuesContract,
   customConnectorsContract,
   type CreateCustomConnectorBody,
   type CustomConnectorResponse,
   type CustomConnectorValueInput,
-  type SaveCustomConnectorProposalBody,
-  type SaveCustomConnectorProposalResponse,
   type UpdateCustomConnectorBody,
 } from "@okouai/api-contracts/contracts/custom-connectors";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
@@ -80,7 +77,6 @@ import { customConnectorsRoutes } from "../../custom-connectors";
 import { customConnectorsDeleteRoutes } from "../../custom-connectors-delete";
 import { customConnectorsGetRoutes } from "../../custom-connectors-get";
 import { customConnectorOAuth2Routes } from "../../custom-connectors-oauth2";
-import { customConnectorProposalRoutes } from "../../custom-connectors-proposal";
 import { customConnectorsUpdateRoutes } from "../../custom-connectors-update";
 import { customConnectorsValuesSetRoutes } from "../../custom-connectors-values-set";
 import { featureSwitchesRoutes } from "../../feature-switches";
@@ -2585,34 +2581,6 @@ export function createConnectorBddApi(context: TestContext) {
       statuses: readonly (204 | 401 | 403 | 404 | 500)[] = [204],
     ): Promise<void> {
       await api.requestDeleteCustomConnector(actor, connectorId, statuses);
-    },
-
-    async requestSaveCustomConnectorProposal(
-      actor: ApiTestUser | null,
-      body: SaveCustomConnectorProposalBody,
-      statuses: readonly (200 | 400 | 401 | 403 | 404)[],
-    ) {
-      const client = setupApp({
-        context,
-        routes: customConnectorProposalRoutes,
-      })(customConnectorProposalContract);
-      return await accept(
-        client.save({ headers: authenticate(actor), body }),
-        statuses,
-      );
-    },
-
-    async saveCustomConnectorProposal(
-      actor: ApiTestUser,
-      body: SaveCustomConnectorProposalBody,
-    ): Promise<SaveCustomConnectorProposalResponse> {
-      const response = await api.requestSaveCustomConnectorProposal(
-        actor,
-        body,
-        [200],
-      );
-      expectStatus(response, 200);
-      return response.body;
     },
 
     async requestSetCustomConnectorSecret(
