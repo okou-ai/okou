@@ -29,6 +29,7 @@ import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.entry.AppEntryInbox
 import ai.okou.android.entry.HomeScreenSource
 import ai.okou.android.entry.HomeScreenSync
+import ai.okou.android.entry.WorkspaceHomeScreenInputs
 import ai.okou.android.foryou.ForYouModel
 import ai.okou.android.foryou.ForYouResponses
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
@@ -527,7 +528,11 @@ class SessionModel(
                 stage == SessionStage.ChooseWorkspace ||
                 stage == SessionStage.AccessRemoved ||
                 stage == SessionStage.UpdateRequired -> HomeScreenSource.Clear
-            ready != null -> HomeScreenSource.Active(ready.identity, ready.chats, ready.composer)
+            ready != null ->
+                HomeScreenSource.Active(
+                    ready.identity,
+                    WorkspaceHomeScreenInputs(ready.chats, ready.composer),
+                )
             opening?.identity != null -> HomeScreenSource.Active(opening.identity)
             else -> HomeScreenSource.Hold
         }

@@ -9,9 +9,9 @@ import ai.okou.android.auth.MembershipAccess
 import ai.okou.android.auth.NativeSession
 import ai.okou.android.completeOnExit
 import ai.okou.android.entry.*
-import ai.okou.android.push.AndroidPushPayload
 import ai.okou.android.push.AndroidPushRunStatus as RunStatus
 import ai.okou.android.widget.WidgetChatState as ChatState
+import ai.okou.android.widget.widgetPushPayload as payload
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import java.util.Collections
@@ -32,25 +32,6 @@ class StatusChatsWidgetSnapshotTest {
     @get:Rule val temp = TemporaryFolder()
 
     private val identity = homeSurfaceIdentity
-
-    private fun payload(
-        userId: String = "user-a",
-        workspaceId: String = "org-a",
-        threadId: String = "t-pushed",
-        status: RunStatus = RunStatus.Completed,
-        title: String = "Finished report",
-    ): AndroidPushPayload =
-        AndroidPushPayload(
-            version = 1,
-            userId = userId,
-            workspaceId = workspaceId,
-            threadId = threadId,
-            runId = "run-1",
-            status = status,
-            notificationId = "run-1:${status.wireValue}",
-            title = title,
-            body = "Done",
-        )
 
     private fun widgetRow(
         threadId: String,
