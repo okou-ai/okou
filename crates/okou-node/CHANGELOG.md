@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.61.0](https://github.com/okou-ai/okou/compare/okou-node-v1.60.2...okou-node-v1.61.0) (2027-01-01)
+
+
+### Features
+
+* **android:** replace unreachable posix writes with saf writes for svc:fs ([#62099](https://github.com/okou-ai/okou/issues/62099)) ([a7be67e](https://github.com/okou-ai/okou/commit/a7be67ebed903adf32b3ea21c49085739e2db979))
+
 ## [1.60.2](https://github.com/okou-ai/okou/compare/okou-node-v1.60.1...okou-node-v1.60.2) (2027-01-01)
 
 

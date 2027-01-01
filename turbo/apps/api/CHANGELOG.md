@@ -12,6 +12,24 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [4.7.1](https://github.com/okou-ai/okou/compare/api-v4.7.0...api-v4.7.1) (2027-01-01)
+
+
+### Refactoring
+
+* remove skill import flow across api, app, onboarding, and android ([#62097](https://github.com/okou-ai/okou/issues/62097)) ([70f33b8](https://github.com/okou-ai/okou/commit/70f33b827a062d58e5bbc50f19b17a8851753197))
+* retire twelve fully rolled out feature switches ([#62109](https://github.com/okou-ai/okou/issues/62109)) ([df60f03](https://github.com/okou-ai/okou/commit/df60f03026786afec5ab0d2b1db828d4d5bc1c90))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.6.1
+    * @okouai/core bumped to 8.1083.10
+    * @okouai/db bumped to 3.66.22
+    * @okouai/pi-agent-runtime bumped to 1.59.139
+
 ## [4.7.0](https://github.com/okou-ai/okou/compare/api-v4.6.0...api-v4.7.0) (2027-01-01)
 
 
