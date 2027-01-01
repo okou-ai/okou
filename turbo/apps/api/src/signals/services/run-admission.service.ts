@@ -10,6 +10,7 @@ import {
 } from "../../lib/db-structured-result";
 import {
   badRequestMessage,
+  conflict,
   insufficientCredits,
   paidPlanRequired,
 } from "../../lib/error";
@@ -31,6 +32,7 @@ import {
 } from "./model-catalog.service";
 
 type RunAdmissionFailure =
+  | ReturnType<typeof conflict>
   | ReturnType<typeof insufficientCredits>
   | ReturnType<typeof paidPlanRequired>
   | ReturnType<typeof badRequestMessage>;
@@ -164,6 +166,12 @@ function restrictedPlanModelRequired(
   );
 }
 
+export function subscriptionAccountUnavailable() {
+  return conflict(
+    "The selected subscription account is unavailable. Reconnect it before starting another run.",
+  );
+}
+
 export function checkOrgPlanRunAdmission(params: {
   /** The run's catalog snapshot, loaded once by the caller. */
   readonly catalog: ModelCatalog;
@@ -201,6 +209,11 @@ export function checkOrgPlanRunAdmission(params: {
         )
       : undefined;
   if (restrictedModel) {
+    // Grok is personal-only. Upgrading the workspace cannot supply the
+    // missing account, so use the same recovery as a paid workspace.
+    if (params.modelProviderType === "grok") {
+      return subscriptionAccountUnavailable();
+    }
     return restrictedPlanModelRequired(
       params.catalog,
       restrictedModel.displayName,

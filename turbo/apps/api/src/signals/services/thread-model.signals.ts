@@ -75,7 +75,10 @@ import {
   materializePreparedPiProvider,
   shouldUsePiExecution,
 } from "./pi-sandbox-config";
-import { checkOrgPlanRunAdmission } from "./run-admission.service";
+import {
+  checkOrgPlanRunAdmission,
+  subscriptionAccountUnavailable,
+} from "./run-admission.service";
 
 export type ThreadModelError =
   | ReturnType<typeof badRequestMessage>
@@ -475,9 +478,7 @@ function createSubscriptionSelection(
         );
       });
       if (!account) {
-        return conflict(
-          "The selected subscription account is unavailable. Reconnect it before starting another run.",
-        );
+        return subscriptionAccountUnavailable();
       }
       if (
         providerType === "grok" &&
