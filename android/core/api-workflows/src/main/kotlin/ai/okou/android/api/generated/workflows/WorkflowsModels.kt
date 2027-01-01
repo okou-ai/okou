@@ -157,7 +157,7 @@ data class ConnectedConnectorsBuiltinCatalogItem(
 data class ConnectedConnectors(
     val `builtinConnectors`: List<ConnectedConnectorsBuiltinConnectorsItem>,
     val `customConnectors`: List<ConnectedConnectorsCustomConnectorsItem>,
-    val `builtinCatalog`: List<ConnectedConnectorsBuiltinCatalogItem>? = null,
+    val `builtinCatalog`: List<ConnectedConnectorsBuiltinCatalogItem>,
 )
 
 @Serializable

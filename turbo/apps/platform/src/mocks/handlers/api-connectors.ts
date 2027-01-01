@@ -442,11 +442,6 @@ export const apiConnectorsHandlers = [
     });
   }),
 
-  mockApi(connectorCatalogContract.status, ({ respond }) => {
-    const connectors = mockConnectorCatalogStatus();
-    return respond(200, { connectors });
-  }),
-
   mockApi(connectorCatalogContract.oneClick, ({ respond }) => {
     return respond(200, {
       connectors: mockConnectorCatalogStatus().flatMap((connector) => {

@@ -34,7 +34,6 @@ import {
 } from "../services/connector-catalog-columns";
 import {
   catalogSource,
-  connectorCatalogStatusFromSnapshot,
   connectorCatalogConnectItemsFromSource,
   connectorCatalogListFromSnapshot,
   connectorCatalogDiscoveryFromSnapshot,
@@ -163,30 +162,6 @@ const loadDisplayCatalogSlugs$ = command(
       .leftJoin(connectorCatalogEntries, connectorCatalogSlugJoin(slugs))
       .where(currentCatalogSchema);
     return connectorCatalogSlugSourceFromRows(rows, slugs);
-  },
-);
-
-const listConnectorCatalogStatusInner$ = command(
-  async ({ set }, signal: AbortSignal) => {
-    const context = await set(connectorCatalogRequestContext$);
-    signal.throwIfAborted();
-
-    const featureStates = context.featureStates;
-    const catalog = await settleConnectorCatalogRead(
-      (async () => {
-        const snapshot = await set(memberDisplayCatalog$);
-        return connectorCatalogStatusFromSnapshot({
-          featureStates,
-          catalog: snapshot,
-        });
-      })(),
-      signal,
-    );
-    if (!catalog.ok) {
-      return connectorCatalogUnavailable();
-    }
-
-    return { status: 200 as const, body: catalog.value };
   },
 );
 
@@ -407,10 +382,6 @@ export const connectorCatalogRoutes: readonly RouteEntry[] = [
   {
     route: connectorCatalogContract.list,
     handler: authRoute(connectorCatalogAuth, listConnectorCatalogInner$),
-  },
-  {
-    route: connectorCatalogContract.status,
-    handler: authRoute(connectorCatalogAuth, listConnectorCatalogStatusInner$),
   },
   {
     route: connectorCatalogContract.discovery,

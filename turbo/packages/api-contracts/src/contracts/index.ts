@@ -595,7 +595,6 @@ export {
   type PublicConnectorCatalogPermissionSummary,
   type PublicConnectorCatalogStartOption,
   type PublicConnectorCatalogStatusItem,
-  type PublicConnectorCatalogStatusResponse,
 } from "./connector-catalog";
 export {
   connectorCheckContract,

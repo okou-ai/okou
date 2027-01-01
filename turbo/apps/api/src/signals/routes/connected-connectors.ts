@@ -177,13 +177,19 @@ function connectedConnectorData(
       };
     });
   });
-  const briefs$ = computed(async (get): Promise<ConnectedConnectors> => {
-    const [builtinConnectors, customConnectors] = await Promise.all([
-      get(builtinBriefs$),
-      get(customBriefs$),
-    ]);
-    return { builtinConnectors: [...builtinConnectors], customConnectors };
-  });
+  const briefs$ = computed(
+    async (
+      get,
+    ): Promise<
+      Pick<ConnectedConnectors, "builtinConnectors" | "customConnectors">
+    > => {
+      const [builtinConnectors, customConnectors] = await Promise.all([
+        get(builtinBriefs$),
+        get(customBriefs$),
+      ]);
+      return { builtinConnectors: [...builtinConnectors], customConnectors };
+    },
+  );
   return { briefs$, builtinSource$, customBriefs$ };
 }
 

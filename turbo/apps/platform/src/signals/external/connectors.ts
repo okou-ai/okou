@@ -155,11 +155,7 @@ export const connectedBuiltinCatalog$ = computed(async (get) => {
   const createClient = get(apiClient$);
   const client = createClient(connectedConnectorsContract);
   const result = await accept(client.list(), [200]);
-  const catalog = result.body.builtinCatalog;
-  if (!catalog) {
-    throw new Error("Connected connectors response omitted builtinCatalog");
-  }
-  return catalog.map((connector) => {
+  return result.body.builtinCatalog.map((connector) => {
     return withConnectorCompletion(connector);
   });
 });
