@@ -191,10 +191,7 @@ internal fun WorkspaceHubPane(
         if (connectorCatalog != null) {
             remember(
                 connectorCatalog,
-                connectorState.connected,
-                connectorState.target,
-                connectorState.accounts,
-                connectorState.cachedAccounts,
+                connectorState.accountDirectory,
             ) {
                 connectorState.searchCatalog(connectorCatalog)
             }

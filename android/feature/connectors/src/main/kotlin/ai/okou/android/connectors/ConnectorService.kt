@@ -350,6 +350,14 @@ data class ConnectorSavedAccount(
 ) {
     val identity: String? = identities.firstOrNull()
 
+    internal fun withDetails(previous: ConnectorSavedAccount): ConnectorSavedAccount =
+        previous.copy(
+            displayName = displayName,
+            identities = identities,
+            authMethod = authMethod,
+            status = if (status == ConnectorAccountStatus.Unknown) previous.status else status,
+        )
+
     internal val savedLabel: String?
         get() = displayName ?: identity
 

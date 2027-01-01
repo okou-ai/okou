@@ -56,12 +56,20 @@ class ConnectorPermissionLoadingTest {
 
     @Test
     fun readOnlyAccountsRemoveMenuPlaceholdersWhileTheCatalogLoads() {
+        val target = ConnectorTarget.Builtin("calendar")
         val waiting =
             ConnectorUiState(
-                target = ConnectorTarget.Builtin("calendar"),
                 permissions = ConnectorRead(startedAt = clock.markNow()),
-                accounts = ConnectorRead(startedAt = clock.markNow()),
-                cachedAccounts = ConnectorRead(listOf(account)),
+                accountDirectory =
+                    ConnectorAccountDirectory(
+                        target = target,
+                        services = mapOf(target to ConnectedService(null, listOf(account))),
+                        selected =
+                            ConnectorRead(
+                                ConnectorAccountDirectory.Access.Preview,
+                                startedAt = clock.markNow(),
+                            ),
+                    ),
             )
         open(waiting)
         val skeleton = compose.onNodeWithContentDescription("Loading permissions…")
@@ -72,10 +80,17 @@ class ConnectorPermissionLoadingTest {
             )
         menus.onFirst().assertIsDisplayed()
 
-        show(waiting.copy(accounts = ConnectorRead(emptyList())))
+        show(
+            waiting.copy(
+                accountDirectory =
+                    waiting.accountDirectory.confirm(target, emptyList(), null, clock.markNow()),
+            ),
+        )
         skeleton.assertIsDisplayed()
         menus.assertCountEquals(0)
-        show(waiting.copy(accounts = ConnectorRead(failure = ConnectorReadFailure.Unavailable)))
+        show(
+            waiting.copy(accountDirectory = waiting.accountDirectory.deny(target, clock.markNow())),
+        )
         skeleton.assertIsDisplayed()
         menus.assertCountEquals(0)
     }
@@ -95,9 +110,12 @@ class ConnectorPermissionLoadingTest {
             )
         val waiting =
             ConnectorUiState(
-                target = ConnectorTarget.Builtin("calendar"),
                 permissions = ConnectorRead(catalog),
-                accounts = ConnectorRead(startedAt = clock.markNow()),
+                accountDirectory =
+                    ConnectorAccountDirectory(
+                        target = ConnectorTarget.Builtin("calendar"),
+                        selected = ConnectorRead(startedAt = clock.markNow()),
+                    ),
             )
         open(waiting)
         val skeleton = compose.onNodeWithContentDescription("Loading permissions…")
@@ -106,7 +124,13 @@ class ConnectorPermissionLoadingTest {
         search.assertIsNotEnabled()
         val readingGrants =
             waiting.copy(
-                accounts = ConnectorRead(listOf(account)),
+                accountDirectory =
+                    waiting.accountDirectory.confirm(
+                        checkNotNull(waiting.target),
+                        listOf(account),
+                        null,
+                        clock.markNow(),
+                    ),
                 permissionGrants = ConnectorRead(startedAt = clock.markNow()),
             )
         show(readingGrants)

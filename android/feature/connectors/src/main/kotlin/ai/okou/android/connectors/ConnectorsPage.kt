@@ -574,12 +574,9 @@ fun rememberConnectorCatalog(
             query,
             includePartial,
             state.browse,
-            state.connected,
+            state.accountDirectory,
             state.customConnectors,
             state.matches,
-            state.target,
-            state.accounts,
-            state.cachedAccounts,
         ) {
             state.connectorCatalog(scope, filter, query, includePartial)
         }
@@ -1053,7 +1050,7 @@ fun ConnectorCatalogBody(
 
 // The saved stream covers built-in accounts only. Custom membership needs the overview.
 private val ConnectorUiState.awaitingOverview: Boolean
-    get() = connected.confirmedAt == null && connected.failure == null
+    get() = !accountDirectory.complete && connected.failure == null
 
 private fun ConnectorEntry.withOverviewIcon(overview: ConnectorEntry?): ConnectorEntry =
     if (overview?.icon == null) this else copy(icon = overview.icon)
@@ -1108,8 +1105,7 @@ fun ConnectorUiState.connectorCatalog(
         matches =
             if (pending && !includePartial && !builtinsReady) null
             else connectorDirectorySections(this, scope, category, filtered, query, customList),
-        hasAllData =
-            reads.all { it.data != null } && (!needsOverview || connected.confirmedAt != null),
+        hasAllData = reads.all { it.data != null } && (!needsOverview || accountDirectory.complete),
         pending = pending || (needsOverview && awaitingOverview),
         failure = reads.mapNotNull { it.failure }.maxOrNull(),
         startedAt = reads.mapNotNull { it.startedAt }.maxByOrNull { it.elapsedNow() },
@@ -1283,21 +1279,6 @@ fun ConnectorFilterButton(
                     close()
                 }
             }
-    }
-}
-
-// Only offer Add when the corresponding account list is known to be empty.
-internal fun ConnectorUiState.directoryAccounts(
-    target: ConnectorTarget,
-): List<ConnectorSavedAccount>? {
-    if (target in unavailableAccountTargets) return null
-    if (this.target == target) {
-        if (accounts.failure == ConnectorReadFailure.Unavailable) return null
-        if (accounts.data != null) return accounts.data
-    }
-    // A partial overview can retain other services while this one is being reauthorized.
-    return accountsFor(target).takeIf {
-        it.isNotEmpty() || (connected.data != null && connected.confirmedAt != null)
     }
 }
 

@@ -50,7 +50,8 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
                 actionsEnabled = false,
                 state =
                     ConnectorUiState(
-                        target = ConnectorTarget.Builtin("github"),
+                        accountDirectory =
+                            ConnectorAccountDirectory(target = ConnectorTarget.Builtin("github")),
                         detail = ConnectorRead(failure = ConnectorReadFailure.Sustained),
                     ),
                 close = {},

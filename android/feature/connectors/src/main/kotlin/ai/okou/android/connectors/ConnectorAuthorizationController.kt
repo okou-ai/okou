@@ -841,12 +841,7 @@ internal class ConnectorAuthorizationController(
             target.connectionId?.let { cancelPolicyAccount(target.target, it) }
             mutableState.update { state ->
                 if (state.target != target.target) state
-                else
-                    state.copy(
-                        accounts = ConnectorRead(),
-                        cachedAccounts =
-                            state.accounts.takeIf { it.data != null } ?: state.cachedAccounts,
-                    )
+                else state.copy(accountDirectory = state.accountDirectory.requireConfirmation())
             }
         }
         if (isOpen() && isForeground()) refreshConnections()

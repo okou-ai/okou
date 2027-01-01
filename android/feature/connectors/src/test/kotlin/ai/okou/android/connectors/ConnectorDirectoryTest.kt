@@ -12,6 +12,7 @@ import ai.okou.android.api.generated.connectors.ConnectorSyncPagePermissions
 import ai.okou.android.api.generated.connectors.ConnectorSyncPagePermissionsUpsertsItem
 import ai.okou.android.api.generated.connectors.ConnectorSyncPagePermissionsUpsertsItemAction
 import ai.okou.android.state.ConnectorDirectoryScope
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CoroutineStart
@@ -145,6 +146,51 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
                     )
                 }
             }
+        }
+
+    @Test
+    fun externalRenameUpdatesBothPanesAndSearchWithoutReplacingTheDraft() =
+        withSingleThreadMainModel { fixture, model ->
+            val target = fixture.addConnectedAcme()
+            model.setOpen(true)
+            model.await { it.visibleConnected?.containsKey(target) == true }
+            model.select(target)
+            val opened = model.await { it.detail.data != null && it.accounts.data != null }
+            val old = checkNotNull(opened.accounts.data).single()
+            model.openRename(old.id, "Acme")
+            val editor = checkNotNull(model.renameEditor)
+            editor.draft.input.setTextAndPlaceCursorAtEnd("My draft")
+
+            val name = "West office"
+            fixture.setAccountName(old.id, name)
+            model.enterDirectoryTab(ConnectorDirectoryScope.Custom)
+            val refreshed = model.await {
+                it.visibleConnected?.get(target)?.accounts?.singleOrNull()?.displayName == name
+            }
+            val expected = listOf(old.copy(displayName = name))
+            assertEquals(expected, refreshed.selectedAccountContent)
+            assertEquals(expected, refreshed.directoryAccounts(target))
+            assertEquals(expected, refreshed.accountsFor(target))
+            assertTrue(refreshed.canChangeAccounts)
+            assertEquals(opened.accounts.confirmedAt, refreshed.accounts.confirmedAt)
+            assertEquals("My draft", model.renameEditor?.draft?.input?.text.toString())
+
+            fun matchesName(state: ConnectorUiState, query: String) =
+                state
+                    .connectorCatalog(ConnectorDirectoryScope.Custom, null, query)
+                    .sections
+                    ?.containsTarget(target) == true
+            val previousName = checkNotNull(old.displayName)
+            assertTrue(matchesName(opened, previousName))
+            assertTrue(matchesName(refreshed, name))
+            assertFalse(matchesName(refreshed, previousName))
+            model.pause()
+            model.select(null)
+            assertTrue(matchesName(model.uiState.value, name))
+            model.select(target)
+            val preview = model.uiState.value
+            assertEquals(expected, preview.selectedAccountContent)
+            assertFalse(preview.canChangeAccounts)
         }
 
     @Test

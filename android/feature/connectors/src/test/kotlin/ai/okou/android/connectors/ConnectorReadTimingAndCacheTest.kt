@@ -194,10 +194,10 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 assertTrue(policies.state.value.pendingPolicies.isEmpty())
                 assertTrue(policies.state.value.policyFailures.isEmpty())
 
-                // Re-selecting calendar must not surface revoked cachedAccounts while reloading.
+                // Re-selecting calendar must not surface revoked accounts while reloading.
                 model.select(calendarTarget)
                 assertNull(model.uiState.value.selectedAccountContent)
-                assertNull(model.uiState.value.cachedAccounts)
+                assertNull(model.uiState.value.directoryAccounts(calendarTarget))
 
                 // Recovering overview access must not leave a sticky accounts Unavailable cache.
                 model.select(slackTarget)
@@ -250,7 +250,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 assertEquals(401, (observedFailure as? ApiFailure.Http)?.status)
                 model.await { it.connected.startedAt == null && it.browse.startedAt == null }
                 assertModelSnapshotsCleared(model)
-                assertNull(model.uiState.value.cachedAccounts)
+                assertTrue(model.uiState.value.accountDirectory.services.isEmpty())
                 assertNull(model.uiState.value.matches?.entries?.data)
 
                 model.pause()

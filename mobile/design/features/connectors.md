@@ -35,10 +35,15 @@ Show the add indicator only for a confirmed empty account list. If access to
 the overview or a built-in account list is denied, hide the affected accounts
 in search, the catalog and the open service. Keep them hidden until access is
 confirmed again, even across app restarts. A newer account list for the open
-service can confirm its own accounts independently. If the account list
-changes while a service stays open, show the new list in both panes, close
-editors for removed accounts and wait for the service to confirm the list
-before enabling account changes.
+service can confirm its own accounts independently.
+
+On Android, the directory, search and open service share the same account
+list. When an account is renamed elsewhere, show its new name and stop
+matching the old name in search. Keep any draft in the open name editor.
+A name change alone leaves the account's confirmed actions available. When
+accounts are added or removed, update both panes together, close editors for
+removed accounts and wait for the service to confirm the new list before
+enabling account changes.
 
 Combine scope with `Any category` and sorted built-in categories in the
 [secondary filter](../shared/components.md#search-bars-and-filters). Selecting
