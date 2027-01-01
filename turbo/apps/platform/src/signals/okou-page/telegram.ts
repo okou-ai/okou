@@ -44,11 +44,6 @@ export const watchTelegramConnection$ = command(
         scope: "member",
         topic: "telegram:changed",
         loopCommand$: onTelegramChanged$,
-        options: {
-          onSubscribed: () => {
-            set(reloadTelegramBots$);
-          },
-        },
       },
       signal,
     );

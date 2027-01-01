@@ -28,7 +28,7 @@ import {
 } from "../../../__tests__/node-tunnel-fixture.ts";
 import userEvent from "@testing-library/user-event";
 import { threadNodeContract } from "@okouai/api-contracts/contracts/node-tunnel";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import {
   click,
@@ -274,7 +274,7 @@ test("an active run keeps its work timer without subscribing to disabled estimat
     ),
   ).toBeFalsy();
 });
-test.each(["notification", "channel recovery"])(
+test.each(["notification", "notification after reconnect"])(
   "a late estimate appears on %s without another transcript update",
   async (reason) => {
     const start = now();
@@ -330,11 +330,14 @@ test.each(["notification", "channel recovery"])(
       ).toBeTruthy();
     });
     ready = true;
-    if (reason === "notification") {
-      context.mocks.ably.triggerOnChannel(member, topic);
-    } else {
-      context.mocks.ably.triggerChannelGap(member);
+    if (reason === "notification after reconnect") {
+      await act(() => {
+        context.mocks.ably.triggerChannelGap(member);
+      });
     }
+    expect(screen.getByText(/^Working for /u)).toBeVisible();
+    expect(screen.queryByText("Est. 8–10 min · 420 credits")).toBeNull();
+    context.mocks.ably.triggerOnChannel(member, topic);
     await expect(
       screen.findByText("Est. 8–10 min · 420 credits"),
     ).resolves.toBeVisible();

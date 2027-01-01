@@ -172,11 +172,6 @@ const subscribeServiceStatus$ = command(
         scope: "service-status",
         topic: serviceStatusChangedTopic,
         loopCommand$: refreshServiceStatus$,
-        options: {
-          onSubscribed: onDomEventFn<void>(async () => {
-            await set(refreshServiceStatus$, signal);
-          }),
-        },
       },
       signal,
     );
@@ -210,8 +205,7 @@ export const setupServiceStatus$ = command(
       },
       { signal },
     );
-    // Read the public notice independently of auth. Attachment triggers a
-    // second, ordered read for changes missed while the channel was joining.
+    // Read the public notice independently of auth.
     await Promise.all([
       set(refreshServiceStatus$, signal),
       set(subscribeServiceStatus$, initialization, signal),
