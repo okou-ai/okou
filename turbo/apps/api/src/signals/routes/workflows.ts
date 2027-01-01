@@ -403,12 +403,6 @@ function workflowCreationSource(
       officialDefinitionName: sql`NULL`
         .mapWith(nullableDriverValueDecoder(workflows.officialDefinitionName))
         .as("official_definition_name"),
-      importSource: sql`NULL`
-        .mapWith(nullableDriverValueDecoder(workflows.importSource))
-        .as("import_source"),
-      importSessionId: sql`NULL::uuid`
-        .mapWith(nullableDriverValueDecoder(workflows.importSessionId))
-        .as("import_session_id"),
       createdBy: sql`${sql.param(v.createdBy, workflows.createdBy)}`
         .mapWith(workflows.createdBy)
         .as("created_by"),

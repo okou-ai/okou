@@ -5475,6 +5475,13 @@
       "when": 1798810883361,
       "tag": "1860_drop_retired_tables_and_views",
       "breakpoints": true
+    },
+    {
+      "idx": 1861,
+      "version": "7",
+      "when": 1798813574426,
+      "tag": "1861_drop_workflow_import_columns",
+      "breakpoints": true
     }
   ]
 }

@@ -60,10 +60,6 @@ function workflowRecordColumns() {
       "archived_official_snapshot",
     ).$type<OfficialWorkflowArchivedSnapshot>(),
     officialDefinitionName: varchar("official_definition_name", { length: 64 }),
-    // Retired skill-import columns kept in the physical schema until outgoing
-    // API workers drain and a follow-up migration drops them.
-    importSource: varchar("import_source", { length: 32 }),
-    importSessionId: uuid("import_session_id"),
     createdBy: text("created_by").notNull(),
     updatedBy: text("updated_by").notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -77,9 +73,6 @@ export const workflows = pgTable(
   workflowRecordColumns(),
   (table) => {
     return {
-      importSessionIdx: index("idx_workflows_import_session").on(
-        table.importSessionId,
-      ),
       // Public names are shared across the workspace; private names belong to members.
       publicOrgNameIdx: uniqueIndex("idx_workflows_public_org_name_unique")
         .on(table.orgId, table.name)

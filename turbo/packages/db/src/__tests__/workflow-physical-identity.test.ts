@@ -125,7 +125,6 @@ describe("workflow schema physical identity", () => {
     }).toEqual({
       workflows: {
         indexes: [
-          "idx_workflows_import_session",
           "idx_workflows_morning_brief_owner_unique",
           "idx_workflows_official_owner_definition_unique",
           "idx_workflows_ordinary_private_owner_name_unique",
