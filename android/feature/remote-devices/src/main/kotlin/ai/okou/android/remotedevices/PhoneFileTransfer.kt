@@ -385,7 +385,13 @@ internal class PhoneFileTransfer(
                         created = created,
                     )
                 }
-                "remove" -> tree.remove(relative, option("recursive"), ::commit)
+                "remove" ->
+                    tree.remove(
+                        relative,
+                        option("recursive"),
+                        { key, block -> owner.withTargetLock(key, block) },
+                        ::commit,
+                    )
                 "rename" -> {
                     val target = phonePath(request.getValue("destination").jsonPrimitive.content)
                     if (target.size < 2) throw SecurityException()
@@ -400,6 +406,7 @@ internal class PhoneFileTransfer(
                         other,
                         target.drop(1),
                         option("overwrite"),
+                        { first, second, block -> owner.withTargetLocks(first, second, block) },
                         ::commit,
                         ::markChanged,
                     )

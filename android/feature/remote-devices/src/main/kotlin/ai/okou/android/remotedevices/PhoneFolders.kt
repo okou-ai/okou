@@ -247,6 +247,12 @@ internal constructor(
         }
     }
 
+    internal fun <T> withTargetLocks(first: String, second: String, operation: () -> T): T {
+        if (first == second) return withTargetLock(first, operation)
+        val (a, b) = if (first < second) first to second else second to first
+        return withTargetLock(a) { withTargetLock(b, operation) }
+    }
+
     @Volatile
     internal var session: PhoneFileSession? = null
         private set

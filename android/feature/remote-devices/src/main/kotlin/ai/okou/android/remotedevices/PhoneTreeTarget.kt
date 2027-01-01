@@ -309,10 +309,8 @@ internal class PhoneTreeTarget(
                     var descriptor: ParcelFileDescriptor? = null
                     guard {
                         if (!overwrite) {
-                            val created =
-                                tree.createDocument(parentDoc, target.name, directory = false)
-                            markChanged()
-                            descriptor = tree.openWrite(created.uri, "wt")
+                            descriptor =
+                                tree.createAndOpenWrite(parentDoc, target.name, markChanged)
                         } else {
                             val expected =
                                 target.current
@@ -350,11 +348,12 @@ internal class PhoneTreeTarget(
                             }
                         }
                     }
-                    checkNotNull(descriptor).use { out ->
-                        if (stage != null) stage.copyTo(out, checkActive)
+                    ParcelFileDescriptor.AutoCloseOutputStream(checkNotNull(descriptor)).use { out
+                        ->
+                        if (stage != null) stage.copyTo(out.channel, checkActive)
                         else
-                            writeBytesToDescriptor(
-                                out,
+                            writeBytesToChannel(
+                                out.channel,
                                 checkNotNull(packed),
                                 offset,
                                 count,

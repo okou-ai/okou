@@ -295,6 +295,44 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
             assertEquals(404, missing.status)
             assertFalse("changed" in missing)
             assertTrue(vanishedFolder.isDirectory)
+
+            // A new file dropped into a subdirectory before its delete commit stops with 409.
+            val nested = root.resolve("nested").apply { mkdir() }
+            val sub = nested.resolve("sub").apply { mkdir() }
+            sub.resolve("old.txt").writeText("old")
+            var injected = false
+            onDocumentQuery = { id ->
+                if (!injected && id == "r/nested/sub") {
+                    injected = true
+                    sub.resolve("fixed.txt").writeText("secret")
+                }
+            }
+            val changed = session.transfer().removeTree("/$mount/nested")
+            onDocumentQuery = null
+            assertEquals(409, changed.status)
+            assertEquals("directory_changed", changed.getValue("reason").jsonPrimitive.content)
+            assertEquals("secret", sub.resolve("fixed.txt").readText())
+        }
+
+    @Test
+    fun renameRollsBackCrossDirectoryMoveWhenSecondStepCollides() =
+        withWritableFolder { root, session, mount ->
+            val src = root.resolve("src").apply { mkdir() }
+            val dst = root.resolve("dst").apply { mkdir() }
+            src.resolve("a.txt").writeText("keep")
+            onBeforeRename = { file, displayName ->
+                if (file.parentFile == dst && displayName == "b.txt") {
+                    dst.resolve("b.txt").writeText("other")
+                }
+            }
+            val reply = session.transfer().rename("/$mount/src/a.txt", "/$mount/dst/b.txt")
+            onBeforeRename = null
+            assertEquals(409, reply.status)
+            assertEquals("already_exists", reply.getValue("reason").jsonPrimitive.content)
+            assertFalse("changed" in reply)
+            assertEquals("keep", src.resolve("a.txt").readText())
+            assertEquals("other", dst.resolve("b.txt").readText())
+            assertEquals(listOf("b.txt"), dst.list()?.toList())
         }
 
     @Test

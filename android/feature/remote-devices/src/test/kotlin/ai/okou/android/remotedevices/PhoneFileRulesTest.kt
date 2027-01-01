@@ -45,14 +45,17 @@ internal class PhoneFileRulesTest {
         assertTrue(cache.listFiles().orEmpty().isEmpty())
 
         StagedFile(cache).use { stage ->
+            assertTrue(cache.listFiles().orEmpty().isEmpty())
             stage.append("first".encodeToByteArray())
             stage.append(" second".encodeToByteArray())
             assertEquals("keep", target.readText())
-            ParcelFileDescriptor.open(
-                    target,
-                    ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_TRUNCATE,
+            ParcelFileDescriptor.AutoCloseOutputStream(
+                    ParcelFileDescriptor.open(
+                        target,
+                        ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_TRUNCATE,
+                    ),
                 )
-                .use { pfd -> stage.copyTo(pfd) {} }
+                .use { out -> stage.copyTo(out.channel) {} }
         }
         assertEquals("first second", target.readText())
         assertTrue(cache.listFiles().orEmpty().isEmpty())

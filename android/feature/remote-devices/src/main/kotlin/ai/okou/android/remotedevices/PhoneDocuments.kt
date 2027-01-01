@@ -16,7 +16,6 @@ import android.system.StructStat
 import android.webkit.MimeTypeMap
 import java.io.File
 import java.io.FileNotFoundException
-import java.io.FileOutputStream
 import java.io.IOException
 import java.io.SyncFailedException
 import java.nio.ByteBuffer
@@ -141,14 +140,13 @@ internal fun syncChannel(channel: FileChannel) {
     }
 }
 
-internal fun writeBytesToDescriptor(
-    descriptor: ParcelFileDescriptor,
+internal fun writeBytesToChannel(
+    channel: FileChannel,
     data: ByteArray,
     offset: Int,
     count: Int,
     checkActive: () -> Unit,
 ) {
-    val channel = FileOutputStream(descriptor.fileDescriptor).channel
     var written = 0
     while (written < count) {
         checkActive()
@@ -164,9 +162,8 @@ internal fun writeBytesToDescriptor(
 }
 
 internal fun truncateDescriptor(descriptor: ParcelFileDescriptor) {
-    val channel = FileOutputStream(descriptor.fileDescriptor).channel
-    channel.truncate(0L)
-    channel.position(0L)
+    Os.ftruncate(descriptor.fileDescriptor, 0L)
+    Os.lseek(descriptor.fileDescriptor, 0L, OsConstants.SEEK_SET)
 }
 
 /** Private cache staging ensures cancelled or revoked uploads never truncate the target. */
@@ -185,10 +182,9 @@ internal class StagedFile(cacheDir: File) : AutoCloseable {
         while (buffer.hasRemaining()) channel.write(buffer)
     }
 
-    fun copyTo(descriptor: ParcelFileDescriptor, checkActive: () -> Unit) {
+    fun copyTo(out: FileChannel, checkActive: () -> Unit) {
         try {
             channel.position(0L)
-            val out = FileOutputStream(descriptor.fileDescriptor).channel
             val buffer = ByteBuffer.allocate(64 * 1024)
             while (true) {
                 checkActive()
@@ -495,11 +491,27 @@ internal class DocumentTree(
             FolderMode.Writable
         else FolderMode.ReadOnly
 
-    private fun deleteQuietly(uri: Uri) {
+    private fun deleteQuietly(uri: Uri): Boolean =
         try {
             DocumentsContract.deleteDocument(resolver, uri)
         } catch (_: Exception) {
             // Best-effort cleanup of a stray provider-renamed document.
+            false
+        }
+
+    internal fun createAndOpenWrite(
+        parent: PhoneDocument,
+        name: String,
+        markChanged: () -> Unit,
+    ): ParcelFileDescriptor {
+        val created = createDocument(parent, name, directory = false)
+        return try {
+            val descriptor = openWrite(created.uri, "wt")
+            markChanged()
+            descriptor
+        } catch (error: Throwable) {
+            if (!deleteQuietly(created.uri)) markChanged()
+            throw error
         }
     }
 
@@ -644,7 +656,12 @@ internal class DocumentTree(
     private fun hasChildren(parent: PhoneDocument): Boolean =
         query(childrenUri(parent)) { cursor -> cursor.nextDocument() }
 
-    fun remove(parts: List<String>, recursive: Boolean, commit: (() -> Unit) -> Unit) {
+    fun remove(
+        parts: List<String>,
+        recursive: Boolean,
+        withTargetLock: (String, () -> Unit) -> Unit,
+        commit: (() -> Unit) -> Unit,
+    ) {
         if (parts.isEmpty()) throw SecurityException()
         val parent = resolve(parts.dropLast(1))
         parent.requireDirectory()
@@ -652,17 +669,21 @@ internal class DocumentTree(
         val entry = child(parent, name) ?: throw FileNotFoundException()
         if (entry.flags and Document.FLAG_SUPPORTS_DELETE == 0) throw SecurityException()
         if (entry.directory) {
-            if (recursive) removeContents(parts.size, entry, commit)
+            if (recursive) removeContents(parts.size, entry, withTargetLock, commit)
             else if (hasChildren(entry)) throw DirectoryNotEmptyException(name)
         }
-        commit {
-            val current = child(parent, name) ?: throw FileNotFoundException()
-            if (current.uri != entry.uri || current.directory != entry.directory)
-                throw FileOperationFailure(409, "directory_changed")
-            if (current.flags and Document.FLAG_SUPPORTS_DELETE == 0) throw SecurityException()
-            if (current.directory && !recursive && hasChildren(current))
-                throw DirectoryNotEmptyException(name)
-            deleteRequired(current.uri)
+        withTargetLock("${parent.uri}:$name") {
+            commit {
+                val current = child(parent, name) ?: throw FileNotFoundException()
+                if (current.uri != entry.uri || current.directory != entry.directory)
+                    throw FileOperationFailure(409, "directory_changed")
+                if (current.flags and Document.FLAG_SUPPORTS_DELETE == 0) throw SecurityException()
+                if (current.directory && hasChildren(current)) {
+                    if (recursive) throw FileOperationFailure(409, "directory_changed")
+                    throw DirectoryNotEmptyException(name)
+                }
+                deleteRequired(current.uri)
+            }
         }
     }
 
@@ -686,6 +707,7 @@ internal class DocumentTree(
     private fun removeContents(
         depth: Int,
         parent: PhoneDocument,
+        withTargetLock: (String, () -> Unit) -> Unit,
         commit: (() -> Unit) -> Unit,
         limit: Int = 4096,
     ) {
@@ -704,14 +726,33 @@ internal class DocumentTree(
                     throw SecurityException()
                 if (entry.directory) {
                     // Share the extra space across ancestors, keeping 1,024 slots per level.
-                    removeContents(depth + 1, entry, commit, maxOf(1024, limit - batch.size))
+                    removeContents(
+                        depth + 1,
+                        entry,
+                        withTargetLock,
+                        commit,
+                        maxOf(1024, limit - batch.size),
+                    )
                 }
-                commit {
-                    val current = existingDocument(entry.uri) ?: throw FileNotFoundException()
-                    if (current.directory != entry.directory) throw SecurityException()
-                    if (current.flags and Document.FLAG_SUPPORTS_DELETE == 0)
-                        throw SecurityException()
-                    deleteRequired(current.uri)
+                withTargetLock("${parent.uri}:${entry.name}") {
+                    commit {
+                        val currentParent = existingDocument(parent.uri)
+                        if (
+                            currentParent == null ||
+                                !currentParent.directory ||
+                                currentParent.name != parent.name
+                        )
+                            throw FileOperationFailure(409, "directory_changed")
+                        val current = existingDocument(entry.uri) ?: throw FileNotFoundException()
+                        if (current.name != entry.name)
+                            throw FileOperationFailure(409, "directory_changed")
+                        if (current.directory != entry.directory) throw SecurityException()
+                        if (current.flags and Document.FLAG_SUPPORTS_DELETE == 0)
+                            throw SecurityException()
+                        if (current.directory && hasChildren(current))
+                            throw FileOperationFailure(409, "directory_changed")
+                        deleteRequired(current.uri)
+                    }
                 }
             }
         } while (more)
@@ -722,6 +763,7 @@ internal class DocumentTree(
         targetTree: DocumentTree,
         destination: List<String>,
         overwrite: Boolean,
+        withTargetLocks: (String, String, () -> Unit) -> Unit,
         commit: (() -> Unit) -> Unit,
         markChanged: () -> Unit,
     ) {
@@ -752,91 +794,45 @@ internal class DocumentTree(
                 throw SecurityException()
         }
         if (child(destParent, destName) != null) throw FileAlreadyExistsException(destName)
-        commit {
-            val current = child(sourceParent, sourceName) ?: throw FileNotFoundException()
-            if (current.uri != entry.uri || current.directory != entry.directory)
-                throw FileOperationFailure(409, "directory_changed")
-            if (child(destParent, destName) != null) throw FileAlreadyExistsException(destName)
-            fun tryRenameBack(uri: Uri): Boolean =
-                try {
-                    val restored = DocumentsContract.renameDocument(resolver, uri, sourceName)
-                    restored != null && firstDocument(restored)?.name == sourceName
-                } catch (_: Exception) {
-                    false
-                }
-            if (sameParent) {
-                val renamedUri =
-                    DocumentsContract.renameDocument(resolver, current.uri, destName)
-                        ?: throw IOException("Unable to rename document")
-                val renamed = firstDocument(renamedUri)
-                if (renamed?.name != destName) {
-                    if (!tryRenameBack(renamedUri)) markChanged()
-                    if (child(destParent, destName) != null)
-                        throw FileAlreadyExistsException(destName)
-                    throw FileOperationFailure(501)
-                }
-            } else if (sourceName == destName) {
-                val movedUri =
-                    DocumentsContract.moveDocument(
-                        resolver,
-                        current.uri,
-                        sourceParent.uri,
-                        destParent.uri,
-                    ) ?: throw IOException("Unable to move document")
-                val moved = firstDocument(movedUri)
-                if (moved?.name != destName) {
-                    val rolledBack =
-                        try {
-                            val back =
-                                DocumentsContract.moveDocument(
-                                    resolver,
-                                    movedUri,
-                                    destParent.uri,
-                                    sourceParent.uri,
-                                )
-                            back != null &&
-                                (firstDocument(back)?.name == sourceName || tryRenameBack(back))
-                        } catch (_: Exception) {
-                            false
-                        }
-                    if (!rolledBack) markChanged()
-                    if (child(destParent, destName) != null)
-                        throw FileAlreadyExistsException(destName)
-                    throw FileOperationFailure(501)
-                }
-            } else {
-                // Move and rename in two SAF calls while avoiding clobbering siblings.
-                val canMoveFirst = child(destParent, sourceName) == null
-                val canRenameFirst = !canMoveFirst && child(sourceParent, destName) == null
-                if (canRenameFirst) {
+        withTargetLocks("${sourceParent.uri}:$sourceName", "${destParent.uri}:$destName") {
+            commit {
+                val current = child(sourceParent, sourceName) ?: throw FileNotFoundException()
+                if (current.uri != entry.uri || current.directory != entry.directory)
+                    throw FileOperationFailure(409, "directory_changed")
+                if (child(destParent, destName) != null) throw FileAlreadyExistsException(destName)
+                fun tryRenameBack(uri: Uri): Boolean =
+                    try {
+                        val restored = DocumentsContract.renameDocument(resolver, uri, sourceName)
+                        restored != null && firstDocument(restored)?.name == sourceName
+                    } catch (_: Exception) {
+                        false
+                    }
+                fun tryMoveBack(uri: Uri): Boolean =
+                    try {
+                        val back =
+                            DocumentsContract.moveDocument(
+                                resolver,
+                                uri,
+                                destParent.uri,
+                                sourceParent.uri,
+                            )
+                        back != null &&
+                            (firstDocument(back)?.name == sourceName || tryRenameBack(back))
+                    } catch (_: Exception) {
+                        false
+                    }
+                if (sameParent) {
                     val renamedUri =
                         DocumentsContract.renameDocument(resolver, current.uri, destName)
                             ?: throw IOException("Unable to rename document")
                     val renamed = firstDocument(renamedUri)
                     if (renamed?.name != destName) {
                         if (!tryRenameBack(renamedUri)) markChanged()
-                        throw FileOperationFailure(501)
-                    }
-                    val movedUri =
-                        try {
-                            DocumentsContract.moveDocument(
-                                resolver,
-                                renamed.uri,
-                                sourceParent.uri,
-                                destParent.uri,
-                            ) ?: throw IOException("Unable to move document")
-                        } catch (error: Exception) {
-                            if (!tryRenameBack(renamed.uri)) markChanged()
-                            throw error
-                        }
-                    markChanged()
-                    val moved = firstDocument(movedUri)
-                    if (moved?.name != destName) {
                         if (child(destParent, destName) != null)
                             throw FileAlreadyExistsException(destName)
                         throw FileOperationFailure(501)
                     }
-                } else {
+                } else if (sourceName == destName) {
                     val movedUri =
                         DocumentsContract.moveDocument(
                             resolver,
@@ -844,15 +840,68 @@ internal class DocumentTree(
                             sourceParent.uri,
                             destParent.uri,
                         ) ?: throw IOException("Unable to move document")
-                    markChanged()
-                    val renamedUri =
-                        DocumentsContract.renameDocument(resolver, movedUri, destName)
-                            ?: throw IOException("Unable to rename document")
-                    val renamed = firstDocument(renamedUri)
-                    if (renamed?.name != destName) {
+                    val moved = firstDocument(movedUri)
+                    if (moved?.name != destName) {
+                        if (!tryMoveBack(movedUri)) markChanged()
                         if (child(destParent, destName) != null)
                             throw FileAlreadyExistsException(destName)
                         throw FileOperationFailure(501)
+                    }
+                } else {
+                    // Move and rename in two SAF calls while avoiding clobbering siblings.
+                    val canMoveFirst = child(destParent, sourceName) == null
+                    val canRenameFirst = !canMoveFirst && child(sourceParent, destName) == null
+                    if (canRenameFirst) {
+                        val renamedUri =
+                            DocumentsContract.renameDocument(resolver, current.uri, destName)
+                                ?: throw IOException("Unable to rename document")
+                        val renamed = firstDocument(renamedUri)
+                        if (renamed?.name != destName) {
+                            if (!tryRenameBack(renamedUri)) markChanged()
+                            throw FileOperationFailure(501)
+                        }
+                        val movedUri =
+                            try {
+                                DocumentsContract.moveDocument(
+                                    resolver,
+                                    renamed.uri,
+                                    sourceParent.uri,
+                                    destParent.uri,
+                                ) ?: throw IOException("Unable to move document")
+                            } catch (error: Exception) {
+                                if (!tryRenameBack(renamed.uri)) markChanged()
+                                throw error
+                            }
+                        val moved = firstDocument(movedUri)
+                        if (moved?.name != destName) {
+                            if (!tryMoveBack(movedUri)) markChanged()
+                            if (child(destParent, destName) != null)
+                                throw FileAlreadyExistsException(destName)
+                            throw FileOperationFailure(501)
+                        }
+                    } else {
+                        val movedUri =
+                            DocumentsContract.moveDocument(
+                                resolver,
+                                current.uri,
+                                sourceParent.uri,
+                                destParent.uri,
+                            ) ?: throw IOException("Unable to move document")
+                        val renamedUri =
+                            try {
+                                DocumentsContract.renameDocument(resolver, movedUri, destName)
+                                    ?: throw IOException("Unable to rename document")
+                            } catch (error: Exception) {
+                                if (!tryMoveBack(movedUri)) markChanged()
+                                throw error
+                            }
+                        val renamed = firstDocument(renamedUri)
+                        if (renamed?.name != destName) {
+                            if (!tryMoveBack(renamedUri)) markChanged()
+                            if (child(destParent, destName) != null)
+                                throw FileAlreadyExistsException(destName)
+                            throw FileOperationFailure(501)
+                        }
                     }
                 }
             }
@@ -920,9 +969,7 @@ internal class PhoneUpload(
                         openOverwrite(replacement, markChanged)
                     } else {
                         try {
-                            val created = tree.createDocument(parent, name, directory = false)
-                            markChanged()
-                            tree.openWrite(created.uri, "wt")
+                            tree.createAndOpenWrite(parent, name, markChanged)
                         } catch (exists: FileAlreadyExistsException) {
                             if (!overwrite) throw exists
                             val concurrent = tree.child(parent, name) ?: throw exists
@@ -931,9 +978,9 @@ internal class PhoneUpload(
                     }
                 }
             }
-            descriptor.use { target ->
-                stage.copyTo(target, checkActive)
-                readFileVersion(target)
+            ParcelFileDescriptor.AutoCloseOutputStream(descriptor).use { out ->
+                stage.copyTo(out.channel, checkActive)
+                readFileVersion(descriptor)
             }
         }
 

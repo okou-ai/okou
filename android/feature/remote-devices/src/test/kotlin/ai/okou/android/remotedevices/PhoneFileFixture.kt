@@ -75,6 +75,7 @@ internal abstract class PhoneFileFixture {
     protected var onChildCheck: ((String) -> Unit)? = null
     protected var onBeforeCreate: ((File, String) -> Unit)? = null
     protected var onBeforeDelete: ((File) -> Unit)? = null
+    protected var onBeforeRename: ((File, String) -> Unit)? = null
 
     protected var childCursor: (String, Array<out String>) -> MatrixCursor = { _, columns ->
         MatrixCursor(columns)
@@ -319,6 +320,7 @@ internal abstract class PhoneFileFixture {
                     if (rejectRename) throw UnsupportedOperationException()
                     val file = backingFile(documentId) ?: throw UnsupportedOperationException()
                     if (!file.exists()) throw FileNotFoundException(documentId)
+                    onBeforeRename?.invoke(file, displayName)
                     val parent = checkNotNull(file.parentFile)
                     val actualName = disambiguateName(parent, displayName)
                     val target = parent.resolve(actualName)
