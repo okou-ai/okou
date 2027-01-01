@@ -445,15 +445,18 @@ fun ConversationRoute(
                     hasContent &&
                     (state.phase == HistoryPhase.Failed || state.consecutiveReadFailures >= 3)
             if (showLoadRetry && feedback != null) {
-                var acknowledged by remember(model, threadId) { mutableStateOf(false) }
-                val streak = remember(model, threadId) { Any() }
-                if (!acknowledged) {
+                var notice by remember(model, threadId) { mutableStateOf<Any?>(Any()) }
+                notice?.let { shown ->
                     PaneFeedbackRetry(
                         feedback,
-                        streak,
+                        shown,
                         stringResource(R.string.history_failed),
-                        retry = onRetryLoad,
-                        onDismissed = { acknowledged = true },
+                        retry = {
+                            // The next read can fail before Compose draws a loading frame.
+                            notice = Any()
+                            onRetryLoad()
+                        },
+                        onDismissed = { if (notice === shown) notice = null },
                     )
                 }
             }

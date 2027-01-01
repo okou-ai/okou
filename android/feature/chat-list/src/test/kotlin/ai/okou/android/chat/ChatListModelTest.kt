@@ -823,6 +823,23 @@ internal class ChatListReadMutationModelTest : ChatListTestFixture() {
     }
 
     @Test
+    fun switchingFiltersKeepsTheSameMarkAllReadConfirmationUntilDismissed() =
+        markAllReadTest { service, model ->
+            val readback = deferred<Indicators>()
+            service.statusRead = { readback.await() }
+            runStep { model.markAllRead() }
+            model.selectFilter(Filter.Unread)
+            reject(readback, httpError(400))
+
+            assertTrue(model.isUnread())
+            val failure = checkNotNull(model.state.indicatorsRefreshFailureOrder)
+            model.selectFilter(Filter.Inbox)
+            assertEquals(failure, model.state.indicatorsRefreshFailureOrder)
+            model.dismissListRefreshFailure(failure)
+            assertNull(model.state.indicatorsRefreshFailureOrder)
+        }
+
+    @Test
     fun returningToListDuringMarkAllReadBackoffDoesNotReplayFeedback() =
         markAllReadTest { service, model ->
             service.statusRead = { throw httpError(503) }

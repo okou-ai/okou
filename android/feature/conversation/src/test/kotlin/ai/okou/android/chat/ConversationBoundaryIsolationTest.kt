@@ -27,6 +27,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.ViewModelStore
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -113,7 +114,8 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
     @Test
     fun retryLoadsMissingHistoryWithoutHidingThePendingMessage() {
         val service = TestHistoryService(rowsRead = { _, _ -> throw httpError(400) })
-        val (model, _) = createIsolatedModel(service)
+        // The retry can fail again before Compose draws a loading frame.
+        val (model, _) = createIsolatedModel(service, dispatcher = Dispatchers.Main.immediate)
         val feedback = SnackbarHostState()
         val pending =
             ConversationLocalMessage(
@@ -132,6 +134,10 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
         }
         compose.runOnUiThread { model.open(testConfirmedChat()) }
         awaitLabel(str(R.string.history_failed)).assertIsDisplayed()
+        text(pending.text).assertIsDisplayed()
+
+        text(str(UiR.string.recovery_retry)).performClick()
+        text(str(R.string.history_failed)).assertIsDisplayed()
         text(pending.text).assertIsDisplayed()
 
         onIdle {
@@ -273,6 +279,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
 
     private fun createIsolatedModel(
         service: ConversationHistoryService,
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
         markRead: suspend (String, HistoryConfirmation) -> Boolean = { _, _ -> true },
         canConfirmCachedRead: (String, HistoryConfirmation) -> Boolean = { _, _ -> false },
         allowCreditAdvice: Boolean = true,
@@ -283,6 +290,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
                 service = service,
                 cache = cache,
                 parentScope = scope,
+                dispatcher = dispatcher,
                 authorized = { true },
                 onFailure = { throw AssertionError(it) },
                 onRead = {},

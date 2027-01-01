@@ -335,11 +335,11 @@ internal fun ChatListUiState.needsProjectsToConfirmEmptyInbox(
         threads.none { !it.archived && it.hidden != true } &&
         provisionalChats.none { provisional -> threads.none { it.id == provisional.threadId } }
 
+private fun ProjectListUiState.clearFilterFailures() =
+    copy(refreshFailureOrder = null, organizationFailure = null)
+
 private fun ChatListUiState.clearRefreshFailures() =
-    copy(
-        indicatorsRefreshFailureOrder = null,
-        projectList = projectList.copy(refreshFailureOrder = null, organizationFailure = null),
-    )
+    copy(indicatorsRefreshFailureOrder = null, projectList = projectList.clearFilterFailures())
 
 fun ChatListUiState.isUnread(threadId: String): Boolean {
     if (indicators?.threads?.get(threadId) == IndicatorsThreadsValue.ACTIVE) return false
@@ -766,8 +766,9 @@ class ChatListModel(
     fun selectFilter(value: ChatListFilter) {
         val state = mutable.value
         if (!current() || state.filter == value) return
-        unreadConfirmationScope = null
-        mutable.value = state.clearRefreshFailures().copy(filter = value)
+        // Mark all as read applies across filters for the lifetime of this list visit.
+        mutable.value =
+            state.copy(filter = value, projectList = state.projectList.clearFilterFailures())
         if (
             value == ChatListFilter.Unread &&
                 (state.indicators == null ||
