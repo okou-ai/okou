@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import ImageIO
 import SwiftUI
@@ -52,9 +53,10 @@ final class LocalImageDocument: Sendable {
 
 struct MessageWebImage: UIViewRepresentable {
   let document: LocalImageDocument
+  let viewport: MessageImageViewport
   let loaded: @MainActor (Result<Void, Error>) -> Void
 
-  func makeCoordinator() -> Coordinator { Coordinator() }
+  func makeCoordinator() -> Coordinator { Coordinator(viewport: viewport) }
 
   func makeUIView(context: Context) -> MessageImageWebView {
     let view = MessageImageWebView()
@@ -81,18 +83,50 @@ struct MessageWebImage: UIViewRepresentable {
     var loaded: (@MainActor (Result<Void, Error>) -> Void)?
     var zoomChanged: (@MainActor (Bool) -> Void)?
     private var ownsPan = false
+    private let viewport: MessageImageViewport
+
+    init(viewport: MessageImageViewport) { self.viewport = viewport }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
       // Navigation can finish before WebKit has decoded and painted the original.
       let painted = """
-        await document.images[0].decode();
+        const image = document.images[0];
+        await image.decode();
         await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        return [image.naturalWidth, image.naturalHeight];
         """
       webView.callAsyncJavaScript(
         painted, arguments: [:], in: nil, in: .defaultClient,
-        completionHandler: { [weak self] result in
-          self?.loaded?(result.map { _ in () })
+        completionHandler: { [weak self, weak webView] result in
+          switch result {
+          case .failure(let error):
+            self?.loaded?(.failure(error))
+          case .success(let value):
+            let dimensions = value as? [NSNumber]
+            self?.viewport.whenSettled { [weak self, weak webView] in
+              guard let self, let webView, loaded != nil else { return }
+              if let dimensions, dimensions.count == 2 {
+                restore(
+                  webView.scrollView,
+                  image: CGSize(width: dimensions[0].doubleValue, height: dimensions[1].doubleValue)
+                )
+              }
+              loaded?(.success(()))
+            }
+          }
         })
+    }
+
+    private func restore(_ scrollView: UIScrollView, image: CGSize) {
+      guard viewport.magnification > 1, image.width > 0, image.height > 0 else { return }
+      let zoom = min(
+        scrollView.maximumZoomScale, scrollView.minimumZoomScale * viewport.magnification)
+      scrollView.setZoomScale(zoom, animated: false)
+      // WebKit zooms the entire page, including the margins around the object-fit image.
+      let page = CGRect(origin: .zero, size: scrollView.contentSize)
+      let rect = AVMakeRect(aspectRatio: image, insideRect: page)
+      scrollView.contentOffset = viewport.offset(in: scrollView.bounds.size, image: rect)
+      updatePan(scrollView)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
