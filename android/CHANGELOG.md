@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.247.2](https://github.com/okou-ai/okou/compare/android-v0.247.1...android-v0.247.2) (2027-01-01)
+
+
+### Refactoring
+
+* **android:** move account and permission sync into connectors ([#62039](https://github.com/okou-ai/okou/issues/62039)) ([01da460](https://github.com/okou-ai/okou/commit/01da460238a2b77ff81dce5c5ac3a1ba4101b2fd))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.247.1](https://github.com/okou-ai/okou/compare/android-v0.247.0...android-v0.247.1) (2027-01-01)
 
 

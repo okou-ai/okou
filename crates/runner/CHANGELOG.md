@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.288.60](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.59...runner-rs-v0.288.60) (2027-01-01)
+
+
+### Refactoring
+
+* **api:** keep personal subscriptions out of connector maps ([#62052](https://github.com/okou-ai/okou/issues/62052)) ([77b025b](https://github.com/okou-ai/okou/commit/77b025b38ff5701e31adf8f35364c4191a8ebb40))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.288.59](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.58...runner-rs-v0.288.59) (2027-01-01)
 
 
