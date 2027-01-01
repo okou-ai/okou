@@ -13,6 +13,14 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
+
+internal fun ArtifactSyncPage.canRestore(owner: String, workspace: String): Boolean =
+    userId == owner &&
+        orgId == workspace &&
+        reset &&
+        !more &&
+        favorites?.let { it.reset && !it.more } != false
 
 /** Only a complete checkpoint is published. The API coalesces repeated writes in each page. */
 internal fun ArtifactSyncPage.applyTo(
@@ -93,9 +101,8 @@ internal class ArtifactDirectorySource {
     val current
         get() = (state.value as? State.Ready)?.directory
 
-    fun install(directory: OwnedArtifactDirectory) {
-        state.update { if (it is State.Closed) it else State.Ready(directory) }
-    }
+    fun install(directory: OwnedArtifactDirectory): Boolean =
+        state.updateAndGet { if (it is State.Closed) it else State.Ready(directory) } is State.Ready
 
     fun failed(error: Exception) {
         state.update { if (it is State.Loading || it is State.Failed) State.Failed(error) else it }

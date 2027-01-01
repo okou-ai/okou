@@ -1119,6 +1119,9 @@ and any UI hierarchy and emulator diagnostics captured during the run.
   The list projection reconciles local edits, acknowledged writes and outgoing
   sends with replayed rows. The timeline derives chat origin and workflow IDs
   from confirmed events in server order before grouping events by run for display.
+- `:feature:artifacts` restores, validates, refreshes and saves one directory
+  for the library, chat resources and search. The app supplies the workspace
+  lease's snapshot, owns the observer lifetime and notifies those consumers.
 - `:feature:authenticated-web` owns the [signed-in web surface](../docs/android/android-development.md#authenticated-in-app-webview).
   Run `:feature:authenticated-web:testDebugUnitTest` for policy and rendering.
   Activity, workspace authorization and routing tests run in `:app:testDebugUnitTest`.

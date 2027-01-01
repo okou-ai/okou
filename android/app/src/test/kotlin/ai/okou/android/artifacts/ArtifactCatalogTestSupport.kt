@@ -85,6 +85,9 @@ internal fun ChatListApiFixture.installArtifactFiles(setup: ArtifactFileRoutes.(
     interceptCommand(files::resolve)
 }
 
+internal suspend fun ChatListApiFixture.refreshArtifactDirectory() =
+    service.artifacts.refreshDirectory(identity.userId, identity.workspaceId) { true }
+
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun withArtifactCatalog(
     timeout: Duration = 60.seconds,
@@ -100,10 +103,7 @@ internal fun withArtifactCatalog(
             ChatListApiFixture().use { api ->
                 configure(api)
                 if (query != null && query.filter != ArtifactFilter.Favorites) {
-                    api.service.artifacts.refreshDirectory(
-                        api.identity.userId,
-                        api.identity.workspaceId,
-                    )
+                    api.refreshArtifactDirectory()
                 }
                 val owners = ViewModelStore()
                 val artifactCatalogModel =

@@ -154,9 +154,9 @@ internal fun ViewModelStore.workspaceEntries(
         )
     }
     artifacts.viewModelScope.launch {
-        observeArtifactDirectory(
-            owner.artifacts,
-            identity,
+        owner.artifacts.observeDirectory(
+            identity.userId,
+            identity.workspaceId,
             cache.artifactDirectory,
             artifactChanges().forDirectory(realtime.changes),
             foreground,

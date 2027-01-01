@@ -70,7 +70,9 @@ internal suspend fun ArtifactsTestApi.installDirectory(
         )
     artifacts.installDirectory(
         ArtifactSyncPage("me", "org", true, 1, false, upserts, emptyList(), favorites),
-    )
+    ) {
+        true
+    }
 }
 
 internal fun directoryFile(thread: String, id: String) =

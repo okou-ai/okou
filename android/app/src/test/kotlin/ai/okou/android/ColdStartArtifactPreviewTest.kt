@@ -70,12 +70,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
             fixture.favoriteIds = setOf(fixture.checklist.id, fixture.summary.id)
             fixture.install()
             // The standalone model has no workspace observer to publish directory changes.
-            fun refreshDirectory() = runBlocking {
-                api.service.artifacts.refreshDirectory(
-                    api.identity.userId,
-                    api.identity.workspaceId,
-                )
-            }
+            fun refreshDirectory() = runBlocking { api.refreshArtifactDirectory() }
             refreshDirectory()
             val model = artifactOwner(api)
             val ime = TestImeController()

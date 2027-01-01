@@ -24,9 +24,7 @@ internal class ChatResourcesOriginTest : ArtifactPreviewUiFixture() {
         api: ChatListApiFixture,
         cache: ArtifactCatalogCache? = null,
     ): ArtifactCatalogModel {
-        runBlocking {
-            api.service.artifacts.refreshDirectory(api.identity.userId, api.identity.workspaceId)
-        }
+        runBlocking { api.refreshArtifactDirectory() }
         return createModel(api, cache)
     }
 
