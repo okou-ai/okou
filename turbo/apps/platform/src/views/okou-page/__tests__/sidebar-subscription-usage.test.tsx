@@ -6,7 +6,11 @@ import { personalModelProvidersByTypeContract } from "@okouai/api-contracts/cont
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { mockedClerk } from "../../../__tests__/mock-auth.ts";
-import { click, setupPage } from "../../../__tests__/page-helper.ts";
+import {
+  click,
+  queryAllByRoleFast,
+  setupPage,
+} from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { mockNow } from "../../../lib/time.ts";
 import { action, billing, setBilling } from "./workspace-billing-fixtures.ts";
@@ -784,11 +788,11 @@ test("The single sidebar keeps the subscription ring beside the user and billing
     throw new Error("Expected sidebar footer");
   }
   await started.promise;
-  expect(within(footer).getAllByRole("button")).toStrictEqual([user]);
+  expect(queryAllByRoleFast("button", footer)).toStrictEqual([user]);
 
   release.resolve();
   const ring = await action(ordinary);
-  expect(within(footer).getAllByRole("button")).toStrictEqual([user, ring]);
+  expect(queryAllByRoleFast("button", footer)).toStrictEqual([user, ring]);
   expect(footer).toHaveTextContent("Robin");
   expect(footer).not.toHaveTextContent(/pro|credit/iu);
   const { panel } = await preview(ordinary);
