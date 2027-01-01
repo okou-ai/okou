@@ -29,6 +29,16 @@ struct ComposerDraftReads {
     if case .notification(let version) = pending, covers(version) { pending = nil }
   }
 
+  /// A live edit can merge only against the document the editor actually saw.
+  /// A new epoch retires the old draft. With no live base, protect an unseen remote edit.
+  static func needsChoice(base: ComposerDraft?, remote: ComposerDraft, local: ComposerDraft) -> Bool
+  {
+    if let previous = base?.sync { return previous.epoch != remote.sync?.epoch }
+    var content = remote
+    content.sync = nil
+    return content != ComposerDraft() && content != base && content != local
+  }
+
   mutating func forgetConfirmation() {
     confirmed = nil
   }

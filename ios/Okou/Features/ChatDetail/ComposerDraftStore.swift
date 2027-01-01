@@ -112,9 +112,7 @@ final class ComposerDraftStore {
     requestSync()
   }
 
-  func requestSync() {
-    startSync(autosave: false)
-  }
+  func requestSync() { startSync(autosave: false) }
 
   func setScenePhase(_ phase: ScenePhase) {
     guard !closed else { return }
@@ -550,10 +548,8 @@ extension ComposerDraftStore {
   }
   /// Reconciles a confirmed read without replacing concurrent local edits or imports.
   private func reconcileRemote(_ remote: ComposerDraft, startedRevision: Int) -> Bool {
-    if let sync = remote.sync {
-      // A send retired our editor's merge base. Never replay its text against the next
-      // message, including edits preserved on disk while the phone was offline.
-      if dirty, let base = baseline?.sync, base.epoch != sync.epoch {
+    if remote.sync != nil {
+      if dirty, ComposerDraftReads.needsChoice(base: baseline, remote: remote, local: value) {
         conflictingRemote = remote
         syncError = "This draft changed on another device. Choose which draft to keep."
         persist()

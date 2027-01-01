@@ -394,7 +394,7 @@ final class RemoteDeviceResources {
   }
 }
 
-/// The graph owns caching; this small endpoint owner adds retry and cancellation.
+/// The graph caches each read until explicit invalidation or cancellation.
 @MainActor
 private final class WorkspaceRead<Value: Sendable> {
   private let lifecycleTasks: LifecycleTasks

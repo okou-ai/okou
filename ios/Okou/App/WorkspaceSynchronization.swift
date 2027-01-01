@@ -415,8 +415,8 @@ final class WorkspaceSynchronization {
       resources.remoteDevices.refresh()
     }
     let full = batch.contains(where: \.requiresFullRefresh)
-    if modelStore.active && (full || batch.contains(.runModels) || batch.contains(.modelPreference))
-    {
+    let preferences = batch.contains(.runModels) || batch.contains(.modelPreference)
+    if modelStore.active && (full || preferences) {
       await modelStore.refresh(batch)
     } else if full {
       do { try resources.invalidate(batch) } catch { didFail(error) }

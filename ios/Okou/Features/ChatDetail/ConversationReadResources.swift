@@ -59,7 +59,7 @@ final class ConversationReadResources {
     }
   }
 
-  /// Semantic refresh/realtime/foreground entry points request a new cycle. Merely
+  /// Explicit refreshes and realtime invalidations request a new cycle. Merely
   /// hiding a detail or cancelling a UI waiter does not invalidate resident reads.
   /// The caller cancels only this cycle's original Task, never a replacement cycle's request.
   func refresh() throws -> Task<ChatHistory, Error> {
