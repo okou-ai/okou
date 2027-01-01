@@ -41,18 +41,8 @@ use crate::node::{
 const MAX_REUSE_WORKERS: usize = 4;
 
 const MAX_POOL_FDS: usize = 512;
-#[cfg(target_os = "linux")]
-const PER_TRANSFER_DIRECTORIES: usize = 18;
-#[cfg(not(target_os = "linux"))]
 const PER_TRANSFER_DIRECTORIES: usize = 32;
-#[cfg(target_os = "linux")]
-const PER_TRANSFER_PUBLICATIONS: usize = 56;
-#[cfg(not(target_os = "linux"))]
-const PER_TRANSFER_PUBLICATIONS: usize = 32;
-#[cfg(target_os = "linux")]
-const WRITEBACK_GROUP: usize = 28;
-#[cfg(not(target_os = "linux"))]
-const WRITEBACK_GROUP: usize = 16;
+const PER_TRANSFER_PUBLICATIONS: usize = 8;
 const MIN_SCAN_HANDLES: usize = 2;
 const MIN_WAVE_DIRS: usize = 4;
 const MIN_PUBLICATIONS: usize = 2;
@@ -240,10 +230,7 @@ impl FdPool {
                 let granted = if avail >= desired_extra_dirs + desired_pubs {
                     Some((desired_extra_dirs, desired_pubs))
                 } else if avail >= min_total {
-                    let mut pubs = (avail / 2).clamp(min_pubs, desired_pubs);
-                    if cfg!(target_os = "linux") && pubs > WRITEBACK_GROUP {
-                        pubs = (pubs / WRITEBACK_GROUP) * WRITEBACK_GROUP;
-                    }
+                    let pubs = (avail / 2).clamp(min_pubs, desired_pubs);
                     let extra_dirs = avail.saturating_sub(pubs).min(desired_extra_dirs);
                     Some((extra_dirs, pubs))
                 } else if state.active_leases == 0 {
@@ -293,6 +280,13 @@ impl Default for ReuseBudget {
 impl ReuseBudget {
     fn during_publish(self, writing: bool) -> Self {
         Self(self.0.saturating_sub(usize::from(writing)).max(1))
+    }
+
+    fn publish_workers(self, file_count: usize, publications: usize) -> usize {
+        file_count
+            .min(publications)
+            .min(self.0.clamp(2, PER_TRANSFER_PUBLICATIONS))
+            .max(1)
     }
 
     fn cpu_workers(self, item_count: usize, total_bytes: u64) -> usize {
