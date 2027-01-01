@@ -8,6 +8,7 @@ import ai.okou.android.api.httpError
 import ai.okou.android.cache.AuthorizedSnapshotFile
 import ai.okou.android.cache.WorkspaceSnapshot
 import androidx.lifecycle.viewModelScope
+import java.io.File
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -65,11 +66,14 @@ internal class SavedComputersTest {
     private val ui
         get() = model.uiState.value
 
-    private fun withDirectory(block: suspend TestScope.() -> Unit) = runTest {
+    private fun withDirectory(
+        cacheDirectory: File = temporary.root,
+        block: suspend TestScope.() -> Unit,
+    ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         cache =
             WorkspaceSnapshot(
-                AuthorizedSnapshotFile(temporary.root, "computers.json", "computers", "member") {},
+                AuthorizedSnapshotFile(cacheDirectory, "computers.json", "computers", "member") {},
                 dispatcher,
                 snapshotLock,
             )
@@ -259,6 +263,50 @@ internal class SavedComputersTest {
         assertNull(ui.devices)
         assertTrue(ui.savedComputers.isEmpty())
         assertNull(cache.read(serializer))
+    }
+
+    @Test
+    fun liveDevicesRemainUsableWhenTheCheckpointCannotBeWritten() =
+        withDirectory(cacheDirectory = temporary.newFile()) {
+            sync = { initial.copy(live = live) }
+            runStep { model.setOpen(true) }
+            assertNull(ui.directoryFailure)
+            assertEquals("Studio", ui.savedComputers.single().displayName)
+            assertEquals("host", ui.myDevices.single().connections.single().id)
+            assertEquals(ui.devices, model.listForMentions())
+            assertNull(cache.read(serializer))
+            assertEquals(listOf(null), cursors)
+            assertEquals(0, service.listCalls)
+        }
+
+    @Test
+    fun failedEvictionPreservesTheListDenialAndBlocksStaleRestoration() = withDirectory {
+        cache.write(serializer, initial)
+        val file = temporary.root.resolve("computers.json")
+        val previous = temporary.root.resolve("previous")
+        service.listDevicesHandler = {
+            // Keep the previous file but make its path impossible to evict.
+            assertTrue(file.renameTo(previous))
+            temporary.newFolder(file.name).resolve("child").writeText("occupied")
+            throw httpError(401)
+        }
+        assertEquals(401, expectFailure<ApiFailure.Http> { model.listForMentions() }.status)
+        assertEquals(1, service.listCalls)
+        assertTrue(ui.savedComputers.isEmpty())
+
+        assertTrue(file.renameTo(temporary.root.resolve("blocked")))
+        assertTrue(previous.renameTo(file))
+        assertEquals(initial, cache.read(serializer))
+        val response = CompletableDeferred<RemoteDeviceSyncPage>()
+        sync = { response.await() }
+        runStep { model.setOpen(true) }
+        assertTrue(ui.savedComputers.isEmpty())
+        assertEquals(listOf(1L, null), cursors)
+        val replacement = initial.copy(throughSeq = 2)
+        runStep { response.complete(replacement.copy(live = live)) }
+        assertEquals(replacement, cache.read(serializer))
+        runStep { model.onExternalChange() }
+        assertEquals(listOf(1L, null, 2L), cursors)
     }
 
     @Test

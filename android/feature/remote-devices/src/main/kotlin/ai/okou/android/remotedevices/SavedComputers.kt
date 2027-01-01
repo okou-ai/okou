@@ -3,6 +3,7 @@ package ai.okou.android.remotedevices
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceSyncPage
 import ai.okou.android.cache.WorkspaceSnapshot
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -16,6 +17,7 @@ class SavedComputers(
     private val cache: WorkspaceSnapshot,
 ) {
     private val serializer = RemoteDeviceSyncPage.serializer()
+    private var canRestore = true
 
     private fun RemoteDeviceSyncPage.forMember() =
         userId == ownerId && orgId == workspaceId && throughSeq >= 0
@@ -51,10 +53,22 @@ class SavedComputers(
         SavedComputer(it.id, it.displayName, it.osVersion)
     }
 
+    private suspend fun write(snapshot: RemoteDeviceSyncPage?) {
+        try {
+            cache.write(serializer, snapshot)
+            canRestore = true
+        } catch (_: IOException) {
+            // Keep the server result or denial. A failed replacement or deletion can leave
+            // the previous file readable until the next successful write.
+            canRestore = false
+            currentCoroutineContext().ensureActive()
+        }
+    }
+
     internal suspend fun clear() {
         // Finish an accepted eviction even if the screen closes while waiting for the file lock.
         // The lease still checks ownership. A cancelled sync must not proceed to list devices.
-        withContext(NonCancellable) { cache.write(serializer, null) }
+        withContext(NonCancellable) { write(null) }
         currentCoroutineContext().ensureActive()
     }
 
@@ -63,7 +77,10 @@ class SavedComputers(
         authorized: () -> Boolean,
         publish: (List<SavedComputer>) -> Unit,
     ): List<RemoteDeviceItem>? {
-        val saved = cache.read(serializer)?.takeIf { it.reset && !it.more && it.forMember() }
+        val saved =
+            if (canRestore)
+                cache.read(serializer)?.takeIf { it.reset && !it.more && it.forMember() }
+            else null
         if (saved != null) publish(saved.titles())
         var checkpoint = saved
         try {
@@ -73,7 +90,7 @@ class SavedComputers(
                 if (!authorized()) throw CancellationException()
                 val next = page.applyChanges(checkpoint)
                 if (!page.more) {
-                    if (next !== saved) cache.write(serializer, next)
+                    if (next !== saved) write(next)
                     val rows = next.titles()
                     publish(rows)
                     return page.live?.devicesFor(rows)
