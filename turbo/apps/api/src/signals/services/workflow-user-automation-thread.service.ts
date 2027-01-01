@@ -1,4 +1,5 @@
 import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
+import type { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { RETIRED_WORKFLOW_RUN_MESSAGE } from "./official-workflow-constants";
 import {
   loadNewChatThreadDefaults$,
@@ -11,6 +12,7 @@ import {
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { object, uuid } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
+import { logger } from "../../lib/log";
 
 import { explicitModelSettings } from "@okouai/core/auto-run-model";
 import { command } from "ccstate";
@@ -18,49 +20,19 @@ import { randomUUID } from "node:crypto";
 import { db$, writeDb$ } from "../external/db";
 
 import { isUnavailablePersonalPin } from "./model-selection.service";
+
+const log = logger("WorkflowAutomationThread");
+
 export interface WorkflowThreadPreparation {
   readonly hidden: boolean;
   readonly initialModel: NewChatThreadDefaults;
   readonly title: string;
+  readonly existingThreadId: string | null;
 }
 
 type WorkflowThreadDefaults = WorkflowUserAutomationThreadOwner & {
   readonly workflowTitle: string;
 };
-
-const loadWorkflowThreadDefaults$ = command(
-  async (
-    { set },
-    args: WorkflowThreadDefaults,
-    signal: AbortSignal,
-  ): Promise<WorkflowThreadPreparation> => {
-    const db = set(writeDb$);
-    const [[context], { defaults: initialModel }] = await Promise.all([
-      db
-        .select({
-          officialDefinitionName: workflows.officialDefinitionName,
-        })
-        .from(workflows)
-        .where(
-          and(
-            eq(workflows.orgId, args.orgId),
-            eq(workflows.id, args.workflowId),
-          ),
-        )
-        .limit(1),
-      set(loadNewChatThreadDefaults$, args, signal),
-    ]);
-    signal.throwIfAborted();
-    if (context && context.officialDefinitionName !== null) {
-      throw new Error(RETIRED_WORKFLOW_RUN_MESSAGE);
-    }
-    return {
-      title: args.workflowTitle,
-      hidden: false,
-      initialModel,
-    };
-  },
-);
 
 interface WorkflowUserAutomationThreadOwner {
   readonly orgId: string;
@@ -95,22 +67,53 @@ export const loadWorkflowUserAutomationThreadId$ = command(
   },
 );
 
-/** Creation and copy must not configure a new thread with an unavailable
- * default. A workflow with an existing binding keeps its own selection. */
+/** Only a new binding needs a usable default. An existing thread owns its selection. */
 export const prepareWorkflowUserAutomationThread$ = command(
-  async ({ set }, args: WorkflowThreadDefaults, signal: AbortSignal) => {
-    const defaults = await set(loadWorkflowThreadDefaults$, args, signal);
-    if (
-      isUnavailablePersonalPin(defaults.initialModel) &&
-      !(await set(loadWorkflowUserAutomationThreadId$, args, signal))
-    ) {
+  async (
+    { set },
+    args: WorkflowThreadDefaults,
+    signal: AbortSignal,
+  ): Promise<
+    | WorkflowThreadPreparation
+    | { readonly kind: "conflict"; readonly message: string }
+  > => {
+    const db = set(writeDb$);
+    const [[context], { defaults: initialModel }] = await Promise.all([
+      db
+        .select({
+          officialDefinitionName: workflows.officialDefinitionName,
+        })
+        .from(workflows)
+        .where(
+          and(
+            eq(workflows.orgId, args.orgId),
+            eq(workflows.id, args.workflowId),
+          ),
+        )
+        .limit(1),
+      set(loadNewChatThreadDefaults$, args, signal),
+    ]);
+    signal.throwIfAborted();
+    if (context && context.officialDefinitionName !== null) {
+      throw new Error(RETIRED_WORKFLOW_RUN_MESSAGE);
+    }
+    const unavailable = isUnavailablePersonalPin(initialModel);
+    const existingThreadId = unavailable
+      ? await set(loadWorkflowUserAutomationThreadId$, args, signal)
+      : null;
+    if (unavailable && !existingThreadId) {
       return {
-        kind: "conflict" as const,
+        kind: "conflict",
         message:
-          "Your default subscription model is unavailable. Select an available model before creating an automation.",
+          "Your default subscription model is unavailable. Select an available model before starting a new workflow chat.",
       };
     }
-    return defaults;
+    return {
+      title: args.workflowTitle,
+      hidden: false,
+      initialModel,
+      existingThreadId,
+    };
   },
 );
 
@@ -141,16 +144,20 @@ export function preparedWorkflowThreadValues(
 
 const createdWorkflowThreadRowSchema = object({ id: uuid() });
 
-/** Lazy trigger repair owns its complete binding, thread and event publication. */
+/** Publish a first binding only after its default passes the same check as automation creation. */
 export const ensureWorkflowUserAutomationThread$ = command(
-  async (
-    { set },
-    args: WorkflowThreadOwner,
-    signal: AbortSignal,
-  ): Promise<string> => {
-    // Existing triggers retain the saved selection for admission to reject
-    // on loss of access, just like a queued chat input.
-    const preparation = await set(loadWorkflowThreadDefaults$, args, signal);
+  async ({ set }, args: WorkflowThreadOwner, signal: AbortSignal) => {
+    const preparation = await set(
+      prepareWorkflowUserAutomationThread$,
+      args,
+      signal,
+    );
+    if ("kind" in preparation) {
+      return preparation;
+    }
+    if (preparation.existingThreadId) {
+      return preparation.existingThreadId;
+    }
     const db = set(writeDb$);
     const values = preparedWorkflowThreadValues(
       args,
@@ -212,5 +219,50 @@ export const ensureWorkflowUserAutomationThread$ = command(
       throw new Error("Workflow thread publication has no bound winner");
     }
     return winner.chatThreadId;
+  },
+);
+
+export interface WorkflowEventTarget {
+  readonly automation: typeof workflowAutomations.$inferSelect;
+  readonly chatThreadId: string | null;
+  readonly workflowName: string;
+  readonly workflowDisplayName: string | null;
+}
+
+/** An event without a usable destination cannot be admitted. Do not consume
+ * a delivery receipt or leave a new binding that would prevent recovery. */
+export const resolveWorkflowEventThread$ = command(
+  async (
+    { set },
+    row: WorkflowEventTarget,
+    currentTime: Date,
+    signal: AbortSignal,
+  ): Promise<string | null> => {
+    if (row.chatThreadId) {
+      return row.chatThreadId;
+    }
+    const { automation } = row;
+    const thread = await set(
+      ensureWorkflowUserAutomationThread$,
+      {
+        orgId: automation.orgId,
+        userId: automation.ownerUserId,
+        workflowId: automation.workflowId,
+        workflowTitle: row.workflowDisplayName ?? row.workflowName,
+        currentTime,
+      },
+      signal,
+    );
+    if (typeof thread !== "string") {
+      log.warn(
+        "Workflow event skipped because the default model is unavailable",
+        {
+          automationId: automation.id,
+          workflowId: automation.workflowId,
+        },
+      );
+      return null;
+    }
+    return thread;
   },
 );

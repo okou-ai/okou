@@ -3140,6 +3140,11 @@ describe("okou workflow automations execution", () => {
       const prevLastSeqId = prevEvents.at(-1)?.seqId ?? 0;
 
       mockNow(startTime + 1000);
+      const model = "claude-sonnet-5-5";
+      await runsApi.updateUserModelPreference(actor, model, {
+        model,
+        effort: "high",
+      });
       asActor(actor);
       const secondTrigger = await accept(
         automations.run({
@@ -3193,6 +3198,8 @@ describe("okou workflow automations execution", () => {
       expect(addedEvents[0]).toMatchObject({
         kind: "created",
         chatThreadId: secondThreadId,
+        selectedModel: model,
+        modelSettings: { [model]: { effort: "high" } },
         seqId: prevLastSeqId + 1,
       });
     },

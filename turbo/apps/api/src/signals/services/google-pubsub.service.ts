@@ -14,8 +14,10 @@ import { tapError } from "../utils";
 import { AutomationEventSourceTiming } from "./automation-event-source-timing.service";
 import { workflowAutomationColumns } from "./autonomy-budget-schema.service";
 import { workflowAutomationCanFire$ } from "./workflow-automation-access.service";
-import type { AutomationRow } from "./workflow-automation-enqueue.service";
-import { ensureWorkflowUserAutomationThread$ } from "./workflow-user-automation-thread.service";
+import {
+  resolveWorkflowEventThread$,
+  type WorkflowEventTarget,
+} from "./workflow-user-automation-thread.service";
 import { automationWorkflowJoinCondition } from "./workflow-visibility";
 
 export interface GoogleEventDispatchCounts {
@@ -94,13 +96,6 @@ export async function verifyGooglePubSubPush(
   return email === expectedEmail ? { kind: "ok" } : { kind: "unauthorized" };
 }
 
-interface RawGoogleEventAutomationRow {
-  readonly automation: AutomationRow;
-  readonly workflowName: string;
-  readonly workflowDisplayName: string | null;
-  readonly chatThreadId: string | null;
-}
-
 export function workflowAutomationThreadJoinCondition() {
   return and(
     eq(workflowUserAutomationThreads.orgId, workflowAutomations.orgId),
@@ -120,7 +115,7 @@ export const loadGoogleEventAutomationRows$ = command(
       readonly useReadDb?: boolean;
     },
     signal: AbortSignal,
-  ): Promise<readonly RawGoogleEventAutomationRow[]> => {
+  ): Promise<readonly WorkflowEventTarget[]> => {
     const db = args.useReadDb ? get(db$) : set(writeDb$);
     const rows = await db
       .select({
@@ -145,7 +140,7 @@ export const resolveEventAutomationThreads$ = command(
   async (
     { set },
     args: {
-      readonly rows: readonly RawGoogleEventAutomationRow[];
+      readonly rows: readonly WorkflowEventTarget[];
       readonly checkCanFire?: boolean;
     },
     signal: AbortSignal,
@@ -165,19 +160,12 @@ export const resolveEventAutomationThreads$ = command(
           continue;
         }
       }
-      const chatThreadId =
-        row.chatThreadId ??
-        (await set(
-          ensureWorkflowUserAutomationThread$,
-          {
-            orgId: row.automation.orgId,
-            userId: row.automation.ownerUserId,
-            workflowId: row.automation.workflowId,
-            workflowTitle: row.workflowDisplayName ?? row.workflowName,
-            currentTime,
-          },
-          signal,
-        ));
+      const chatThreadId = await set(
+        resolveWorkflowEventThread$,
+        row,
+        currentTime,
+        signal,
+      );
       signal.throwIfAborted();
       chatThreadIds.push(chatThreadId);
     }

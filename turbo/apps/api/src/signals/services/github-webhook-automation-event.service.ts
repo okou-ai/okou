@@ -34,7 +34,10 @@ import { workflowAutomationCanFire$ } from "./workflow-automation-access.service
 import type { WorkflowAutomationContext } from "./workflow-automation-context.service";
 import type { AutomationRow } from "./workflow-automation-enqueue.service";
 import { runWorkflowAutomationNow$ } from "./workflow-automation-run.service";
-import { ensureWorkflowUserAutomationThread$ } from "./workflow-user-automation-thread.service";
+import {
+  resolveWorkflowEventThread$,
+  type WorkflowEventTarget,
+} from "./workflow-user-automation-thread.service";
 import {
   type GithubAutomationEventType,
   parseGithubWebhookAutomationConfig,
@@ -83,11 +86,7 @@ export type GithubWebhookAutomationEvent =
       readonly payload: GithubIssueCommentEventPayload;
     };
 
-interface GithubWebhookAutomationCandidate {
-  readonly automation: AutomationRow;
-  readonly workflowName: string;
-  readonly workflowDisplayName: string | null;
-  readonly chatThreadId: string | null;
+interface GithubWebhookAutomationCandidate extends WorkflowEventTarget {
   readonly config: GithubAutomationEventConfig;
 }
 
@@ -735,21 +734,16 @@ const resolveMatchedGithubWebhookAutomation$ = command(
     if (!canFire) {
       return null;
     }
-    const chatThreadId =
-      candidate.chatThreadId ??
-      (await set(
-        ensureWorkflowUserAutomationThread$,
-        {
-          orgId: candidate.automation.orgId,
-          userId: candidate.automation.ownerUserId,
-          workflowId: candidate.automation.workflowId,
-          workflowTitle:
-            candidate.workflowDisplayName ?? candidate.workflowName,
-          currentTime: nowDate(),
-        },
-        signal,
-      ));
+    const chatThreadId = await set(
+      resolveWorkflowEventThread$,
+      candidate,
+      nowDate(),
+      signal,
+    );
     signal.throwIfAborted();
+    if (!chatThreadId) {
+      return null;
+    }
     return {
       automation: candidate.automation,
       workflowName: candidate.workflowName,

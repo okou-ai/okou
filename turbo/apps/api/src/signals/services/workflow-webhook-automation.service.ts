@@ -29,7 +29,7 @@ import type {
   RunWorkflowAutomationResult,
 } from "./workflow-automation-enqueue.service";
 import { runWorkflowAutomationNow$ } from "./workflow-automation-run.service";
-import { ensureWorkflowUserAutomationThread$ } from "./workflow-user-automation-thread.service";
+import { resolveWorkflowEventThread$ } from "./workflow-user-automation-thread.service";
 import {
   type WebhookAutomationRow,
   hashWorkflowWebhookToken,
@@ -234,20 +234,16 @@ const loadWebhookAutomationForToken$ = command(
       return null;
     }
     const currentTime = nowDate();
-    const chatThreadId =
-      row.chatThreadId ??
-      (await set(
-        ensureWorkflowUserAutomationThread$,
-        {
-          orgId: row.automation.orgId,
-          userId: row.automation.ownerUserId,
-          workflowId: row.automation.workflowId,
-          workflowTitle: row.workflowDisplayName ?? row.workflowName,
-          currentTime,
-        },
-        signal,
-      ));
+    const chatThreadId = await set(
+      resolveWorkflowEventThread$,
+      row,
+      currentTime,
+      signal,
+    );
     signal.throwIfAborted();
+    if (!chatThreadId) {
+      return null;
+    }
     return {
       automation: row.automation,
       webhook: row.webhook,
