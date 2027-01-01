@@ -218,6 +218,26 @@ internal class SavedComputersTest {
     }
 
     @Test
+    fun lateDenialAfterBackgroundingCannotClearSavedTitles() = withDirectory {
+        cache.write(serializer, initial)
+        sync = {
+            try {
+                awaitCancellation()
+            } catch (_: CancellationException) {
+                throw httpError(403)
+            }
+        }
+        runStep { model.setOpen(true) }
+        val titles = ui.savedComputers
+        assertEquals("Studio", titles.single().displayName)
+        assertEquals(listOf(1L), cursors)
+        runStep { model.foregroundChanged(false) }
+        assertEquals(titles, ui.savedComputers)
+        assertNull(ui.directoryFailure)
+        assertEquals(initial, cache.read(serializer))
+    }
+
+    @Test
     fun unsupportedSyncMissingLiveAndNotFoundEachListOnceWithTheRightCheckpoint() = withDirectory {
         cache.write(serializer, initial)
         val devices = listOf(RemoteDeviceItem("desktop", "Desktop"))

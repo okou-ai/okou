@@ -73,6 +73,7 @@ class SavedComputers(
                 checkpoint = next
             }
         } catch (error: ApiFailure) {
+            currentCoroutineContext().ensureActive()
             if (error.isAuthorizationLostOrNotFound()) {
                 publish(emptyList())
                 cache.write(serializer, null)
