@@ -259,11 +259,18 @@ data class RemoteDeviceDirectoryDevicesItemResourcePolicy(
 )
 
 @Serializable
+data class RemoteDeviceDirectoryDevicesItemConnectionsItemPresence(
+    val `channelName`: String,
+    val `clientId`: String,
+)
+
+@Serializable
 data class RemoteDeviceDirectoryDevicesItemConnectionsItem(
     val `supportsTerminal`: Boolean? = null,
     val `supportsAgent`: Boolean? = null,
     val `supportsBrowser`: Boolean? = null,
     val `supportsRemoteDesktop`: Boolean? = null,
+    val `presence`: RemoteDeviceDirectoryDevicesItemConnectionsItemPresence? = null,
     val `id`: String,
     val `kind`: RemoteDeviceDirectoryDevicesItemConnectionsItemKind,
     val `displayName`: String,
@@ -305,11 +312,18 @@ data class RemoteDeviceSyncPageUpsertsItem(
 )
 
 @Serializable
+data class RemoteDeviceSyncPageLiveOwnedItemConnectionsItemPresence(
+    val `channelName`: String,
+    val `clientId`: String,
+)
+
+@Serializable
 data class RemoteDeviceSyncPageLiveOwnedItemConnectionsItem(
     val `supportsTerminal`: Boolean? = null,
     val `supportsAgent`: Boolean? = null,
     val `supportsBrowser`: Boolean? = null,
     val `supportsRemoteDesktop`: Boolean? = null,
+    val `presence`: RemoteDeviceSyncPageLiveOwnedItemConnectionsItemPresence? = null,
     val `id`: String,
     val `kind`: RemoteDeviceDirectoryDevicesItemConnectionsItemKind,
     val `lastSeenAt`: String?,

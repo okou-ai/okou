@@ -80,6 +80,15 @@ export function createViewerStream(
         set(open$, id, owner);
       }
     }),
+    recover$: command(({ get, set }) => {
+      const id = get(surface$)?.id;
+      const owner = set(
+        sidebar ? panelRouter.readSignal$ : pageRouter.readSignal$,
+      );
+      if (id && owner) {
+        set(open$, id, owner, true);
+      }
+    }),
     close$: command(({ get, set }) => {
       const surface = get(surface$);
       if (surface?.id) {

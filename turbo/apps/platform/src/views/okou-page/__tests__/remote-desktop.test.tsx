@@ -5801,3 +5801,159 @@ test.each(["Interactive stream closed", "Invalid desktop packet"])(
     expect(sentry.reports).toHaveLength(1);
   },
 );
+
+test("panel desktop recovers in view-only watching mode when Presence returns online", async () => {
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  context.mocks.browser.canvasRendering();
+  const id = crypto.randomUUID();
+  const clientId = "test-user-123";
+  const channelName = `computer-use-host:${clientId}:org:${id}:desktop-recover`;
+  context.mocks.ably.setPresenceMembers(channelName, [clientId]);
+  mockDeviceDirectory(context, () => {
+    return {
+      devices: [
+        {
+          id,
+          displayName: "Build Mac",
+          ownerAccess: true,
+          serviceSessions: true,
+          supportsTunnelV3: true,
+          accessAllowed: false,
+          accessExpiresAt: null,
+          services: [
+            { service: "exec", action: "ask", expiresAt: null },
+            { service: "desktop", action: "allow", expiresAt: null },
+          ],
+          connections: [
+            {
+              id,
+              kind: "desktop",
+              supportsRemoteDesktop: true,
+              supportsTerminal: true,
+              supportsAgent: false,
+              displayName: "Build Mac",
+              lastSeenAt: "2026-03-20T12:00:00.000Z",
+              presence: { channelName, clientId },
+            },
+          ],
+        },
+      ],
+    };
+  });
+  let opens = 0;
+  const second = context.mocks.deferred<() => Promise<void>>();
+  const { ready } = arrangeDesktop(undefined, async (stream, kind) => {
+    if (kind === "clipboard") {
+      return;
+    }
+    opens++;
+    const peer = await quicPeer(stream);
+    const draw = await serveScreen(peer);
+    if (opens === 2 && draw) {
+      second.resolve(draw);
+    }
+    return draw;
+  });
+
+  await setupPage({
+    context,
+    path: `/computers?pnl_type=node&pnl_tool=desktop&pnl_deviceId=${id}`,
+  });
+  const panel = await screen.findByRole("region", { name: "Build Mac" });
+  click(await findFastControl("button", "Open Remote Desktop", panel));
+  await (
+    await ready
+  )();
+  const control = await within(panel).findByLabelText("Remote input");
+  expect(control).toHaveAttribute("aria-pressed", "true");
+  expect(opens).toBe(1);
+
+  context.mocks.ably.setPresenceMembers(channelName, []);
+  await within(panel).findByText(/offline/i);
+
+  context.mocks.ably.setPresenceMembers(channelName, [clientId]);
+  await (
+    await second.promise
+  )();
+  const recoveredControl = await within(panel).findByLabelText("Remote input");
+  expect(recoveredControl).toHaveAttribute("aria-pressed", "false");
+  expect(opens).toBe(2);
+});
+
+test("panel terminal recovers automatically when Presence returns online", async () => {
+  context.mocks.browser.visibilityState("visible");
+  const id = crypto.randomUUID();
+  const shellId = crypto.randomUUID();
+  const clientId = "test-user-123";
+  const channelName = `computer-use-host:${clientId}:org:${id}:term-recover`;
+  context.mocks.ably.setPresenceMembers(channelName, [clientId]);
+  mockDeviceDirectory(context, () => {
+    return {
+      devices: [
+        {
+          id,
+          displayName: "Build Mac",
+          ownerAccess: true,
+          serviceSessions: true,
+          supportsTunnelV3: true,
+          accessAllowed: false,
+          accessExpiresAt: null,
+          services: [{ service: "exec", action: "allow", expiresAt: null }],
+          connections: [
+            {
+              id,
+              kind: "desktop",
+              supportsRemoteDesktop: false,
+              supportsTerminal: true,
+              supportsAgent: false,
+              displayName: "Build Mac",
+              lastSeenAt: "2026-03-20T12:00:00.000Z",
+              presence: { channelName, clientId },
+            },
+          ],
+        },
+      ],
+    };
+  });
+  const requests: unknown[] = [];
+  arrangeDesktop({
+    ids: [shellId],
+    requests,
+  });
+
+  await setupPage({
+    context,
+    path: `/computers?pnl_type=node&pnl_tool=terminal&pnl_deviceId=${id}&pnl_sessionId=${shellId}`,
+  });
+  const panel = await screen.findByRole("region", { name: "Build Mac" });
+  await waitFor(() => {
+    expect(
+      requests.filter((request) => {
+        return (
+          typeof request === "object" &&
+          request !== null &&
+          "type" in request &&
+          request.type === "attach"
+        );
+      }),
+    ).toHaveLength(1);
+  });
+
+  context.mocks.ably.setPresenceMembers(channelName, []);
+  await within(panel).findByText(/offline/i);
+
+  context.mocks.ably.setPresenceMembers(channelName, [clientId]);
+  await waitFor(() => {
+    expect(
+      requests.filter((request) => {
+        return (
+          typeof request === "object" &&
+          request !== null &&
+          "type" in request &&
+          request.type === "attach"
+        );
+      }),
+    ).toHaveLength(2);
+  });
+});

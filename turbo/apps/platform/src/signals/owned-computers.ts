@@ -14,6 +14,12 @@ import {
   computerCache,
   type ComputerSnapshot,
 } from "./external/owned-computers-idb.ts";
+import {
+  clearComputerPresence$,
+  reconcileComputerPresence$,
+  resumeComputerPresence$,
+  suspendComputerPresence$,
+} from "./computer-presence.ts";
 import { detach, onDomEventFn, Reason, resetSignal } from "./utils.ts";
 
 interface Owner {
@@ -112,6 +118,7 @@ export const retireComputers$ = command(({ get, set }) => {
   const owner = get(current$);
   set(current$, null);
   set(read$, null);
+  set(clearComputerPresence$);
   if (owner?.cache) {
     detach(owner.cache.retire(), Reason.Daemon, "clear saved computers");
   }
@@ -265,6 +272,7 @@ const readDirectory$ = command(async ({ get, set }, parent: AbortSignal) => {
     devices = body.devices.map(readDirectoryItem);
   }
   set(scheduleAccessExpiry$, devices, parent);
+  set(reconcileComputerPresence$, devices, parent);
   return devices;
 });
 
@@ -300,6 +308,17 @@ export const startComputers$ = command(
       "online",
       onDomEventFn(() => {
         set(syncComputers$);
+      }),
+      { signal },
+    );
+    document.addEventListener(
+      "visibilitychange",
+      onDomEventFn(() => {
+        if (document.hidden) {
+          set(suspendComputerPresence$);
+        } else {
+          set(resumeComputerPresence$, signal);
+        }
       }),
       { signal },
     );

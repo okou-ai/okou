@@ -93,7 +93,7 @@ import {
   DeviceOptions,
   useDeviceRow,
   matchesRemoteDevice,
-  useDeviceHost,
+  useDeviceOnline,
   SavedComputers,
 } from "./remote-device-directory.tsx";
 
@@ -273,13 +273,13 @@ function DeviceRow({
   const { t } = useTranslation();
   const filter = useGet(directoryFilter$);
   const paired = device.connections[0];
-  const host = useDeviceHost(paired);
+  const status = useDeviceOnline(paired);
   const params = useGet(panelSearchParams$);
   const collapsed = useGet(panelCollapsed$);
   const row = useDeviceRow(device, now());
   const grant = useDeviceGrant(device, row);
-  const online = host?.status === "online";
-  const offline = !paired || host?.status === "offline";
+  const online = status === true;
+  const offline = !paired || status === false;
   if ((filter === "online" && !online) || (filter === "offline" && !offline)) {
     return null;
   }
@@ -300,7 +300,7 @@ function DeviceRow({
       icon={
         <span className="grid size-5 shrink-0 text-nav-copy" title={presence}>
           <Icon className="col-start-1 row-start-1 self-center" aria-hidden />
-          {host && <ComputerPresenceBadge online={online} />}
+          {status !== null && <ComputerPresenceBadge online={online} />}
         </span>
       }
       title={device.displayName}

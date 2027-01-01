@@ -22,6 +22,7 @@ import {
 } from "../../../signals/node-tunnel-transport.ts";
 import { mockTunnelNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
+import { computerUseHostsContract } from "@okouai/api-contracts/contracts/computer-use";
 import {
   remoteDevicesContract,
   type RemoteDeviceWireItem,
@@ -233,7 +234,10 @@ test("a pre-live API keeps saved computers read-only until the legacy directory 
   });
 });
 
-function mockResourceDirectory(supportsTerminal = true) {
+function mockResourceDirectory(
+  supportsTerminal = true,
+  presence?: { channelName: string; clientId: string } | null,
+) {
   mockDeviceDirectory(context, () => {
     return {
       devices: [
@@ -255,7 +259,8 @@ function mockResourceDirectory(supportsTerminal = true) {
               displayName: "Build Mac",
               supportsTerminal,
               supportsRemoteDesktop: true,
-              lastSeenAt: null,
+              lastSeenAt: "2026-03-20T12:00:00.000Z",
+              ...(presence !== undefined ? { presence } : {}),
             },
           ],
         },
@@ -268,8 +273,9 @@ function mockResourceDevice(
   direct = false,
   endResources?: () => boolean,
   supportsTerminal = false,
+  presence?: { channelName: string; clientId: string } | null,
 ) {
-  mockResourceDirectory(supportsTerminal);
+  mockResourceDirectory(supportsTerminal, presence);
   const sample = {
     host: "office",
     os: "macOS",
@@ -297,18 +303,31 @@ function mockResourceDevice(
   });
 }
 
-test("reconnects after resource EOF and releases the computer on disconnect", async () => {
+test("reconnects after resource EOF when presence returns and releases the computer on disconnect", async () => {
+  const clientId = "test-user-123";
+  const channelName = `computer-use-host:${clientId}:org:${deviceId}:first`;
+  context.mocks.ably.setPresenceMembers(channelName, [clientId]);
   let subscriptions = 0;
-  const node = mockResourceDevice(false, () => {
-    subscriptions++;
-    return subscriptions === 1;
-  });
-  const disconnect = mockResourceHost();
+  const node = mockResourceDevice(
+    false,
+    () => {
+      subscriptions++;
+      return subscriptions === 1;
+    },
+    false,
+    { channelName, clientId },
+  );
   await setupPage({ context, path: "/connectors?scope=remote-control" });
   click(await findFastControl("link", /Build Mac.*Online/));
   const details = within(
     await screen.findByRole("region", { name: "Build Mac" }),
   );
+  await details.findByText("Resources unavailable");
+  expect(subscriptions).toBe(1);
+
+  context.mocks.ably.setPresenceMembers(channelName, []);
+  await screen.findByText("Offline");
+  context.mocks.ably.setPresenceMembers(channelName, [clientId]);
   await expect(
     details.findByRole("meter", { name: "CPU" }),
   ).resolves.toHaveAttribute("aria-valuenow", "17");
@@ -316,7 +335,7 @@ test("reconnects after resource EOF and releases the computer on disconnect", as
   expect(node.activeConnections()).toBe(1);
 
   click(await findFastControl("button", "Close"));
-  disconnect();
+  context.mocks.ably.setPresenceMembers(channelName, []);
   await screen.findByText("Offline");
   expect(screen.queryByTitle("macOS · office")).not.toBeInTheDocument();
   await waitFor(() => {
@@ -382,15 +401,22 @@ test.each([
     const { reports } = context.mocks.sentry();
     initSentry();
     const visibility = context.mocks.browser.visibilityState("visible");
+    const clientId = "test-user-123";
+    const channelName = `computer-use-host:${clientId}:org:${deviceId}:recover`;
+    context.mocks.ably.setPresenceMembers(channelName, [clientId]);
     let subscriptions = 0;
-    const node = mockResourceDevice(false, () => {
-      subscriptions++;
-      if (phase === "opening" && subscriptions === 1) {
-        node.crash();
-      }
-      return false;
-    });
-    mockResourceHost();
+    const node = mockResourceDevice(
+      false,
+      () => {
+        subscriptions++;
+        if (phase === "opening" && subscriptions === 1) {
+          node.crash();
+        }
+        return false;
+      },
+      false,
+      { channelName, clientId },
+    );
     await setupPage({ context, path: "/connectors?scope=remote-control" });
     click(await findFastControl("link", /Build Mac.*Online/));
     const details = within(
@@ -405,7 +431,16 @@ test.each([
         });
       } else {
         node.crash();
+        await vi.waitUntil(() => reports.length === 1);
+        context.mocks.ably.setPresenceMembers(channelName, []);
+        await screen.findByText("Offline");
+        context.mocks.ably.setPresenceMembers(channelName, [clientId]);
       }
+    } else {
+      await details.findByText("Resources unavailable");
+      context.mocks.ably.setPresenceMembers(channelName, []);
+      await screen.findByText("Offline");
+      context.mocks.ably.setPresenceMembers(channelName, [clientId]);
     }
     await waitFor(() => {
       expect(subscriptions).toBe(2);
@@ -1535,4 +1570,75 @@ test("an Android phone participates in the Computers panel and inline mentions w
   expect(menu.getByText("Remove reference")).toBeInTheDocument();
   expect(queryFastControl("button", /Pixel/, dialog)).toBeNull();
   expect(menu.queryByText("Chrome profiles")).toBeNull();
+});
+
+test("computer presence updates live from Ably without per-host HTTP reads and rebinds on endpoint change", async () => {
+  const clientId = "test-user-123";
+  let channelName = `computer-use-host:${clientId}:org:${deviceId}:ep1`;
+  let presence: { channelName: string; clientId: string } | null = {
+    channelName,
+    clientId,
+  };
+  let hostReads = 0;
+  context.mocks.api(computerUseHostsContract.get, ({ respond }) => {
+    hostReads++;
+    return respond(404, {
+      error: { code: "NOT_FOUND", message: "Unexpected legacy host read" },
+    });
+  });
+  context.mocks.ably.setPresenceMembers(channelName, [clientId]);
+  mockDeviceDirectory(context, () => {
+    return {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Build Mac",
+          ownerAccess: true,
+          supportsResources: true,
+          serviceSessions: true,
+          supportsTunnelV3: true,
+          accessAllowed: false,
+          accessExpiresAt: null,
+          services: [],
+          connections: [
+            {
+              id: deviceId,
+              kind: "desktop",
+              displayName: "Build Mac",
+              supportsTerminal: true,
+              supportsRemoteDesktop: true,
+              lastSeenAt: "2026-03-20T12:00:00.000Z",
+              presence,
+            },
+          ],
+        },
+      ],
+    };
+  });
+
+  await setupPage({ context, path: "/connectors?scope=remote-control" });
+  await findFastControl("link", /Build Mac.*Online/);
+  expect(hostReads).toBe(0);
+
+  context.mocks.ably.setPresenceMembers(channelName, []);
+  await findFastControl("button", /Build Mac.*Offline/);
+
+  context.mocks.ably.setPresenceMembers(channelName, [clientId]);
+  await findFastControl("link", /Build Mac.*Online/);
+
+  // Endpoint rotation rebinds to the new Ably presence channel.
+  channelName = `computer-use-host:${clientId}:org:${deviceId}:ep2`;
+  presence = { channelName, clientId };
+  context.mocks.ably.setPresenceMembers(channelName, []);
+  context.mocks.ably.trigger("computerUseHostsChanged");
+  await findFastControl("button", /Build Mac.*Offline/);
+
+  context.mocks.ably.setPresenceMembers(channelName, [clientId]);
+  await findFastControl("link", /Build Mac.*Online/);
+
+  // A null presence target reports offline immediately without HTTP fallback.
+  presence = null;
+  context.mocks.ably.trigger("computerUseHostsChanged");
+  await findFastControl("button", /Build Mac.*Offline/);
+  expect(hostReads).toBe(0);
 });

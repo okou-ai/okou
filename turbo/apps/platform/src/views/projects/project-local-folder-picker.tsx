@@ -1,4 +1,4 @@
-import { useDeviceHost } from "../okou-page/remote-device-directory.tsx";
+import { useDeviceOnline } from "../okou-page/remote-device-directory.tsx";
 import { ComputerIdentity } from "../okou-page/computer-identity.tsx";
 import { computers$ } from "../../signals/computer-signals.ts";
 import {
@@ -68,7 +68,7 @@ function FolderNode({
 }) {
   const { t } = useTranslation();
   const { connection } = option;
-  const offline = useDeviceHost(connection)?.status === "offline";
+  const offline = useDeviceOnline(connection) === false;
   const computer = useLastResolved(computers$)?.get(connection.id);
   return (
     <CommandItem

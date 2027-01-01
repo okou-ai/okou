@@ -24,7 +24,10 @@ import {
   ComputerPresenceBadge,
   useComputerTitle,
 } from "./computer-identity.tsx";
-import { computers$, noComputerHost$ } from "../../signals/computer-signals.ts";
+import {
+  computers$,
+  noComputerOnline$,
+} from "../../signals/computer-signals.ts";
 import { RemoteSharingDialog } from "./remote-sharing.tsx";
 import { editSharing$ } from "../../signals/remote-sharing.ts";
 import {
@@ -1089,23 +1092,22 @@ function RemoteDeviceDetails({
   );
 }
 
-export function useDeviceHost(paired: RemoteDeviceConnection | undefined) {
-  return useNodeHost(paired?.id);
+export function useDeviceOnline(paired: RemoteDeviceConnection | undefined) {
+  return useNodeOnline(paired?.id);
 }
 
-function useNodeHost(deviceId?: string) {
+function useNodeOnline(deviceId?: string) {
   const computers = useLastLoadable(computers$);
   const computer =
     deviceId && computers.state === "hasData"
       ? computers.data.get(deviceId)
       : undefined;
-  const host = useLastLoadable(computer?.host$ ?? noComputerHost$);
-  return host.state === "hasData" ? (host.data ?? undefined) : undefined;
+  const online = useLastLoadable(computer?.online$ ?? noComputerOnline$);
+  return online.state === "hasData" ? online.data : null;
 }
 
 function useNodeSignal(deviceId: string | undefined, name: string) {
-  const host = useNodeHost(deviceId);
-  const online = host ? host.status === "online" : null;
+  const online = useNodeOnline(deviceId);
   return {
     title: useComputerTitle(name, online),
     signal: online !== null && <ComputerPresenceBadge online={online} />,
@@ -1250,16 +1252,15 @@ export function DeviceListIdentity({
   connection: paired = device.connections[0],
   compact = false,
   row,
-  host,
+  online = null,
   renderName,
 }: DeviceOptionsProps & {
   readonly connection?: RemoteDeviceConnection;
   readonly compact?: boolean;
-  readonly host?: ReturnType<typeof useDeviceHost>;
+  readonly online?: boolean | null;
   readonly renderName?: (name: ReactNode, title: string) => ReactNode;
 }) {
   const Icon = paired?.kind === "android" ? Smartphone : Laptop;
-  const online = host ? host.status === "online" : null;
   const title = useComputerTitle(device.displayName, online);
   const name = (
     <span
@@ -1271,7 +1272,7 @@ export function DeviceListIdentity({
       <span title={device.displayName} className="truncate text-sm font-medium">
         {device.displayName}
       </span>
-      {canOpenBrowserPanel(device, paired) && host?.status !== "offline" && (
+      {canOpenBrowserPanel(device, paired) && online !== false && (
         <ChevronRight
           aria-hidden
           className="size-3.5 shrink-0 text-muted-foreground"
@@ -1351,7 +1352,7 @@ function DeviceCardContent({ device, row }: DeviceOptionsProps) {
   const selected = useGet(remotePanel$);
   const paired = device.connections[0];
   const keywords = useGet(connectorsSearch$);
-  const host = useDeviceHost(paired);
+  const online = useDeviceOnline(paired);
   const params = deviceLink().searchParams;
   if (keywords) {
     params.set("keywords", keywords);
@@ -1362,13 +1363,13 @@ function DeviceCardContent({ device, row }: DeviceOptionsProps) {
   }
 
   function renderName(name: ReactNode, title: string) {
-    if (host?.status === "offline") {
+    if (online === false) {
       return (
         <OfflineNode
           guidance
           title={title}
           name={device.displayName}
-          lastSeen={host.lastSeenAt}
+          lastSeen={paired?.lastSeenAt ?? undefined}
         >
           {name}
         </OfflineNode>
@@ -1391,7 +1392,7 @@ function DeviceCardContent({ device, row }: DeviceOptionsProps) {
       <DeviceListIdentity
         device={device}
         row={row}
-        host={host}
+        online={online}
         renderName={
           paired && canOpenBrowserPanel(device, paired) ? renderName : undefined
         }
@@ -1400,7 +1401,7 @@ function DeviceCardContent({ device, row }: DeviceOptionsProps) {
         device={device}
         row={row}
         paired={paired}
-        offline={host?.status === "offline"}
+        offline={online === false}
         keywords={keywords}
       />
     </>

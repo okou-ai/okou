@@ -312,6 +312,17 @@ function createViewerCommands(
     if (!collapsed && allowed.terminal && get(resumeTerminal$)) {
       set(terminal.sync$, id, signal, preview, selectionChanged);
     }
+    if (
+      !collapsed &&
+      tool === "desktop" &&
+      allowed.desktop &&
+      !get(desktop.opened$) &&
+      get(session.resumeDesktop$) === id
+    ) {
+      set(session.clearResumeDesktop$);
+      // Returning from offline restores view-only watching, never control.
+      set(desktop.open$, id, signal, true);
+    }
   });
   const select$ = command(
     ({ get, set }, next: NodeTool, selection?: string) => {
@@ -442,6 +453,7 @@ function createNodePanelSignals(id: string, session: ViewerSession) {
       set(terminal.create$, id, current.signal);
     }),
     disconnect$: command(({ set }) => {
+      set(session.clearResumeDesktop$);
       set(desktop.close$);
       set(switchTool$, "dashboard");
     }),
@@ -454,12 +466,19 @@ function createNodeSession() {
   // Only commit a resolved directory result. While access refreshes, keep
   // the current panel mounted until its identity or permissions change.
   const target$ = state<PanelConnection | undefined>(undefined);
+  const resumeDesktop$ = state<string | undefined>(undefined);
   return {
     target$: computed((get) => {
       return get(target$);
     }),
     deviceId$: computed((get) => {
       return get(target$)?.deviceId;
+    }),
+    resumeDesktop$: computed((get) => {
+      return get(resumeDesktop$);
+    }),
+    clearResumeDesktop$: command(({ set }) => {
+      set(resumeDesktop$, undefined);
     }),
     read$: command(({ get, set }, id: string) => {
       const connection = get(target$);
@@ -478,6 +497,16 @@ function createNodeSession() {
         const changed = previous?.deviceId !== connection?.deviceId;
         const old = changed && get(nodePanel$);
         if (old) {
+          if (
+            !connection &&
+            previous &&
+            get(tool$) === "desktop" &&
+            get(old.desktop.opened$)
+          ) {
+            set(resumeDesktop$, previous.deviceId);
+          } else if (connection && connection.deviceId !== previous?.deviceId) {
+            set(resumeDesktop$, undefined);
+          }
           set(old.terminal.close$);
           set(old.agent.close$);
           set(old.desktop.close$);

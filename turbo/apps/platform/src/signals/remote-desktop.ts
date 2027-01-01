@@ -10,7 +10,7 @@ import type {
 } from "../lib/desktop/clipboard.ts";
 import type { PrivacyStyle } from "../lib/desktop/privacy.ts";
 import { authenticatedSessionGuard$ } from "./auth.ts";
-import { reverify$ } from "./reverification.ts";
+import { reverifyWithPrompt$ } from "./reverification.ts";
 
 import {
   command,
@@ -137,7 +137,7 @@ function createDesktopSession(options: DesktopSession) {
   const connect$ = command(
     async (
       { set, get },
-      { element, deviceId, stop }: Viewer,
+      { element, deviceId, passive, stop }: Viewer,
       signal: AbortSignal,
     ) => {
       element.className =
@@ -176,7 +176,11 @@ function createDesktopSession(options: DesktopSession) {
       );
       let failure: DesktopPhase = "denied";
       const connect = async () => {
-        const verified = await set(reverify$, signal);
+        const verified = await set(
+          reverifyWithPrompt$,
+          passive ? "silent" : null,
+          signal,
+        );
         signal.throwIfAborted();
         if (!verified) {
           return;
@@ -232,7 +236,7 @@ function createDesktopSession(options: DesktopSession) {
                 set(displays$, catalog);
               }
             },
-            watching: preference?.watching ?? false,
+            watching: passive || (preference?.watching ?? false),
             resolution: preference?.resolution ?? 1080,
           },
           element,

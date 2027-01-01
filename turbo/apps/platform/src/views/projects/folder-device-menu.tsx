@@ -18,7 +18,7 @@ import { canOpenBrowserPanel } from "../../signals/remote-device-directory.ts";
 import { deviceAccessAllowed } from "../../signals/remote-devices.ts";
 import { ServiceChoices } from "../okou-page/remote-service-permissions.tsx";
 import {
-  useDeviceHost,
+  useDeviceOnline,
   OfflineNode,
 } from "../okou-page/remote-device-directory.tsx";
 import { ComputerIdentity } from "../okou-page/computer-identity.tsx";
@@ -87,8 +87,8 @@ function DeviceMenuContent({
   const paired = device.connections.find((c) => {
     return c.id === deviceId;
   });
-  const host = useDeviceHost(paired);
-  const offline = host?.status === "offline";
+  const online = useDeviceOnline(paired);
+  const offline = online === false;
   const computer = useLastResolved(computers$)?.get(deviceId);
   const identity = computer && (
     <ComputerIdentity
@@ -102,7 +102,10 @@ function DeviceMenuContent({
       <div className="mb-1 border-b border-divider pb-1">
         {offline ? (
           <div className="flex p-2">
-            <OfflineNode name={device.displayName} lastSeen={host.lastSeenAt}>
+            <OfflineNode
+              name={device.displayName}
+              lastSeen={paired?.lastSeenAt ?? undefined}
+            >
               {identity}
             </OfflineNode>
           </div>

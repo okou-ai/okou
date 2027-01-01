@@ -1,3 +1,4 @@
+import { registerPresenceListener$ } from "../computer-presence.ts";
 import { standaloneDesktop, standaloneDesktopId$ } from "../remote-desktop.ts";
 import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { thisMac$ } from "../desktop-computer.ts";
@@ -14,6 +15,35 @@ import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import { subscribeBuiltinConnectorChanges$ } from "../external/connectors.ts";
 import { openLinkedCustomConnector$ } from "../okou-page/settings/custom-connectors.ts";
 
+const onStandalonePresence$ = command(
+  ({ get, set }, deviceId: string, online: boolean | null) => {
+    if (online !== true) {
+      return;
+    }
+    if (
+      get(terminalConnection$) === deviceId &&
+      get(standaloneTerminal.terminalView$).phase === "disconnected"
+    ) {
+      set(standaloneTerminal.recover$);
+    } else if (
+      get(agentConnection$) === deviceId &&
+      get(standaloneAgent.view$).phase === "disconnected"
+    ) {
+      set(standaloneAgent.recover$);
+    } else if (get(standaloneDesktopId$) === deviceId) {
+      const phase = get(standaloneDesktop.phase$);
+      if (
+        phase === "disconnected" ||
+        phase === "offline" ||
+        phase === "connectionFailed"
+      ) {
+        // Standalone desktop recovers in view-only watching mode, never control.
+        set(standaloneDesktop.recover$);
+      }
+    }
+  },
+);
+
 const showConnectors$ = command(({ get, set }, signal: AbortSignal) => {
   set(updatePage$, createElement(ConnectorsPage), "sidebar");
   const terminal = get(terminalConnection$);
@@ -22,6 +52,9 @@ const showConnectors$ = command(({ get, set }, signal: AbortSignal) => {
   // Mac handles standalone links in its native viewer after confirmation.
   if ((terminal || desktop) && get(thisMac$) !== undefined) {
     return;
+  }
+  if (terminal || agent || desktop) {
+    set(registerPresenceListener$, onStandalonePresence$, signal);
   }
   if (terminal) {
     set(standaloneTerminal.open$, terminal, signal);
