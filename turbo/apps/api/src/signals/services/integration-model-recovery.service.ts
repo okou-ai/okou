@@ -2,6 +2,8 @@ import { command } from "ccstate";
 import { and, eq, gt, inArray, notExists, sql } from "drizzle-orm";
 import { object, string, uuid } from "zod";
 import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
+import { getFrameworkForType } from "@okouai/api-contracts/contracts/model-providers";
+import { isSupportedFramework } from "@okouai/core/frameworks";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreadEvents } from "@okouai/db/schema/chat-thread-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
@@ -9,6 +11,7 @@ import { db$ } from "../external/db";
 import { pgTextDecoder } from "../../lib/db-structured-result";
 import { env } from "../../lib/env";
 import { logger } from "../../lib/log";
+import { isModelAdmissionConflictMessage } from "../../lib/model-provider-config";
 import { settle } from "../utils";
 import {
   publishChatThreadDetailChangedSafely$,
@@ -116,7 +119,9 @@ const loadIntegrationModelRecovery$ = command(
         "CODEX_AUTH_JSON_SHAPE_INVALID",
         "CODEX_FREE_PLAN_REJECTED",
       ].includes(event.payload?.error ?? "") ||
-        /(?:personal subscription|selected subscription account is unavailable|model.*(?:unavailable|not available|no longer available|replaced|retired)|reconnect (?:Claude|ChatGPT|Codex|Google AI))/iu.test(
+        (event.payload?.error === "conflict" &&
+          isModelAdmissionConflictMessage(event.payload.content ?? "")) ||
+        /(?:personal subscription|model.*(?:unavailable|not available|no longer available|replaced|retired)|reconnect (?:Claude|ChatGPT|Codex|Google AI))/iu.test(
           event.payload?.content ?? "",
         ));
     if (
@@ -206,7 +211,10 @@ export const loadIntegrationModelChoices$ = command(
             .filter((subscription) => {
               return (
                 subscription.model === model.model &&
-                !subscription.needsReconnect
+                !subscription.needsReconnect &&
+                isSupportedFramework(
+                  getFrameworkForType(subscription.providerType),
+                )
               );
             })
             .map((subscription) => {

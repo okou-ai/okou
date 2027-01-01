@@ -6,7 +6,6 @@ import {
 import type { PersonalSubscriptionProviderType } from "@okouai/api-contracts/contracts/model-provider-types";
 import type { ChatInputModelSelection } from "@okouai/api-contracts/contracts/chat-input-model";
 import {
-  MODEL_PROVIDER_LABELS,
   getFrameworkForType,
   isPersonalSubscriptionProviderType,
 } from "@okouai/api-contracts/contracts/model-providers";
@@ -31,6 +30,11 @@ import {
   insufficientCredits,
   providerUnavailable,
 } from "../../lib/error";
+import {
+  GROK_RECONNECT_REQUIRED_MESSAGE,
+  SUBSCRIPTION_ACCOUNT_UNAVAILABLE_MESSAGE,
+  unsupportedRunnerMessage,
+} from "../../lib/model-provider-config";
 
 import { safeSync, settle } from "../utils";
 import { hasSpendableCredits } from "./execution-credit-balance.service";
@@ -307,7 +311,7 @@ function createQueuedModel(
     }
     if (pin.kind !== "auto") {
       if (!account) {
-        return subscriptionAccountUnavailable();
+        return conflict(SUBSCRIPTION_ACCOUNT_UNAVAILABLE_MESSAGE);
       }
       return {
         pin: {
@@ -502,7 +506,7 @@ function resolveSubscriptionAccount(
   }
   // Only reconnecting the member's Grok account can restore this route.
   if (!account) {
-    return subscriptionAccountUnavailable();
+    return conflict(SUBSCRIPTION_ACCOUNT_UNAVAILABLE_MESSAGE);
   }
   if (
     account.needsReconnect ||
@@ -513,17 +517,9 @@ function resolveSubscriptionAccount(
       });
     })
   ) {
-    return conflict(
-      "Reconnect the selected Grok account before starting a run.",
-    );
+    return conflict(GROK_RECONNECT_REQUIRED_MESSAGE);
   }
   return account;
-}
-
-function subscriptionAccountUnavailable() {
-  return conflict(
-    "The selected subscription account is unavailable. Reconnect it before starting another run.",
-  );
 }
 
 function createProviderContext(selection$: ThreadModelSelectionSignal) {
@@ -534,8 +530,9 @@ function createProviderContext(selection$: ThreadModelSelectionSignal) {
     }
     const framework = getFrameworkForType(selection.pin.modelProviderType);
     if (!isSupportedFramework(framework)) {
-      const label = MODEL_PROVIDER_LABELS[selection.pin.modelProviderType];
-      return conflict(`${label} execution is not available on this Runner.`);
+      return conflict(
+        unsupportedRunnerMessage(selection.pin.modelProviderType),
+      );
     }
     return { selection, framework };
   });
