@@ -13,7 +13,6 @@ use std::{
 };
 
 use hyper::Version;
-use hyper::header::{HeaderName, HeaderValue};
 #[cfg(not(target_os = "android"))]
 use rustix::fs::Stat;
 use serde::{Deserialize, Serialize};
@@ -30,9 +29,6 @@ use crate::node::{
     frame::{self, MAX_HEADER_BYTES},
     http::{self, Request, Response},
 };
-
-pub const REUSE: HeaderName = HeaderName::from_static("okou-reuse");
-pub const BLAKE3: HeaderValue = HeaderValue::from_static("blake3");
 
 /// The same destination metadata comes from a native stat or the Android provider.
 #[derive(Clone, Copy, Deserialize)]
@@ -147,8 +143,7 @@ impl Stamp {
     }
 }
 
-/// Existing contents are optional and only need to support sequential reads
-/// unless block reuse is negotiated.
+/// Open an existing destination file for comparison; write-only files return `None`.
 #[cfg(not(target_os = "android"))]
 async fn open_basis(path: &Path, old: &Stat) -> super::Result<Option<tokio::fs::File>> {
     match tokio::fs::OpenOptions::new()
@@ -168,7 +163,7 @@ async fn open_basis(path: &Path, old: &Stat) -> super::Result<Option<tokio::fs::
 }
 
 #[cfg(not(target_os = "android"))]
-pub fn open_basis_sync(
+fn open_basis_sync(
     path: &Path,
     old: impl Into<FileVersion>,
 ) -> super::Result<Option<std::fs::File>> {
@@ -199,16 +194,14 @@ pub enum Plan {
 }
 
 impl Plan {
-    pub fn for_file(source: Stamp, existing: Option<ExistingFile>, reuse: bool) -> Self {
+    pub fn for_file(source: Stamp, existing: Option<ExistingFile>) -> Self {
         let Some(old) = existing else {
             return Self::Copy;
         };
         match source.plan(Some(Stamp::from(&old.version))) {
             // A write-only destination cannot use a digest. Avoid a full source scan.
             Self::Compare if !old.readable => Self::Copy,
-            Self::Copy
-                if reuse && old.readable && delta::eligible(source.size, old.version.size) =>
-            {
+            Self::Copy if old.readable && delta::eligible(source.size, old.version.size) => {
                 Self::Reuse
             }
             plan => plan,
@@ -217,17 +210,10 @@ impl Plan {
 
     /// Comparison is only requested for equal sizes. A mismatch rules out whole-file
     /// reuse, but a readable basis can still supply blocks for a larger file.
-    pub fn after_comparison(
-        size: u64,
-        local: Option<[u8; 32]>,
-        expected: [u8; 32],
-        reuse: bool,
-    ) -> Self {
+    pub fn after_comparison(size: u64, local: Option<[u8; 32]>, expected: [u8; 32]) -> Self {
         match local {
             Some(hash) if hash == expected => Self::Skip,
-            Some(_) if reuse && size >= delta::MIN_DELTA_BYTES && delta::eligible(size, size) => {
-                Self::Reuse
-            }
+            Some(_) if size >= delta::MIN_DELTA_BYTES && delta::eligible(size, size) => Self::Reuse,
             _ => Self::Copy,
         }
     }
@@ -290,12 +276,11 @@ pub(in crate::node) async fn handle(
     upgrade: http::UpgradeSlot,
     host: Native<'_>,
 ) -> Response {
-    let peer_reuse = req.headers().get(REUSE) == Some(&BLAKE3);
     let (request, on_upgrade) = match open(req).await {
         Ok(opened) => opened,
         Err(response) => return *response,
     };
-    tree::accept(host, request, peer_reuse, upgrade, on_upgrade)
+    tree::accept(host, request, upgrade, on_upgrade)
         .await
         .unwrap_or_else(Error::response)
 }

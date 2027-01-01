@@ -1139,13 +1139,13 @@ batch.
 
 #### Adaptive block reuse
 
-`okou-tree/1` negotiates block reuse with the `Okou-Reuse: blake3` HTTP upgrade
-header. Only the receiver needs random access. For each readable, writable
-regular destination, use rolling block signatures if both files are at least
-4 KiB and the raw signature is strictly smaller than one quarter of the
-offered size. Smaller equal-length files can use a whole-file digest. New
-files and write-only destinations require only the source bytes. A
-sequential sender can match a receiver's signatures in one forward pass.
+`okou-tree/1` builds BLAKE3 block reuse directly into the protocol. Only the
+receiver needs random access. For each readable, writable regular destination,
+use rolling block signatures if both files are at least 4 KiB and the raw
+signature is strictly smaller than one quarter of the offered size. Smaller
+equal-length files can use a whole-file digest. New files and write-only
+destinations require only the source bytes. A sequential sender can match a
+receiver's signatures in one forward pass.
 
 Derive a deterministic power-of-two block size from the basis length: start at
 1 KiB, double toward `isqrt(basis_size)` up to 128 KiB, and double further up
@@ -1204,10 +1204,9 @@ Desktop, standalone and Sandbox hosts advertise `tree` in `fsFeatures`
 for authorized file sessions. Android advertises it when the embedded
 file handler supports tree transfers.
 Open one authorized `svc:fs` stream and send HTTP/1.1 `POST /v1/fs/tree`
-with `Connection: Upgrade`, `Upgrade: okou-tree/1`, optional
-`Okou-Reuse: blake3`, and a JSON body of at most 64 KiB such as
-`{"direction":"upload","path":"~/project"}` (for a file, symbolic link, or
-directory). Use `download` for the reverse direction. Require the `tree`
+with `Connection: Upgrade`, `Upgrade: okou-tree/1`, and a JSON body of at most
+64 KiB such as `{"direction":"upload","path":"~/project"}` (for a file, symbolic
+link, or directory). Use `download` for the reverse direction. Require the `tree`
 feature and a matching `101 Switching Protocols` response. No query options or
 HTTP preconditions apply. Each control record uses the tunnel's four-byte
 big-endian length and up to 64 KiB of UTF-8 JSON. Each endpoint uses an exact
@@ -1243,7 +1242,7 @@ closed in that window. Preserve unrelated children. A read-only file can be
 skipped on a match; writes to read-only files are rejected before streaming
 content. Because SAF provides no portable API to set modification times,
 Android does not preserve source `mtime`: repeat uploads of identical files
-negotiate whole-file reuse (`PACKED_UNCHANGED`), verify the target is
+use whole-file reuse (`PACKED_UNCHANGED`), verify the target is
 unchanged, and skip rewriting the file. SAF supplies no portable Unix mode or
 directory time contract. A failed batch can leave already published entries in
 place. Report the error without replaying the operation.
@@ -1345,22 +1344,19 @@ during publication can remain after a rejection.
 
 After the last array in a window the receiver replies with the zero-based
 indices of regular files it needs, for example
-`{"copy":[0,3],"compare":[2]}` or, when `Okou-Reuse: blake3` was negotiated,
 `{"copy":[0],"compare":[2],"reuse":[3]}`.
 Number only regular files in traversal order, starting over at each window.
-All lists must be strictly increasing, disjoint and in range. Omit `reuse`
-when empty. Reject non-empty `reuse` unless `Okou-Reuse: blake3` was
-negotiated. Omitted files are skips. The quick check
-skips only when size, whole seconds, and nonzero nanosecond fractions all
-match (assuming accurate timestamps; local version tokens guard against
-concurrent changes on one endpoint only). Matching whole-second stamps
-(`mtimeNs == 0`) require a digest to skip even small files. If the receiver
-already knows the destination is write-only, it requests a copy directly.
-The sender provides one raw 32-byte SHA-256 digest per comparison in order.
-Closing the stream during comparison cancels the scan. If any digests were requested the
-receiver replies again with an empty `compare` list and only adds `copy` or
-eligible `reuse` entries for mismatches or unreadable files. An all-skip window
-uses `{"copy":[],"compare":[]}`.
+All lists must be strictly increasing, disjoint and in range. Omitted files are
+skips. The quick check skips only when size, whole seconds, and nonzero
+nanosecond fractions all match (assuming accurate timestamps; local version
+tokens guard against concurrent changes on one endpoint only). Matching
+whole-second stamps (`mtimeNs == 0`) require a digest to skip even small files.
+If the receiver already knows the destination is write-only, it requests a copy
+directly. The sender provides one raw 32-byte BLAKE3 digest per comparison in
+order. Closing the stream during comparison cancels the scan. If any digests
+were requested the receiver replies again with an empty `compare` list and only
+adds `copy` or eligible `reuse` entries for mismatches or unreadable files. An
+all-skip window uses `{"copy":[],"compare":[],"reuse":[]}`.
 
 Both endpoints partition the combined final `copy` and `reuse` indices in
 traversal order. Start a new

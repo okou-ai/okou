@@ -763,14 +763,13 @@ async fn compare(
     manifest: &Window,
     requests: Requests,
     stats: &mut Stats,
-    reuse_enabled: bool,
 ) -> Result<Vec<Plan>, TransferError> {
     let files = manifest.items.iter().filter_map(|item| match item.kind {
         ItemKind::File(stamp) => Some((item, stamp)),
         _ => None,
     });
     let count = files.clone().count();
-    let decisions = requests.decisions(count, reuse_enabled)?;
+    let decisions = requests.decisions(count)?;
     let mut hashes = Vec::new();
     for ((item, stamp), decision) in files.zip(&decisions) {
         if decision.needs_digest(stamp)? {
@@ -790,9 +789,7 @@ async fn compare(
     stats.comparison_batches += 1;
     io.write_all(&hashes).await?;
     io.flush().await?;
-    Ok(read_requests(io)
-        .await?
-        .after_comparison(&decisions, reuse_enabled)?)
+    Ok(read_requests(io).await?.after_comparison(&decisions)?)
 }
 
 #[derive(Clone, Default)]
@@ -1589,10 +1586,9 @@ async fn send_window(
     requests: Requests,
     stats: &mut Stats,
     scratch: BlockScratch,
-    reuse_enabled: bool,
 ) -> Result<(Option<(Window, Requests)>, BlockScratch), TransferError> {
     stats.manifest_windows += 1;
-    let decisions = compare(io, &manifest, requests, stats, reuse_enabled).await?;
+    let decisions = compare(io, &manifest, requests, stats).await?;
     let Window {
         items,
         dirs,
@@ -1797,7 +1793,6 @@ async fn send_window(
 pub(super) async fn tree(
     mut io: impl AsyncRead + AsyncWrite + Unpin,
     path: PathBuf,
-    reuse_enabled: bool,
 ) -> Result<Stats, TransferError> {
     let walk = Walk::new(path)?;
     let mut stats = Stats::default();
@@ -1809,15 +1804,7 @@ pub(super) async fn tree(
     )?);
     while let Some((manifest, requests)) = exchange {
         stats.manifest_frames += manifest.frames;
-        (exchange, scratch) = send_window(
-            &mut io,
-            manifest,
-            requests,
-            &mut stats,
-            scratch,
-            reuse_enabled,
-        )
-        .await?;
+        (exchange, scratch) = send_window(&mut io, manifest, requests, &mut stats, scratch).await?;
     }
     Ok(stats)
 }
