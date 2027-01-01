@@ -168,12 +168,12 @@ final class NativeVoiceAudioCapture: VoiceAudioCapture {
   }
 
   private func finish(throwing failure: Error?) {
-    guard let owner = sessionOwner else { return }
-    sessionOwner = nil
     recovery?.cancel()
     recovery = nil
     for observer in observers { NotificationCenter.default.removeObserver(observer) }
     observers.removeAll()
+    guard let owner = sessionOwner else { return }
+    sessionOwner = nil
     do {
       try detachInput()
       continuation?.finish(throwing: failure.map(CaptureError.inputFailed))
