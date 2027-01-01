@@ -431,7 +431,9 @@ test.each([
         });
       } else {
         node.crash();
-        await vi.waitUntil(() => reports.length === 1);
+        await vi.waitUntil(() => {
+          return reports.length === 1;
+        });
         context.mocks.ably.setPresenceMembers(channelName, []);
         await screen.findByText("Offline");
         context.mocks.ably.setPresenceMembers(channelName, [clientId]);
