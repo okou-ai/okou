@@ -31,6 +31,9 @@ final class ComposerVoiceInputStore {
   typealias AudioUpload = ComposerVoiceAudioUpload
   typealias Content = ComposerVoiceInputContent
 
+  /// Enough bars for the live waveform across phone and iPad composer widths.
+  private static let maxWaveformLevels = 240
+
   private(set) var phase: Phase {
     get { snapshot.phase }
     set {
@@ -276,7 +279,7 @@ final class ComposerVoiceInputStore {
           // Suspension drains the final audio; only a cancelled capture stops publishing.
           guard let self, !Task.isCancelled else { return }
           self.duration = duration
-          levels = Array((levels + [chunk.level]).suffix(32))
+          levels = Array((levels + [chunk.level]).suffix(Self.maxWaveformLevels))
         }
         if let self, generation == owner, phase == .recording {
           phase = .saved

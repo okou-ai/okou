@@ -199,4 +199,15 @@ final class VoiceDraftJourneyTests: XCTestCase {
     XCTAssertEqual(reopened.document.voiceClipIDs, [VoiceComposerFixture.voiceClipID])
   }
 
+  func testLiveWaveformRetainsSamplesAcrossWideRecordingTrays() async throws {
+    let service = VoiceComposerFixture()
+    let session = try await mount(service)
+    let samples = (1...250).map { Float($0) / 250 }
+    await session.voice.start()
+    session.capture.emit(levels: samples)
+    await session.voice.suspend().value
+    XCTAssertEqual(session.voice.levels, Array(samples.suffix(240)))
+    await session.voice.discard()
+  }
+
 }
