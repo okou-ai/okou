@@ -322,3 +322,4 @@ async function tail(
 }
 
 export default { fetch: workerFetch, scheduled, tail };
+// Preview-only runtime verification marker for 2027-01-01.
