@@ -55,7 +55,7 @@ internal class OkouShimmerTest {
         stepSnapshot { motion.state.floatValue = 0f }
         clock.assertSubscribers(0)
         stepSnapshot { avatars = false }
-        chat.assertHeightIsEqualTo(reserved.bottom - reserved.top - 72.dp)
+        assertEquals(reserved.bottom - 72.dp, chat.getUnclippedBoundsInRoot().bottom)
     }
 
     @Test
