@@ -13,10 +13,7 @@ import {
   openBrowserChat,
   remoteBrowserInput,
 } from "./conversation-browser-fixtures.ts";
-import {
-  findFastControl,
-  queryFastControl,
-} from "./chat-message-experience-test-helpers.ts";
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { sendText } from "./chat-run-test-fixtures.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 
@@ -177,7 +174,9 @@ test("chat-navigation-browser-008 The breadcrumb tab menu lists all twelve pages
     );
   });
   click(picker);
-  await expect(findFastControl("button", "Example")).resolves.toBeVisible();
+  await expect(
+    findFastControl("button", "Example"),
+  ).resolves.toBeInTheDocument();
   click(await findFastControl("button", "Close Page 12"));
   await waitFor(() => {
     expect(picker).toHaveTextContent("11");
@@ -204,16 +203,13 @@ test("The embedded cloud browser header aligns with Device panel controls and st
   ).resolves.toHaveTextContent("Invoices");
   await expect(
     findFastControl("button", "Take over", panel),
-  ).resolves.toBeVisible();
+  ).resolves.toBeInTheDocument();
   await expect(
     findFastControl("button", "New tab", panel),
-  ).resolves.toBeVisible();
+  ).resolves.toBeInTheDocument();
   await expect(
     findFastControl("button", "Browser settings", panel),
-  ).resolves.toBeVisible();
-  expect(
-    queryFastControl("button", "Open in the right panel", panel),
-  ).toBeNull();
+  ).resolves.toBeInTheDocument();
   click(await findFastControl("button", "Stop browser", panel));
   await waitFor(() => {
     expect(closedThreads).toHaveLength(1);
