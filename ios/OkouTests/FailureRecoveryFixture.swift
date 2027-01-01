@@ -349,7 +349,7 @@ final class FailureRecoveryFixture: Sendable {
   ) async -> Session {
     let client = http.client
     let resource = ChatModelStore(
-      client: client, readRetrySleep: { _ in }, didFail: { _ in })
+      client: client, didFail: { _ in })
     let thread = ChatThread(
       id: ModelHTTPFixtures.threadID,
       title: "Failure recovery", selectedModel: "codex-model", createdAt: .now, updatedAt: .now,

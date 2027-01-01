@@ -204,9 +204,6 @@ final class ConversationStore {
     voiceCapture: (any VoiceAudioCapture)? = nil,
     measurementScope: ChatCacheScope? = nil,
     didRequestNewChat: @escaping @MainActor () -> Void = {},
-    readRetrySleep: @escaping @Sendable (Duration) async throws -> Void = {
-      try await Task.sleep(for: $0)
-    },
     sharesContent: @escaping @MainActor () async -> Bool = { true },
     lifecycleTasks: LifecycleTasks? = nil
   ) {
@@ -220,7 +217,7 @@ final class ConversationStore {
     self.workflowSource = workflowSource
     self.didRequestNewChat = didRequestNewChat
     readResources = ConversationReadResources(
-      sync: sync, threadID: thread.id, graph: graph, sleep: readRetrySleep, didFail: didFail,
+      sync: sync, threadID: thread.id, graph: graph, didFail: didFail,
       lifecycleTasks: lifecycleTasks)
     self.runUsage = ConversationRunUsageStore(
       sync: sync, threadID: thread.id, graph: graph, didFail: didFail)
@@ -242,7 +239,7 @@ final class ConversationStore {
       repository: draftRepository, storage: draftStorage,
       didFail: didFail,
       voiceCapture: voiceCapture,
-      syncSleep: readRetrySleep, lifecycleTasks: lifecycleTasks)
+      lifecycleTasks: lifecycleTasks)
     self.sync = sync
     self.commands = commands
     self.webURL = webURL

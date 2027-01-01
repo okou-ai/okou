@@ -29,6 +29,7 @@ final class ThreadActionsFixture: Sendable {
     var nextWriteRequested: (@Sendable () -> Void)?
     var writes: [Write] = []
     var events: [String] = []
+    var reads: [String: Int] = [:]
   }
   final class StateBox: Sendable { let value = Mutex(State()) }
   let state: StateBox
@@ -83,6 +84,7 @@ final class ThreadActionsFixture: Sendable {
     self.state = state
     http = ChatHTTPFixture.api { request in
       let path = request.url?.path ?? ""
+      if request.httpMethod == "GET" { state.value.withLock { $0.reads[path, default: 0] += 1 } }
       if request.httpMethod == "PUT", path == "/api/chat-threads/\(Self.thread)/project" {
         struct Membership: Decodable {
           let eventId: String

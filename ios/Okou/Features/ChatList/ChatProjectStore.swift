@@ -152,10 +152,6 @@ final class ChatProjectStore {
   /// (here and in `refresh`), so it continues each one itself instead of subscribing to it.
   func activate() async {
     guard !closed, !blocked, !Task.isCancelled else { return }
-    do { try resources.retryProjects() } catch {
-      didFail(error)
-      return
-    }
     active = true
     confirmProjects()
     await publication?.value

@@ -35,7 +35,9 @@ and conflict decisions priority, then the failed voice, delivery or import
 action, then an unsynced edit (including a clear) with `Sync draft`.
 Keep per-message and per-file retry controls with the content. Closing the
 notice keeps the recording, local edits and pending writes intact. A successful
-read alone does not reset draft dismissal.
+read alone does not reset draft dismissal. When realtime recovers, check the
+remote draft before uploading pending edits, including a clear or an edit made
+before the first successful load. Keep conflict resolution explicit.
 
 For local restore or save failures, enable `Copy draft text` only when the
 editor contains text.

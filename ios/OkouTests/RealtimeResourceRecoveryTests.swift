@@ -127,7 +127,7 @@ final class LiveWorkspaceTests: XCTestCase {
     live.setForeground(true)
     await fulfillment(of: [repaired], timeout: 3)
     XCTAssertTrue(live.hasContinuousSubscription)
-    XCTAssertTrue(changes.contains(.realtimeGap))
+    XCTAssertEqual(changes, [.initialSubscriptions, .reconnected])
   }
 
   func testManualReconnectRecoversTheThreadListAfterTransportLoss() async throws {
@@ -145,7 +145,7 @@ final class LiveWorkspaceTests: XCTestCase {
     received = { if $0 == .threadList { update.fulfill() } }
     try wire.notify("threadListChanged", channel: wire.workspaceChannel)
     await fulfillment(of: [update], timeout: 3)
-    XCTAssertEqual(changes.last, .threadList)
+    XCTAssertEqual(changes, [.initialSubscriptions, .reconnected, .threadList])
     XCTAssertTrue(live.hasContinuousSubscription)
   }
 }

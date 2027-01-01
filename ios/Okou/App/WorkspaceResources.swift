@@ -35,8 +35,6 @@ final class WorkspaceResources {
   }
 
   private let invalidateReads: Command<Void, Set<ChatInvalidation>>
-  private let modelBootstrap: WorkspaceReadBootstrap?
-  private let projectBootstrap: WorkspaceReadBootstrap?
   let projectList: Computed<Task<[ChatProject], Error>>
   let reloadProjects: Command<Void, Void>
   private let userModels: WorkspaceRead<UserModelsResponse>
@@ -53,35 +51,24 @@ final class WorkspaceResources {
   let configuration: Computed<Task<ChatModelConfiguration, Error>>
 
   init(
-    client: APIClient, sync: ChatSync, sleep: @escaping @Sendable (Duration) async throws -> Void,
-    modelBootstrap: WorkspaceReadBootstrap? = nil,
-    projectBootstrap: WorkspaceReadBootstrap? = nil,
+    client: APIClient, sync: ChatSync,
     lifecycleTasks: LifecycleTasks? = nil
   ) {
-    self.modelBootstrap = modelBootstrap
-    self.projectBootstrap = projectBootstrap
     let lifecycleTasks = lifecycleTasks ?? LifecycleTasks()
     let lifetime = lifetime
-    let modelReadiness: (@MainActor () async throws -> Void)?
-    if let modelBootstrap {
-      modelReadiness = { try await modelBootstrap.wait() }
-    } else {
-      modelReadiness = nil
-    }
     let service = ChatModelService(client: client)
     let userModels = WorkspaceRead(
-      "user models", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
-      readiness: modelReadiness, read: service.userModels)
+      "user models", lifetime: lifetime, lifecycleTasks: lifecycleTasks,
+      read: service.userModels)
     let featureSnapshot = WorkspaceFeatureSwitches(
       sync: sync, service: service, store: store, lifecycleTasks: lifecycleTasks)
     self.featureSnapshot = featureSnapshot
     let features = WorkspaceRead(
-      "model feature switches", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
-      readiness: modelReadiness, read: featureSnapshot.refresh)
+      "model feature switches", lifetime: lifetime, lifecycleTasks: lifecycleTasks,
+      read: featureSnapshot.refresh)
     connectorAccess = ChatComposerAccess(client: client, sync: sync)
     remoteDevices = RemoteDeviceResources(
       client: client, graph: store, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
-      sleep: sleep,
       savedDirectory: SavedComputerDirectory(sync: sync, graph: store))
     self.userModels = userModels
     self.features = features
@@ -89,31 +76,21 @@ final class WorkspaceResources {
       store: store, sync: sync, lifecycleTasks: lifecycleTasks)
     let feed = ForYouFeed(client: client)
     feedSummary = WorkspaceRead(
-      "For you summary", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
+      "For you summary", lifetime: lifetime, lifecycleTasks: lifecycleTasks,
       read: feed.hasUnread)
     feedItems = WorkspaceRead(
-      "For you items", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
+      "For you items", lifetime: lifetime, lifecycleTasks: lifecycleTasks,
       read: feed.cards)
     let featureValue = features.value
-    let projectReadiness: (@MainActor () async throws -> Void)?
-    if let projectBootstrap {
-      projectReadiness = {
-        try await projectBootstrap.wait()
-        projectBootstrap.didScheduleRead()
-      }
-    } else {
-      projectReadiness = nil
-    }
     let projects = WorkspaceRead(
-      "Projects", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
-      readiness: projectReadiness,
+      "Projects", lifetime: lifetime, lifecycleTasks: lifecycleTasks,
       read: sync.projectList)
     self.projects = projects
     projectList = projects.value
     reloadProjects = projects.reload
     let userModelsValue = userModels.value
     invalidateReads = Self.makeInvalidation(
-      lifetime: lifetime, modelBootstrap: modelBootstrap, userModels: userModels,
+      lifetime: lifetime, userModels: userModels,
       features: features)
     configuration = computedTask { get, options in
       guard try get(lifetime) else { throw CancellationError() }
@@ -130,23 +107,13 @@ final class WorkspaceResources {
   }
 
   private static func makeInvalidation(
-    lifetime: CCState.State<Bool>, modelBootstrap: WorkspaceReadBootstrap?,
+    lifetime: CCState.State<Bool>,
     userModels: WorkspaceRead<UserModelsResponse>,
     features: WorkspaceRead<SidebarFeatureSwitches>
   ) -> Command<Void, Set<ChatInvalidation>> {
     Command { context, changes in
       guard try context.get(lifetime) else { throw CancellationError() }
-      var full = changes.contains(.reconnected)
-      if changes.contains(.startup) {
-        full = (modelBootstrap?.beginStartup() ?? true) || full
-      }
-      if changes.contains(.initialSubscriptions) {
-        full = (modelBootstrap?.subscriptionsReady() ?? true) || full
-      }
-      if changes.contains(where: \.coordinatesModelRecovery) {
-        full = (modelBootstrap?.needsRecoveryRead ?? true) || full
-      }
-      if full { modelBootstrap?.didScheduleRead() }
+      let full = changes.contains(where: \.requiresFullRefresh)
       if full || changes.contains(.modelPreference) || changes.contains(.runModels) {
         try context.set(userModels.reload)
       }
@@ -172,17 +139,11 @@ final class WorkspaceResources {
     try store.set(invalidateReads, changes)
   }
 
-  func retryProjects() throws {
-    try projects.retryFailed(in: store)
-  }
-
   func prepareSettings() throws {
     try features.retryFailed(in: store)
   }
 
   func close() {
-    modelBootstrap?.close()
-    projectBootstrap?.close()
     feedSummary.close()
     feedItems.close()
     userModels.close()
@@ -236,7 +197,6 @@ final class RemoteDeviceResources {
   init(
     client: APIClient, graph: CCState.Store,
     lifetime: CCState.State<Bool>, lifecycleTasks: LifecycleTasks,
-    sleep: @escaping @Sendable (Duration) async throws -> Void,
     savedDirectory: SavedComputerDirectory? = nil
   ) {
     savedComputers = Computed { get in
@@ -253,7 +213,7 @@ final class RemoteDeviceResources {
     let service = ChatRemoteDevices(client: client)
     self.service = service
     let read = WorkspaceRead(
-      "remote devices", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
+      "remote devices", lifetime: lifetime, lifecycleTasks: lifecycleTasks,
       read: {
         if let devices = try await savedDirectory?.list() { return devices }
         try Task.checkCancellation()
@@ -440,9 +400,7 @@ private final class WorkspaceRead<Value: Sendable> {
   private let lifecycleTasks: LifecycleTasks
   private let revision = CCState.State(0)
   private let lifetime: CCState.State<Bool>
-  private let readiness: (@MainActor () async throws -> Void)?
   private let operation: String
-  private let sleep: @Sendable (Duration) async throws -> Void
   private let read: @MainActor () async throws -> Value
   var didRequireUpgrade: (@MainActor (Error) -> Void)?
   private var task: Task<Value, Error>?
@@ -450,31 +408,26 @@ private final class WorkspaceRead<Value: Sendable> {
   private var failed = false
 
   init(
-    _ operation: String, sleep: @escaping @Sendable (Duration) async throws -> Void,
+    _ operation: String,
     lifetime: CCState.State<Bool>, lifecycleTasks: LifecycleTasks,
-    readiness: (@MainActor () async throws -> Void)? = nil,
     read: @escaping @MainActor () async throws -> Value
   ) {
     self.operation = operation
     self.lifecycleTasks = lifecycleTasks
     self.lifetime = lifetime
-    self.readiness = readiness
-    self.sleep = sleep
     self.read = read
   }
 
   lazy var value = Computed<Task<Value, Error>> { [weak self] get, options in
     guard let self, try get(lifetime), !closed else { throw CancellationError() }
     _ = try get(revision)
-    let readiness = readiness
     failed = false
     let signal = options.signal
-    let task = Task.immediate { @MainActor [weak self, operation, sleep, read, readiness] in
+    let task = Task.immediate { @MainActor [weak self, operation, read] in
       do {
-        try await readiness?()
         try Task.checkCancellation()
         try signal.checkCancellation()
-        let value = try await ChatReadRecovery.read(operation, sleep: sleep, body: read)
+        let value = try await ChatRead.perform(operation, body: read)
         try Task.checkCancellation()
         try signal.checkCancellation()
         guard self?.closed == false else { throw CancellationError() }

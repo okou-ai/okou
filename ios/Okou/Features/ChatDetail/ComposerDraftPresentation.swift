@@ -153,6 +153,11 @@ struct ComposerEditorBlock: Identifiable, Equatable {
 
 /// What the composer reads from the draft's graph.
 extension ComposerDraftStore {
+  var syncWarning: String? { signals.statusSnapshot.syncWarning }
+  func dismissSyncWarning() {
+    if syncWarning != nil { signals.updateStatus { $0.syncIssue = .dismissed } }
+  }
+
   /// Dismiss the current failure episode together, leaving all unsent content intact.
   func dismissWriteNotice() {
     voice?.dismissError()
