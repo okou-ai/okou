@@ -421,6 +421,7 @@ describe("external MCP authentication and transport", () => {
 });
 
 function captureMcpEvents() {
+  context.mocks.clerk.useRealMcpReporting.mockReturnValue(true);
   const reports: unknown[] = [];
   server.use(
     http.post("https://api.clerk.com/v1/mcp_events", async ({ request }) => {
@@ -835,10 +836,12 @@ describe("Clerk MCP tools and analytics", () => {
 
   it("attributes an actual scoped tool call to its Clerk user and OAuth client without sending the bearer or result", async () => {
     const identity = await member();
-    const reports = captureMcpEvents();
     const token = accessToken(identity, {
       claims: { scope: "okou:chat:read" },
     });
+    // An earlier request must not join the batch flushed by the tool call.
+    await accept(listTools(token), [200]);
+    const reports = captureMcpEvents();
     const pending: Promise<unknown>[] = [];
     const app = createAppWithRoutes({
       signal: context.signal,
@@ -873,19 +876,19 @@ describe("Clerk MCP tools and analytics", () => {
     expect(response.status).toBe(200);
     await expect(response.text()).resolves.toContain("chatThreads");
     await Promise.all(pending);
-    expect(reports).toContainEqual(
-      expect.objectContaining({
-        events: expect.arrayContaining([
-          expect.objectContaining({
+    expect(reports).toMatchObject([
+      {
+        events: [
+          {
             type: "tool_call",
             tool_name: "get_chat_thread_list",
             status: "success",
             user_id: identity.userId,
             client_id: "mcp_test_client",
-          }),
-        ]),
-      }),
-    );
+          },
+        ],
+      },
+    ]);
     expect(JSON.stringify(reports)).not.toContain(token);
     expect(JSON.stringify(reports)).not.toContain("chatThreads");
     expect(JSON.stringify(reports)).not.toContain("arguments");
