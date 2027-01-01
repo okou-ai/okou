@@ -31,11 +31,6 @@ export const MCP_RESOURCE = "https://api.mcp.example.test/mcp";
 export function configureMcpEnvironment() {
   mockEnv("MCP_RESOURCE_URL", MCP_RESOURCE);
   mockEnv("MCP_OAUTH_ISSUER", MCP_ISSUER);
-  server.use(
-    http.post("https://api.clerk.com/v1/mcp_events", () => {
-      return new HttpResponse(null, { status: 204 });
-    }),
-  );
 }
 
 export function createMcpWebApi(context: TestContext, baseUrl?: string) {
