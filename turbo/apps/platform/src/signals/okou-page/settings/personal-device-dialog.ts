@@ -5,8 +5,9 @@ import { command, computed, state, type Command } from "ccstate";
 
 import { accept } from "../../../lib/accept.ts";
 import { apiClient$ } from "../../api-client.ts";
-import { reloadThirdPartySubscriptions$ } from "../../external/third-party-subscriptions.ts";
 import { resetSignal } from "../../utils.ts";
+import { cancelPersonalSignIn$ } from "../personal-accounts.ts";
+import type { SubscriptionLinkingProvider } from "../subscription-linking.ts";
 
 export type PersonalDeviceAuthArgs =
   | { readonly mode: "connect"; readonly showPlanUsageNotice?: boolean }
@@ -24,6 +25,7 @@ export function createPersonalDeviceDialog<
     | typeof claudeCodeDeviceAuthContract
     | typeof codexDeviceAuthContract
     | typeof grokDeviceAuthContract,
+  provider: SubscriptionLinkingProvider,
 ) {
   const dialog$ = state<PersonalDeviceAuthArgs | null>(null);
   const flow$ = state<{ readonly status: "idle" } | Pending | Failure>({
@@ -52,25 +54,27 @@ export function createPersonalDeviceDialog<
     set(internalOperation$, null);
   });
 
+  const cancelSession$ = command(
+    async ({ get }, sessionToken: string, signal: AbortSignal) => {
+      const client = get(apiClient$)(contract);
+      await accept(
+        client.cancel({
+          body: { sessionToken },
+          fetchOptions: { signal },
+        }),
+        [200],
+      );
+      signal.throwIfAborted();
+    },
+  );
+
   const close$ = command(async ({ get, set }, signal: AbortSignal) => {
     const flow = get(flow$);
     set(reset$);
     set(clear$);
-    if (flow.status !== "pending" || !flow.sessionToken) {
-      set(reloadThirdPartySubscriptions$);
-      return;
+    if (flow.status === "pending") {
+      await set(cancelPersonalSignIn$, provider, cancelSession$, flow, signal);
     }
-    const client = get(apiClient$)(contract);
-    await accept(
-      client.cancel({
-        body: { sessionToken: flow.sessionToken },
-        fetchOptions: { signal },
-      }),
-      [200],
-    ).finally(() => {
-      set(reloadThirdPartySubscriptions$);
-    });
-    signal.throwIfAborted();
   });
   return {
     open$: command(({ set }, args: PersonalDeviceAuthArgs) => {

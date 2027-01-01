@@ -80,7 +80,6 @@
       "sidebarTitle": "साइडबार से खोलें",
       "title": "दाएँ पैनल में खोलें"
     },
-    "panelTabClosed": "{{title}} बंद किया गया",
     "panelTabs": "पैनल टैब",
     "pwaNavigation": {
       "back": "पीछे",
@@ -4796,7 +4795,6 @@
     }
   },
   "localAgent": {
-    "agentMissing": "जारी रखने के लिए यह एजेंट इंस्टॉल करें।",
     "alreadyInstalled": "पहले से इंस्टॉल है?",
     "blocked": "इनपुट चाहिए",
     "change": "बदलें",
@@ -4811,7 +4809,6 @@
     "error": "त्रुटि",
     "format": "छोटे अक्षर से शुरू करें। a-z, अंक, - या _ इस्तेमाल करें। t1 जैसे नाम आरक्षित हैं।",
     "history": "समाप्त एजेंट सत्र",
-    "historyHint": "पिछले एजेंट सत्र देखने के लिए कंप्यूटर चुनें।",
     "home": {
       "all": "सभी देखें",
       "explore": "सुविधाएँ देखें",
@@ -4837,14 +4834,10 @@
     "installing": "इंस्टॉल हो रहा है…",
     "launchFailed": "एजेंट सत्र नहीं खुल सका। कंप्यूटर, सत्र का नाम और फ़ोल्डर जाँचें।",
     "name": "सत्र का नाम",
-    "noHistory": "इस कंप्यूटर पर कोई पिछला एजेंट सत्र नहीं है।",
-    "notResumable": "बहाल करने के लिए कोई सहेजा गया सत्र नहीं है।",
     "openSession": "एजेंट सत्र खोलें",
     "pickComputer": "एजेंट सत्र शुरू करने के लिए कंप्यूटर चुनें।",
     "resume": "{{name}} फिर शुरू करें",
-    "resumeAction": "जारी रखें",
     "session": "एजेंट सत्र",
-    "sessionHistory": "एजेंट सत्र इतिहास",
     "setup": "कोडिंग एजेंट सेट अप करें",
     "start": "सत्र शुरू करें",
     "title": "एजेंट",
@@ -5627,6 +5620,7 @@
         }
       },
       "subscription": {
+        "checkAgain": "फिर से जाँचें",
         "claudeCode": "Claude Code",
         "codex": "Codex",
         "connect": "{{provider}} जोड़ें",
@@ -6259,6 +6253,7 @@
         "disconnectTitle": "{{account}} को डिस्कनेक्ट करें?",
         "estimatedUsage": "Codex से इस्तेमाल की जानकारी मिलने तक यह एक अनुमान है।",
         "globalReset": "ग्लोबल रीसेट",
+        "grokGroup": "आपका Grok प्लान",
         "grokTitle": "Grok",
         "loadError": "आपके खाते लोड नहीं हो सके।",
         "loadingAccounts": "खाते लोड हो रहे हैं…",

@@ -268,12 +268,10 @@ describe("personal subscription run identity", () => {
         launched.runId,
       );
       expect(running.status).toBe("running");
-      expect(
-        execution.secretConnectorMetadataMap?.CLAUDE_CODE_OAUTH_TOKEN,
-      ).toMatchObject({
-        sourceType: "model-provider",
-        sourceUserId: actor.userId,
-        sourceId: provider.providerId,
+      expect(execution.subscriptionUsageIdentity).toMatchObject({
+        providerType: "claude-code-oauth-token",
+        userId: actor.userId,
+        accountId: provider.providerId,
       });
       expect(execution.billableFirewalls ?? []).toHaveLength(0);
 
@@ -331,12 +329,10 @@ describe("personal subscription run identity", () => {
         launched.runId,
       );
       expect(running.status).toBe("running");
-      expect(
-        execution.secretConnectorMetadataMap?.CHATGPT_ACCESS_TOKEN,
-      ).toMatchObject({
-        sourceType: "model-provider",
-        sourceUserId: actor.userId,
-        sourceId: provider.providerId,
+      expect(execution.subscriptionUsageIdentity).toMatchObject({
+        providerType: "codex-oauth-token",
+        userId: actor.userId,
+        accountId: provider.providerId,
       });
       expect(execution.billableFirewalls ?? []).toHaveLength(0);
 
@@ -451,18 +447,18 @@ describe("personal subscription run identity", () => {
 
       expect(execution.cliAgentType).toBe("claude-code");
       expect(execution.environment?.ANTHROPIC_MODEL).toBe("claude-opus-5-5");
-      expect(execution.secretConnectorMap?.CLAUDE_CODE_OAUTH_TOKEN).toBe(
-        "claude-code-oauth-token",
-      );
+      expect(execution.subscriptionUsageIdentity).toMatchObject({
+        providerType: "claude-code-oauth-token",
+        accountId: provider.providerId,
+      });
+      expect(execution.secretConnectorMap).toBeNull();
+      expect(execution.secretConnectorMetadataMap).toBeNull();
       expect(JSON.stringify(execution.environment ?? {})).not.toContain(
         exactSecret,
       );
       expect(JSON.stringify(execution.platformEnvironment)).not.toContain(
         exactSecret,
       );
-      expect(
-        execution.secretConnectorMetadataMap?.CLAUDE_CODE_OAUTH_TOKEN?.sourceId,
-      ).toBe(provider.providerId);
       await expect(
         chat.readThreadMetadata(actor, launched.threadId),
       ).resolves.toMatchObject({ selectedModel: "claude-opus-5-5" });
@@ -521,18 +517,18 @@ describe("personal subscription run identity", () => {
 
       expect(execution.cliAgentType).toBe("codex");
       expect(execution.environment?.OPENAI_MODEL).toBe("gpt-6-sol");
-      expect(execution.secretConnectorMap?.CHATGPT_ACCESS_TOKEN).toBe(
-        "codex-oauth-token",
-      );
+      expect(execution.subscriptionUsageIdentity).toMatchObject({
+        providerType: "codex-oauth-token",
+        accountId: provider.providerId,
+      });
+      expect(execution.secretConnectorMap).toBeNull();
+      expect(execution.secretConnectorMetadataMap).toBeNull();
       expect(JSON.stringify(execution.environment ?? {})).not.toContain(
         exactAccessToken,
       );
       expect(JSON.stringify(execution.platformEnvironment)).not.toContain(
         exactAccessToken,
       );
-      expect(
-        execution.secretConnectorMetadataMap?.CHATGPT_ACCESS_TOKEN?.sourceId,
-      ).toBe(provider.providerId);
       await expect(
         chat.readThreadMetadata(actor, launched.threadId),
       ).resolves.toMatchObject({ selectedModel: "gpt-6-sol" });
@@ -604,9 +600,6 @@ describe("personal subscription run identity", () => {
           authHeaders: {
             Authorization: `Bearer ${secretTemplate("CLAUDE_CODE_OAUTH_TOKEN")}`,
           },
-          secretConnectorMap: execution.secretConnectorMap ?? undefined,
-          secretConnectorMetadataMap:
-            execution.secretConnectorMetadataMap ?? undefined,
         },
         [200],
       );
@@ -687,9 +680,6 @@ describe("personal subscription run identity", () => {
             Authorization: `Bearer ${secretTemplate("CHATGPT_ACCESS_TOKEN")}`,
             "ChatGPT-Account-ID": secretTemplate("CHATGPT_ACCOUNT_ID"),
           },
-          secretConnectorMap: execution.secretConnectorMap ?? undefined,
-          secretConnectorMetadataMap:
-            execution.secretConnectorMetadataMap ?? undefined,
         },
         [200],
       );
@@ -812,10 +802,9 @@ describe("personal subscription run identity", () => {
       });
       const firstExecution = await runsApi.executionInput(first.runId);
       tokens.set(first.runId, firstExecution.sandboxToken);
-      expect(
-        firstExecution.secretConnectorMetadataMap?.CHATGPT_ACCESS_TOKEN
-          ?.sourceId,
-      ).toBe(accountA.providerId);
+      expect(firstExecution.subscriptionUsageIdentity.accountId).toBe(
+        accountA.providerId,
+      );
 
       const queuedClientEventId = randomUUID();
       const queuedSend = await chat.requestSendEvent(
@@ -865,10 +854,9 @@ describe("personal subscription run identity", () => {
 
       const promotedExecution = await runsApi.executionInput(promotedRunId);
       tokens.set(promotedRunId, promotedExecution.sandboxToken);
-      expect(
-        promotedExecution.secretConnectorMetadataMap?.CHATGPT_ACCESS_TOKEN
-          ?.sourceId,
-      ).toBe(accountB.providerId);
+      expect(promotedExecution.subscriptionUsageIdentity.accountId).toBe(
+        accountB.providerId,
+      );
       expect(promotedExecution.cliAgentType).toBe("codex");
       expect(promotedExecution.continueSession).toBeFalsy();
       expect(promotedExecution.prompt).toContain(
@@ -883,9 +871,6 @@ describe("personal subscription run identity", () => {
             Authorization: `Bearer ${secretTemplate("CHATGPT_ACCESS_TOKEN")}`,
             "ChatGPT-Account-ID": secretTemplate("CHATGPT_ACCOUNT_ID"),
           },
-          secretConnectorMap: promotedExecution.secretConnectorMap ?? undefined,
-          secretConnectorMetadataMap:
-            promotedExecution.secretConnectorMetadataMap ?? undefined,
         },
         [200],
       );

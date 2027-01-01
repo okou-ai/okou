@@ -37,7 +37,7 @@ export interface Environment {
   readonly billableFirewalls: readonly string[];
   /** Connector and account behind each connector firewall. */
   readonly runtimeTargets: readonly ConnectorRuntimeTargetRegistration[];
-  /** Aliases reserved by platform sources or custom connectors. */
+  /** Aliases reserved by models, platform sources or custom connectors. */
   readonly reservedSecretAliases: readonly string[];
 }
 
@@ -73,9 +73,9 @@ export function environmentPermissionManifest(
 }
 
 /**
- * Merge sources in ascending precedence: later owners override earlier
- * aliases, and reserved platform aliases have no connector owner. Firewalls keep the
- * model provider ahead of connectors, matching the Runner's matching order.
+ * Merge sources in ascending precedence. Only connectors supply secret mappings,
+ * excluding aliases reserved by other sources. The Runner matches model firewalls
+ * before connector firewalls.
  */
 export function mergeEnvironments(
   sources: readonly Environment[],
@@ -89,16 +89,11 @@ export function mergeEnvironments(
   const secretConnectorMap: Record<string, string> = {};
   const secretConnectorMetadataMap: Record<string, SecretConnectorMetadata> =
     {};
-  for (const [index, source] of sources.entries()) {
-    const overridden = new Set(
-      sources.slice(index + 1).flatMap((later) => {
-        return Object.keys(later.secretConnectorMap ?? {});
-      }),
-    );
+  for (const source of sources) {
     for (const [key, owner] of Object.entries(
       source.secretConnectorMap ?? {},
     )) {
-      if (overridden.has(key) || reserved.has(key)) {
+      if (reserved.has(key)) {
         continue;
       }
       secretConnectorMap[key] = owner;

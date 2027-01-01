@@ -59,6 +59,24 @@ function previewOrigin(ref) {
   return identities(ref).origin;
 }
 
+function workerObservability(base, ref) {
+  const shared =
+    ref === "production"
+      ? base
+      : { ...base, traces: { ...base.traces, head_sampling_rate: 1 } };
+  // Staging shares the preview deployment path. Keep it and private tails out of Issues.
+  return {
+    api:
+      ref === "production" || ref.startsWith("pr-")
+        ? { ...shared, issues: { enabled: true } }
+        : shared,
+    tail: {
+      ...shared,
+      logs: { ...shared.logs, invocation_logs: false },
+    },
+  };
+}
+
 // The shared resolver writes literal key=value records, including multiline PEMs.
 function parseEnvironment(text) {
   const values = {};
@@ -752,10 +770,11 @@ async function main(mode) {
 
   const schedules = require("../../turbo/apps/api/cron-schedules.json");
   const crons = production ? [...new Set(Object.values(schedules))] : [];
-  if (!production) rawConfig.observability.traces.head_sampling_rate = 1;
+  const observability = workerObservability(base.observability, ref);
   const generated = {
     ...base,
     ...target,
+    observability: observability.api,
     account_id: account,
     routes: [],
     triggers: { crons },
@@ -796,10 +815,7 @@ async function main(mode) {
     services: generated.services,
     mtls_certificates: googleCertificates,
     vars: { CHAT_LAUNCH_PRODUCER: names.worker },
-    observability: {
-      ...base.observability,
-      logs: { ...base.observability.logs, invocation_logs: false },
-    },
+    observability: observability.tail,
   };
   const deployment = {
     cf,
@@ -961,6 +977,7 @@ async function deployBundle(
 module.exports = {
   identities,
   previewOrigin,
+  workerObservability,
   parseEnvironment,
   packSecrets,
   request,

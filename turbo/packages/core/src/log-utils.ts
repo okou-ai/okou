@@ -153,7 +153,7 @@ const SAFE_ERROR_NAMES = new Set([
 ]);
 
 /** Only emit known classes and source locations. Even error names can contain user data. */
-export function redactedErrorFields(error: Error) {
+export function redactedRequestError(error: Error) {
   const database = databaseFailure(error);
   const name = safeReadValue(() => {
     return error.name;
@@ -161,13 +161,20 @@ export function redactedErrorFields(error: Error) {
   const errorClass =
     typeof name === "string" && SAFE_ERROR_NAMES.has(name) ? name : "Error";
   const stack = database ? database.stack : stackLocations(error);
-  // Keep SQLSTATE separate from the Error shape so extractFields does not
-  // parse the already redacted locations as a raw database stack again.
-  return {
+  const fields = {
     error_class: database?.name ?? errorClass,
     ...(database?.code && { sqlstate: database.code }),
     ...(stack && { stack }),
   };
+
+  // Workers Issues reads a native Error alongside the structured log. Replace
+  // even the constructor stack so missing frames never point at the logger.
+  const issue = new Error("Unhandled request error");
+  issue.name = fields.error_class;
+  issue.stack = stack
+    ? `${issue.toString()}\n    at ${stack.replaceAll("\n", "\n    at ")}`
+    : issue.toString();
+  return { fields, issue };
 }
 
 /**

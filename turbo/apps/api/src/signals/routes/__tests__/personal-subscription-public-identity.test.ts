@@ -65,29 +65,15 @@ function session(actor: ApiTestUser) {
   return { authorization: "Bearer clerk-session" };
 }
 
-function authorize(
-  input: RunnerExecutionInput,
-  mapping = input,
-  status: 200 | 424 = 200,
-) {
-  const authHeaders: Record<string, string> =
-    input.cliAgentType === "codex"
-      ? {
-          Authorization: `Bearer ${secretTemplate("CHATGPT_ACCESS_TOKEN")}`,
-          "ChatGPT-Account-ID": secretTemplate("CHATGPT_ACCOUNT_ID"),
-        }
-      : {
-          Authorization: `Bearer ${secretTemplate("CLAUDE_CODE_OAUTH_TOKEN")}`,
-        };
+function authorizeClaude(input: RunnerExecutionInput) {
   return firewall.requestFirewallAuth(
     { authorization: `Bearer ${input.firewallToken}` },
     {
-      authHeaders,
-      secretConnectorMap: mapping.secretConnectorMap ?? undefined,
-      secretConnectorMetadataMap:
-        mapping.secretConnectorMetadataMap ?? undefined,
+      authHeaders: {
+        Authorization: `Bearer ${secretTemplate("CLAUDE_CODE_OAUTH_TOKEN")}`,
+      },
     },
-    [status],
+    [200],
   );
 }
 
@@ -187,17 +173,11 @@ test(
   async () => {
     const scene = await original();
     const input = await scene.launch("Use the existing Claude subscription");
-    const prior = (await scene.list())[0];
-    if (!prior) {
-      throw new Error(
-        "Expected the original account from the subscription list",
-      );
-    }
     const replacement = await replaceClaude(scene.actor);
     const rejected = await accept(
       accounts.activate({
         headers: session(scene.actor),
-        params: { id: prior.id },
+        params: { id: scene.owner.providerId },
         body: {},
       }),
       [404],
@@ -206,10 +186,9 @@ test(
     await expect(scene.list()).resolves.toMatchObject([
       { id: replacement, isActive: true },
     ]);
-    expect((await authorize(input)).body).toMatchObject({
+    expect((await authorizeClaude(input)).body).toMatchObject({
       headers: { Authorization: `Bearer ${initialToken}` },
     });
-    await end(scene.actor, input);
   },
 );
 
@@ -221,25 +200,27 @@ test(
     const input = await scene.launch(
       "Keep this Claude Run open during reconnection",
     );
-    const prior = (await scene.list())[0];
-    if (!prior) {
-      throw new Error("Expected a user-visible Claude subscription account");
-    }
-    await expect(signInSameClaude(scene.actor)).resolves.toBe(prior.id);
+    await expect(signInSameClaude(scene.actor)).resolves.toBe(
+      scene.owner.providerId,
+    );
     await accept(
       accounts.delete({
         headers: session(scene.actor),
-        params: { id: prior.id },
+        params: { id: scene.owner.providerId },
       }),
       [204],
     );
-    await expect(signInSameClaude(scene.actor)).resolves.toBe(prior.id);
-    const resolved = await authorize(input);
+    await expect(signInSameClaude(scene.actor)).resolves.toBe(
+      scene.owner.providerId,
+    );
+    const resolved = await authorizeClaude(input);
     expect(resolved.body).toMatchObject({
       headers: { Authorization: "Bearer claude-code-access-token" },
     });
     await end(scene.actor, input);
-    await expect(scene.list()).resolves.toMatchObject([{ id: prior.id }]);
+    await expect(scene.list()).resolves.toMatchObject([
+      { id: scene.owner.providerId },
+    ]);
   },
 );
 
@@ -257,24 +238,19 @@ test(
       [204],
     );
     await expect(scene.list()).resolves.toStrictEqual([]);
-    const originalCredential = await authorize(first);
+    const originalCredential = await authorizeClaude(first);
     expect(originalCredential.body).toMatchObject({
       headers: { Authorization: `Bearer ${initialToken}` },
     });
 
     await replaceClaude(scene.actor);
     const second = await scene.launch("Write the replacement report");
-    expect((await authorize(second)).body).toMatchObject({
+    expect((await authorizeClaude(second)).body).toMatchObject({
       headers: { Authorization: `Bearer ${alternateToken}` },
     });
-    await expect(authorize(first)).resolves.toMatchObject({
+    await expect(authorizeClaude(first)).resolves.toMatchObject({
       body: originalCredential.body,
     });
-    expect((await authorize(second, first, 424)).body).toMatchObject({
-      error: { code: "CONNECTOR_NOT_CONFIGURED" },
-    });
-    await end(scene.actor, first);
-    await end(scene.actor, second);
   },
 );
 
@@ -347,9 +323,6 @@ test(
           Authorization: `Bearer ${secretTemplate("CHATGPT_ACCESS_TOKEN")}`,
           "ChatGPT-Account-ID": secretTemplate("CHATGPT_ACCOUNT_ID"),
         },
-        secretConnectorMap: input.secretConnectorMap ?? undefined,
-        secretConnectorMetadataMap:
-          input.secretConnectorMetadataMap ?? undefined,
       },
       [400, 401, 403, 424],
     );

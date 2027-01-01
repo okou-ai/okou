@@ -80,7 +80,6 @@
       "sidebarTitle": "サイドバーから開く",
       "title": "右パネルで開く"
     },
-    "panelTabClosed": "「{{title}}」を閉じました",
     "panelTabs": "パネルタブ",
     "pwaNavigation": {
       "back": "戻る",
@@ -4779,7 +4778,6 @@
     }
   },
   "localAgent": {
-    "agentMissing": "再開するにはこのエージェントをインストールしてください。",
     "alreadyInstalled": "インストール済みですか？",
     "blocked": "入力待ち",
     "change": "変更",
@@ -4794,7 +4792,6 @@
     "error": "エラー",
     "format": "先頭は英小文字。英小文字、数字、-、_ が使えます。t1 などは予約済みです。",
     "history": "終了したエージェントセッション",
-    "historyHint": "過去のエージェントセッションを表示するパソコンを選択してください。",
     "home": {
       "all": "すべて表示",
       "explore": "機能を見る",
@@ -4820,14 +4817,10 @@
     "installing": "インストール中…",
     "launchFailed": "エージェントセッションを開けませんでした。パソコン、セッション名、フォルダーを確認してください。",
     "name": "セッション名",
-    "noHistory": "このパソコンには過去のエージェントセッションがありません。",
-    "notResumable": "復元できるセッションが保存されていません。",
     "openSession": "エージェントセッションを開く",
     "pickComputer": "エージェントセッションを開始するパソコンを選択してください。",
     "resume": "{{name}} を再開",
-    "resumeAction": "再開",
     "session": "エージェントセッション",
-    "sessionHistory": "エージェントセッション履歴",
     "setup": "コーディングエージェントを設定",
     "start": "セッションを開始",
     "title": "エージェント",
@@ -5607,6 +5600,7 @@
         }
       },
       "subscription": {
+        "checkAgain": "再確認",
         "claudeCode": "Claude Code",
         "codex": "Codex",
         "connect": "{{provider}} をつなぐ",
@@ -6235,6 +6229,7 @@
         "disconnectTitle": "{{account}}の接続を解除しますか？",
         "estimatedUsage": "Codex から最新の使用量が届くまで、推定値を表示します。",
         "globalReset": "一斉リセット",
+        "grokGroup": "Grokのプラン",
         "grokTitle": "Grok",
         "loadError": "アカウントを読み込めませんでした。",
         "loadingAccounts": "アカウントを読み込み中…",

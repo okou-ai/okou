@@ -1,10 +1,7 @@
-import {
-  getSecretsForAuthMethod,
-  MODEL_PROVIDER_TYPES,
-} from "../../lib/model-provider-config";
+import { MODEL_PROVIDER_TYPES } from "../../lib/model-provider-config";
 import { AUTO_RUN_PROVIDER } from "@okouai/core/auto-run-model";
 import type { ModelSourceSnapshot } from "./execution-model-source.service";
-export type ModelCredentialValues = Readonly<Record<string, string>>;
+
 type ModelRuntimeSelection =
   | {
       readonly kind: "built-in";
@@ -21,14 +18,6 @@ type ModelRuntimeSelection =
 interface ModelRuntimeInput {
   readonly selection: ModelRuntimeSelection;
   readonly source: ModelSourceSnapshot;
-  readonly credentials: ModelCredentialValues;
-}
-interface CompiledModelRuntime {
-  readonly selectedModel: string;
-  readonly upstreamModel: string;
-  readonly providerType: string;
-  readonly environment: Readonly<Record<string, string>>;
-  readonly secretNames: readonly string[];
 }
 
 /** Every model provider is firewall-injected: env carries secret references. */
@@ -36,101 +25,11 @@ function secretReference(secretName: string): string {
   return `\${{ secrets.${secretName} }}`;
 }
 
-function compileCodexSubscriptionRuntime(
-  input: ModelRuntimeInput,
-): CompiledModelRuntime {
-  const { source, selection, credentials } = input;
-  if (selection.kind !== "subscription") {
-    throw new Error("Multi-auth runtime requires a selected subscription");
-  }
-  const type = "codex-oauth-token";
-  const authMethod = source.configuration.authMethod;
-  const required = authMethod
-    ? getSecretsForAuthMethod(type, authMethod)
-    : undefined;
-  if (!required) {
-    throw new Error("Multi-auth authentication method is unavailable");
-  }
-  const forwardable: string[] = [];
-  for (const [name, rule] of Object.entries(required)) {
-    const value = credentials[name];
-    if (!value) {
-      if (rule.required) {
-        throw new Error(`Account credential ${name} is missing`);
-      }
-      continue;
-    }
-    if (!rule.serverOnly) {
-      forwardable.push(name);
-    }
-  }
-  const accountId = credentials.CHATGPT_ACCOUNT_ID;
-  if (!accountId) {
-    throw new Error("Codex account routing identity is missing");
-  }
-  return {
-    selectedModel: selection.selectedModel,
-    upstreamModel: selection.upstreamModel,
-    providerType: type,
-    environment: {
-      CHATGPT_ACCESS_TOKEN: secretReference("CHATGPT_ACCESS_TOKEN"),
-      CHATGPT_ACCOUNT_ID: secretReference("CHATGPT_ACCOUNT_ID"),
-      OPENAI_MODEL: selection.upstreamModel,
-      CODEX_OAUTH_ACCOUNT_ID: accountId,
-    },
-    secretNames: forwardable,
-  };
-}
-
-function compileClaudeSubscriptionRuntime(
-  input: ModelRuntimeInput,
-): CompiledModelRuntime {
-  const { selection, credentials } = input;
-  if (selection.kind !== "subscription") {
-    throw new Error("Subscription source requires a subscription selection");
-  }
-  const type = "claude-code-oauth-token";
-  const secretName = MODEL_PROVIDER_TYPES[type].secretName;
-  const key = credentials[secretName];
-  if (!key?.trim()) {
-    throw new Error(`Model credential ${secretName} is missing`);
-  }
-  return {
-    selectedModel: selection.selectedModel,
-    upstreamModel: selection.upstreamModel,
-    providerType: type,
-    environment: {
-      CLAUDE_CODE_OAUTH_TOKEN: secretReference(secretName),
-      ANTHROPIC_MODEL: selection.upstreamModel,
-    },
-    secretNames: [secretName],
-  };
-}
-
-/**
- * Dispatch installs synthetic native login state for `agy`. Firewall auth
- * resolves the real credential from the persisted Run's account binding.
- */
-function compileAntigravitySubscriptionRuntime(
-  input: ModelRuntimeInput,
-): CompiledModelRuntime {
-  const { selection } = input;
-  if (selection.kind !== "subscription") {
-    throw new Error("Subscription source requires a subscription selection");
-  }
-  return {
-    selectedModel: selection.selectedModel,
-    upstreamModel: selection.upstreamModel,
-    providerType: "antigravity",
-    environment: {},
-    secretNames: [],
-  };
-}
-
-function compileManagedRuntime(input: ModelRuntimeInput): CompiledModelRuntime {
-  const { source, selection } = input;
+function compileManagedEnvironment(
+  source: ModelSourceSnapshot,
+  selection: Extract<ModelRuntimeSelection, { kind: "built-in" }>,
+): Record<string, string> {
   if (
-    selection.kind !== "built-in" ||
     source.identity.kind !== "built-in" ||
     source.identity.modelKeyId !== selection.modelKeyId
   ) {
@@ -157,44 +56,60 @@ function compileManagedRuntime(input: ModelRuntimeInput): CompiledModelRuntime {
     );
   }
   return {
-    selectedModel: selection.selectedModel,
-    upstreamModel: selection.upstreamModel,
-    providerType: AUTO_RUN_PROVIDER,
-    environment: {
-      OPENAI_API_KEY: secretReference(secretName),
-      OPENAI_BASE_URL:
-        MODEL_PROVIDER_TYPES[AUTO_RUN_PROVIDER].envBindings.OPENAI_BASE_URL,
-      OPENAI_MODEL: selection.upstreamModel,
-    },
-    secretNames: [secretName],
+    OPENAI_API_KEY: secretReference(secretName),
+    OPENAI_BASE_URL:
+      MODEL_PROVIDER_TYPES[AUTO_RUN_PROVIDER].envBindings.OPENAI_BASE_URL,
+    OPENAI_MODEL: selection.upstreamModel,
   };
 }
 
 /** Pure selected-route conversion. It neither reads nor decrypts a source. */
-export function compileModelRuntime(
-  input: ModelRuntimeInput,
-): CompiledModelRuntime {
-  const { source, selection } = input;
-  if (!selection.selectedModel || !selection.upstreamModel) {
+export function compileModelEnvironment({
+  source,
+  selection,
+}: ModelRuntimeInput): Record<string, string> {
+  const { selectedModel, upstreamModel } = selection;
+  if (!selectedModel || !upstreamModel) {
     throw new Error(
       "Model runtime requires its selected logical and upstream facts",
     );
   }
   if (selection.kind === "built-in") {
-    return compileManagedRuntime(input);
+    return compileManagedEnvironment(source, selection);
   }
-  if (source.identity.kind === "member") {
-    if (source.configuration.providerType === "codex-oauth-token") {
-      return compileCodexSubscriptionRuntime(input);
+  if (source.identity.kind !== "member") {
+    throw new Error(
+      "Subscription runtime requires a personal subscription account",
+    );
+  }
+  const type = source.configuration.providerType;
+  switch (type) {
+    case "codex-oauth-token": {
+      const accountId = source.identity.externalAccountId;
+      if (!accountId) {
+        throw new Error("Codex account routing identity is missing");
+      }
+      return {
+        CHATGPT_ACCESS_TOKEN: secretReference("CHATGPT_ACCESS_TOKEN"),
+        CHATGPT_ACCOUNT_ID: secretReference("CHATGPT_ACCOUNT_ID"),
+        OPENAI_MODEL: upstreamModel,
+        CODEX_OAUTH_ACCOUNT_ID: accountId,
+      };
     }
-    if (source.configuration.providerType === "claude-code-oauth-token") {
-      return compileClaudeSubscriptionRuntime(input);
+    case "claude-code-oauth-token": {
+      return {
+        CLAUDE_CODE_OAUTH_TOKEN: secretReference(
+          MODEL_PROVIDER_TYPES[type].secretName,
+        ),
+        ANTHROPIC_MODEL: upstreamModel,
+      };
     }
-    if (source.configuration.providerType === "antigravity") {
-      return compileAntigravitySubscriptionRuntime(input);
+    case "antigravity": {
+      // Dispatch installs synthetic native login state for agy.
+      return {};
+    }
+    default: {
+      throw new Error("Unsupported subscription provider");
     }
   }
-  throw new Error(
-    "Subscription runtime requires a personal subscription account",
-  );
 }

@@ -116,14 +116,21 @@ const searchSidebar$ = command(async ({ get, set }, signal: AbortSignal) => {
     set(openThreeColumnSearchDialog$);
     return;
   }
+  const targetId =
+    get(sidebarSection$) === "devices" &&
+    document.activeElement?.id !== "workspace-agent-search"
+      ? "workspace-agent-search"
+      : "workspace-directory-search";
   set(showChatSidebar$, signal);
   await waitForBrowserPaint(signal);
   signal.throwIfAborted();
-  const search = document.querySelector<HTMLInputElement>(
-    "#workspace-directory-search",
-  );
-  search?.focus();
-  search?.select();
+  const search =
+    document.getElementById(targetId) ??
+    document.getElementById("workspace-directory-search");
+  if (search instanceof HTMLInputElement) {
+    search.focus();
+    search.select();
+  }
 });
 
 const canNavigateWorkspace$ = computed((get) => {

@@ -145,20 +145,14 @@ function assertNativeCodexDispatch(args: {
   expect(execution.platformEnvironment.OKOU_CODEX_SERVICE_TIER).toBe(
     args.serviceTier,
   );
-  expect(execution.secretConnectorMap).toMatchObject({
-    CHATGPT_ACCESS_TOKEN: "codex-oauth-token",
-  });
-  expect(execution.secretConnectorMetadataMap).toMatchObject({
-    CHATGPT_ACCESS_TOKEN: {
-      sourceType: "model-provider",
-      sourceId: args.accountSourceId,
-    },
-    CHATGPT_ACCOUNT_ID: {
-      sourceType: "model-provider",
-      sourceId: args.accountSourceId,
-    },
+  expect(execution.subscriptionUsageIdentity).toMatchObject({
+    providerType: "codex-oauth-token",
+    accountId: args.accountSourceId,
   });
 
+  expect(execution.environment?.CHATGPT_REFRESH_TOKEN).toBeUndefined();
+  expect(execution.environment?.CHATGPT_ID_TOKEN).toBeUndefined();
+  expect(execution.environment?.CODEX_AUTH_JSON).toBeUndefined();
   const serialized = JSON.stringify(execution);
   expect(serialized).not.toContain(args.rawRefreshToken);
   expect(serialized).not.toContain(args.rawAccessToken);

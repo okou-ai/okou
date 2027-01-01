@@ -35,6 +35,7 @@ const CODEX_DEVICE_AUTH_MIN_POLL_MS = 1000;
 
 const dialog = createPersonalDeviceDialog<boolean, Pending, Failure>(
   codexDeviceAuthContract,
+  "codex-oauth-token",
 );
 
 export const codexDeviceAuthDialogStatePersonal$ = dialog.dialogState$;
@@ -176,11 +177,18 @@ const execute$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 export const runCodexDeviceAuthPersonal$ = command(
-  async ({ set }, parentSignal: AbortSignal) => {
+  async ({ get, set }, parentSignal: AbortSignal) => {
     const signal = set(dialog.reset$, parentSignal);
     const operation = set(dialog.run$, execute$, signal);
     const completed = await operation.finally(() => {
-      set(reloadThirdPartySubscriptions$);
+      // Closing clears the operation and owns its refresh after cancellation.
+      // A poll still owned by this dialog may have committed even on abort.
+      if (
+        get(dialog.operation$) === operation &&
+        get(dialog.flowState$).status === "pending"
+      ) {
+        set(reloadThirdPartySubscriptions$);
+      }
     });
     signal.throwIfAborted();
     if (completed) {

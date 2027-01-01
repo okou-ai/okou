@@ -148,7 +148,7 @@ import { audioInputAvailable$ } from "../../signals/voice-io/microphone.ts";
 import { IconTooltipButton } from "../components/icon-tooltip.tsx";
 import {
   SubscriptionLinkingComposerMenu,
-  useSubscriptionLinkingAvailable,
+  useConnectProvider,
 } from "./subscription-linking.tsx";
 import { mediaQuoteThumbnailUrl } from "../../lib/media-quote.ts";
 import {
@@ -3454,13 +3454,13 @@ function ComposerSubscriptionLinkingSlot({
 }: {
   shape: ButtonProps["shape"];
 }) {
-  const available = useSubscriptionLinkingAvailable();
-  if (!available) {
+  const linking = useConnectProvider("composer_model_slot");
+  if (!linking?.unlinked) {
     return null;
   }
   return (
     <>
-      <SubscriptionLinkingComposerMenu shape={shape} />
+      <SubscriptionLinkingComposerMenu shape={shape} linking={linking} />
       <ComposerModelSlotDivider />
     </>
   );

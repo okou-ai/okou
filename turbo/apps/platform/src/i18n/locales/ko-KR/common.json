@@ -80,7 +80,6 @@
       "sidebarTitle": "사이드바에서 열기",
       "title": "오른쪽 패널에서 열기"
     },
-    "panelTabClosed": "{{title}} 탭을 닫았습니다",
     "panelTabs": "패널 탭",
     "pwaNavigation": {
       "back": "뒤로",
@@ -4779,7 +4778,6 @@
     }
   },
   "localAgent": {
-    "agentMissing": "계속하려면 이 에이전트를 설치하세요.",
     "alreadyInstalled": "이미 설치하셨나요?",
     "blocked": "입력 대기",
     "change": "변경",
@@ -4794,7 +4792,6 @@
     "error": "오류",
     "format": "영문 소문자로 시작하고 소문자, 숫자, -, _만 사용하세요. t1 등은 예약된 이름입니다.",
     "history": "종료된 에이전트 세션",
-    "historyHint": "이전 에이전트 세션을 볼 컴퓨터를 선택하세요.",
     "home": {
       "all": "전체 보기",
       "explore": "기능 둘러보기",
@@ -4820,14 +4817,10 @@
     "installing": "설치 중…",
     "launchFailed": "에이전트 세션을 열 수 없습니다. 컴퓨터, 세션 이름 및 폴더를 확인하세요.",
     "name": "세션 이름",
-    "noHistory": "이 컴퓨터에 이전 에이전트 세션이 없습니다.",
-    "notResumable": "복원할 세션이 저장되어 있지 않습니다.",
     "openSession": "에이전트 세션 열기",
     "pickComputer": "에이전트 세션을 시작할 컴퓨터를 선택하세요.",
     "resume": "{{name}} 재개",
-    "resumeAction": "재개",
     "session": "에이전트 세션",
-    "sessionHistory": "에이전트 세션 기록",
     "setup": "코딩 에이전트 설정",
     "start": "세션 시작",
     "title": "에이전트",
@@ -5607,6 +5600,7 @@
         }
       },
       "subscription": {
+        "checkAgain": "다시 확인",
         "claudeCode": "Claude Code",
         "codex": "Codex",
         "connect": "{{provider}} 연결",
@@ -6235,6 +6229,7 @@
         "disconnectTitle": "{{account}}의 연결을 해제할까요?",
         "estimatedUsage": "Codex에서 사용량을 알려줄 때까지 추정치가 표시됩니다.",
         "globalReset": "전체 초기화",
+        "grokGroup": "내 Grok 요금제",
         "grokTitle": "Grok",
         "loadError": "계정을 불러오지 못했습니다.",
         "loadingAccounts": "계정 불러오는 중…",

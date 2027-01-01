@@ -80,7 +80,6 @@
       "sidebarTitle": "Über die Seitenleiste öffnen",
       "title": "Im rechten Bereich öffnen"
     },
-    "panelTabClosed": "„{{title}}“ geschlossen",
     "panelTabs": "Panel-Tabs",
     "pwaNavigation": {
       "back": "Zurück",
@@ -4796,7 +4795,6 @@
     }
   },
   "localAgent": {
-    "agentMissing": "Installiere diesen Agenten, um fortzufahren.",
     "alreadyInstalled": "Schon installiert?",
     "blocked": "Eingabe nötig",
     "change": "Ändern",
@@ -4811,7 +4809,6 @@
     "error": "Fehler",
     "format": "Mit einem Kleinbuchstaben beginnen. Erlaubt sind a–z, Ziffern, - und _. Namen wie t1 sind reserviert.",
     "history": "Beendete Agent-Sitzungen",
-    "historyHint": "Wähle einen Computer aus, um frühere Agent-Sitzungen zu sehen.",
     "home": {
       "all": "Alle anzeigen",
       "explore": "Funktionen entdecken",
@@ -4837,14 +4834,10 @@
     "installing": "Wird installiert…",
     "launchFailed": "Agent-Sitzung konnte nicht geöffnet werden. Prüfe Computer, Sitzungsname und Ordner.",
     "name": "Sitzungsname",
-    "noHistory": "Keine früheren Agent-Sitzungen auf diesem Computer.",
-    "notResumable": "Keine gespeicherte Sitzung vorhanden.",
     "openSession": "Agent-Sitzung öffnen",
     "pickComputer": "Wähle einen Computer für eine Agent-Sitzung aus.",
     "resume": "{{name}} fortsetzen",
-    "resumeAction": "Fortsetzen",
     "session": "Agent-Sitzung",
-    "sessionHistory": "Verlauf der Agent-Sitzungen",
     "setup": "Coding-Agent einrichten",
     "start": "Sitzung starten",
     "title": "Agent",
@@ -5627,6 +5620,7 @@
         }
       },
       "subscription": {
+        "checkAgain": "Erneut prüfen",
         "claudeCode": "Claude Code",
         "codex": "Codex",
         "connect": "{{provider}} verbinden",
@@ -6259,6 +6253,7 @@
         "disconnectTitle": "{{account}} trennen?",
         "estimatedUsage": "Schätzung, bis Codex die Nutzung meldet.",
         "globalReset": "Globale Zurücksetzung",
+        "grokGroup": "Dein Grok-Plan",
         "grokTitle": "Grok",
         "loadError": "Deine Konten konnten nicht geladen werden.",
         "loadingAccounts": "Konten werden geladen…",

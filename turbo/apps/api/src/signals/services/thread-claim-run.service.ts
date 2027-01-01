@@ -2803,7 +2803,7 @@ interface ThreadRunPersistenceContext {
   readonly launchSnapshot: AgentRunLaunchSnapshotV5;
   readonly modelProvider: Pick<
     ResolvedModelProviderEnvironment,
-    "id" | "type" | "builtInModelRuntimeRoute" | "upstreamModel"
+    "type" | "builtInModelRuntimeRoute" | "upstreamModel"
   >;
 }
 
@@ -2836,10 +2836,7 @@ type ModelLaunchMetadataValues = Pick<
 >;
 
 function modelLaunchMetadataValues(
-  modelProvider: Pick<
-    ResolvedModelProviderEnvironment,
-    "builtInModelRuntimeRoute" | "type" | "upstreamModel"
-  >,
+  modelProvider: ThreadRunPersistenceContext["modelProvider"],
 ): ModelLaunchMetadataValues {
   const runtimeRoute = modelProvider.builtInModelRuntimeRoute;
   if (!runtimeRoute) {
@@ -2865,16 +2862,11 @@ function modelLaunchMetadataValues(
 
 function launchRunMetadataValues(args: LaunchRunRowsArgs): RunMetadataValues {
   const modelPin = args.modelSelection;
-  const exactSubscriptionId = isPersonalSubscriptionProviderType(
-    args.modelProvider.type,
-  )
-    ? args.modelProvider.id
-    : undefined;
   return normalizeRunMetadata({
     triggerSource: args.content.triggerSource,
     autonomyBudget: args.agentRunMetadata.autonomyBudget,
     modelProvider: modelPin.modelProviderType,
-    modelProviderId: exactSubscriptionId ?? modelPin.modelProviderId,
+    modelProviderId: modelPin.modelProviderId,
     modelProviderCredentialScope: modelPin.modelProviderCredentialScope,
     selectedModel:
       args.content.triggerSource === "proactive"
@@ -3351,6 +3343,7 @@ function threadDispatchInput(args: ThreadRunContext): DirectRunInput {
       appendSystemPrompt: rows.content.appendSystemPrompt,
       vars: rows.content.vars,
       modelProvider: rows.modelSelection.modelProviderType,
+      modelProviderId: metadata.modelProviderId,
       selectedModel: rows.modelSelection.selectedModel,
       selectedImageModel: rows.selectedImageModel,
       modelUsageProvider: metadata.modelUsageProvider,

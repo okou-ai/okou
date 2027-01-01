@@ -11,7 +11,7 @@ import type { AgentSessionSignals } from "../../signals/agent-device.ts";
 import { AgentIcon } from "./remote-agent.tsx";
 import { useAgentStatusLabel } from "./agent-status.tsx";
 import { AgentRowMenu } from "./agent-session-menu.tsx";
-import { SearchField } from "./search-field.tsx";
+import { SearchField, SidebarSearchShortcut } from "./search-field.tsx";
 import { SidebarList } from "./sidebar-list.tsx";
 import {
   SIDEBAR_INSET_CLASS,
@@ -20,12 +20,15 @@ import {
   SIDEBAR_SEARCH_CLASS,
 } from "./sidebar-surface.ts";
 import { shouldHandleShortcutPress } from "../../signals/okou-page/nav.ts";
+import { shortcuts$ } from "../../signals/okou-page/settings/user-preferences.ts";
 import {
   SIDEBAR_AGENT_LIST_PADDING,
   SIDEBAR_AGENT_ROW_HEIGHT,
   keySidebarAgentsRows$,
   resetSidebarAgentsRows$,
   resizeSidebarAgents$,
+  setSidebarAgentSearchFocused$,
+  sidebarAgentSearchFocused$,
   sidebarAgentsMaxRows$,
   sidebarAgentsRows$,
   sidebarAgentsSplitRef$,
@@ -934,8 +937,13 @@ function AgentRows() {
 
 function AgentsSearchBar() {
   const { t } = useTranslation();
+  const shortcuts = useGet(shortcuts$);
   const search = useGet(agentSearch$);
   const update = useSet(searchAgents$);
+  const focused = useGet(sidebarAgentSearchFocused$);
+  const setFocused = useSet(setSidebarAgentSearchFocused$);
+  const shortcut = shortcuts.searchSidebar;
+  const shortcutActive = !focused;
   return (
     <div
       className={cn(
@@ -945,34 +953,50 @@ function AgentsSearchBar() {
     >
       <div className="@container flex items-center gap-1">
         <div className="@container/search min-w-0 flex-1">
-          <SearchField
-            id="workspace-agent-search"
-            iconSlotClassName={SIDEBAR_ICON_SLOT_CLASS}
-            type="search"
-            label={t(($) => {
-              return $.appShell.sidebar.workspace.searchAgents;
-            })}
-            value={search}
-            onChange={update}
-            inputProps={{
-              autoComplete: "off",
-              className: cn(
-                SIDEBAR_SEARCH_CLASS,
-                "focus:bg-input focus:inset-ring focus:inset-ring-primary",
-              ),
-              onKeyDown: (event) => {
-                if (
-                  event.key === "Enter" &&
-                  shouldHandleShortcutPress(event.nativeEvent)
-                ) {
-                  event.currentTarget
-                    .closest("[data-sidebar-agents]")
-                    ?.querySelector<HTMLButtonElement>("[data-directory-item]")
-                    ?.click();
-                }
-              },
-            }}
-          />
+          <div className="relative">
+            <SearchField
+              id="workspace-agent-search"
+              iconSlotClassName={SIDEBAR_ICON_SLOT_CLASS}
+              type="search"
+              label={t(($) => {
+                return $.appShell.sidebar.workspace.searchAgents;
+              })}
+              value={search}
+              onChange={update}
+              inputProps={{
+                autoComplete: "off",
+                "aria-keyshortcuts": shortcutActive
+                  ? shortcut.ariaKeyShortcuts
+                  : undefined,
+                className: cn(
+                  SIDEBAR_SEARCH_CLASS,
+                  "focus:bg-input focus:inset-ring focus:inset-ring-primary",
+                ),
+                onFocus: () => {
+                  setFocused(true);
+                },
+                onBlur: () => {
+                  setFocused(false);
+                },
+                onKeyDown: (event) => {
+                  if (
+                    event.key === "Enter" &&
+                    shouldHandleShortcutPress(event.nativeEvent)
+                  ) {
+                    event.currentTarget
+                      .closest("[data-sidebar-agents]")
+                      ?.querySelector<HTMLButtonElement>(
+                        "[data-directory-item]",
+                      )
+                      ?.click();
+                  }
+                },
+              }}
+            />
+            {shortcutActive && !search && (
+              <SidebarSearchShortcut binding={shortcut.binding} />
+            )}
+          </div>
         </div>
         <div className="flex shrink-0 items-center">
           <AgentShortcuts />

@@ -1,30 +1,17 @@
 import { grokDeviceAuthContract } from "@okouai/api-contracts/client/grok-device-auth";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { toast } from "@okouai/ui/components/ui/sonner";
-import { command, computed } from "ccstate";
+import { command } from "ccstate";
 
 import { i18n } from "../../../i18n/index.ts";
 import { accept } from "../../../lib/accept.ts";
 import { now } from "../../../lib/time.ts";
 import { apiClient$ } from "../../api-client.ts";
-import { featureSwitches$ } from "../../external/feature-switch.ts";
-import {
-  reloadThirdPartySubscriptions$,
-  thirdPartySubscriptions$,
-} from "../../external/third-party-subscriptions.ts";
+import { reloadThirdPartySubscriptions$ } from "../../external/third-party-subscriptions.ts";
 import { waitLoopUntil } from "../../utils.ts";
 import {
   createPersonalDeviceDialog,
   type PersonalDeviceAuthArgs,
 } from "./personal-device-dialog.ts";
-
-export const grokSignInEnabled$ = computed(async (get) => {
-  return (await get(featureSwitches$))[FeatureSwitchKey.GrokSubscription];
-});
-
-export const grokAccounts$ = computed(async (get) => {
-  return (await get(thirdPartySubscriptions$)).grokAccounts ?? [];
-});
 
 interface Pending {
   readonly status: "pending";
@@ -37,7 +24,7 @@ const dialog = createPersonalDeviceDialog<
   boolean,
   Pending,
   { status: "error"; message: string }
->(grokDeviceAuthContract);
+>(grokDeviceAuthContract, "grok");
 export const grokDialog$ = dialog.dialogState$;
 export const grokFlow$ = dialog.flowState$;
 export const grokOperation$ = dialog.operation$;
