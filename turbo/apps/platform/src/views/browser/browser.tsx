@@ -1409,7 +1409,7 @@ function BrowserEmbeddedHeader({
       ref={toolbarRef}
       data-browser-toolbar
       className={cn(
-        "@container/browser-header relative z-10 grid shrink-0 grid-cols-[minmax(0,1fr)_auto] border-b border-divider bg-background",
+        "relative z-10 grid shrink-0 grid-cols-[minmax(0,1fr)_auto] border-b border-divider bg-background",
         "group-has-[[data-panel-tab-row]]/panel-frame:@[48rem]/browser-header:h-(--panel-header-height)",
         "group-has-[[data-panel-tab-row]]/panel-frame:@[48rem]/browser-header:grid-cols-[minmax(0,auto)_minmax(14rem,1fr)_auto]",
         "group-has-[[data-panel-tab-row]]/panel-frame:@[48rem]/browser-header:items-center",
@@ -2036,7 +2036,7 @@ export function Browser({
         }
       }}
       data-browser-viewer
-      className="relative isolate flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-background text-foreground"
+      className="@container/browser-header relative isolate flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-background text-foreground"
       aria-label={t(($) => {
         return $.browserViewer.browser;
       })}
