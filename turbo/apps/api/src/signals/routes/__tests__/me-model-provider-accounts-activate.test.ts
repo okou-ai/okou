@@ -8,12 +8,11 @@ import {
   personalModelProvidersMainContract,
 } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it, test } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { testContext, accept } from "../../../__tests__/test-context";
 import { mockNow } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { createDeferredPromise } from "../../utils";
 import {
   claudeCodeDeviceAuthRoutes,
   codexDeviceAuthRoutes,
@@ -138,34 +137,25 @@ async function connect(actor: Owner, kind: Kind) {
     }
     return completed.body.provider;
   }
-  const complete = await startClaudeSignIn();
-  const completed = await accept(complete(), [200]);
-  return completed.body.provider;
-}
-
-async function startClaudeSignIn(accountId?: string) {
   const claude = setupApp({ context, routes: claudeCodeDeviceAuthRoutes })(
     claudeCodeDeviceAuthContract,
   );
   const started = await accept(
-    claude.start({
-      headers,
-      body: accountId
-        ? { scope: "personal", mode: "reconnect", modelProviderId: accountId }
-        : { scope: "personal", mode: "add" },
-    }),
+    claude.start({ headers, body: { scope: "personal", mode: "add" } }),
     [200],
   );
   const state = new URL(started.body.browserUrl).searchParams.get("state");
-  return () => {
-    return claude.complete({
+  const completed = await accept(
+    claude.complete({
       headers,
       body: {
         sessionToken: started.body.sessionToken,
         authorizationCode: `code-${randomUUID()}#${state ?? ""}`,
       },
-    });
-  };
+    }),
+    [200],
+  );
+  return completed.body.provider;
 }
 
 async function list(actor: Owner) {
@@ -277,80 +267,6 @@ async function promotesOldestSibling(kind: Kind) {
   const replacement = await connect(member, kind);
   return { first, replacement };
 }
-
-test("a rejected reconnect leaves the remaining account's profile unchanged", async () => {
-  providers();
-  const member = owner();
-  const target = await connect(member, "claude");
-  let profileAvailable = false;
-  server.use(
-    http.get("https://api.anthropic.com/api/oauth/profile", () => {
-      return profileAvailable
-        ? undefined
-        : new HttpResponse(null, { status: 503 });
-    }),
-  );
-  const remaining = await connect(member, "claude");
-  const complete = await startClaudeSignIn(target.id);
-  await disconnect(member, target.id);
-  const before = await list(member);
-  expect(before).toMatchObject([
-    { id: remaining.id, isActive: true, accountEmail: null },
-  ]);
-
-  profileAvailable = true;
-  await accept(complete(), [404]);
-  await expect(list(member)).resolves.toStrictEqual(before);
-});
-
-test.each(["to", "away from"])(
-  "keeps one active account when another tab switches %s the account being disconnected",
-  async (direction) => {
-    providers();
-    const member = owner();
-    const first = await connect(member, "claude");
-    const other = await connect(member, "claude");
-    // A missing profile makes disconnect refresh the identity before writing.
-    const profile = "https://api.anthropic.com/api/oauth/profile";
-    server.use(
-      http.get(
-        profile,
-        () => {
-          return new HttpResponse(null, { status: 503 });
-        },
-        { once: true },
-      ),
-    );
-    const target = await connect(member, "claude");
-    if (direction === "away from") {
-      await activate(member, target.id);
-    }
-    const started = createDeferredPromise<void>(context.signal);
-    const release = createDeferredPromise<void>(context.signal);
-    server.use(
-      http.get(profile, async () => {
-        started.resolve();
-        await release.promise;
-        return HttpResponse.json({});
-      }),
-    );
-
-    const client = accounts();
-    const deleting = client.delete({ headers, params: { id: target.id } });
-    await started.promise;
-    const id = direction === "to" ? target.id : other.id;
-    await accept(client.select({ headers, params: { id }, body: {} }), [204]);
-    release.resolve();
-    await accept(deleting, [204]);
-
-    const [active, inactive] =
-      direction === "to" ? [first, other] : [other, first];
-    await expect(list(member)).resolves.toMatchObject([
-      { id: active.id, isActive: true },
-      { id: inactive.id, isActive: false },
-    ]);
-  },
-);
 
 describe("POST /api/me/model-provider-accounts/:id/activate", () => {
   it("me-model-provider-accounts-activate-005 rejects a disconnected account without changing the active sibling", async () => {
