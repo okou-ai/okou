@@ -34,8 +34,11 @@ overview fails, keep available service details accessible with a chevron.
 Show the add indicator only for a confirmed empty account list. If access to
 the overview or a built-in account list is denied, hide the affected accounts
 in search, the catalog and the open service. Keep them hidden until access is
-confirmed again, even across app restarts. A newer account list for the open
-service can confirm its own accounts independently.
+confirmed again, even across app restarts. When a service request starts
+after the overview request and confirms its accounts, keep them visible
+even if the older overview fails after the user returns to the list or
+switches services. On reentry, keep the preview read-only until the
+service confirms access again.
 
 On Android, the directory, search and open service share the same account
 list. When the directory confirms a service has no accounts, show `Connect`

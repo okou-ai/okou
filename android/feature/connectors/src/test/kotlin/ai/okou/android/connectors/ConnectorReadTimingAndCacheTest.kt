@@ -1058,6 +1058,42 @@ internal class ConnectorOverviewReadTest : ConnectorModelTestFixture() {
             }
         }
 
+    @Test
+    fun lateOverviewDenialKeepsOnlyTheServiceVerifiedBeforeReturningToTheList() =
+        withModel("slack", awaitOverviewFirst = true) { fixture, model ->
+            val overview = LatchGate()
+            releaseLatches(overview.release) {
+                fixture.rejectOverviewStatus = 403
+                fixture.overviewReplyStarted = overview.started
+                fixture.overviewReplyGate = overview.release
+                model.enterDirectoryTab(ConnectorDirectoryScope.Connected)
+                overview.started.awaitReady()
+                model.select(calendarTarget)
+                val verified = model.await { it.accounts.data != null }
+                val accounts = checkNotNull(verified.accounts.data)
+                assertEquals(2, accounts.size)
+                model.select(null)
+                overview.release.countDown()
+
+                val settled = model.await {
+                    it.connected.failure == ConnectorReadFailure.Unavailable
+                }
+                val catalog = settled.connectorCatalog(ConnectorDirectoryScope.Connected, null, "")
+                assertEquals(calendarTarget, catalog.sections?.connected?.single()?.target)
+                assertEquals(accounts, settled.directoryAccounts(calendarTarget))
+                assertNull(settled.directoryAccounts(slackTarget))
+
+                // Reenter without a network read. The newer list is a preview only.
+                model.pause()
+                model.enterDirectoryTab(ConnectorDirectoryScope.Connected)
+                model.select(calendarTarget)
+                assertEquals(accounts, model.uiState.value.selectedAccountContent)
+                assertFalse(model.uiState.value.canChangeAccounts)
+                model.select(slackTarget)
+                assertNull(model.uiState.value.selectedAccountContent)
+            }
+        }
+
     private fun withCalendarOverviewInFlight(
         exercise: suspend (ConnectorApiFixture, ConnectorModel, CountDownLatch) -> Unit,
     ) = withSingleThreadMainModel { fixture, model ->

@@ -379,28 +379,22 @@ class ConnectorModel(
             },
             onFailure = { error, denied ->
                 val read = error.toConnectorRead<Unit>(snapshotClock)
-                // A service read started during this overview can independently confirm access.
-                val withdrawn =
-                    mutableState.value.target?.takeIf {
-                        denied && it !in overviewAttempt?.updates.orEmpty()
-                    }
+                // A newer service result stays valid even if the user already left its detail.
+                val newer = overviewAttempt?.updates.orEmpty()
+                val withdrawn = mutableState.value.target?.takeIf { denied && it !in newer }
                 if (denied) {
                     service.directory.rejectAccounts()
                     inspectionRead.cancel()
                     memberPolicies.clearAll()
-                    clearRecentServiceAccounts()
+                    clearRecentServiceAccountsExcept(newer)
                     withdrawn?.let(::invalidateRename)
                 }
                 updateAccountDirectory { directory ->
-                    val rows =
-                        if (!denied) directory.services
-                        else
-                            directory.services.filterKeys {
-                                it == directory.target && it != withdrawn
-                            }
                     directory.copy(
                         overview = read.retaining(directory.overview),
-                        services = rows,
+                        services =
+                            if (denied) directory.services.filterKeys { it in newer }
+                            else directory.services,
                         selected =
                             if (withdrawn != null && directory.selected.data != null)
                                 directory.selected.copy(data = null, confirmedAt = null)
@@ -2116,28 +2110,21 @@ class ConnectorModel(
 
     private fun clearRecentServicePermissions() {
         recentServices.retainEntries { _, snapshot ->
-            val cleared =
-                snapshot.value.copy(
-                    permissions = ConnectorRead(),
-                    permissionGrants = ConnectorRead(),
-                )
-            freshestMemorySnapshotMark(cleared.detail.confirmedAt, cleared.accountsConfirmedAt)
-                ?.let { TimedMemorySnapshot(cleared, it) }
+            snapshot.value
+                .copy(permissions = ConnectorRead(), permissionGrants = ConnectorRead())
+                .timed()
         }
     }
 
-    private fun clearRecentServiceAccounts() {
-        recentServices.retainEntries { _, snapshot ->
-            val cleared =
-                snapshot.value.copy(
-                    accountsConfirmedAt = null,
+    private fun clearRecentServiceAccountsExcept(newer: Set<ConnectorTarget>) {
+        recentServices.retainEntries { target, snapshot ->
+            snapshot.value
+                .copy(
+                    accountsConfirmedAt =
+                        snapshot.value.accountsConfirmedAt.takeIf { target in newer },
                     permissionGrants = ConnectorRead(),
                 )
-            freshestMemorySnapshotMark(
-                    cleared.detail.confirmedAt,
-                    cleared.permissions.confirmedAt,
-                )
-                ?.let { TimedMemorySnapshot(cleared, it) }
+                .timed()
         }
     }
 
@@ -2242,20 +2229,20 @@ class ConnectorModel(
     }
 
     private fun putRecentService(target: ConnectorTarget, snapshot: ServiceReadSnapshot) {
-        val freshest =
-            freshestMemorySnapshotMark(
-                snapshot.detail.confirmedAt,
-                snapshot.accountsConfirmedAt,
-                snapshot.permissions.confirmedAt,
-                snapshot.permissionGrants.confirmedAt,
-            )
-        if (freshest != null) {
-            recentServices.putSnapshot(target, TimedMemorySnapshot(snapshot, freshest))
-        } else {
-            recentServices.remove(target)
-        }
+        val timed = snapshot.timed()
+        if (timed != null) recentServices.putSnapshot(target, timed)
+        else recentServices.remove(target)
     }
 }
+
+private fun ServiceReadSnapshot.timed(): TimedMemorySnapshot<ServiceReadSnapshot>? =
+    freshestMemorySnapshotMark(
+            detail.confirmedAt,
+            accountsConfirmedAt,
+            permissions.confirmedAt,
+            permissionGrants.confirmedAt,
+        )
+        ?.let { TimedMemorySnapshot(this, it) }
 
 private fun ConnectedService.withStatuses(
     statuses: Map<String, ConnectorAccountStatus>,
