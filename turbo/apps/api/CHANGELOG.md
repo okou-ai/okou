@@ -12,6 +12,29 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [4.5.9](https://github.com/okou-ai/okou/compare/api-v4.5.8...api-v4.5.9) (2027-01-01)
+
+
+### Bug Fixes
+
+* **api:** resolve archived chat read boundaries after retention ([#62057](https://github.com/okou-ai/okou/issues/62057)) ([30fe730](https://github.com/okou-ai/okou/commit/30fe730e2d91dd188d4cc3f3d4f13d8d01f4a3d7)) [#61993](https://github.com/okou-ai/okou/issues/61993)
+* **api:** resolve archived chat read boundaries after retention ([#62057](https://github.com/okou-ai/okou/issues/62057)) ([8c2cc15](https://github.com/okou-ai/okou/commit/8c2cc15096574e050152285c8de33d9e33298ced)) [#61993](https://github.com/okou-ai/okou/issues/61993)
+
+
+### Refactoring
+
+* **api:** keep personal subscriptions out of connector maps ([#62052](https://github.com/okou-ai/okou/issues/62052)) ([77b025b](https://github.com/okou-ai/okou/commit/77b025b38ff5701e31adf8f35364c4191a8ebb40))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.7
+    * @okouai/core bumped to 8.1083.7
+    * @okouai/db bumped to 3.66.19
+    * @okouai/pi-agent-runtime bumped to 1.59.136
+
 ## [4.5.8](https://github.com/okou-ai/okou/compare/api-v4.5.7...api-v4.5.8) (2027-01-01)
 
 

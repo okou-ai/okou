@@ -15,6 +15,28 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.24.0](https://github.com/okou-ai/okou/compare/app-v1.23.4...app-v1.24.0) (2027-01-01)
+
+
+### Features
+
+* **app:** add grok to subscription shortcuts and settings search ([#61903](https://github.com/okou-ai/okou/issues/61903)) ([6473220](https://github.com/okou-ai/okou/commit/6473220a87a50083abaf10c04ff70324a99e6eab))
+* **app:** cycle device sidebar search shortcut and drop session history button ([#62062](https://github.com/okou-ai/okou/issues/62062)) ([951509b](https://github.com/okou-ai/okou/commit/951509b4bc9547830c80be7fe138b75184664b5b))
+
+
+### Bug Fixes
+
+* **app:** remove undo toast when closing panel tabs ([#62060](https://github.com/okou-ai/okou/issues/62060)) ([e924f0f](https://github.com/okou-ai/okou/commit/e924f0fbd788813aa56034ac281aff95078ca016))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.7
+    * @okouai/core bumped to 8.1083.7
+    * @okouai/ui bumped to 1.42.10
+
 ## [1.23.4](https://github.com/okou-ai/okou/compare/app-v1.23.3...app-v1.23.4) (2027-01-01)
 
 
