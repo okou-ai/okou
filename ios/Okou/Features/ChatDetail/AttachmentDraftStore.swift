@@ -91,6 +91,60 @@ final class AttachmentDraftStore {
     }
   }
 
+  /// Reconciles remote attachments in place without replacing `inputID` or re-validating
+  /// unchanged files, keeping mounted editors and ready attachment chips stable.
+  func reconcileRemote(_ draft: ComposerDraft) {
+    let parts = draft.draftUserMessage?.parts ?? []
+    let ids = Set(parts.compactMap { $0["type"]?.string == "file" ? $0["fileId"]?.string : nil })
+    let metadata = draft.draftAttachments ?? []
+    let saved = Self.remoteFiles(metadata.filter { ids.contains($0.id) })
+    var reusable: [String: [Item]] = [:]
+    for item in items {
+      let fileID: String?
+      switch item.state {
+      case .ready(let file), .checking(let file): fileID = file.id
+      default: fileID = remoteFiles[item.id]?.id
+      }
+      if let fileID { reusable[fileID, default: []].append(item) }
+    }
+    var nextItems: [Item] = []
+    var keptIDs: Set<UUID> = []
+    var addedItems: [Item] = []
+    for entry in saved {
+      guard let uploaded = entry.uploaded else { continue }
+      if var group = reusable[uploaded.id], !group.isEmpty {
+        let existing = group.removeFirst()
+        reusable[uploaded.id] = group
+        nextItems.append(existing)
+        keptIDs.insert(existing.id)
+      } else {
+        let item = Item(file: entry.file, state: .checking(uploaded))
+        nextItems.append(item)
+        addedItems.append(item)
+        remoteFiles[item.id] = uploaded
+      }
+    }
+    for item in items where !keptIDs.contains(item.id) {
+      uploads.removeValue(forKey: item.id)?.cancel()
+      remoteFiles.removeValue(forKey: item.id)
+      item.file.remove()
+    }
+    for task in imports.values { task.cancel() }
+    imports.removeAll()
+    let nextError: String? =
+      ids.isSubset(of: Set(saved.compactMap { $0.uploaded?.id }))
+      ? nil
+      : "Some draft files have no recoverable metadata. Open this draft on the web."
+    if nextItems != items || importingCount != 0 || error != nextError {
+      update { content in
+        content.items = nextItems
+        content.importingCount = 0
+        content.error = nextError
+      }
+    }
+    for item in addedItems { validateRemote(item) }
+  }
+
   private static func remoteFiles(_ files: [ComposerDraft.DraftAttachment]) -> [SavedItem] {
     files.compactMap { file in
       guard let url = URL(string: file.url), !url.isFileURL else { return nil }

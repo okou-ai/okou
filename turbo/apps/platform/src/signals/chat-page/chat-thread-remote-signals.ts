@@ -7,6 +7,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import {
   createRestoredAttachment,
+  type ChatAttachment,
   type DraftSignals,
 } from "../okou-page/chat-draft.ts";
 import { userMessageDraftState } from "../okou-page/user-message-document-codec.ts";
@@ -299,12 +300,29 @@ function createDraftReader(
       }
       const restored = userMessageDraftState(remote);
       if (restored) {
+        const reusable = new Map<string, ChatAttachment[]>();
+        for (const existing of get(draft.attachments$)) {
+          const id = get(existing.fileId$);
+          if (!id) {
+            continue;
+          }
+          const group = reusable.get(id);
+          if (group) {
+            group.push(existing);
+          } else {
+            reusable.set(id, [existing]);
+          }
+        }
         await set(
           draft.seed$,
           {
             content: restored.content,
             userMessage: restored.userMessage,
-            attachments: restored.attachments.map(createRestoredAttachment),
+            attachments: restored.attachments.map((file) => {
+              return (
+                reusable.get(file.id)?.shift() ?? createRestoredAttachment(file)
+              );
+            }),
             suggestionDirection: remote.suggestionPreset
               ? { ...remote.suggestionPreset, direction_type: "preset" }
               : undefined,

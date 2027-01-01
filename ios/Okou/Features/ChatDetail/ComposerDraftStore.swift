@@ -342,6 +342,33 @@ final class ComposerDraftStore {
     }
   }
 
+  private static func feedbackHeaders(in document: ChatDraftDocument) -> [MessageJSON] {
+    document.parts.compactMap { part in
+      guard part["type"]?.string == "feedback", case .object(var header) = part else { return nil }
+      header.removeValue(forKey: "note")
+      return .object(header)
+    }
+  }
+
+  /// Applies a live remote snapshot while preserving mounted editors, focus and
+  /// already-validated attachments whenever quote boundaries stay the same.
+  private func applyLiveRemote(_ remote: ComposerDraft) {
+    let newDocument = remote.draftUserMessage ?? ChatDraftDocument()
+    let keepEditors =
+      document.isSupported == newDocument.isSupported
+      && Self.feedbackHeaders(in: document) == Self.feedbackHeaders(in: newDocument)
+    applying = true
+    metadata = remote.draftAttachments ?? []
+    if keepEditors {
+      document = newDocument
+    } else {
+      resetEditors(with: newDocument)
+    }
+    cleared = false
+    attachments.reconcileRemote(remote)
+    applying = false
+  }
+
   private func apply(_ remote: ComposerDraft) {
     applying = true
     metadata = remote.draftAttachments ?? []
@@ -563,17 +590,7 @@ extension ComposerDraftStore {
         var content = remote
         content.sync = nil
         if content != value {
-          let newDocument = content.draftUserMessage ?? ChatDraftDocument()
-          // Preserve the mounted native editor, focus and selection for text-only updates.
-          if content.draftAttachments == value.draftAttachments,
-            document.parts.allSatisfy({ $0["type"]?.string == "text" }),
-            newDocument.parts.allSatisfy({ $0["type"]?.string == "text" })
-          {
-            document = newDocument
-            cleared = false
-          } else {
-            apply(content)
-          }
+          applyLiveRemote(content)
         }
       }
       return true

@@ -524,6 +524,8 @@ export interface ChatAttachment {
   readonly source: "upload" | "restored";
   /** Persisted identity available synchronously for restored references. */
   readonly restoredFileId?: string;
+  /** Persisted file id once known (immediately for restored files, after upload completes for local uploads). */
+  readonly fileId$: Computed<string | null>;
   filename: string;
   contentType: string;
   /** Load state of the chip's image thumbnail, for image attachments. */
@@ -557,6 +559,34 @@ function createComposerAttachmentPreview(
   };
 }
 
+function createAttachmentRecovery(
+  failedFile$: State<File | null>,
+  upload$: Command<
+    Promise<AttachmentFileInfo | null>,
+    [AttachmentUploadSource, AbortSignal]
+  >,
+): NonNullable<ChatAttachment["recovery"]> {
+  return {
+    readable$: computed(async (get) => {
+      const file = get(failedFile$);
+      if (!file) {
+        return false;
+      }
+      await probeUploadSource(file);
+      return true;
+    }),
+    retry$: command(async ({ get, set }, signal: AbortSignal) => {
+      signal.throwIfAborted();
+      const file = get(failedFile$);
+      if (!file) {
+        return;
+      }
+      set(failedFile$, null);
+      await set(upload$, file, signal);
+    }),
+  };
+}
+
 function createChatAttachment({ name, type }: Pick<File, "name" | "type">) {
   const contentType = inferUploadContentType({ name, type });
   const imageLoad = createImageLoadSignals();
@@ -564,6 +594,7 @@ function createChatAttachment({ name, type }: Pick<File, "name" | "type">) {
   const localPreview$ = state<ComposerAttachmentPreview | null>(null);
   const uploadedBytes$ = state(0);
   const uploadSize$ = state<number | null>(null);
+  const uploadedFileId$ = state<string | null>(null);
   // Retain the selected bytes only while a failed chip owns them. Never keep
   // a provider's download callback or its credentials for a storage retry.
   const failedFile$ = state<File | null>(null);
@@ -576,6 +607,7 @@ function createChatAttachment({ name, type }: Pick<File, "name" | "type">) {
   const cancel$ = command(({ set }) => {
     set(resetSignal$);
     set(failedFile$, null);
+    set(uploadedFileId$, null);
   });
 
   const transfer$ = command(
@@ -617,6 +649,7 @@ function createChatAttachment({ name, type }: Pick<File, "name" | "type">) {
         signal,
       );
       signal.throwIfAborted();
+      set(uploadedFileId$, uploaded.id);
       return uploaded;
     },
   );
@@ -624,6 +657,7 @@ function createChatAttachment({ name, type }: Pick<File, "name" | "type">) {
   const upload$ = command(
     ({ set }, source: AttachmentUploadSource, parent: AbortSignal) => {
       const signal = set(resetSignal$, parent);
+      set(uploadedFileId$, null);
       const promise = set(transfer$, source, signal);
       set(internalUpload$, promise);
       return promise;
@@ -633,29 +667,14 @@ function createChatAttachment({ name, type }: Pick<File, "name" | "type">) {
   const attachment: ChatAttachment = {
     key: crypto.randomUUID(),
     source: "upload",
+    fileId$: computed((get) => {
+      return get(uploadedFileId$);
+    }),
     filename: name,
     contentType,
     imageLoad,
     fileInfo$,
-    recovery: {
-      readable$: computed(async (get) => {
-        const file = get(failedFile$);
-        if (!file) {
-          return false;
-        }
-        await probeUploadSource(file);
-        return true;
-      }),
-      retry$: command(async ({ get, set }, signal: AbortSignal) => {
-        signal.throwIfAborted();
-        const file = get(failedFile$);
-        if (!file) {
-          return;
-        }
-        set(failedFile$, null);
-        await set(upload$, file, signal);
-      }),
-    },
+    recovery: createAttachmentRecovery(failedFile$, upload$),
     uploadPercent$: computed((get) => {
       const size = get(uploadSize$);
       return size === null
@@ -852,6 +871,9 @@ export function createRestoredAttachment(
     key: crypto.randomUUID(),
     source: "restored",
     restoredFileId: persisted.id,
+    fileId$: computed(() => {
+      return persisted.id;
+    }),
     filename: persisted.filename,
     contentType: persisted.contentType,
     imageLoad: createImageLoadSignals(),
@@ -913,16 +935,6 @@ function createDraftInputSignals(
   const syncInput$ = command(({ get }, value: string) => {
     get(internalInputSyncTarget$)?.syncInput(value);
   });
-  const syncUserMessage$ = command(
-    ({ get }, value: UserMessageDocument | null) => {
-      const target = get(internalInputSyncTarget$);
-      if (!target) {
-        return false;
-      }
-      target.syncUserMessage(value);
-      return true;
-    },
-  );
   const setInputSyncTarget$ = command(
     ({ set }, target: DraftInputSyncTarget | null) => {
       set(internalInputSyncTarget$, target);
@@ -936,21 +948,38 @@ function createDraftInputSignals(
       set(internalDirection$, undefined);
     }
   });
+  const seedInput$ = command(
+    (
+      { get, set },
+      content: string,
+      userMessage: UserMessageDocument | null,
+      suggestionDirection: SuggestionDirection | undefined,
+    ) => {
+      set(internalInput$, content);
+      set(internalDirection$, suggestionDirection);
+      set(draftDocument.setRestoredUserMessage$, userMessage);
+      const target = get(internalInputSyncTarget$);
+      if (!target) {
+        return;
+      }
+      if (userMessage) {
+        target.syncUserMessage(userMessage);
+        set(draftDocument.takeRestoredUserMessage$);
+      } else {
+        target.syncInput(content);
+      }
+    },
+  );
   return {
     suggestionDirection$: computed((get) => {
       return get(internalDirection$);
     }),
-    setSuggestionDirection$: command(
-      ({ set }, direction: SuggestionDirection | undefined) => {
-        set(internalDirection$, direction);
-      },
-    ),
     hasLocalInput$,
     input$,
     hasInput$,
     setInput$,
+    seedInput$,
     setInputSyncTarget$,
-    syncUserMessage$,
   };
 }
 
@@ -1079,7 +1108,7 @@ function createDraftLifecycleSignals({
   });
 
   const seed$ = command(
-    ({ set }, seed: DraftSeed, signal: AbortSignal): Promise<boolean> => {
+    ({ get, set }, seed: DraftSeed, signal: AbortSignal): Promise<boolean> => {
       signal.throwIfAborted();
       // Media chips serialize as a leading Markdown feedback part. Keep it
       // out of the editor on restore, or a subsequent send quotes it twice.
@@ -1088,7 +1117,23 @@ function createDraftLifecycleSignals({
         first?.type === "feedback" && !first.note.length
           ? mediaQuotes(first)
           : undefined;
-      set(internalQuotedMedia$, quotes ?? []);
+      const nextQuotes = quotes ?? [];
+      const prevQuotes = get(internalQuotedMedia$);
+      if (
+        prevQuotes.length !== nextQuotes.length ||
+        prevQuotes.some((item, index) => {
+          const next = nextQuotes[index];
+          return (
+            !next ||
+            item.kind !== next.kind ||
+            item.label !== next.label ||
+            item.url !== next.url ||
+            item.thumbnail !== next.thumbnail
+          );
+        })
+      ) {
+        set(internalQuotedMedia$, nextQuotes);
+      }
       let value = seed;
       if (quotes && seed.userMessage) {
         const parts = seed.userMessage.parts.slice(1);
@@ -1102,20 +1147,39 @@ function createDraftLifecycleSignals({
         };
       }
       set(draftDocument.setEditorDocument$, null);
-      set(internalAttachments$, value.attachments);
-      set(
-        internalVoiceClipIds$,
-        value.userMessage ? userMessageVoiceClipIds(value.userMessage) : [],
-      );
-      set(draftInput.setInput$, value.content);
-      set(draftInput.setSuggestionDirection$, value.suggestionDirection);
-      set(draftDocument.setRestoredUserMessage$, value.userMessage);
-      if (
-        value.userMessage &&
-        set(draftInput.syncUserMessage$, value.userMessage)
-      ) {
-        set(draftDocument.takeRestoredUserMessage$);
+      const previousAttachments = get(internalAttachments$);
+      const nextAttachmentSet = new Set(value.attachments);
+      for (const attachment of previousAttachments) {
+        if (!nextAttachmentSet.has(attachment) && attachment.cancel$) {
+          set(attachment.cancel$);
+        }
       }
+      const attachmentsChanged =
+        previousAttachments.length !== value.attachments.length ||
+        previousAttachments.some((attachment, index) => {
+          return attachment !== value.attachments[index];
+        });
+      if (attachmentsChanged) {
+        set(internalAttachments$, value.attachments);
+      }
+      const nextVoiceClipIds = value.userMessage
+        ? userMessageVoiceClipIds(value.userMessage)
+        : [];
+      const prevVoiceClipIds = get(internalVoiceClipIds$);
+      if (
+        prevVoiceClipIds.length !== nextVoiceClipIds.length ||
+        prevVoiceClipIds.some((id, index) => {
+          return id !== nextVoiceClipIds[index];
+        })
+      ) {
+        set(internalVoiceClipIds$, nextVoiceClipIds);
+      }
+      set(
+        draftInput.seedInput$,
+        value.content,
+        value.userMessage,
+        value.suggestionDirection,
+      );
       return set(reconcileRestoredAttachments$, value.attachments, signal);
     },
   );
