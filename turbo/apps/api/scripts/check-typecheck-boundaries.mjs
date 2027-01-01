@@ -306,9 +306,8 @@ for (const root of baselineRoots) {
       admissionImports.push(`${display(root)} -> ${display(target)}`);
     }
     if (
-      !isTestRoot &&
-      (reference.specifier === "@okouai/pi-agent-runtime/node" ||
-        reference.specifier.startsWith("@earendil-works/"))
+      reference.specifier === "@okouai/pi-agent-runtime/node" ||
+      reference.specifier.startsWith("@earendil-works/")
     ) {
       const line =
         sourceFile.getLineAndCharacterOfPosition(
@@ -413,7 +412,7 @@ if (admissionImports.length > 0) {
 }
 if (nativePiRuntimeImports.length > 0) {
   fail(
-    "API production modules must use the declaration-isolated Pi API entrypoint:",
+    "API modules must use the declaration-isolated Pi API entrypoint:",
     nativePiRuntimeImports,
   );
 }
@@ -443,6 +442,9 @@ function checkImporters(target, expectedNames) {
   }
 }
 
+checkImporters(resolve(sourceRoot, "signals/routes/index.ts"), [
+  "src/signals/route.ts",
+]);
 checkImporters(resolve(sourceRoot, "signals/route.ts"), [
   "src/production-bootstrap.ts",
 ]);
