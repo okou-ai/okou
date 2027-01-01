@@ -2,6 +2,7 @@ package ai.okou.android.remotedevices
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceSyncPage
+import ai.okou.android.api.generated.remotedevices.RemoteDeviceSyncPageUpsertsItem
 import ai.okou.android.cache.WorkspaceSnapshot
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -44,16 +45,27 @@ class SavedComputers(
         return copy(reset = true, upserts = rows.values.toList(), deletes = emptyList())
     }
 
-    private fun RemoteDeviceSyncPage.forStorage(): RemoteDeviceSyncPage {
-        // Personal rows can also carry a sharing audience and local agent session state.
-        if (upserts.any { it.sharing != null || it.hasLocalAgentSession != null }) {
-            return copy(
-                live = null,
-                upserts = upserts.map { it.copy(sharing = null, hasLocalAgentSession = null) },
-            )
-        }
-        return if (live == null) this else copy(live = null)
-    }
+    // Opt in to persisted fields so new API fields stay transient by default.
+    private fun RemoteDeviceSyncPage.forStorage() =
+        RemoteDeviceSyncPage(
+            userId = userId,
+            orgId = orgId,
+            reset = reset,
+            throughSeq = throughSeq,
+            more = more,
+            upserts =
+                upserts.map { row ->
+                    RemoteDeviceSyncPageUpsertsItem(
+                        id = row.id,
+                        displayName = row.displayName,
+                        hostKind = row.hostKind,
+                        appVersion = row.appVersion,
+                        osVersion = row.osVersion,
+                        supportedCapabilities = row.supportedCapabilities,
+                    )
+                },
+            deletes = deletes,
+        )
 
     private fun RemoteDeviceSyncPage.titles() = upserts.map {
         SavedComputer(it.id, it.displayName, it.osVersion)
@@ -97,7 +109,7 @@ class SavedComputers(
                 val next = page.applyChanges(checkpoint)
                 if (!page.more) {
                     val complete = next.forStorage()
-                    if (complete !== saved) write(complete)
+                    if (complete != saved) write(complete)
                     val rows = complete.titles()
                     publish(rows)
                     return page.live?.devicesFor(rows)

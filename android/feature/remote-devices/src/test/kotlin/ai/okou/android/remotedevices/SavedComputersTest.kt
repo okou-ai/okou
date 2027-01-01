@@ -28,7 +28,14 @@ internal class SavedComputersTest {
     @get:Rule val temporary = TemporaryFolder()
     private val serializer = RemoteDeviceSyncPage.serializer()
     private val studio =
-        RemoteDeviceSyncPageUpsertsItem("studio", "Studio", DESKTOP, "2", "macOS", emptyList())
+        RemoteDeviceSyncPageUpsertsItem(
+            id = "studio",
+            displayName = "Studio",
+            hostKind = DESKTOP,
+            appVersion = "2",
+            osVersion = "macOS",
+            supportedCapabilities = listOf("terminal"),
+        )
     private val initial =
         RemoteDeviceSyncPage("user", "org", true, 1, false, listOf(studio), emptyList())
     private val live =
@@ -150,12 +157,13 @@ internal class SavedComputersTest {
                 RemoteDeviceDirectoryDevicesItemSharingVariant1Scope.PRIVATE,
             )
         val privateDevice = live.owned.single().copy(sharing = privateSharing)
-        val snapshot = initial.copy(upserts = listOf(studio.copy(sharing = members)))
+        val personal = studio.copy(sharing = members, hasLocalAgentSession = true)
+        val snapshot = initial.copy(upserts = listOf(personal), live = live)
         sync = { snapshot.copy(live = live.copy(owned = listOf(privateDevice))) }
         assertEquals(RemoteDeviceSharingAudience.Private, model.listForMentions().single().sharing)
         assertEquals(initial, cache.read(serializer))
 
-        // A previously saved audience must also disappear when the cursor is already current.
+        // A current cursor can still have an old file containing live data.
         cache.write(serializer, snapshot)
         sync = { unchanged }
         runStep { model.setOpen(true) }
@@ -289,6 +297,33 @@ internal class SavedComputersTest {
         assertEquals(1, service.listCalls)
         assertEquals(listOf(null, 1L), cursors)
         assertNull(ui.devices)
+        assertTrue(ui.savedComputers.isEmpty())
+        assertNull(cache.read(serializer))
+    }
+
+    @Test
+    fun directoryWaitsForCancelledPickerToEvictADeniedCheckpoint() = withDirectory {
+        cache.write(serializer, initial)
+        val response = CompletableDeferred<RemoteDeviceSyncPage>()
+        sync = { response.await() }
+        service.listDevicesHandler = { throw httpError(403) }
+        val picker = launch { model.listForMentions() }
+        runCurrent()
+        assertEquals("Studio", ui.savedComputers.single().displayName)
+
+        snapshotLock.withLock {
+            // Confirming a clean file needs no write. Only the denial waits for the lock.
+            runStep { response.complete(unchanged.copy(live = null)) }
+            assertEquals(1, service.listCalls)
+            assertTrue(ui.savedComputers.isEmpty())
+            picker.cancel()
+            sync = { awaitCancellation() }
+            runStep { model.setOpen(true) }
+            assertTrue(ui.directoryRefreshing)
+            assertEquals(listOf(1L), cursors)
+        }
+        runCurrent()
+        assertEquals(listOf(1L, null), cursors)
         assertTrue(ui.savedComputers.isEmpty())
         assertNull(cache.read(serializer))
     }
