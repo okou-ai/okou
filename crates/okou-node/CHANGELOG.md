@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.59.2](https://github.com/okou-ai/okou/compare/okou-node-v1.59.1...okou-node-v1.59.2) (2027-01-01)
+
+
+### Refactoring
+
+* remove expired deployment compatibility ([#61988](https://github.com/okou-ai/okou/issues/61988)) ([274cfec](https://github.com/okou-ai/okou/commit/274cfec84332bcc70f3c7cbf257e88846ff89950))
+
 ## [1.59.1](https://github.com/okou-ai/okou/compare/okou-node-v1.59.0...okou-node-v1.59.1) (2026-12-31)
 
 
