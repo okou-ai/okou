@@ -12,7 +12,6 @@ import org.commonmark.internal.IndentedCodeBlockParser
 import org.commonmark.internal.ListBlockParser
 import org.commonmark.internal.ParagraphParser
 import org.commonmark.node.AbstractVisitor
-import org.commonmark.node.Code
 import org.commonmark.node.CustomNode
 import org.commonmark.node.Document
 import org.commonmark.node.HtmlBlock
@@ -97,21 +96,28 @@ internal class DisclosureBoundaries(private val source: String) {
     fun accepts(offset: Int) = !replay || offset in confirmed
 
     // Check the original paragraph even when replay has split an inline closer.
-    fun titleParagraph(start: Int, end: Int): String {
+    fun titleParagraph(start: Int, end: Int, nested: MatchedBlockParser?): String {
         val next = titleBreak.findAll(source, end).firstOrNull { !source.isEscaped(it.range.first) }
-        return source.substring(start, next?.range?.first ?: source.length)
+        val paragraph = source.substring(start, next?.range?.first ?: source.length)
+        val containers = nested?.markdownContainers().orEmpty()
+        if (containers.isEmpty()) return paragraph
+
+        // Keep source offsets while checking the paragraph inside a list or quote.
+        val firstEnd = Characters.findLineBreak(paragraph, 0)
+        if (firstEnd < 0) return paragraph
+        val text = StringBuilder(paragraph)
+        paragraph.scanBlockLines(firstEnd, null) { from, line ->
+            val content = line.containerContent(containers) ?: return text.substring(0, from)
+            for (i in 0 until content.index) text[from + i] = ' '
+        }
+        return text.toString()
     }
 
-    fun recordTitleCode(start: Int, node: Node, closed: Boolean) {
-        val spans = node.sourceSpans
-        val first = spans.first()
-        if (node is Code) {
-            // The literal wrapper line and its continuation are parsed separately.
-            // Neither fragment can identify tags inside a multiline code span.
-            val last = spans.last()
-            titleCodeSpans.set(start + first.inputIndex, start + last.inputIndex + last.length)
-            if (!closed) return
-        }
+    fun recordTitleCodeSpan(start: Int, first: SourceSpan, last: SourceSpan) {
+        titleCodeSpans.set(start + first.inputIndex, start + last.inputIndex + last.length)
+    }
+
+    fun recordTitleCodeLine(start: Int, first: SourceSpan) {
         titleCodeLines.add(start + first.inputIndex - first.columnIndex)
     }
 
@@ -373,7 +379,9 @@ internal class DisclosureBlockFactory(
         override fun getBlock() = node
 
         override fun tryContinue(state: ParserState): BlockContinue? {
-            if (checkNotNull(state.line.sourceSpan).inputIndex >= end) return BlockContinue.none()
+            val offset = checkNotNull(state.line.sourceSpan).inputIndex
+            // A quoted tag can end the candidate in the middle of an inline code span.
+            if (offset >= end && !boundaries.inTitleCode(offset - 1)) return BlockContinue.none()
             // Only the remaining indentation inside the container can start code.
             if (!state.isBlank && state.indent >= 4 && lines.lines.last().content.isBlank())
                 return BlockContinue.none()
@@ -389,7 +397,9 @@ internal class DisclosureBlockFactory(
             while (end in span.inputIndex until span.inputIndex + text.length) {
                 val start = Characters.skipSpaceTab(text, end - span.inputIndex, text.length)
                 val opening = openingTag.matchAt(text, start) ?: break
-                end = source.readSummary(span, opening.range.last + 1)?.end ?: break
+                end =
+                    source.readSummary(span, opening.range.last + 1, boundaries, matched)?.end
+                        ?: break
             }
         }
 
@@ -492,7 +502,7 @@ internal class DisclosureBlockFactory(
         val paragraphStart = BlockStart.of(paragraph).atIndex(state.nextNonSpaceIndex)
         if (line.inputIndex > inlineHtmlThrough) {
             inlineHtmlThrough =
-                source.scanBlockLines(line, boundaries) { offset, text ->
+                source.scanBlockLines(line.inputIndex + line.length, boundaries) { offset, text ->
                     if (Characters.isBlank(text)) return html
                     if (boundaries.startsTitleCode(offset)) {
                         val prefix = HtmlBeforeCode(html.blockParsers.single(), offset)
@@ -541,7 +551,12 @@ internal class DisclosureBlockFactory(
         val opening = openingTag.matchAt(literal, 0)
         val afterOpening = opening?.value?.length ?: 0
         val label =
-            source.readSummary(span, start + afterOpening, boundaries.takeIf { state.index == 0 })
+            source.readSummary(
+                span,
+                start + afterOpening,
+                boundaries,
+                matchedBlockParser.takeIf { state.index != 0 },
+            )
         if (label?.end == source.length || !boundaries.accepts(lineStart))
             return BlockStart.of(LiteralHeader(HtmlBlock(), matchedBlockParser, label))
                 .atIndex(start)

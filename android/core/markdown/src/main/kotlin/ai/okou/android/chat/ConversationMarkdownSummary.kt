@@ -12,6 +12,7 @@ import org.commonmark.node.Text
 import org.commonmark.parser.beta.InlineContentParser
 import org.commonmark.parser.beta.InlineContentParserFactory
 import org.commonmark.parser.beta.ParsedInline
+import org.commonmark.parser.block.MatchedBlockParser
 import org.jsoup.nodes.Entities
 
 internal class SummaryText(value: String) : Text(value)
@@ -21,7 +22,7 @@ internal class SummaryCode : CustomNode()
 internal class SummaryLabel(val content: Node, val literal: String, val end: Int)
 
 private val summaryStart = Regex("""<summary[ \t]*>""", RegexOption.IGNORE_CASE)
-private val possibleCode = Regex("""`|~~~|^ {4}|^ {0,3}\t""")
+private val possibleBlockCode = Regex("""~~~|^ {4}|^ {0,3}\t""")
 private val summaryPart = Regex("""<(/?)([A-Za-z]+)[ \t]*>|[^<\r\n]+|\r\n?|\n""")
 private val partialTag = Regex("""</?[A-Za-z]*[ \t]*\z""")
 
@@ -46,44 +47,57 @@ private class LiteralBackticks : InlineContentParserFactory {
     }
 }
 
-// A code span can close after the apparent end of the title. Only code
-// starting in the candidate can affect its interpretation.
+// A code span can close after the apparent end of the title. Keep the full
+// range for literal examples even if the title is rejected for another reason.
 private fun DisclosureBoundaries.inspectTitleCode(
     start: Int,
     end: Int,
     closed: Boolean,
     literals: LiteralBackticks?,
+    nested: MatchedBlockParser?,
 ): Boolean {
     val summaryEnd = end - start
-    val document = parseDisclosureParagraph(titleParagraph(start, end), literals, summaryEnd)
-    var found = false
+    val document =
+        parseDisclosureParagraph(titleParagraph(start, end, nested), literals, summaryEnd)
+    var invalid = false
+    var continuationLine = -1
     fun record(node: Node) {
-        if (node.sourceSpans.first().inputIndex >= summaryEnd) return
-        recordTitleCode(start, node, closed)
-        found = true
+        val spans = node.sourceSpans
+        val first = spans.first()
+        if (first.inputIndex >= summaryEnd && first.lineIndex != continuationLine) return
+        if (node is Code) {
+            // The literal reader consumes whole lines. A second span can start on
+            // the line that finished the first.
+            val last = spans.last()
+            recordTitleCodeSpan(start, first, last)
+            if (last.inputIndex + last.length > summaryEnd) continuationLine = last.lineIndex
+            if ('<' !in node.literal) return
+        }
+        if (nested != null) return
+        if (node !is Code || closed) recordTitleCodeLine(start, first)
+        invalid = true
     }
     document.accept(
         object : AbstractVisitor() {
-            override fun visit(node: Code) {
-                if ('<' in node.literal) record(node)
-            }
+            override fun visit(node: Code) = record(node)
 
             override fun visit(node: FencedCodeBlock) = record(node)
 
             override fun visit(node: IndentedCodeBlock) = record(node)
         },
     )
-    return found
+    return invalid
 }
 
 // Read just the inert HTML allowed inside the button. A Markdown inline parser would also
 // interpret links, footnotes and escapes in previously plain titles.
-// Only a top-level candidate needs code lookahead. For a literal header CommonMark
-// checks each continuation with the actual list or quote prefix removed.
+// Literal headers also need inline code ranges. CommonMark owns block boundaries
+// inside the actual list or quote.
 internal fun String.readSummary(
     line: SourceSpan,
     column: Int,
-    boundaries: DisclosureBoundaries? = null,
+    boundaries: DisclosureBoundaries,
+    nested: MatchedBlockParser?,
 ): SummaryLabel? {
     val start = summaryStart.matchAt(this, line.inputIndex + column) ?: return null
     val root = object : CustomNode() {}
@@ -137,12 +151,14 @@ internal fun String.readSummary(
             }
             else -> {
                 val raw = part.value
-                if (boundaries != null && possibleCode.containsMatchIn(raw)) {
+                if ('`' in raw) {
                     mayContainCode = true
-                    if ('`' in raw && ("code" in tags || "kbd" in tags)) {
+                    if ("code" in tags || "kbd" in tags) {
                         if (literals == null) literals = LiteralBackticks()
                         literals.positions.set(from - start.range.first, offset - start.range.first)
                     }
+                } else if (nested == null && possibleBlockCode.containsMatchIn(raw)) {
+                    mayContainCode = true
                 }
                 val trimmed = raw.trim()
                 if (raw.first().isWhitespace()) separate()
@@ -161,7 +177,7 @@ internal fun String.readSummary(
     }
     if (
         mayContainCode &&
-            boundaries?.inspectTitleCode(start.range.first, offset, closed, literals) == true
+            boundaries.inspectTitleCode(start.range.first, offset, closed, literals, nested)
     )
         return null
     // Keep the extent of a streaming prefix, including a partly typed tag.

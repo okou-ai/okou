@@ -13,10 +13,27 @@ import org.junit.Test
 
 class MarkdownDisclosureImageTest {
     @Test
+    fun aCodeSpanAcrossAnApparentTitleEndKeepsItsExampleLiteral() {
+        val image = "![Example](example.png)[^a]"
+        val example = "<details><summary><b>Use</b> `</summary>\nand $image or <details>` here"
+        val outer = "<details><summary>Outer</summary>"
+        for (header in
+            listOf(
+                example,
+                "<details><summary>`one\n$image` <b>bad</i></summary>",
+                "<details><summary>`</summary>\nexample` and `two\n$image`",
+                "$outer$example\n</details>",
+                "$outer\n- " + example.replace("\n", "\n  ") + "\n</details>",
+                "$outer\n" + example.prependIndent("> ") + "\n</details>",
+            )) {
+            assertLiteralExample("$header\nKeep\n</details>", image)
+        }
+    }
+
+    @Test
     fun aWrappedNestedTitleStaysLiteralBesideAnotherHeaderAndInContainers() {
         val example = "![Example](example.png)[^a]"
         val inner = "<details><summary>Inner\n<code>$example</code></summary>End</details>"
-        val next = "<details><summary>Next</summary>![Real](real.png)[^b]</details>"
         for (nested in
             listOf(
                 inner,
@@ -27,30 +44,35 @@ class MarkdownDisclosureImageTest {
                 "\n" + inner.prependIndent("> "),
             )) {
             val outer = "<details><summary>Outer\n<b>Title</b></summary>$nested\n</details>"
-            val source = "$outer\n$next\n\n[^a]: Example\n\n[^b]: Real"
-            val document = parseSearchMarkdown(source)
-            assertEquals(
-                source,
-                listOf("real.png"),
-                document.markdownImages().map { it.destination }.toList(),
-            )
-            assertEquals(
-                source,
-                listOf("b"),
-                document.footnoteReferences().map { it.label }.toList(),
-            )
-            val blocks = markdownBlocks(source, foldSections = true)
-            val buttons =
-                blocks.filterIsInstance<MarkdownBlock.Paragraph>().filter { it.disclosure != null }
-            assertEquals(source, "Next", buttons.single().text.text)
-            assertTrue(source, blocks.markdownFindPassages().any { example in it.text })
-            val offset = source.indexOf("Example")
-            val hit = offset until offset + "Example".length
-            val result = workspaceSearchMarkdownExcerpt(source, listOf(hit), document)
-            assertEquals(source, hit, result.sourceRange)
-            assertTrue(source, example in result.text)
-            assertEquals(source, "Example", result.text.substring(result.ranges.single()))
+            assertLiteralExample(outer, example)
         }
+    }
+
+    private fun assertLiteralExample(header: String, example: String) {
+        val next = "<details><summary>Next</summary>![Real](real.png)[^b]</details>"
+        val source = "$header\n$next\n\n[^a]: Example\n\n[^b]: Real"
+        val document = parseSearchMarkdown(source)
+        assertEquals(
+            source,
+            listOf("real.png"),
+            document.markdownImages().map { it.destination }.toList(),
+        )
+        assertEquals(
+            source,
+            listOf("b"),
+            document.footnoteReferences().map { it.label }.toList(),
+        )
+        val blocks = markdownBlocks(source, foldSections = true)
+        val buttons =
+            blocks.filterIsInstance<MarkdownBlock.Paragraph>().filter { it.disclosure != null }
+        assertEquals(source, "Next", buttons.single().text.text)
+        assertTrue(source, blocks.markdownFindPassages().any { example in it.text })
+        val offset = source.indexOf("Example")
+        val hit = offset until offset + "Example".length
+        val result = workspaceSearchMarkdownExcerpt(source, listOf(hit), document)
+        assertEquals(source, hit, result.sourceRange)
+        assertTrue(source, example in result.text)
+        assertEquals(source, "Example", result.text.substring(result.ranges.single()))
     }
 
     @Test

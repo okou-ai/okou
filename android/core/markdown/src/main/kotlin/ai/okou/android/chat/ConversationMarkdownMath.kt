@@ -1,13 +1,10 @@
 package ai.okou.android.chat
 
-import org.commonmark.ext.footnotes.FootnoteDefinition
 import org.commonmark.ext.gfm.tables.TableCell
 import org.commonmark.node.Block
-import org.commonmark.node.BlockQuote
 import org.commonmark.node.CustomBlock
 import org.commonmark.node.CustomNode
 import org.commonmark.node.FencedCodeBlock
-import org.commonmark.node.ListItem
 import org.commonmark.node.Node
 import org.commonmark.parser.InlineParser
 import org.commonmark.parser.beta.InlineContentParser
@@ -113,16 +110,12 @@ internal class MarkdownMathBlockParserFactory(
         if (raw.length != text.length || !raw.substring(innerStart).isHorizontalSpace())
             return BlockStart.none()
 
-        val containers =
-            generateSequence<Node>(matchedBlockParser.matchedBlockParser.block) { it.parent }
-                .filter { it is BlockQuote || it is ListItem || it is FootnoteDefinition }
-                .toList()
-                .asReversed()
+        val containers = matchedBlockParser.markdownContainers()
         val continued = StringBuilder(raw)
         var index = first.lineIndex
-        source.scanBlockLines(first, boundaries) { _, next ->
+        source.scanBlockLines(first.inputIndex + first.length, boundaries) { _, next ->
             index++
-            val content = mathContainerContent(next, containers) ?: return BlockStart.none()
+            val content = next.containerContent(containers) ?: return BlockStart.none()
             val offset = content.index
             val nonSpace = content.skipIndent()
             val indented = nonSpace.column - content.column >= 4
@@ -167,63 +160,6 @@ internal class MarkdownMathBlockParserFactory(
 
 private fun String.startsNewMathOrCodeBlock(index: Int): Boolean =
     displayMathDelimiter(index) != null || startsWith("```", index) || startsWith("~~~", index)
-
-// Match the container prefixes before looking for a closer on a continuation line.
-// A closing delimiter in a sibling cannot claim this block.
-private fun mathContainerContent(line: String, containers: List<Node>): MathLinePosition? {
-    var cursor = MathLinePosition(line, 0, 0)
-    for (container in containers) {
-        val nonSpace = cursor.skipIndent()
-        cursor =
-            when (container) {
-                is BlockQuote -> {
-                    if (
-                        nonSpace.column - cursor.column >= 4 ||
-                            line.getOrNull(nonSpace.index) != '>'
-                    )
-                        return null
-                    val after = nonSpace.advanceTo(nonSpace.column + 1)
-                    if (line.getOrNull(after.index)?.let { it == ' ' || it == '\t' } == true)
-                        after.advanceTo(after.column + 1)
-                    else after
-                }
-                is ListItem,
-                is FootnoteDefinition -> {
-                    val indent =
-                        if (container is ListItem) container.contentIndent ?: return null
-                        else FootnoteIndent
-                    if (nonSpace.index == line.length) nonSpace
-                    else if (nonSpace.column - cursor.column >= indent)
-                        cursor.advanceTo(cursor.column + indent)
-                    else return null
-                }
-                else -> error("Unexpected Markdown container")
-            }
-    }
-    return cursor
-}
-
-private data class MathLinePosition(val line: String, val index: Int, val column: Int) {
-    fun skipIndent(): MathLinePosition {
-        var cursor = this
-        while (line.getOrNull(cursor.index)?.let { it == ' ' || it == '\t' } == true) {
-            cursor = cursor.advanceTo(cursor.nextColumn())
-        }
-        return cursor
-    }
-
-    fun advanceTo(target: Int): MathLinePosition {
-        var cursor = this
-        while (cursor.column < target && cursor.index < line.length) {
-            val next = cursor.nextColumn()
-            if (next > target) return cursor.copy(column = target)
-            cursor = cursor.copy(index = cursor.index + 1, column = next)
-        }
-        return cursor
-    }
-
-    private fun nextColumn(): Int = if (line[index] == '\t') column + 4 - column % 4 else column + 1
-}
 
 internal fun restoreMathTableSource(document: Node, source: String) {
     fun visit(node: Node, escapes: List<Int>) {

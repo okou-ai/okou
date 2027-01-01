@@ -11,6 +11,7 @@ import org.commonmark.ext.task.list.items.TaskListItemMarker
 import org.commonmark.ext.task.list.items.TaskListItemsExtension
 import org.commonmark.node.AbstractVisitor
 import org.commonmark.node.Block
+import org.commonmark.node.BlockQuote
 import org.commonmark.node.CustomNode
 import org.commonmark.node.Emphasis
 import org.commonmark.node.ListItem
@@ -27,6 +28,7 @@ import org.commonmark.parser.beta.InlineContentParser
 import org.commonmark.parser.beta.InlineContentParserFactory
 import org.commonmark.parser.beta.ParsedInline
 import org.commonmark.parser.block.BlockParserFactory
+import org.commonmark.parser.block.MatchedBlockParser
 import org.commonmark.text.Characters
 
 internal val conversationMarkdownStrikethroughExtension: Extension =
@@ -242,14 +244,74 @@ internal fun CharSequence.isEscaped(offset: Int): Boolean {
     return (offset - slash) % 2 != 0
 }
 
+internal fun MatchedBlockParser.markdownContainers(): List<Node> =
+    generateSequence<Node>(matchedBlockParser.block) { it.parent }
+        .filter { it is BlockQuote || it is ListItem || it is FootnoteDefinition }
+        .toList()
+        .asReversed()
+
+// Match the container prefixes before looking for a closer on a continuation line.
+// A closing delimiter in a sibling cannot claim this block.
+internal fun String.containerContent(containers: List<Node>): MarkdownLinePosition? {
+    var cursor = MarkdownLinePosition(this, 0, 0)
+    for (container in containers) {
+        val nonSpace = cursor.skipIndent()
+        cursor =
+            when (container) {
+                is BlockQuote -> {
+                    if (nonSpace.column - cursor.column >= 4 || getOrNull(nonSpace.index) != '>')
+                        return null
+                    val after = nonSpace.advanceTo(nonSpace.column + 1)
+                    if (getOrNull(after.index)?.let { it == ' ' || it == '\t' } == true)
+                        after.advanceTo(after.column + 1)
+                    else after
+                }
+                is ListItem,
+                is FootnoteDefinition -> {
+                    val indent =
+                        if (container is ListItem) container.contentIndent ?: return null
+                        else FootnoteIndent
+                    if (nonSpace.index == length) nonSpace
+                    else if (nonSpace.column - cursor.column >= indent)
+                        cursor.advanceTo(cursor.column + indent)
+                    else return null
+                }
+                else -> error("Unexpected Markdown container")
+            }
+    }
+    return cursor
+}
+
+internal data class MarkdownLinePosition(val line: String, val index: Int, val column: Int) {
+    fun skipIndent(): MarkdownLinePosition {
+        var cursor = this
+        while (line.getOrNull(cursor.index)?.let { it == ' ' || it == '\t' } == true) {
+            cursor = cursor.advanceTo(cursor.nextColumn())
+        }
+        return cursor
+    }
+
+    fun advanceTo(target: Int): MarkdownLinePosition {
+        var cursor = this
+        while (cursor.column < target && cursor.index < line.length) {
+            val next = cursor.nextColumn()
+            if (next > target) return cursor.copy(column = target)
+            cursor = cursor.copy(index = cursor.index + 1, column = next)
+        }
+        return cursor
+    }
+
+    private fun nextColumn(): Int = if (line[index] == '\t') column + 4 - column % 4 else column + 1
+}
+
 // Stop before the next disclosure marker and return its offset. A block parser can
 // finish earlier (e.g. at a blank line for HTML or a matching delimiter for math).
 internal inline fun String.scanBlockLines(
-    first: SourceSpan,
+    firstEnd: Int,
     boundaries: DisclosureBoundaries?,
     visit: (Int, String) -> Unit,
 ): Int? {
-    var end = first.inputIndex + first.length
+    var end = firstEnd
     while (end < length) {
         val start = end + if (startsWith("\r\n", end)) 2 else 1
         end = Characters.findLineBreak(this, start).let { if (it < 0) length else it }
