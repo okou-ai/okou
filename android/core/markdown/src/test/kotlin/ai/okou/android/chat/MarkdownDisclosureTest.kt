@@ -88,8 +88,15 @@ class MarkdownDisclosureImageTest {
                 "[Docs](guide (</summary>\n</details>\nmore))",
                 "![Icon](</summary>)",
                 "[Read </summary> here](guide)",
+                "[Read </summary> here][manual]",
+                "![Icon </summary>][manual]",
+                "[Read </summary> here][]",
+                "[Read </summary>\n</details>\nmore][manual]",
+                "[Read][Docs </summary>\n</details>\nmore]",
                 "![Icon </summary>](icon.png)",
                 "[Docs <details>](guide)",
+                "[Docs <details>][manual]",
+                "![Docs][about <details>]",
                 "![Icon <details open>](icon.png)",
                 "[Docs </summary> `]` more](guide)",
                 "[Docs </summary> [term]](guide)",
@@ -411,11 +418,19 @@ class MarkdownDisclosureTest {
                 "[Docs](https://example.org \"</summary>\")",
                 "\n  [Docs](https://example.org \"</summary>\")",
                 "[</summary>](guide)",
+                "[</summary>][manual]",
+                "[Read </summary> here]",
+                "[Read </summary>\n</details>\nmore]",
+                "[Read </summary> here][]",
+                "![Icon </summary>][manual]",
                 "[<details> </summary>](guide)",
                 "![Icon </summary>](icon.png)",
                 "Title\n\n[guide]: docs \"</summary>\n</details>\nmore\"",
             )) {
-            val source = "<details><summary>$link\nVisible\n</details>\n$next"
+            val source =
+                "<details><summary>$link\nVisible\n</details>\n$next" +
+                    "\n[read </summary> here]: help\n[manual]: help" +
+                    "\n[read </summary> </details> more]: help"
             val blocks = markdownBlocks(source, foldSections = true, interactiveLinks = true)
             val buttons =
                 blocks.filterIsInstance<MarkdownBlock.Paragraph>().filter { it.disclosure != null }
@@ -437,13 +452,15 @@ class MarkdownDisclosureTest {
                 "<![CDATA[",
                 "[<b>Android</b>]",
                 "<kbd>[</kbd> Key",
+                "[Guide][manual] and <kbd>[</kbd>",
                 "[Open",
                 "[Docs](guide",
                 "[Docs](guide \"unfinished",
             )) {
             val title = "<summary>$label\n<code>app</code></summary>"
-            val body = "[Guide](help \"read\") and [`app`](guide) `](url)` <i title=\"](a)\">x</i>"
-            val input = "$title$body</details>\n"
+            val body =
+                "[Guide](help \"read\") [`app`](guide) [`notes`][manual] `](url)` <i title=\"](a)\">x</i>"
+            val input = "${title}Press <kbd>]</kbd> $body</details>\n"
             val section = opening + input
             val paragraph = section.repeat(36)
             val boundaries = DisclosureBoundaries("$paragraph\n?> --> ]]>")

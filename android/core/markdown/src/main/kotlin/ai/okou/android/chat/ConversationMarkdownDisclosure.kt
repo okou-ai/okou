@@ -15,6 +15,7 @@ import org.commonmark.node.Block
 import org.commonmark.node.Code
 import org.commonmark.node.CustomBlock
 import org.commonmark.node.CustomNode
+import org.commonmark.node.DefinitionMap
 import org.commonmark.node.Document
 import org.commonmark.node.HtmlBlock
 import org.commonmark.node.HtmlInline
@@ -30,6 +31,7 @@ import org.commonmark.parser.InlineParser
 import org.commonmark.parser.Parser
 import org.commonmark.parser.SourceLine
 import org.commonmark.parser.SourceLines
+import org.commonmark.parser.beta.LinkResult
 import org.commonmark.parser.block.AbstractBlockParser
 import org.commonmark.parser.block.BlockContinue
 import org.commonmark.parser.block.BlockParser
@@ -73,6 +75,7 @@ private val closingTag = Regex("""</details\s*>""", RegexOption.IGNORE_CASE)
 private val summaryStart = Regex("""<summary[ \t]*>""", RegexOption.IGNORE_CASE)
 
 private val blankLine = Regex("""^[ \t]*$""", RegexOption.MULTILINE)
+private val bracket = Regex("""[\[\]]""")
 private val linkTitleStart = Regex("""\s["'(]""")
 private val linkEnd = Regex("""\s*\)""")
 private val definitionEnd = Regex("""[ \t]*$""", RegexOption.MULTILINE)
@@ -80,7 +83,7 @@ private val definitionEnd = Regex("""[ \t]*$""", RegexOption.MULTILINE)
 // Other possible endings are only hints. CommonMark decides which ones are links.
 private val inlineEndOrBlank =
     Regex(
-        """-->|\]\]>|\?>|(?<!\\)\[[^\[\]\\<>`\r\n]*\][(:]|\][(:]|${blankLine.pattern}""",
+        """-->|\]\]>|\?>|(?<!\\)\[[^\[\]\\<>`\r\n]*\]|\](?=[(:\[])|${blankLine.pattern}""",
         RegexOption.MULTILINE,
     )
 
@@ -109,7 +112,10 @@ private fun CharSequence.trailingCloser(before: Int = length): Int? {
 // Blocks looking ahead must leave possible markers for CommonMark to parse. If a marker
 // was escaped, in code or part of a rejected group, replay with only the confirmed pairs.
 // Use input offsets throughout so inserted line breaks cannot move the boundaries.
-internal class DisclosureBoundaries(private val source: String) {
+internal class DisclosureBoundaries(
+    private val source: String,
+    private val shortcuts: DefinitionMap<String>? = null,
+) {
     private val pending = mutableSetOf<Int>()
     private val confirmed = mutableSetOf<Int>()
     private val splits = mutableListOf<Int>()
@@ -117,12 +123,30 @@ internal class DisclosureBoundaries(private val source: String) {
     private var inlineParagraph = IntRange.EMPTY
     private val htmlEnds = mutableMapOf<String, Int>()
     private val labelContinuations = BitSet()
-    // A rejected opener can disappear on replay. Keep the exact lines where
-    // CommonMark found code in the title, even if HTML now starts earlier.
+    // Preserve literal markers across replay, even when a rejected opener
+    // disappears and a raw HTML block now starts earlier.
     private val titleCodeLines = mutableSetOf<Int>()
-    private val titleCodeSpans = BitSet()
+    private val titleLiteralSpans = BitSet()
     var replay = false
         private set
+
+    // Only [text] needs a matching definition to distinguish it from plain brackets.
+    // Use the document's actual blocks, including definitions next to </details>.
+    private var possibleShortcut = false
+
+    fun withShortcutDefinitions(document: Node): DisclosureBoundaries? {
+        if (!possibleShortcut || "]:" !in source) return null
+        val labels = DefinitionMap(String::class.java)
+        document.accept(
+            object : AbstractVisitor() {
+                override fun visit(node: LinkReferenceDefinition) {
+                    if (disclosureTag.containsMatchIn(node.label))
+                        labels.putIfAbsent(node.label, node.label)
+                }
+            },
+        )
+        return if (labels.keySet().isEmpty()) null else DisclosureBoundaries(source, labels)
+    }
 
     fun accepts(offset: Int) = !replay || offset in confirmed
 
@@ -206,9 +230,35 @@ internal class DisclosureBoundaries(private val source: String) {
         return (htmlEnds[token] ?: -1) >= from
     }
 
-    fun canFinishLinkLabel(from: Int): Boolean {
+    // An explicit [text][id] or [text][] may precede its definition in a
+    // streaming reply. Keep wrapper tags in either part opaque until pairing.
+    fun protectReferenceLabels(parser: Parser.Builder) {
+        parser.linkProcessor { info, scanner, _ ->
+            if (info.destination() != null) return@linkProcessor LinkResult.none()
+            val text = info.text(scanner)
+            val ref = info.label()
+            if (
+                !disclosureTag.containsMatchIn(text) &&
+                    !disclosureTag.containsMatchIn(ref.orEmpty())
+            )
+                return@linkProcessor LinkResult.none()
+            if (ref == null) {
+                possibleShortcut = true
+                if (shortcuts?.get(text) == null) return@linkProcessor LinkResult.none()
+            }
+            LinkResult.replaceWith(SummaryReference(), scanner.position())
+        }
+    }
+
+    fun canFinishLinkLabel(from: Int, inReference: Boolean): Boolean {
         scanInlineEnds(from)
-        return labelContinuations[from - inlineParagraph.first]
+        if (labelContinuations[from - inlineParagraph.first]) return true
+        // A bare ']' may end a reference label or a defined shortcut. Neither
+        // can cross another unescaped bracket, even in a later section.
+        possibleShortcut = true
+        if (!inReference && shortcuts == null) return false
+        val next = bracket.findUnescaped(source, from) ?: return false
+        return next.value == "]" && next.range.first in inlineParagraph
     }
 
     // A missing terminator is common in a partial reply. Scan the rest of this
@@ -224,10 +274,11 @@ internal class DisclosureBoundaries(private val source: String) {
                 end = match.range.first
                 break
             }
-            when (match.value.first()) {
-                '[' -> continue
-                ']' -> labels.set(match.range.first - from)
-                else -> htmlEnds[match.value] = match.range.first
+            val at = match.range.first
+            when {
+                match.value.startsWith('[') -> continue
+                match.value == "]" -> if (!source.isEscaped(at)) labels.set(at - from)
+                else -> htmlEnds[match.value] = at
             }
         }
         inlineParagraph = from until end
@@ -241,6 +292,11 @@ internal class DisclosureBoundaries(private val source: String) {
         val paragraph =
             Parser.builder()
                 .enabledBlockTypes(emptySet())
+                // Match only the local bracket pair. The next '[' can start a separate link.
+                .linkProcessor { info, _, _ ->
+                    if (info.destination() != null) LinkResult.none()
+                    else LinkResult.replaceWith(SummaryReference(), info.afterTextBracket())
+                }
                 .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES)
                 .build()
                 .parse(text)
@@ -251,6 +307,8 @@ internal class DisclosureBoundaries(private val source: String) {
                 override fun visit(node: Image) = cover(node)
 
                 override fun visit(node: Code) = cover(node)
+
+                override fun visit(node: CustomNode) = cover(node)
 
                 override fun visit(node: HtmlInline) = cover(node)
 
@@ -314,20 +372,20 @@ internal class DisclosureBoundaries(private val source: String) {
         return tag.equals("</summary", ignoreCase = true)
     }
 
-    fun recordTitleCodeSpan(start: Int, first: SourceSpan, last: SourceSpan) {
-        titleCodeSpans.set(start + first.inputIndex, start + last.inputIndex + last.length)
+    fun recordTitleLiteralSpan(start: Int, first: SourceSpan, last: SourceSpan) {
+        titleLiteralSpans.set(start + first.inputIndex, start + last.inputIndex + last.length)
     }
 
     fun recordTitleCodeLine(offset: Int) {
         titleCodeLines.add(offset)
     }
 
-    fun inTitleCode(offset: Int) = titleCodeSpans[offset]
+    fun inTitleLiteral(offset: Int) = titleLiteralSpans[offset]
 
     fun startsTitleCode(offset: Int) = offset in titleCodeLines
 
-    fun hasTitleCodeSpan(line: SourceSpan) =
-        titleCodeSpans.nextSetBit(line.inputIndex) in line.inputRange
+    fun hasTitleLiteralSpan(line: SourceSpan) =
+        titleLiteralSpans.nextSetBit(line.inputIndex) in line.inputRange
 
     fun consider(offset: Int) {
         if (!replay) pending.add(offset)
@@ -599,7 +657,7 @@ internal class DisclosureBlockFactory(
         override fun tryContinue(state: ParserState): BlockContinue? {
             val offset = checkNotNull(state.line.sourceSpan).inputIndex
             // A quoted tag can end the candidate in the middle of an inline code span.
-            if (offset >= end && !boundaries.inTitleCode(offset - 1)) return BlockContinue.none()
+            if (offset >= end && !boundaries.inTitleLiteral(offset - 1)) return BlockContinue.none()
             // A blank line already bounds a standalone HTML block. Let its parser
             // preserve the raw lines and release any subsequent code example.
             if (
@@ -759,7 +817,7 @@ internal class DisclosureBlockFactory(
         if (
             state.indent >= 4 &&
                 state.activeBlockParser is HtmlBeforeCode &&
-                boundaries.hasTitleCodeSpan(span)
+                boundaries.hasTitleLiteralSpan(span)
         )
             return BlockStart.of(ParagraphParser()).atIndex(start)
         if (
@@ -887,7 +945,7 @@ internal class DisclosureResolver(private val factory: DisclosureBlockFactory) :
         // the start of a literal line can open another group from depth zero.
         if (depth == 0 && node.parent !is LiteralInlines) return
         val tag = node.disclosureName ?: return
-        if (factory.boundaries.inTitleCode(node.sourceSpans.first().inputIndex)) return
+        if (factory.boundaries.inTitleLiteral(node.sourceSpans.first().inputIndex)) return
         when {
             tag.equals("<details", ignoreCase = true) -> open(null)
             tag.equals("</details", ignoreCase = true) -> close(node)

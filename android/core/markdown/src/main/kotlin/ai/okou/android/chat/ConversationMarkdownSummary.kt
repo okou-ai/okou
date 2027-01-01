@@ -24,6 +24,8 @@ internal class SummaryText(value: String) : Text(value)
 
 internal class SummaryCode : CustomNode()
 
+internal class SummaryReference : CustomNode()
+
 internal class SummaryLabel(val content: Node, val literal: String)
 
 // Input offsets survive disclosure replay. The label is built only from a complete
@@ -86,7 +88,7 @@ private class SummaryMarkers(
     var containerEnd: Int? = null
     var possibleLink = false
     var lastHtmlLine = -1
-    val codeSpans = mutableListOf<Code>()
+    val literalSpans = mutableListOf<Node>()
     val blocks = mutableListOf<Int>()
     private var unfinishedInline = false
 
@@ -116,8 +118,14 @@ private class SummaryMarkers(
         if (wrapper == null && node.title == null) possibleLink = true
     }
 
-    override fun visit(node: Code) {
-        if (wrapper == null && blocks.isEmpty()) codeSpans.add(node)
+    override fun visit(node: Code) = literal(node)
+
+    override fun visit(node: CustomNode) {
+        if (node is SummaryReference) literal(node)
+    }
+
+    private fun literal(node: Node) {
+        if (wrapper == null && blocks.isEmpty()) literalSpans.add(node)
     }
 
     override fun visit(node: FencedCodeBlock) = block(node)
@@ -156,13 +164,13 @@ internal class SummaryReader(
     fun read(start: Int, text: String, truncated: Boolean = false): SummaryHeader? {
         if (text.isBlank()) return null
         val markers = titleMarkers(text, start, truncated) ?: return null
-        for (code in markers.codeSpans) {
-            val first = code.sourceSpans.first()
-            boundaries.recordTitleCodeSpan(start, first, code.sourceSpans.last())
-            if (containers.isNotEmpty() || '<' !in code.literal) continue
+        for (node in markers.literalSpans) {
+            val first = node.sourceSpans.first()
+            boundaries.recordTitleLiteralSpan(start, first, node.sourceSpans.last())
+            if (node !is Code || containers.isNotEmpty() || '<' !in node.literal) continue
             quoted = true
             // Releasing a code line must not expose later title markup as Markdown.
-            if (first.lineIndex > markers.lastHtmlLine && summaryEnd.containsMatchIn(code.literal))
+            if (first.lineIndex > markers.lastHtmlLine && summaryEnd.containsMatchIn(node.literal))
                 boundaries.recordTitleCodeLine(start + first.inputIndex - first.columnIndex)
         }
         if (containers.isEmpty()) {
@@ -182,17 +190,20 @@ internal class SummaryReader(
 
     private fun titleMarkers(text: String, start: Int, truncated: Boolean): SummaryMarkers? {
         val markers = parseMarkers(text, start, truncated)
-        for (code in markers.codeSpans) {
-            if (!summaryEnd.containsMatchIn(code.literal)) continue
+        for (code in markers.literalSpans) {
+            if (code !is Code || !summaryEnd.containsMatchIn(code.literal)) continue
             val end = boundaries.compactTitleEnd(text, code.sourceSpans, containers) ?: continue
             return parseMarkers(text.substring(0, end), start)
         }
         if (!truncated) return markers
         if (markers.needsMoreInput) return null
-        if (!markers.possibleLink || markers.wrapper == null) return markers
+        if (!markers.possibleLink) return markers
+        val wrapper = markers.wrapper ?: return markers
         val end = start + text.length
         if (text.endsWith('>') || boundaries.canFinishLinkTitle(text, end)) return null
-        if (boundaries.canFinishLinkLabel(end)) return null
+        // Only an opener before the apparent closer can keep its label open.
+        val inReference = text.lastIndexOf("][", wrapper.sourceSpans.first().inputIndex) >= 0
+        if (boundaries.canFinishLinkLabel(end, inReference)) return null
         return markers
     }
 
@@ -224,6 +235,7 @@ internal class SummaryReader(
                 .customBlockParserFactory(
                     disclosureParagraphStart(containers) { markers.containerEnd = it },
                 )
+        if ('[' in text) boundaries.protectReferenceLabels(parser)
         if ('`' in text) parser.customInlineContentParserFactory(LiteralBackticks(text))
         val document = parser.build().parse(text)
         val scope = if (containers.isEmpty()) document else document.firstChild

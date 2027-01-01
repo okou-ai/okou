@@ -96,7 +96,7 @@ internal class CachedCjkMarkdownParsers(
         val repairCjk = mayNeedCjkEmphasisRepair(source)
         val parseMath = supportMath && source.mayContainMarkdownMath()
         val parseHtml = normalizeInlineHtml && '<' in source
-        val boundaries =
+        val sections =
             if (
                 paragraphContext == null &&
                     parseHtml &&
@@ -109,13 +109,15 @@ internal class CachedCjkMarkdownParsers(
         val checkLabels = parseNotes && source.mayHaveFootnoteInLabel()
         val spans =
             when {
-                mathTableEscapes || boundaries != null -> IncludeSourceSpans.BLOCKS_AND_INLINES
+                mathTableEscapes || sections != null -> IncludeSourceSpans.BLOCKS_AND_INLINES
                 parseMath && includeSourceSpans == IncludeSourceSpans.NONE ->
                     IncludeSourceSpans.BLOCKS
                 else -> includeSourceSpans
             }
-        fun parserFor(input: String, factory: BlockParserFactory?) =
-            when {
+        fun parserFor(input: String, disclosures: DisclosureBlockFactory?): Parser {
+            val factory = paragraphContext ?: disclosures
+            val boundaries = disclosures?.boundaries
+            return when {
                 parseMath || inlineParser != null || checkLabels || factory != null ->
                     builder(spans, boundaries)
                         .apply {
@@ -130,10 +132,11 @@ internal class CachedCjkMarkdownParsers(
                 "~~" in source -> cjkEmphasisAndStrike
                 else -> cjkEmphasis
             }
+        }
 
-        fun parseDocument(input: String): Node {
+        fun parseDocument(input: String, boundaries: DisclosureBoundaries?): Node {
             val disclosures = boundaries?.let { DisclosureBlockFactory(input, it) }
-            val document = parserFor(input, paragraphContext ?: disclosures).parse(input)
+            val document = parserFor(input, disclosures).parse(input)
             if (spans == IncludeSourceSpans.BLOCKS_AND_INLINES) {
                 fixTaskListSourceSpans(document, source)
             }
@@ -156,9 +159,16 @@ internal class CachedCjkMarkdownParsers(
             return document
         }
 
-        val document = parseDocument(source)
-        if (boundaries == null || !boundaries.needsReplay) return document
-        return parseDocument(boundaries.replayInput()).also(boundaries::restoreLineNumbers)
+        fun parseSections(boundaries: DisclosureBoundaries?): Node {
+            val document = parseDocument(source, boundaries)
+            if (boundaries == null || !boundaries.needsReplay) return document
+            return parseDocument(boundaries.replayInput(), boundaries)
+                .also(boundaries::restoreLineNumbers)
+        }
+
+        val document = parseSections(sections)
+        val resolved = sections?.withShortcutDefinitions(document) ?: return document
+        return parseSections(resolved)
     }
 }
 
