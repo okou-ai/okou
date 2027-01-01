@@ -3045,7 +3045,9 @@ test("Agent sidebar installs on the selected computer and opens only the confirm
   await fill(editor, "Keep this draft");
   click(await findFastControl("button", "New session"));
   const dialog = await screen.findByRole("dialog", { name: "New session" });
-  click(await findFastControl("button", /Build Mac/, dialog));
+  await expect(
+    within(dialog).findByRole("combobox", { name: "Computer" }),
+  ).resolves.toHaveTextContent("Build Mac");
   click(await findFastControl("button", "Install Codex", dialog));
   const folder = await within(dialog).findByLabelText("Working folder");
   await fill(folder, "/projects/atlas");
@@ -3108,7 +3110,6 @@ test("Agent sidebar keeps the form when the confirmed name is missing from the c
   await fill(search, "notes");
   click(await findFastControl("button", "New session"));
   const dialog = await screen.findByRole("dialog", { name: "New session" });
-  click(await findFastControl("button", /Build Mac/, dialog));
   const folder = await within(dialog).findByLabelText("Working folder");
   const start = await findFastControl("button", "Start session", dialog);
   await fill(folder, "/projects/atlas");
@@ -3148,18 +3149,21 @@ test("Agent sidebar isolates folders across computers and keeps a rejected launc
   await openAgentSidebar();
   click(await findFastControl("button", "New session"));
   const dialog = await screen.findByRole("dialog", { name: "New session" });
-  click(await findFastControl("button", /Build Mac/, dialog));
   await fill(
     await within(dialog).findByLabelText("Working folder"),
     "/private/one",
   );
-  click(await findFastControl("button", "Change", dialog));
-  click(await findFastControl("button", /Desk/, dialog));
+  const computer = await within(dialog).findByRole("combobox", {
+    name: "Computer",
+  });
+  expect(computer).toHaveTextContent("Build Mac");
+  click(computer);
+  click(await screen.findByRole("option", { name: /Desk/ }));
   const folder = await within(dialog).findByLabelText("Working folder");
   expect(folder).toHaveValue("");
   expect(
-    within(dialog).getByRole("combobox", { name: "Agent" }),
-  ).toHaveTextContent("Claude Code");
+    within(dialog).getByRole("radio", { name: /Claude Code/ }),
+  ).toBeChecked();
   const start = await findFastControl("button", "Start session", dialog);
   expect(start).toBeDisabled();
   await fill(folder, "/projects/two");
@@ -3725,8 +3729,8 @@ test("installing an agent preselects it and leaves authentication to the session
   install.resolve();
   const dialog = await screen.findByRole("dialog", { name: "New session" });
   expect(
-    within(dialog).getByRole("combobox", { name: "Agent" }),
-  ).toHaveTextContent("Claude Code");
+    within(dialog).getByRole("radio", { name: /Claude Code/ }),
+  ).toBeChecked();
   click(within(dialog).getByText("Start session"));
   await screen.findByLabelText("Terminal input");
   expect(requests).toStrictEqual([
@@ -3777,8 +3781,8 @@ test("a failed installation can be retried or discovered after installing outsid
   click(create);
   const dialog = await screen.findByRole("dialog", { name: "New session" });
   expect(
-    within(dialog).getByRole("combobox", { name: "Agent" }),
-  ).toHaveTextContent("Antigravity");
+    within(dialog).getByRole("radio", { name: /Antigravity/ }),
+  ).toBeChecked();
 });
 
 test("Check again disappears when the last missing agent is discovered", async () => {
@@ -3855,17 +3859,16 @@ test("rechecking agents requires a new choice if the selected CLI disappears", a
   const create = await findFastControl("button", "New session");
   click(create);
   const dialog = await screen.findByRole("dialog", { name: "New session" });
-  const select = within(dialog).getByRole("combobox", { name: "Agent" });
+  const claude = within(dialog).getByRole("radio", { name: /Claude Code/ });
   const start = within(dialog).getByText("Start session");
-  expect(select).toHaveTextContent("Claude Code");
+  expect(claude).toBeChecked();
   refresh.resolve();
   await waitFor(() => {
     expect(start).toBeDisabled();
   });
-  click(select);
-  const codex = await screen.findByRole("option", { name: "Codex" });
+  const codex = within(dialog).getByRole("radio", { name: /Codex/ });
   click(codex);
-  expect(select).toHaveTextContent("Codex");
+  expect(codex).toBeChecked();
   expect(start).toBeEnabled();
   click(start);
   await screen.findByLabelText("Terminal input");
@@ -3875,6 +3878,161 @@ test("rechecking agents requires a new choice if the selected CLI disappears", a
     agent: "codex",
     cwd: "~",
   });
+});
+
+test("device panel Local agents shows coding agents alongside ended sessions and installs inline from a locked New session dialog", async () => {
+  const deviceId = crypto.randomUUID();
+  mockDevice(deviceId, false, true);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const requests: unknown[] = [];
+  const agents: string[] = ["claude"];
+  const ended = {
+    name: "home",
+    agent: "claude",
+    cwd: "~",
+    state: "ended",
+    resumable: true,
+  };
+  arrangeDesktop({
+    ids: [],
+    requests,
+    agent: true,
+    async agentReply(request, publish) {
+      if (request.type === "list") {
+        await publish({
+          type: "agents",
+          canInstall: true,
+          agents,
+          sessions: [ended],
+        });
+      } else if (
+        request.type === "install" &&
+        "agent" in request &&
+        typeof request.agent === "string"
+      ) {
+        agents.push(request.agent);
+        await publish({
+          type: "installResult",
+          success: true,
+          agents,
+        });
+      } else {
+        await replyToAgent(request, publish);
+      }
+    },
+  });
+  await setupPage({
+    context,
+    path: `/computers?pnl_type=node&pnl_deviceId=${deviceId}`,
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+  });
+  const panel = await screen.findByRole("region", { name: "Build Mac" });
+  await findFastControl("button", "New session", panel);
+  click(await findFastControl("button", "View all", panel));
+  await within(panel).findByText("Ended sessions (1)");
+  await findFastControl("button", "Install Codex", panel);
+  await chooseDeviceTool("New", "New session");
+  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  expect(
+    within(dialog).queryByRole("combobox", { name: "Computer" }),
+  ).toBeNull();
+  expect(within(dialog).getByText("Build Mac")).toBeInTheDocument();
+  const folder = within(dialog).getByLabelText("Working folder");
+  await fill(folder, "/projects/demo");
+  click(await findFastControl("button", "Install Codex", dialog));
+  await waitFor(() => {
+    expect(within(dialog).getByRole("radio", { name: /Codex/ })).toBeChecked();
+  });
+  expect(folder).toHaveValue("/projects/demo");
+  click(await findFastControl("button", "Start session", dialog));
+  await screen.findByLabelText("Terminal input");
+  expect(requests).toContainEqual({
+    type: "start",
+    agent: "codex",
+    name: "demo",
+    cwd: "/projects/demo",
+  });
+});
+
+test("device panel with zero installed CLIs and ended sessions shows Set up agent on Dashboard and keeps New session enabled", async () => {
+  const deviceId = crypto.randomUUID();
+  mockDevice(deviceId, false, true);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const ended = {
+    name: "home",
+    agent: "codex",
+    cwd: "~",
+    state: "ended",
+    resumable: true,
+  };
+  arrangeDesktop({
+    ids: [],
+    requests: [],
+    agent: true,
+    async agentReply(request, publish) {
+      if (request.type === "list") {
+        await publish({
+          type: "agents",
+          canInstall: true,
+          agents: [],
+          sessions: [ended],
+        });
+      }
+    },
+  });
+  await setupPage({
+    context,
+    path: `/computers?pnl_type=node&pnl_deviceId=${deviceId}`,
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+  });
+  const panel = await screen.findByRole("region", { name: "Build Mac" });
+  await within(panel).findByText("No coding agents installed");
+  click(await findFastControl("button", "Set up agent", panel));
+  await within(panel).findByText("Ended sessions (1)");
+  await findFastControl("button", "Install Codex", panel);
+  await chooseDeviceTool("New", "New session");
+  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  await expect(
+    findFastControl("button", "Start session", dialog),
+  ).resolves.toBeDisabled();
+  await findFastControl("button", "Install Claude Code", dialog);
+});
+
+test("Agent sidebar New session preselects the computer open in the device panel", async () => {
+  const first = crypto.randomUUID();
+  const second = crypto.randomUUID();
+  mockDevice(first, false, true, second);
+  context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  arrangeDesktop({
+    ids: [],
+    requests: [],
+    agent: true,
+    agentForHost() {
+      return async (_request, publish) => {
+        await publish({
+          type: "agents",
+          canInstall: true,
+          agents: ["claude"],
+          sessions: [],
+        });
+      };
+    },
+  });
+  await setupPage({
+    context,
+    path: `/?pnl_type=node&pnl_deviceId=${second}`,
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
+  });
+  click(await findFastControl("button", "Device"));
+  click(await findFastControl("button", "New session"));
+  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  await expect(
+    within(dialog).findByRole("combobox", { name: "Computer" }),
+  ).resolves.toHaveTextContent("Desk");
 });
 
 test("older nodes can rediscover a manual installation without sending install requests", async () => {

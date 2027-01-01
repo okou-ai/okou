@@ -1,27 +1,30 @@
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, Laptop, Plus } from "lucide-react";
-import { localAgent } from "@okouai/core/node-tunnel/agent";
+import { Laptop, Plus } from "lucide-react";
 import {
   Button,
-  Card,
   Dialog,
   DialogBody,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Skeleton,
 } from "@okouai/ui";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { agentLauncher } from "../../signals/agent-launcher.ts";
 import {
   agentSearch$,
   catalogHosts,
   searchAgents$,
 } from "../../signals/agent-catalog.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ownedComputerCatalog$ } from "../../signals/remote-device-directory.ts";
-import { AgentChoices, SessionForm, CheckAgents } from "./remote-agent.tsx";
+import { detach, Reason } from "../../signals/utils.ts";
+import { SessionForm, useComputerName } from "./remote-agent.tsx";
 import {
   useDeviceOnline,
   RemoteDeviceLoadError,
@@ -31,7 +34,8 @@ import { ComputerPresenceBadge } from "./computer-identity.tsx";
 
 export function AgentShortcuts() {
   const { t } = useTranslation();
-  const show = useSet(agentLauncher.show$);
+  const open = useSet(agentLauncher.openFromDirectory$);
+  const signal = useGet(pageSignal$);
   return (
     <Button
       variant="quiet"
@@ -41,7 +45,7 @@ export function AgentShortcuts() {
         return $.localAgent.create;
       })}
       onClick={() => {
-        return show(true);
+        detach(open(signal), Reason.DomCallback);
       }}
     >
       <Plus />
@@ -87,7 +91,7 @@ export function AgentEmpty() {
   );
 }
 
-function ComputerRow({
+function ComputerOption({
   target,
 }: {
   readonly target: ReturnType<typeof catalogHosts>[number];
@@ -95,19 +99,10 @@ function ComputerRow({
   const { t } = useTranslation();
   const online = useDeviceOnline(target.connection);
   const offline = online === false;
-  const pick = useSet(agentLauncher.pick$);
-  const signal = useViewSignal();
   return (
-    <Button
-      variant="quiet"
-      className="h-auto w-full justify-start gap-3 py-3 text-start text-foreground"
-      onClick={() => {
-        return pick({ id: target.id, name: target.name }, signal);
-      }}
-      disabled={offline}
-    >
+    <span className="flex w-full min-w-0 items-center gap-2">
       <span className="grid shrink-0">
-        <Laptop className="col-start-1 row-start-1" />
+        <Laptop size={16} className="col-start-1 row-start-1" aria-hidden />
         {online !== null && <ComputerPresenceBadge online={online} />}
       </span>
       <span className="min-w-0 flex-1 truncate">{target.name}</span>
@@ -118,43 +113,102 @@ function ComputerRow({
           })}
         </span>
       )}
-      {!offline && <ChevronRight />}
-    </Button>
+    </span>
   );
 }
-function ComputerPicker() {
+
+function ComputerSelector({ disabled }: { readonly disabled: boolean }) {
+  const { t } = useTranslation();
   const devices = useLastLoadable(ownedComputerCatalog$);
+  const { target } = useGet(agentLauncher.view$);
+  const pick = useSet(agentLauncher.pick$);
+  const signal = useGet(pageSignal$);
   if (devices.state === "loading") {
-    return <Skeleton className="h-12" />;
+    return <Skeleton className="h-9" />;
   }
   if (devices.state === "hasError") {
     return <RemoteDeviceLoadError />;
   }
   const hosts = devices.data.flatMap(catalogHosts);
-  return hosts.length ? (
-    <DialogBody>
-      <Card className="divide-y divide-divider">
-        {hosts.map((host) => {
-          return <ComputerRow key={host.id} target={host} />;
-        })}
-      </Card>
-    </DialogBody>
-  ) : (
-    <AddNodeDialog trigger={<Button variant="neutral" />} />
+  if (!hosts.length) {
+    return <AddNodeDialog trigger={<Button variant="neutral" />} />;
+  }
+  const options = hosts.map((host) => {
+    return {
+      value: host.id,
+      label: host.name,
+    };
+  });
+  const allOffline = hosts.every((host) => {
+    return host.connection.presence === null;
+  });
+  const label = t(($) => {
+    return $.localAgent.computer;
+  });
+  return (
+    <div className="grid gap-1.5 text-sm">
+      <span>{label}</span>
+      <Select
+        items={options}
+        value={target?.id ?? null}
+        disabled={disabled || allOffline}
+        onValueChange={(value) => {
+          const next = hosts.find((host) => {
+            return host.id === value;
+          });
+          if (next && next.id !== target?.id) {
+            pick({ id: next.id, name: next.name }, signal);
+          }
+        }}
+      >
+        <SelectTrigger aria-label={label}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {hosts.map((host) => {
+            return (
+              <SelectItem
+                key={host.id}
+                value={host.id}
+                disabled={host.connection.presence === null}
+              >
+                <ComputerOption target={host} />
+              </SelectItem>
+            );
+          })}
+        </SelectContent>
+      </Select>
+      {allOffline && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {t(($) => {
+            return $.localAgent.noOnlineComputers;
+          })}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function LockedComputer({ deviceId }: { readonly deviceId: string }) {
+  const name = useComputerName(deviceId);
+  if (!name) {
+    return null;
+  }
+  return (
+    <div className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
+      <Laptop size={16} aria-hidden className="shrink-0" />
+      <span className="min-w-0 flex-1 truncate">{name}</span>
+    </div>
   );
 }
 
 function Preparation() {
   const { t } = useTranslation();
-  const { phase, target, canInstall, agents, failed } = useGet(
-    agentLauncher.view$,
-  );
-  const dialog = useGet(agentLauncher.draft$);
-  const setup = useSet(agentLauncher.installOptions$);
+  const { phase, target, failed } = useGet(agentLauncher.view$);
   const pick = useSet(agentLauncher.pick$);
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   if (!target) {
-    return <ComputerPicker />;
+    return null;
   }
   if (phase === "connecting") {
     return (
@@ -190,41 +244,21 @@ function Preparation() {
       </DialogBody>
     );
   }
-  if (!dialog || ("name" in target && !agents.length)) {
-    return canInstall ? (
-      <AgentChoices panel={agentLauncher} />
-    ) : (
-      <DialogBody className="grid gap-3">
-        <p>
-          {t(($) => {
-            return $.localAgent.install;
-          })}
-        </p>
-        <CheckAgents panel={agentLauncher} />
-      </DialogBody>
-    );
-  }
   return (
     <SessionForm
+      key={target.id}
       deviceId={target.id}
-      pending={phase !== "empty"}
+      pending={phase === "pending"}
       failed={failed}
-      onInstall={
-        "name" in target &&
-        canInstall &&
-        agents.length < localAgent.options.length
-          ? () => {
-              setup();
-            }
-          : undefined
-      }
     />
   );
 }
 
 export function AgentLauncher() {
   const { t } = useTranslation();
-  const { open, target, phase, installation } = useGet(agentLauncher.view$);
+  const { open, target, locked, phase, installation } = useGet(
+    agentLauncher.view$,
+  );
   const show = useSet(agentLauncher.show$);
   const busy = phase === "pending" || installation?.status === "pending";
   return (
@@ -252,34 +286,9 @@ export function AgentLauncher() {
               return $.localAgent.create;
             })}
           </DialogTitle>
-          {!target && (
-            <DialogDescription>
-              {t(($) => {
-                return $.localAgent.pickComputer;
-              })}
-            </DialogDescription>
-          )}
+          {locked && target && <LockedComputer deviceId={target.id} />}
         </DialogHeader>
-        {target && "name" in target && (
-          <div className="flex min-w-0 items-center gap-2 border-b border-divider pb-2 text-sm">
-            <Laptop size={16} />
-            <span className="min-w-0 flex-1 truncate font-medium">
-              {target.name}
-            </span>
-            <Button
-              variant="quiet"
-              size="sm"
-              disabled={busy}
-              onClick={() => {
-                return show(true);
-              }}
-            >
-              {t(($) => {
-                return $.localAgent.change;
-              })}
-            </Button>
-          </div>
-        )}
+        {open && !locked && <ComputerSelector disabled={busy} />}
         {open && <Preparation />}
       </DialogContent>
     </Dialog>

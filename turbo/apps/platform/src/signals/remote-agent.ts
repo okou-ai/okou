@@ -179,6 +179,8 @@ export function createAgentPanel(
         id,
         view$: catalog.view$,
         action$,
+        requestInstall$: catalog.requestInstall$,
+        checkAgents$: catalog.checkAgents$,
         agent: agent ?? get(catalog.view$).agents[0],
         cwd: (projectCwd$ && get(projectCwd$)) ?? "~",
       });
@@ -316,18 +318,66 @@ interface AgentReaderSignals {
   clearSelection$: Command<void, ["empty" | "unavailable"]>;
 }
 
-function createAgentReader({
-  createSession$,
-  action$,
+function createInstallCompletion({
   catalog,
-  session$,
-  input,
-  inputId$,
-  attachment$,
+  action$,
+  phase$,
+  createSession$,
+}: Pick<
+  AgentReaderSignals,
+  "catalog" | "action$" | "phase$" | "createSession$"
+>) {
+  return command(
+    ({ get, set }, success: boolean, agents: AgentCatalog["agents"]) => {
+      const installed = set(catalog.finishInstall$, success, agents);
+      if (!installed) {
+        return;
+      }
+      if (get(agentLauncher.open$)) {
+        set(agentLauncher.selectInstalled$, action$, installed);
+      } else if (get(phase$) === "empty") {
+        set(createSession$, installed);
+      }
+    },
+  );
+}
+
+function createCatalogRefresh({
+  catalog,
+  action$,
   phase$,
   attach$,
-  clearSelection$,
-}: AgentReaderSignals) {
+}: Pick<AgentReaderSignals, "catalog" | "action$" | "phase$" | "attach$">) {
+  return command(
+    ({ get, set }, frame: AgentCatalog, latency: number | undefined) => {
+      const wasChecking = get(catalog.view$).checking;
+      set(catalog.refresh$, frame, latency);
+      if (wasChecking && frame.agents.length) {
+        set(agentLauncher.syncDiscovered$, action$, frame.agents[0]);
+      }
+      if (get(phase$) === "connecting") {
+        set(attach$);
+        return true;
+      }
+      return false;
+    },
+  );
+}
+
+function createAgentReader(signals: AgentReaderSignals) {
+  const {
+    action$,
+    catalog,
+    session$,
+    input,
+    inputId$,
+    attachment$,
+    phase$,
+    attach$,
+    clearSelection$,
+  } = signals;
+  const finishInstall$ = createInstallCompletion(signals);
+  const refreshCatalog$ = createCatalogRefresh(signals);
   return command(
     async (
       { get, set },
@@ -365,14 +415,6 @@ function createAgentReader({
         set(attachment$, { id: frame.id, name: frame.name });
         await screen.fit(true);
       }
-      function receiveCatalog(frame: AgentCatalog) {
-        set(catalog.refresh$, frame, latency);
-        if (get(phase$) === "connecting") {
-          set(attach$);
-        } else if (requests.ended(frame, get(phase$), get(session$))) {
-          set(attachment$, null);
-        }
-      }
       async function receive() {
         set(input.send$, { type: "list" });
         while (!signal.aborted) {
@@ -380,18 +422,16 @@ function createAgentReader({
           signal.throwIfAborted();
           switch (frame.type) {
             case "installResult": {
-              const installed = set(
-                catalog.finishInstall$,
-                frame.success,
-                frame.agents,
-              );
-              if (installed && !get(agentLauncher.open$)) {
-                set(createSession$, installed);
-              }
+              set(finishInstall$, frame.success, frame.agents);
               break;
             }
             case "agents": {
-              receiveCatalog(frame);
+              if (
+                !set(refreshCatalog$, frame, latency) &&
+                requests.ended(frame, get(phase$), get(session$))
+              ) {
+                set(attachment$, null);
+              }
               break;
             }
             case "agentStatus": {
@@ -437,7 +477,14 @@ function createAgentReader({
         }
       }
       await Promise.all([
-        set(input.write$, requests.write, screen.resize, signal),
+        set(
+          input.write$,
+          (packet) => {
+            return requests.write(packet);
+          },
+          screen.resize,
+          signal,
+        ),
         receive(),
       ]);
     },

@@ -4,7 +4,11 @@ import {
   type AgentAction,
   type AgentCatalog,
 } from "@okouai/core/node-tunnel/agent";
-import { openCatalogSession$, searchAgents$ } from "./agent-catalog.ts";
+import {
+  catalogHosts,
+  openCatalogSession$,
+  searchAgents$,
+} from "./agent-catalog.ts";
 import {
   createAgentCatalog,
   type Agent,
@@ -13,6 +17,8 @@ import {
 } from "./agent-session.ts";
 import { createDesktopFolderBrowserSignals } from "./okou-page/thread-workspace.ts";
 import { folderBasename } from "./projects/project-path.ts";
+import { ownedComputerCatalog$ } from "./remote-device-directory.ts";
+import { panelSearchParams$ } from "./route.ts";
 import { createTerminalIO, type StreamPhase } from "./terminal-stream.ts";
 import { openDeviceSessionStream$ } from "./device-stream.ts";
 import { detach, Reason, resetSignal } from "./utils.ts";
@@ -53,6 +59,8 @@ interface Preset extends Draft {
   id: string;
   view$: ReturnType<typeof createAgentCatalog>["view$"];
   action$: Command<void, [SessionAction]>;
+  requestInstall$: Command<void, [Agent]>;
+  checkAgents$: Command<void, []>;
 }
 const open$ = state(false);
 const target$ = state<Target | Preset | null>(null);
@@ -62,14 +70,28 @@ const phase$ = state<AgentPhase>("connecting");
 const data$ = state<AgentCatalog>({ agents: [], sessions: [] });
 const input = createTerminalIO<AgentAction>();
 const catalog = createAgentCatalog(data$, phase$, input);
-const createSession$ = command(({ get, set }, agent?: Agent) => {
-  set(open$, true);
-  set(failed$, false);
-  const installed = agent ?? get(data$).agents[0];
-  set(draft$, installed ? { agent: installed, cwd: "" } : null);
-});
 const pending$ = state<string | null>(null);
 const failed$ = state(false);
+
+const syncDraftAfterCatalog$ = command(
+  (
+    { get, set },
+    agents: AgentCatalog["agents"],
+    first: boolean,
+    checking: boolean,
+  ) => {
+    set(phase$, "empty");
+    if (!get(open$)) {
+      return;
+    }
+    const current = get(draft$);
+    if (first || !current) {
+      set(draft$, { agent: agents[0], cwd: current?.cwd ?? "" });
+    } else if (checking && !current.agent && agents.length) {
+      set(draft$, { agent: agents[0], cwd: current.cwd });
+    }
+  },
+);
 
 const reset$ = command(({ set }, phase: StreamPhase) => {
   set(phase$, phase);
@@ -139,15 +161,7 @@ const receive$ = command(
               set(pending$, null);
             }
             const first = get(phase$) === "connecting";
-            set(phase$, "empty");
-            if (
-              (first || checking) &&
-              get(open$) &&
-              frame.agents.length &&
-              !get(draft$)
-            ) {
-              set(createSession$);
-            }
+            set(syncDraftAfterCatalog$, frame.agents, first, checking);
             break;
           }
           case "installResult": {
@@ -156,8 +170,9 @@ const receive$ = command(
               frame.success,
               frame.agents,
             );
-            if (installed && !get(draft$)) {
-              set(createSession$, installed);
+            if (installed) {
+              const current = get(draft$);
+              set(draft$, { agent: installed, cwd: current?.cwd ?? "" });
             }
             break;
           }
@@ -224,6 +239,38 @@ const action$ = command(({ get, set }, action: SessionAction) => {
   set(input.send$, action);
 });
 
+const pick$ = command(({ set }, target: Target, signal: AbortSignal) => {
+  set(target$, target);
+  const owner = set(resetStream$, signal);
+  detach(set(receive$, target.id, owner), Reason.Daemon, "agent launcher");
+});
+
+const openFromDirectory$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    set(show$, true);
+    const owner = set(resetStream$, signal);
+    const devices = await get(ownedComputerCatalog$);
+    signal.throwIfAborted();
+    owner.throwIfAborted();
+    const available = devices.flatMap(catalogHosts).filter((host) => {
+      return host.connection.presence !== null;
+    });
+    if (!available.length) {
+      return;
+    }
+    const params = get(panelSearchParams$);
+    const activeId =
+      params.get("pnl_type") === "node" ? params.get("pnl_deviceId") : null;
+    const preferred =
+      (activeId &&
+        available.find((host) => {
+          return host.id === activeId;
+        })) ||
+      available[0];
+    set(pick$, { id: preferred.id, name: preferred.name }, signal);
+  },
+);
+
 const view$ = computed((get) => {
   const target = get(target$);
   const preset = target && "view$" in target ? target : null;
@@ -231,6 +278,7 @@ const view$ = computed((get) => {
     ...get(preset?.view$ ?? catalog.view$),
     phase: preset ? ("empty" as const) : get(phase$),
     target,
+    locked: Boolean(preset),
     open: get(open$),
     failed: !preset && get(failed$),
     name: undefined,
@@ -240,7 +288,7 @@ const view$ = computed((get) => {
 export const agentLauncher = Object.freeze({
   action$,
   show$,
-  createSession$,
+  openFromDirectory$,
   open$: computed((get) => {
     return get(open$);
   }),
@@ -250,6 +298,26 @@ export const agentLauncher = Object.freeze({
       set(show$, false);
     }
   }),
+  selectInstalled$: command(
+    ({ get, set }, source: Command<void, [SessionAction]>, agent: Agent) => {
+      const target = get(target$);
+      if (target && "action$" in target && target.action$ === source) {
+        const current = get(draft$);
+        set(draft$, { agent, cwd: current?.cwd ?? "" });
+      }
+    },
+  ),
+  syncDiscovered$: command(
+    ({ get, set }, source: Command<void, [SessionAction]>, agent: Agent) => {
+      const target = get(target$);
+      if (target && "action$" in target && target.action$ === source) {
+        const current = get(draft$);
+        if (current && !current.agent) {
+          set(draft$, { agent, cwd: current.cwd });
+        }
+      }
+    },
+  ),
   folderBrowser,
   draft$: computed((get) => {
     return get(draft$);
@@ -259,10 +327,6 @@ export const agentLauncher = Object.freeze({
     if (draft) {
       set(draft$, { ...draft, agent });
     }
-  }),
-  installOptions$: command(({ set }) => {
-    set(folderBrowser.reset$);
-    set(draft$, null);
   }),
   defaultName$: computed((get) => {
     const draft = get(draft$);
@@ -289,18 +353,28 @@ export const agentLauncher = Object.freeze({
       set(folderBrowser.reset$);
     }
   }),
-  requestInstall$: catalog.requestInstall$,
-  checkAgents$: catalog.checkAgents$,
+  requestInstall$: command(({ get, set }, agent: Agent) => {
+    const target = get(target$);
+    if (target && "requestInstall$" in target) {
+      set(target.requestInstall$, agent);
+      return;
+    }
+    set(catalog.requestInstall$, agent);
+  }),
+  checkAgents$: command(({ get, set }) => {
+    const target = get(target$);
+    if (target && "checkAgents$" in target) {
+      set(target.checkAgents$);
+      return;
+    }
+    set(catalog.checkAgents$);
+  }),
   view$,
   closeDirectory$: command(({ get, set }) => {
     const target = get(target$);
-    if (!target || "name" in target) {
+    if (!target || !("action$" in target)) {
       set(show$, false);
     }
   }),
-  pick$: command(({ set }, target: Target, signal: AbortSignal) => {
-    set(target$, target);
-    const owner = set(resetStream$, signal);
-    detach(set(receive$, target.id, owner), Reason.Daemon, "agent launcher");
-  }),
+  pick$,
 });

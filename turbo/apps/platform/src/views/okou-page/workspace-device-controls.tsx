@@ -278,7 +278,6 @@ function CreateMenu({
   const select = useSet(nodePanel.select$);
   const createTerminal = useSet(nodePanel.newTerminal$);
   const createAgent = useSet(nodePanel.agent.createSession$);
-  const { agents } = useGet(nodePanel.agent.view$);
   const canNewDesktop = !!desktop && !connected && tool !== "desktop";
   if (!terminal && !canNewDesktop && !agent) {
     return null;
@@ -326,13 +325,8 @@ function CreateMenu({
           )}
           {agent && (
             <DropdownMenuItem
-              disabled={tool === "agent" && agents.length === 0}
               onClick={() => {
-                if (agents.length > 0) {
-                  createAgent();
-                } else {
-                  select("agent");
-                }
+                createAgent();
               }}
             >
               <Bot />
