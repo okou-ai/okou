@@ -206,7 +206,11 @@ const openDirectory$ = command(async ({ get, set }, signal: AbortSignal) => {
     directory: stored,
     favorites,
   });
-  set(reconcileDirectory$);
+  // Cold storage must hydrate immediately without waiting for realtime; warm
+  // caches let the post-attach reconcile perform the single delta sync.
+  if (!stored || favorites === undefined) {
+    set(reconcileDirectory$);
+  }
 });
 
 export const runArtifactDirectory$ = command(
@@ -231,6 +235,14 @@ export const runArtifactDirectory$ = command(
     if (!get(activeDirectoryId$)) {
       return;
     }
+    let subscribed = false;
+    using _fallback = {
+      [Symbol.dispose]() {
+        if (!subscribed && !signal.aborted) {
+          set(reconcileDirectory$);
+        }
+      },
+    };
     // Reconcile also covers online and visibility changes before Ably attaches.
     await set(
       waitAblyInvalidationLoopUntil$,
@@ -239,6 +251,11 @@ export const runArtifactDirectory$ = command(
         topic: artifactChangedTopic,
         invalidations: [reconcileDirectory$],
         reconcile: true,
+        options: {
+          onSubscribed() {
+            subscribed = true;
+          },
+        },
       },
       signal,
     );
