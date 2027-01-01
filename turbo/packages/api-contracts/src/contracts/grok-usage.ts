@@ -15,10 +15,13 @@ const percent = number().min(0).max(100);
 // `grok usage --json` result describes the account's included allowance.
 export const grokUsageReportSchema = object({
   status: literal("ok"),
-  plan: string().trim().min(1).max(32).nullish(),
+  plan: string().trim().min(1).nullish(),
   period: period.nullish(),
   usedPercent: percent.nullish(),
-  resetsAt: iso.datetime().nullish(),
+  resetsAt: iso
+    .datetime({ offset: true })
+    .regex(/(?:Z|\+00:00)$/u)
+    .nullish(),
 })
   .transform((report) => {
     return {

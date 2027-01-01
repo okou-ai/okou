@@ -59,12 +59,15 @@ describe("Grok account usage", () => {
   });
 
   it("removes exhausted monthly usage from the live window exactly at reset", () => {
+    const plan = "Professional subscription (annual billing)";
     const report = grokUsageReportSchema.parse({
       status: "ok",
+      plan,
       period: "monthly",
       usedPercent: 100,
-      resetsAt: "2026-07-01T00:00:00Z",
+      resetsAt: "2026-07-01T00:00:00+00:00",
     });
+    expect(report.planType).toBe(plan);
     const reset = Date.parse("2026-07-01T00:00:00Z");
     const observation = { ...report, observedAt };
     const exhausted = {
@@ -121,6 +124,7 @@ describe("Grok account usage", () => {
       { status: "ok", usedPercent: 101 },
       { status: "ok", period: "daily" },
       { status: "ok", resetsAt: "2026-06-08" },
+      { status: "ok", resetsAt: "2026-06-08T00:00:00+08:00" },
     ]) {
       expect(grokUsageReportSchema.safeParse(input).success).toBe(false);
     }
