@@ -2702,7 +2702,7 @@ test("Home discovers the first and last Agent sessions without listing all devic
     },
   });
   await findFastControl("button", "Choose a folder");
-  click(await findFastControl("button", "Agent"));
+  click(await findFastControl("button", "Device"));
   await waitFor(() => {
     expect(
       context.mocks.ably.hasSubscription("localAgentHostsChanged"),
@@ -2731,7 +2731,7 @@ test("A computer's tab follows its agent while another item is open", async () =
   await setupPage({
     context,
     path:
-      path + "?sb_type=agents&pnl_type=node&pnl_tool=agent&pnl_deviceId=" + id,
+      path + "?sb_type=devices&pnl_type=node&pnl_tool=agent&pnl_deviceId=" + id,
     featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
   });
   const panel = await screen.findByTestId("chat-thread-sidebar-pane");
@@ -2789,7 +2789,7 @@ async function openAgentSidebar() {
     path: "/",
     featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
   });
-  click(await findFastControl("button", "Agent"));
+  click(await findFastControl("button", "Device"));
 }
 
 test("only the returning computer restarts its Agent list and removal releases Presence", async () => {
@@ -3163,7 +3163,7 @@ test("Agent sidebar isolates folders across computers and keeps a rejected launc
   expect(start).toBeEnabled();
   click(await findFastControl("button", "Cancel", dialog));
   await findFastControl("button", "New session");
-  expect(new URLSearchParams(location.search).get("sb_type")).toBe("agents");
+  expect(new URLSearchParams(location.search).get("sb_type")).toBe("devices");
 });
 
 test("Agent sidebar separates ended history from search and restores on the original computer", async () => {
@@ -3227,8 +3227,8 @@ test("Agent switches between filtered live sessions and retires only the device 
     path: "/",
     featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
   });
-  click(await findFastControl("button", "Agent"));
-  const tab = await findFastControl("button", "Agent");
+  click(await findFastControl("button", "Device"));
+  const tab = await findFastControl("button", "Device");
   expect(tab).toHaveAttribute("aria-keyshortcuts", "Alt+2");
   const search = await screen.findByPlaceholderText("Search sessions");
   await findFastControl("button", "Review");
@@ -3316,7 +3316,7 @@ test("opening home-2 on the dashboard then in the sidebar keeps the same viewer"
   });
   await setupPage({
     context,
-    path: `/?sb_type=agents&pnl_type=node&pnl_deviceId=${id}`,
+    path: `/?sb_type=devices&pnl_type=node&pnl_deviceId=${id}`,
     featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
   });
   const panel = await screen.findByTestId("chat-thread-sidebar-pane");
@@ -3362,7 +3362,7 @@ test("the Agent sidebar waits for verification before subscribing to an active c
     path: "/",
     featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
   });
-  click(await findFastControl("button", "Agent"));
+  click(await findFastControl("button", "Device"));
   await findFastControl("button", /Build Mac.*Verify identity/);
   expect(requests).toStrictEqual([]);
 });

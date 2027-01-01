@@ -149,6 +149,7 @@
       },
       "recents": "Letzte Chats",
       "recentsEmpty": "Keine aktuellen Chats",
+      "resizeAgents": "Höhe des Agent-Bereichs ändern",
       "resizeChatList": "Größe der Chatliste ändern",
       "resizeRecents": "Höhe der zuletzt geöffneten Chats ändern",
       "searchWorkspace": "Arbeitsbereich durchsuchen",
@@ -4802,7 +4803,6 @@
     "check": "Erneut prüfen",
     "choose": "Wähle einen Agenten für {{computer}} aus.",
     "confirm": "{{name}} auf diesem Computer beenden? Laufende Aufgaben werden unterbrochen.",
-    "connectHint": "Verbinde einen Computer, um dort einen Coding-Agenten zu starten.",
     "create": "Neue Sitzung",
     "cwd": "Arbeitsordner",
     "done": "Bereit",
@@ -4847,9 +4847,7 @@
     "start": "Sitzung starten",
     "title": "Agent",
     "unavailable": "Sitzung konnte nicht geöffnet werden. Prüfe das Agent-Menü vor einem erneuten Versuch.",
-    "working": "In Arbeit",
-    "workOnFiles": "Lokale Dateien bearbeiten",
-    "workOnFilesHint": "Prüfe und bearbeite mit Codex oder Claude Code Dateien auf deinem Computer."
+    "working": "In Arbeit"
   },
   "markdown": {
     "tableExport": {

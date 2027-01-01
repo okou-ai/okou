@@ -149,6 +149,7 @@
       },
       "recents": "최근 채팅",
       "recentsEmpty": "최근 채팅이 없습니다",
+      "resizeAgents": "에이전트 영역 높이 조절",
       "resizeChatList": "채팅 목록 크기 조절",
       "resizeRecents": "최근 채팅 영역 높이 조절",
       "searchWorkspace": "워크스페이스 검색",
@@ -4785,7 +4786,6 @@
     "check": "다시 확인",
     "choose": "{{computer}}에서 사용할 에이전트를 선택하세요.",
     "confirm": "이 컴퓨터에서 {{name}} 세션을 종료할까요? 진행 중인 작업이 중단됩니다.",
-    "connectHint": "코딩 에이전트를 실행할 컴퓨터를 연결하세요.",
     "create": "새 세션",
     "cwd": "작업 폴더",
     "done": "준비됨",
@@ -4830,9 +4830,7 @@
     "start": "세션 시작",
     "title": "에이전트",
     "unavailable": "세션을 열 수 없습니다. 다시 시도하기 전에 에이전트 메뉴를 확인하세요.",
-    "working": "작업 중",
-    "workOnFiles": "로컬 파일 작업",
-    "workOnFilesHint": "Codex 또는 Claude Code로 컴퓨터의 파일을 검토하고 편집하세요."
+    "working": "작업 중"
   },
   "markdown": {
     "tableExport": {

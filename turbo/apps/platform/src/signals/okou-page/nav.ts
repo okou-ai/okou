@@ -62,10 +62,7 @@ export const sidebarNavigationTarget$ = computed((get) => {
   if (!get(desktopChatList$)) {
     return null;
   }
-  return section === "chats" ||
-    section === "agents" ||
-    section === "devices" ||
-    section === "artifacts"
+  return section === "chats" || section === "devices" || section === "artifacts"
     ? section
     : null;
 });

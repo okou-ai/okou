@@ -149,6 +149,7 @@
       },
       "recents": "Recents",
       "recentsEmpty": "No recent chats",
+      "resizeAgents": "Resize agents",
       "resizeChatList": "Resize chat list",
       "resizeRecents": "Resize recents",
       "searchWorkspace": "Search workspace",
@@ -4802,7 +4803,6 @@
     "check": "Check again",
     "choose": "Choose an agent for {{computer}}.",
     "confirm": "Stop {{name}} on this computer? This will interrupt any work in progress.",
-    "connectHint": "Connect a computer to run a coding agent on it.",
     "create": "New session",
     "cwd": "Working folder",
     "done": "Ready",
@@ -4847,9 +4847,7 @@
     "start": "Start session",
     "title": "Agent",
     "unavailable": "Couldn’t open this session. Check the Agent menu before trying again.",
-    "working": "Working",
-    "workOnFiles": "Work on local files",
-    "workOnFilesHint": "Use Codex or Claude Code to review and edit files on your computer."
+    "working": "Working"
   },
   "markdown": {
     "tableExport": {

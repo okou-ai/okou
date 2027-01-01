@@ -149,6 +149,7 @@
       },
       "recents": "Terbaru",
       "recentsEmpty": "Belum ada obrolan terbaru",
+      "resizeAgents": "Ubah tinggi area agen",
       "resizeChatList": "Ubah ukuran daftar chat",
       "resizeRecents": "Ubah tinggi obrolan terbaru",
       "searchWorkspace": "Cari ruang kerja",
@@ -4785,7 +4786,6 @@
     "check": "Periksa lagi",
     "choose": "Pilih agen untuk {{computer}}.",
     "confirm": "Akhiri {{name}} di komputer ini? Tugas yang sedang berjalan akan terhenti.",
-    "connectHint": "Hubungkan komputer untuk menjalankan agen pemrograman.",
     "create": "Sesi baru",
     "cwd": "Folder kerja",
     "done": "Siap",
@@ -4830,9 +4830,7 @@
     "start": "Mulai sesi",
     "title": "Agen",
     "unavailable": "Sesi tidak dapat dibuka. Periksa menu Agen sebelum mencoba lagi.",
-    "working": "Bekerja",
-    "workOnFiles": "Kerjakan file lokal",
-    "workOnFilesHint": "Gunakan Codex atau Claude Code untuk meninjau dan mengedit file di komputer Anda."
+    "working": "Bekerja"
   },
   "markdown": {
     "tableExport": {
