@@ -278,7 +278,7 @@ export function SettingsSearch({
       filteredItems={results.map((result) => {
         return result.key;
       })}
-      autoHighlight
+      autoHighlight="always"
       loopFocus
       value={value}
       onValueChange={(next, details) => {

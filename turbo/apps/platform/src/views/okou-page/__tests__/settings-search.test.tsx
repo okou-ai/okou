@@ -118,7 +118,7 @@ test.each([
     list: { subscriptions: [antigravityAccount()] },
   },
 ])(
-  "Enter opens an existing $title account returned after the search when additions are off",
+  "Enter opens an existing $title account after returning to a late search result",
   async ({ title, term, identity, list }) => {
     const accounts = context.mocks.deferred<void>();
     context.mocks.api(
@@ -135,14 +135,43 @@ test.each([
     });
     const results = within(settings);
     await fill(search, term);
+    search.blur();
     accounts.resolve();
     await results.findByRole("option", { name: /^Use more models/u });
+    expect(search).not.toHaveFocus();
+    search.focus();
     await userEvent.keyboard("{Enter}");
     const card = within(await results.findByRole("region", { name: title }));
     expect(card.getByText(identity)).toBeInTheDocument();
     expect(card.queryByText("Connect account")).toBeNull();
   },
 );
+
+test("Enter opens a Grok result that disappeared and returned without editing the query", async () => {
+  let linked = true;
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    return respond(200, {
+      subscriptions: [],
+      ...(linked ? { grokAccounts: [grokAccount] } : {}),
+    });
+  });
+  const { settings, search } = await openSettings("preference", {
+    [FeatureSwitchKey.GrokSubscription]: false,
+  });
+  const results = within(settings);
+  const match = { name: /^Use more models/u };
+  await fill(search, "grok");
+  await results.findByRole("option", match);
+  linked = false;
+  context.mocks.ably.trigger("runModelsChanged");
+  await results.findByText("No results found");
+  linked = true;
+  context.mocks.ably.trigger("runModelsChanged");
+  await results.findByRole("option", match);
+  await userEvent.keyboard("{Enter}");
+  const card = await results.findByRole("region", { name: "Grok" });
+  expect(within(card).getByText(grokAccount.label)).toBeInTheDocument();
+});
 
 test("A member never finds a setting that only administrators have", async () => {
   context.mocks.data.org({ role: "member" });
