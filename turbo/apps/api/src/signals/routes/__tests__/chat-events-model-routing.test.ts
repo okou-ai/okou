@@ -204,14 +204,17 @@ describe("CHAT-02: model-first routing", () => {
     }
   });
 
-  it("acknowledges a first send retried after its default no longer supports the requested tier", async () => {
+  it("only acknowledges the committed first send before and after a default model change", async () => {
     const fixture = createChatEventsFixture(context);
     const { actor } = await setupEntitledClaudeActor(fixture);
     await fixture.connectCodexSubscription(actor);
     await fixture.api.updateUserModelPreference(actor, "gpt-6-astra");
     const clientThreadId = randomUUID();
     const clientEventId = randomUUID();
-    const send = (eventId?: string) => {
+    const send = (
+      eventId?: string,
+      prompt = "Use my default with Ultrafast",
+    ) => {
       signIn(actor);
       return setupApp({ context, routes: chatEventsRoutes })(
         chatEventsContract,
@@ -220,29 +223,62 @@ describe("CHAT-02: model-first routing", () => {
         body: {
           clientThreadId,
           clientEventId: eventId,
-          prompt: "Use my default with Ultrafast",
+          prompt,
           runOptions: { codexServiceTier: "ultrafast" },
           hasTextContent: true,
           userMessage: {
             version: 1,
-            parts: [{ type: "text", text: "Use my default with Ultrafast" }],
+            parts: [{ type: "text", text: prompt }],
           },
         },
       });
     };
     const sent = await accept(send(clientEventId), [201]);
+    const otherEventId = randomUUID();
+    const collision = await accept(send(otherEventId, "A new message"), [400]);
+    expect(collision.body.error.message).toBe(
+      "Client thread id is already in use",
+    );
+    expect((await accept(send(clientEventId), [201])).body).toStrictEqual(
+      sent.body,
+    );
     await fixture.api.updateUserModelPreference(actor, "claude-sonnet-5-5");
     const retried = await accept(send(clientEventId), [201]);
     expect(retried.body).toStrictEqual(sent.body);
     const threadRetry = await accept(send(), [201]);
     expect(threadRetry.body).toStrictEqual(sent.body);
-    await accept(send(randomUUID()), [400]);
+    await accept(send(otherEventId, "A new message"), [400]);
     const history = await fixture.chat.listThreadEvents(actor, clientThreadId);
     expect(
       history.events.filter((event) => {
         return event.eventType === "input.prompt" && !event.revokesEventId;
       }),
     ).toHaveLength(1);
+  });
+
+  it("keeps first-send receipts scoped to the owner and the original thread", async () => {
+    const fixture = createChatEventsFixture(context);
+    const owner = fixture.bdd.user();
+    const peer = fixture.bdd.user({ orgId: owner.orgId });
+    const input = {
+      clientThreadId: randomUUID(),
+      clientEventId: randomUUID(),
+      prompt: "Start a chat",
+      model: null,
+    };
+    await fixture.chat.requestSendEvent(owner, input, [201]);
+    await fixture.chat.requestSendEvent(peer, input, [404]);
+
+    const otherThreadId = randomUUID();
+    const conflict = await fixture.chat.requestSendEvent(
+      owner,
+      { ...input, clientThreadId: otherThreadId },
+      [409],
+    );
+    expect(conflict.body).toMatchObject({
+      error: { message: "clientEventId is already in use" },
+    });
+    await fixture.chat.requestReadThread(owner, otherThreadId, [404]);
   });
 
   it("captures a retired model's effort on its successor for the new thread and run", async () => {

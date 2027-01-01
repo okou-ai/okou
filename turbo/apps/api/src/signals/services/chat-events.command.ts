@@ -305,17 +305,6 @@ function appendEventSuccess(row: {
     syncThroughSeqId: row.seqId,
   };
 }
-type ClientEventIdResolution =
-  | {
-      readonly kind: "available";
-    }
-  | {
-      readonly kind: "accepted";
-      readonly createdAt: Date;
-    }
-  | {
-      readonly kind: "conflict";
-    };
 const INSUFFICIENT_CREDITS_MARKER = "insufficient_credits";
 function forbidden(message: string) {
   return {
@@ -565,63 +554,45 @@ function invalidGenerationTemplateSelection(
   }
   return undefined;
 }
-const resolveClientEventId$ = command(
+// A client event ID identifies one prompt. Only first sends without an
+// event ID use the owned thread's earliest input as their receipt.
+const readOwnedChatInput$ = command(
   async (
     { get },
     params: {
-      readonly clientEventId: string;
       readonly orgId: string;
-      readonly threadId: string;
       readonly userId: string;
+      readonly threadId: string;
+      readonly clientEventId: string | undefined;
     },
     signal: AbortSignal,
-  ): Promise<ClientEventIdResolution> => {
-    const db = get(db$);
-    const [row] = await db
-      .select({
-        chatThreadId: chatEvents.chatThreadId,
-        threadUserId: chatThreads.userId,
-        eventType: chatEvents.eventType,
-        eventCreatedAt: chatEvents.createdAt,
-      })
-      .from(chatEvents)
-      .innerJoin(chatThreads, eq(chatThreads.id, chatEvents.chatThreadId))
+  ) => {
+    const [thread] = await get(db$)
+      .select({ createdAt: chatEvents.createdAt })
+      .from(chatThreads)
+      .leftJoin(
+        chatEvents,
+        and(
+          eq(chatEvents.chatThreadId, chatThreads.id),
+          chatEventTypeIn(["input.prompt"]),
+          params.clientEventId === undefined
+            ? isNull(chatEvents.revokesEventId)
+            : eq(chatEvents.id, params.clientEventId),
+        ),
+      )
       .where(
         and(
-          eq(chatEvents.id, params.clientEventId),
+          eq(chatThreads.id, params.threadId),
+          eq(chatThreads.userId, params.userId),
           chatThreadOrganizationCondition(params.orgId),
         ),
       )
+      .orderBy(asc(chatEvents.seqId))
       .limit(1);
     signal.throwIfAborted();
-    if (!row) {
-      return { kind: "available" };
-    }
-    if (
-      row.chatThreadId !== params.threadId ||
-      row.threadUserId !== params.userId ||
-      row.eventType !== "input.prompt"
-    ) {
-      return { kind: "conflict" };
-    }
-    return { kind: "accepted", createdAt: row.eventCreatedAt };
+    return thread;
   },
 );
-function clientEventIdResolutionResponse(
-  resolution: ClientEventIdResolution,
-  threadId: string,
-):
-  | CreatedChatEventResponse
-  | ReturnType<typeof duplicateClientEventIdResponse>
-  | undefined {
-  if (resolution.kind === "available") {
-    return undefined;
-  }
-  if (resolution.kind === "conflict") {
-    return duplicateClientEventIdResponse();
-  }
-  return acceptedSendResponse(threadId, resolution.createdAt, true);
-}
 // MCP returns the accepted input identity, including on retries. A duplicate
 // Web send can also acknowledge a collision with another kind of event.
 export const readAcceptedChatInputReceipt$ = command(
@@ -632,15 +603,14 @@ export const readAcceptedChatInputReceipt$ = command(
     signal: AbortSignal,
   ) => {
     const { orgId, userId } = get(organizationAuthContext$);
-    const resolution = await set(
-      resolveClientEventId$,
+    const input = await set(
+      readOwnedChatInput$,
       { orgId, userId, threadId, clientEventId },
       signal,
     );
-    return (
-      clientEventIdResolutionResponse(resolution, threadId) ??
-      duplicateClientEventIdResponse()
-    );
+    return input?.createdAt
+      ? acceptedSendResponse(threadId, input.createdAt, true)
+      : duplicateClientEventIdResponse();
   },
 );
 function isCancelResult(value: unknown): value is CancelRunResult {
@@ -1171,39 +1141,6 @@ class NewThreadSendCollision extends Error {
   }
 }
 
-// A first send without a client event ID is identified by the owned thread.
-const readFirstThreadInput$ = command(
-  async (
-    { get },
-    args: NormalSendArgs,
-    threadId: string,
-    signal: AbortSignal,
-  ) => {
-    const [thread] = await get(db$)
-      .select({ createdAt: chatEvents.createdAt })
-      .from(chatThreads)
-      .leftJoin(
-        chatEvents,
-        and(
-          eq(chatEvents.chatThreadId, chatThreads.id),
-          chatEventTypeIn(["input.prompt"]),
-          isNull(chatEvents.revokesEventId),
-        ),
-      )
-      .where(
-        and(
-          eq(chatThreads.id, threadId),
-          eq(chatThreads.userId, args.userId),
-          chatThreadOrganizationCondition(args.orgId),
-        ),
-      )
-      .orderBy(asc(chatEvents.seqId))
-      .limit(1);
-    signal.throwIfAborted();
-    return thread;
-  },
-);
-
 const resolveNewThreadSendCollision$ = command(
   async (
     { set },
@@ -1212,45 +1149,30 @@ const resolveNewThreadSendCollision$ = command(
     collision: "thread" | "input",
     signal: AbortSignal,
   ): Promise<CreatedChatEventResponse | NormalSendFailure> => {
-    if (args.body.clientEventId !== undefined) {
-      const prior = clientEventIdResolutionResponse(
-        await set(
-          resolveClientEventId$,
-          {
-            clientEventId: args.body.clientEventId,
-            orgId: args.orgId,
-            threadId: thread.threadId,
-            userId: args.userId,
-          },
-          signal,
-        ),
-        thread.threadId,
-      );
-      if (prior) {
-        return prior;
-      }
-    }
     if (collision === "input") {
       return duplicateClientEventIdResponse();
     }
-    const firstInput = await set(
-      readFirstThreadInput$,
-      args,
-      thread.threadId,
+    const input = await set(
+      readOwnedChatInput$,
+      {
+        orgId: args.orgId,
+        userId: args.userId,
+        threadId: thread.threadId,
+        clientEventId: args.body.clientEventId,
+      },
       signal,
     );
-    if (!firstInput) {
+    if (!input) {
       return notFound("Chat thread not found");
     }
-    if (!firstInput.createdAt) {
-      return badRequestMessage("Client thread id is already in use");
-    }
-    return acceptedSendResponse(thread.threadId, firstInput.createdAt, true);
+    return input.createdAt
+      ? acceptedSendResponse(thread.threadId, input.createdAt, true)
+      : badRequestMessage("Client thread id is already in use");
   },
 );
 
-// A retry can fail today's model checks after the original input committed.
-// Resolve only a matching receipt, after authorization and off the success path.
+// Model access can change after an input commits. Project destinations
+// already check their own first-input receipt before model validation.
 const resolveRejectedModelSend$ = command(
   async (
     { set },
@@ -1260,26 +1182,20 @@ const resolveRejectedModelSend$ = command(
   ) => {
     const { threadId, clientThreadId, clientEventId } = args.body;
     const id = threadId ?? clientThreadId;
-    // Project destinations have a stricter, separate first-input receipt.
-    if (!id || args.firstInputDestination) {
+    if (
+      !id ||
+      args.firstInputDestination ||
+      (threadId !== undefined && clientEventId === undefined)
+    ) {
       return rejection;
     }
-    if (clientEventId !== undefined) {
-      const prior = await set(
-        resolveClientEventId$,
-        { orgId: args.orgId, userId: args.userId, threadId: id, clientEventId },
-        signal,
-      );
-      return prior.kind === "accepted"
-        ? acceptedSendResponse(id, prior.createdAt, true)
-        : rejection;
-    }
-    if (threadId !== undefined) {
-      return rejection;
-    }
-    const first = await set(readFirstThreadInput$, args, id, signal);
-    return first?.createdAt
-      ? acceptedSendResponse(id, first.createdAt, true)
+    const input = await set(
+      readOwnedChatInput$,
+      { orgId: args.orgId, userId: args.userId, threadId: id, clientEventId },
+      signal,
+    );
+    return input?.createdAt
+      ? acceptedSendResponse(id, input.createdAt, true)
       : rejection;
   },
 );
