@@ -2672,6 +2672,7 @@ test("Home discovers the first and last Agent sessions without listing all devic
   setActive([]);
   let directoryReads = 0;
   let syncReads = 0;
+  let sharedReads = 0;
   let computerChecks = 0;
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     directoryReads++;
@@ -2680,6 +2681,10 @@ test("Home discovers the first and last Agent sessions without listing all devic
   mockDeviceDirectory(context, () => {
     syncReads++;
     return { devices: [] };
+  });
+  context.mocks.api(remoteDevicesContract.shared, ({ respond }) => {
+    sharedReads++;
+    return respond(200, { devices: [] });
   });
   context.mocks.api(
     remoteDevicesContract.hasPersonalComputer,
@@ -2719,6 +2724,7 @@ test("Home discovers the first and last Agent sessions without listing all devic
   expect(computerChecks).toBe(initialChecks);
   expect(directoryReads).toBe(0);
   expect(syncReads).toBe(1);
+  expect(sharedReads).toBe(1);
 });
 
 test("A computer's tab follows its agent while another item is open", async () => {
