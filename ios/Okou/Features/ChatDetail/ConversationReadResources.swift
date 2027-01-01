@@ -15,14 +15,12 @@ final class ConversationReadResources {
   private let reload: Command<Void, Void>
   private let sync: ChatSync
   private let threadID: String
-  private let sleep: @Sendable (Duration) async throws -> Void
   private let didFail: @MainActor (Error) -> Void
   private var historyTask: Task<ChatHistory, Error>?
   private var closed = false
 
   init(
     sync: ChatSync, threadID: String, graph: CCState.Store,
-    sleep: @escaping @Sendable (Duration) async throws -> Void,
     didFail: @escaping @MainActor (Error) -> Void,
     lifecycleTasks: LifecycleTasks? = nil
   ) {
@@ -30,7 +28,6 @@ final class ConversationReadResources {
     store = graph
     self.sync = sync
     self.threadID = threadID
-    self.sleep = sleep
     self.didFail = didFail
     let revision = revision
     let lifetime = lifetime
@@ -47,8 +44,8 @@ final class ConversationReadResources {
       guard let self, !closed, try get(lifetime) else { throw CancellationError() }
       _ = try get(revision)
       let signal = options.signal
-      let task = Task<ChatHistory, Error> { @MainActor [sync, threadID, sleep] in
-        let value = try await ChatReadRecovery.read("chat history", sleep: sleep) {
+      let task = Task<ChatHistory, Error> { @MainActor [sync, threadID] in
+        let value = try await ChatRead.perform("chat history") {
           try await sync.eventHistory(threadID: threadID)
         }
         try Task.checkCancellation()
@@ -62,7 +59,7 @@ final class ConversationReadResources {
     }
   }
 
-  /// Semantic refresh/realtime/foreground entry points request a new cycle. Merely
+  /// Explicit refreshes and realtime invalidations request a new cycle. Merely
   /// hiding a detail or cancelling a UI waiter does not invalidate resident reads.
   /// The caller cancels only this cycle's original Task, never a replacement cycle's request.
   func refresh() throws -> Task<ChatHistory, Error> {
@@ -80,7 +77,7 @@ final class ConversationReadResources {
 
   /// A missing history subresource does not prove the chat is gone; only its parent read can.
   func confirmThreadAvailable() async throws {
-    try await ChatReadRecovery.read("chat availability", sleep: sleep) {
+    try await ChatRead.perform("chat availability") {
       try await sync.confirmThreadAvailable(threadID: threadID)
     }
   }

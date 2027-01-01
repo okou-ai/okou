@@ -224,6 +224,10 @@ own confirmed snapshot.
   read receipts also recover silently. Reserve floating feedback for user actions.
   Offer Retry in place when the first load fails. Without a project snapshot,
   show `Couldn’t load projects` and `Retry` below For you or in the picker.
+  Start reads on demand without waiting on a timer. Let Ably maintain the
+  connection. Once both subscriptions are ready, catch up the workspace once
+  per recovery. Resume interrupted reads and queued changes on foregrounding.
+  A failed read waits for another invalidation, recovery or explicit retry.
 
 ## List writes and Undo
 

@@ -40,6 +40,33 @@ final class WorkspaceSyncFeedbackTests: XCTestCase {
     XCTAssertFalse(cached)
   }
 
+  func testOneReadPerResourceAfterReconnectAndNoTimerRetryAfter503() async throws {
+    let service = ThreadActionsFixture()
+    let app = await service.open()
+    defer { app.close() }
+    await app.projects.activate()
+    app.setPhase(.active)
+    service.state.value.withLock { $0.reads.removeAll() }
+    service.reject("events", status: 503)
+    let success = await app.list.refresh(includingIndicators: false)
+    XCTAssertFalse(success)
+    XCTAssertEqual(service.state.value.withLock { $0.reads["/api/chat-threads/events"] }, 1)
+    XCTAssertEqual(app.list.threads.first?.title, "Planning a useful week")
+    app.setPhase(.background)
+    app.setPhase(.active)
+    XCTAssertNil(app.resumePendingRefresh())
+
+    service.state.value.withLock { $0.reads.removeAll() }
+    app.requestRefresh(.reconnected)
+    await app.resumePendingRefresh()?.value
+    let reads = service.state.value.withLock { $0.reads }
+    for path in ["/api/chat-threads/events", "/api/projects/events", "/api/indicators"] {
+      XCTAssertEqual(reads[path], 1, path)
+    }
+    XCTAssertEqual(app.projects.projects.first?.name, "Research")
+    XCTAssertNil(app.threadFeedback)
+  }
+
   func testRepeatedListFailuresKeepCachedRowsWithoutAnActionNotice() async throws {
     let service = ThreadActionsFixture()
     let app = await service.open()

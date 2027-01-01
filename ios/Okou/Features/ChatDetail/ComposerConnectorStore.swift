@@ -47,7 +47,6 @@ final class ComposerConnectorStore {
   let statusValue: Computed<Status>
   /// The status of a composer without connector choices: idle, with nothing presented.
   static let noStatus = Computed { _ in Status() }
-  private let readRetrySleep: @Sendable (Duration) async throws -> Void
   let authorizationService: ChatConnectorService
   private let didFail: @MainActor (Error) -> Void
   private var generation = UUID()
@@ -72,12 +71,8 @@ final class ComposerConnectorStore {
     service: ChatComposerAccess, authorizationService: ChatConnectorService,
     graph: CCState.Store, threadID: String? = nil, includesRemote: Bool = true,
     remoteDevices: RemoteDeviceResources? = nil,
-    readRetrySleep: @escaping @Sendable (Duration) async throws -> Void = {
-      try await Task.sleep(for: $0)
-    },
     didFail: @escaping @MainActor (Error) -> Void
   ) {
-    self.readRetrySleep = readRetrySleep
     self.service = service
     self.authorizationService = authorizationService
     self.graph = graph
@@ -190,7 +185,6 @@ final class ComposerConnectorStore {
     let request = generation
     return ComposerConnectorResources(
       service: service, graph: graph, includesRemote: includesRemote,
-      sleep: readRetrySleep,
       didLoadConnected: { [weak self] entries in
         guard let self, !closed, request == generation else { return }
         publish { $0.connectedServices = entries }

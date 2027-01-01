@@ -235,6 +235,57 @@ final class DraftDecisionTests: XCTestCase {
     XCTAssertTrue(server.state.value.withLock { $0.paths.allSatisfy { $0.hasPrefix("GET ") } })
   }
 
+  func testReconnectPublishesADismissedEditWithoutAnInitialServerVersion() async throws {
+    let server = DraftServer()
+    let editor = server.composer(storage: server.storage())
+    defer { editor.close() }
+    server.setOffline(true)
+    editor.text = "written offline"
+    await editor.synchronize()
+    XCTAssertNotNil(editor.syncWarning)
+    editor.dismissWriteNotice()
+    editor.loadIfNeeded()
+    XCTAssertEqual(server.state.value.withLock { $0.paths }, ["GET /api/chat-drafts/composer"])
+
+    server.setOffline(false)
+    editor.recoverDraftSubscription()
+    try await waitForBusinessResult(watching: editor) {
+      !editor.currentPresentation.status.hasPendingSyncIssue
+    }
+    XCTAssertEqual(server.remote.draftUserMessage?.text, "written offline")
+    XCTAssertEqual(server.state.value.withLock { $0.writes }, 1)
+    XCTAssertEqual(
+      server.state.value.withLock { $0.paths },
+      [
+        "GET /api/chat-drafts/composer", "GET /api/chat-drafts/composer",
+        "PATCH /api/chat-drafts/composer"
+      ])
+  }
+
+  func testRecoveringBeforeTheFirstLiveReadProtectsBothIndependentDrafts() async throws {
+    let server = DraftServer(remote: try liveDraft("other device", revision: 2))
+    let editor = server.composer(storage: server.storage())
+    defer { editor.close() }
+    server.setOffline(true)
+    editor.text = "written offline"
+    await editor.synchronize()
+    editor.dismissWriteNotice()
+    server.setOffline(false)
+    editor.recoverDraftSubscription()
+    try await waitForBusinessResult(watching: editor) { editor.conflictingRemote != nil }
+    XCTAssertEqual(editor.text, "written offline")
+    XCTAssertEqual(editor.conflictingRemote?.draftUserMessage?.text, "other device")
+    XCTAssertFalse(editor.canSend)
+    XCTAssertEqual(
+      server.state.value.withLock { $0.paths },
+      [
+        "GET /api/chat-drafts/composer", "GET /api/chat-drafts/composer"
+      ])
+    editor.useRemote()
+    XCTAssertEqual(editor.text, "other device")
+    XCTAssertTrue(editor.canSend)
+  }
+
   func testRealtimeRecoveryFindsTheEditMissedDuringDisconnection() async throws {
     let server = DraftServer(remote: try liveDraft("v1", revision: 1))
     let editor = server.composer()

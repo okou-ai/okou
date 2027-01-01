@@ -325,7 +325,7 @@ final class ConversationPresentation {
       conversation.failureRecoveryActions.enableReads()
       detailOwner = owner
       conversation.approvals.activate()
-      composer.requestSync()
+      composer.loadIfNeeded()
     } else {
       // A previous view can disappear after its replacement has already appeared.
       guard detailOwner == owner else { return }
