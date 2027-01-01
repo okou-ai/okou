@@ -207,7 +207,6 @@ import { runsRoutes } from "./runs";
 import { runsCancelRoutes } from "./runs-cancel";
 import { sharedThreadRoutes } from "./shared-threads";
 import { chatThreadPdfFilenameRoutes } from "./chat-thread-pdf-filename";
-import { skillImportRoutes } from "./skill-import";
 import { slackChannelsRoutes } from "./slack-channels";
 import { slackCommandsRoutes } from "./slack-commands";
 import { slackConnectRoutes } from "./slack-connect";
@@ -448,7 +447,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...notificationsRoutes,
   ...workflowsRoutes,
   ...workflowAutomationsRoutes,
-  ...skillImportRoutes,
   ...integrationsGithubRoutes,
   ...slackConnectRoutes,
   ...slackOauthRoutes,

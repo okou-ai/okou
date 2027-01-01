@@ -17,18 +17,6 @@ import org.robolectric.annotation.*
 
 internal class WorkflowManagementRootTest : WorkflowRootTestFixture() {
     @Test
-    fun choosingAnImportProviderIsLocalAndReopeningStartsFresh() {
-        openHubWithCatalog(waitLabel = "Release checklist")
-        text("Import skills").performClick()
-        text("Codex").performClick().assertIsSelected()
-        text("Copy instructions").assertIsEnabled()
-        text("Close").clickAndExpect { text("Copy instructions").assertDoesNotExist() }
-        text("Import skills").clickAndExpect { text("Claude Code").assertIsSelected() }
-        text("Close").clickAndExpect { assertEquals(0, requestCount("/api/skill-import/sessions")) }
-        tag("workflow_create").assertIsEnabled()
-    }
-
-    @Test
     @Config(shadows = [NoOpMagnifierShadow::class])
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun addingTextAtAnExistingPathWaitsForExplicitReplacement() {

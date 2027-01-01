@@ -1,5 +1,4 @@
 import type { Capability } from "@okouai/api-contracts/contracts/capabilities";
-import type { WorkflowImportSource } from "@okouai/api-contracts/contracts/workflows";
 
 export type ApiOrgRole = "admin" | "member";
 
@@ -131,17 +130,4 @@ export interface CliAuth {
   readonly userId: string;
   readonly orgId: string;
   readonly tokenId: string;
-}
-
-/**
- * A skill import session. Deliberately absent from `AuthContext`: only the
- * skill import upload handler verifies this credential, so it cannot
- * authenticate any other route.
- */
-export interface SkillImportAuth {
-  readonly userId: string;
-  readonly orgId: string;
-  /** The tool the session's prompt was written for, tagged on each import. */
-  readonly provider: WorkflowImportSource;
-  readonly sessionId: string;
 }

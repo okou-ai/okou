@@ -821,7 +821,8 @@
       "paste": "授权后，粘贴到 {{client}}",
       "service": "{{brandName}} MCP",
       "stay": "留在此页",
-      "web": "继续使用 Okou 网页版"
+      "web": "继续使用 Okou 网页版",
+      "copyError": "无法复制提示词。"
     },
     "theme": {
       "darkEnabled": "已开启深色主题",
@@ -4942,7 +4943,6 @@
         "experience": "选择开始方式",
         "industry": "选择你的领域",
         "ready": "你的第一个任务",
-        "skills": "导入你的技能",
         "sources": "连接常用工具"
       },
       "experience": {
@@ -5019,21 +5019,16 @@
         "channelsCopy": "继续在这里工作，或现在连接聊天工具。",
         "channelsTitle": "选择聊天工具",
         "connect": "连接",
-        "copyImportPrompt": "复制导入提示词",
         "existingPlan": "使用我的 {{provider}} 订阅",
         "experienceTitle": "选择开始方式",
         "industryCopy": "我们会推荐适合你的首个任务。",
         "industryTitle": "选择你的工作领域",
-        "instructions": "操作说明",
         "newCopy": "让 Okou 帮你完成第一个任务。",
         "newTitle": "直接使用 Okou",
-        "pasteIntoProvider": "粘贴到 {{provider}} 并发送。",
         "permissionsLabel": "权限与隐私",
         "planCopy": "用现有订阅运行任务。",
         "promptTitle": "你想完成什么？",
         "readyTitle": "开始你的第一个任务",
-        "skillsCopy": "你可以从电脑导入保存在 {{provider}} 里的技能，也可以稍后再导入。",
-        "skillsTitle": "导入你的技能",
         "sourcesCopy": "先连接一个工具，也可以跳过，稍后再连接。",
         "startTask": "开始任务"
       },
@@ -5216,56 +5211,6 @@
         "tooLong": "请缩短提示词或取消选择输出格式后继续。输出指令也计入字符数上限。",
         "tooManyFiles": "最多可添加 {{max}} 个文件。粘贴的文本仍保留在提示词中。",
         "uploadFailed": "无法上传 {{filename}}。粘贴的文本已保留为附件。请重试或移除该附件后继续。"
-      },
-      "skills": {
-        "copied": "已复制",
-        "copy": "把保存在 {{provider}} 里的技能导入 Okou，就能沿用你熟悉的工作方式。你也可以跳过这一步，稍后再导入。",
-        "copyError": "无法复制提示词。",
-        "copyPrompt": "复制提示词",
-        "guide": {
-          "claudeCode": {
-            "openApp": "打开 Claude 应用，切换到 {{control}} 标签页",
-            "openAppNote": "Code 在你的电脑上运行，所以能读取你的技能文件夹。",
-            "stayLocal": "确认会话模式为 {{control}}",
-            "stayLocalNote": "使用 Chat 或云端会话时，Claude 无法读取你电脑上的文件。"
-          },
-          "codex": {
-            "keepOpen": "技能出现在下方之前，请不要关闭 Codex",
-            "openApp": "打开 Codex 应用，点击 {{control}}",
-            "openAppNote": "请使用 Codex 桌面应用，以便读取电脑上的技能文件夹。"
-          },
-          "controls": {
-            "codeTab": "Code",
-            "local": "Local",
-            "newChat": "New chat"
-          },
-          "copy": "复制提示词",
-          "label": "在哪里运行提示词",
-          "paste": "粘贴提示词并发送",
-          "scene": {
-            "claudeArtifacts": "Artifacts",
-            "claudeCustomize": "Customize",
-            "claudeNew": "New",
-            "claudeProjects": "Projects",
-            "codexNoProjects": "No projects",
-            "codexProjects": "Projects"
-          }
-        },
-        "hideFullPrompt": "收起完整提示词",
-        "importedCopy": "已保存为 Okou 工作流。",
-        "importedCount_other": "已导入 {{count}} 个技能 · 等待后续导入",
-        "importedLabel": "已导入的技能",
-        "importedTitle": "技能已导入 Okou",
-        "loadingResults": "正在加载已导入的技能…",
-        "preparing": "正在准备导入…",
-        "promptCopy": "运行后，应用会读取电脑上的技能并将其导入 Okou。",
-        "promptLabel": "技能导入提示词",
-        "promptTitle": "在 {{provider}} 中运行这段提示词",
-        "resultsError": "无法加载已导入的技能。",
-        "showFullPrompt": "查看完整提示词",
-        "startError": "无法开始导入。",
-        "title": "将已有技能导入 Okou",
-        "waiting": "导入的技能会逐一显示在这里。"
       },
       "slack": {
         "add": "添加到 Slack",
@@ -7202,10 +7147,6 @@
         },
         "title": "技能"
       },
-      "skillImport": {
-        "description": "在保存技能的应用中运行这段提示词。导入的技能默认仅你可见。",
-        "viewWorkflows": "查看技能"
-      },
       "workspace": {
         "copyDescription": "在此工作区创建你自己的私有技能。只会复制你自己的自动化。",
         "copyExists": "你已有同名私有技能，可打开它继续编辑。",
@@ -7775,7 +7716,6 @@
       },
       "filter": "筛选工作流",
       "filters": "筛选",
-      "importedSkillCopy": "已导入为私有技能。",
       "noResults": "没有匹配的工作流",
       "noWorkflows": "没有工作流",
       "open": "打开{{title}}",
@@ -7797,18 +7737,6 @@
       "withAutomations": "有自动化",
       "withoutAutomations": "无自动化",
       "workspaceShared": "工作区共享"
-    },
-    "skillImport": {
-      "action": "导入技能",
-      "description": "在保存技能的应用中运行这段提示词。每个技能都会在 Okou 中保存为一个私有工作流。",
-      "emptyAction": "从 Claude Code 或 Codex 导入",
-      "providerLabel": "导入来源",
-      "source": {
-        "claudeCode": "导入自 Claude Code",
-        "codex": "导入自 Codex"
-      },
-      "title": "导入你的技能",
-      "viewWorkflows": "查看工作流"
     },
     "workspace": {
       "copyDescription": "在此工作区创建你自己的私有工作流。只会复制你自己的自动化。",

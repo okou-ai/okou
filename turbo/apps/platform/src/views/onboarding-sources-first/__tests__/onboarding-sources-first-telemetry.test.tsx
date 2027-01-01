@@ -99,7 +99,6 @@ test("onboarding-sources-first-telemetry-005 records only edit metadata when sta
       name: "Onboarding: Completed",
       properties: expect.objectContaining({
         flow: "source_first",
-        skill_import: "not_offered",
         step_key: "ready",
       }),
     }),

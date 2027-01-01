@@ -66,7 +66,6 @@ export const ROUTES = {
   onboardingSources: "/onboarding/sources",
   onboardingTeam: "/onboarding/team",
   onboardingExperience: "/onboarding/experience",
-  onboardingSkills: "/onboarding/skills",
   onboardingSlack: "/onboarding/slack",
   onboardingCapabilities: "/onboarding/capabilities",
   onboardingReady: "/onboarding/ready",

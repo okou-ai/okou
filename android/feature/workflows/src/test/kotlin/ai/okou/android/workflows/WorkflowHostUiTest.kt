@@ -7,7 +7,6 @@ import ai.okou.android.api.generated.workflows.WorkflowDetailFileContentsItem as
 import ai.okou.android.api.generated.workflows.WorkflowDetailFilesItem as FileItem
 import ai.okou.android.api.httpError
 import ai.okou.android.state.WorkflowTab
-import android.content.ClipboardManager
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
@@ -19,9 +18,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.*
-import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.runBlocking
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -52,7 +49,6 @@ internal fun testWorkflowDetail(
         canManage = true,
         canPublish = canPublish,
         official = null,
-        importSource = null,
         createdByUserId = ownerUserId,
         updatedByUserId = ownerUserId,
         updatedAt = createdAt,
@@ -67,55 +63,6 @@ internal fun testWorkflowDetail(
 @Config(sdk = [35], qualifiers = "en-rUS-w440dp-h800dp")
 class WorkflowHostUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-
-    @Test
-    fun importCopiesSensitiveInstructionsAndRetriesResultsWithoutACreate() {
-        val service = WorkflowModelTestFixture.Service()
-        val imports = WorkflowImports(service, { true }, { throw it }, {})
-        service.startImport = { importSession("clip") }
-        service.results = { error("offline") }
-        imports.open()
-        compose.setContent { OkouTheme { WorkflowImportDialog(imports) } }
-        compose.onNodeWithText("Codex").performClick()
-        compose.onNodeWithText("Copy instructions").performClick()
-        compose.onNodeWithText("Couldn’t refresh imported skills.").assertExists()
-        compose.runOnIdle {
-            val clip =
-                checkNotNull(
-                    compose.activity.getSystemService(ClipboardManager::class.java).primaryClip,
-                )
-            assertTrue(
-                clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true,
-            )
-            val text = clip.getItemAt(0).text.toString()
-            assertTrue(text.contains("temporary-clip"))
-            assertTrue(text.contains("~/.codex/skills/"))
-            service.startImport = { throw AssertionError("unexpected renewal") }
-            service.results = { listOf(service.summary) }
-        }
-        compose.onNodeWithText("temporary-clip", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("Try again").performClick()
-        compose.onNodeWithText("Release review").assertExists()
-        compose.onNodeWithText("Copy again").assertIsEnabled()
-    }
-
-    @Test
-    fun resumedImportDialogShowsCompletedSkillsEvenAfterUploadExpiry() {
-        val service = WorkflowModelTestFixture.Service()
-        var now = java.time.Instant.parse("2026-10-01T09:00:00Z")
-        val imports = WorkflowImports(service, { true }, { throw it }, {}, { now })
-        service.startImport = { importSession("expired", now) }
-        service.results = { listOf(service.summary) }
-        imports.open()
-        runBlocking {
-            imports.copy {}
-            now = now.plusSeconds(61)
-        }
-        compose.setContent { OkouTheme { WorkflowImportDialog(imports) } }
-        compose.onNodeWithText("Session expired. Copy new instructions to continue.").assertExists()
-        compose.onNodeWithText("Release review").assertExists()
-        compose.onNodeWithText("Copy instructions").assertIsEnabled()
-    }
 
     private fun withModel(
         service: WorkflowModelTestFixture.Service = WorkflowModelTestFixture.Service(),

@@ -1,5 +1,4 @@
 import { MEDIA_DRAG_TYPE } from "../../signals/chat-page/media-link.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   chatMediaQuoteEnabled$,
@@ -87,7 +86,6 @@ import {
   Bolt,
   ChevronDown,
   ListClock,
-  Download,
   Globe,
   Image as ImageIcon,
   Video,
@@ -142,7 +140,6 @@ import type { ComposerTemplateAttachment } from "../../signals/okou-page/tiptap-
 import { shouldUseUserMessage } from "../../signals/okou-page/user-message-document-codec.ts";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { sendMode$ } from "../../signals/send-mode.ts";
-import { openSkillImportDialog$ } from "../../signals/skill-import/skill-import-dialog.ts";
 import { Reason, detach } from "../../signals/utils.ts";
 import { audioInputAvailable$ } from "../../signals/voice-io/microphone.ts";
 import { IconTooltipButton } from "../components/icon-tooltip.tsx";
@@ -2923,12 +2920,10 @@ function VoiceDraftFooter({
   );
 }
 
-/** Attachments, home capabilities and skill imports share the add menu. */
+/** Attachments and home capabilities share the add menu. */
 function useComposerAddMenuGroups(signals: ComposerSignals) {
   const { t } = useTranslation();
   const openFilePicker = useSet(signals.draft.openFilePicker$);
-  const openSkillImportDialog = useSet(openSkillImportDialog$);
-  const pageSignal = useGet(pageSignal$);
   const drivePicker = useGoogleDrivePickerMenuItem(signals);
 
   const capabilities = useComposerCapabilities(signals);
@@ -2959,18 +2954,6 @@ function useComposerAddMenuGroups(signals: ComposerSignals) {
     [
       capabilityItem(capabilities[0]),
       ...capabilities.slice(1).map(capabilityItem),
-    ],
-    [
-      {
-        id: "import-skills",
-        Icon: Download,
-        label: t(($) => {
-          return $.workflows.skillImport.action;
-        }),
-        onSelect: () => {
-          detach(openSkillImportDialog(pageSignal), Reason.DomCallback);
-        },
-      },
     ],
   ];
   return { groups, error: drivePicker.error };

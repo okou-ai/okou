@@ -273,8 +273,6 @@ internal class AblyRealtimeConnection(
                             "workspaceSkillsChanged" ->
                                 if (name == userOrgChannel) ChatChanges(workspaceSkills = true)
                                 else null
-                            "skillImportChanged" ->
-                                if (name == memberChannel) ChatChanges(skillImport = true) else null
                             "personalInstructionsChanged" ->
                                 if (name == memberChannel) ChatChanges(personalInstructions = true)
                                 else null

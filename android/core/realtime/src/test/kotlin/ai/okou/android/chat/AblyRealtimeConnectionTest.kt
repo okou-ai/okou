@@ -57,25 +57,8 @@ class AblyRealtimeConnectionTest {
             sdk.assertChanges(ChatChanges(list = true))
 
             remote.message(userOrgChannel, "workspaceSkillsChanged")
-            remote.message(memberChannel, "skillImportChanged")
-            sdk.state.first { it.revision >= revision + 3 }
-            sdk.assertChanges(ChatChanges(workspaceSkills = true, skillImport = true))
-        }
-
-    @Test
-    fun skillImportsInvalidateOnlyTheMemberChannelAndSurviveBatchedChanges() =
-        withAblyConnection { remote, sdk ->
-            val revision = sdk.takeObservation().revision
-            remote.message(orgChannel, "skillImportChanged")
-            remote.message(memberChannel, "billing:changed")
-            sdk.state.first { it.revision > revision }
-            assertEquals(ChatChanges(billing = true), sdk.takeObservation().changes)
-
-            remote.message(memberChannel, "skillImportChanged")
-            remote.message(memberChannel, "billing:changed")
-            sdk.state.first { it.revision >= revision + 3 }
-            val expected = ChatChanges(skillImport = true, billing = true)
-            assertEquals(expected, sdk.takeObservation().changes)
+            sdk.state.first { it.revision >= revision + 2 }
+            sdk.assertChanges(ChatChanges(workspaceSkills = true))
         }
 
     @Test

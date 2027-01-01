@@ -635,14 +635,6 @@ import { sharedThreadVisibilityContract as OriginalSharedThreadVisibilityContrac
 import { sharedThreadVisibilityContract } from "./shared-thread-visibility";
 import { sharedThreadsContract as OriginalSharedThreadsContract } from "../contracts/shared-threads";
 import { sharedThreadsContract } from "./shared-threads";
-import {
-  skillImportSessionsContract as OriginalSkillImportSessionsContract,
-  skillImportSkillsContract as OriginalSkillImportSkillsContract,
-} from "../contracts/skill-import";
-import {
-  skillImportSessionsContract,
-  skillImportSkillsContract,
-} from "./skill-import";
 import { slackChannelsContract as OriginalSlackChannelsContract } from "../contracts/slack-channels";
 import { slackChannelsContract } from "./slack-channels";
 import { slackCommandsContract as OriginalSlackCommandsContract } from "../contracts/slack-commands";
@@ -1245,8 +1237,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [runnersSteerContract, OriginalRunnersSteerContract],
   [sharedThreadVisibilityContract, OriginalSharedThreadVisibilityContract],
   [sharedThreadsContract, OriginalSharedThreadsContract],
-  [skillImportSessionsContract, OriginalSkillImportSessionsContract],
-  [skillImportSkillsContract, OriginalSkillImportSkillsContract],
   [slackChannelsContract, OriginalSlackChannelsContract],
   [slackCommandsContract, OriginalSlackCommandsContract],
   [slackConnectContract, OriginalSlackConnectContract],

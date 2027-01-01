@@ -238,12 +238,12 @@ test("Okou credits stay selected after refreshing computer setup and going back"
   ).resolves.toBeChecked();
 });
 
-test("a mobile developer skills link without a choice offers all three options", async () => {
+test("a mobile developer ready link without a choice offers all three options", async () => {
   newcomer();
   context.mocks.browser.matchMedia((q) => {
     return q === "(width < 640px)";
   });
-  await setupPage({ context, path: "/onboarding/skills?flow=developer" });
+  await setupPage({ context, path: "/onboarding/ready?flow=developer" });
   await screen.findByRole("heading", { name: "Choose how to start" });
   await screen.findByRole("radio", { name: /Use my Codex plan/ });
   expect(screen.getByRole("radio", { name: /Okou credits/ })).not.toBeChecked();
@@ -361,7 +361,6 @@ test("restarting at Home resumes the developer plan and counts only a successful
       properties: {
         flow: "developer",
         provider: "codex",
-        skill_import: "not_offered",
         step_count: 2,
       },
     },
@@ -597,20 +596,19 @@ test.each(computers())(
   },
 );
 
-test("an older Skills draft resumes at computer setup and opens the mobile composer", async () => {
+test("a saved developer ready draft resumes at computer setup and opens the mobile composer", async () => {
   const expectClicks = watchHomeCard("build");
   newcomer();
   context.mocks.browser.matchMedia((q) => {
     return q === "(width < 640px)";
   });
   mockOnboardingDraft(context, {
-    step: "skills",
+    step: "ready",
     answers: {
       flow: "developer",
       industry: null,
       experienced: true,
       provider: "claudeCode",
-      skillImportOutcome: "imported",
       startingPromptDraft: "",
       startingPromptKey: "",
       startingPromptOutput: null,

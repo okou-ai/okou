@@ -825,7 +825,8 @@
       "paste": "À coller dans {{client}} après autorisation",
       "service": "{{brandName}} MCP",
       "stay": "Rester ici",
-      "web": "Utiliser Okou sur le Web"
+      "web": "Utiliser Okou sur le Web",
+      "copyError": "Le prompt n’a pas pu être copié."
     },
     "theme": {
       "darkEnabled": "Thème sombre activé",
@@ -5003,7 +5004,6 @@
         "experience": "Choisissez comment commencer",
         "industry": "Choisir votre domaine",
         "ready": "Votre première tâche",
-        "skills": "Importer vos skills",
         "sources": "Connecter un outil de travail"
       },
       "experience": {
@@ -5080,21 +5080,16 @@
         "channelsCopy": "Continuez ici ou connectez une application de messagerie.",
         "channelsTitle": "Choisissez une messagerie",
         "connect": "Connecter",
-        "copyImportPrompt": "Copier le prompt d’import",
         "existingPlan": "Utiliser mon offre {{provider}}",
         "experienceTitle": "Choisissez comment commencer",
         "industryCopy": "Nous vous proposerons une première tâche adaptée.",
         "industryTitle": "Choisissez votre domaine",
-        "instructions": "Instructions",
         "newCopy": "De l’aide pour votre première tâche.",
         "newTitle": "Commencer avec Okou",
-        "pasteIntoProvider": "Collez dans {{provider}} et envoyez.",
         "permissionsLabel": "Autorisations et confidentialité",
         "planCopy": "Exécutez des tâches avec votre abonnement.",
         "promptTitle": "Que souhaitez-vous faire ?",
         "readyTitle": "Lancez votre première tâche",
-        "skillsCopy": "Des skills dans {{provider}} ? Importez-les depuis votre ordinateur, ou faites-le plus tard.",
-        "skillsTitle": "Importez vos skills",
         "sourcesCopy": "Connectez un outil, ou passez cette étape et faites-le plus tard.",
         "startTask": "Lancer la tâche"
       },
@@ -5277,58 +5272,6 @@
         "tooLong": "Raccourcissez votre prompt ou désélectionnez le format de sortie pour continuer. La limite inclut les instructions de sortie.",
         "tooManyFiles": "Vous pouvez joindre jusqu’à {{max}} fichiers. Le texte collé reste dans le prompt.",
         "uploadFailed": "Impossible d’importer {{filename}}. Le texte collé est conservé en pièce jointe. Réessayez ou supprimez-la avant de continuer."
-      },
-      "skills": {
-        "copied": "Copié",
-        "copy": "Si vous avez enregistré des skills dans {{provider}}, importez-les pour qu’Okou puisse reprendre votre façon de travailler. Vous pouvez passer cette étape et les importer plus tard.",
-        "copyError": "Le prompt n’a pas pu être copié.",
-        "copyPrompt": "Copier le prompt",
-        "guide": {
-          "claudeCode": {
-            "openApp": "Ouvrez l'app Claude et passez à l'onglet {{control}}",
-            "openAppNote": "Code s'exécute sur votre ordinateur et peut donc lire vos dossiers de skills.",
-            "stayLocal": "Gardez la session sur {{control}}",
-            "stayLocalNote": "Le chat et les sessions cloud ne voient pas les fichiers de votre ordinateur."
-          },
-          "codex": {
-            "keepOpen": "Gardez Codex ouvert jusqu’à ce que vos skills apparaissent ci-dessous",
-            "openApp": "Ouvrez l'app Codex et lancez un {{control}}",
-            "openAppNote": "Utilisez l'app sur votre ordinateur pour qu'elle puisse lire vos dossiers de skills."
-          },
-          "controls": {
-            "codeTab": "Code",
-            "local": "Local",
-            "newChat": "New chat"
-          },
-          "copy": "Copiez le prompt",
-          "label": "Où exécuter le prompt",
-          "paste": "Collez le prompt et envoyez-le",
-          "scene": {
-            "claudeArtifacts": "Artifacts",
-            "claudeCustomize": "Customize",
-            "claudeNew": "New",
-            "claudeProjects": "Projects",
-            "codexNoProjects": "No projects",
-            "codexProjects": "Projects"
-          }
-        },
-        "hideFullPrompt": "Masquer le prompt complet",
-        "importedCopy": "Importée en tant que workflow Okou.",
-        "importedCount_one": "{{count}} importée · en attente d’autres",
-        "importedCount_many": "{{count}} importées · en attente d’autres",
-        "importedCount_other": "{{count}} importées · en attente d’autres",
-        "importedLabel": "Skills importées",
-        "importedTitle": "Vos skills sont dans Okou",
-        "loadingResults": "Chargement des skills importées…",
-        "preparing": "Ouverture de votre session d’import…",
-        "promptCopy": "Ce prompt lit les skills enregistrées sur votre ordinateur et les importe dans Okou.",
-        "promptLabel": "Prompt d’import de skills",
-        "promptTitle": "Exécutez ce prompt dans {{provider}}",
-        "resultsError": "Impossible de charger les skills importées.",
-        "showFullPrompt": "Afficher le prompt complet",
-        "startError": "La session d’import n’a pas pu être ouverte.",
-        "title": "Importez vos skills dans Okou",
-        "waiting": "Les skills importées s’affichent ici."
       },
       "slack": {
         "add": "Ajouter à Slack",
@@ -7281,10 +7224,6 @@
         },
         "title": "Skills"
       },
-      "skillImport": {
-        "description": "Exécutez ce prompt là où sont enregistrées vos skills. Les skills importées sont privées par défaut.",
-        "viewWorkflows": "Voir les skills"
-      },
       "workspace": {
         "copyDescription": "Créez votre propre skill privée dans cet espace de travail. Seules vos automatisations sont copiées.",
         "copyExists": "Vous avez déjà une skill privée portant ce nom. Ouvrez-la pour continuer.",
@@ -7857,7 +7796,6 @@
       },
       "filter": "Filtrer les workflows",
       "filters": "Filtres",
-      "importedSkillCopy": "Importée en tant que skill privée.",
       "noResults": "Aucun workflow correspondant",
       "noWorkflows": "Aucun workflow",
       "open": "Ouvrir {{title}}",
@@ -7879,18 +7817,6 @@
       "withAutomations": "Avec automatisations",
       "withoutAutomations": "Sans automatisation",
       "workspaceShared": "Partagé dans l’espace"
-    },
-    "skillImport": {
-      "action": "Importer des skills",
-      "description": "Exécutez ce prompt dans l’application où vous avez enregistré vos skills. Chaque skill devient un workflow privé.",
-      "emptyAction": "Importer depuis Claude Code ou Codex",
-      "providerLabel": "Importer depuis",
-      "source": {
-        "claudeCode": "Importé de Claude Code",
-        "codex": "Importé de Codex"
-      },
-      "title": "Importez vos skills",
-      "viewWorkflows": "Voir les workflows"
     },
     "workspace": {
       "copyDescription": "Créez votre propre workflow privé dans cet espace de travail. Seules vos automatisations sont copiées.",
