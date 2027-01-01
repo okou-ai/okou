@@ -199,8 +199,8 @@ final class VoiceClipControl: UIControl {
       let fill = style == .compact ? OkouColor.gray50 : OkouColor.muted
       chip.backgroundColor = UIColor(isHighlighted ? OkouColor.statePressed : fill)
       chip.layer.borderWidth = OkouSpace.hairline
-      chip.layer.borderColor = UIColor(OkouColor.border)
-        .resolvedColor(with: traitCollection).cgColor
+      let borderColor = UIColor(OkouColor.border).resolvedColor(with: traitCollection)
+      chip.layer.borderColor = borderColor.cgColor
     }
     disc.backgroundColor = UIColor(OkouColor.foreground)
     glyph.tintColor = UIColor(OkouColor.background)
