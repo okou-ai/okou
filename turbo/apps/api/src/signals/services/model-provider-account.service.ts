@@ -40,7 +40,7 @@ import { nowDate } from "../../lib/time";
 import { alias, QueryBuilder, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { db$, writeDb$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely$ } from "../external/realtime";
-import { settle } from "../utils";
+import { settle, throwIfAbort } from "../utils";
 import {
   summaryUsageColumns,
   visibleUsage,
@@ -1550,55 +1550,23 @@ export function disconnectedPersonalAccountCleanupSql(
   ];
 }
 
-interface PersonalSubscriptionCredentialScope {
+export interface PersonalSubscriptionAccountScope {
   readonly orgId: string;
   readonly userId: string;
-  readonly type: typeof CODEX_TYPE | typeof CLAUDE_CODE_TYPE;
-  readonly featureSwitchContext: FeatureSwitchContext;
-  readonly sourceId: string;
+  readonly accountId: string;
+  readonly type: StoredAccountType;
   readonly runId?: string;
 }
 
-function personalSubscriptionCiphertextsReadPlan(where: SQL | undefined) {
-  return {
-    columns: {
-      account: modelProviderAccounts,
-      secret: {
-        name: modelProviderAccountSecrets.name,
-        encryptedValue: modelProviderAccountSecrets.encryptedValue,
-      },
-    },
-    from: modelProviderAccounts,
-    join: {
-      table: modelProviderAccountSecrets,
-      on: eq(
-        modelProviderAccountSecrets.modelProviderAccountId,
-        modelProviderAccounts.id,
-      ),
-    },
-    where,
-  };
-}
-
-/** One non-locking statement for the exact account and its whole ciphertext
- * bundle. Callers execute it and decrypt afterwards, outside a transaction. */
-export function personalSubscriptionAccountCiphertextsReadPlan(
-  args: Pick<
-    PersonalSubscriptionCredentialScope,
-    "orgId" | "userId" | "runId"
-  > & {
-    readonly type: StoredAccountType;
-    readonly sourceId: string;
-  },
+export function personalSubscriptionAccountCondition(
+  scope: PersonalSubscriptionAccountScope,
 ) {
-  return personalSubscriptionCiphertextsReadPlan(
-    and(
-      eq(modelProviderAccounts.id, args.sourceId),
-      personalSubscriptionAccountAccessCondition(args.runId),
-      eq(modelProviderAccounts.orgId, args.orgId),
-      eq(modelProviderAccounts.userId, args.userId),
-      eq(modelProviderAccounts.type, args.type),
-    ),
+  return and(
+    eq(modelProviderAccounts.id, scope.accountId),
+    eq(modelProviderAccounts.orgId, scope.orgId),
+    eq(modelProviderAccounts.userId, scope.userId),
+    eq(modelProviderAccounts.type, scope.type),
+    personalSubscriptionAccountAccessCondition(scope.runId),
   );
 }
 
@@ -1610,25 +1578,44 @@ export interface PersonalSubscriptionAccountCiphertexts {
   }[];
 }
 
-export function personalSubscriptionAccountCiphertextsFromRows(
-  rows: readonly {
-    readonly account: AccountRow;
-    readonly secret: {
-      readonly name: string;
-      readonly encryptedValue: string;
-    } | null;
-  }[],
-): PersonalSubscriptionAccountCiphertexts | null {
-  const account = rows[0]?.account;
-  return account
-    ? {
-        account,
-        secrets: rows.flatMap((row) => {
-          return row.secret ? [row.secret] : [];
-        }),
-      }
-    : null;
-}
+/** Read the exact binding and its ciphertexts together before any KMS call. */
+export const readPersonalSubscriptionAccountCiphertexts$ = command(
+  async (
+    { get },
+    scope: PersonalSubscriptionAccountScope,
+    signal: AbortSignal,
+  ): Promise<PersonalSubscriptionAccountCiphertexts | null> => {
+    signal.throwIfAborted();
+    const rows = await get(db$)
+      .select({
+        account: modelProviderAccounts,
+        secret: {
+          name: modelProviderAccountSecrets.name,
+          encryptedValue: modelProviderAccountSecrets.encryptedValue,
+        },
+      })
+      .from(modelProviderAccounts)
+      .leftJoin(
+        modelProviderAccountSecrets,
+        eq(
+          modelProviderAccountSecrets.modelProviderAccountId,
+          modelProviderAccounts.id,
+        ),
+      )
+      .where(personalSubscriptionAccountCondition(scope));
+    signal.throwIfAborted();
+    const account = rows[0]?.account;
+    if (!account) {
+      return null;
+    }
+    return {
+      account,
+      secrets: rows.flatMap((row) => {
+        return row.secret ? [row.secret] : [];
+      }),
+    };
+  },
+);
 
 export class SubscriptionCredentialDecryptionError extends Error {
   constructor(
@@ -1639,31 +1626,45 @@ export class SubscriptionCredentialDecryptionError extends Error {
   }
 }
 
-export async function personalSubscriptionCredentialValues(
-  rows: readonly { readonly name: string; readonly encryptedValue: string }[],
-  featureSwitchContext: FeatureSwitchContext,
+export async function decryptStoredSubscriptionCredentials(
+  args: {
+    readonly type: typeof CODEX_TYPE | typeof CLAUDE_CODE_TYPE;
+    readonly secrets: PersonalSubscriptionAccountCiphertexts["secrets"];
+    readonly featureSwitchContext: FeatureSwitchContext;
+    readonly refreshedAccessToken?: string | undefined;
+  },
+  signal: AbortSignal,
 ): Promise<ReadonlyMap<string, string>> {
+  // Secret names are unique per account. Join both decrypts even on failure.
+  const credentials = args.secrets.filter(({ name }) => {
+    return args.type === CODEX_TYPE
+      ? name === CODEX_ACCOUNT_ID_SECRET ||
+          (name === "CHATGPT_ACCESS_TOKEN" &&
+            args.refreshedAccessToken === undefined)
+      : name === "CLAUDE_CODE_OAUTH_TOKEN";
+  });
+  const decrypted = await Promise.allSettled(
+    credentials.map(async (row) => {
+      return [
+        row.name,
+        await decryptStoredSecretValue(
+          row.encryptedValue,
+          args.featureSwitchContext,
+        ),
+      ] as const;
+    }),
+  );
+  signal.throwIfAborted();
   const values = new Map<string, string>();
-  // Wait for every started decrypt, including on failure. Small batches bound
-  // KMS fan-out per bundle without a cross-request queue or plaintext cache.
-  for (let offset = 0; offset < rows.length; offset += 2) {
-    const batch = await Promise.allSettled(
-      rows.slice(offset, offset + 2).map(async (row) => {
-        return [
-          row.name,
-          await decryptStoredSecretValue(
-            row.encryptedValue,
-            featureSwitchContext,
-          ),
-        ] as const;
-      }),
-    );
-    for (const result of batch) {
-      if (result.status === "rejected") {
-        throw result.reason;
-      }
-      values.set(...result.value);
+  for (const result of decrypted) {
+    if (result.status === "rejected") {
+      throwIfAbort(result.reason);
+      throw new SubscriptionCredentialDecryptionError(args.type, result.reason);
     }
+    values.set(...result.value);
+  }
+  if (args.type === CODEX_TYPE && args.refreshedAccessToken !== undefined) {
+    values.set("CHATGPT_ACCESS_TOKEN", args.refreshedAccessToken);
   }
   return values;
 }
@@ -1671,37 +1672,29 @@ export async function personalSubscriptionCredentialValues(
 /** Read the stored access credentials together, without performing a refresh. */
 export const readStoredSubscriptionCredentials$ = command(
   async (
-    { get },
-    args: PersonalSubscriptionCredentialScope,
+    { set },
+    args: PersonalSubscriptionAccountScope & {
+      readonly type: typeof CODEX_TYPE | typeof CLAUDE_CODE_TYPE;
+      readonly featureSwitchContext: FeatureSwitchContext;
+    },
     signal: AbortSignal,
   ) => {
-    const plan = personalSubscriptionAccountCiphertextsReadPlan(args);
-    const rows = await get(db$)
-      .select(plan.columns)
-      .from(plan.from)
-      .leftJoin(plan.join.table, plan.join.on)
-      .where(plan.where);
-    signal.throwIfAborted();
-    const bundle = personalSubscriptionAccountCiphertextsFromRows(rows);
+    const bundle = await set(
+      readPersonalSubscriptionAccountCiphertexts$,
+      args,
+      signal,
+    );
     if (!bundle) {
       return null;
     }
-    const credentials = bundle.secrets.filter(({ name }) => {
-      return args.type === CODEX_TYPE
-        ? name === "CHATGPT_ACCESS_TOKEN" || name === CODEX_ACCOUNT_ID_SECRET
-        : name === "CLAUDE_CODE_OAUTH_TOKEN";
-    });
-    const values = await settle(
-      personalSubscriptionCredentialValues(
-        credentials,
-        args.featureSwitchContext,
-      ),
+    const values = await decryptStoredSubscriptionCredentials(
+      {
+        type: args.type,
+        secrets: bundle.secrets,
+        featureSwitchContext: args.featureSwitchContext,
+      },
       signal,
     );
-    signal.throwIfAborted();
-    if (!values.ok) {
-      throw new SubscriptionCredentialDecryptionError(args.type, values.error);
-    }
-    return { account: bundle.account, values: values.value };
+    return { account: bundle.account, values };
   },
 );

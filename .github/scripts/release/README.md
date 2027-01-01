@@ -53,28 +53,20 @@ tagged. A new run with no pending release PR has no creation result to reuse.
 
 ## Production rollback
 
-The [production floor](../../rollback-floors/production) is the commit of
-[release #61289](https://github.com/okou-ai/okou/pull/61289) (API 3.129.2,
-Runner 0.288.18, App 0.1392.0). Each resolver reads it from current main.
-The API artifact, the Runner release tag selected by that artifact, and an
-independent App rollback must each include this commit. The Runner tag must
-also be reachable from the API target. Release, deployment, reader and serving
-API version checks still apply.
+The [production floor](../../rollback-floors/production) is
+[release #62070](https://github.com/okou-ai/okou/pull/62070) (API 4.5.9,
+Runner 0.288.60, App 1.24.0). It covers
+[Run-based subscription credentials](https://github.com/okou-ai/okou/pull/62052)
+and [UserArtifact favorites replay](https://github.com/okou-ai/okou/pull/61763).
 
-Advance the shared floor only to a verified release of all three components.
-Review the bare Slack reader before advancing it, since App rollback compares
-the target's reader source with this revision. A new component-specific
-compatibility gate may still be needed between shared releases. The
+Each resolver reads the floor from current main. The API target, the Runner
+release tag selected by that target, and an independent App rollback must
+each include this commit. The Runner tag must also be reachable from the API
+target. Release, deployment, link reader and serving API version checks still
+apply.
+
+Advance the floor only to a verified release of all three components.
+Review bare Slack links before advancing it. App rollback compares the target's
+Slack reader source with this revision. The
 [Registry publication check](verify-registry-publisher-cutover.sh) has its
 own [archive reader requirement](../../rollback-floors/registry-archive-reader).
-
-The [API and Runner floor](../../rollback-floors/api-runner) is
-[release #62070](https://github.com/okou-ai/okou/pull/62070) (API 4.5.9,
-Runner 0.288.60). The API and Runner use the active Run's account for
-subscriptions. Connector maps carry only connector and platform sources.
-This floor also covers the
-[UserArtifact favorites replay requirement](https://github.com/okou-ai/okou/pull/61763)
-for Web and Android. App-only rollback still uses the shared floor.
-
-Advance the paired floor only to a verified API and Runner release. Retire
-it once the shared floor includes both requirements.
