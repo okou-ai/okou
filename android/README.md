@@ -186,14 +186,13 @@ a snapshot rebase. Chat list reads retry while the foreground needs the list,
 after 3, 3, 6, 12, 24, and then every 48 seconds. A valid server `Retry-After`
 sets the wait for the next automatic attempt. A first read with no available
 list shows the skeleton after 250 ms.
-Failures keep the available list or skeleton in place. With a confirmed list,
-the progress bar appears during an active read once the last confirmation is
-more than ten minutes old, or immediately after three consecutive read
-failures. It stays visible through retry gaps until success or a terminal
-failure. The independent running and unread indicator read follows the same
-foreground backoff across all filters. Switching filters preserves its retry
-schedule. Indicator-only retries show loading feedback in Unread and refresh
-row badges silently in Inbox, Archived, and Muted. If a write stays unconfirmed,
+The independent running and unread indicator read follows the same foreground
+backoff across all filters. Switching filters preserves its retry schedule.
+Chat list, project and unread refreshes keep their last confirmed results,
+including empty results, without posting failure notices. Check each resource
+separately. A readable chat list can still need first-load recovery for
+Projects or unread status. Preserve feedback for failed actions and their
+confirmation reads. If a write stays unconfirmed,
 Refresh chats reads back the list and clears the unresolved projection once
 that read succeeds.
 
@@ -2219,10 +2218,11 @@ stop/restart/retirement. STOP or retirement cancels active and queued recovery
 requests. `HistoryAccessTest` covers opening a denied chat during cleanup,
 offline retries, stopping prefetch, deletion rollback and renewed access.
 
-The native conversation uses canonical history to show reading progress. Once
-history sync progress appears, it stays visible through retries and task
-activity until the read finishes or is canceled. The workspace observes realtime
-transport independently of that UI. The generated `GET /api/realtime/token`
+Keep confirmed history visible and background refresh failures silent.
+Pending messages can appear before history arrives, so keep first-load
+recovery available until the conversation has a confirmed transcript.
+The workspace observes realtime transport independently of that UI.
+The generated `GET /api/realtime/token`
 consumer uses the existing authenticated API transport and required-update
 handling. SDK callbacks obtain fresh locally signed Ably JWTs for initial
 connect and renewal; no API credentials are sent to Ably.

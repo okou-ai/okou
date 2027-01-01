@@ -435,8 +435,8 @@ predictive Back (24 dp margin inside readable width).
 | Components  | Actions, Selection & input, Lists & rows, Navigation & search, Status & feedback, Content, Identity |
 | Patterns    | Chat, Message cards & sheets (`CatalogChatCards`), Sidebar, Sign-in & account, Connectors           |
 
-Two subpages open from their parent pages: Color tokens (from Color) and Chat sync
-feedback (from Status & feedback). `OkouCatalogSection` labels each specimen as
+The Color page links to the Color tokens subpage.
+`OkouCatalogSection` labels each specimen as
 `Material 3 · <Component>` or `Okou`, and samples render the real production composables.
 
 A public component stays in `designsystem/components/` or `designsystem/patterns/` only

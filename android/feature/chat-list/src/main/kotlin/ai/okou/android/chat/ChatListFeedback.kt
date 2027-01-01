@@ -8,7 +8,6 @@ import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.PaneFeedbackRetry
 import ai.okou.android.UndoSnackbarTime
-import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.chatlist.R
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackVisuals
@@ -290,19 +289,16 @@ fun ChatListPaneFeedback(
     val projectError = deleteFeedback.firstOrNull()
     val batchError = list.markAllReadFailures.firstOrNull()?.takeIf { showChatList }
     val refreshError =
-        if (showChatList) {
-            val hasUsableContent =
-                list.hasUsableList && !list.needsProjectsToConfirmEmptyInbox(list.acceptedNewChats)
+        if (
+            showChatList &&
+                list.hasUsableList &&
+                !list.needsProjectsToConfirmEmptyInbox(list.acceptedNewChats)
+        ) {
             listOfNotNull(
-                    list.listRefreshFailureOrder
-                        ?.takeIf { hasUsableContent }
-                        ?.let { it to UiR.string.chat_sync_failed },
-                    list.indicatorsRefreshFailureOrder
-                        ?.takeIf { hasUsableContent }
-                        ?.let { it to R.string.chat_refresh_failed },
-                    list.projectList.refreshFailureOrder
-                        ?.takeIf { hasUsableContent || list.projectsSource != null }
-                        ?.let { it to R.string.chat_metadata_unavailable },
+                    list.indicatorsRefreshFailureOrder?.let { it to R.string.chat_refresh_failed },
+                    list.projectList.refreshFailureOrder?.let {
+                        it to R.string.chat_metadata_unavailable
+                    },
                 )
                 .minByOrNull { it.first }
         } else null

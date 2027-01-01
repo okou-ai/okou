@@ -1023,14 +1023,16 @@ internal class ProjectListOwner(
                         if (error.isWorkspaceSessionFailure()) onFailure(error)
                         if (current()) {
                             val snapshot = state
+                            val source = snapshot.source.takeUnless { collectionMissing }
                             val failed =
                                 snapshot.copy(
-                                    source = snapshot.source.takeUnless { collectionMissing },
+                                    source = source,
                                     phase = ChatReadPhase.Failed,
                                     skeletonStartedAt = null,
                                     refreshFailureOrder =
                                         if (
-                                            feedbackScope != null &&
+                                            source == null &&
+                                                feedbackScope != null &&
                                                 feedbackScope === visibleListFeedbackScope()
                                         )
                                             nextPaneFeedbackOrder()

@@ -341,8 +341,8 @@ internal class ChatListModelTest : ChatListTestFixture() {
             assertEquals(2, listCalls)
             assertEquals(2, statusCalls)
             assertTrue(model.state.listRetryProgressVisible)
-            assertNotNull(model.state.listRefreshFailureOrder)
-            assertNotNull(model.state.indicatorsRefreshFailureOrder)
+            assertEquals(ChatListReadFailure.Retrying, model.state.listReadFailure)
+            assertNull(model.state.indicatorsRefreshFailureOrder)
             assertFalse(model.state.indicatorsNonRetryableFailure)
             advanceAndRun(3_000)
             assertEquals(Phase.Ready, model.state.listPhase)
@@ -433,6 +433,37 @@ private fun FakeChatListService.replaceExpiredList(row: ConfirmedChat) {
 }
 
 internal class ChatListUnreadModelTest : ChatListTestFixture() {
+    @Test
+    fun confirmedEmptySnapshotsStayUsableAndQuietThroughRepeatedRefreshFailures() =
+        refreshedModelTest({
+            listRead = { EmptyChatEvents }
+            statusRead = { EmptyIndicators }
+        }) { service, model ->
+            model.selectFilter(Filter.Unread)
+            service.listRead = { throw httpError(503) }
+            service.statusRead = { throw httpError(503) }
+            service.projectEventsRead = { throw httpError(503) }
+            refreshAll(model)
+            advanceAndRun(6_000)
+
+            val state = model.state
+            assertTrue(state.hasUsableList)
+            assertTrue(state.threads.isEmpty())
+            assertTrue(state.listRetryProgressVisible)
+            assertEquals(Phase.Loading, state.indicatorsPhase)
+            assertNull(state.indicatorsRefreshFailureOrder)
+            assertEquals(Phase.Failed, state.projectsPhase)
+            assertNotNull(state.projectsSource)
+            assertTrue(state.projects.isEmpty())
+            assertNull(state.projectList.refreshFailureOrder)
+
+            service.listRead = { EmptyChatEvents }
+            service.statusRead = { EmptyIndicators }
+            advanceAndRun(6_000)
+            assertEquals(Phase.Ready, model.state.listPhase)
+            assertEquals(Phase.Ready, model.state.indicatorsPhase)
+        }
+
     @Test
     fun aDefinitiveUnreadUndoSettlesWhileIndicatorsAreStillRefreshing() = runTest {
         val unread = unreadIndicators()

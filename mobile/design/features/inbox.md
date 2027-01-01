@@ -211,17 +211,17 @@ Offer ✅ `Done`, 🔥 `Urgent`, ❌ `No`, ⚠️ `Risk`, 💡 `Idea`, ❓ `Ques
 Show available chats, Projects and unread status for the current account and
 workspace on entry. Remember disclosure and per-filter positions for that
 workspace. Start in `Chats` with Projects collapsed by default. Refresh the chat
-list silently however old its rows are, never showing a top progress bar;
-report unread-indicator refresh failures only in `Unread`, which depends on its
-own confirmed snapshot.
+list silently however old its rows are, without a top progress bar. Apply the
+[content read rules](../shared/state-and-feedback.md#content-reads) separately
+to chats, Projects and unread status. Keep each confirmed result, even an empty
+one, visible without a notice when background refreshes fail together.
 
-- **Android** shows one dismissible pane notice with `Retry` on the third
-  consecutive refresh failure or immediately on terminal failure. Use `Unable to
-  update chats` or, in `Unread`, `Couldn’t refresh unread status. Showing the
-  last loaded status.` Clear it on success, filter change or dismissal.
-- **iOS** keeps the cached chat list, projects (including an empty snapshot),
-  indicators and conversation visible when a background refresh fails. Automatic
-  read receipts also recover silently. Reserve floating feedback for user actions.
+- **Android** continues automatic retries for recoverable failures. Keep the
+  first-load error when the active filter lacks required data. If personal
+  chats are visible but Projects have never loaded, offer `Retry` for the
+  missing project information. Keep feedback when the app cannot confirm
+  a user action such as `Mark all as read`.
+- **iOS** also recovers automatic read receipts silently.
   Offer Retry in place when the first load fails. Without a project snapshot,
   show `Couldn’t load projects` and `Retry` below For you or in the picker.
   Start reads on demand without waiting on a timer. Let Ably maintain the
@@ -267,5 +267,6 @@ for confirmed changes.
   run on a full swipe and deletion always asks first.
 - Rename, change status and move from both menus. Check keyboard return
   and failed edits.
-- Verify stale-list recovery and that Undo disappears when the corresponding
-  change no longer applies.
+- Fail chat, Project and unread refreshes together with populated and empty
+  results. Verify quiet recovery and that a failed action still gets feedback.
+  Undo disappears when the corresponding change no longer applies.

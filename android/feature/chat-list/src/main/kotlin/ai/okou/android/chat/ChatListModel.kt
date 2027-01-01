@@ -142,7 +142,6 @@ internal constructor(
     val draftListReadOrder: Long = 0,
     val listSkeletonStartedAt: TimeMark? = null,
     val listRetryProgressVisible: Boolean = false,
-    internal val listRefreshFailureOrder: Long? = null,
     val confirmedAt: Long? = null,
     val source: ChatListSource? = null,
     val projectList: ProjectListUiState = ProjectListUiState(),
@@ -196,7 +195,6 @@ internal constructor(
         draftListReadOrder = draftListReadOrder,
         listSkeletonStartedAt = listSkeletonStartedAt,
         listRetryProgressVisible = listRetryProgressVisible,
-        listRefreshFailureOrder = null,
         confirmedAt = confirmedAt,
         source = source,
         projectList = projectList,
@@ -339,7 +337,6 @@ internal fun ChatListUiState.needsProjectsToConfirmEmptyInbox(
 
 private fun ChatListUiState.clearRefreshFailures() =
     copy(
-        listRefreshFailureOrder = null,
         indicatorsRefreshFailureOrder = null,
         projectList = projectList.copy(refreshFailureOrder = null, organizationFailure = null),
     )
@@ -788,7 +785,6 @@ class ChatListModel(
         val state = mutable.value
         mutable.value =
             when (order) {
-                state.listRefreshFailureOrder -> state.copy(listRefreshFailureOrder = null)
                 state.indicatorsRefreshFailureOrder ->
                     state.copy(indicatorsRefreshFailureOrder = null)
                 state.projectList.refreshFailureOrder ->
@@ -1470,10 +1466,7 @@ class ChatListModel(
 
     fun refreshList() = requestListRead()
 
-    /**
-     * Retry, asked for from a failure notice: read again now instead of waiting out the backoff.
-     * The failure count restarts one short of the notice, so if this attempt fails too, it returns.
-     */
+    /** An explicit retry starts immediately, even during backoff. */
     fun retryListReads() {
         if (!current() || !remoteAccessVerified()) return
         // A failure from an in-flight read must not put the user's request back on hold.
@@ -1481,7 +1474,7 @@ class ChatListModel(
         listRetry.seedManualRetry()
         requestListRead()
         refreshMetadata()
-        indicatorRetry.seedManualRetry()
+        indicatorRetry.reset()
         requestIndicators(immediate = true)
     }
 
@@ -1604,11 +1597,11 @@ class ChatListModel(
         // earlier read settled its event IDs; cursorless refresh signals still need a read.
         if (batch != null) {
             if (unconfirmed.isNotEmpty()) {
-                completeListBatch(batch, unconfirmed)
+                completeListBatch(unconfirmed)
                 return
             }
             if (batch.refresh && needsListRead && canRefreshList()) {
-                runListRefresh { completeListBatch(batch, unconfirmed) }
+                runListRefresh { completeListBatch(unconfirmed) }
                 return
             }
         }
@@ -1651,23 +1644,22 @@ class ChatListModel(
         }
     }
 
-    private suspend fun completeListBatch(batch: ListReadBatch, pending: List<ListConfirmation>) {
+    private suspend fun completeListBatch(pending: List<ListConfirmation>) {
         listRebaseJob?.cancel()
         readyListRebase = null
         try {
-            val succeeded = readList(batch)
+            val succeeded = readList()
             pending.forEach { it.done.complete(succeeded) }
         } finally {
             pending.forEach { it.done.cancel() }
         }
     }
 
-    private suspend fun readList(batch: ListReadBatch): Boolean {
+    private suspend fun readList(): Boolean {
         restoreJob?.join()
         requireCurrent()
         // Explicit readbacks can outlive the visit that started them.
         val retryScope = listReadScope.takeIf { needsListRead }
-        val feedbackScope = visibleListFeedbackScope
         val previous = mutable.value
         mutable.value =
             previous.copy(
@@ -1720,15 +1712,6 @@ class ChatListModel(
                             listReadFailure = ChatListReadFailure.NeedsRetry,
                             listSkeletonStartedAt = null,
                             listRetryProgressVisible = false,
-                            listRefreshFailureOrder =
-                                if (
-                                    batch.refresh &&
-                                        feedbackScope != null &&
-                                        feedbackScope === visibleListFeedbackScope &&
-                                        state.hasUsableList
-                                )
-                                    nextPaneFeedbackOrder()
-                                else state.listRefreshFailureOrder,
                         )
                     }
                 } else if (needsListRead && retryScope === listReadScope) {
@@ -1739,16 +1722,6 @@ class ChatListModel(
                             state.confirmedAt != null &&
                                 (state.listRetryProgressVisible ||
                                     listRetry.failures >= listRetryProgressThreshold),
-                        // Say so once per streak; the retries go on underneath.
-                        listRefreshFailureOrder =
-                            if (
-                                listRetry.failures == listRetryProgressThreshold &&
-                                    feedbackScope != null &&
-                                    feedbackScope === visibleListFeedbackScope &&
-                                    state.hasUsableList
-                            )
-                                nextPaneFeedbackOrder()
-                            else state.listRefreshFailureOrder,
                     )
                 } else {
                     if (retryScope === listReadScope) {
@@ -1961,7 +1934,6 @@ class ChatListModel(
                 listReadFailure = null,
                 listSkeletonStartedAt = null,
                 listRetryProgressVisible = false,
-                listRefreshFailureOrder = null,
                 rowActionFailures = remainingFailures,
                 conversationModelEdits =
                     modelEdits.afterReplay(previousState.conversationModelEdits, changes),
@@ -2246,8 +2218,7 @@ class ChatListModel(
                                     indicatorsSkeletonStartedAt = null,
                                     indicatorsRefreshFailureOrder =
                                         if (
-                                            (!afterWrite ||
-                                                writeReads.any { it.showFailureFeedback }) &&
+                                            writeReads.any { it.showFailureFeedback } &&
                                                 feedbackScope != null &&
                                                 feedbackScope === visibleListFeedbackScope
                                         )
@@ -2263,18 +2234,6 @@ class ChatListModel(
                             state.copy(
                                 indicatorsPhase = ChatReadPhase.Loading,
                                 indicatorsNonRetryableFailure = false,
-                                // Only Unread depends on this read; the other lists stay as they
-                                // are.
-                                indicatorsRefreshFailureOrder =
-                                    if (
-                                        indicatorRetry.failures == listRetryProgressThreshold &&
-                                            state.filter == ChatListFilter.Unread &&
-                                            state.hasUsableList &&
-                                            feedbackScope != null &&
-                                            feedbackScope === visibleListFeedbackScope
-                                    )
-                                        nextPaneFeedbackOrder()
-                                    else state.indicatorsRefreshFailureOrder,
                             )
                         } else {
                             if (retryScope === listReadScope) {

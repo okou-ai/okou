@@ -129,6 +129,10 @@ and show two exchanges `24` apart: trailing `40`-tall user bubbles (`60%` /
 `45%` wide, `14` corners) and reply blocks under a `28` avatar block (`8`
 corners) with `16`-tall text bars (`8` corners, `8` gaps).
 
+Keep a confirmed transcript, including an empty conversation, readable at the
+same position if a background refresh fails. Keep the failure silent when a
+sheet opens or closes. Show delivery failures on the affected message.
+
 - **Android** opens directly at the saved message and offset when the history
   and reading position are ready. Otherwise show the static chat skeleton
   immediately, including the avatar placeholders when enabled. The shared
@@ -137,12 +141,9 @@ corners) with `16`-tall text bars (`8` corners, `8` gaps).
   latest when no position remains or after reaching the end. Center a fitting
   target or top-align a tall one. Highlight
   for about `2s` in `SecondaryContainer` with `2dp` outset and `4dp` corners.
-  Move accessibility focus without scrolling again. Show the shared top
-  progress bar (`Syncing messages…`) when refreshing stale history (ten minutes
-  or older) or immediately on a third consecutive sync failure, omitting a
-  freshness-only bar when active send, queue, processing, reply, or recovery UI
-  is already displayed. On repeated refresh failure offer `Retry` once in a
-  Snackbar over history.
+  Move accessibility focus without scrolling again. If only local or queued
+  messages are visible and the first history read fails repeatedly or stops
+  retrying, offer `Retry` in a Snackbar without hiding those messages.
 - **iOS** restores position during the session. Cold starts open at latest
   unless targeting a message. Show the destination on the first frame and
   keep text below a reloading HTML preview steady at the same width.

@@ -152,7 +152,6 @@
     <string name="mail_review_allow_owners">始终允许访问这些人拥有的内容</string>
     <string name="chat_actions">聊天操作</string>
     <string name="chat_manage">管理聊天</string>
-    <string name="chat_sync_failed">无法更新聊天</string>
     <string name="composer_first_send_rejected">未能发送，草稿已保留。</string>
     <string name="chat_search_skill_match">技能</string>
 </resources>

@@ -438,20 +438,21 @@ fun ConversationRoute(
                         completion = completion,
                         summarizeRun = summarizeRun,
                     )
-            // A read behind content that is already there stays silent until it keeps failing.
-            val syncFailing =
-                hasContent &&
-                    !missing &&
+            // Local messages can occupy the timeline before the first transcript arrives.
+            val showLoadRetry =
+                thread != null &&
+                    transcript == null &&
+                    hasContent &&
                     (state.phase == HistoryPhase.Failed || state.consecutiveReadFailures >= 3)
-            if (syncFailing && feedback != null) {
+            if (showLoadRetry && feedback != null) {
                 var acknowledged by remember(model, threadId) { mutableStateOf(false) }
                 val streak = remember(model, threadId) { Any() }
                 if (!acknowledged) {
                     PaneFeedbackRetry(
                         feedback,
                         streak,
-                        stringResource(UiR.string.chat_sync_failed),
-                        retry = model::retry,
+                        stringResource(R.string.history_failed),
+                        retry = onRetryLoad,
                         onDismissed = { acknowledged = true },
                     )
                 }
@@ -620,7 +621,7 @@ fun ConversationRoute(
                 val atEnd by atEndState
                 val density = LocalDensity.current
                 val showQueue = queueOpen && !missing
-                // Keep the sync failure and its dismissal mounted when a modal hosts the Snackbar.
+                // Keep the load failure and its dismissal mounted when a modal hosts the Snackbar.
                 val paneFeedback = feedback.takeUnless { feedbackInOverlay }
                 val jumpDistance = with(density) { 80.dp.roundToPx() }
                 val structuralTimeline = timeline.structuralTimeline()

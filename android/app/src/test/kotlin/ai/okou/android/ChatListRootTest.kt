@@ -76,6 +76,28 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
     }
 
     @Test
+    fun cachedInboxStaysReadableWithoutRetryNoticesWhenAllThreeRefreshesFail() {
+        val fixture = startList().fixture
+        waitList {
+            it.listPhase == ChatReadPhase.Ready &&
+                it.indicatorsPhase == ChatReadPhase.Ready &&
+                it.projectsPhase == ChatReadPhase.Ready
+        }
+        fixture.events = { httpStatusResponse(400) }
+        fixture.indicators = { httpStatusResponse(400) }
+        fixture.projectEvents = { httpStatusResponse(400) }
+        refreshWorkspaceChats()
+        waitList {
+            it.listPhase == ChatReadPhase.Failed &&
+                it.indicatorsPhase == ChatReadPhase.Failed &&
+                it.projectsPhase == ChatReadPhase.Failed
+        }
+        text("Personal chat").assertIsDisplayed()
+        text("Research").assert(stateDesc("Unread 1"))
+        node(listFeedback("Retry")).assertDoesNotExist()
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS")
     fun unavailableProjectsDoNotRevokeTheWorkspaceOrHideAuthorizedOutsideChats() {
         val app = chatApp
