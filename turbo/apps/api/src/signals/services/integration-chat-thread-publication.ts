@@ -12,33 +12,12 @@ import {
   type NewChatThreadDefaults,
 } from "./chat-thread-defaults.service";
 
-export const UNAVAILABLE_DEFAULT_MODEL_NOTICE =
-  "Your default model is unavailable. Choose another default model in Okou settings, then send your message again.";
-
-// A failed default must not publish a sticky route or a thread event.
-export const loadIntegrationThreadDefaults$ = command(
-  async (
-    { set },
-    args: Pick<IntegrationChatThreadCreation, "orgId" | "userId">,
-    signal: AbortSignal,
-  ) => {
-    const { defaults } = await set(
-      loadNewChatThreadDefaults$,
-      { orgId: args.orgId, userId: args.userId },
-      signal,
-    );
-    signal.throwIfAborted();
-    return "status" in defaults ? null : defaults;
-  },
-);
-
 export interface IntegrationChatThreadCreation {
   readonly orgId: string;
   readonly userId: string;
   readonly currentTime: Date;
 }
 
-/** Ordinary values only; validate a default only after the route is absent. */
 export function integrationChatThreadValues(
   args: IntegrationChatThreadCreation,
   id: string,
@@ -118,16 +97,13 @@ export function createEnsureIntegrationChatThreadRoute<
   readonly readRoute$: Command<Promise<TRow | undefined>, [TArgs, AbortSignal]>;
   readonly routeInsertSql$: Command<SQL, [TArgs, string]>;
   readonly syncRoute$?: Command<Promise<TRow>, [TRow, TArgs, AbortSignal]>;
-}): Command<Promise<TRow | null>, [TArgs, AbortSignal]> {
+}): Command<Promise<TRow>, [TArgs, AbortSignal]> {
   return command(async ({ set }, args: TArgs, signal: AbortSignal) => {
     let route = await set(config.readRoute$, args, signal);
     signal.throwIfAborted();
     if (!route) {
-      const defaults = await set(loadIntegrationThreadDefaults$, args, signal);
+      const defaults = await set(loadNewChatThreadDefaults$, args, signal);
       signal.throwIfAborted();
-      if (!defaults) {
-        return null;
-      }
       const thread = integrationChatThreadValues(args, randomUUID(), defaults);
       const [inserted] = parseRawRows(
         config.schema,

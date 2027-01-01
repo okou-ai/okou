@@ -281,6 +281,18 @@ test("a linked Grok account leaves other subscriptions usable while its route is
       modelSettings: current.modelSettings,
     }),
   );
+
+  const account = (await fixture.list()).grokAccounts?.[0];
+  if (!account) {
+    throw new Error("Expected a linked Grok account");
+  }
+  await accept(
+    fixture.api.disconnect({ headers, params: { id: account.id } }),
+    [204],
+  );
+  expect(
+    (await accept(v2.list({ headers }), [200])).body.preference,
+  ).toStrictEqual(current);
 });
 
 test("grok-device-auth-002 preserves slow_down across polls and ends denied sessions", async () => {

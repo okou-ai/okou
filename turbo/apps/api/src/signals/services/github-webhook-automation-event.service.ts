@@ -741,9 +741,6 @@ const resolveMatchedGithubWebhookAutomation$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (!chatThreadId) {
-      return null;
-    }
     return {
       automation: candidate.automation,
       workflowName: candidate.workflowName,

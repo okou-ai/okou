@@ -1,4 +1,3 @@
-import { UNAVAILABLE_DEFAULT_MODEL_NOTICE } from "./integration-chat-thread-publication";
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
 import {
   OFFICIAL_TELEGRAM_BOT_ID,
@@ -1031,18 +1030,6 @@ const persistTelegramChatMessage$ = command(
           );
     signal.throwIfAborted();
 
-    if (!binding) {
-      await set(
-        replyTelegramChatNotice$,
-        {
-          chatId: args.chatId,
-          replyToMessageId: args.source.message.message_id,
-        },
-        UNAVAILABLE_DEFAULT_MODEL_NOTICE,
-        signal,
-      );
-      return { inserted: false };
-    }
     const file = extractTelegramFileForContext(args.source.message);
     const assets = await set(
       materializeIntegrationInputAssets$,
@@ -1110,7 +1097,7 @@ const persistTelegramChatMessage$ = command(
   },
 );
 
-const replyTelegramChatNotice$ = command(
+const replyTelegramChatQueueWait$ = command(
   async (
     _,
     args: {
@@ -1179,7 +1166,7 @@ const runAgentForTelegram$ = command(
 );
 
 const scheduleTelegramChannelChat$ = createEnqueuedChannelChatScheduler(
-  replyTelegramChatNotice$,
+  replyTelegramChatQueueWait$,
 );
 
 const loadTelegramContext$ = command(

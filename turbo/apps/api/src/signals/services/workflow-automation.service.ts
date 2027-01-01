@@ -2798,9 +2798,6 @@ const createEventAutomationForWorkflow$ = command(
       },
       signal,
     );
-    if ("kind" in threadPreparation) {
-      return threadPreparation;
-    }
     const context = {
       workflowId: workflow.workflowId,
       threadPreparation,

@@ -7,8 +7,11 @@ import {
 } from "@okouai/api-contracts/contracts/model-providers";
 import {
   getAllowedSecretNamesForType,
+  isRuntimeModelProviderType,
+  type RuntimeModelProviderType,
   getSecretNamesForAuthMethod,
 } from "../../lib/model-provider-config";
+import { PERSONAL_SUBSCRIPTION_PROVIDER_TYPES } from "@okouai/api-contracts/contracts/model-provider-types";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { modelProviderAuthSessions } from "@okouai/db/schema/model-provider-auth-session";
@@ -73,25 +76,27 @@ const CODEX_TYPE = "codex-oauth-token";
 const CLAUDE_CODE_TYPE = "claude-code-oauth-token";
 const ANTIGRAVITY_TYPE = "antigravity";
 const GROK_TYPE = "grok";
-export const GROK_ACCOUNT_SECRET_NAMES = [
-  "GROK_ACCESS_TOKEN",
-  "GROK_REFRESH_TOKEN",
-] as const;
 const CODEX_ACCOUNT_ID_SECRET = "CHATGPT_ACCOUNT_ID";
 const ACCOUNT_CONFLICT_MESSAGE =
   "The subscription account changed concurrently. Refresh and try again.";
 
 // Only providers with a runtime participate in generic credentials and usage.
-export type RuntimeSubscriptionProviderType = Exclude<
+type RuntimeSubscriptionProviderType = Extract<
   PersonalSubscriptionProviderType,
-  "grok"
+  RuntimeModelProviderType
 >;
 
 export function isRuntimeSubscriptionProviderType(
   type: string | null,
 ): type is RuntimeSubscriptionProviderType {
-  return isPersonalSubscriptionProviderType(type) && type !== GROK_TYPE;
+  return (
+    isPersonalSubscriptionProviderType(type) && isRuntimeModelProviderType(type)
+  );
 }
+
+const runtimeSubscriptionTypes = PERSONAL_SUBSCRIPTION_PROVIDER_TYPES.filter(
+  isRuntimeSubscriptionProviderType,
+);
 
 export type PersonalProviderAccountMutation =
   | { readonly kind: "add" }
@@ -233,7 +238,7 @@ export function personalModelProviderAccounts(
       .where(
         and(
           connectedPersonalAccounts(get(scope$)),
-          ne(modelProviderAccounts.type, GROK_TYPE),
+          inArray(modelProviderAccounts.type, runtimeSubscriptionTypes),
         ),
       )
       .orderBy(...personalModelProviderAccountOrder());
@@ -935,12 +940,9 @@ export const storePersonalAccount$ = command(
     args: UpsertPersonalAccountArgs,
     signal: AbortSignal,
   ): Promise<UpsertPersonalAccountResult> => {
-    const allowedNames: readonly string[] =
-      args.type === GROK_TYPE
-        ? GROK_ACCOUNT_SECRET_NAMES
-        : args.authMethod
-          ? (getSecretNamesForAuthMethod(args.type, args.authMethod) ?? [])
-          : getAllowedSecretNamesForType(args.type);
+    const allowedNames: readonly string[] = args.authMethod
+      ? (getSecretNamesForAuthMethod(args.type, args.authMethod) ?? [])
+      : getAllowedSecretNamesForType(args.type);
     if (
       Object.keys(args.secretValues).some((name) => {
         return !allowedNames.includes(name);
@@ -1100,11 +1102,7 @@ export const activateAccountRow$ = command(
       connectedPersonalAccounts(args, args.id),
       targetType === "grok"
         ? eq(modelProviderAccounts.type, GROK_TYPE)
-        : inArray(modelProviderAccounts.type, [
-            CODEX_TYPE,
-            CLAUDE_CODE_TYPE,
-            ANTIGRAVITY_TYPE,
-          ]),
+        : inArray(modelProviderAccounts.type, runtimeSubscriptionTypes),
     );
     const target = db.$with("activation_target").as(
       db

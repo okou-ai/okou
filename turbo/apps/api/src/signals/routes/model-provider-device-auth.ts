@@ -14,6 +14,7 @@ import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { publishPersonalModelProvidersChangedSafely$ } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
+import { resetDisconnectedMemberModelSelection } from "../services/member-subscription-models.service";
 import {
   activateAccountRow$,
   disconnectPersonalModelProviderAccounts$,
@@ -264,6 +265,10 @@ const activateGrok$ = command(async ({ get, set }, signal: AbortSignal) => {
     : { status: 204 as const, body: undefined };
 });
 
+const resetMemberModelSelection$ = resetDisconnectedMemberModelSelection(
+  organizationAuthContext$,
+);
+
 const disconnectGrok$ = command(async ({ get, set }, signal: AbortSignal) => {
   const { orgId, userId } = get(organizationAuthContext$);
   const { id } = get(pathParamsOf(grokDeviceAuthContract.disconnect));
@@ -275,6 +280,8 @@ const disconnectGrok$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (error) {
     return error;
   }
+  await set(resetMemberModelSelection$);
+  signal.throwIfAborted();
   await set(publishPersonalModelProvidersChangedSafely$, { orgId, userId });
   signal.throwIfAborted();
   return { status: 204 as const, body: undefined };

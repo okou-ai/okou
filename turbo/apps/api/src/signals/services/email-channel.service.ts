@@ -36,10 +36,7 @@ import { writeDb$ } from "../external/db";
 import { clerk$, type ClerkUser } from "../external/clerk";
 import { requestIO } from "../context/request-io";
 import { completeOnboarding$ } from "./onboarding.service";
-import {
-  createEnsureIntegrationChatThreadRoute,
-  UNAVAILABLE_DEFAULT_MODEL_NOTICE,
-} from "./integration-chat-thread-publication";
+import { createEnsureIntegrationChatThreadRoute } from "./integration-chat-thread-publication";
 import { createUserMessageDocument } from "./chat-user-message.service";
 import { resolveAndEnqueueIntegrationChatInput$ } from "./integration-chat-queue.service";
 
@@ -273,9 +270,6 @@ const resolveEmailMessageRoute$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (!route) {
-      return null;
-    }
     await db
       .update(emailChannelMessages)
       .set({ routeId: route.id })
@@ -403,23 +397,6 @@ export const processEmailChannelMessage$ = command(
     const db = set(writeDb$);
     const route = await set(resolveEmailMessageRoute$, args, signal);
     signal.throwIfAborted();
-    if (!route) {
-      await set(
-        sendEmailText$,
-        {
-          id: uuidv5(`model-unavailable:${message.id}`, EVENT_NAMESPACE),
-          userLinkId: link.id,
-          to: message.sender,
-          subject: replyEmailSubject(message.subject),
-          messageId: `<model-unavailable.${message.id}@okou.io>`,
-          inReplyTo: message.messageId,
-          references: message.references,
-          text: UNAVAILABLE_DEFAULT_MODEL_NOTICE,
-        },
-        signal,
-      );
-      return;
-    }
     const files = emailInputFiles(message, link);
     const assets = await set(
       materializeIntegrationInputAssets$,

@@ -75,7 +75,7 @@ export type ModelCatalog<Model extends CatalogModel = CatalogModel> = Readonly<{
   /** Operator-owned Auto preset; catalog metadata never selects vendors. */
   autoUpstreamModel: string;
   byModel: ReadonlyMap<string, Model>;
-  /** Keep disabled previews addressable for admission, but out of client discovery. */
+  /** Keep disabled models addressable for admission and out of client discovery. */
   hiddenModels: ReadonlySet<string>;
 }>;
 
@@ -210,28 +210,17 @@ function validateModelCatalog<Model extends CatalogModel>(
   const hiddenModels = new Set<string>();
   for (const route of routes) {
     validateRoutePricingLink(route);
-    if (route.providerType !== "grok") {
-      continue;
-    }
-    // A saved choice identifies a model, not a provider. A second route
-    // would let a Grok selection move to a different credential source.
     if (
-      route.subscriptionType !== "grok" ||
-      route.concreteProviderType !== "grok" ||
-      route.serviceTiers.length > 0 ||
-      route.defaultServiceTier !== null ||
-      isAutoSelectedModel(route.model) ||
-      byModel.get(route.model)?.replacedBy !== null ||
-      routes.some((other) => {
-        return other.model === route.model && other !== route;
-      })
+      !route.enabled &&
+      isPersonalSubscriptionProviderType(route.subscriptionType)
     ) {
-      throw new ModelCatalogInvariantError(
-        `Invalid personal Grok route for ${route.model}`,
-      );
-    }
-    if (!route.enabled) {
       hiddenModels.add(route.model);
+    }
+  }
+  // A model can still be offered by another enabled route.
+  for (const route of currentRoutes) {
+    if (route.enabled) {
+      hiddenModels.delete(route.model);
     }
   }
   return {

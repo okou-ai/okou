@@ -16,6 +16,7 @@ import {
 import { runModelIdSchema } from "./run-model-id";
 import {
   modelProviderTypeSchema,
+  publishedModelProviderTypeSchema,
   type ModelProviderFramework,
   type ModelProviderType,
 } from "./model-provider-types";
@@ -23,6 +24,7 @@ export {
   isBuiltInModelProviderType,
   isPersonalSubscriptionProviderType,
   modelProviderTypeSchema,
+  publishedModelProviderTypeSchema,
 } from "./model-provider-types";
 export type {
   BuiltInModelProviderType,
@@ -60,9 +62,9 @@ export type ModelProviderCredentialScope = zInfer<
   typeof modelProviderCredentialScopeSchema
 >;
 
+const publishedFrameworkSchema = zEnum(["claude-code", "codex"]);
 export const modelProviderFrameworkSchema = zEnum([
-  "claude-code",
-  "codex",
+  ...publishedFrameworkSchema.options,
   "grok",
 ]);
 
@@ -125,12 +127,6 @@ export const modelProviderSubscriptionCreditsSchema = object({
   unlimited: boolean(),
 });
 
-// Installed clients only understand the original provider enum. Grok identities
-// are exposed through the session-scoped grokAccounts preview.
-export const publishedModelProviderTypeSchema = modelProviderTypeSchema.exclude(
-  ["grok"],
-);
-
 export const modelProviderResponseSchema = object({
   id: uuid(),
   // Present for concrete personal subscription accounts. `id` is the exact
@@ -140,7 +136,7 @@ export const modelProviderResponseSchema = object({
   isActive: boolean().optional(),
   hideAccountIdentity: boolean().optional(),
   type: publishedModelProviderTypeSchema,
-  framework: modelProviderFrameworkSchema.exclude(["grok"]),
+  framework: publishedFrameworkSchema,
   createdAt: string(),
   updatedAt: string(),
   // OAuth account metadata populated by provider-specific connect flows. Other

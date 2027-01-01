@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
 import { Client } from "pg";
+import {
+  getFrameworkForType,
+  isPersonalSubscriptionProviderType,
+} from "@okouai/api-contracts/contracts/model-providers";
+import { isSupportedFramework } from "@okouai/core/frameworks";
 import { AUTO_RUN_PROVIDER } from "@okouai/core/auto-run-model";
 
 interface CatalogRow {
@@ -109,9 +114,9 @@ function assertRoute(route: RouteRow): void {
   assert.ok(
     route.service_tiers.every((tier) => {
       return (
-        (tier === "priority" && route.subscription_type !== "grok") ||
-        (tier === "ultrafast" &&
-          route.subscription_type === "codex-oauth-token")
+        (tier === "priority" && route.subscription_type === null) ||
+        (route.subscription_type === "codex-oauth-token" &&
+          (tier === "priority" || tier === "ultrafast"))
       );
     }),
     `${label}: unknown service tier`,
@@ -159,26 +164,21 @@ function assertRoutes(
     assert.ok(row, `${route.model}: route without a catalog model`);
     assert.equal(row.replaced_by, null, `${route.model}: retired model route`);
     assertRoute(route);
-    if (route.provider_type === "grok") {
-      assert.equal(
-        route.enabled,
-        false,
-        "Grok needs a supported Runner before rollout",
+    if (isPersonalSubscriptionProviderType(route.provider_type)) {
+      assert.equal(route.provider_type, route.subscription_type);
+      assert.ok(
+        !route.enabled ||
+          isSupportedFramework(getFrameworkForType(route.provider_type)),
+        `${route.model}: enabled route needs a supported Runner`,
       );
+      continue;
     }
     assert.ok(
-      (route.provider_type === route.subscription_type &&
-        [
-          "claude-code-oauth-token",
-          "codex-oauth-token",
-          "antigravity",
-          "grok",
-        ].includes(route.provider_type)) ||
-        (route.provider_type === "built-in" &&
-          route.concrete_provider_type === "openrouter-codex" &&
-          route.subscription_type === null &&
-          (route.model === "auto" || route.model === "okou-1.0") &&
-          route.upstream_model === "@preset/okou-1-0"),
+      route.provider_type === "built-in" &&
+        route.concrete_provider_type === "openrouter-codex" &&
+        route.subscription_type === null &&
+        (route.model === "auto" || route.model === "okou-1.0") &&
+        route.upstream_model === "@preset/okou-1-0",
       `${route.model}/${route.provider_type}: retired execution route`,
     );
   }

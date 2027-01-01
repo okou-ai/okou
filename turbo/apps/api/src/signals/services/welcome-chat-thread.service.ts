@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { v5 as uuidv5 } from "uuid";
 
 import { env } from "../../lib/env";
-import { badRequestMessage, notFound } from "../../lib/error";
+import { notFound } from "../../lib/error";
 import { welcomeThreadContent } from "../../lib/welcome-thread-content";
 import { createChatThread$ } from "./chat-thread.service";
 import { loadNewChatThreadDefaults$ } from "./chat-thread-defaults.service";
@@ -44,19 +44,14 @@ function automaticWelcomeChatThreadId(
 }
 
 export interface WelcomeThreadDeliveryOutcome {
-  readonly outcome: "delivered" | "already-delivered" | "model-unavailable";
+  readonly outcome: "delivered" | "already-delivered";
   readonly threadId: string;
 }
 
 export const createWelcomeChatThread$ = command(
   async ({ get, set }, args: WelcomeThreadAction, signal: AbortSignal) => {
-    const { defaults } = await set(loadNewChatThreadDefaults$, args, signal);
+    const defaults = await set(loadNewChatThreadDefaults$, args, signal);
     signal.throwIfAborted();
-    if ("status" in defaults) {
-      return badRequestMessage(
-        "Your default subscription model is unavailable. Select an available model before creating a welcome thread.",
-      );
-    }
     const preferences = await get(userPreferences(args));
     signal.throwIfAborted();
     const content = welcomeThreadContent({
@@ -110,9 +105,6 @@ export const deliverWelcomeChatThread$ = command(
     signal.throwIfAborted();
     if (result.status === 201) {
       return { outcome: "delivered", threadId: result.body.id };
-    }
-    if (result.status === 400) {
-      return { outcome: "model-unavailable", threadId };
     }
     // Creation answers the id collision exactly like a missing thread. Only
     // this recipient's own earlier delivery can hold an id derived from this

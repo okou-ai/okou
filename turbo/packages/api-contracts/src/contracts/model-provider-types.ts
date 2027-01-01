@@ -1,10 +1,19 @@
 import { enum as zEnum } from "zod";
 
-export const MODEL_PROVIDER_TYPE_IDS = [
+const publishedProviders = [
   "claude-code-oauth-token",
   "openrouter-codex",
   "codex-oauth-token",
   "antigravity",
+] as const;
+
+// Installed clients have a closed enum for account and run-model responses.
+export const publishedModelProviderTypeSchema = zEnum([
+  ...publishedProviders,
+  "built-in",
+]);
+export const MODEL_PROVIDER_TYPE_IDS = [
+  ...publishedProviders,
   "grok",
   "built-in",
 ] as const;

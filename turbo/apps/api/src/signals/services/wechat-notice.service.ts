@@ -1,4 +1,3 @@
-import { UNAVAILABLE_DEFAULT_MODEL_NOTICE } from "./integration-chat-thread-publication";
 import { command } from "ccstate";
 import { and, eq, sql } from "drizzle-orm";
 import { object, uuid } from "zod";
@@ -234,8 +233,7 @@ export const sendWechatInputFailureNotice$ = command(
     args: {
       readonly connection: Connection;
       readonly message: WechatMessage;
-      readonly failure:
-        "default_agent_unavailable" | "model_unavailable" | "processing_failed";
+      readonly failure: "default_agent_unavailable" | "processing_failed";
     },
     signal: AbortSignal,
   ) => {
@@ -256,11 +254,9 @@ export const sendWechatInputFailureNotice$ = command(
           `ingress-failed:${message.message_id}`,
         ),
         text:
-          failure === "model_unavailable"
-            ? UNAVAILABLE_DEFAULT_MODEL_NOTICE
-            : failure === "default_agent_unavailable"
-              ? `Your workspace's agent is unavailable. Ask a workspace admin to configure it in ${BRAND_PRESENTATION.assistantName}, then send your message again.`
-              : "I couldn't process this message after retrying. Please send it again. If it includes a file, try sending the text separately.",
+          failure === "default_agent_unavailable"
+            ? `Your workspace's agent is unavailable. Ask a workspace admin to configure it in ${BRAND_PRESENTATION.assistantName}, then send your message again.`
+            : "I couldn't process this message after retrying. Please send it again. If it includes a file, try sending the text separately.",
         contextToken: message.context_token,
       },
       signal,

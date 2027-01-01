@@ -2,8 +2,6 @@ import { command } from "ccstate";
 import { and, eq, gt, inArray, notExists, sql } from "drizzle-orm";
 import { object, string, uuid } from "zod";
 import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
-import { getFrameworkForType } from "@okouai/api-contracts/contracts/model-providers";
-import { isSupportedFramework } from "@okouai/core/frameworks";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreadEvents } from "@okouai/db/schema/chat-thread-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
@@ -11,7 +9,10 @@ import { db$ } from "../external/db";
 import { pgTextDecoder } from "../../lib/db-structured-result";
 import { env } from "../../lib/env";
 import { logger } from "../../lib/log";
-import { isModelAdmissionConflictMessage } from "../../lib/model-provider-config";
+import {
+  isModelAdmissionConflictMessage,
+  isRuntimeModelProviderType,
+} from "../../lib/model-provider-config";
 import { settle } from "../utils";
 import {
   publishChatThreadDetailChangedSafely$,
@@ -212,9 +213,7 @@ export const loadIntegrationModelChoices$ = command(
               return (
                 subscription.model === model.model &&
                 !subscription.needsReconnect &&
-                isSupportedFramework(
-                  getFrameworkForType(subscription.providerType),
-                )
+                isRuntimeModelProviderType(subscription.providerType)
               );
             })
             .map((subscription) => {

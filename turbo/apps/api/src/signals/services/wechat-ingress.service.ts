@@ -1,11 +1,9 @@
 import { wakeThreadInput$ } from "./runner-input.service";
 import { writeDb$ } from "../external/db";
 import { reconcileWechatThreadTyping$ } from "./wechat-thread-typing.service";
+import { loadNewChatThreadDefaults$ } from "./chat-thread-defaults.service";
 import { pickEnqueuedChatThread$ } from "./chat-thread-queue-drain.service";
-import {
-  sendWechatQueueWaitNotice$,
-  sendWechatInputFailureNotice$,
-} from "./wechat-notice.service";
+import { sendWechatQueueWaitNotice$ } from "./wechat-notice.service";
 import { wechatAttachments } from "../external/wechat-media";
 import { MAX_WECHAT_FILE_SIZE_BYTES } from "@okouai/api-contracts/contracts/integrations-wechat-files";
 import {
@@ -32,7 +30,6 @@ import { recordWechatDeliveryPhase } from "./wechat-delivery-timing.service";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import {
   integrationChatThreadValues,
-  loadIntegrationThreadDefaults$,
   integrationRouteAndThreadCreationSql,
 } from "./integration-chat-thread-publication";
 import {
@@ -85,12 +82,7 @@ const readActiveWechatRoute$ = command(
 );
 
 const ensureThread$ = command(
-  async (
-    { set },
-    connection: Connection,
-    message: WechatMessage,
-    signal: AbortSignal,
-  ) => {
+  async ({ set }, connection: Connection, signal: AbortSignal) => {
     const existing = await set(readActiveWechatRoute$, connection, signal);
     if (!existing) {
       return;
@@ -100,17 +92,7 @@ const ensureThread$ = command(
     }
     const db = set(writeDb$);
     const owner = { orgId: connection.orgId, userId: connection.userId };
-    const defaults = await set(loadIntegrationThreadDefaults$, owner, signal);
-    signal.throwIfAborted();
-    if (!defaults) {
-      await set(
-        sendWechatInputFailureNotice$,
-        { connection, message, failure: "model_unavailable" },
-        signal,
-      );
-      signal.throwIfAborted();
-      return;
-    }
+    const defaults = await set(loadNewChatThreadDefaults$, owner, signal);
     const thread = integrationChatThreadValues(
       { ...owner, currentTime: nowDate() },
       randomUUID(),
@@ -326,7 +308,7 @@ export const receiveWechatMessage$ = command(
     if (!text && attachments.length === 0) {
       return;
     }
-    const threadId = await set(ensureThread$, connection, message, signal);
+    const threadId = await set(ensureThread$, connection, signal);
     if (!threadId) {
       return;
     }

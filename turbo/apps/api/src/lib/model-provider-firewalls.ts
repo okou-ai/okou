@@ -5,6 +5,8 @@ import type {
   ModelProviderType,
 } from "@okouai/api-contracts/contracts/model-provider-types";
 
+import type { RuntimeModelProviderType } from "./model-provider-config";
+
 export type ModelProviderPiApi = "openai-completions" | "openai-responses";
 
 export interface ModelProviderPiEndpoint {
@@ -12,10 +14,7 @@ export interface ModelProviderPiEndpoint {
   readonly inferenceUrl: string;
 }
 
-type FirewallSupportedProvider = Exclude<
-  ModelProviderType,
-  "built-in" | "grok"
->;
+type FirewallSupportedProvider = Exclude<RuntimeModelProviderType, "built-in">;
 type SingleSecretFirewallProvider = Exclude<
   FirewallSupportedProvider,
   "codex-oauth-token" | "antigravity"

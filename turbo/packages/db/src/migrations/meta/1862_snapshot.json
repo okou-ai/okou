@@ -1,5 +1,5 @@
 {
-  "id": "71e70a9c-e067-4152-ae22-3fabe04504fa",
+  "id": "d819c618-cf05-4b79-84c9-2c934a025240",
   "prevId": "1d313e1f-4e6a-4ce8-ae96-83d976620e4b",
   "version": "7",
   "dialect": "postgresql",
@@ -22481,7 +22481,7 @@
         },
         "chk_model_routes_service_tiers": {
           "name": "chk_model_routes_service_tiers",
-          "value": "\"model_routes\".\"service_tiers\" <@ CASE \"model_routes\".\"subscription_type\" WHEN 'codex-oauth-token' THEN ARRAY['priority', 'ultrafast']::text[] WHEN 'grok' THEN ARRAY[]::text[] ELSE ARRAY['priority']::text[] END AND (\"model_routes\".\"default_service_tier\" IS NULL OR \"model_routes\".\"default_service_tier\" = ANY(\"model_routes\".\"service_tiers\"))"
+          "value": "\"model_routes\".\"service_tiers\" <@ CASE WHEN \"model_routes\".\"subscription_type\" IS NULL THEN ARRAY['priority']::text[] WHEN \"model_routes\".\"subscription_type\" = 'codex-oauth-token' THEN ARRAY['priority', 'ultrafast']::text[] ELSE ARRAY[]::text[] END AND (\"model_routes\".\"default_service_tier\" IS NULL OR \"model_routes\".\"default_service_tier\" = ANY(\"model_routes\".\"service_tiers\"))"
         },
         "chk_model_routes_efforts": {
           "name": "chk_model_routes_efforts",

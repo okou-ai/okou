@@ -1,6 +1,11 @@
 import { upsertWorkspace$ } from "../services/workspace.service";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { loadNewChatThreadDefaults$ } from "../services/chat-thread-defaults.service";
+import {
+  loadNewChatThreadContext$,
+  newChatThreadDefaults,
+} from "../services/chat-thread-defaults.service";
+import { visibleModelSettings } from "../services/model-catalog.service";
+import { resolveModelSelectionPin } from "../services/model-selection.service";
 import { settle } from "../utils";
 import { isForeignKeyViolation, isUniqueViolation } from "../../lib/pg-errors";
 import { projectById } from "../services/project.service";
@@ -75,19 +80,30 @@ const createInner$ = command(
       return chatThreadCreatedResponse(committed);
     }
     const { model, serviceTier, reasoningEffort } = body.data;
-    const { catalog, defaults } = await set(
-      loadNewChatThreadDefaults$,
+    const { routing, preference } = await set(
+      loadNewChatThreadContext$,
       { orgId: auth.orgId, userId: auth.userId, model },
       signal,
     );
     signal.throwIfAborted();
-    if ("status" in defaults) {
-      return defaults;
+    const defaults =
+      model === undefined
+        ? newChatThreadDefaults(routing, preference)
+        : {
+            pin: resolveModelSelectionPin(routing, model, "configure"),
+            codexServiceTier: null,
+            modelSettings: visibleModelSettings(
+              routing.catalog,
+              preference?.modelSettings,
+            ),
+          };
+    if ("status" in defaults.pin) {
+      return defaults.pin;
     }
     const tier =
       serviceTier === undefined ? defaults.codexServiceTier : serviceTier;
     const settings = resolveChatModelSettings({
-      catalog,
+      catalog: routing.catalog,
       pin: defaults.pin,
       codexServiceTier: tier === "priority" ? "fast" : tier,
       modelSettings: defaults.modelSettings,

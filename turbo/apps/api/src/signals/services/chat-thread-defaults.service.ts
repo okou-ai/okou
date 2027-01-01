@@ -1,7 +1,6 @@
 import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
 import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
-import { badRequestMessage } from "../../lib/error";
 import { db$ } from "../external/db";
 import type {
   ExecutionMemberIdentity,
@@ -10,7 +9,7 @@ import type {
 import { visibleModelSettings } from "./model-catalog.service";
 import {
   loadModelRouting$,
-  resolveModelSelectionPin,
+  defaultModelSelectionPin,
   type ModelRouting,
 } from "./model-selection.service";
 
@@ -19,33 +18,19 @@ type ThreadPreferences = Pick<
   "selectedModel" | "serviceTier" | "modelSettings"
 >;
 
-/** Only a new thread inherits the saved selection. An explicit model also resets its tier. */
+/** Only a new thread without an explicit model inherits the member’s selection and tier. */
 export function newChatThreadDefaults(
   routing: ModelRouting,
   preference: ThreadPreferences | null | undefined,
-  model?: string | null,
 ) {
-  const selection =
-    model === undefined
-      ? resolveModelSelectionPin(
-          routing,
-          preference?.selectedModel ?? null,
-          "default",
-        )
-      : resolveModelSelectionPin(routing, model, "configure");
-  if ("status" in selection) {
-    return selection;
-  }
-  if (selection.kind === "unavailable") {
-    return badRequestMessage(
-      "The selected personal subscription model is unavailable",
-    );
-  }
+  const selection = defaultModelSelectionPin(
+    routing,
+    preference?.selectedModel ?? null,
+  );
   return {
     pin: selection,
     selectedModel: selection.selectedModel,
     codexServiceTier:
-      model === undefined &&
       selection.kind === "personal" &&
       selection.serviceTier === "priority" &&
       preference?.serviceTier === "priority"
@@ -58,12 +43,9 @@ export function newChatThreadDefaults(
   };
 }
 
-export type NewChatThreadDefaults = Exclude<
-  ReturnType<typeof newChatThreadDefaults>,
-  { status: number }
->;
+export type NewChatThreadDefaults = ReturnType<typeof newChatThreadDefaults>;
 
-export const loadNewChatThreadDefaults$ = command(
+export const loadNewChatThreadContext$ = command(
   async (
     { get, set },
     owner: ExecutionMemberIdentity & { readonly model?: string | null },
@@ -95,9 +77,18 @@ export const loadNewChatThreadDefaults$ = command(
       },
       signal,
     );
-    return {
-      catalog: routing.catalog,
-      defaults: newChatThreadDefaults(routing, preference, owner.model),
-    };
+    return { routing, preference };
+  },
+);
+
+export const loadNewChatThreadDefaults$ = command(
+  async ({ set }, owner: ExecutionMemberIdentity, signal: AbortSignal) => {
+    const { routing, preference } = await set(
+      loadNewChatThreadContext$,
+      owner,
+      signal,
+    );
+    signal.throwIfAborted();
+    return newChatThreadDefaults(routing, preference);
   },
 );

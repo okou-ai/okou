@@ -111,21 +111,15 @@ export function isReplacedModelSelection(
   );
 }
 
-function subscriptionPin(
-  personal: MemberSubscriptionModelRoute,
-  inherited: boolean,
-): ModelFirstPin {
-  if (
-    inherited &&
-    personal.providerType === "grok" &&
-    personal.needsReconnect
-  ) {
-    return {
-      kind: "unavailable",
-      modelProviderType: personal.providerType,
-      selectedModel: personal.model,
-      reason: "account",
-    };
+function personalSelectionPin(
+  { subscriptions }: ModelRouting,
+  selectedModel: string | null,
+) {
+  const personal = subscriptions.find((entry) => {
+    return entry.model === selectedModel;
+  });
+  if (!personal) {
+    return undefined;
   }
   return {
     kind: "personal",
@@ -133,14 +127,26 @@ function subscriptionPin(
     modelProviderType: personal.providerType,
     providerId: personal.providerId,
     serviceTier: personal.serviceTier,
-  };
+  } as const;
+}
+
+/** A saved preference is a default for new chats only. Explicit and queued choices stay pinned. */
+export function defaultModelSelectionPin(
+  routing: ModelRouting,
+  preference: string | null,
+) {
+  if (!preference || isAutoSelectedModel(preference)) {
+    return autoSelectionPin();
+  }
+  const selectedModel = canonicalPersonalModel(routing.catalog, preference);
+  return personalSelectionPin(routing, selectedModel) ?? autoSelectionPin();
 }
 
 /** Disabled personal routes still identify their owner, but cannot authorize a run. */
 export function resolveModelSelectionPin(
   facts: ModelRouting,
   requestedModel: string | null,
-  purpose: "configure" | "capture" | "queued" | "default",
+  purpose: "configure" | "capture" | "queued",
 ): ModelFirstPin | ReturnType<typeof badRequestMessage> {
   if (
     requestedModel === null ||
@@ -154,13 +160,11 @@ export function resolveModelSelectionPin(
         : AUTO_SELECTED_MODEL,
     );
   }
-  const { catalog, subscriptions } = facts;
+  const { catalog } = facts;
   const selectedModel = canonicalPersonalModel(catalog, requestedModel);
-  const personal = subscriptions.find((entry) => {
-    return entry.model === selectedModel;
-  });
+  const personal = personalSelectionPin(facts, selectedModel);
   if (personal) {
-    return subscriptionPin(personal, purpose === "default");
+    return personal;
   }
   if (
     purpose === "configure" &&
@@ -182,11 +186,6 @@ export function resolveModelSelectionPin(
           );
         })?.subscriptionType
       : undefined;
-  // Preserve legacy defaults. A lost Grok subscription must never
-  // switch to metered Auto without an explicit selection.
-  if (purpose === "default" && owner !== "grok") {
-    return autoSelectionPin();
-  }
   if (selectedModel && isPersonalSubscriptionProviderType(owner)) {
     return {
       kind: "unavailable",

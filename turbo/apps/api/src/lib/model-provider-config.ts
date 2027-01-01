@@ -4,9 +4,28 @@ import {
   type ModelProviderType,
 } from "@okouai/api-contracts/contracts/model-provider-types";
 import {
+  getFrameworkForType,
   MODEL_PROVIDER_LABELS,
   type ModelProviderCodexRuntimeConfig,
 } from "@okouai/api-contracts/contracts/model-providers";
+import {
+  isSupportedFramework,
+  type SupportedFramework,
+} from "@okouai/core/frameworks";
+
+export type RuntimeModelProviderType = {
+  [T in ModelProviderType]: ReturnType<
+    typeof getFrameworkForType<T>
+  > extends SupportedFramework
+    ? T
+    : never;
+}[ModelProviderType];
+
+export function isRuntimeModelProviderType(
+  type: ModelProviderType,
+): type is RuntimeModelProviderType {
+  return isSupportedFramework(getFrameworkForType(type));
+}
 
 /**
  * Secret field configuration for multi-secret providers
@@ -46,8 +65,6 @@ export const RETIRED_RUN_MODEL_MESSAGE =
 // Keep the messages used for channel recovery together with their producers.
 export const SUBSCRIPTION_ACCOUNT_UNAVAILABLE_MESSAGE =
   "The selected subscription account is unavailable. Reconnect it before starting another run.";
-export const GROK_RECONNECT_REQUIRED_MESSAGE =
-  "Reconnect the selected Grok account before starting a run.";
 
 export function unsupportedRunnerMessage(type: ModelProviderType) {
   return `${MODEL_PROVIDER_LABELS[type]} execution is not available on this Runner.`;
@@ -56,7 +73,6 @@ export function unsupportedRunnerMessage(type: ModelProviderType) {
 export function isModelAdmissionConflictMessage(message: string) {
   return (
     message === SUBSCRIPTION_ACCOUNT_UNAVAILABLE_MESSAGE ||
-    message === GROK_RECONNECT_REQUIRED_MESSAGE ||
     MODEL_PROVIDER_TYPE_IDS.some((type) => {
       return message === unsupportedRunnerMessage(type);
     })
@@ -163,7 +179,8 @@ export const MODEL_PROVIDER_TYPES = {
     label: MODEL_PROVIDER_LABELS.antigravity,
   },
   grok: {
-    framework: "grok",
+    secretName: "GROK_REFRESH_TOKEN",
+    optionalSecretNames: ["GROK_ACCESS_TOKEN"] as const,
     label: MODEL_PROVIDER_LABELS.grok,
   },
   "built-in": BUILT_IN_MODEL_PROVIDER_CONFIG,

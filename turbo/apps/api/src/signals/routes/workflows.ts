@@ -1036,9 +1036,6 @@ const publishCopiedWorkflow$ = command(
         )
       : null;
     signal.throwIfAborted();
-    if (threadPreparation && "kind" in threadPreparation) {
-      return conflict(threadPreparation.message);
-    }
     const prepared = await set(
       prepareWorkflowAttachments$,
       {
@@ -1253,9 +1250,6 @@ const prepareWorkflowChatThreadInner$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (typeof chatThreadId !== "string") {
-      return conflict(chatThreadId.message);
-    }
 
     return {
       status: 200 as const,
@@ -1314,7 +1308,7 @@ const runWorkflowInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   let chatThreadId = mappedChatThreadId;
   if (chatThreadId === null) {
     const ensureThreadStartedAt = performance.now();
-    const opened = await set(
+    chatThreadId = await set(
       ensureWorkflowUserAutomationThread$,
       {
         orgId: auth.orgId,
@@ -1332,12 +1326,8 @@ const runWorkflowInner$ = command(async ({ get, set }, signal: AbortSignal) => {
         now(),
       );
     });
-    signal.throwIfAborted();
-    if (typeof opened !== "string") {
-      return conflict(opened.message);
-    }
-    chatThreadId = opened;
   }
+  signal.throwIfAborted();
 
   // Invoking a workflow is exactly typing its slash command in chat.
   const prompt = workflowSlashPrompt(workflow);

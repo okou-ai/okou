@@ -192,16 +192,6 @@ export function resetDisconnectedMemberModelSelection(
     if (!selectedModel) {
       return;
     }
-    // Generic account deletion must not turn a saved Grok choice into Auto
-    // when its preview route is off or the member has lost access.
-    const catalog = await get(modelCatalog$);
-    if (
-      catalog.routes.some((route) => {
-        return route.model === selectedModel && route.providerType === "grok";
-      })
-    ) {
-      return;
-    }
     const remaining = await get(remaining$);
     if (
       remaining.some((entry) => {

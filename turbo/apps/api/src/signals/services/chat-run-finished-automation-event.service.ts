@@ -316,9 +316,7 @@ const admitChatRunFinishedWithBindingRetry$ = command(
       currentTime,
       signal,
     );
-    if (!chatThreadId) {
-      return;
-    }
+    signal.throwIfAborted();
     await set(
       admitChatRunFinishedAutomation$,
       {
@@ -368,9 +366,6 @@ export const dispatchChatRunFinishedAutomationEvents$ = command(
       );
       signal.throwIfAborted();
 
-      if (!chatThreadId) {
-        continue;
-      }
       if (sourceBudget === 0) {
         if (exhaustedThreadIds.has(chatThreadId)) {
           continue;

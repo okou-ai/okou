@@ -241,9 +241,6 @@ const loadWebhookAutomationForToken$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (!chatThreadId) {
-      return null;
-    }
     return {
       automation: row.automation,
       webhook: row.webhook,

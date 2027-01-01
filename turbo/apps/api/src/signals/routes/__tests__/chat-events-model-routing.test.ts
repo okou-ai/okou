@@ -593,6 +593,7 @@ describe("CHAT-02: model-first routing", () => {
     async () => {
       const fixture = createChatEventsFixture(context);
       const { actor } = await setupEntitledClaudeActor(fixture);
+      await fixture.api.updateUserModelPreference(actor, "claude-fable-5-1");
       const initial = await fixture.sendChatRun(actor, {
         prompt: "Initial Fable run",
         model: "claude-fable-5-1",
@@ -604,6 +605,17 @@ describe("CHAT-02: model-first routing", () => {
         actor,
         "claude-code-oauth-token",
         [204],
+      );
+
+      const created = await accept(
+        threads(actor).create({
+          headers,
+          body: { clientThreadId: randomUUID() },
+        }),
+        [201],
+      );
+      await expect(selectedModel(actor, created.body.id)).resolves.toBe(
+        AUTO_SELECTED_MODEL,
       );
 
       const continuationEventId = randomUUID();

@@ -31,7 +31,6 @@ import {
   providerUnavailable,
 } from "../../lib/error";
 import {
-  GROK_RECONNECT_REQUIRED_MESSAGE,
   SUBSCRIPTION_ACCOUNT_UNAVAILABLE_MESSAGE,
   unsupportedRunnerMessage,
 } from "../../lib/model-provider-config";
@@ -60,7 +59,6 @@ import {
   modelCatalogWithAutoPreset,
   type ModelCatalog,
 } from "./model-catalog.service";
-import { GROK_ACCOUNT_SECRET_NAMES } from "./model-provider-account.service";
 import {
   prepareManagedModelEnvironment,
   prepareSubscriptionModelEnvironment,
@@ -297,9 +295,6 @@ function createQueuedModel(
             await get(bootstrap.memberModels$),
             bootstrap,
           );
-    if (account && "status" in account) {
-      return account;
-    }
     if (
       capabilities?.restrictedBuiltInModels &&
       (!account || account.needsReconnect)
@@ -489,37 +484,17 @@ function resolveSubscriptionAccount(
   member: MemberModelBootstrap,
   owner: Pick<AgentRunContextSignals, "orgId" | "userId">,
 ) {
-  const account =
-    pin.kind === "personal"
-      ? member.accounts.find((candidate) => {
-          return (
-            candidate.orgId === owner.orgId &&
-            candidate.userId === owner.userId &&
-            candidate.type === pin.modelProviderType &&
-            candidate.modelProviderId === pin.providerId &&
-            candidate.isActive
-          );
-        })
-      : undefined;
-  if (pin.modelProviderType !== "grok") {
-    return account;
-  }
-  // Only reconnecting the member's Grok account can restore this route.
-  if (!account) {
-    return conflict(SUBSCRIPTION_ACCOUNT_UNAVAILABLE_MESSAGE);
-  }
-  if (
-    account.needsReconnect ||
-    !account.externalAccountId ||
-    !GROK_ACCOUNT_SECRET_NAMES.every((name) => {
-      return member.rows.some((row) => {
-        return row.account.id === account.id && row.secret?.name === name;
-      });
-    })
-  ) {
-    return conflict(GROK_RECONNECT_REQUIRED_MESSAGE);
-  }
-  return account;
+  return pin.kind === "personal"
+    ? member.accounts.find((candidate) => {
+        return (
+          candidate.orgId === owner.orgId &&
+          candidate.userId === owner.userId &&
+          candidate.type === pin.modelProviderType &&
+          candidate.modelProviderId === pin.providerId &&
+          candidate.isActive
+        );
+      })
+    : undefined;
 }
 
 function createProviderContext(selection$: ThreadModelSelectionSignal) {

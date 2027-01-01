@@ -12,6 +12,7 @@ import {
 import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
 import { isPiExecutionRoute, piCatalogModel } from "@okouai/core/pi-execution";
 import { command, type Computed } from "ccstate";
+import { isRuntimeModelProviderType } from "../../lib/model-provider-config";
 
 import {
   memberModelRouteContext,
@@ -182,9 +183,9 @@ export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
         providerClis: SUBSCRIPTION_CLIS,
       };
 
-      // Widen the public list only once the native readers can decode Grok.
+      // Only advertise subscriptions backed by an installed CLI.
       const published = member.subscriptions.filter((subscription) => {
-        return subscription.type !== "grok";
+        return isRuntimeModelProviderType(subscription.type);
       });
       if (published.length === 0) {
         return {

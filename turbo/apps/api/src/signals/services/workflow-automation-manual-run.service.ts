@@ -100,9 +100,6 @@ export const runOwnedWorkflowAutomationNow$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (typeof chatThreadId !== "string") {
-      return chatThreadId;
-    }
 
     const sourceAutonomyBudget =
       args.sourceRunId === undefined

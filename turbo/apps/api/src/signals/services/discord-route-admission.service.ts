@@ -1,5 +1,3 @@
-import { UNAVAILABLE_DEFAULT_MODEL_NOTICE } from "./integration-chat-thread-publication";
-import { sendDiscordIngressNotice$ } from "./internal-discord-chat-run-callback.service";
 import { discordGatewayEnvelopeSchema } from "@okouai/api-contracts/contracts/discord-gateway";
 import { discordChatIngress } from "@okouai/db/schema/discord-chat-ingress";
 import { discordChatThreadRoutes } from "@okouai/db/schema/discord-chat-thread-route";
@@ -41,9 +39,9 @@ const terminalIngress$ = command(
       readonly reason: string;
     },
     signal: AbortSignal,
-  ): Promise<boolean> => {
+  ): Promise<void> => {
     const db = set(writeDb$);
-    const updated = await db
+    await db
       .update(discordChatIngress)
       .set({
         status: "terminal",
@@ -62,7 +60,6 @@ const terminalIngress$ = command(
         ),
       );
     signal.throwIfAborted();
-    return Boolean(updated.rowCount);
   },
 );
 
@@ -221,27 +218,7 @@ const createDiscordAdmissionRoute$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (route !== null) {
-      return route;
-    }
-    const claimed = await set(
-      terminalIngress$,
-      { ...context.claim, reason: "model_unavailable" },
-      signal,
-    );
-    if (claimed) {
-      await set(
-        sendDiscordIngressNotice$,
-        {
-          ingressId: context.claim.ingressId,
-          connectionId: binding.connectionId,
-          channelId: context.source.channel.id,
-          content: UNAVAILABLE_DEFAULT_MODEL_NOTICE,
-        },
-        signal,
-      );
-    }
-    return undefined;
+    return route;
   },
 );
 

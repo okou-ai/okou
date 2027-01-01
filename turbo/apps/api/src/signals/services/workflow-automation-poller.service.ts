@@ -252,6 +252,13 @@ const launchClaimedDueRow$ = command(
   ): Promise<void> => {
     const { row, claimed, currentTime, counters } = args;
     const recordFailure = async (error: unknown) => {
+      log.error("Workflow automation pre-run failed", {
+        automationId: claimed.id,
+        workflowId: claimed.workflowId,
+        orgId: claimed.orgId,
+        userId: claimed.ownerUserId,
+        error,
+      });
       await set(
         recordPreRunFailure$,
         {
@@ -263,16 +270,6 @@ const launchClaimedDueRow$ = command(
         signal,
       );
       counters.skipped++;
-    };
-    const recordError = async (error: unknown) => {
-      log.error("Workflow automation pre-run failed", {
-        automationId: claimed.id,
-        workflowId: claimed.workflowId,
-        orgId: claimed.orgId,
-        userId: claimed.ownerUserId,
-        error,
-      });
-      await recordFailure(error);
     };
     const chatThreadId = await tapError(
       row.chatThreadId
@@ -288,15 +285,10 @@ const launchClaimedDueRow$ = command(
             },
             signal,
           ),
-      recordError,
+      recordFailure,
     );
     signal.throwIfAborted();
     if (!chatThreadId) {
-      return;
-    }
-    if (typeof chatThreadId !== "string") {
-      await recordFailure(chatThreadId.message);
-      signal.throwIfAborted();
       return;
     }
     const scheduleContext = scheduleTriggerContext({
@@ -326,7 +318,7 @@ const launchClaimedDueRow$ = command(
         },
         signal,
       ),
-      recordError,
+      recordFailure,
     );
     signal.throwIfAborted();
     if (!result) {

@@ -19,11 +19,17 @@ import { runModelIdSchema } from "./run-model-id";
 
 const c = initContract();
 
-export const v2ModelProviderSchema = zEnum([
+const publishedV2ModelProviderSchema = zEnum([
   "built-in",
   "claude",
   "codex",
   "antigravity",
+]);
+export type PublishedV2ModelProvider = zInfer<
+  typeof publishedV2ModelProviderSchema
+>;
+export const v2ModelProviderSchema = zEnum([
+  ...publishedV2ModelProviderSchema.options,
   "grok",
 ]);
 export type V2ModelProvider = zInfer<typeof v2ModelProviderSchema>;
@@ -96,7 +102,7 @@ export const modelsV2Contract = c.router({
       200: v2ModelsResponseSchema.extend({
         models: array(
           v2ModelItemSchema.extend({
-            provider: v2ModelProviderSchema.exclude(["grok"]),
+            provider: publishedV2ModelProviderSchema,
           }),
         ),
       }),

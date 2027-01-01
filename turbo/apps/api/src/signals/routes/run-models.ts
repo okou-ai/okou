@@ -1,5 +1,6 @@
 import { command } from "ccstate";
 import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
+import { isRuntimeModelProviderType } from "../../lib/model-provider-config";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { listAvailableRunModels } from "../services/run-models.service";
@@ -9,13 +10,12 @@ const availableRunModels$ = listAvailableRunModels(organizationAuthContext$);
 
 const listRunModels$ = command(async ({ set }, signal: AbortSignal) => {
   const { models } = await set(availableRunModels$, signal);
-  // This route is retained for installed native clients. Selection uses the
-  // full member catalog, including any enabled personal Grok route.
+  // Installed native clients only understand the runnable providers.
   return {
     status: 200 as const,
     body: {
       models: models.filter((model) => {
-        return model.memberEffective.providerType !== "grok";
+        return isRuntimeModelProviderType(model.memberEffective.providerType);
       }),
     },
   };
