@@ -330,8 +330,10 @@ data class ConnectorUiState(
                 return it
             }
             val cached = cachedAccounts?.data ?: return null
-            // A confirmed overview takes precedence over an earlier detail snapshot.
-            return if (overview != null) emptyList() else cached
+            if (overview == null) return cached
+            // The saved built-in directory cannot confirm that a custom service is empty.
+            if (selected is ConnectorTarget.Custom && connected.confirmedAt == null) return cached
+            return emptyList()
         }
 
     fun accountsFor(target: ConnectorTarget): List<ConnectorSavedAccount> =

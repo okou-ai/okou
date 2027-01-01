@@ -338,6 +338,18 @@ class ConnectorModel(
                 if (connectedRead.pending) return@CoalescedRead
                 val confirmedAt = snapshotClock.markNow()
                 val value = reconcileOverview(incoming)
+                // A later built-in sync can leave the overview incomplete again. Keep custom
+                // previews in sync with confirmed membership without extending their lifetime.
+                fun ConnectorRead<List<ConnectorSavedAccount>>.updatedPreview(
+                    target: ConnectorTarget?,
+                ) =
+                    if (target is ConnectorTarget.Custom && data != null)
+                        copy(data = value[target]?.accounts.orEmpty())
+                    else this
+                recentServices.updateValues { target, cached ->
+                    val accounts = cached.accounts.updatedPreview(target)
+                    if (accounts === cached.accounts) cached else cached.copy(accounts = accounts)
+                }
                 mutableState.update { state ->
                     val connected = value.mapValues { (target, service) ->
                         val statuses =
@@ -348,6 +360,7 @@ class ConnectorModel(
                     }
                     state.copy(
                         connected = ConnectorRead(connected, confirmedAt = confirmedAt),
+                        cachedAccounts = state.cachedAccounts?.updatedPreview(state.target),
                         // Only denials newer than this overview still override it.
                         unavailableAccountTargets =
                             state.unavailableAccountTargets.intersect(

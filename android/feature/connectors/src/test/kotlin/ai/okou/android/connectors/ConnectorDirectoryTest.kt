@@ -148,6 +148,61 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
         }
 
     @Test
+    fun reopeningCustomDetailKeepsFreshAccountsUntilTheOverviewConfirmsRemoval() =
+        checkCustomAccountRemoval(leaveDetail = false)
+
+    @Test
+    fun switchingBackAfterRemovalCannotRestoreThePreviousCustomAccount() =
+        checkCustomAccountRemoval(leaveDetail = true)
+
+    private fun checkCustomAccountRemoval(leaveDetail: Boolean) {
+        val clock = TestTimeSource()
+        withSingleThreadMainModel(clock = clock) { fixture, model ->
+            fixture.service.directory.install(savedCalendar())
+            val target = fixture.addConnectedAcme()
+            model.setOpen(true)
+            model.await { it.visibleConnected?.containsKey(target) == true }
+
+            // The directory can age out while open. The detail was read more recently.
+            clock += 1.hours
+            model.select(target)
+            val opened = model.await { it.detail.data != null && it.accounts.data != null }
+            val account = checkNotNull(opened.selectedAccountContent).single()
+            model.pause()
+            model.reopen()
+            val restored = model.uiState.value
+            assertEquals(listOf(account), restored.selectedAccountContent)
+            assertEquals(listOf(account), restored.directoryAccounts(target))
+            assertFalse(restored.canChangeAccounts)
+
+            if (leaveDetail) model.select(null)
+            fixture.removeAccount(account.id)
+            withLatch({ fixture.accountsReplyGate = it }) {
+                model.resume()
+                val refreshed = model.await { it.connected.confirmedAt != null }
+                assertFalse(checkNotNull(refreshed.connected.data).containsKey(target))
+                if (!leaveDetail) {
+                    assertEquals(
+                        emptyList<ConnectorSavedAccount>(),
+                        refreshed.selectedAccountContent,
+                    )
+                }
+
+                // A new built-in still needs branding. It cannot restore the removed account.
+                fixture.service.directory.install(initial)
+                model.directoryChanged()
+                if (leaveDetail) model.select(target)
+                assertFalse(model.uiState.value.canChangeAccounts)
+                assertEquals(
+                    emptyList<ConnectorSavedAccount>(),
+                    model.uiState.value.selectedAccountContent,
+                )
+            }
+            model.await { it.canChangeAccounts && it.accounts.data?.isEmpty() == true }
+        }
+    }
+
+    @Test
     fun reauthorizingOneServiceDoesNotSuggestAddingAnAccountWhileOtherServicesRemain() =
         withSingleThreadMainModel { fixture, model ->
             model.setOpen(true)
