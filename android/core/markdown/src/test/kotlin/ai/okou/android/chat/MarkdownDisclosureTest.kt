@@ -89,6 +89,8 @@ class MarkdownDisclosureImageTest {
                 "![Icon](</summary>)",
                 "[Read </summary> here](guide)",
                 "![Icon </summary>](icon.png)",
+                "[Docs <details>](guide)",
+                "![Icon <details open>](icon.png)",
                 "[Docs </summary> `]` more](guide)",
                 "[Docs </summary> [term]](guide)",
                 "[Read </summary>\n</details>\nmore](guide)",
@@ -407,6 +409,7 @@ class MarkdownDisclosureTest {
                 "[Docs](https://example.org \"</summary>\")",
                 "\n  [Docs](https://example.org \"</summary>\")",
                 "[</summary>](guide)",
+                "[<details> </summary>](guide)",
                 "![Icon </summary>](icon.png)",
                 "Title\n\n[guide]: docs \"</summary>\n</details>\nmore\"",
             )) {

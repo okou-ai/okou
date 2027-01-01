@@ -1,15 +1,12 @@
 package ai.okou.android.chat
 
-import org.commonmark.node.AbstractVisitor
 import org.commonmark.node.BlockQuote
 import org.commonmark.node.Code
 import org.commonmark.node.CustomNode
 import org.commonmark.node.FencedCodeBlock
 import org.commonmark.node.Heading
 import org.commonmark.node.HtmlInline
-import org.commonmark.node.Image
 import org.commonmark.node.IndentedCodeBlock
-import org.commonmark.node.Link
 import org.commonmark.node.LinkReferenceDefinition
 import org.commonmark.node.ListBlock
 import org.commonmark.node.Node
@@ -84,7 +81,7 @@ private class SummaryMarkers(
     private val content: Int,
     private val source: String,
     private val canContinue: (Text) -> Boolean,
-) : AbstractVisitor() {
+) : DisclosureMarkerVisitor() {
     var wrapper: HtmlInline? = null
     var containerEnd: Int? = null
     var possibleLink = false
@@ -112,11 +109,6 @@ private class SummaryMarkers(
         }
         unfinishedInline = canContinue(node)
     }
-
-    // Inline HTML in a link label or image description is part of the example.
-    override fun visit(node: Link) = Unit
-
-    override fun visit(node: Image) = Unit
 
     override fun visit(node: LinkReferenceDefinition) {
         if (wrapper == null && node.title == null) possibleLink = true

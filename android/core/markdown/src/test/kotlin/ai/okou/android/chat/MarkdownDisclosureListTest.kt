@@ -122,6 +122,23 @@ class MarkdownDisclosureListTest {
     }
 
     @Test
+    fun tagsInLinkLabelsInAListAndItsFootnoteCannotChangeSectionNesting() {
+        val source =
+            "<details><summary>Build\n<b>log</b></summary>\n" +
+                "- Read [about <details>](guide)[^a]\n\n" +
+                "[^a]: Check ![Icon <details open>](icon.png)</details>\n" +
+                "<details open><summary>Next</summary>Ready</details>"
+        val document = parseHistoryMarkdownDocument(source)
+        val first = document.firstChild as MarkdownSummary
+        assertEquals("Build log", first.label.literal)
+        assertEquals(MarkdownDisclosure(initiallyOpen = false, bodySize = 1), first.disclosure)
+        assertEquals("a", document.footnoteReferences().single().label)
+        val next = first.next.next as MarkdownSummary
+        assertEquals("Next", next.label.literal)
+        assertEquals(MarkdownDisclosure(initiallyOpen = true, bodySize = 1), next.disclosure)
+    }
+
+    @Test
     fun aListAfterALinkDefinitionKeepsItsCodeAndTheNextSection() {
         val source =
             "<details><summary>Build</summary>\n[Download][apk]\n\n" +

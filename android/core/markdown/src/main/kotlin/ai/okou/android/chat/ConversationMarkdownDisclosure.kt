@@ -17,6 +17,8 @@ import org.commonmark.node.CustomNode
 import org.commonmark.node.Document
 import org.commonmark.node.HtmlBlock
 import org.commonmark.node.HtmlInline
+import org.commonmark.node.Image
+import org.commonmark.node.Link
 import org.commonmark.node.LinkReferenceDefinition
 import org.commonmark.node.Node
 import org.commonmark.node.Paragraph
@@ -43,6 +45,14 @@ internal class MarkdownSummary(val label: SummaryLabel, val disclosure: Markdown
         sourceSpans = label.content.sourceSpans
         appendChild(label.content)
     }
+}
+
+// A tag in a link label or image description cannot open or close a section.
+// Apply the same rule when reading a title and when pairing the remaining tags.
+internal abstract class DisclosureMarkerVisitor : AbstractVisitor() {
+    final override fun visit(node: Link) = Unit
+
+    final override fun visit(node: Image) = Unit
 }
 
 private val disclosureTag = Regex("""</?(?:details|summary)(?=[\s/>])""", RegexOption.IGNORE_CASE)
@@ -234,7 +244,7 @@ internal class DisclosureBoundaries(private val source: String) {
         var unmatchedTick = false
         var wrapper: String? = null
         paragraph.accept(
-            object : AbstractVisitor() {
+            object : DisclosureMarkerVisitor() {
                 override fun visit(node: Text) {
                     if (node.sourceSpans.any { offset in it.inputRange }) unmatchedTick = true
                 }
@@ -756,7 +766,8 @@ internal class DisclosureBlockFactory(
 
 // Keep body blocks as siblings. Count only the blocks still present after
 // detaching definitions, but let the original note end a disclosure.
-internal class DisclosureResolver(private val factory: DisclosureBlockFactory) : AbstractVisitor() {
+internal class DisclosureResolver(private val factory: DisclosureBlockFactory) :
+    DisclosureMarkerVisitor() {
     private var depth = 0
     private var opener: DisclosureLine? = null
     private var header: DisclosureLine? = null
@@ -769,7 +780,7 @@ internal class DisclosureResolver(private val factory: DisclosureBlockFactory) :
         var nested = 0
         var end: Int? = null
         note.accept(
-            object : AbstractVisitor() {
+            object : DisclosureMarkerVisitor() {
                 override fun visit(node: HtmlInline) {
                     if (end != null) return
                     if (node.disclosureName.equals("<details", ignoreCase = true)) nested++
