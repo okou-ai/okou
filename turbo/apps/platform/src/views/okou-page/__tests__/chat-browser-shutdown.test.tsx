@@ -5,7 +5,11 @@ import userEvent from "@testing-library/user-event";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
-import { click, setupPage } from "../../../__tests__/page-helper.ts";
+import {
+  click,
+  queryAllByRoleFast,
+  setupPage,
+} from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   arrangeNativePage,
@@ -54,7 +58,16 @@ async function openBrowser(from: "card" | "menu") {
   });
   if (from === "menu") {
     click(await findFastControl("button", "More actions"));
-    click(await findFastControl("menuitemradio", /Open .*browser/i));
+    const item = await waitFor(() => {
+      const match = queryAllByRoleFast("menuitemradio").find((el) => {
+        return /Open .*browser/i.test(el.textContent ?? "");
+      });
+      if (!match) {
+        throw new Error("Expected Open browser menu item");
+      }
+      return match;
+    });
+    click(item);
   } else {
     click(await findFastControl("button", /Open .*browser/i));
   }
