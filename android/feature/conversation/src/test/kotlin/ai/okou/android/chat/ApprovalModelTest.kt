@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.ChatActionViewStatus
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
@@ -9,6 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
@@ -208,6 +210,46 @@ class ApprovalModelTest {
     }
 
     @Test
+    fun losingAccessRetiresTheSelectionAndThePreviouslyReviewedDecision() = runTest {
+        val recheck = SuspendGate()
+        var checkingAccess = false
+        withMockApiTransport(
+            tokens =
+                WorkspaceTokenProvider {
+                    if (checkingAccess) recheck.hold()
+                    "token"
+                },
+        ) { server, transport ->
+            server.enqueueJson(view())
+            server.enqueue("{}".toJsonResponse(403))
+            server.enqueue("{}".toJsonResponse(503))
+            server.enqueueJson(view())
+            val card = model(transport).mount()
+            card.selectDuration(card.awaitView(), "24h")
+            val prior = card.current
+            assertEquals("24h", prior.duration)
+            card.refresh()
+            val lost = card.state.first { it.error == ApprovalError.AccessLost }
+            assertNull(lost.view)
+            checkingAccess = true
+            card.refresh()
+            completeOnExit(recheck.release) {
+                recheck.started.await()
+                assertEquals(ApprovalError.AccessLost, card.current.error)
+            }
+            joinFixtureJobs(coroutineContext.job.children.toList())
+            assertEquals(ApprovalError.AccessLost, card.current.error)
+            assertNull(card.current.view)
+            assertFalse(card.decide(prior, allow = false))
+            card.refresh()
+            assertEquals("1h", card.awaitView().duration)
+            assertFalse(card.decide(prior, allow = false))
+            repeat(4) { server.requireRequest("GET", readPath) }
+            assertEquals(4, server.requestCount)
+        }
+    }
+
+    @Test
     fun onlyMatchingActionsAndCompatibleThreadsCanBeReviewed() = runTest {
         withMockApiTransport { server, transport ->
             server.enqueueJson(view(action = other), view(source = other), view(source = null))
@@ -360,6 +402,25 @@ class ApprovalModelTest {
             assertEquals(ApprovalError.Unavailable, card.current.error)
             card.refresh()
             assertEquals(ChatActionViewStatus.EXPIRED, card.awaitView().view?.status)
+        }
+    }
+
+    @Test
+    fun reverificationChallengeKeepsTheReadableRequestPending() = runTest {
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(view())
+            server.enqueue(errorResponse("REVERIFICATION_REQUIRED", "Verify", 403))
+            server.enqueueJson(view())
+            val card = model(transport) {}.mount()
+            val reviewed = card.awaitView()
+            assertFalse(card.decide(reviewed, allow = true))
+            assertEquals(ApprovalError.Failed, card.current.error)
+            assertNotNull(card.current.pending)
+            assertFalse(card.decide(reviewed, allow = true))
+            server.requireRequest("GET", readPath)
+            server.requireRequest("POST", writePath)
+            server.requireRequest("GET", readPath)
+            assertEquals(3, server.requestCount)
         }
     }
 

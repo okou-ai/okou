@@ -141,13 +141,13 @@ class ConversationInteraction(
 ) {
     var usageRunId by mutableStateOf<String?>(null)
 
-    fun canAct(): Boolean {
-        if (
-            !isCurrentDestination() ||
-                usageRunId != null ||
-                builtInCards?.overlays?.hasOpenPanel == true
-        )
-            return false
+    fun canAct(): Boolean = builtInCards?.overlays?.hasOpenPanel != true && canInteract()
+
+    fun canActIn(review: ConversationReviewOverlay): Boolean =
+        builtInCards?.overlays?.activeOverlay === review && canInteract()
+
+    private fun canInteract(): Boolean {
+        if (!isCurrentDestination() || usageRunId != null) return false
         val rating = feedback?.state?.value
         return rating?.threadId != threadId || rating?.draft == null
     }
