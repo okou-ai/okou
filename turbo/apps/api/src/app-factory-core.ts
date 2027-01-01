@@ -46,7 +46,7 @@ import {
   androidUpgradeRequired,
   isSupportedAndroidClientVersion,
 } from "./lib/android-client-compatibility";
-import { flushLogs, logger } from "./lib/log";
+import { flushLogs, logger, writePreviewIssue } from "./lib/log";
 import {
   cookieHeaderValue,
   previewAutomationBypassSecret,
@@ -469,6 +469,51 @@ function recordRequestLifecycle(
   return undefined;
 }
 
+// Temporary PR-only comparison. No endpoint, database call or real data.
+function previewIssueMode(context: Context) {
+  if (
+    !isCorsPreflightRequest(context) ||
+    context.req.path !== "/" ||
+    requestHeader(context, "origin") !== "https://issues-abe783cf.invalid" ||
+    env("ENV") !== "preview" ||
+    env("APP_URL") !== "https://pr-62035-app.omby.ai" ||
+    !currentRequestRuntime()
+  ) {
+    return undefined;
+  }
+  return requestHeader(context, "x-okou-preview-mode");
+}
+
+function previewIssueProbe(context: Context, next: Next) {
+  if (previewIssueMode(context)) {
+    const kind = requestHeader(context, "x-okou-preview-case");
+    if (kind === "type") {
+      throw new TypeError("hidden_preview_type_abe783cf");
+    }
+    const cause = {
+      severity: "ERROR",
+      code: "42P01",
+      detail: "hidden_preview_detail_abe783cf",
+    };
+    if (kind === "another-site") {
+      throw new Error("Failed query: SELECT 'hidden_preview_alt_abe783cf'", {
+        cause,
+      });
+    }
+    if (kind === "db" || kind === "repeat") {
+      const value =
+        kind === "db"
+          ? "hidden_preview_first_abe783cf"
+          : "hidden_preview_repeat_abe783cf";
+      throw new Error(
+        `Failed query: SELECT '${value}'\n    at hidden_preview_fake.js:7:9`,
+        { cause },
+      );
+    }
+  }
+  return next();
+}
+
 function handleError(
   error: Error,
   context: Context,
@@ -501,13 +546,17 @@ function handleError(
   if (!(error instanceof HTTPException) || error.status >= 500) {
     // Hono turns the exception into a response before the Worker can observe it.
     if (currentRequestRuntime()) {
-      L.error("Unhandled request error", {
+      const fields = {
         type: "unhandled_request_error",
         method: context.req.method,
         ...requestRoute(context),
         status: error instanceof HTTPException ? error.status : 500,
         ...redactedErrorFields(error),
-      });
+      };
+      const mode = previewIssueMode(context);
+      if (!mode || !writePreviewIssue(mode, fields)) {
+        L.error("Unhandled request error", fields);
+      }
     }
     captureException?.(error);
   }
@@ -587,6 +636,7 @@ export function createAppWithRoutes({
     );
   });
 
+  app.use("*", previewIssueProbe);
   // Browser cross-origin requests (e.g. https://app.okou.ai -> api.okou.ai). Must
   // wrap access checks as well as route handlers so preview denials remain
   // readable and OPTIONS preflight short-circuits before authentication.
