@@ -45,12 +45,13 @@ private const val RECENT_READ_LIMIT = 8
 
 private class ReceiptAccountReadSuperseded : CancellationException()
 
-private class OverviewAttempt {
+private class OverviewAttempt(private val earlierAccountList: Any?) {
     // Keep the selection with each update. The search query may change before the overview arrives.
     val updates = mutableMapOf<ConnectorTarget, ConnectorEntry?>()
 
-    // Account lists are serialized. A list already in flight when this overview began is older.
-    var accountListStarted = false
+    // Only the list already dispatched when this overview began can be older.
+    fun supersedes(accountList: Any?): Boolean =
+        accountList != null && accountList === earlierAccountList
 }
 
 internal fun cancelOtherJob(job: Job?, callerJob: Job?): Job? {
@@ -132,6 +133,7 @@ class ConnectorModel(
     private val recentServices =
         TimedLruSnapshots<ConnectorTarget, ServiceReadSnapshot>(RECENT_READ_LIMIT, snapshotClock)
     private var overviewAttempt: OverviewAttempt? = null
+    private var activeAccountList: Any? = null
     private var pendingInspection: Map<ConnectorTarget, ConnectedService>? = null
     private var overviewDeferred = false
     private var deferredAccountsTarget: ConnectorTarget? = null
@@ -331,7 +333,7 @@ class ConnectorModel(
                 }
             },
             read = {
-                overviewAttempt = OverviewAttempt()
+                overviewAttempt = OverviewAttempt(activeAccountList)
                 service.connected()
             },
             onSuccess = { incoming ->
@@ -381,13 +383,10 @@ class ConnectorModel(
                 }
                 inspectConnected(value)
                 permissions.syncAccountAccess()
-                if (changedTarget != null) {
-                    // Join a newer scoped read, but supersede a reply from before this overview.
-                    refreshAccounts(
-                        changedTarget,
-                        invalidate = overviewAttempt?.accountListStarted != true,
-                    )
-                }
+                // An older list can still arrive even on the first opening, before any
+                // scoped data is visible. Coalesce a fresh read and discard that reply.
+                if (overviewAttempt?.supersedes(activeAccountList) == true) accountsRead.refresh()
+                else if (changedTarget != null) refreshAccounts(changedTarget)
             },
             onFailure = { error, denied ->
                 val read =
@@ -399,6 +398,8 @@ class ConnectorModel(
                     }
                 if (denied) {
                     service.directory.rejectAccounts()
+                    if (overviewAttempt?.supersedes(activeAccountList) == true)
+                        accountsRead.cancel()
                     inspectionRead.cancel()
                     memberPolicies.clearAll()
                     clearRecentServiceAccounts()
@@ -612,14 +613,16 @@ class ConnectorModel(
             },
             read = {
                 val target = mutableState.value.target ?: return@CoalescedRead null
-                readAccounts(target) { overviewAttempt?.accountListStarted = true }
+                // Policies load before the account request. Order the actual list dispatch.
+                activeAccountList = null
+                readAccounts(target) { activeAccountList = Any() }
             },
             onSuccess = { accounts ->
                 if (accountsRead.pending) return@CoalescedRead
                 val state = mutableState.value
                 val target = state.target ?: return@CoalescedRead
                 val overview = overviewAttempt
-                if (overview?.accountListStarted == true) {
+                if (overview != null && !overview.supersedes(activeAccountList)) {
                     overview.updates[target] = state.selectedPreview
                 }
                 publishAccounts(target, accounts)
@@ -633,6 +636,7 @@ class ConnectorModel(
                 }
             },
             onFinish = {
+                activeAccountList = null
                 mutableState.update { state ->
                     if (state.accounts.startedAt == null) state
                     else state.copy(accounts = state.accounts.copy(startedAt = null))

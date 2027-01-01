@@ -938,6 +938,46 @@ internal class ConnectorOverviewReadTest : ConnectorModelTestFixture() {
         }
 
     @Test
+    fun firstAccountReplyCannotRestoreMembershipRemovedByANewerOverview() =
+        checkFirstAccountReply(denied = false)
+
+    @Test
+    fun firstAccountReplyCannotRestoreMembershipAfterANewerOverviewDenial() =
+        checkFirstAccountReply(denied = true)
+
+    private fun checkFirstAccountReply(denied: Boolean) =
+        withSingleThreadMainModel { fixture, model ->
+            model.setOpen(true)
+            model.await { it.connected.data?.get(calendarTarget)?.accounts?.size == 2 }
+            val accounts = RequestBarrier()
+            accounts.run {
+                fixture.onAccountListReply = accounts::hold
+                model.select(calendarTarget)
+                withTimeout(10.seconds) { accounts.await() }
+                fixture.onAccountListReply = null
+                assertNull(model.uiState.value.accounts.data)
+                if (denied) fixture.rejectOverviewStatus = 403
+                else fixture.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
+                model.enterDirectoryTab(ConnectorDirectoryScope.Connected)
+                val refreshed = model.await {
+                    if (denied) it.connected.failure == ConnectorReadFailure.Unavailable
+                    else it.connected.data?.get(calendarTarget)?.accounts?.size == 1
+                }
+                assertFalse(refreshed.canChangeAccounts)
+            }
+
+            val settled = model.await { it.accounts.startedAt == null }
+            if (denied) {
+                assertNull(settled.selectedAccountContent)
+                assertFalse(settled.canChangeAccounts)
+                assertEquals(ConnectorPermissionAccess.Denied, settled.permissionAccess)
+            } else {
+                assertTrue(settled.canChangeAccounts)
+                assertEquals(CONNECTOR_CALENDAR_PRIMARY, settled.accounts.data?.single()?.id)
+            }
+        }
+
+    @Test
     fun overviewDenialWithdrawsTheOpenAccountListUntilMembershipIsConfirmedAgain() =
         withModel(CONNECTOR_CALENDAR, awaitOverviewFirst = true) { fixture, model ->
             assertEquals(2, model.uiState.value.selectedAccountContent?.size)
