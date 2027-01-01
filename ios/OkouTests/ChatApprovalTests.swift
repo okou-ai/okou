@@ -13,7 +13,7 @@ final class ChatApprovalTests: XCTestCase {
     let id = UUID()
     let path = "/api/chat/actions/\(id.uuidString.lowercased())"
     let pending = Self.remoteAction(id)
-    let receipt = Self.remoteAction(id, approved: true)
+    let receipt = Self.remoteAction(id, status: "approved")
     let posted = expectation(description: "Decision reached the server")
     let release = HTTPResponseGate()
     let decisions = Mutex<[[String: String]]>([])
@@ -68,6 +68,7 @@ final class ChatApprovalTests: XCTestCase {
     let task = try XCTUnwrap(
       first.decide(try XCTUnwrap(first.current.review), allow: true, control: origin))
     await fulfillment(of: [posted], timeout: 3)
+    await second.load()
     XCTAssertEqual(first.current.buttonState(for: origin), .submitting)
     XCTAssertEqual(second.current.buttonState(for: other), .disabled)
     second.select("1h", for: competing)
@@ -95,7 +96,7 @@ final class ChatApprovalTests: XCTestCase {
     let path = "/api/chat/actions/\(id.uuidString.lowercased())"
     let original = Self.remoteAction(id)
     let revised = Self.remoteAction(id, durations: ["1h"])
-    let receipt = Self.remoteAction(id, approved: true)
+    let receipt = Self.remoteAction(id, status: "approved")
     let settled = Mutex(false)
     let decisions = Mutex(0)
     let http = ChatHTTPFixture.api { request in
@@ -161,10 +162,11 @@ final class ChatApprovalTests: XCTestCase {
          "dialog":{"title":"Allow cloud browser access?","description":"Use the cloud browser in this chat.",
            "details":[],"reviewRequired":false,"actions":[{"id":"approve","durations":[]},{"id":"deny"}]}}
         """)
+    let status = Mutex(pending)
     let decisions = Mutex<[[String: String]]>([])
     let http = ChatHTTPFixture.api { request in
       if matchesChatRequest(request, method: "GET", path: path, query: ["details": "grouped"]) {
-        return pending
+        return status.withLock { $0 }
       }
       guard matchesChatRequest(request, method: "POST", path: path + "/decision")
       else { throw URLError(.unsupportedURL) }
@@ -185,6 +187,14 @@ final class ChatApprovalTests: XCTestCase {
     _ = await decision.value
 
     let second = chat.approvals.chatAction(id: id)
+    status.withLock { $0 = .init(status: 503, errorCode: "UNAVAILABLE", message: "Offline") }
+    await second.load()
+    XCTAssertEqual(
+      first.current.summary.status,
+      String(localized: "Unable to load this request.", table: "Approval"))
+    XCTAssertFalse(first.current.canDecide)
+
+    status.withLock { $0 = pending }
     await second.load()
     for card in [first, second] {
       XCTAssertEqual(
@@ -197,16 +207,61 @@ final class ChatApprovalTests: XCTestCase {
     XCTAssertEqual(decisions.withLock { $0 }, [["choice": "approve"]])
   }
 
+  func testDenialRemainsLockedUntilReadbackConfirmsTheReceipt() async throws {
+    let id = UUID()
+    let path = "/api/chat/actions/\(id.uuidString.lowercased())"
+    let pending = Self.remoteAction(id)
+    let denied = Self.remoteAction(id, status: "denied")
+    let decisions = Mutex<[[String: String]]>([])
+    let checking = expectation(description: "Checking the result of the failed request")
+    let release = HTTPResponseGate()
+    let http = ChatHTTPFixture.api { request in
+      if matchesChatRequest(request, method: "GET", path: path, query: ["details": "grouped"]) {
+        if decisions.withLock({ $0.isEmpty }) { return pending }
+        checking.fulfill()
+        await release.wait()
+        return denied
+      }
+      guard matchesChatRequest(request, method: "POST", path: path + "/decision")
+      else { throw URLError(.unsupportedURL) }
+      let body = try JSONDecoder().decode([String: String].self, from: chatRequestBody(request))
+      decisions.withLock { $0.append(body) }
+      return .init(status: 503, errorCode: "UNAVAILABLE", message: "Decision unavailable")
+    }
+    let chat = http.approvalConversation(threadID: storeThreadID)
+    defer {
+      release.open()
+      chat.close()
+      http.session.invalidateAndCancel()
+    }
+    chat.approvals.activate()
+    let first = chat.approvals.chatAction(id: id)
+    await first.load()
+    let second = chat.approvals.chatAction(id: id)
+    let review = try XCTUnwrap(second.current.review)
+    let deny = UUID()
+    let decision = try XCTUnwrap(first.decide(review, allow: false, control: deny))
+    await fulfillment(of: [checking], timeout: 3)
+    XCTAssertEqual(first.current.buttonState(for: deny), .submitting)
+    XCTAssertNil(second.decide(review, allow: true, control: UUID()))
+
+    release.open()
+    _ = await decision.value
+    XCTAssertEqual(first.current.buttonState(for: deny), .disabled)
+    XCTAssertEqual(second.current.summary.status, String(localized: "Denied"))
+    XCTAssertEqual(decisions.withLock { $0 }, [["choice": "deny"]])
+  }
+
   private static func remoteAction(
-    _ id: UUID, durations: [String] = ["1h", "24h"], approved: Bool = false
+    _ id: UUID, durations: [String] = ["1h", "24h"], status: String = "pending"
   ) -> ChatHTTPResponse {
     let options = durations.map { "\"\($0)\"" }.joined(separator: ",")
     let actions =
-      approved ? "" : #"{"id":"approve","durations":[\#(options)]},{"id":"deny"}"#
+      status == "pending" ? #"{"id":"approve","durations":[\#(options)]},{"id":"deny"}"# : ""
     return .init(
       body: """
         {"actionId":"\(id.uuidString)","schemaVersion":1,"threadId":"\(storeThreadID)",
-         "status":"\(approved ? "approved" : "pending")","continued":\(approved),
+         "status":"\(status)","continued":\(status == "approved"),
          "request":{"actionType":"remote.access","arguments":{"items":[
            {"deviceId":"\(storeRunID)","service":"control","reason":"Inspect logs","operations":["exec"]}]}},
          "dialog":{"title":"Allow control of Mac?","description":"Inspect logs","details":["Across chats"],

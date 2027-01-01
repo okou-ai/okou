@@ -25,6 +25,23 @@ final class ChatApprovalStore {
     fileprivate var readFailed = false
     fileprivate var decisionWarning: String?
 
+    fileprivate var hasReceipt: Bool {
+      guard let review else { return false }
+      return review.view.status != "pending"
+    }
+
+    fileprivate mutating func applyStatus(_ response: ChatActionView?) {
+      readFailed = response == nil
+      review = response.map { Review($0, selected: review?.duration) }
+      // A pending or failed refresh from another copy cannot resolve a decision warning.
+      if hasReceipt { decisionWarning = nil }
+    }
+
+    fileprivate mutating func finishDecision(with response: ChatActionView?) {
+      submitting = nil
+      applyStatus(response)
+    }
+
     var isSubmitting: Bool { submitting != nil }
 
     var errorMessage: String? {
@@ -179,9 +196,9 @@ final class ChatApprovalStore {
   /// Recheck pending requests on mount and foreground, sharing any read already in flight.
   func load() async {
     let state = current
-    guard state.activation != nil, !state.isSubmitting, !Task.isCancelled,
-      state.review == nil || state.review?.view.status == "pending"
+    guard state.activation != nil, !state.isSubmitting, !state.hasReceipt, !Task.isCancelled
     else { return }
+    let response: ChatActionView?
     do {
       if readTask == nil { try graph.set(revision, update: { $0 + 1 }) }
       let task = try graph.get(lookup)
@@ -189,10 +206,11 @@ final class ChatApprovalStore {
       // A decision or visibility change retires this read for every waiting row.
       guard readTask == task, !closed else { return }
       readTask = nil
-      publish(try result.get())
+      response = try result.get()
     } catch {
-      publish(nil)
+      response = nil
     }
+    update { $0.applyStatus(response) }
   }
 
   func select(_ duration: String, for review: Review) {
@@ -222,7 +240,7 @@ final class ChatApprovalStore {
         let response = try await api.decide(
           review.view, allow: allow, duration: allow ? review.duration : nil)
         guard !closed, !Task.isCancelled else { return false }
-        publish(response)
+        update { $0.finishDecision(with: response) }
         return true
       } catch {
         guard !closed, !Task.isCancelled else { return false }
@@ -242,23 +260,13 @@ final class ChatApprovalStore {
       response = nil
     }
     guard !closed, !Task.isCancelled else { return }
-    publish(response, failure: failure)
-  }
-
-  private func publish(_ response: ChatActionView?, failure: Error? = nil) {
     update { state in
-      state.submitting = nil
-      state.readFailed = response == nil
-      state.review = response.map { Review($0, selected: state.review?.duration) }
-      // A pending read from another row cannot acknowledge a failed decision for the user.
-      if let response, response.status != "pending" {
-        state.decisionWarning = nil
-      } else if let failure {
-        state.decisionWarning =
-          (failure as? APIClientError)?.statusCode == 409
-          ? String(localized: "Options changed. Review before approving.", table: "Approval")
-          : String(localized: "Decision unconfirmed. Check the request status.", table: "Approval")
-      }
+      state.finishDecision(with: response)
+      guard !state.hasReceipt else { return }
+      state.decisionWarning =
+        (failure as? APIClientError)?.statusCode == 409
+        ? String(localized: "Options changed. Review before approving.", table: "Approval")
+        : String(localized: "Decision unconfirmed. Check the request status.", table: "Approval")
     }
   }
 
