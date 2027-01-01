@@ -301,6 +301,9 @@ test("a coding agent gets a prompt for the only computer that is online", async 
   await waitFor(() => {
     expect(screen.getByRole("radio", { name: /Studio Mac/ })).toBeChecked();
   });
+  await screen.findByRole("heading", {
+    name: "Which computer do you want to control?",
+  });
   click(await findAction("button", "Get prompt"));
   await screen.findByRole("heading", { name: "Try a task on “Studio Mac”" });
   await expect(
@@ -349,6 +352,10 @@ test("opening a computer finishes setup with that computer beside the chat", asy
   await waitFor(() => {
     expect(screen.getByRole("radio", { name: /Studio Mac/ })).toBeChecked();
   });
+  await screen.findByRole("heading", { name: "Studio Mac is ready" });
+  await expect(
+    findAction("button", "Add another computer"),
+  ).resolves.toBeInTheDocument();
   click(await findAction("button", "Open this device"));
   await waitFor(() => {
     expect(location.pathname).toBe("/");
@@ -489,9 +496,7 @@ test("a reload without the earlier choice returns to the step that asks for it",
     "/onboarding/experience?flow=developer&devGoal=remote&devStage=prompt",
   );
   await expect(
-    screen.findByRole("heading", {
-      name: "Which computer do you want to control?",
-    }),
+    screen.findByRole("heading", { name: "Studio Mac is ready" }),
   ).resolves.toBeInTheDocument();
 });
 

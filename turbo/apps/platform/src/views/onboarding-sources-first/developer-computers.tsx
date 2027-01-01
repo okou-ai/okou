@@ -357,15 +357,22 @@ export function DeveloperComputerStep() {
   const selected = chosen.state === "hasData" ? chosen.data : undefined;
   const loading = computers.state === "loading" || setup.state === "loading";
   const adding = setup.state === "hasData" && setup.data;
-  const title = t(($) => {
-    return adding
-      ? phone
-        ? $.onboarding.developer.computer.connectPhone
-        : $.onboarding.developer.computer.connect
-      : phone
-        ? $.onboarding.developer.computer.choosePhone
-        : $.onboarding.developer.computer.choose;
-  });
+  // With a single computer there is nothing to choose.
+  const only = !adding && rows.length === 1 ? selected : undefined;
+  const title = t(
+    ($) => {
+      return adding
+        ? phone
+          ? $.onboarding.developer.computer.connectPhone
+          : $.onboarding.developer.computer.connect
+        : only
+          ? $.onboarding.developer.computer.ready
+          : phone
+            ? $.onboarding.developer.computer.choosePhone
+            : $.onboarding.developer.computer.choose;
+    },
+    { name: only?.name },
+  );
   const hint = t(
     ($) => {
       return adding
@@ -373,10 +380,16 @@ export function DeveloperComputerStep() {
           ? $.onboarding.developer.computer.connectPhoneHint
           : $.onboarding.developer.computer.connectHint
         : phone
-          ? $.onboarding.developer.computer.choosePhoneHint
+          ? only
+            ? $.onboarding.developer.computer.readyPhoneHint
+            : $.onboarding.developer.computer.choosePhoneHint
           : self
-            ? $.onboarding.developer.computer.chooseHint
-            : $.onboarding.developer.computer.chooseAgentHint;
+            ? only
+              ? $.onboarding.developer.computer.readyHint
+              : $.onboarding.developer.computer.chooseHint
+            : only
+              ? $.onboarding.developer.computer.readyAgentHint
+              : $.onboarding.developer.computer.chooseAgentHint;
     },
     {
       client: t(($) => {
