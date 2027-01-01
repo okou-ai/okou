@@ -80,7 +80,6 @@
       "sidebarTitle": "Open from the sidebar",
       "title": "Open in the right panel"
     },
-    "panelTabClosed": "Closed {{title}}",
     "panelTabs": "Panel tabs",
     "pwaNavigation": {
       "back": "Back",

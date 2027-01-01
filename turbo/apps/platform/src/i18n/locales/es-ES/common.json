@@ -81,7 +81,6 @@
       "sidebarTitle": "Abrir desde la barra lateral",
       "title": "Abrir en el panel derecho"
     },
-    "panelTabClosed": "Se cerró «{{title}}»",
     "panelTabs": "Pestañas del panel",
     "pwaNavigation": {
       "back": "Volver",

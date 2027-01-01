@@ -80,7 +80,6 @@
       "sidebarTitle": "サイドバーから開く",
       "title": "右パネルで開く"
     },
-    "panelTabClosed": "「{{title}}」を閉じました",
     "panelTabs": "パネルタブ",
     "pwaNavigation": {
       "back": "戻る",

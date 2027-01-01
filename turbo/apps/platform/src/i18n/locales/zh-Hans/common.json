@@ -80,7 +80,6 @@
       "sidebarTitle": "从侧边栏打开",
       "title": "在右侧打开"
     },
-    "panelTabClosed": "已关闭「{{title}}」",
     "panelTabs": "面板标签页",
     "pwaNavigation": {
       "back": "返回",

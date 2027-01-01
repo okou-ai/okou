@@ -81,7 +81,6 @@
       "sidebarTitle": "Apri dalla barra laterale",
       "title": "Apri nel pannello di destra"
     },
-    "panelTabClosed": "«{{title}}» chiuso",
     "panelTabs": "Schede del pannello",
     "pwaNavigation": {
       "back": "Indietro",
