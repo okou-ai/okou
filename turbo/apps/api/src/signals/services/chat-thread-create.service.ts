@@ -1,9 +1,5 @@
 import { readWorkspace, storeWorkspace } from "./thread-workspace-storage";
-import {
-  AUTO_SELECTED_MODEL,
-  isAutoSelectedModel,
-  explicitModelSettings,
-} from "@okouai/core/auto-run-model";
+import { explicitModelSettings } from "@okouai/core/auto-run-model";
 import type {
   ChatThreadWorkspace,
   CodexServiceTier,
@@ -13,9 +9,7 @@ import {
   type ModelSettings,
 } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
-import { and, eq, sql, type SQL } from "drizzle-orm";
-import { QueryBuilder } from "drizzle-orm/pg-core";
+import type { SQL } from "drizzle-orm";
 
 interface NewChatThreadArgs {
   readonly orgId: string;
@@ -23,9 +17,9 @@ interface NewChatThreadArgs {
   readonly id?: string;
   readonly title?: string | null;
   readonly projectId?: string | null;
-  readonly selectedModel: string | null;
+  readonly selectedModel: string;
   readonly hidden?: boolean;
-  readonly modelSettings?: ModelSettings;
+  readonly modelSettings: ModelSettings;
   readonly codexServiceTier: CodexServiceTier | null;
   readonly workspace?: ChatThreadWorkspace | null;
   readonly workspaceId?: string | null;
@@ -50,47 +44,14 @@ type CreatedThread = Pick<
   readonly workspace: ChatThreadWorkspace | null;
 };
 
-/** Pure INSERT plan. The owning command executes it in its own statement. */
+/** The caller has already resolved the model and inherited settings. */
 export function prepareChatThreadInsert(args: NewChatThreadArgs) {
-  const builder = new QueryBuilder();
-  const defaults = builder.$with("new_chat_thread_defaults").as(
-    builder
-      .select({
-        modelSettings: sql`COALESCE((
-          SELECT jsonb_object_agg(key, value)
-          FROM jsonb_each(${orgMembersMetadata.modelSettings})
-          WHERE key NOT IN ('auto', 'okou-1.0', 'okou-1.0-pro', 'okou-1.0-max') AND key NOT LIKE '@preset/%'
-        ), '{}'::jsonb)`
-          .mapWith(orgMembersMetadata.modelSettings)
-          .as("model_settings"),
-      })
-      .from(orgMembersMetadata)
-      .where(
-        and(
-          eq(orgMembersMetadata.orgId, args.orgId),
-          eq(orgMembersMetadata.userId, args.userId),
-        ),
-      )
-      .limit(1),
-  );
   return {
-    // Omit the member lookup entirely when the owner supplied modelSettings.
-    // Standalone creation can still resolve omitted preferences atomically.
-    defaults: args.modelSettings !== undefined ? [] : [defaults],
-    values: {
-      ...args,
-      hidden: args.hidden ?? false,
-      selectedModel:
-        args.selectedModel === null || isAutoSelectedModel(args.selectedModel)
-          ? AUTO_SELECTED_MODEL
-          : args.selectedModel,
-      modelSettings:
-        args.modelSettings === undefined
-          ? sql`COALESCE((SELECT ${defaults.modelSettings} FROM ${defaults}), '{}'::jsonb)`
-          : explicitModelSettings(args.modelSettings),
-      workspace: storeWorkspace(args.workspace),
-      workspaceId: args.workspaceId ?? null,
-    },
+    ...args,
+    hidden: args.hidden ?? false,
+    modelSettings: explicitModelSettings(args.modelSettings),
+    workspace: storeWorkspace(args.workspace),
+    workspaceId: args.workspaceId ?? null,
   };
 }
 

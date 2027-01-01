@@ -1,8 +1,10 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
-import { personalModelProvidersByTypeContract } from "@okouai/api-contracts/contracts/personal-model-providers";
+import {
+  personalModelProvidersByTypeContract,
+  personalModelProvidersMainContract,
+} from "@okouai/api-contracts/contracts/personal-model-providers";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { mockedClerk } from "../../../__tests__/mock-auth.ts";
@@ -14,6 +16,7 @@ import {
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { mockNow } from "../../../lib/time.ts";
 import { action, billing, setBilling } from "./workspace-billing-fixtures.ts";
+import { grokAccount } from "./personal-account-settings-fixtures.ts";
 const context = testContext();
 const ordinary = "Subscription usage",
   low = "Subscription usage: less than 20% remaining";
@@ -75,14 +78,14 @@ test("Closing the account menu keeps the shared subscription available to the si
   const started = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
   context.mocks.api(
-    thirdPartySubscriptionsMainContract.list,
+    personalModelProvidersMainContract.list,
     async ({ respond }) => {
       if (!started.settled()) {
         started.resolve();
       }
       await release.promise;
       return respond(200, {
-        subscriptions: [
+        modelProviders: [
           account("ChatGPT", { weekly: quota(82, 168), fiveHour: null }),
         ],
       });
@@ -112,11 +115,11 @@ test("Opening the subscription usage popover refreshes usage on every click with
   mockNow(new Date(timestamp), context.signal);
   const remaining = [82, 64, 41];
   let calls = 0;
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
     const value = remaining[Math.min(calls, remaining.length - 1)]!;
     calls += 1;
     return respond(200, {
-      subscriptions: [
+      modelProviders: [
         account("ChatGPT", { weekly: quota(value, 168), fiveHour: null }),
       ],
     });
@@ -288,7 +291,7 @@ test("sidebar-subscription-usage-012 Reset keeps confirmation locked until the r
     { subscriptionResetCredits: 2, subscriptionResetSupported: true },
   );
   context.mocks.api(
-    thirdPartySubscriptionsMainContract.list,
+    personalModelProvidersMainContract.list,
     async ({ respond }) => {
       if (reset) {
         if (!pending.settled()) {
@@ -297,7 +300,7 @@ test("sidebar-subscription-usage-012 Reset keeps confirmation locked until the r
         await refresh.promise;
       }
       return respond(200, {
-        subscriptions: [
+        modelProviders: [
           reset
             ? {
                 ...exhausted,
@@ -415,7 +418,7 @@ test("sidebar-subscription-usage-015 Robin stays signed in on Workflows while pr
     context.mocks.clerk().sessionSignedOut(true);
     return Promise.resolve();
   });
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
     return respond(401, {
       error: { code: "UNAUTHORIZED", message: "Session expired at provider" },
     });
@@ -445,7 +448,7 @@ test("sidebar-subscription-usage-019 An account without linked providers still s
   expect(balance).toBeInTheDocument();
 });
 
-test("Three subscriptions show the Google AI plan and both quota windows", async () => {
+test("Four subscriptions show the Google AI quota windows and the active Grok monthly limit", async () => {
   context.mocks.data.personalModelProviders([
     account("ChatGPT", { weekly: quota(55, 168), fiveHour: null }),
     account("Claude", { weekly: quota(65, 168), fiveHour: quota(91, 5) }),
@@ -456,12 +459,24 @@ test("Three subscriptions show the Google AI plan and both quota windows", async
         planType: "ultra",
       },
     ),
+    {
+      ...grokAccount,
+      subscriptionUsage: {
+        fiveHour: null,
+        weekly: null,
+        monthly: { ...quota(48, 0), windowSeconds: null },
+      },
+    },
   ]);
   await visit();
   const { rail, panel } = await preview(low);
   expect(rail).toHaveAccessibleDescription(
-    "ChatGPT: 55% left; Claude: 65% left; Google AI Ultra: 12% left",
+    "ChatGPT: 55% left; Claude: 65% left; Google AI Ultra: 12% left; Grok: 48% left",
   );
+  const grok = within(panel).getByRole("region", { name: "Grok usage" });
+  expect(
+    within(grok).getByRole("meter", { name: /monthly limit/i }),
+  ).toHaveAttribute("aria-valuenow", "48");
   const group = within(panel).getByRole("region", {
     name: "Google AI Ultra usage",
   });
@@ -473,12 +488,27 @@ test("Three subscriptions show the Google AI plan and both quota windows", async
   ).toHaveAttribute("aria-valuenow", "12");
 });
 
-test("Connected Google AI remains visible before plan and quota data arrive", async () => {
-  context.mocks.data.personalModelProviders([account("Google AI", null)]);
+test("Connected subscriptions stay visible without quota and ignore a previous account's low balance", async () => {
+  context.mocks.data.personalModelProviders([
+    account("ChatGPT", null),
+    account("Claude", null),
+    account("Google AI", null),
+    {
+      ...grokAccount,
+      id: crypto.randomUUID(),
+      isActive: false,
+      createdAt: timestamp,
+      subscriptionUsage: { fiveHour: null, weekly: quota(3, 168) },
+    },
+    grokAccount,
+  ]);
   await visit();
   const { rail, panel } = await preview(ordinary);
-  expect(rail).toHaveAccessibleDescription("Google AI: —");
-  expect(within(panel).getByText("Usage unavailable")).toBeInTheDocument();
+  expect(rail).toHaveAccessibleDescription(
+    "ChatGPT: —; Claude: —; Google AI: —; Grok: —",
+  );
+  expect(within(panel).getAllByText("Usage unavailable")).toHaveLength(4);
+  expect(within(panel).queryByRole("meter")).toBeNull();
 });
 
 test("ChatGPT shows its default account when an older account follows another provider", async () => {
@@ -616,46 +646,55 @@ test("Expired Google AI accounts without live usage are omitted from sidebar sub
   ).toBeNull();
 });
 
-test("Account menu subscription skeleton renders 3 rows", async () => {
-  const staffOrg = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
-  context.mocks.data.onboardingStatus({
-    needsOnboarding: true,
-    onboardingComplete: false,
-  });
-  const pendingList = context.mocks.deferred<void>();
-  context.mocks.api(
-    thirdPartySubscriptionsMainContract.list,
-    async ({ respond }) => {
-      await pendingList.promise;
-      return respond(200, { subscriptions: [] });
-    },
-  );
-  await setupPage({
-    context,
-    path: "/onboarding",
-    auth: {
-      user: { id: "user_antigravity_pilot", fullName: "Test User" },
-      organization: {
-        activeOrg: { id: staffOrg, name: "Staff" },
-        memberships: [{ id: staffOrg }],
+test.each([
+  { grokEnabled: false, expectedCards: 3 },
+  { grokEnabled: true, expectedCards: 4 },
+])(
+  "Account menu subscription skeleton renders $expectedCards rows when GrokSubscription is $grokEnabled",
+  async ({ grokEnabled, expectedCards }) => {
+    const staffOrg = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
+    context.mocks.data.onboardingStatus({
+      needsOnboarding: true,
+      onboardingComplete: false,
+    });
+    const pendingList = context.mocks.deferred<void>();
+    context.mocks.api(
+      personalModelProvidersMainContract.list,
+      async ({ respond }) => {
+        await pendingList.promise;
+        return respond(200, { modelProviders: [] });
       },
-    },
-  });
-  click(await action("Test User"));
-  const menu = await screen.findByRole("menu");
-  const container = await within(menu).findByTestId(
-    "account-menu-subscriptions",
-  );
-  const skeletonList = container.firstElementChild;
-  expect(skeletonList).toHaveAttribute("aria-hidden", "true");
-  expect(skeletonList?.children).toHaveLength(3);
-  pendingList.resolve();
-  await waitFor(() => {
-    return expect(
-      within(menu).queryByTestId("account-menu-subscriptions"),
-    ).toBeNull();
-  });
-});
+    );
+    await setupPage({
+      context,
+      path: "/onboarding",
+      featureSwitches: {
+        [FeatureSwitchKey.GrokSubscription]: grokEnabled,
+      },
+      auth: {
+        user: { id: "user_antigravity_pilot", fullName: "Test User" },
+        organization: {
+          activeOrg: { id: staffOrg, name: "Staff" },
+          memberships: [{ id: staffOrg }],
+        },
+      },
+    });
+    click(await action("Test User"));
+    const menu = await screen.findByRole("menu");
+    const container = await within(menu).findByTestId(
+      "account-menu-subscriptions",
+    );
+    const skeletonList = container.firstElementChild;
+    expect(skeletonList).toHaveAttribute("aria-hidden", "true");
+    expect(skeletonList?.children).toHaveLength(expectedCards);
+    pendingList.resolve();
+    await waitFor(() => {
+      return expect(
+        within(menu).queryByTestId("account-menu-subscriptions"),
+      ).toBeNull();
+    });
+  },
+);
 
 test("Claude model-scoped weekly limit renders a dedicated meter and tooltip without lowering overall sidebar summary", async () => {
   mockNow(new Date(timestamp), context.signal);
@@ -761,14 +800,14 @@ test("The single sidebar keeps the subscription ring beside the user and billing
   const started = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
   context.mocks.api(
-    thirdPartySubscriptionsMainContract.list,
+    personalModelProvidersMainContract.list,
     async ({ respond }) => {
       if (!started.settled()) {
         started.resolve();
       }
       await release.promise;
       return respond(200, {
-        subscriptions: [
+        modelProviders: [
           account("ChatGPT", { weekly: quota(82, 168), fiveHour: null }),
         ],
       });

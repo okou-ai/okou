@@ -86,7 +86,7 @@ export async function validatePermanentModelCatalogConstraints(
       upstream_model, priority, service_tiers, default_service_tier,
       efforts, default_effort, pricing_kind, pricing_provider
     ) VALUES ($1, $2, $3, $4, $1, $5, $6, $7, $8, $9, $10, $11)`;
-  const builtIn = (overrides: Partial<Record<number, unknown>> = {}) => {
+  const routeValues = (overrides: Partial<Record<number, unknown>> = {}) => {
     const values: unknown[] = [
       id("d"),
       "built-in",
@@ -105,6 +105,61 @@ export async function validatePermanentModelCatalogConstraints(
     }
     return values;
   };
+
+  const personalRoute = (
+    provider: string,
+    overrides: Partial<Record<number, unknown>> = {},
+  ) => {
+    return routeValues({
+      0: id("c"),
+      1: provider,
+      2: provider,
+      3: provider,
+      5: [],
+      9: null,
+      10: null,
+      ...overrides,
+    });
+  };
+
+  async function verifyPersonalRoutes() {
+    for (const provider of ["antigravity", "grok"]) {
+      await rejects(insertRoute, personalRoute(provider, { 3: null }), {
+        code: "23514",
+        constraint: "chk_model_routes_subscription_type",
+      });
+    }
+    for (const provider of ["claude-code-oauth-token", "antigravity", "grok"]) {
+      for (const invalid of [
+        personalRoute(provider, { 2: "openrouter-codex" }),
+        routeValues({ 2: provider }),
+      ]) {
+        await rejects(insertRoute, invalid, {
+          code: "23514",
+          constraint: "chk_model_routes_concrete_provider_type",
+        });
+      }
+      for (const tier of ["priority", "ultrafast"]) {
+        await rejects(insertRoute, personalRoute(provider, { 5: [tier] }), {
+          code: "23514",
+          constraint: "chk_model_routes_service_tiers",
+        });
+      }
+      await client.query(insertRoute, personalRoute(provider));
+    }
+    await rejects(
+      insertRoute,
+      personalRoute("codex-oauth-token", { 3: "claude-code-oauth-token" }),
+      { code: "23514", constraint: "chk_model_routes_subscription_type" },
+    );
+    await client.query(
+      insertRoute,
+      personalRoute("codex-oauth-token", {
+        0: id("d"),
+        5: ["priority", "ultrafast"],
+      }),
+    );
+  }
 
   const errors: unknown[] = [];
   // Observe connection failures before connect and through final client close.
@@ -193,34 +248,39 @@ export async function validatePermanentModelCatalogConstraints(
         replacementFk,
       );
 
-      await client.query(insertRoute, builtIn());
-      await rejects(insertRoute, builtIn({ 4: 1 }), {
+      await verifyPersonalRoutes();
+      await client.query(insertRoute, routeValues());
+      await rejects(insertRoute, routeValues({ 4: 1 }), {
         code: "23505",
         constraint: "uq_model_routes_identity",
       });
-      await rejects(insertRoute, builtIn({ 0: id("missing") }), {
+      await rejects(insertRoute, routeValues({ 0: id("missing") }), {
         code: "23503",
         constraint: "model_routes_model_run_model_catalog_model_fk",
       });
-      await rejects(insertRoute, builtIn({ 2: "codex-oauth-token", 4: 1 }), {
-        code: "23514",
-        constraint: "chk_model_routes_concrete_provider_type",
-      });
-      await rejects(insertRoute, builtIn({ 8: "max", 4: 1 }), {
+      await rejects(
+        insertRoute,
+        routeValues({ 2: "codex-oauth-token", 4: 1 }),
+        {
+          code: "23514",
+          constraint: "chk_model_routes_concrete_provider_type",
+        },
+      );
+      await rejects(insertRoute, routeValues({ 8: "max", 4: 1 }), {
         code: "23514",
         constraint: "chk_model_routes_efforts",
       });
-      await rejects(insertRoute, builtIn({ 6: "ultrafast", 4: 1 }), {
+      await rejects(insertRoute, routeValues({ 6: "ultrafast", 4: 1 }), {
         code: "23514",
         constraint: "chk_model_routes_service_tiers",
       });
-      await rejects(insertRoute, builtIn({ 9: null, 10: null, 4: 1 }), {
+      await rejects(insertRoute, routeValues({ 9: null, 10: null, 4: 1 }), {
         code: "23514",
         constraint: "chk_model_routes_pricing_link",
       });
       await rejects(
         insertRoute,
-        builtIn({
+        routeValues({
           1: "unknown-provider",
           2: "unknown-provider",
           9: null,
@@ -228,30 +288,6 @@ export async function validatePermanentModelCatalogConstraints(
         }),
         { code: "23514", constraint: "chk_model_routes_provider_type" },
       );
-      await rejects(
-        insertRoute,
-        builtIn({
-          1: "codex-oauth-token",
-          2: "codex-oauth-token",
-          3: "claude-code-oauth-token",
-          9: null,
-          10: null,
-        }),
-        { code: "23514", constraint: "chk_model_routes_subscription_type" },
-      );
-      await client.query(insertRoute, [
-        id("d"),
-        "codex-oauth-token",
-        "codex-oauth-token",
-        "codex-oauth-token",
-        0,
-        [],
-        null,
-        [],
-        null,
-        null,
-        null,
-      ]);
       await client.query(
         "DELETE FROM run_model_catalog WHERE model = ANY($1::varchar[])",
         [[id("x"), id("b"), id("p"), id("q")]],
@@ -355,7 +391,7 @@ export async function validatePermanentModelCatalogConstraints(
         assert.deepEqual(cascaded.rows, [{ replaced_by_lineage_rank: 200 }]);
 
         // A subscription route coexists with the model's Built-in route.
-        await client.query(insertRoute, builtIn());
+        await client.query(insertRoute, routeValues());
         await client.query(insertRoute, [
           id("d"),
           "codex-oauth-token",

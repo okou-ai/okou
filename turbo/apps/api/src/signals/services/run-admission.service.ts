@@ -164,47 +164,42 @@ function restrictedPlanModelRequired(
   );
 }
 
-export function checkOrgPlanRunAdmission(params: {
-  /** The run's catalog snapshot, loaded once by the caller. */
+interface RunModelRoute {
   readonly catalog: ModelCatalog;
-  readonly capabilities: OrgPlanRunAdmissionCapabilities | null;
-  readonly modelProviderType: string | null | undefined;
-  readonly selectedModel: string | null | undefined;
-  /**
-   * The run uses the member's own connected, valid subscription on the
-   * model's catalog subscription route, verified by the
-   * caller through `isMemberSubscriptionRoute`. It is the only route a free
-   * plan may use besides its free Built-in models.
-   */
-  readonly personalSubscription?: boolean;
-}): RunAdmissionFailure | undefined {
-  const { capabilities } = params;
-  const modelAccess = catalogRunModelRouteAccess(
-    params.catalog,
-    params.selectedModel,
-    params.modelProviderType,
-    capabilities?.restrictedBuiltInModels && !params.personalSubscription,
+  readonly modelProviderType: string;
+  readonly selectedModel: string;
+}
+
+/** Every route, including a member subscription, requires an active plan. */
+export function checkOrgPlanRunAdmission(
+  route: RunModelRoute,
+  capabilities: OrgPlanRunAdmissionCapabilities | null,
+): RunAdmissionFailure | undefined {
+  return (
+    checkCatalogRunRoute(route.catalog, route) ??
+    (capabilities?.status === "active" ? undefined : insufficientCredits())
   );
-  const routeFailure = checkCatalogRunRoute(params.catalog, params);
-  if (routeFailure) {
-    return routeFailure;
+}
+
+/** Check the workspace entitlement when a connected subscription cannot cover the run. */
+export function checkRestrictedPlanModelAccess(
+  route: RunModelRoute,
+): RunAdmissionFailure | undefined {
+  const { catalog, selectedModel, modelProviderType } = route;
+  if (
+    catalogRunModelRouteAccess(
+      catalog,
+      selectedModel,
+      modelProviderType,
+      true,
+    ) === "allowed"
+  ) {
+    return undefined;
   }
-  if (!capabilities || capabilities.status !== "active") {
-    return insufficientCredits();
-  }
-  // A catalog model a free plan cannot run on this route asks for a paid
-  // plan by name and points at the free alternatives.
-  const restrictedModel =
-    modelAccess === "pro_required" && params.selectedModel
-      ? params.catalog.byModel.get(
-          catalogModelForSelectedId(params.catalog, params.selectedModel) ?? "",
-        )
-      : undefined;
-  if (restrictedModel) {
-    return restrictedPlanModelRequired(
-      params.catalog,
-      restrictedModel.displayName,
-    );
-  }
-  return modelAccess === "pro_required" ? insufficientCredits() : undefined;
+  const model = catalog.byModel.get(
+    catalogModelForSelectedId(catalog, selectedModel) ?? "",
+  );
+  return model
+    ? restrictedPlanModelRequired(catalog, model.displayName)
+    : insufficientCredits();
 }

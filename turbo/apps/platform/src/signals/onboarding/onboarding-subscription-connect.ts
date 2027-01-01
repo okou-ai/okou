@@ -24,7 +24,7 @@ import {
  * The AI-experience step connects the plan the person already pays for, through
  * the same personal device-auth dialogs Settings uses.
  *
- * What the step reports comes from `/api/me/3rd-party-subscriptions`: a dialog that
+ * What the step reports comes from `/api/me/model-providers`: a dialog that
  * says it finished is not the account, so only a provider the API lists counts
  * as connected. Startup feedback observes the provider's actual operation;
  * closing a dialog alone does not establish why its session ended.

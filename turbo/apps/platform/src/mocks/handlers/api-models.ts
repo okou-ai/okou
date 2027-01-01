@@ -10,7 +10,6 @@ import {
   modelsV2Contract,
   subscriptionTypeToV2ModelProvider,
   type V2ModelItem,
-  type V2ModelsResponse,
   type V2ModelTier,
 } from "@okouai/api-contracts/contracts/models";
 import {
@@ -146,7 +145,7 @@ function projectMockRunModel(
   };
 }
 
-export function buildMockV2ModelsResponse(): V2ModelsResponse {
+export function buildMockV2ModelsResponse() {
   const catalog = getMockModelCatalog();
   const available = getMockAvailableRunModelsResponse();
   const { updatedAt, ...preference } = getMockUserModelPreference();
@@ -171,13 +170,13 @@ export function buildMockV2ModelsResponse(): V2ModelsResponse {
     return projected ? [projected] : [];
   });
 
-  return {
+  return modelsV2Contract.list.responses[200].parse({
     preference: {
       ...preference,
       ...(updatedAt !== null ? { updatedAt } : {}),
     },
     models,
-  };
+  });
 }
 
 export const apiModelsV2Handlers = [

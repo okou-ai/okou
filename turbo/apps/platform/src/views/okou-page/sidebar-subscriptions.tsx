@@ -1,6 +1,8 @@
+import { isAccountAdditionEnabled } from "../../signals/okou-page/personal-accounts.ts";
 import {
   useGet,
   useLastLoadable,
+  useLastResolved,
   useLoadableState,
   useSet,
 } from "ccstate-react";
@@ -32,6 +34,7 @@ import {
 } from "../../signals/okou-page/settings/personal-model-providers.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import {
   numberFormat$,
   percentFormat$,
@@ -100,9 +103,13 @@ export function AccountMenuSubscriptionsPanel({
 }
 
 function AccountMenuSubscriptionsSkeleton() {
+  const switches = useLastResolved(featureSwitches$);
+  const providers = ACCOUNT_MENU_SUBSCRIPTION_PROVIDERS.filter(({ type }) => {
+    return isAccountAdditionEnabled(type, switches);
+  });
   return (
     <div className="flex flex-col gap-1" aria-hidden="true">
-      {ACCOUNT_MENU_SUBSCRIPTION_PROVIDERS.map((provider) => {
+      {providers.map((provider) => {
         return (
           <div
             key={provider.type}
@@ -340,6 +347,11 @@ function useSubscriptionUsageWindowLabel() {
         },
         { model: item.label },
       );
+    }
+    if (item.kind === "month") {
+      return t(($) => {
+        return $.settings.accountMenu.subscriptions.monthlyLimit;
+      });
     }
     return item.kind === "fiveHour"
       ? t(($) => {

@@ -86,7 +86,7 @@ import {
 } from "../services/workflow-detail.service";
 import {
   ensureWorkflowUserAutomationThread$,
-  prepareWorkflowUserAutomationThread$,
+  prepareNewWorkflowThread$,
   loadWorkflowUserAutomationThreadId$,
 } from "../services/workflow-user-automation-thread.service";
 import { updateWorkflow$ } from "../services/workflow-update.service";
@@ -1025,11 +1025,10 @@ const publishCopiedWorkflow$ = command(
       return row.kind === "event";
     })
       ? await set(
-          prepareWorkflowUserAutomationThread$,
+          prepareNewWorkflowThread$,
           {
             orgId: args.orgId,
             userId: args.userId,
-            workflowId: targetWorkflowId,
             workflowTitle:
               source.sourceWorkflow.displayName ?? source.sourceWorkflow.name,
           },

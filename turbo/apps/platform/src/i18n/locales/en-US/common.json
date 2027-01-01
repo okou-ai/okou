@@ -5595,6 +5595,7 @@
         "limitReached": "Limit reached",
         "lowUsage": "Subscription usage: less than 20% remaining",
         "modelWeeklyLimit": "{{model}} weekly limit",
+        "monthlyLimit": "Monthly limit",
         "resetTimeUnavailable": "Reset time unavailable",
         "updated": "Updated at {{date}}",
         "usage": "{{provider}} usage",
@@ -5864,6 +5865,8 @@
           "fiveHourShort": "5h",
           "left": "{{percent}} left",
           "modelWeekly": "{{model}} weekly",
+          "month": "Month",
+          "monthShort": "M",
           "stale": "Attention",
           "week": "Week",
           "weekShort": "W"

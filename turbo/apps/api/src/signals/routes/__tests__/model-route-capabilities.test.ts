@@ -70,7 +70,7 @@ describe("personal model route capabilities", () => {
     );
 
     expect(fable.body.error.message).toBe(
-      "Codex fast mode is only available for GPT 5.6 runs",
+      "Fast mode is unavailable for this model route",
     );
   });
 

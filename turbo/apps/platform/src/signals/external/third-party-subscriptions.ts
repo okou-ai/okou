@@ -1,4 +1,4 @@
-import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/client/third-party-subscriptions";
+import { personalModelProvidersMainContract } from "@okouai/api-contracts/client/personal-model-providers";
 import { command, computed } from "ccstate";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
@@ -15,8 +15,7 @@ export const reloadThirdPartySubscriptions$ = command(({ set }) => {
 
 export const thirdPartySubscriptions$ = computed(async (get) => {
   const revision = get(subscriptionReload$);
-  const client = get(apiClient$)(thirdPartySubscriptionsMainContract);
+  const client = get(apiClient$)(personalModelProvidersMainContract);
   const result = await accept(client.list(), [200]);
-  const { subscriptions, grokAccounts = [] } = result.body;
-  return { revision, subscriptions, grokAccounts };
+  return { revision, subscriptions: result.body.modelProviders };
 });

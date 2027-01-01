@@ -638,6 +638,36 @@ test("personal-providers-tab-010 switching ChatGPT accounts preserves both balan
   expect(screen.getByText("Credits", { exact: true })).toBeVisible();
   expect(screen.getByText("0", { exact: true })).toBeVisible();
 });
+test("switching accounts still works while the previous API serves Settings", async () => {
+  const first = personalAccount("ChatGPT");
+  const second = personalAccount("ChatGPT", 2);
+  context.mocks.data.personalModelProviders([first, second]);
+  context.mocks.api(accounts.select, ({ respond }) => {
+    return respond(404, { error: "Not found" });
+  });
+  const switches: string[] = [];
+  context.mocks.api(accounts.activate, ({ params, respond }) => {
+    switches.push(params.id);
+    const active = { ...second, isActive: true };
+    context.mocks.data.personalModelProviders([
+      { ...first, isActive: false },
+      active,
+    ]);
+    return respond(200, active);
+  });
+  await models();
+  const section = await providerGroup("ChatGPT (Codex)");
+  click(
+    await section.findByLabelText("Use: member2@example.test", {
+      selector: "button",
+    }),
+  );
+  await section.findByLabelText("Active: member2@example.test", {
+    selector: "button",
+  });
+  expect(switches).toStrictEqual([second.id]);
+});
+
 test("personal-providers-tab-011 an external workspace member can connect each empty personal group", async () => {
   const org = { id: "org_guest", name: "Partner team" };
   context.mocks.data.org({ ...org, role: "member" });

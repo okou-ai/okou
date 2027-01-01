@@ -119,6 +119,10 @@ function getInternalAllowedLiterals() {
       "subscription provider product name",
     ],
     [
+      "src/signals/okou-page/account-menu-subscriptions.ts\u0000Grok",
+      "subscription provider product name",
+    ],
+    [
       'src/signals/okou-page/chat-feedback.ts\u0000a file "{…}" (file ID: {…})',
       "locale-neutral serialized agent prompt metadata",
     ],

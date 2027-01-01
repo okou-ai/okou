@@ -1,8 +1,10 @@
 import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { writeDb$ } from "../external/db";
-import { loadNewChatThreadDefaults$ } from "./chat-thread-defaults.service";
+import {
+  loadNewChatThreadDefaults$,
+  type NewChatThreadDefaults,
+} from "./chat-thread-defaults.service";
 import { createHash, randomUUID } from "node:crypto";
-import type { ModelSettings } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { explicitModelSettings } from "@okouai/core/auto-run-model";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { chatThreadEvents } from "@okouai/db/schema/chat-thread-event";
@@ -43,7 +45,6 @@ import {
 } from "../../lib/db-raw-rows";
 import { INTEGRATION_DM_SESSION_KEY } from "../../lib/integration-dm-session";
 import { settle } from "../utils";
-import type { DefaultModelFirstPin } from "./model-selection.service";
 import {
   canonicalChatEventAppendCtes,
   type PreparedChatEventRow,
@@ -215,12 +216,7 @@ interface CanonicalDiscordChatThreadRouteArgs extends DiscordChatThreadRouteKey 
   readonly currentTime: Date;
   readonly ingressId: string;
   readonly claimToken: string;
-  readonly initialModel: DefaultModelFirstPin;
 }
-
-type RouteDefaults = {
-  readonly modelSettings: ModelSettings;
-};
 
 // PostgreSQL UUID text is canonical 8-4-4-4-12 hex; do not impose an RFC
 // version/variant restriction stronger than the actual native uuid column.
@@ -271,13 +267,13 @@ function canonicalRouteResult(
 // Creation values use the same column encoders and defaults as the existing owner.
 function canonicalRouteCreationInput(
   args: CanonicalDiscordChatThreadRouteArgs,
-  defaults: RouteDefaults,
+  defaults: NewChatThreadDefaults,
 ): SQL {
   const t = chatThreads;
   const e = chatThreadEvents;
   return sql`, creation_input AS MATERIALIZED (
-    SELECT ${sql.param(args.initialModel.selectedModel, t.selectedModel)}::text AS selected_model,
-      ${sql.param(args.initialModel.serviceTier === "priority" ? "fast" : null, t.codexServiceTier)}::text AS codex_service_tier,
+    SELECT ${sql.param(defaults.selectedModel, t.selectedModel)}::text AS selected_model,
+      ${sql.param(defaults.codexServiceTier, t.codexServiceTier)}::text AS codex_service_tier,
       ${sql.param(explicitModelSettings(defaults.modelSettings), t.modelSettings)}::jsonb AS model_settings,
       ${sql.param(args.currentTime, t.createdAt)}::timestamp AS current_time,
       ${sql.param(args.orgId, e.orgId)}::text AS org_id
@@ -326,7 +322,7 @@ function canonicalRouteCreationWrites(): SQL {
 // "conflict" denotes ONLY the already-existing single fresh-winner continuation.
 function canonicalRouteStatement(
   args: CanonicalDiscordChatThreadRouteArgs,
-  defaults: RouteDefaults,
+  defaults: NewChatThreadDefaults,
   phase: "initial" | "conflict",
 ): SQL {
   const r = discordChatThreadRoutes;

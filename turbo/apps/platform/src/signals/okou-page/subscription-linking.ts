@@ -27,13 +27,12 @@ import type { PersonalDeviceAuthArgs } from "./settings/personal-device-dialog.t
 export type SubscriptionLinkingSource =
   "composer_model_slot" | "composer_model_panel" | "account_menu" | "me_page";
 
-export const PERSONAL_SUBSCRIPTION_PROVIDERS: readonly PersonalSubscriptionProviderType[] =
-  ["codex-oauth-token", "claude-code-oauth-token", "antigravity"];
-
-const providers: readonly SubscriptionLinkingProvider[] = [
-  ...PERSONAL_SUBSCRIPTION_PROVIDERS,
+export const PERSONAL_SUBSCRIPTION_PROVIDERS = [
+  "codex-oauth-token",
+  "claude-code-oauth-token",
+  "antigravity",
   "grok",
-];
+] as const satisfies readonly PersonalSubscriptionProviderType[];
 
 const signIn = Object.freeze({
   "codex-oauth-token": openCodexDeviceAuthDialogPersonal$,
@@ -42,7 +41,6 @@ const signIn = Object.freeze({
   grok: openGrokSignIn$,
 });
 
-// The Grok preview has identities but no runnable model provider.
 export type SubscriptionLinkingProvider = keyof typeof signIn;
 
 const signInOpen$ = computed((get) => {
@@ -84,9 +82,8 @@ export const subscriptionLinkingAccounts$ = computed(async (get) => {
   }
   const accounts = await get(thirdPartySubscriptions$);
   const groups = personalAccountGroups(accounts, features);
-  const unlinked =
-    accounts.subscriptions.length === 0 && accounts.grokAccounts.length === 0;
-  const marks = providers.filter((provider) => {
+  const unlinked = accounts.subscriptions.length === 0;
+  const marks = PERSONAL_SUBSCRIPTION_PROVIDERS.filter((provider) => {
     return groups[provider]?.accounts.length === 0;
   });
   return { groups, marks, unlinked };

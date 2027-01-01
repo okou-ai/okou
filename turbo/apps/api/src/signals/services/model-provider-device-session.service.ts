@@ -22,7 +22,7 @@ import {
 } from "./crypto.utils";
 import type { PersonalProviderAccountMutation } from "./model-provider-account.service";
 
-const providers = {
+export const deviceProviders = {
   "claude-code": {
     connectorType: "claude-code-oauth-token",
     source: "claude-code-device-auth",
@@ -35,7 +35,7 @@ const providers = {
   },
 } as const;
 
-export type DeviceProvider = keyof typeof providers;
+export type DeviceProvider = keyof typeof deviceProviders;
 export interface DeviceOwner {
   readonly provider: DeviceProvider;
   readonly orgId: string;
@@ -101,16 +101,16 @@ export function deviceAccount<P extends DeviceProvider>(
 ): {
   orgId: string;
   userId: string;
-  type: (typeof providers)[P]["connectorType"];
+  type: (typeof deviceProviders)[P]["connectorType"];
   authSession: {
     id: string;
     userId: string;
-    source: (typeof providers)[P]["source"];
+    source: (typeof deviceProviders)[P]["source"];
   };
   mode: PersonalProviderAccountMutation;
 } {
   const { id, orgId, userId, provider } = session;
-  const { connectorType, source } = providers[provider];
+  const { connectorType, source } = deviceProviders[provider];
   return {
     orgId,
     userId,
@@ -132,7 +132,7 @@ export const sessionLabel = {
 } as const;
 
 function ownerWhere({ orgId, userId, provider }: DeviceOwner) {
-  const { connectorType, source } = providers[provider];
+  const { connectorType, source } = deviceProviders[provider];
   return and(
     eq(sessions.orgId, orgId),
     eq(sessions.userId, userId),
@@ -316,7 +316,7 @@ export const createDeviceSession$ = command(
       .values({
         orgId,
         userId,
-        ...providers[provider],
+        ...deviceProviders[provider],
         ...(approval
           ? { status: "awaiting_user_approval" as const, ...approval }
           : { status: "initializing" as const }),

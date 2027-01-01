@@ -23,7 +23,7 @@ import {
   type WorkflowAutomationAccountConnectorSlug,
 } from "../services/workflow-automation-account-classification.service";
 import { prepareChatThreadInsert } from "../services/chat-thread-create.service";
-import type { WorkflowThreadPreparation } from "../services/workflow-user-automation-thread.service";
+import type { NewWorkflowThread } from "../services/workflow-user-automation-thread.service";
 import type { WorkflowAttachments } from "@okouai/db/jsonb-contracts/workflow";
 import type { WorkflowCopySource } from "./workflow-copy-source";
 
@@ -50,7 +50,7 @@ export interface WorkflowCopyPublicationArgs {
   readonly attachments: WorkflowAttachments;
   readonly contentBundle: ContentBundle;
   readonly targetWorkflowId: string;
-  readonly threadPreparation: WorkflowThreadPreparation | null;
+  readonly threadPreparation: NewWorkflowThread | null;
   readonly currentTime: Date;
   readonly inheritedAutonomyBudget: number | undefined;
   readonly source: WorkflowCopySource;
@@ -149,16 +149,16 @@ export function copySlugConflict(name: string) {
 }
 export function workflowCopyThreadPlan(
   args: WorkflowCopyPublicationArgs,
-  preparation: WorkflowThreadPreparation,
+  preparation: NewWorkflowThread,
 ) {
   const pin = preparation.initialModel;
   return prepareChatThreadInsert({
     orgId: args.orgId,
     userId: args.userId,
     title: preparation.title,
-    modelSettings: preparation.modelSettings,
+    modelSettings: pin.modelSettings,
     selectedModel: pin.selectedModel,
-    codexServiceTier: pin.serviceTier === "priority" ? "fast" : null,
+    codexServiceTier: pin.codexServiceTier,
     lastMessageAt: args.currentTime,
     createdAt: args.currentTime,
     updatedAt: args.currentTime,

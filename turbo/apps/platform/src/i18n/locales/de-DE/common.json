@@ -5595,6 +5595,7 @@
         "limitReached": "Limit erreicht",
         "lowUsage": "Abonnementnutzung: weniger als 20 % verbleibend",
         "modelWeeklyLimit": "{{model}} Wochenlimit",
+        "monthlyLimit": "Monatslimit",
         "resetTimeUnavailable": "Zeitpunkt des Resets unbekannt",
         "updated": "Aktualisiert {{date}}",
         "usage": "{{provider}} Nutzung",
@@ -5864,6 +5865,8 @@
           "fiveHourShort": "5h",
           "left": "{{percent}} übrig",
           "modelWeekly": "Wochenlimit für {{model}}",
+          "month": "Monat",
+          "monthShort": "M",
           "stale": "Erneute Verbindung nötig",
           "week": "Woche",
           "weekShort": "W"

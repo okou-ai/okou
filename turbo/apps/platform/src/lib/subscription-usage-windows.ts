@@ -8,9 +8,11 @@ type SubscriptionUsageWindow = NonNullable<SubscriptionUsage["fiveHour"]>;
 const FIVE_HOUR_WINDOW_SECONDS = 18_000;
 const WEEK_WINDOW_SECONDS = 604_800;
 
+type SubscriptionPeriod = "fiveHour" | "week" | "month";
+
 export type SubscriptionUsageDisplayWindow =
   | {
-      readonly kind: "fiveHour" | "week";
+      readonly kind: SubscriptionPeriod;
       readonly window: SubscriptionUsageWindow;
     }
   | {
@@ -67,7 +69,7 @@ export function fallbackSubscriptionUsage(
 export function subscriptionUsageWindows(
   usage: SubscriptionUsage | null | undefined,
 ): readonly {
-  readonly kind: "fiveHour" | "week";
+  readonly kind: SubscriptionPeriod;
   readonly window: SubscriptionUsageWindow;
 }[] {
   const fiveHour = usage?.fiveHour;
@@ -92,11 +94,12 @@ export function subscriptionUsageWindows(
         : null,
     },
     { kind: "week" as const, window: weekly ?? null },
+    { kind: "month" as const, window: usage?.monthly ?? null },
   ].filter(
     (
       item,
     ): item is {
-      kind: "fiveHour" | "week";
+      kind: SubscriptionPeriod;
       window: SubscriptionUsageWindow;
     } => {
       return isVisibleWindow(item.window);
@@ -145,7 +148,7 @@ export function subscriptionUsageDisplayWindows(
 }
 
 interface LimitingSubscriptionUsageWindow {
-  readonly kind: "fiveHour" | "week";
+  readonly kind: SubscriptionPeriod;
   readonly window: SubscriptionUsageWindow;
   /** Clamped to 0-100; null while the provider reports no percentage. */
   readonly remainingPercent: number | null;
@@ -163,7 +166,7 @@ export function subscriptionUsageWindowRemainingPercent(
 
 /**
  * The window that limits the account right now: the one with the least left.
- * A tie goes to the week, because it takes longer to come back. The account
+ * A tie goes to the longer period. The account
  * menu names it with its reset time once the plan runs low, and the composer
  * names it beside its percent.
  */

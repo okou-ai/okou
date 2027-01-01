@@ -25,7 +25,10 @@ import { chatRunSourceTitleSnapshot } from "./chat-user-message.service";
 import type { WorkflowAutomationContext } from "./workflow-automation-context.service";
 import { runWorkflowAutomationNow$ } from "./workflow-automation-run.service";
 import { ChatRunFinishedAutomationBindingChangedError } from "./workflow-input-queue.service";
-import { ensureWorkflowUserAutomationThread$ } from "./workflow-user-automation-thread.service";
+import {
+  resolveWorkflowEventThread$,
+  type WorkflowEventTarget,
+} from "./workflow-user-automation-thread.service";
 
 const CHAT_RUN_FINISHED_EVENT_TYPE = "chat-run-finished";
 // Bounds the finished run's output copied into the triggered run's context.
@@ -273,41 +276,10 @@ const loadChatRunFinishedAutomationTargets$ = command(
   },
 );
 
-interface ChatRunFinishedAutomationTarget {
-  readonly automation: typeof workflowAutomations.$inferSelect;
-  readonly chatThreadId: string | null;
-  readonly workflowName: string;
-  readonly workflowDisplayName: string | null;
-}
-
-const resolveChatRunFinishedAutomationThread$ = command(
-  async (
-    { set },
-    row: ChatRunFinishedAutomationTarget,
-    currentTime: Date,
-    signal: AbortSignal,
-  ) => {
-    return (
-      row.chatThreadId ??
-      (await set(
-        ensureWorkflowUserAutomationThread$,
-        {
-          orgId: row.automation.orgId,
-          userId: row.automation.ownerUserId,
-          workflowId: row.automation.workflowId,
-          workflowTitle: row.workflowDisplayName ?? row.workflowName,
-          currentTime,
-        },
-        signal,
-      ))
-    );
-  },
-);
-
 const admitChatRunFinishedWithBindingRetry$ = command(
   async (
     { set },
-    target: ChatRunFinishedAutomationTarget & {
+    target: WorkflowEventTarget & {
       readonly chatThreadId: string;
       readonly sourceAutonomyBudget: number;
     },
@@ -339,11 +311,12 @@ const admitChatRunFinishedWithBindingRetry$ = command(
       return;
     }
     const chatThreadId = await set(
-      resolveChatRunFinishedAutomationThread$,
+      resolveWorkflowEventThread$,
       current,
       currentTime,
       signal,
     );
+    signal.throwIfAborted();
     await set(
       admitChatRunFinishedAutomation$,
       {
@@ -386,7 +359,7 @@ export const dispatchChatRunFinishedAutomationEvents$ = command(
       }
 
       const chatThreadId = await set(
-        resolveChatRunFinishedAutomationThread$,
+        resolveWorkflowEventThread$,
         row,
         currentTime,
         signal,

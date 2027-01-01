@@ -1,3 +1,4 @@
+import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   withModelReasoningEffort,
   type ModelSettings,
@@ -10,33 +11,48 @@ import {
   catalogModelReasoningEffort,
   isCatalogRouteEffortSupported,
 } from "./model-route-capabilities.service";
+import {
+  pinSupportsServiceTier,
+  unsupportedCodexServiceTier,
+  type ModelFirstPin,
+} from "./model-selection.service";
 
-/**
- * Accept a requested effort only when the model's catalog route lists it; the
- * saved preference falls back to the route's default effort.
- */
-export function resolveChatReasoningEffort(args: {
+export interface ResolvedChatModelSettings {
+  readonly selectedModel: string;
+  readonly codexServiceTier: CodexServiceTier | null;
+  readonly reasoningEffort: ReasoningEffort | undefined;
+  readonly modelSettings: ModelSettings;
+  readonly modelSettingsPatch: ModelSettingsPatch | undefined;
+}
+
+/** Validate overrides against the final model and provider, including replacements. */
+export function resolveChatModelSettings(args: {
   readonly catalog: ModelCatalog;
-  readonly selectedModel: string | null;
-  /** The selected route's provider type, when the caller resolved it. */
-  readonly modelProviderType?: string | null;
-  readonly modelSettings?: ModelSettings | null;
+  readonly pin: ModelFirstPin;
+  readonly codexServiceTier: CodexServiceTier | null;
+  readonly storedTier?: boolean;
+  readonly modelSettings: ModelSettings;
   readonly requested?: ReasoningEffort;
-}):
-  | {
-      readonly reasoningEffort: ReasoningEffort | undefined;
-      readonly modelSettings: ModelSettings;
-      readonly modelSettingsPatch: ModelSettingsPatch | undefined;
+}): ResolvedChatModelSettings | ReturnType<typeof badRequestMessage> {
+  const { selectedModel, modelProviderType } = args.pin;
+  let { codexServiceTier } = args;
+  if (
+    codexServiceTier !== null &&
+    !pinSupportsServiceTier(args.catalog, args.pin, codexServiceTier)
+  ) {
+    // Old threads can retain Fast after the route stops offering it.
+    if (!args.storedTier || codexServiceTier !== "fast") {
+      return unsupportedCodexServiceTier(codexServiceTier);
     }
-  | ReturnType<typeof badRequestMessage> {
-  const storedSettings = args.modelSettings ?? {};
+    codexServiceTier = null;
+  }
   if (
     args.requested !== undefined &&
     !isCatalogRouteEffortSupported(
       args.catalog,
-      args.selectedModel,
+      selectedModel,
       args.requested,
-      args.modelProviderType,
+      modelProviderType,
     )
   ) {
     return badRequestMessage(
@@ -44,19 +60,23 @@ export function resolveChatReasoningEffort(args: {
     );
   }
   const modelSettingsPatch =
-    args.requested !== undefined && args.selectedModel
-      ? { model: args.selectedModel, effort: args.requested }
+    args.requested !== undefined
+      ? { model: selectedModel, effort: args.requested }
       : undefined;
   const modelSettings = modelSettingsPatch
-    ? withModelReasoningEffort(storedSettings, modelSettingsPatch)
-    : storedSettings;
+    ? withModelReasoningEffort(args.modelSettings, modelSettingsPatch)
+    : args.modelSettings;
   return {
-    reasoningEffort: catalogModelReasoningEffort(
-      args.catalog,
-      args.selectedModel,
-      modelSettings,
-      args.modelProviderType,
-    ),
+    selectedModel,
+    codexServiceTier,
+    reasoningEffort:
+      args.requested ??
+      catalogModelReasoningEffort(
+        args.catalog,
+        selectedModel,
+        modelSettings,
+        modelProviderType,
+      ),
     modelSettings,
     modelSettingsPatch,
   };

@@ -3,7 +3,6 @@ import { discordChatIngress } from "@okouai/db/schema/discord-chat-ingress";
 import { discordChatThreadRoutes } from "@okouai/db/schema/discord-chat-thread-route";
 import { command } from "ccstate";
 import { and, count, eq, gt, gte, isNull, or, sql } from "drizzle-orm";
-import { resolveDefaultModelFirstPin$ } from "./model-selection.service";
 
 import {
   discordMessageCreateSchema,
@@ -211,15 +210,6 @@ const createDiscordAdmissionRoute$ = command(
     const route = await set(
       ensureCanonicalDiscordChatThreadRoute$,
       {
-        initialModel: await set(
-          resolveDefaultModelFirstPin$,
-          {
-            orgId: binding.orgId,
-            userId: binding.userId,
-            orgPlanCapabilities: undefined,
-          },
-          signal,
-        ),
         ...routeKey,
         orgId: binding.orgId,
         currentTime: context.ingress.createdAt,

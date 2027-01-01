@@ -4144,6 +4144,11 @@ function assistantRecoveryFrameworkLabel(
   t: TFunction<"common">,
 ): string {
   switch (framework) {
+    case "grok": {
+      return t(($) => {
+        return $.settings.models.personal.grokTitle;
+      });
+    }
     case "codex": {
       return t(($) => {
         return $.chat.errors.recovery.codex;

@@ -9,6 +9,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { modelsV2Routes } from "../models";
 import { userModelPreferenceRoutes } from "../user-model-preference";
+import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -64,6 +65,7 @@ describe("GET /api/v2/models", () => {
   it("returns connected subscription models with narrowed efforts and saved preference", async () => {
     const member = identity();
     mocks.clerk.session(member.userId, member.orgId);
+    mockClaudeCodeTokenEndpoint();
 
     await accept(
       setupApp({ context, routes: meModelProvidersUpsertRoutes })(

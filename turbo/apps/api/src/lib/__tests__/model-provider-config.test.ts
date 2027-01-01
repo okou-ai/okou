@@ -16,6 +16,7 @@ import {
   getModelProviderEnvBindings,
   getSecretNameForType,
   getSecretsForAuthMethod,
+  isRuntimeModelProviderType,
   normalizeRunModelId,
 } from "../model-provider-config";
 import {
@@ -26,6 +27,31 @@ import {
 import { getModelProviderCodexCatalogForModel } from "../okou-codex-catalog";
 
 describe("model provider backend configuration", () => {
+  it.each([
+    ["claude-code-oauth-token", "claude-code", true],
+    ["codex-oauth-token", "codex", true],
+    ["antigravity", "antigravity", true],
+    ["grok", "grok", false],
+  ] as const)("checks %s against its own Runner CLI", (type, cli, runnable) => {
+    expect(MODEL_PROVIDER_TYPES[type].framework).toBe(cli);
+    expect(isRuntimeModelProviderType(type)).toBe(runnable);
+  });
+
+  it.each([
+    ["antigravity", "ANTIGRAVITY_REFRESH_TOKEN", "ANTIGRAVITY_ACCESS_TOKEN"],
+    ["grok", "GROK_REFRESH_TOKEN", "GROK_ACCESS_TOKEN"],
+  ] as const)(
+    "%s keeps its refresh and access tokens outside the sandbox environment",
+    (type, refreshToken, accessToken) => {
+      expect(getSecretNameForType(type)).toBe(refreshToken);
+      expect(getAllowedSecretNamesForType(type)).toStrictEqual([
+        refreshToken,
+        accessToken,
+      ]);
+      expect(getModelProviderEnvBindings(type)).toBeUndefined();
+    },
+  );
+
   it("normalizes provider aliases without accepting unsupported models", () => {
     expect(normalizeRunModelId("anthropic/claude-sonnet-5")).toBe(
       "claude-sonnet-5",
@@ -603,13 +629,6 @@ describe("built-in provider backend configuration", () => {
     );
     expect(getSecretNameForType("built-in")).toBeUndefined();
     expect(getAllowedSecretNamesForType("built-in")).toStrictEqual([]);
-    expect(getSecretNameForType("antigravity")).toBe(
-      "ANTIGRAVITY_REFRESH_TOKEN",
-    );
-    expect(getAllowedSecretNamesForType("antigravity")).toStrictEqual([
-      "ANTIGRAVITY_REFRESH_TOKEN",
-      "ANTIGRAVITY_ACCESS_TOKEN",
-    ]);
     expect(
       getAllowedSecretNamesForType("claude-code-oauth-token"),
     ).toStrictEqual(["CLAUDE_CODE_OAUTH_TOKEN"]);

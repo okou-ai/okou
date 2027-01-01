@@ -11,6 +11,7 @@ import {
   AUTO_RUN_UPSTREAM_MODEL,
 } from "@okouai/core/auto-run-model";
 import { command } from "ccstate";
+import { isLegacyModelProviderAvailable } from "../../lib/model-provider-config";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import type { RouteEntry } from "../route-entry";
@@ -23,13 +24,26 @@ const getModelCatalog$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const catalog = await get(modelCatalog$);
   signal.throwIfAborted();
-  const routes = catalog.routes.filter((route) => {
-    return (
-      route.enabled &&
-      isPersonalSubscriptionProviderType(route.subscriptionType) &&
-      catalog.byModel.get(route.model)?.replacedBy === null
-    );
-  });
+  const routes = [];
+  const hiddenModels = new Set(catalog.hiddenModels);
+  for (const route of catalog.routes) {
+    if (
+      !route.enabled ||
+      !isPersonalSubscriptionProviderType(route.subscriptionType) ||
+      catalog.byModel.get(route.model)?.replacedBy !== null
+    ) {
+      continue;
+    }
+    if (isLegacyModelProviderAvailable(route.subscriptionType)) {
+      routes.push(route);
+    } else {
+      hiddenModels.add(route.model);
+    }
+  }
+  // A model can still have a route on another published provider.
+  for (const route of routes) {
+    hiddenModels.delete(route.model);
+  }
   return {
     status: 200 as const,
     body: {
@@ -49,12 +63,16 @@ const getModelCatalog$ = command(async ({ get, set }, signal: AbortSignal) => {
           .filter((row) => {
             return row.model !== AUTO_SELECTED_MODEL;
           })
-          .map((row) => {
+          .flatMap((row) => {
             const resolution = resolveCatalogModel(catalog, row.model);
             if (resolution.kind === "unknown") {
               throw new Error(
                 "Catalog row disappeared during metadata projection",
               );
+            }
+            // This legacy response also exposes the target of retired names.
+            if (hiddenModels.has(resolution.resolvedModel)) {
+              return [];
             }
             return {
               model: row.model,

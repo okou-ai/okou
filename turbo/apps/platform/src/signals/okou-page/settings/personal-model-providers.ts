@@ -1,4 +1,3 @@
-import type { GrokAccount } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { command, computed, state } from "ccstate";
 import { iso, object } from "zod";
 import { fetchResource } from "../../../lib/resource-fetch.ts";
@@ -15,7 +14,6 @@ import {
 import { i18n } from "../../../i18n/index.ts";
 import { monotonicNow, now } from "../../../lib/time.ts";
 import { thirdPartySubscriptions$ } from "../../external/third-party-subscriptions.ts";
-import { changeGrokAccount$ } from "./grok-device-auth.ts";
 
 // ---------------------------------------------------------------------------
 // Account dialogs
@@ -31,11 +29,8 @@ const internalAccountMenuCodexResetDialog$ = state({
   resetCredits: null as number | null,
 });
 
-type PersonalAccount =
-  ModelProviderResponse | (GrokAccount & { readonly type: "grok" });
-
 interface PersonalAccountDisconnectDialogState {
-  readonly account: PersonalAccount;
+  readonly account: ModelProviderResponse;
   readonly fallbackIndex: number;
 }
 
@@ -181,7 +176,7 @@ export function projectSettingsUsage(
   globalReset: string | null,
   time: number,
 ): SettingsAccount[] {
-  function project<T extends Usage["fiveHour"]>(
+  function project<T extends Usage["fiveHour"] | undefined>(
     window: T,
     resetAt: string | null,
   ): T {
@@ -227,6 +222,7 @@ export function projectSettingsUsage(
       subscriptionUsage: {
         fiveHour: project(usage.fiveHour, resetAt),
         weekly: project(usage.weekly, resetAt),
+        monthly: project(usage.monthly, resetAt),
         modelWindows: usage.modelWindows?.map((window) => {
           return project(window, resetAt);
         }),
@@ -236,23 +232,15 @@ export function projectSettingsUsage(
 }
 
 export const settingsProviders$ = computed(async (get) => {
-  const { revision, grokAccounts } = await get(thirdPartySubscriptions$);
+  const { revision } = await get(thirdPartySubscriptions$);
   const subscriptions = await get(personalConfiguredProviders$);
   const globalReset = get(codexResetAt$);
-  return { revision, subscriptions, grokAccounts, globalReset };
+  return { revision, subscriptions, globalReset };
 });
 
 export const activatePersonalOAuthCredentialAccount$ = command(
-  async (
-    { set },
-    account: Pick<PersonalAccount, "type" | "id">,
-    signal: AbortSignal,
-  ) => {
-    if (account.type === "grok") {
-      await set(changeGrokAccount$, "activate", account.id, signal);
-    } else {
-      await set(activatePersonalModelProviderAccount$, account.id, signal);
-    }
+  async ({ set }, accountId: string, signal: AbortSignal) => {
+    await set(activatePersonalModelProviderAccount$, accountId, signal);
     signal.throwIfAborted();
     toast.success(
       i18n.t(($) => {
@@ -269,11 +257,7 @@ export const confirmPersonalAccountDisconnect$ = command(
     if (!dialog) {
       return;
     }
-    if (dialog.account.type === "grok") {
-      await set(changeGrokAccount$, "disconnect", dialog.account.id, signal);
-    } else {
-      await set(deletePersonalModelProviderAccount$, dialog.account.id, signal);
-    }
+    await set(deletePersonalModelProviderAccount$, dialog.account.id, signal);
     signal.throwIfAborted();
     if (get(internalPersonalAccountDisconnectDialog$) === dialog) {
       set(setPersonalAccountDisconnectDialog$, null);

@@ -3,11 +3,9 @@ import {
   type LaunchFramework,
 } from "./launch-framework";
 
+import type { PersonalSubscriptionProviderType } from "@okouai/api-contracts/contracts/model-provider-types";
 import type { ChatInputModelSelection } from "@okouai/api-contracts/contracts/chat-input-model";
-import {
-  getFrameworkForType,
-  isBuiltInModelProviderType,
-} from "@okouai/api-contracts/contracts/model-providers";
+import { isPersonalSubscriptionProviderType } from "@okouai/api-contracts/contracts/model-providers";
 import {
   resolveRouteReasoningEffort,
   type ReasoningEffort,
@@ -16,9 +14,11 @@ import {
   AUTO_RUN_KEY_VENDOR,
   PROACTIVE_RUN_KEY_VENDOR,
   PROACTIVE_RUN_UPSTREAM_MODEL,
-  isAutoSelectedModel,
 } from "@okouai/core/auto-run-model";
-import type { SupportedFramework } from "@okouai/core/frameworks";
+import {
+  isSupportedFramework,
+  type SupportedFramework,
+} from "@okouai/core/frameworks";
 import { piCatalogModel } from "@okouai/core/pi-execution";
 import { computed, type Computed } from "ccstate";
 import {
@@ -27,6 +27,10 @@ import {
   insufficientCredits,
   providerUnavailable,
 } from "../../lib/error";
+import {
+  SUBSCRIPTION_ACCOUNT_UNAVAILABLE_MESSAGE,
+  unsupportedRunnerMessage,
+} from "../../lib/model-provider-config";
 
 import { safeSync, settle } from "../utils";
 import { hasSpendableCredits } from "./execution-credit-balance.service";
@@ -45,7 +49,7 @@ import {
   catalogRouteDefaultEffort,
   catalogRouteEfforts,
 } from "./model-route-capabilities.service";
-import { isMemberSubscriptionRoute } from "./effective-model-route.service";
+import type { MemberModelBootstrap } from "./model-bootstrap.service";
 import { memberSubscriptionModelRoutesFromCatalog } from "./member-subscription-models.service";
 import {
   catalogSubscriptionUpstreamModel,
@@ -53,16 +57,13 @@ import {
   type ModelCatalog,
 } from "./model-catalog.service";
 import {
-  isPersonalSubscriptionProviderType,
-  type MemberModelAccountSnapshot,
-} from "./model-provider-account.service";
-import {
   prepareManagedModelEnvironment,
   prepareSubscriptionModelEnvironment,
 } from "./model-provider.service";
 import {
   type ModelFirstPin,
-  resolveQueuedModelSelectionPinFromSnapshot,
+  resolveModelSelectionPin,
+  replacementSubscriptionRequired,
 } from "./model-selection.service";
 import {
   managedSourceFromSnapshot,
@@ -73,7 +74,10 @@ import {
   materializePreparedPiProvider,
   shouldUsePiExecution,
 } from "./pi-sandbox-config";
-import { checkOrgPlanRunAdmission } from "./run-admission.service";
+import {
+  checkOrgPlanRunAdmission,
+  checkRestrictedPlanModelAccess,
+} from "./run-admission.service";
 
 export type ThreadModelError =
   | ReturnType<typeof badRequestMessage>
@@ -91,21 +95,34 @@ export type ThreadModelError =
       };
     };
 
+type BoundModel =
+  | {
+      readonly kind: "auto";
+      readonly modelProviderType: "built-in";
+      readonly selectedModel: string;
+      readonly accountId: null;
+    }
+  | {
+      readonly kind: "personal";
+      readonly modelProviderType: PersonalSubscriptionProviderType;
+      readonly selectedModel: string;
+      readonly accountId: string;
+    };
+
 type QueuedModelContext =
   | ThreadModelError
   | {
-      readonly pin: ModelFirstPin;
+      readonly pin: BoundModel;
       readonly creditSteerThreshold: number | undefined;
-      readonly admissionError: ThreadModelError | undefined;
       readonly runCodexServiceTier: "fast" | "ultrafast" | undefined;
       readonly reasoningEffort: ReasoningEffort | undefined;
-      readonly pricedBuiltInRoute: PricedBuiltInRoute | null | undefined;
+      readonly pricedBuiltInRoute: PricedBuiltInRoute | undefined;
     };
 
 /** The selected model facts shared by prompt preparation and Run persistence. */
 export interface ThreadModelSelection {
   readonly creditSteerThreshold: number | undefined;
-  readonly pin: ModelFirstPin;
+  readonly pin: BoundModel;
   readonly pricedBuiltInRoute: PricedBuiltInRoute | undefined;
   readonly codexServiceTier: "fast" | "ultrafast" | undefined;
   readonly reasoningEffort: ReasoningEffort | undefined;
@@ -115,11 +132,8 @@ export interface ThreadModelSelection {
 }
 
 export interface ThreadModelSignals {
-  /** The admitted model selection before any personal subscription account. */
+  /** The admitted model with the exact account bound for this claim. */
   readonly modelSelection$: ThreadModelSelectionSignal;
-  readonly subscriptionSelection$: Computed<
-    Promise<ThreadModelSelection | ThreadModelError>
-  >;
   readonly requestedFramework$: Computed<
     Promise<SupportedFramework | ThreadModelError>
   >;
@@ -162,14 +176,7 @@ export function createThreadModelSignals(
     chatThreadId,
     queuedModel$,
   );
-  const subscriptionSelection$ = createSubscriptionSelection(
-    bootstrap,
-    selection$,
-  );
-  const providerContext$ = createProviderContext(
-    bootstrap,
-    subscriptionSelection$,
-  );
+  const providerContext$ = createProviderContext(selection$);
   const requestedFramework$ = computed(
     async (get): Promise<SupportedFramework | ThreadModelError> => {
       const context = await get(providerContext$);
@@ -181,16 +188,59 @@ export function createThreadModelSignals(
   const providerFramework$ = computed(
     async (get): Promise<SupportedFramework | ThreadModelError> => {
       const model = await get(modelRoute$);
-      return "status" in model ? model : getFrameworkForType(model.type);
+      return "status" in model
+        ? model
+        : launchFrameworkForProviderType(model.type);
     },
   );
   return {
     modelSelection$: selection$,
-    subscriptionSelection$,
     requestedFramework$,
     modelRoute$,
     providerFramework$,
   };
+}
+
+function createQueuedModelPin(
+  bootstrap: AgentRunContextSignals,
+  effectiveSelection$: Computed<Promise<ChatInputModelSelection | null>>,
+): QueuedModelPinSignal {
+  return computed(async (get) => {
+    const selection = await get(effectiveSelection$);
+    if (!selection) {
+      return badRequestMessage("Queued input is missing its model selection");
+    }
+    const catalog = await get(bootstrap.modelCatalog$);
+    const pin = resolveModelSelectionPin(
+      {
+        catalog,
+        subscriptions: memberSubscriptionModelRoutesFromCatalog(
+          catalog,
+          await get(bootstrap.memberRoutes$),
+        ),
+      },
+      selection.selectedModel,
+      "queued",
+    );
+    if ("status" in pin) {
+      return pin;
+    }
+    const required = replacementSubscriptionRequired(
+      catalog,
+      selection.selectedModel,
+      pin,
+    );
+    // A retained disconnected account keeps the reconnect error.
+    if (
+      required &&
+      !(await get(bootstrap.memberModels$)).providers.some((provider) => {
+        return provider.type === required.subscriptionType;
+      })
+    ) {
+      return required.response;
+    }
+    return { pin, selection };
+  });
 }
 
 function createQueuedModel(
@@ -198,29 +248,7 @@ function createQueuedModel(
   effectiveSelection$: Computed<Promise<ChatInputModelSelection | null>>,
   isProactiveRun$: Computed<Promise<boolean>>,
 ) {
-  const subscriptionModels$ = computed(async (get) => {
-    return memberSubscriptionModelRoutesFromCatalog(
-      await get(bootstrap.modelCatalog$),
-      await get(bootstrap.memberRoutes$),
-    );
-  });
-  const modelPin$: QueuedModelPinSignal = computed(async (get) => {
-    const selection = await get(effectiveSelection$);
-    if (!selection) {
-      return badRequestMessage("Queued input is missing its model selection");
-    }
-    const pin = resolveQueuedModelSelectionPinFromSnapshot({
-      catalog: await get(bootstrap.modelCatalog$),
-      selectedModel: selection.selectedModel,
-      subscriptionModels: await get(subscriptionModels$),
-      memberProviderTypes: new Set(
-        (await get(bootstrap.memberModels$)).providers.map((provider) => {
-          return provider.type;
-        }),
-      ),
-    });
-    return "status" in pin ? pin : { pin, selection };
-  });
+  const modelPin$ = createQueuedModelPin(bootstrap, effectiveSelection$);
   const managedRoute$ = computed(async (get) => {
     const catalog = await get(bootstrap.modelCatalog$);
     return (await get(isProactiveRun$))
@@ -238,49 +266,89 @@ function createQueuedModel(
     modelPin$,
     managedRoute$,
   );
-  const providerAdmission$ = createProviderAdmission(
-    bootstrap,
-    modelPin$,
-    isProactiveRun$,
-  );
+  const creditAdmission$ = createCreditAdmission(bootstrap, isProactiveRun$);
   const queuedModel$ = computed(async (get): Promise<QueuedModelContext> => {
-    const [resolved] = await Promise.all([
+    const [resolved, capabilities, catalog] = await Promise.all([
       get(modelPin$),
       get(bootstrap.plan$),
+      get(bootstrap.modelCatalog$),
     ]);
     if ("status" in resolved) {
       return resolved;
     }
     const { pin, selection } = resolved;
+    const route = {
+      catalog,
+      modelProviderType: pin.modelProviderType,
+      selectedModel: pin.selectedModel,
+    };
+    const failure = checkOrgPlanRunAdmission(route, capabilities);
+    if (failure) {
+      return failure;
+    }
+    const account =
+      pin.kind === "auto"
+        ? undefined
+        : resolveSubscriptionAccount(
+            pin,
+            await get(bootstrap.memberModels$),
+            bootstrap,
+          );
+    if (
+      capabilities?.restrictedBuiltInModels &&
+      (!account || account.needsReconnect)
+    ) {
+      const restricted = checkRestrictedPlanModelAccess(route);
+      if (restricted) {
+        return restricted;
+      }
+    }
+    if (pin.kind !== "auto") {
+      if (!account) {
+        return conflict(SUBSCRIPTION_ACCOUNT_UNAVAILABLE_MESSAGE);
+      }
+      return {
+        pin: {
+          kind: "personal",
+          selectedModel: pin.selectedModel,
+          modelProviderType: pin.modelProviderType,
+          accountId: account.id,
+        },
+        creditSteerThreshold: undefined,
+        runCodexServiceTier: selection.codexServiceTier ?? undefined,
+        reasoningEffort: selection.reasoningEffort ?? undefined,
+        pricedBuiltInRoute: undefined,
+      };
+    }
     const [admission, pricedBuiltInRoute] = await Promise.all([
-      get(providerAdmission$),
+      get(creditAdmission$),
       get(pricedBuiltInRoute$),
     ]);
-    const unpriced =
-      pricedBuiltInRoute === null && pin.selectedModel
-        ? unpricedBuiltInModelRejection(
-            {
-              catalog: (await get(managedRoute$)).catalog,
-              model: pin.selectedModel,
-              serviceTier: undefined,
-            },
-            await get(bootstrap.modelPricing$),
-          )
-        : undefined;
+    if (admission.error) {
+      return admission.error;
+    }
+    if (pricedBuiltInRoute === null) {
+      const unpriced = unpricedBuiltInModelRejection(
+        {
+          catalog: (await get(managedRoute$)).catalog,
+          model: pin.selectedModel,
+          serviceTier: undefined,
+        },
+        await get(bootstrap.modelPricing$),
+      );
+      if (unpriced) {
+        return unpriced;
+      }
+    }
+    if (!admission.hasSpendableCredits) {
+      return insufficientCredits();
+    }
     return {
-      pin,
+      pin: { ...pin, accountId: null },
       creditSteerThreshold: admission.creditSteerThreshold,
-      admissionError:
-        admission.error ??
-        unpriced ??
-        (admission.hasSpendableCredits ? undefined : insufficientCredits()),
-      runCodexServiceTier: isAutoSelectedModel(pin.selectedModel)
-        ? undefined
-        : (selection.codexServiceTier ?? undefined),
-      reasoningEffort: isAutoSelectedModel(pin.selectedModel)
-        ? undefined
-        : (selection.reasoningEffort ?? undefined),
-      pricedBuiltInRoute,
+      runCodexServiceTier: undefined,
+      reasoningEffort: undefined,
+      pricedBuiltInRoute: pricedBuiltInRoute ?? undefined,
     };
   });
   return queuedModel$;
@@ -293,11 +361,7 @@ function createPricedBuiltInRoute(
 ) {
   const pricedBuiltInRoute$ = computed(async (get) => {
     const resolved = await get(modelPin$);
-    if (
-      "status" in resolved ||
-      !isBuiltInModelProviderType(resolved.pin.modelProviderType) ||
-      !resolved.pin.selectedModel
-    ) {
+    if ("status" in resolved || resolved.pin.kind !== "auto") {
       return undefined;
     }
     const [{ catalog, vendor }, modelPricing, keys] = await Promise.all([
@@ -322,42 +386,14 @@ function createPricedBuiltInRoute(
   return pricedBuiltInRoute$;
 }
 
-function createProviderAdmission(
+function createCreditAdmission(
   bootstrap: AgentRunContextSignals,
-  modelPin$: QueuedModelPinSignal,
   isProactiveRun$: Computed<Promise<boolean>>,
 ) {
-  const providerAdmission$ = computed(async (get) => {
-    const resolved = await get(modelPin$);
-    if ("status" in resolved) {
-      throw new Error("Provider admission requires a valid queued model pin");
-    }
-    const { pin } = resolved;
-    const [catalog, member, capabilities] = await Promise.all([
-      get(bootstrap.modelCatalog$),
-      get(bootstrap.memberRoutes$),
-      get(bootstrap.plan$),
-    ]);
-    const effectiveModelProvider = pin.modelProviderType;
-    const error = checkOrgPlanRunAdmission({
-      catalog,
-      capabilities,
-      modelProviderType: effectiveModelProvider,
-      selectedModel: pin.selectedModel,
-      personalSubscription: isMemberSubscriptionRoute({
-        catalog,
-        member,
-        model: pin.selectedModel,
-        providerType: pin.modelProviderType,
-      }),
-    });
-    if (
-      error ||
-      !isBuiltInModelProviderType(effectiveModelProvider) ||
-      (await get(isProactiveRun$))
-    ) {
+  return computed(async (get) => {
+    if (await get(isProactiveRun$)) {
       return {
-        error,
+        error: undefined,
         hasSpendableCredits: true,
         creditSteerThreshold: undefined,
       };
@@ -374,7 +410,6 @@ function createProviderAdmission(
         available > 1 ? Math.min(500, Math.floor(available / 2)) : undefined,
     };
   });
-  return providerAdmission$;
 }
 
 function createModelSelection(
@@ -388,15 +423,9 @@ function createModelSelection(
       if ("status" in model) {
         return model;
       }
-      if (model.admissionError) {
-        return model.admissionError;
-      }
       const modelProviderType = model.pin.modelProviderType;
-      const pricedBuiltInRoute = model.pricedBuiltInRoute ?? undefined;
-      if (
-        isBuiltInModelProviderType(modelProviderType) &&
-        !pricedBuiltInRoute
-      ) {
+      const pricedBuiltInRoute = model.pricedBuiltInRoute;
+      if (model.pin.kind === "auto" && !pricedBuiltInRoute) {
         return {
           status: 503,
           body: {
@@ -448,54 +477,39 @@ function createModelSelection(
   return selection$;
 }
 
-function createSubscriptionSelection(
-  bootstrap: AgentRunContextSignals,
-  selection$: ThreadModelSelectionSignal,
+/** Resolve the exact active account from this claim's connected member snapshot. */
+function resolveSubscriptionAccount(
+  pin: Exclude<ModelFirstPin, { kind: "auto" }>,
+  member: MemberModelBootstrap,
+  owner: Pick<AgentRunContextSignals, "orgId" | "userId">,
 ) {
-  const subscriptionSelection$ = computed(
-    async (get): Promise<ThreadModelSelection | ThreadModelError> => {
-      const selection = await get(selection$);
-      if ("status" in selection) {
-        return selection;
-      }
-      const pin = selection.pin;
-      if (!isPersonalSubscriptionProviderType(pin.modelProviderType)) {
-        return selection;
-      }
-      const providerType = pin.modelProviderType;
-      const candidates = personalSubscriptionAccountCandidates({
-        providerType,
-        modelProviderId: pin.modelProviderId,
-        snapshot: await get(bootstrap.memberModels$),
-      });
-      const account =
-        candidates.find((candidate) => {
-          return candidate.id === pin.modelProviderId;
-        }) ?? candidates[0];
-      if (!account || account.type !== providerType) {
-        return conflict(
-          "The selected subscription account is unavailable. Reconnect it before starting another run.",
+  return pin.kind === "personal"
+    ? member.accounts.find((candidate) => {
+        return (
+          candidate.orgId === owner.orgId &&
+          candidate.userId === owner.userId &&
+          candidate.type === pin.modelProviderType &&
+          candidate.modelProviderId === pin.providerId &&
+          candidate.isActive
         );
-      }
-      return {
-        ...selection,
-        pin: { ...pin, modelProviderId: account.id },
-      };
-    },
-  );
-  return subscriptionSelection$;
+      })
+    : undefined;
 }
 
-function createProviderContext(
-  bootstrap: AgentRunContextSignals,
-  subscriptionSelection$: ThreadModelSignals["subscriptionSelection$"],
-) {
+function createProviderContext(selection$: ThreadModelSelectionSignal) {
   const providerContext$ = computed(async (get) => {
-    const selection = await get(subscriptionSelection$);
+    const selection = await get(selection$);
     if ("status" in selection) {
       return selection;
     }
-    const framework = getFrameworkForType(selection.pin.modelProviderType);
+    const framework = launchFrameworkForProviderType(
+      selection.pin.modelProviderType,
+    );
+    if (!isSupportedFramework(framework)) {
+      return conflict(
+        unsupportedRunnerMessage(selection.pin.modelProviderType),
+      );
+    }
     return { selection, framework };
   });
   return providerContext$;
@@ -513,7 +527,7 @@ function createModelEnvironment(
       }
       const { selection, framework } = context;
       const pin = selection.pin;
-      if (isBuiltInModelProviderType(pin.modelProviderType)) {
+      if (pin.kind === "auto") {
         const route = selection.pricedBuiltInRoute?.runtimeRoute;
         if (!route) {
           return null;
@@ -531,12 +545,9 @@ function createModelEnvironment(
             })
           : null;
       }
-      if (!pin.modelProviderId) {
-        return null;
-      }
       const source = memberAccountSourceFromSnapshot(
         await get(bootstrap.memberModels$),
-        pin.modelProviderId,
+        pin.accountId,
       );
       if (!source) {
         return null;
@@ -624,32 +635,6 @@ function unpricedBuiltInModelRejection(
         body: { error: { code: "MODEL_PROVIDER_UNAVAILABLE", message } },
       }
     : undefined;
-}
-
-function personalSubscriptionAccountCandidates(args: {
-  readonly providerType: string;
-  readonly modelProviderId: string | null;
-  readonly snapshot: MemberModelAccountSnapshot;
-}) {
-  const snapshot = args.snapshot;
-  if (!isPersonalSubscriptionProviderType(args.providerType)) {
-    throw new Error(
-      "Subscription account snapshot requires a subscription provider",
-    );
-  }
-  return snapshot.accounts.filter((account) => {
-    if (
-      account.orgId !== snapshot.orgId ||
-      account.userId !== snapshot.userId
-    ) {
-      return false;
-    }
-    const activeType = account.type === args.providerType && account.isActive;
-    return args.modelProviderId === null
-      ? activeType
-      : account.id === args.modelProviderId ||
-          (account.modelProviderId === args.modelProviderId && activeType);
-  });
 }
 
 function piConfigurationRouteError(

@@ -4,7 +4,7 @@ import type { TFunction } from "i18next";
 import { i18n } from "../../../../i18n/index.ts";
 
 export function personalProviderTitle(
-  type: ModelProviderResponse["type"] | "grok",
+  type: ModelProviderResponse["type"],
   t: TFunction<"common"> = i18n.t,
 ): string {
   switch (type) {

@@ -1,12 +1,42 @@
 import {
   MODEL_PROVIDER_TYPE_IDS,
   isBuiltInModelProviderType,
+  publishedModelProviderTypeSchema,
   type ModelProviderType,
 } from "@okouai/api-contracts/contracts/model-provider-types";
 import {
   MODEL_PROVIDER_LABELS,
   type ModelProviderCodexRuntimeConfig,
 } from "@okouai/api-contracts/contracts/model-providers";
+import {
+  isSupportedFramework,
+  type SupportedFramework,
+} from "@okouai/core/frameworks";
+
+export type RuntimeModelProviderType = {
+  [
+    T in ModelProviderType
+  ]: (typeof MODEL_PROVIDER_TYPES)[T]["framework"] extends SupportedFramework
+    ? T
+    : never;
+}[ModelProviderType];
+
+export function isRuntimeModelProviderType(
+  type: ModelProviderType,
+): type is RuntimeModelProviderType {
+  return isSupportedFramework(MODEL_PROVIDER_TYPES[type].framework);
+}
+
+// The legacy model catalog and run-model list use the same provider IDs.
+// Installing a new CLI does not extend an installed client's closed enum.
+export function isLegacyModelProviderAvailable(
+  type: ModelProviderType,
+): boolean {
+  return (
+    isRuntimeModelProviderType(type) &&
+    publishedModelProviderTypeSchema.safeParse(type).success
+  );
+}
 
 /**
  * Secret field configuration for multi-secret providers
@@ -41,6 +71,24 @@ const MODEL_PROVIDER_CODEX_RUNTIME_CAPABILITIES = {
 // (`run_model_catalog.replaced_by`).
 export const RETIRED_RUN_MODEL_MESSAGE =
   "This model has been retired. Select another available model.";
+
+// Admission conflicts share the same wire code as unrelated workflow errors.
+// Keep the messages used for channel recovery together with their producers.
+export const SUBSCRIPTION_ACCOUNT_UNAVAILABLE_MESSAGE =
+  "The selected subscription account is unavailable. Reconnect it before starting another run.";
+
+export function unsupportedRunnerMessage(type: ModelProviderType) {
+  return `${MODEL_PROVIDER_LABELS[type]} execution is not available on this Runner.`;
+}
+
+export function isModelAdmissionConflictMessage(message: string) {
+  return (
+    message === SUBSCRIPTION_ACCOUNT_UNAVAILABLE_MESSAGE ||
+    MODEL_PROVIDER_TYPE_IDS.some((type) => {
+      return message === unsupportedRunnerMessage(type);
+    })
+  );
+}
 
 /**
  * Plan policy of one catalog model (`run_model_catalog`) for organizations
@@ -137,9 +185,16 @@ export const MODEL_PROVIDER_TYPES = {
   },
   // Member credentials used to authorize Antigravity requests at egress.
   antigravity: {
+    framework: "antigravity",
     secretName: "ANTIGRAVITY_REFRESH_TOKEN",
     optionalSecretNames: ["ANTIGRAVITY_ACCESS_TOKEN"] as const,
     label: MODEL_PROVIDER_LABELS.antigravity,
+  },
+  grok: {
+    framework: "grok",
+    secretName: "GROK_REFRESH_TOKEN",
+    optionalSecretNames: ["GROK_ACCESS_TOKEN"] as const,
+    label: MODEL_PROVIDER_LABELS.grok,
   },
   "built-in": BUILT_IN_MODEL_PROVIDER_CONFIG,
 } as const satisfies Record<ModelProviderType, unknown>;

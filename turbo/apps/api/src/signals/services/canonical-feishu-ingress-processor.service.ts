@@ -62,7 +62,6 @@ import {
   type IntegrationInputAsset,
   type IntegrationInputFile,
 } from "./integration-input-assets.service";
-import { resolveDefaultModelFirstPin$ } from "./model-selection.service";
 import { resolveOptionalChatEnrichment } from "./queued-launch-enrichment.service";
 
 const L = logger("CanonicalFeishuIngressProcessor");
@@ -363,15 +362,6 @@ const persistCanonicalFeishuIngress$ = command(
     const route = await set(
       ensureFeishuChatThreadRoute$,
       {
-        initialModel: await set(
-          resolveDefaultModelFirstPin$,
-          {
-            orgId: args.connection.orgId,
-            userId: args.connection.userId,
-            orgPlanCapabilities: undefined,
-          },
-          signal,
-        ),
         connectionId: args.connection.id,
         chatId: args.message.chatId,
         threadId: routeThreadId,

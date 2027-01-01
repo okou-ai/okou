@@ -12,7 +12,7 @@ import {
 
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
-import { modelProviderResponseSchema } from "./model-providers";
+import { publishedModelProviderResponseSchema } from "./model-providers";
 
 const c = initContract();
 
@@ -30,7 +30,7 @@ const claudeCodeDeviceAuthStartResponseSchema = object({
 
 const claudeCodeDeviceAuthCompleteResponseSchema = object({
   status: literal("complete"),
-  provider: modelProviderResponseSchema,
+  provider: publishedModelProviderResponseSchema,
   created: boolean(),
 });
 

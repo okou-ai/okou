@@ -74,7 +74,6 @@ import {
   readyIntegrationInputAsset,
   type IntegrationInputFile,
 } from "./integration-input-assets.service";
-import { resolveDefaultModelFirstPin$ } from "./model-selection.service";
 import { resolveOptionalChatEnrichment } from "./queued-launch-enrichment.service";
 const MAX_CONNECT_AGE_SECONDS = 600;
 const MAX_WEBHOOK_AGE_SECONDS = 300;
@@ -1122,15 +1121,6 @@ const persistAgentPhoneChatMessage$ = command(
     const route = await set(
       ensureAgentPhoneChatThreadRoute$,
       {
-        initialModel: await set(
-          resolveDefaultModelFirstPin$,
-          {
-            orgId: args.userLink.orgId,
-            userId: args.userLink.userId,
-            orgPlanCapabilities: undefined,
-          },
-          signal,
-        ),
         agentphoneUserLinkId: args.userLink.id,
         channel: args.event.channel,
         rootMessageId: args.rootMessageId,

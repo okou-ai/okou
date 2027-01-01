@@ -1,7 +1,7 @@
 import { claudeCodeDeviceAuthContract } from "@okouai/api-contracts/contracts/claude-code-device-auth";
 import { codexDeviceAuthContract } from "@okouai/api-contracts/contracts/codex-device-auth";
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
-import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
+import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -20,7 +20,6 @@ import {
   findComposerEditor,
 } from "./chat-composer-test-helpers.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
-import { buildProvider } from "./chat-model-builders.ts";
 import {
   closeModelPanel,
   findModelOption,
@@ -69,11 +68,11 @@ test("auto-model-accounts-001 each empty provider opens its own authorization an
     const refresh = context.mocks.deferred<void>();
     let reads = 0;
     context.mocks.api(
-      thirdPartySubscriptionsMainContract.list,
+      personalModelProvidersMainContract.list,
       async ({ respond }) => {
         reads++;
         await refresh.promise;
-        return respond(200, { subscriptions: [] });
+        return respond(200, { modelProviders: [] });
       },
     );
     const connect = section.button("Connect account");
@@ -179,7 +178,7 @@ test("auto-model-accounts-002 the confirmed list publishes the Claude identity a
     },
   );
   context.mocks.api(
-    thirdPartySubscriptionsMainContract.list,
+    personalModelProvidersMainContract.list,
     async ({ respond }) => {
       if (authorized) {
         if (!reading.settled()) {
@@ -187,7 +186,7 @@ test("auto-model-accounts-002 the confirmed list publishes the Claude identity a
         }
         await release.promise;
       }
-      return respond(200, { subscriptions: authorized ? [member] : [] });
+      return respond(200, { modelProviders: authorized ? [member] : [] });
     },
   );
   await models();
@@ -323,9 +322,7 @@ test("chat-composer-model-catalog-002 shows the canonical Auto preference beside
   await expect(newChatChoices()).resolves.toStrictEqual(["Okou", "GPT 6 Luna"]);
 });
 
-const account = buildProvider({
-  type: "codex-oauth-token",
-  framework: "codex",
+const account = personalAccount("ChatGPT", 1, {
   id: "0207463a-8a96-4f33-a03f-f59846061a4d",
   isActive: true,
 });

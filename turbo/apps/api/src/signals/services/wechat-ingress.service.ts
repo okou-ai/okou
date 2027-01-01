@@ -2,7 +2,6 @@ import { wakeThreadInput$ } from "./runner-input.service";
 import { writeDb$ } from "../external/db";
 import { reconcileWechatThreadTyping$ } from "./wechat-thread-typing.service";
 import { loadNewChatThreadDefaults$ } from "./chat-thread-defaults.service";
-import { resolveDefaultModelFirstPin$ } from "./model-selection.service";
 import { pickEnqueuedChatThread$ } from "./chat-thread-queue-drain.service";
 import { sendWechatQueueWaitNotice$ } from "./wechat-notice.service";
 import { wechatAttachments } from "../external/wechat-media";
@@ -93,14 +92,9 @@ const ensureThread$ = command(
     }
     const db = set(writeDb$);
     const owner = { orgId: connection.orgId, userId: connection.userId };
-    const initialModel = await set(
-      resolveDefaultModelFirstPin$,
-      { ...owner, orgPlanCapabilities: undefined },
-      signal,
-    );
     const defaults = await set(loadNewChatThreadDefaults$, owner, signal);
     const thread = integrationChatThreadValues(
-      { ...owner, currentTime: nowDate(), initialModel },
+      { ...owner, currentTime: nowDate() },
       randomUUID(),
       defaults,
     );

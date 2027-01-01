@@ -126,6 +126,17 @@ describe("CHAT-02: model-first routing", () => {
       [204],
     );
 
+    // A retry of the creation still returns the committed chat. Only a
+    // new input needs to re-establish access to the selected model.
+    const replayed = await accept(
+      threads(member).create({
+        headers,
+        body: { clientThreadId: threadId, model: "claude-fable-5-1" },
+      }),
+      [201],
+    );
+    expect(replayed.body).toStrictEqual(created.body);
+
     const rejected = await createChatFilesBddApi(context).requestSendEvent(
       member,
       { prompt: "Continue", threadId, model: "claude-fable-5" },
@@ -143,6 +154,268 @@ describe("CHAT-02: model-first routing", () => {
     expect(eventsAfter).toStrictEqual(eventsBefore);
     expect(model).toBe("claude-fable-5-1");
   });
+
+  it("inherits the same member selection on ordinary creation and a first send without a model", async () => {
+    const fixture = createChatEventsFixture(context);
+    const { actor } = await setupEntitledClaudeActor(fixture);
+    const model = "claude-fable-5-1";
+    await fixture.api.updateUserModelPreference(actor, model, {
+      model,
+      effort: "high",
+    });
+    const created = await accept(
+      threads(actor).create({
+        headers,
+        body: { clientThreadId: randomUUID() },
+      }),
+      [201],
+    );
+    const sent = await accept(
+      setupApp({ context, routes: chatEventsRoutes })(chatEventsContract).send({
+        headers,
+        body: {
+          clientThreadId: randomUUID(),
+          clientEventId: randomUUID(),
+          prompt: "Use my default",
+          hasTextContent: true,
+          userMessage: {
+            version: 1,
+            parts: [{ type: "text", text: "Use my default" }],
+          },
+        },
+      }),
+      [201],
+    );
+    const { events } = await threadEvents(actor);
+    const expected = {
+      selectedModel: model,
+      modelSettings: { [model]: { effort: "high" } },
+    };
+    for (const threadId of [created.body.id, sent.body.threadId]) {
+      const metadata = await fixture.chat.readThreadMetadata(actor, threadId);
+      expect(metadata).toMatchObject(expected);
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          kind: "created",
+          chatThreadId: threadId,
+          ...expected,
+        }),
+      );
+    }
+  });
+
+  it("only acknowledges the committed first send before and after a default model change", async () => {
+    const fixture = createChatEventsFixture(context);
+    const { actor } = await setupEntitledClaudeActor(fixture);
+    await fixture.connectCodexSubscription(actor);
+    await fixture.api.updateUserModelPreference(actor, "gpt-6-astra");
+    const clientThreadId = randomUUID();
+    const clientEventId = randomUUID();
+    const send = (
+      eventId?: string,
+      prompt = "Use my default with Ultrafast",
+    ) => {
+      signIn(actor);
+      return setupApp({ context, routes: chatEventsRoutes })(
+        chatEventsContract,
+      ).send({
+        headers,
+        body: {
+          clientThreadId,
+          clientEventId: eventId,
+          prompt,
+          runOptions: { codexServiceTier: "ultrafast" },
+          hasTextContent: true,
+          userMessage: {
+            version: 1,
+            parts: [{ type: "text", text: prompt }],
+          },
+        },
+      });
+    };
+    const sent = await accept(send(clientEventId), [201]);
+    const otherEventId = randomUUID();
+    const collision = await accept(send(otherEventId, "A new message"), [400]);
+    expect(collision.body.error.message).toBe(
+      "Client thread id is already in use",
+    );
+    expect((await accept(send(clientEventId), [201])).body).toStrictEqual(
+      sent.body,
+    );
+    await fixture.api.updateUserModelPreference(actor, "claude-sonnet-5-5");
+    const retried = await accept(send(clientEventId), [201]);
+    expect(retried.body).toStrictEqual(sent.body);
+    const threadRetry = await accept(send(), [201]);
+    expect(threadRetry.body).toStrictEqual(sent.body);
+    await accept(send(otherEventId, "A new message"), [400]);
+    const history = await fixture.chat.listThreadEvents(actor, clientThreadId);
+    expect(
+      history.events.filter((event) => {
+        return event.eventType === "input.prompt" && !event.revokesEventId;
+      }),
+    ).toHaveLength(1);
+  });
+
+  it("keeps first-send receipts scoped to the owner and the original thread", async () => {
+    const fixture = createChatEventsFixture(context);
+    const owner = fixture.bdd.user();
+    const peer = fixture.bdd.user({ orgId: owner.orgId });
+    const input = {
+      clientThreadId: randomUUID(),
+      clientEventId: randomUUID(),
+      prompt: "Start a chat",
+      model: null,
+    };
+    await fixture.chat.requestSendEvent(owner, input, [201]);
+    await fixture.chat.requestSendEvent(peer, input, [404]);
+
+    const otherThreadId = randomUUID();
+    const conflict = await fixture.chat.requestSendEvent(
+      owner,
+      { ...input, clientThreadId: otherThreadId },
+      [409],
+    );
+    expect(conflict.body).toMatchObject({
+      error: { message: "clientEventId is already in use" },
+    });
+    await fixture.chat.requestReadThread(owner, otherThreadId, [404]);
+  });
+
+  it("captures a retired model's effort on its successor for the new thread and run", async () => {
+    const fixture = createChatEventsFixture(context);
+    const { actor } = await setupEntitledClaudeActor(fixture);
+    const { threadId, runId } = await fixture.sendChatRun(actor, {
+      prompt: "Start on the current Fable model",
+      model: "claude-fable-5",
+      runOptions: { reasoningEffort: "high" },
+    });
+    const expected = {
+      selectedModel: "claude-fable-5-1",
+      modelSettings: { "claude-fable-5-1": { effort: "high" } },
+    };
+    const metadata = await fixture.chat.readThreadMetadata(actor, threadId);
+    expect(metadata.selectedModel).toBe(expected.selectedModel);
+    expect(metadata.modelSettings).toStrictEqual(expected.modelSettings);
+    const { events } = await threadEvents(actor);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        kind: "created",
+        chatThreadId: threadId,
+        ...expected,
+      }),
+    );
+    const { execution, sandboxHeaders } = await fixture.runExecution(runId);
+    expect(execution.modelUsageProvider).toBe(expected.selectedModel);
+    expect(execution.platformEnvironment).toMatchObject({
+      OKOU_REASONING_EFFORT: "high",
+    });
+    await fixture.completeChatRunOk(runId, sandboxHeaders);
+  });
+
+  it("keeps the model and tier from one selection when two sends overlap", async () => {
+    const fixture = createChatEventsFixture(context);
+    const { actor } = await setupEntitledClaudeActor(fixture);
+    await fixture.connectCodexSubscription(actor);
+    const astra = "gpt-6-astra";
+    const sonnet = "claude-sonnet-5-5";
+    const { id: threadId } = await fixture.chat.createThread(actor, {
+      model: astra,
+    });
+
+    await Promise.all([
+      fixture.chat.requestSendEvent(
+        actor,
+        {
+          threadId,
+          prompt: "Use Astra Ultrafast",
+          model: astra,
+          runOptions: { codexServiceTier: "ultrafast" },
+        },
+        [201],
+      ),
+      fixture.chat.requestSendEvent(
+        actor,
+        { threadId, prompt: "Use Sonnet", model: sonnet },
+        [201],
+      ),
+    ]);
+
+    const { selectedModel, serviceTier } =
+      await fixture.chat.readThreadMetadata(actor, threadId);
+    expect([
+      { selectedModel: astra, serviceTier: "ultrafast" },
+      { selectedModel: sonnet, serviceTier: null },
+    ]).toContainEqual({ selectedModel, serviceTier });
+    const { events } = await threadEvents(actor);
+    const updates = events.filter((event) => {
+      return (
+        event.chatThreadId === threadId &&
+        (event.kind === "model_selection_updated" ||
+          event.kind === "service_tier_updated")
+      );
+    });
+    expect(updates.slice(-2)).toMatchObject([
+      { kind: "model_selection_updated", selectedModel },
+      { kind: "service_tier_updated", serviceTier },
+    ]);
+    await fixture.chat.requestSendEvent(
+      actor,
+      { threadId, prompt: "Continue with the saved selection" },
+      [201],
+    );
+  });
+
+  it.each(["priority", "ultrafast"] as const)(
+    "keeps %s for an Astra effort change and rejects it when switching to Sonnet",
+    async (serviceTier) => {
+      const fixture = createChatEventsFixture(context);
+      const { actor } = await setupEntitledClaudeActor(fixture);
+      await fixture.connectCodexSubscription(actor);
+      const { body: thread } = await accept(
+        threads(actor).create({
+          headers,
+          body: { model: "gpt-6-astra", serviceTier },
+        }),
+        [201],
+      );
+      const before = await fixture.chat.readThreadMetadata(actor, thread.id);
+      expect(before.serviceTier).toBe(serviceTier);
+
+      const rejected = await fixture.chat.requestSendEvent(
+        actor,
+        {
+          threadId: thread.id,
+          prompt: "Use Sonnet with high effort",
+          model: "claude-sonnet-5-5",
+          runOptions: { reasoningEffort: "high" },
+        },
+        [400],
+      );
+      expect(rejected.body).toMatchObject({
+        error: {
+          message: expect.stringContaining("unavailable for this model route"),
+        },
+      });
+      await expect(
+        fixture.chat.readThreadMetadata(actor, thread.id),
+      ).resolves.toStrictEqual(before);
+      const history = await fixture.chat.listThreadEvents(actor, thread.id);
+      expect(history.events).toHaveLength(0);
+
+      const { runId } = await fixture.sendChatRun(actor, {
+        threadId: thread.id,
+        prompt: "Keep Astra with high effort",
+        runOptions: { reasoningEffort: "high" },
+      });
+      const { execution, sandboxHeaders } = await fixture.runExecution(runId);
+      expect(execution.platformEnvironment).toMatchObject({
+        OKOU_CODEX_SERVICE_TIER:
+          serviceTier === "priority" ? "fast" : "ultrafast",
+        OKOU_REASONING_EFFORT: "high",
+      });
+      await fixture.completeChatRunOk(runId, sandboxHeaders);
+    },
+  );
 
   it(
     "chat-events-model-routing-002 queues an existing-thread input with its model until the active run releases the thread",
@@ -320,6 +593,7 @@ describe("CHAT-02: model-first routing", () => {
     async () => {
       const fixture = createChatEventsFixture(context);
       const { actor } = await setupEntitledClaudeActor(fixture);
+      await fixture.api.updateUserModelPreference(actor, "claude-fable-5-1");
       const initial = await fixture.sendChatRun(actor, {
         prompt: "Initial Fable run",
         model: "claude-fable-5-1",
@@ -331,6 +605,17 @@ describe("CHAT-02: model-first routing", () => {
         actor,
         "claude-code-oauth-token",
         [204],
+      );
+
+      const created = await accept(
+        threads(actor).create({
+          headers,
+          body: { clientThreadId: randomUUID() },
+        }),
+        [201],
+      );
+      await expect(selectedModel(actor, created.body.id)).resolves.toBe(
+        AUTO_SELECTED_MODEL,
       );
 
       const continuationEventId = randomUUID();

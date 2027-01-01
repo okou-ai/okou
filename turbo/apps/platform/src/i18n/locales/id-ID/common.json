@@ -5572,6 +5572,7 @@
         "limitReached": "Batas tercapai",
         "lowUsage": "Penggunaan langganan: tersisa kurang dari 20%",
         "modelWeeklyLimit": "Batas mingguan {{model}}",
+        "monthlyLimit": "Batas bulanan",
         "resetTimeUnavailable": "Waktu reset tidak tersedia",
         "updated": "Diperbarui {{date}}",
         "usage": "Penggunaan {{provider}}",
@@ -5841,6 +5842,8 @@
           "fiveHourShort": "5h",
           "left": "Sisa {{percent}}",
           "modelWeekly": "Kuota mingguan {{model}}",
+          "month": "Bulan",
+          "monthShort": "B",
           "stale": "Perlu dihubungkan ulang",
           "week": "Minggu",
           "weekShort": "M"

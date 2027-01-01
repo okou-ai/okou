@@ -1,7 +1,6 @@
-import {
-  getFrameworkForType,
-  type ModelProviderCodexRuntimeConfig,
-  type ModelProviderType,
+import type {
+  ModelProviderCodexRuntimeConfig,
+  ModelProviderType,
 } from "@okouai/api-contracts/contracts/model-providers";
 import {
   getModelProviderCodexRuntimeCapabilities,
@@ -20,7 +19,8 @@ import {
 } from "./built-in-model-runtime-route.service";
 import {
   disconnectPersonalModelProviderAccounts$,
-  isPersonalSubscriptionProviderType,
+  isPublishedSubscriptionProviderType,
+  isRuntimeSubscriptionProviderType,
 } from "./model-provider-account.service";
 
 import type { SupportedFramework } from "@okouai/core/frameworks";
@@ -38,7 +38,7 @@ export const deleteUserModelProvider$ = command(
     },
     signal: AbortSignal,
   ) => {
-    if (!isPersonalSubscriptionProviderType(args.type)) {
+    if (!isPublishedSubscriptionProviderType(args.type)) {
       return notFound("Resource not found");
     }
     return await set(
@@ -84,7 +84,7 @@ export function prepareSubscriptionModelEnvironment(
   const type = source.configuration.providerType;
   if (
     source.identity.kind !== "member" ||
-    !isPersonalSubscriptionProviderType(type) ||
+    !isRuntimeSubscriptionProviderType(type) ||
     !modelCredentialsAreUsable(source, type)
   ) {
     return null;
@@ -130,7 +130,7 @@ export function prepareManagedModelEnvironment(
   if (
     route.selectedModel !== args.selectedModel ||
     !isBuiltInModelRuntimeRoutePermitted(route) ||
-    getFrameworkForType(route.providerType) !== args.framework ||
+    MODEL_PROVIDER_TYPES[route.providerType].framework !== args.framework ||
     route.modelKeyId !== source.identity.modelKeyId
   ) {
     return null;

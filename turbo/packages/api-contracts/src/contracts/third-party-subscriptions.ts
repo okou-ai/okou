@@ -1,38 +1,9 @@
-import {
-  array,
-  boolean,
-  object,
-  string,
-  uuid,
-  type infer as zInfer,
-} from "zod";
+import { array, object, string } from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
-import {
-  modelProviderResponseSchema,
-  modelProviderSubscriptionUsageSchema,
-} from "./model-providers";
+import { publishedModelProviderResponseSchema } from "./model-providers";
 
 const c = initContract();
-
-const grokUsage = modelProviderSubscriptionUsageSchema
-  .pick({ weekly: true, monthly: true })
-  .partial({ weekly: true });
-
-// The session-only preview can also be served by an identity-only API.
-const grokAccount = object({
-  id: uuid(),
-  label: string(),
-  isActive: boolean(),
-  needsReconnect: boolean().optional(),
-  planType: string().nullable().optional(),
-  subscriptionUsage: grokUsage.nullable().optional(),
-  subscriptionUsageCachedAt: string().nullable().optional(),
-  subscriptionUsageBeforeReset: grokUsage
-    .extend({ observedAt: string() })
-    .optional(),
-});
-export type GrokAccount = zInfer<typeof grokAccount>;
 
 export const thirdPartySubscriptionsMainContract = c.router({
   list: {
@@ -48,8 +19,7 @@ export const thirdPartySubscriptionsMainContract = c.router({
     }),
     responses: {
       200: object({
-        subscriptions: array(modelProviderResponseSchema),
-        grokAccounts: array(grokAccount).optional(),
+        subscriptions: array(publishedModelProviderResponseSchema),
       }),
       401: apiErrorSchema,
       403: apiErrorSchema,

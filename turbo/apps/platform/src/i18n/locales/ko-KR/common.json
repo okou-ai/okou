@@ -5572,6 +5572,7 @@
         "limitReached": "한도에 도달했습니다",
         "lowUsage": "구독 사용량: 남은 한도 20% 미만",
         "modelWeeklyLimit": "{{model}} 주간 한도",
+        "monthlyLimit": "월간 한도",
         "resetTimeUnavailable": "초기화 시간을 확인할 수 없습니다",
         "updated": "업데이트됨 {{date}}",
         "usage": "{{provider}} 사용량",
@@ -5841,6 +5842,8 @@
           "fiveHourShort": "5h",
           "left": "{{percent}} 남음",
           "modelWeekly": "{{model}} 주간 한도",
+          "month": "월간",
+          "monthShort": "월",
           "stale": "다시 연결 필요",
           "week": "주간",
           "weekShort": "주"

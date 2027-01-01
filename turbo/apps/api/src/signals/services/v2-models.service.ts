@@ -4,6 +4,7 @@ import {
 } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { getModelRunOptions } from "@okouai/api-contracts/contracts/model-run-options";
 import {
+  publishedV2ModelProviderSchema,
   subscriptionTypeToV2ModelProvider,
   type V2ModelItem,
   type V2ModelsResponse,
@@ -12,6 +13,7 @@ import {
 import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
 import { isPiExecutionRoute, piCatalogModel } from "@okouai/core/pi-execution";
 import { command, type Computed } from "ccstate";
+import { isRuntimeModelProviderType } from "../../lib/model-provider-config";
 
 import {
   memberModelRouteContext,
@@ -158,16 +160,13 @@ export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
   return command(
     async ({ get, set }, signal: AbortSignal): Promise<V2ModelsResponse> => {
       const params = get(identity$);
-      const [catalog, member, preference] = await Promise.all([
-        get(modelCatalog$),
-        get(member$),
-        get(
-          userModelPreference({
-            orgId: params.orgId,
-            userId: params.userId,
-          }),
-        ),
-      ]);
+      const catalog = await get(modelCatalog$);
+      signal.throwIfAborted();
+      const member = await get(member$);
+      signal.throwIfAborted();
+      const preference = await get(
+        userModelPreference({ orgId: params.orgId, userId: params.userId }),
+      );
       signal.throwIfAborted();
 
       const auto: V2ModelItem = {
@@ -185,7 +184,16 @@ export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
         providerClis: SUBSCRIPTION_CLIS,
       };
 
-      if (member.subscriptions.length === 0) {
+      // A new Runner can ship before installed clients understand its provider.
+      const published = member.subscriptions.filter((subscription) => {
+        return (
+          isRuntimeModelProviderType(subscription.type) &&
+          publishedV2ModelProviderSchema.safeParse(
+            subscriptionTypeToV2ModelProvider(subscription.type),
+          ).success
+        );
+      });
+      if (published.length === 0) {
         return {
           ...payload,
           models: [auto],
@@ -195,13 +203,10 @@ export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
       const capabilities = await set(loadOrgPlanCapabilities$, params.orgId);
       signal.throwIfAborted();
 
-      const subscriptionModels = buildSubscriptionV2Models(
-        member.subscriptions,
-        {
-          catalog,
-          personalPlanRestricted: capabilities?.status !== "active",
-        },
-      );
+      const subscriptionModels = buildSubscriptionV2Models(published, {
+        catalog,
+        personalPlanRestricted: capabilities?.status !== "active",
+      });
 
       return {
         ...payload,

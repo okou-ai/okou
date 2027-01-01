@@ -10,12 +10,13 @@ import type {
   ExecutionFirewalls,
   NetworkPolicies,
 } from "@okouai/connectors/firewall-types";
+import type { RuntimeModelProviderType } from "../../lib/model-provider-config";
 import type { BuiltInModelRuntimeRoute } from "./built-in-model-runtime-route.service";
 
 export interface ResolvedModelProviderEnvironment {
   readonly piModelConfig?: PiModelConfig;
   readonly codexMemberDigest?: string;
-  readonly type: ModelProviderType;
+  readonly type: RuntimeModelProviderType;
   readonly concreteType?: ModelProviderType;
   readonly environment: Record<string, string>;
   readonly selectedModel: string;

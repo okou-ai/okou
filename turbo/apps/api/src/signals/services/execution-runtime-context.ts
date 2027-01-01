@@ -18,7 +18,7 @@ import {
 import type { AdmittedExecutionFacts } from "./admitted-execution-facts";
 import { dataRouterEnvironment } from "./data-router-environment";
 import type { ExecutionMemoryInput } from "./execution-storage.service";
-import type { ModelFirstPin } from "./model-selection.service";
+import type { ThreadModelSelection } from "./thread-model.signals";
 import {
   emptyEnvironment,
   environmentPermissionManifest,
@@ -45,8 +45,8 @@ export type ExecutionContextRun = {
   readonly modelLongContextMinTotalInputTokens: number | null;
   readonly reasoningEffort: ReasoningEffort | null;
   readonly codexServiceTier: CodexServiceTier | null;
-  readonly modelProvider: ModelFirstPin["modelProviderType"];
-  readonly modelProviderId: ModelFirstPin["modelProviderId"];
+  readonly modelProvider: ThreadModelSelection["pin"]["modelProviderType"];
+  readonly modelProviderId: ThreadModelSelection["pin"]["accountId"];
   readonly selectedModel: string;
   readonly selectedImageModel: ImageModel | null;
   readonly chatThreadId: string;

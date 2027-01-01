@@ -59,7 +59,6 @@ import {
 } from "./slack-artifact-channel-sharing.service";
 
 import { decryptPersistentSecretValue } from "./crypto.utils";
-import { resolveDefaultModelFirstPin$ } from "./model-selection.service";
 import { handleSlackModelRecovery$ } from "./slack-model-recovery.service";
 import {
   admitCanonicalSlackChatEvent$,
@@ -488,15 +487,6 @@ const resolveConnectedSlackAgentRouteAdmission$ = command(
     const route = await set(
       ensureCanonicalSlackChatThreadRoute$,
       {
-        initialModel: await set(
-          resolveDefaultModelFirstPin$,
-          {
-            orgId: args.orgId,
-            userId: args.connection.userId,
-            orgPlanCapabilities: undefined,
-          },
-          signal,
-        ),
         ...routeKey,
         orgId: args.orgId,
         currentTime: nowDate(),

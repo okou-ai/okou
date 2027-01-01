@@ -1105,6 +1105,11 @@ describe("canonical Discord ingress runs", () => {
       }
       signInMember(actor);
       await chatFiles.deleteThread(actor.actor, oldThread.id);
+      const model = "claude-sonnet-5-5";
+      await runsApi.updateUserModelPreference(actor.actor, model, {
+        model,
+        effort: "high",
+      });
 
       const replay = await postDiscordMessage(
         context,
@@ -1119,7 +1124,11 @@ describe("canonical Discord ingress runs", () => {
           guild: false,
         }),
       );
-      await launchedRun(actor);
+      const execution = await launchedRun(actor);
+      expect(execution.modelUsageProvider).toBe(model);
+      expect(execution.platformEnvironment).toMatchObject({
+        OKOU_REASONING_EFFORT: "high",
+      });
       signInMember(actor);
       const oldMetadata = await chatFiles.requestReadThread(
         actor.actor,
@@ -1134,6 +1143,16 @@ describe("canonical Discord ingress runs", () => {
       expect(oldMetadata.status).toBe(404);
       expect(threads).toHaveLength(1);
       expect(threads[0]?.id).not.toBe(oldThread.id);
+      expect(lifecycle).toContainEqual(
+        expect.objectContaining({
+          kind: "created",
+          chatThreadId: threads[0]?.id,
+          selectedModel: model,
+          modelSettings: expect.objectContaining({
+            [model]: { effort: "high" },
+          }),
+        }),
+      );
       expect(inputs).toHaveLength(1);
       expect(
         lifecycle

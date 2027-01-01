@@ -31,10 +31,7 @@ import { cancelRun$ } from "./agent-run-cancellation.service";
 import { notifyBrowserUserActionCallback$ } from "./browser-user-action-callback.service";
 import { touchChatThreadLastMessageAtIndependently$ } from "./chat-event-shared.service";
 import { pickEnqueuedChatThread$ } from "./chat-thread-queue-drain.service";
-import {
-  AUTO_SELECTED_MODEL,
-  isAutoSelectedModel,
-} from "@okouai/core/auto-run-model";
+import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
 import {
   pgInt8ToSafeIntegerSchema,
   pgTimestampWithoutTimezoneToDateSchema,
@@ -70,9 +67,6 @@ import {
 } from "@okouai/api-contracts/contracts/link-layout";
 import {
   modelSettingsSchema,
-  withModelReasoningEffort,
-  type ModelSettings,
-  type ModelSettingsPatch,
   type ReasoningEffort,
 } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
@@ -118,13 +112,7 @@ import type { AuthContext } from "../../types/auth";
 import type { ProjectFirstInputDestination } from "@okouai/api-contracts/contracts/chat-event-send";
 import { requestIO } from "../context/request-io";
 import { publishThreadListChanged$ } from "../external/realtime";
-import {
-  bestEffort,
-  joinAll,
-  joinAllInOrder,
-  settle,
-  settleIncludingAbort,
-} from "../utils";
+import { bestEffort, joinAll, settle, settleIncludingAbort } from "../utils";
 import {
   agentEnvironmentScalarSubquerySql,
   bootstrapEnvironmentRowSchema,
@@ -135,8 +123,7 @@ import {
 } from "./agent-run-context.signals";
 import {
   resolveRunSelectionModel,
-  type ModelSelectionBootstrap,
-  resolveDefaultModelFirstPin$,
+  type ModelRouting,
 } from "./model-selection.service";
 import {
   queuedChatThreadPublicationPlan,
@@ -163,7 +150,12 @@ import {
   capturedModelReplacement,
   resolveChatInputModelSelection$,
 } from "./chat-input-model.service";
-import { resolveChatReasoningEffort } from "./chat-reasoning-effort.service";
+import type { ResolvedChatModelSettings } from "./chat-reasoning-effort.service";
+import { visibleModelSettings } from "./model-catalog.service";
+import { newChatThreadDefaults } from "./chat-thread-defaults.service";
+import { metadataModelSettingsPatchSql } from "./chat-thread-metadata-write-plan";
+import type { ExecutionMemberPreferences } from "./execution-member-metadata.service";
+import { memberSubscriptionModelRoutesFromCatalog } from "./member-subscription-models.service";
 import { prepareChatThreadInsert } from "./chat-thread-create.service";
 
 import {
@@ -184,9 +176,6 @@ import {
   withServerSourceAnnotation,
 } from "./chat-user-message.service";
 import { env } from "../../lib/env";
-import type { ModelCatalog } from "./model-catalog.service";
-import { isCatalogCodexServiceTierSupported } from "./model-route-capabilities.service";
-import type { ExecutionOrgPlan } from "./execution-org-context.service";
 import {
   shouldDispatchCancelSideEffects,
   dispatchCancelSideEffects$,
@@ -316,17 +305,6 @@ function appendEventSuccess(row: {
     syncThroughSeqId: row.seqId,
   };
 }
-type ClientEventIdResolution =
-  | {
-      readonly kind: "available";
-    }
-  | {
-      readonly kind: "accepted";
-      readonly createdAt: Date;
-    }
-  | {
-      readonly kind: "conflict";
-    };
 const INSUFFICIENT_CREDITS_MARKER = "insufficient_credits";
 function forbidden(message: string) {
   return {
@@ -576,63 +554,45 @@ function invalidGenerationTemplateSelection(
   }
   return undefined;
 }
-const resolveClientEventId$ = command(
+// A client event ID identifies one prompt. Only first sends without an
+// event ID use the owned thread's earliest input as their receipt.
+const readOwnedChatInput$ = command(
   async (
     { get },
     params: {
-      readonly clientEventId: string;
       readonly orgId: string;
-      readonly threadId: string;
       readonly userId: string;
+      readonly threadId: string;
+      readonly clientEventId: string | undefined;
     },
     signal: AbortSignal,
-  ): Promise<ClientEventIdResolution> => {
-    const db = get(db$);
-    const [row] = await db
-      .select({
-        chatThreadId: chatEvents.chatThreadId,
-        threadUserId: chatThreads.userId,
-        eventType: chatEvents.eventType,
-        eventCreatedAt: chatEvents.createdAt,
-      })
-      .from(chatEvents)
-      .innerJoin(chatThreads, eq(chatThreads.id, chatEvents.chatThreadId))
+  ) => {
+    const [thread] = await get(db$)
+      .select({ createdAt: chatEvents.createdAt })
+      .from(chatThreads)
+      .leftJoin(
+        chatEvents,
+        and(
+          eq(chatEvents.chatThreadId, chatThreads.id),
+          chatEventTypeIn(["input.prompt"]),
+          params.clientEventId === undefined
+            ? isNull(chatEvents.revokesEventId)
+            : eq(chatEvents.id, params.clientEventId),
+        ),
+      )
       .where(
         and(
-          eq(chatEvents.id, params.clientEventId),
+          eq(chatThreads.id, params.threadId),
+          eq(chatThreads.userId, params.userId),
           chatThreadOrganizationCondition(params.orgId),
         ),
       )
+      .orderBy(asc(chatEvents.seqId))
       .limit(1);
     signal.throwIfAborted();
-    if (!row) {
-      return { kind: "available" };
-    }
-    if (
-      row.chatThreadId !== params.threadId ||
-      row.threadUserId !== params.userId ||
-      row.eventType !== "input.prompt"
-    ) {
-      return { kind: "conflict" };
-    }
-    return { kind: "accepted", createdAt: row.eventCreatedAt };
+    return thread;
   },
 );
-function clientEventIdResolutionResponse(
-  resolution: ClientEventIdResolution,
-  threadId: string,
-):
-  | CreatedChatEventResponse
-  | ReturnType<typeof duplicateClientEventIdResponse>
-  | undefined {
-  if (resolution.kind === "available") {
-    return undefined;
-  }
-  if (resolution.kind === "conflict") {
-    return duplicateClientEventIdResponse();
-  }
-  return acceptedSendResponse(threadId, resolution.createdAt, true);
-}
 // MCP returns the accepted input identity, including on retries. A duplicate
 // Web send can also acknowledge a collision with another kind of event.
 export const readAcceptedChatInputReceipt$ = command(
@@ -643,15 +603,14 @@ export const readAcceptedChatInputReceipt$ = command(
     signal: AbortSignal,
   ) => {
     const { orgId, userId } = get(organizationAuthContext$);
-    const resolution = await set(
-      resolveClientEventId$,
+    const input = await set(
+      readOwnedChatInput$,
       { orgId, userId, threadId, clientEventId },
       signal,
     );
-    return (
-      clientEventIdResolutionResponse(resolution, threadId) ??
-      duplicateClientEventIdResponse()
-    );
+    return input?.createdAt
+      ? acceptedSendResponse(threadId, input.createdAt, true)
+      : duplicateClientEventIdResponse();
   },
 );
 function isCancelResult(value: unknown): value is CancelRunResult {
@@ -981,78 +940,11 @@ const resolveIncomingAttachFileMetadata$ = command(
     return resolved.value;
   },
 );
-/**
- * The thread's requested settings. The input captures its effective model at
- * enqueue; the pick launches that model after its credit admission.
- */
-interface ThreadRunSettings {
-  readonly selectedModel: string;
-  readonly modelSettings: ModelSettings;
-  readonly modelSettingsPatch: ModelSettingsPatch | undefined;
-  readonly codexServiceTier: CodexServiceTier | null;
-}
-function requestedThreadRunSettings(
-  catalog: ModelCatalog,
-  body: NormalSendBody,
-  current: {
-    readonly selectedModel: string;
-    readonly modelSettings: ModelSettings;
-    readonly codexServiceTier: CodexServiceTier | null;
-  },
-): ThreadRunSettings | ReturnType<typeof badRequestMessage> {
-  // An explicit null selects Auto; omission keeps the current selection.
-  const selectedModel =
-    body.model === undefined
-      ? current.selectedModel
-      : body.model === null || isAutoSelectedModel(body.model)
-        ? AUTO_SELECTED_MODEL
-        : body.model;
-  const effort = resolveChatReasoningEffort({
-    catalog,
-    selectedModel,
-    modelSettings: current.modelSettings,
-    requested: body.runOptions?.reasoningEffort,
-  });
-  if ("status" in effort) {
-    return effort;
-  }
-  const requestedTier = body.runOptions?.codexServiceTier;
-  if (
-    requestedTier !== undefined &&
-    !isCatalogCodexServiceTierSupported(catalog, selectedModel, requestedTier)
-  ) {
-    return badRequestMessage(
-      requestedTier === "fast"
-        ? "Codex fast mode is only available for GPT 5.6 runs"
-        : "Ultrafast is unavailable for this model route",
-    );
-  }
-  // A model or run-option selection carries its tier; an effort-only change
-  // or a send without selections keeps the thread's stored tier.
-  const keepsStoredTier =
-    requestedTier === undefined &&
-    (body.runOptions?.reasoningEffort !== undefined ||
-      (body.model === undefined && body.runOptions === undefined));
-  const codexServiceTier = keepsStoredTier
-    ? current.codexServiceTier
-    : (requestedTier ?? null);
-  return {
-    selectedModel,
-    modelSettings: effort.modelSettings,
-    modelSettingsPatch: effort.modelSettingsPatch,
-    codexServiceTier,
-  };
-}
-/**
- * Apply the send's explicit Computer Use or cloud browser selection. Only an
- * explicitly selected host is looked up: it is written to the thread, so it
- * must belong to the caller. The pick re-checks the thread's host.
- */
 interface ExistingSendThread {
   readonly kind: "existing";
   readonly threadId: string;
-  readonly runSettings: ThreadRunSettings;
-  readonly current: ThreadRunSettings;
+  readonly runSettings: ResolvedChatModelSettings;
+  readonly current: ExistingSendThreadRow;
   /** The replaced model the input's captured successor rewrites. */
   readonly replacedModel?: string;
 }
@@ -1060,7 +952,7 @@ interface NewSendThread {
   readonly kind: "new";
   readonly threadId: string;
   readonly clientThreadId: string | undefined;
-  readonly runSettings: ThreadRunSettings;
+  readonly runSettings: ResolvedChatModelSettings;
 }
 type SendThread = ExistingSendThread | NewSendThread;
 
@@ -1098,124 +990,6 @@ function normalSendInputFacts(
   };
 }
 
-const resolveSendThread$ = command(
-  async (
-    { get, set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly body: NormalSendBody;
-      readonly catalog: ModelCatalog;
-      readonly existing?: {
-        readonly thread: ExistingSendThreadRow;
-      };
-      readonly orgPlanCapabilities: ExecutionOrgPlan | null | undefined;
-      readonly modelBootstrap: ModelSelectionBootstrap;
-      readonly context: AgentRunContextSignals;
-    },
-    signal: AbortSignal,
-  ): Promise<SendThread | NormalSendFailure> => {
-    const member = { orgId: args.orgId, userId: args.userId };
-    if (args.existing) {
-      const current = {
-        ...args.existing.thread,
-        modelSettings: modelSettingsSchema.parse(
-          args.existing.thread.modelSettings,
-        ),
-        modelSettingsPatch: undefined,
-      };
-      const runSettings = requestedThreadRunSettings(
-        args.catalog,
-        args.body,
-        current,
-      );
-      if ("status" in runSettings) {
-        return runSettings;
-      }
-      return {
-        kind: "existing",
-        threadId: args.existing.thread.id,
-        runSettings,
-        current,
-      };
-    }
-    if (args.body.revokesEventId !== undefined) {
-      return badRequestMessage("Recommended follow-up is no longer available");
-    }
-    const initialModel =
-      args.body.model === undefined
-        ? await set(
-            resolveDefaultModelFirstPin$,
-            {
-              ...member,
-              orgPlanCapabilities: args.orgPlanCapabilities,
-              modelBootstrap: args.modelBootstrap,
-            },
-            signal,
-          )
-        : null;
-    const memberMetadata = await get(args.context.memberMetadata$);
-    signal.throwIfAborted();
-    const defaults = {
-      modelSettings: modelSettingsSchema.parse(
-        memberMetadata.preferences?.modelSettings ?? {},
-      ),
-    };
-    const runSettings = requestedThreadRunSettings(args.catalog, args.body, {
-      selectedModel: initialModel?.selectedModel ?? AUTO_SELECTED_MODEL,
-      modelSettings: defaults.modelSettings,
-      codexServiceTier:
-        initialModel?.serviceTier === "priority" ? "fast" : null,
-    });
-    if ("status" in runSettings) {
-      return runSettings;
-    }
-    return {
-      kind: "new",
-      threadId: args.body.clientThreadId ?? args.context.chatThreadId,
-      clientThreadId: args.body.clientThreadId,
-      runSettings,
-    };
-  },
-);
-/**
- * A stored or requested selection of a replaced model is written as the
- * successor its input captured, so the thread, its event and the run agree.
- */
-function withCapturedModelReplacement(
-  catalog: ModelCatalog,
-  thread: SendThread,
-  modelSelection: ChatInputModelSelection,
-): SendThread {
-  const { runSettings } = thread;
-  const successor = capturedModelReplacement(
-    catalog,
-    runSettings.selectedModel,
-    modelSelection,
-  );
-  if (successor === null || runSettings.selectedModel === null) {
-    return thread;
-  }
-  const replacedModel = runSettings.selectedModel;
-  const patch = runSettings.modelSettingsPatch;
-  const modelSettingsPatch =
-    patch === undefined ? undefined : { ...patch, model: successor };
-  return {
-    ...thread,
-    ...(thread.kind === "existing" ? { replacedModel } : {}),
-    runSettings: {
-      selectedModel: successor,
-      modelSettings: modelSettingsPatch
-        ? withModelReasoningEffort(
-            runSettings.modelSettings,
-            modelSettingsPatch,
-          )
-        : runSettings.modelSettings,
-      modelSettingsPatch,
-      codexServiceTier: modelSelection.codexServiceTier,
-    },
-  };
-}
 /**
  * Prepare the send's changed thread selections and their projection events.
  * A send without `model` that rewrites a replaced stored selection writes its
@@ -1231,43 +1005,38 @@ function existingSendThreadUpdatePlan(
     return null;
   }
   const { runSettings, current } = thread;
-  const selectedModel = runSettings.selectedModel;
-  const codexServiceTier = runSettings.codexServiceTier;
-  const patch = runSettings.modelSettingsPatch;
-  const modelChanged =
+  const {
+    selectedModel,
+    codexServiceTier,
+    modelSettingsPatch: patch,
+  } = runSettings;
+  const selectionChanged =
     selectedModel !== current.selectedModel ||
-    (patch !== undefined &&
-      current.modelSettings[patch.model]?.effort !== patch.effort);
-  const tierChanged = codexServiceTier !== current.codexServiceTier;
-  if (!modelChanged && !tierChanged) {
+    codexServiceTier !== current.codexServiceTier;
+  const effortChanged =
+    patch !== undefined &&
+    current.modelSettings[patch.model]?.effort !== patch.effort;
+  if (!selectionChanged && !effortChanged) {
     return null;
   }
+  // A model and its tier form one selection. Two overlapping sends can each
+  // change a different half of the same snapshot. Publish the pair together.
   const updatedAt = nowDate();
-  const modelEvents: ThreadListEvent[] = [];
-  if (modelChanged) {
-    modelEvents.push({
+  const modelEvents: ThreadListEvent[] = [
+    {
       kind: "model_selection_updated",
-      modelSettingsPatch: runSettings.modelSettingsPatch,
+      modelSettingsPatch: patch,
       createdAt: updatedAt,
-    });
-  }
-  if (tierChanged) {
+    },
+  ];
+  if (selectionChanged) {
     modelEvents.push({ kind: "service_tier_updated", createdAt: updatedAt });
   }
   const modelValues = {
-    ...(modelChanged ? { selectedModel } : {}),
-    // Merge the effort into the stored settings rather than writing the
-    // snapshot back, so a concurrent send's effort for another model stays.
+    ...(selectionChanged ? { selectedModel, codexServiceTier } : {}),
     ...(patch === undefined
       ? {}
-      : {
-          modelSettings: sql`${chatThreads.modelSettings} || jsonb_build_object(
-            cast(${patch.model} as text),
-            COALESCE(${chatThreads.modelSettings} -> cast(${patch.model} as text), '{}'::jsonb)
-              || jsonb_build_object('effort', cast(${patch.effort} as text))
-          )`,
-        }),
-    ...(tierChanged ? { codexServiceTier } : {}),
+      : { modelSettings: metadataModelSettingsPatchSql(patch) }),
   };
   const replacedModel =
     args.body.model === undefined ? thread.replacedModel : undefined;
@@ -1371,70 +1140,63 @@ class NewThreadSendCollision extends Error {
     super("A new-thread send collided with an existing thread or input");
   }
 }
+
 const resolveNewThreadSendCollision$ = command(
   async (
-    { get, set },
+    { set },
     args: NormalSendArgs,
     thread: NewSendThread,
     collision: "thread" | "input",
     signal: AbortSignal,
   ): Promise<CreatedChatEventResponse | NormalSendFailure> => {
-    const db = get(db$);
-    if (args.body.clientEventId !== undefined) {
-      const prior = clientEventIdResolutionResponse(
-        await set(
-          resolveClientEventId$,
-          {
-            clientEventId: args.body.clientEventId,
-            orgId: args.orgId,
-            threadId: thread.threadId,
-            userId: args.userId,
-          },
-          signal,
-        ),
-        thread.threadId,
-      );
-      if (prior) {
-        return prior;
-      }
-    }
     if (collision === "input") {
       return duplicateClientEventIdResponse();
     }
-    const [existing] = await db
-      .select({ id: chatThreads.id })
-      .from(chatThreads)
-      .where(
-        and(
-          eq(chatThreads.id, thread.threadId),
-          eq(chatThreads.userId, args.userId),
-          chatThreadOrganizationCondition(args.orgId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!existing) {
+    const input = await set(
+      readOwnedChatInput$,
+      {
+        orgId: args.orgId,
+        userId: args.userId,
+        threadId: thread.threadId,
+        clientEventId: args.body.clientEventId,
+      },
+      signal,
+    );
+    if (!input) {
       return notFound("Chat thread not found");
     }
-    // A client that retries its first send without a client event id is
-    // settled by the thread's first input.
-    const [firstInput] = await db
-      .select({ createdAt: chatEvents.createdAt })
-      .from(chatEvents)
-      .where(
-        and(
-          eq(chatEvents.chatThreadId, thread.threadId),
-          chatEventTypeIn(["input.prompt"]),
-          isNull(chatEvents.revokesEventId),
-        ),
-      )
-      .orderBy(asc(chatEvents.seqId))
-      .limit(1);
-    signal.throwIfAborted();
-    if (!firstInput) {
-      return badRequestMessage("Client thread id is already in use");
+    return input.createdAt
+      ? acceptedSendResponse(thread.threadId, input.createdAt, true)
+      : badRequestMessage("Client thread id is already in use");
+  },
+);
+
+// Model access can change after an input commits. Project destinations
+// already check their own first-input receipt before model validation.
+const resolveRejectedModelSend$ = command(
+  async (
+    { set },
+    args: NormalSendArgs,
+    rejection: ReturnType<typeof badRequestMessage>,
+    signal: AbortSignal,
+  ) => {
+    const { threadId, clientThreadId, clientEventId } = args.body;
+    const id = threadId ?? clientThreadId;
+    if (
+      !id ||
+      args.firstInputDestination ||
+      (threadId !== undefined && clientEventId === undefined)
+    ) {
+      return rejection;
     }
-    return acceptedSendResponse(thread.threadId, firstInput.createdAt, true);
+    const input = await set(
+      readOwnedChatInput$,
+      { orgId: args.orgId, userId: args.userId, threadId: id, clientEventId },
+      signal,
+    );
+    return input?.createdAt
+      ? acceptedSendResponse(id, input.createdAt, true)
+      : rejection;
   },
 );
 /**
@@ -1844,7 +1606,7 @@ function normalSendPublicationQuery(
         ? chatThreadMutation({
             kind: "insert",
             name: "normal_send_thread",
-            values: created.values,
+            values: created,
             source: sql`WHERE ${project?.gate ?? sql`true`}`,
             ignoreExisting: true,
             eventName: "normal_send_list_events",
@@ -2178,60 +1940,120 @@ interface NormalSendAttachmentPreparation {
   readonly finish: () => void;
 }
 
+interface NormalSendModelSource {
+  readonly body: NormalSendBody;
+  readonly existing: ExistingSendThreadRow | null | undefined;
+  readonly routing: ModelRouting;
+  readonly preferences: ExecutionMemberPreferences | null;
+}
+
+/** Only the first send without an explicit model inherits a member's default tier. */
+function normalSendModelSource({
+  body,
+  existing,
+  routing,
+  preferences,
+}: NormalSendModelSource) {
+  if (
+    typeof body.model === "string" &&
+    body.model !== AUTO_SELECTED_MODEL &&
+    resolveRunSelectionModel(routing.catalog, body.model) === null
+  ) {
+    return badRequestMessage(`Unknown model "${body.model}"`);
+  }
+  if (existing) {
+    return {
+      selectedModel:
+        body.model === undefined
+          ? existing.selectedModel
+          : (body.model ?? AUTO_SELECTED_MODEL),
+      codexServiceTier: existing.codexServiceTier,
+      modelSettings: modelSettingsSchema.parse(existing.modelSettings),
+    };
+  }
+  if (body.model === undefined) {
+    return newChatThreadDefaults(routing, preferences);
+  }
+  return {
+    selectedModel: body.model ?? AUTO_SELECTED_MODEL,
+    codexServiceTier: null,
+    modelSettings: visibleModelSettings(
+      routing.catalog,
+      preferences?.modelSettings,
+    ),
+  };
+}
+
 const prepareNormalSendInput$ = command(
   async (
     { set },
-    args: {
+    args: NormalSendModelSource & {
       readonly orgId: string;
       readonly userId: string;
-      readonly body: NormalSendBody;
-      readonly thread: SendThread;
-      readonly catalog: ModelCatalog;
-      readonly orgPlanCapabilities: ExecutionOrgPlan | null | undefined;
-      readonly modelBootstrap: ModelSelectionBootstrap;
+      readonly threadId: string;
       readonly attachments: NormalSendAttachmentRead;
     },
     signal: AbortSignal,
   ) => {
-    const model = set(
+    const { body, existing, routing } = args;
+    const current = normalSendModelSource(args);
+    if ("status" in current) {
+      return current;
+    }
+    const { selectedModel } = current;
+    const storedTier =
+      body.model === undefined && body.runOptions === undefined;
+    // Effort-only edits preserve the tier. A new explicit selection starts without one.
+    const inheritTier =
+      storedTier || body.runOptions?.reasoningEffort !== undefined;
+    const result = await set(
       resolveChatInputModelSelection$,
       {
         orgId: args.orgId,
         userId: args.userId,
-        ...args.thread.runSettings,
-        reasoningEffort: args.body.runOptions?.reasoningEffort,
-        orgPlanCapabilities: args.orgPlanCapabilities,
-        catalog: args.catalog,
-        modelBootstrap: args.modelBootstrap,
+        selectedModel: "pin" in current ? current.pin : selectedModel,
+        modelSettings: current.modelSettings,
+        codexServiceTier:
+          body.runOptions?.codexServiceTier ??
+          (inheritTier ? current.codexServiceTier : null),
+        reasoningEffort: body.runOptions?.reasoningEffort,
+        storedTier,
+        routing,
       },
       signal,
     );
-    const [attachments, modelSelection] = await joinAllInOrder(
-      [
-        (async () => {
-          const attachments = await args.attachments;
-          if (!attachments.ok) {
-            throw attachments.error;
-          }
-          return attachments.value;
-        })(),
-        model,
-      ],
-      signal,
-    );
     signal.throwIfAborted();
-    if ("status" in modelSelection) {
-      return modelSelection;
+    if ("status" in result) {
+      return result;
     }
-    return {
-      attachFileMetadata: attachments,
-      modelSelection,
-      thread: withCapturedModelReplacement(
-        args.catalog,
-        args.thread,
-        modelSelection,
-      ),
-    };
+    // The attachment read is already in flight. A bad model still wins over missing files.
+    const attachments = await args.attachments;
+    signal.throwIfAborted();
+    if (!attachments.ok) {
+      throw attachments.error;
+    }
+    const { settings: runSettings, modelSelection } = result;
+    const thread: SendThread = existing
+      ? {
+          kind: "existing",
+          threadId: existing.id,
+          current: existing,
+          runSettings,
+          replacedModel: capturedModelReplacement(
+            routing.catalog,
+            selectedModel,
+            modelSelection,
+          )
+            ? selectedModel
+            : undefined,
+        }
+      : {
+          kind: "new",
+          threadId: body.clientThreadId ?? args.threadId,
+          clientThreadId: body.clientThreadId,
+          runSettings,
+        };
+    return { attachFileMetadata: attachments.value, modelSelection, thread };
   },
 );
 function preparedNormalSendEvent(
@@ -2241,19 +2063,18 @@ function preparedNormalSendEvent(
   chatRunSource: ChatRunSourceAnnotation | null,
   prepared: {
     readonly inputId: string;
-    readonly modelBootstrap: ModelSelectionBootstrap;
+    readonly preferences: ExecutionMemberPreferences | null;
     readonly sourceNodeAccess: boolean;
     readonly sourceAutonomyBudget: number | null;
   },
 ) {
-  const { inputId, modelBootstrap, sourceAutonomyBudget } = prepared;
+  const { inputId, preferences, sourceAutonomyBudget } = prepared;
   return normalSendEvent({
     modelSelection,
     id: inputId,
     threadId: threadId,
     userMessage: normalSendUserMessage(args, chatRunSource, {
-      format:
-        modelBootstrap.memberMetadata.preferences?.presentationFormat ?? null,
+      format: preferences?.presentationFormat ?? null,
     }),
     sourceNodeAccess: prepared.sourceNodeAccess,
     firebaseTestLab: args.firebaseTestLab,
@@ -2278,22 +2099,28 @@ function settledNormalSendResponse(threadId: string, createdAt: Date | null) {
 }
 const prepareNormalSendModels$ = command(
   async ({ get }, context: AgentRunContextSignals, signal: AbortSignal) => {
-    const [orgModels, memberModels, memberMetadata, featureSwitchContext] =
-      await Promise.all([
-        get(context.modelFacts$),
-        get(context.memberModels$),
-        get(context.memberMetadata$),
-        get(context.featureSwitches$),
-      ]);
+    const [orgModels, memberModels, memberMetadata] = await Promise.all([
+      get(context.modelFacts$),
+      get(context.memberModels$),
+      get(context.memberMetadata$),
+    ]);
     signal.throwIfAborted();
+    if (
+      orgModels.orgId !== context.orgId ||
+      memberModels.orgId !== context.orgId ||
+      memberModels.userId !== context.userId
+    ) {
+      throw new Error("Model bootstrap identity mismatch");
+    }
     return {
-      orgModels,
-      modelBootstrap: {
-        org: orgModels,
-        member: memberModels,
-        memberMetadata,
-        featureSwitchContext,
+      routing: {
+        catalog: orgModels.catalog,
+        subscriptions: memberSubscriptionModelRoutesFromCatalog(
+          orgModels.catalog,
+          memberModels.member,
+        ),
       },
+      preferences: memberMetadata.preferences,
     };
   },
 );
@@ -2559,32 +2386,6 @@ type AuthorizedNormalSendContext = Exclude<
   { readonly status: number }
 >;
 
-const captureSendModels$ = command(
-  async (
-    { get },
-    authorized: AuthorizedNormalSendContext,
-    attachments: NormalSendAttachmentRead,
-    signal: AbortSignal,
-  ) => {
-    const catalog = (await get(authorized.context.modelFacts$)).catalog;
-    signal.throwIfAborted();
-    const model = authorized.args.body.model;
-    if (
-      typeof model === "string" &&
-      model !== AUTO_SELECTED_MODEL &&
-      resolveRunSelectionModel(catalog, model) === null
-    ) {
-      return badRequestMessage(`Unknown model "${model}"`);
-    }
-    const capturedModels = await authorized.models;
-    signal.throwIfAborted();
-    if (!capturedModels.ok) {
-      throw capturedModels.error;
-    }
-    return { ...authorized, ...capturedModels.value, catalog, attachments };
-  },
-);
-
 const publishPreparedNormalSend$ = command(
   async (
     { set },
@@ -2776,30 +2577,18 @@ const prepareNormalSendPublicationInput$ = command(
             undefined,
             signal,
           );
-        return set(captureSendModels$, authorized, attachments, signal);
+        const capturedModels = await authorized.models;
+        signal.throwIfAborted();
+        if (!capturedModels.ok) {
+          throw capturedModels.error;
+        }
+        return { ...authorized, ...capturedModels.value, attachments };
       })();
       signal.throwIfAborted();
       if ("status" in prepared) {
         return prepared;
       }
-      const { args, existing, catalog, orgModels, modelBootstrap, context } =
-        prepared;
-      const resolvedThread = await set(
-        resolveSendThread$,
-        {
-          ...args,
-          orgPlanCapabilities: orgModels.capabilities,
-          catalog,
-          modelBootstrap,
-          context,
-          existing: existing ? { thread: existing } : undefined,
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-      if ("status" in resolvedThread) {
-        return resolvedThread;
-      }
+      const { args, existing, routing, preferences, context } = prepared;
       if (args.body.revokesEventId !== undefined) {
         return badRequestMessage(
           "Recommended follow-up is no longer available",
@@ -2809,16 +2598,16 @@ const prepareNormalSendPublicationInput$ = command(
         prepareNormalSendInput$,
         {
           ...args,
-          thread: resolvedThread,
-          orgPlanCapabilities: orgModels.capabilities,
-          catalog,
-          modelBootstrap,
+          existing,
+          threadId: context.chatThreadId,
+          routing,
+          preferences,
           attachments: prepared.attachments,
         },
         signal,
       );
       if ("status" in input) {
-        return input;
+        return set(resolveRejectedModelSend$, args, input, signal);
       }
       const { attachFileMetadata, modelSelection, thread } = input;
       const event = preparedNormalSendEvent(

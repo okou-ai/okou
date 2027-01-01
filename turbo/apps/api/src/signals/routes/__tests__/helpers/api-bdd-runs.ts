@@ -31,6 +31,10 @@ import {
   runnersHeartbeatContract,
   runnersSteerContract,
 } from "@okouai/api-contracts/contracts/runners";
+import type {
+  ModelSettingsPatch,
+  ReasoningEffort,
+} from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import { webhookStripeContract } from "@okouai/api-contracts/contracts/webhooks";
 import type StripeSDK from "stripe";
@@ -1067,11 +1071,12 @@ export function createRunsApi(context: TestContext) {
     async updateUserModelPreference(
       actor: ApiTestUser,
       selectedModel: RunModel,
+      modelSettingsPatch?: ModelSettingsPatch,
     ): Promise<void> {
       await accept(
         runApp(context)(userModelPreferenceContract).update({
           headers: authenticate(context, actor),
-          body: { selectedModel, serviceTier: null },
+          body: { selectedModel, serviceTier: null, modelSettingsPatch },
         }),
         [200],
       );
@@ -1092,11 +1097,18 @@ export function createRunsApi(context: TestContext) {
 
     async ensurePersonalSubscriptionModel(
       actor: ApiTestUser,
-      options: { readonly model?: RunModel } = {},
+      options: {
+        readonly model?: RunModel;
+        readonly effort?: ReasoningEffort;
+      } = {},
     ) {
       const { providerId } = await connectClaudeSubscription(actor);
       const model = options.model ?? "claude-fable-5-1";
-      await this.updateUserModelPreference(actor, model);
+      await this.updateUserModelPreference(
+        actor,
+        model,
+        options.effort ? { model, effort: options.effort } : undefined,
+      );
       return { providerId, model };
     },
 

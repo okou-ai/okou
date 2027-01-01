@@ -1,6 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { grokDeviceAuthContract } from "@okouai/api-contracts/contracts/grok-device-auth";
-import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
+import { modelCatalogContract } from "@okouai/api-contracts/contracts/model-catalog";
+import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
+import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
+import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
+import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
+import { claudeCodeDeviceAuthContract } from "@okouai/api-contracts/contracts/claude-code-device-auth";
+import { codexDeviceAuthContract } from "@okouai/api-contracts/contracts/codex-device-auth";
+import {
+  personalModelProviderAccountsByIdContract,
+  personalModelProvidersMainContract,
+} from "@okouai/api-contracts/contracts/personal-model-providers";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
@@ -15,7 +25,18 @@ import {
   meThirdPartySubscriptionsListRoutes,
 } from "../me-model-providers-list";
 import { createDeferredPromise } from "../../utils";
-import { grokDeviceAuthRoutes } from "../model-provider-device-auth";
+import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
+import {
+  grokDeviceAuthRoutes,
+  antigravityDeviceAuthRoutes,
+  claudeCodeDeviceAuthRoutes,
+  codexDeviceAuthRoutes,
+} from "../model-provider-device-auth";
+import { modelCatalogRoutes } from "../model-catalog";
+import { modelsV2Routes } from "../models";
+import { runModelsRoutes } from "../run-models";
+import { userModelPreferenceRoutes } from "../user-model-preference";
+import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { captureAblyPublications } from "./helpers/ably-publications";
 import { createBddApi } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -50,8 +71,11 @@ function setup() {
   );
   const subscriptions = setupApp({
     context,
-    routes: meThirdPartySubscriptionsListRoutes,
-  })(thirdPartySubscriptionsMainContract);
+    routes: meModelProvidersListRoutes,
+  })(personalModelProvidersMainContract);
+  const accounts = setupApp({ context, routes: meModelProviderAccountRoutes })(
+    personalModelProviderAccountsByIdContract,
+  );
   const requests: URLSearchParams[] = [];
   const polls: URLSearchParams[] = [];
   const lookups: (string | null)[] = [];
@@ -84,6 +108,7 @@ function setup() {
   mockNow(now());
   return {
     api,
+    accounts,
     member,
     upstream,
     polls,
@@ -99,7 +124,7 @@ function setup() {
         subscriptions.list({ headers: { authorization } }),
         [200],
       );
-      return result.body;
+      return result.body.modelProviders;
     },
     async start(accountId?: string) {
       const result = await accept(
@@ -169,26 +194,158 @@ test("grok-device-auth-001 requires opt-in for add and keeps secrets out of the 
     device_code: code.device_code,
   });
   expect(lookups).toStrictEqual(["Bearer test-access"]);
-  await expect(fixture.list()).resolves.toStrictEqual({
-    subscriptions: [],
-    grokAccounts: [
-      {
-        id: expect.any(String),
-        isActive: true,
-        label: "first@example.com",
-        needsReconnect: false,
-        planType: null,
-        subscriptionUsage: null,
-        subscriptionUsageCachedAt: null,
-      },
-    ],
-  });
-  const models = setupApp({ context, routes: meModelProvidersListRoutes })(
-    personalModelProvidersMainContract,
+  const linked = await fixture.list();
+  expect(linked).toMatchObject([
+    {
+      id: expect.any(String),
+      modelProviderId: expect.any(String),
+      type: "grok",
+      framework: "grok",
+      isActive: true,
+      accountEmail: "first@example.com",
+      needsReconnect: false,
+      planType: null,
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+    },
+  ]);
+  expect(JSON.stringify(linked)).not.toMatch(
+    /test-access|test-refresh|private-device-code/,
   );
-  expect((await accept(models.list({ headers }), [200])).body).toStrictEqual({
-    modelProviders: [],
+  const installed = setupApp({
+    context,
+    routes: meThirdPartySubscriptionsListRoutes,
+  })(thirdPartySubscriptionsMainContract);
+  expect((await accept(installed.list({ headers }), [200])).body).toStrictEqual(
+    {
+      subscriptions: [],
+    },
+  );
+});
+
+test("installed model lists omit unpublished providers even with a linked account", async () => {
+  const fixture = setup();
+  await fixture.toggle(true);
+  await fixture.connect("preview");
+  const model = "grok-4.7";
+  const v2 = setupApp({ context, routes: modelsV2Routes })(modelsV2Contract);
+  const catalog = setupApp({ context, routes: modelCatalogRoutes })(
+    modelCatalogContract,
+  );
+  const runModels = setupApp({ context, routes: runModelsRoutes })(
+    runModelsMainContract,
+  );
+  const models = (await accept(v2.list({ headers }), [200])).body;
+  expect(models.providerClis).not.toHaveProperty("grok");
+  expect(models.models).not.toContainEqual(
+    expect.objectContaining({ provider: "grok" }),
+  );
+  const legacy = (await accept(catalog.get({ headers }), [200])).body;
+  expect(legacy.models).not.toContainEqual(expect.objectContaining({ model }));
+  expect(legacy.routes).not.toContainEqual(expect.objectContaining({ model }));
+  const runs = (await accept(runModels.list({ headers }), [200])).body;
+  expect(runs.models).not.toContainEqual(expect.objectContaining({ model }));
+});
+
+test("a linked Grok account leaves other subscriptions usable while its route is unavailable", async () => {
+  const fixture = setup();
+  const actor = createBddApi(context).user({
+    ...fixture.member,
+    orgRole: "org:member",
   });
+  await createRunsApi(context).connectClaudeSubscription(actor);
+  const existing = "claude-fable-5-1";
+  const preferences = setupApp({ context, routes: userModelPreferenceRoutes })(
+    userModelPreferenceContract,
+  );
+  await accept(
+    preferences.update({
+      headers,
+      body: {
+        selectedModel: existing,
+        serviceTier: null,
+        modelSettingsPatch: { model: existing, effort: "high" },
+      },
+    }),
+    [200],
+  );
+  await fixture.toggle(true);
+  await fixture.connect("preview");
+  const [claude, grok] = await fixture.list();
+  if (!claude || !grok) {
+    throw new Error("Expected both subscriptions");
+  }
+  expect(claude.type).toBe("claude-code-oauth-token");
+  expect(grok.type).toBe("grok");
+  await accept(
+    fixture.accounts.select({ headers, params: { id: claude.id }, body: {} }),
+    [204],
+  );
+  await expect(fixture.list()).resolves.toMatchObject([
+    { id: claude.id, isActive: true },
+    { id: grok.id, isActive: true },
+  ]);
+  const installed = setupApp({
+    context,
+    routes: meThirdPartySubscriptionsListRoutes,
+  })(thirdPartySubscriptionsMainContract);
+  expect(
+    (await accept(installed.list({ headers }), [200])).body.subscriptions,
+  ).toMatchObject([{ id: claude.id }]);
+  const model = "grok-4.7";
+  const v2 = setupApp({ context, routes: modelsV2Routes })(modelsV2Contract);
+  const models = (await accept(v2.list({ headers }), [200])).body;
+  expect(models.preference.selectedModel).toBe(existing);
+  expect(models.preference.modelSettings).toStrictEqual({
+    [existing]: { effort: "high" },
+  });
+  expect(models.models).toContainEqual(
+    expect.objectContaining({ id: existing, provider: "claude" }),
+  );
+  await accept(
+    preferences.update({
+      headers,
+      body: {
+        selectedModel: model,
+        serviceTier: null,
+        modelSettingsPatch: { model, effort: "high" },
+      },
+    }),
+    [400],
+  );
+  const chat = createChatFilesBddApi(context);
+  await chat.requestCreateThread(actor, { model }, [400]);
+  const current = (await accept(v2.list({ headers }), [200])).body.preference;
+  expect(current).toStrictEqual(models.preference);
+
+  const thread = await chat.createThread(actor, { model: null });
+  const metadata = await chat.readThreadMetadata(actor, thread.id);
+  expect(metadata.modelSettings).toStrictEqual(current.modelSettings);
+  const feed = await chat.requestThreadEvents(actor, {}, [200]);
+  if (feed.status !== 200) {
+    throw new Error("Expected the initial thread feed");
+  }
+  expect(feed.body.events).toContainEqual(
+    expect.objectContaining({
+      kind: "created",
+      chatThreadId: thread.id,
+      modelSettings: current.modelSettings,
+    }),
+  );
+
+  const account = (await fixture.list()).find((candidate) => {
+    return candidate.type === "grok";
+  });
+  if (!account) {
+    throw new Error("Expected a linked Grok account");
+  }
+  await accept(
+    fixture.accounts.delete({ headers, params: { id: account.id } }),
+    [204],
+  );
+  expect(
+    (await accept(v2.list({ headers }), [200])).body.preference,
+  ).toStrictEqual(current);
 });
 
 test("grok-device-auth-002 preserves slow_down across polls and ends denied sessions", async () => {
@@ -220,57 +377,67 @@ test("grok-device-auth-002 preserves slow_down across polls and ends denied sess
   });
   await accept(fixture.api.complete(poll), [400]);
   expect(fixture.polls).toHaveLength(4);
-  await expect(fixture.list()).resolves.toStrictEqual({ subscriptions: [] });
+  await expect(fixture.list()).resolves.toStrictEqual([]);
 });
 
-test("grok-device-auth-003 keeps accounts manageable when off and ties reconnect to the selected subject", async () => {
+test("grok-device-auth-003 keeps accounts manageable when off and rejects malformed identities", async () => {
   const fixture = setup();
   await fixture.toggle(true);
   await fixture.connect("first");
   await fixture.connect("second");
   await fixture.connect("first");
-  const accounts = (await fixture.list()).grokAccounts;
+  const accounts = await fixture.list();
   expect(accounts).toHaveLength(2);
   const first = accounts?.[0];
   const second = accounts?.[1];
   if (!first || !second) {
     throw new Error("Expected two accounts");
   }
+  const { orgId, userId } = fixture.member;
+  for (const other of [
+    { orgId, userId: `user_${randomUUID()}` },
+    { userId, orgId: `org_${randomUUID()}` },
+  ]) {
+    createRouteMocks(context).clerk.session(other.userId, other.orgId);
+    await expect(fixture.list()).resolves.toStrictEqual([]);
+    await accept(
+      fixture.accounts.select({ headers, params: { id: second.id }, body: {} }),
+      [409],
+    );
+  }
+  createRouteMocks(context).clerk.session(userId, orgId);
   await fixture.toggle(false);
   await accept(
-    fixture.api.activate({ headers, params: { id: second.id }, body: {} }),
+    fixture.accounts.select({ headers, params: { id: second.id }, body: {} }),
     [204],
   );
-  const selected = (await fixture.list()).grokAccounts;
-  expect(selected).toStrictEqual([
-    { ...second, isActive: true },
-    { ...first, isActive: false },
+  const selected = await fixture.list();
+  expect(selected).toMatchObject([
+    { id: second.id, isActive: true },
+    { id: first.id, isActive: false },
   ]);
   const { sessionToken } = await fixture.start(second.id);
+  fixture.upstream.subject = "second ";
   mockNow(now() + 2000);
   await accept(
     fixture.api.complete({ headers, body: { sessionToken } }),
-    [400],
-  );
-  expect((await fixture.list()).grokAccounts).toStrictEqual(selected);
-  fixture.upstream.subject = "second ";
-  const padded = await fixture.start(second.id);
-  mockNow(now() + 2000);
-  await accept(
-    fixture.api.complete({
-      headers,
-      body: { sessionToken: padded.sessionToken },
-    }),
     [503],
   );
-  expect((await fixture.list()).grokAccounts).toStrictEqual(selected);
+  await expect(fixture.list()).resolves.toStrictEqual(selected);
   await fixture.connect("second", second.id);
+  await expect(fixture.list()).resolves.toMatchObject(
+    selected.map(({ id, isActive }) => {
+      return { id, isActive };
+    }),
+  );
   const publications = captureAblyPublications(context);
   await accept(
-    fixture.api.disconnect({ headers, params: { id: second.id } }),
+    fixture.accounts.delete({ headers, params: { id: second.id } }),
     [204],
   );
-  expect((await fixture.list()).grokAccounts).toStrictEqual([first]);
+  await expect(fixture.list()).resolves.toMatchObject([
+    { id: first.id, isActive: true },
+  ]);
   expect(publications).toStrictEqual([
     {
       channel: `user-org:${fixture.member.userId}:${fixture.member.orgId}:member`,
@@ -286,8 +453,83 @@ test("grok-device-auth-003 keeps accounts manageable when off and ties reconnect
         modelProviderId: second.id,
       },
     }),
+    [400],
+  );
+});
+
+test("grok-device-auth-011 reconnects to a new identity or reuses a connected account", async () => {
+  const fixture = setup();
+  await fixture.toggle(true);
+  await fixture.connect("first");
+  await fixture.connect("second");
+  const [first, second] = await fixture.list();
+  if (!first || !second) {
+    throw new Error("Expected two accounts");
+  }
+
+  await fixture.toggle(false);
+  await fixture.connect("third", second.id);
+  const accounts = await fixture.list();
+  expect(accounts).toMatchObject([
+    first,
+    { accountEmail: "third@example.com", isActive: false },
+  ]);
+  const replacement = accounts?.[1];
+  expect(replacement?.id).not.toBe(second.id);
+
+  await fixture.connect("third", first.id);
+  await expect(fixture.list()).resolves.toMatchObject([
+    { id: replacement?.id, isActive: true },
+  ]);
+});
+
+test("device sign-in rejects a reconnect to another provider before creating a session", async () => {
+  const fixture = setup();
+  await fixture.toggle(true);
+  await fixture.connect("member");
+  const [account] = await fixture.list();
+  if (!account) {
+    throw new Error("Expected a connected account");
+  }
+  const clients = setupApp({
+    context,
+    routes: [
+      ...antigravityDeviceAuthRoutes,
+      ...claudeCodeDeviceAuthRoutes,
+      ...codexDeviceAuthRoutes,
+    ],
+  });
+  const body = {
+    mode: "reconnect",
+    modelProviderId: account.id,
+    scope: "personal",
+  } as const;
+  await accept(
+    clients(antigravityDeviceAuthContract).start({
+      headers,
+      body: { mode: body.mode, modelProviderId: body.modelProviderId },
+    }),
+    [400],
+  );
+  await accept(
+    clients(claudeCodeDeviceAuthContract).start({ headers, body }),
+    [400],
+  );
+  await accept(
+    clients(codexDeviceAuthContract).start({ headers, body }),
+    [400],
+  );
+  const { sessionToken } = await fixture.start(account.id);
+  await accept(
+    fixture.accounts.delete({ headers, params: { id: account.id } }),
+    [204],
+  );
+  mockNow(now() + 2000);
+  await accept(
+    fixture.api.complete({ headers, body: { sessionToken } }),
     [404],
   );
+  await expect(fixture.list()).resolves.toStrictEqual([]);
 });
 
 test("grok-device-auth-004 isolates pending approvals by user and workspace and enforces cancel and provider expiry", async () => {
@@ -346,7 +588,7 @@ test("grok-device-auth-005 rejects an untrusted verification site and malformed 
     [503],
   );
   expect(result.body.error.message).toBe("Grok sign-in failed");
-  await expect(fixture.list()).resolves.toStrictEqual({ subscriptions: [] });
+  await expect(fixture.list()).resolves.toStrictEqual([]);
 });
 
 test("grok-device-auth-006 cancellation during the token request prevents publication and a second exchange", async () => {
@@ -375,7 +617,7 @@ test("grok-device-auth-006 cancellation during the token request prevents public
   release.resolve();
   await completing;
   expect(fixture.polls).toHaveLength(0);
-  await expect(fixture.list()).resolves.toStrictEqual({ subscriptions: [] });
+  await expect(fixture.list()).resolves.toStrictEqual([]);
 });
 
 test("grok-device-auth-007 uses the standard poll interval and recognizes early issuer expiry", async () => {
@@ -395,7 +637,7 @@ test("grok-device-auth-007 uses the standard poll interval and recognizes early 
     [400],
   );
   expect(expired.body.error.code).toBe("GROK_SIGN_IN_EXPIRED");
-  await expect(fixture.list()).resolves.toStrictEqual({ subscriptions: [] });
+  await expect(fixture.list()).resolves.toStrictEqual([]);
 });
 
 test("grok-device-auth-008 displays the verified subject instead of an unverified email", async () => {
@@ -411,11 +653,12 @@ test("grok-device-auth-008 displays the verified subject instead of an unverifie
     }),
   );
   await fixture.connect("verified-subject");
-  expect((await fixture.list()).grokAccounts).toStrictEqual([
+  await expect(fixture.list()).resolves.toMatchObject([
     {
       id: expect.any(String),
       isActive: true,
-      label: "verified-subject",
+      accountEmail: null,
+      accountLabel: "verified-subject",
       needsReconnect: false,
       planType: null,
       subscriptionUsage: null,
@@ -430,7 +673,7 @@ test("grok-device-auth-009 isolates an existing grant by member and workspace", 
   await fixture.connect("owner");
   await fixture.toggle(false);
   const original = await fixture.list();
-  const account = original.grokAccounts?.[0];
+  const account = original[0];
   if (!account) {
     throw new Error("Expected the connected Grok account");
   }
@@ -441,7 +684,7 @@ test("grok-device-auth-009 isolates an existing grant by member and workspace", 
     [member.userId, `org_${randomUUID()}`],
   ] as const) {
     clerk.session(userId, orgId);
-    await expect(fixture.list()).resolves.toStrictEqual({ subscriptions: [] });
+    await expect(fixture.list()).resolves.toStrictEqual([]);
     await accept(
       api.start({
         headers,
@@ -451,14 +694,18 @@ test("grok-device-auth-009 isolates an existing grant by member and workspace", 
           modelProviderId: account.id,
         },
       }),
-      [404],
+      [400],
     );
     await accept(
-      api.activate({ headers, params: { id: account.id }, body: {} }),
-      [404],
+      fixture.accounts.select({
+        headers,
+        params: { id: account.id },
+        body: {},
+      }),
+      [409],
     );
     await accept(
-      api.disconnect({ headers, params: { id: account.id } }),
+      fixture.accounts.delete({ headers, params: { id: account.id } }),
       [404],
     );
   }
@@ -467,9 +714,29 @@ test("grok-device-auth-009 isolates an existing grant by member and workspace", 
   bdd.authenticate(owner);
   await expect(fixture.list()).resolves.toStrictEqual(original);
   const { token } = await createRunsApi(context).createCliToken(owner);
-  await expect(fixture.list(`Bearer ${token}`)).resolves.toStrictEqual({
-    subscriptions: [],
-  });
+  const cli = { authorization: `Bearer ${token}` };
+  await expect(fixture.list(cli.authorization)).resolves.toStrictEqual([]);
+  await accept(
+    fixture.accounts.select({
+      headers: cli,
+      params: { id: account.id },
+      body: {},
+    }),
+    [403],
+  );
+  await accept(
+    fixture.accounts.delete({ headers: cli, params: { id: account.id } }),
+    [404],
+  );
+  await accept(
+    fixture.accounts.activate({
+      headers: cli,
+      params: { id: account.id },
+      body: {},
+    }),
+    [404],
+  );
+  await expect(fixture.list()).resolves.toStrictEqual(original);
   expect(fixture.requests).toHaveLength(1);
 });
 
@@ -495,5 +762,5 @@ test("grok-device-auth-010 distinguishes malformed scope from missing CLI access
       status,
     ]);
   }
-  await expect(fixture.list()).resolves.toStrictEqual({ subscriptions: [] });
+  await expect(fixture.list()).resolves.toStrictEqual([]);
 });

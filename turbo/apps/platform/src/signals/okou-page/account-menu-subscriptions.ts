@@ -6,7 +6,6 @@ import type {
 import {
   fallbackSubscriptionUsage,
   formatSubscriptionPlan,
-  subscriptionUsageDisplayWindows,
   subscriptionUsageWindowRemainingPercent,
   subscriptionUsageWindows,
 } from "../../lib/subscription-usage-windows.ts";
@@ -57,6 +56,7 @@ export const ACCOUNT_MENU_SUBSCRIPTION_PROVIDERS = [
   { type: "codex-oauth-token", label: "ChatGPT" },
   { type: "claude-code-oauth-token", label: "Claude" },
   { type: "antigravity", label: "Google AI" },
+  { type: "grok", label: "Grok" },
 ] as const satisfies readonly {
   readonly type: ModelProviderType;
   readonly label: string;
@@ -96,16 +96,12 @@ function accountMenuSubscriptionUsageRows(
       return [];
     }
     const usage = fallbackSubscriptionUsage(provider);
+    if (provider.needsReconnect && !usage) {
+      return [];
+    }
     const credits = provider.needsReconnect
       ? undefined
       : provider.subscriptionCredits;
-    if (
-      (provider.type !== "antigravity" || provider.needsReconnect) &&
-      subscriptionUsageDisplayWindows(usage).length === 0 &&
-      credits === undefined
-    ) {
-      return [];
-    }
     const plan =
       provider.type === "antigravity" ? formatSubscriptionPlan(provider) : null;
     return [

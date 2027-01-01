@@ -114,7 +114,7 @@ function copiedThreadClauses(
   const mutation = chatThreadMutation({
     kind: "insert",
     name: "copied_thread",
-    values: { ...thread.values, id },
+    values: { ...thread, id },
     source: sql`WHERE ${copied}`,
     eventName: "copied_event",
     beforeEvents: {

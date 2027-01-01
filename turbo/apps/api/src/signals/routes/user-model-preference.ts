@@ -25,7 +25,7 @@ import {
   resolveCatalogRunModel,
 } from "../services/model-catalog.service";
 import { listAvailableRunModels } from "../services/run-models.service";
-
+import { unsupportedCodexServiceTier } from "../services/model-selection.service";
 import {
   isCatalogCodexServiceTierSupported,
   isCatalogRouteEffortSupported,
@@ -100,9 +100,7 @@ function validatePriorityServiceTier(args: {
       configuredRunModelProviderType(args.configuredRunModel),
     )
   ) {
-    return badRequestMessage(
-      "Codex fast mode is only available for GPT 5.6 runs",
-    );
+    return unsupportedCodexServiceTier("fast");
   }
   return undefined;
 }

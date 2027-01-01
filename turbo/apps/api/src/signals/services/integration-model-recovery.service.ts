@@ -1,24 +1,29 @@
 import { command } from "ccstate";
-import { and, eq, gt, inArray, isNull, notExists, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, notExists, sql } from "drizzle-orm";
 import { object, string, uuid } from "zod";
 import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreadEvents } from "@okouai/db/schema/chat-thread-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { db$ } from "../external/db";
 import { pgTextDecoder } from "../../lib/db-structured-result";
 import { env } from "../../lib/env";
 import { logger } from "../../lib/log";
+import {
+  isModelAdmissionConflictMessage,
+  isRuntimeModelProviderType,
+} from "../../lib/model-provider-config";
 import { settle } from "../utils";
 import {
   publishChatThreadDetailChangedSafely$,
   publishThreadListChanged$,
 } from "../external/realtime";
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
-import { memberModelRouteContextFromAccounts } from "./effective-model-route.service";
-import { memberSubscriptionModelRoutesFromCatalog } from "./member-subscription-models.service";
-import { catalogDisplayName, loadModelCatalog$ } from "./model-catalog.service";
+import {
+  loadModelRouting$,
+  SUBSCRIPTION_LABELS,
+} from "./model-selection.service";
+import { catalogDisplayName } from "./model-catalog.service";
 import { updateChatThreadMetadata$ } from "./chat-thread-metadata-update.service";
 import {
   enqueueIntegrationRecovery$,
@@ -115,7 +120,9 @@ const loadIntegrationModelRecovery$ = command(
         "CODEX_AUTH_JSON_SHAPE_INVALID",
         "CODEX_FREE_PLAN_REJECTED",
       ].includes(event.payload?.error ?? "") ||
-        /(?:personal subscription|selected subscription account is unavailable|model.*(?:unavailable|not available|no longer available|replaced|retired)|reconnect (?:Claude|ChatGPT|Codex|Google AI))/iu.test(
+        (event.payload?.error === "conflict" &&
+          isModelAdmissionConflictMessage(event.payload.content ?? "")) ||
+        /(?:personal subscription|model.*(?:unavailable|not available|no longer available|replaced|retired)|reconnect (?:Claude|ChatGPT|Codex|Google AI))/iu.test(
           event.payload?.content ?? "",
         ));
     if (
@@ -180,34 +187,17 @@ export const integrationModelRecoveryForDelivery$ = command(
 );
 
 export const loadIntegrationModelChoices$ = command(
-  async ({ get, set }, args: ModelRecoveryIdentity, signal: AbortSignal) => {
+  async ({ set }, args: ModelRecoveryIdentity, signal: AbortSignal) => {
     const recovery = await set(loadIntegrationModelRecovery$, args, signal);
     if (!recovery) {
       return null;
     }
-    const [accounts, catalog] = await Promise.all([
-      get(db$)
-        .select({
-          type: modelProviderAccounts.type,
-          providerId: modelProviderAccounts.modelProviderId,
-          isActive: modelProviderAccounts.isActive,
-          needsReconnect: modelProviderAccounts.needsReconnect,
-        })
-        .from(modelProviderAccounts)
-        .where(
-          and(
-            eq(modelProviderAccounts.orgId, args.orgId),
-            eq(modelProviderAccounts.userId, args.userId),
-            isNull(modelProviderAccounts.disconnectedAt),
-          ),
-        ),
-      set(loadModelCatalog$, signal),
-    ]);
-    signal.throwIfAborted();
-    const subscriptions = memberSubscriptionModelRoutesFromCatalog(
-      catalog,
-      memberModelRouteContextFromAccounts(accounts),
+    const { catalog, subscriptions } = await set(
+      loadModelRouting$,
+      { orgId: args.orgId, userId: args.userId },
+      signal,
     );
+    signal.throwIfAborted();
     return {
       ...recovery,
       currentModelLabel: catalogDisplayName(catalog, recovery.selectedModel),
@@ -222,7 +212,8 @@ export const loadIntegrationModelChoices$ = command(
             .filter((subscription) => {
               return (
                 subscription.model === model.model &&
-                !subscription.needsReconnect
+                !subscription.needsReconnect &&
+                isRuntimeModelProviderType(subscription.providerType)
               );
             })
             .map((subscription) => {
@@ -232,9 +223,7 @@ export const loadIntegrationModelChoices$ = command(
                 description:
                   subscription.providerType === "codex-oauth-token"
                     ? "Your ChatGPT subscription"
-                    : subscription.providerType === "antigravity"
-                      ? "Your Google AI subscription"
-                      : "Your Claude subscription",
+                    : `Your ${SUBSCRIPTION_LABELS[subscription.providerType]} subscription`,
               };
             });
         }),
