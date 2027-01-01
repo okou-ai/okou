@@ -657,7 +657,7 @@ class ConnectorService(
     }
 
     suspend fun connected(): Map<ConnectorTarget, ConnectedService> {
-        val local = directory.requireAccountSnapshot().overview()
+        val local = directory.requireSnapshot().overview()
         val slugs =
             local.keys
                 .filterIsInstance<ConnectorTarget.Builtin>()
@@ -834,7 +834,7 @@ class ConnectorService(
         onPoliciesUnavailable: () -> Unit = {},
     ): List<ConnectorSavedAccount> {
         if (target is ConnectorTarget.Builtin) {
-            val local = directory.requireAccountSnapshot()
+            val local = directory.requireSnapshot()
             val policies = directory.policies(local, target.slug)
             onListStart()
             return checkedAccounts(local, target, policies)

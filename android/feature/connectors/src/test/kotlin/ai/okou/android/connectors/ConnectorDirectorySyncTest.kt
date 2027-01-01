@@ -156,22 +156,22 @@ internal class ConnectorDirectorySyncTest {
         val next = initial.copy(accounts = initial.accounts.copy(throughSeq = 3))
         val directory = start(cache) { if (reads.size == 1) old.await() else next }
         runCurrent()
-        assertEquals(initial, directory.accountSnapshot())
+        assertEquals(initial, directory.snapshot())
         directory.rejectAccounts()
         runCurrent()
-        assertNull(directory.accountSnapshot())
+        assertNull(directory.snapshot())
         assertNull(cache.read(serializer))
 
         old.complete(next)
         runCurrent()
-        assertNull(directory.accountSnapshot())
+        assertNull(directory.snapshot())
         assertNull(cache.read(serializer))
-        assertEquals(next, directory.snapshot())
+        assertEquals(listOf(initial, null), published)
 
         changes.emit(ChatChanges(resync = true))
         runCurrent()
         assertEquals(listOf(2L to 7L, 3L to 7L), reads)
-        assertEquals(next, directory.accountSnapshot())
+        assertEquals(next, directory.snapshot())
         assertEquals(next, cache.read(serializer))
         assertTrue(failures.isEmpty())
     }
@@ -216,7 +216,7 @@ internal class ConnectorDirectorySyncTest {
         val denial = httpError(403)
         val directory = start(cache()) { if (reads.size == 2) initial else throw denial }
         runCurrent()
-        assertEquals(initial, directory.requireAccountSnapshot())
+        assertEquals(initial, directory.requireSnapshot())
         assertNull(directory.current)
         published.clear()
 

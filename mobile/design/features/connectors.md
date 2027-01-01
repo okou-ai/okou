@@ -38,7 +38,8 @@ confirmed again, even across app restarts. When a service request starts
 after the overview request and confirms its accounts, keep them visible
 even if the older overview fails after the user returns to the list or
 switches services. On reentry, keep the preview read-only until the
-service confirms access again.
+service confirms access again. Once access returns, opening `Permissions`
+keeps the accounts the service just confirmed and shows current grants.
 
 On Android, the directory, search and open service share the same account
 list. Keep accounts newest first as the directory and service details load,

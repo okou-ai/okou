@@ -490,6 +490,30 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
     }
 
     @Test
+    fun openingPermissionsKeepsAccountsVerifiedAfterAnOverviewDenial() =
+        withSingleThreadMainModel { fixture, model ->
+            // The saved checkpoint predates Calendar. A fresh service read confirms both accounts.
+            fixture.service.directory.install(initial)
+            fixture.rejectOverviewStatus = 403
+            model.setOpen(true)
+            model.await { it.connected.failure == ConnectorReadFailure.Unavailable }
+
+            fixture.setFirewallGrant(CONNECTOR_CALENDAR, OTHER_CONNECTOR_ENDPOINTS, "deny")
+            model.select(calendarTarget)
+            val verified = model.await { it.detail.data != null && it.accounts.data?.size == 2 }
+            model.showPermissions()
+            val permissions = model.await {
+                it.permissionGrants.data != null || it.selectedAccountContent.isNullOrEmpty()
+            }
+            assertEquals(verified.accounts.data, permissions.selectedAccountContent)
+            assertEquals(
+                ConnectorFirewallPolicy.Deny,
+                permissions.permissionGrants.data?.get(OTHER_CONNECTOR_ENDPOINTS)?.policy,
+            )
+            assertTrue(permissions.canEditPermissions)
+        }
+
+    @Test
     fun restoresAccountsAndReplaysPermissionResetIndependently() = runBlocking {
         val directory = ConnectorDirectory { accountsSince, permissionsSince ->
             assertEquals(2L, accountsSince)

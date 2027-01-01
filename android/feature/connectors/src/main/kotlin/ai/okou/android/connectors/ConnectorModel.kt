@@ -86,14 +86,14 @@ class ConnectorModel(
 
     internal fun directoryChanged() {
         if (!authorized()) return
-        val saved = service.directory.currentAccounts?.overview()
+        val saved = service.directory.current?.overview()
         val state = mutableState.value
         val directory = state.accountDirectory
         val overview = directory.overview
         val confirmed = overview.isConfirmed
         // A sync denial also withdraws independent builtin reads. An older successful
         // sync must not replace the services still visible after an overview denial.
-        val cleared = service.directory.current == null
+        val cleared = !service.directory.hasCheckpoint
         if (cleared || (saved != null && overview.failure != ConnectorReadFailure.Unavailable)) {
             if (cleared) clearRecentServiceAccountsExcept { it is ConnectorTarget.Custom }
             val custom = directory.services.filterKeys { it is ConnectorTarget.Custom }
@@ -139,8 +139,7 @@ class ConnectorModel(
             recentServices.keys.toList().filterTo(mutableSetOf()) {
                 recentServices.getFresh(it)?.accountsConfirmedAt.isFreshMemorySnapshot()
             }
-        val saved =
-            if (!denied && authorized()) service.directory.currentAccounts?.overview() else null
+        val saved = if (!denied && authorized()) service.directory.current?.overview() else null
         val target = directory.target
         val rows = saved.orEmpty().filterKeys { it !in directory.denied }.toMutableMap()
         for (key in fresh) {

@@ -37,14 +37,15 @@ internal class ConnectorDirectory(
     private val revision = MutableStateFlow(0L)
     private var loadedRevision = 0L
     private var saved: ConnectorSyncPage? = null
-    val current
-        get() = saved?.takeIf { loadedRevision == revision.value }
-
-    // Directory slugs fetch branding only. A denied account read invalidates the
-    // checkpoint for account display until a later sync confirms membership.
     private val accountRejection = MutableStateFlow<Any?>(null)
-    val currentAccounts
-        get() = current?.takeIf { accountRejection.value == null }
+
+    // A rejected checkpoint can still advance the sync cursor. Neither accounts nor
+    // permissions may use its membership until a sync started after the denial succeeds.
+    val hasCheckpoint: Boolean
+        get() = saved != null && loadedRevision == revision.value
+
+    val current
+        get() = if (hasCheckpoint && accountRejection.value == null) saved else null
 
     fun rejectAccounts() {
         accountRejection.value = Any()
@@ -144,20 +145,12 @@ internal class ConnectorDirectory(
         if (pending?.isActive != true) pending = CompletableDeferred()
     }
 
-    suspend fun accountSnapshot(): ConnectorSyncPage? {
-        pending?.await()
-        return currentAccounts
-    }
-
     suspend fun snapshot(): ConnectorSyncPage? {
         pending?.await()
         return current
     }
 
-    suspend fun requireAccountSnapshot(): ConnectorSyncPage =
-        accountSnapshot() ?: read(null, null).applyingTo(null)
-
-    private suspend fun requireSnapshot(): ConnectorSyncPage =
+    suspend fun requireSnapshot(): ConnectorSyncPage =
         snapshot() ?: read(null, null).applyingTo(null)
 
     fun install(snapshot: ConnectorSyncPage?): Boolean {
