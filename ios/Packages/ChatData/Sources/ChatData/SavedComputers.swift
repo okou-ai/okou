@@ -5,6 +5,7 @@ public struct SavedComputer: Codable, Identifiable, Equatable, Sendable {
   public let id: UUID
   public let displayName: String
   public let osVersion: String
+  public let hostKind: ChatRemoteDevice.Connection.Kind?
 }
 
 struct ComputerCheckpoint: Codable, Sendable {
@@ -26,7 +27,8 @@ struct ComputerCheckpoint: Codable, Sendable {
 
   var computers: [SavedComputer] {
     rows.values.sorted {
-      $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
+      let names = $0.displayName.localizedStandardCompare($1.displayName)
+      return names == .orderedSame ? $0.id.uuidString < $1.id.uuidString : names == .orderedAscending
     }
   }
 

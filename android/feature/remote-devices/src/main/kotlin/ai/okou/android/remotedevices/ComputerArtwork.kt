@@ -29,7 +29,11 @@ private const val COMPUTER_SETUP_PICTURE_RATIO = 720f / 440f
  * status beside it say which device it is.
  */
 @Composable
-internal fun ComputerPicture(device: RemoteDeviceItem, width: Dp, modifier: Modifier = Modifier) {
+internal fun ComputerPicture(
+    device: ComputerCatalogItem,
+    width: Dp,
+    modifier: Modifier = Modifier,
+) {
     Image(
         painterResource(device.picture()),
         contentDescription = null,
@@ -62,13 +66,13 @@ internal fun ComputerSetupPicture(linux: Boolean, modifier: Modifier = Modifier)
 }
 
 @DrawableRes
-fun RemoteDeviceItem.picture(): Int =
+fun ComputerCatalogItem.picture(): Int =
     when {
         isAndroidHost -> R.drawable.okou_computer_phone
         sharedWithMe -> R.drawable.okou_computer_display
-        software?.product == RemoteDeviceSoftwareProduct.DESKTOP ->
+        product == RemoteDeviceSoftwareProduct.DESKTOP ->
             if (displayName.contains("mac mini", ignoreCase = true)) R.drawable.okou_computer_mini
             else R.drawable.okou_computer_mac
-        software?.product == RemoteDeviceSoftwareProduct.NODE -> R.drawable.okou_computer_server
+        product == RemoteDeviceSoftwareProduct.NODE -> R.drawable.okou_computer_server
         else -> R.drawable.okou_computer_display
     }

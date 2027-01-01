@@ -71,8 +71,8 @@ internal fun PhoneLink?.allowsGrants(device: RemoteDeviceItem): Boolean =
                 this != PhoneLink.ReadFailed &&
                 this != PhoneLink.Corrupt))
 
-private fun RemoteDeviceItem.isOwnedPhone(id: String?): Boolean =
-    this.id == id && canManage && isAndroidHost
+private fun ComputerCatalogItem.isOwnedPhone(id: String?): Boolean =
+    this.id == id && !sharedWithMe && isAndroidHost
 
-internal fun RemoteDeviceItem.routeId(link: PhoneLink?): String =
+internal fun ComputerCatalogItem.routeId(link: PhoneLink?): String =
     if (isOwnedPhone(link?.linkedId)) ThisPhoneId else id

@@ -3,17 +3,21 @@ package ai.okou.android.connectors
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
 import ai.okou.android.ConnectorApiFixture
+import ai.okou.android.FixtureCustomConnector
 import ai.okou.android.api.generated.connectors.ConnectorSyncPage
 import ai.okou.android.api.generated.connectors.ConnectorSyncPageAccounts
 import ai.okou.android.api.generated.connectors.ConnectorSyncPageAccountsUpsertsItem
 import ai.okou.android.api.generated.connectors.ConnectorSyncPagePermissions
 import ai.okou.android.api.generated.connectors.ConnectorSyncPagePermissionsUpsertsItem
 import ai.okou.android.api.generated.connectors.ConnectorSyncPagePermissionsUpsertsItemAction
+import ai.okou.android.state.ConnectorDirectoryScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -71,9 +75,79 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
             model.setOpen(true)
             val gitlab = ConnectorTarget.Builtin("gitlab")
             assertEquals(2, model.uiState.value.connected.data?.get(gitlab)?.accounts?.size)
+            val catalog =
+                model.uiState.value.connectorCatalog(ConnectorDirectoryScope.Connected, null, "")
+            assertTrue(catalog.pending)
+            assertNull(catalog.sections)
             fixture.service.directory.install(null)
             model.directoryChanged()
             assertTrue(model.uiState.value.connected.data.isNullOrEmpty())
+        }
+
+    @Test
+    fun savedAccountsKeepTheDiscoveredNameAndIconUntilOverviewArrives() =
+        withSingleThreadMainModel { fixture, model ->
+            val row =
+                initial.accounts.upserts
+                    .first()
+                    .copy(
+                        id = CONNECTOR_CALENDAR_SECONDARY,
+                        connectorSlug = CONNECTOR_CALENDAR,
+                    )
+            fixture.service.directory.install(
+                initial.copy(accounts = initial.accounts.copy(upserts = listOf(row))),
+            )
+            withLatch({ fixture.overviewReplyGate = it }) { gate ->
+                model.setOpen(true)
+                val saved = model.await {
+                    it.browse.data != null && it.customConnectors.data != null
+                }
+                val catalog = saved.connectorCatalog(ConnectorDirectoryScope.All, null, "")
+                assertTrue(catalog.pending)
+                val sections = checkNotNull(catalog.sections)
+                val calendar = sections.connected.single()
+                assertEquals("Google Calendar", calendar.name)
+                assertNotNull(calendar.icon)
+                assertFalse(sections.discover.any { it.slug == CONNECTOR_CALENDAR })
+                gate.countDown()
+                val live = model.await { it.connected.confirmedAt != null }
+                assertEquals(
+                    calendar,
+                    live
+                        .connectorCatalog(ConnectorDirectoryScope.All, null, "")
+                        .sections
+                        ?.connected
+                        ?.single(),
+                )
+            }
+        }
+
+    @Test
+    fun emptyBuiltinSnapshotWaitsForCustomMembershipBeforeShowingEmptyOrUnconnected() =
+        withSingleThreadMainModel { fixture, model ->
+            val id = "10339436-aeed-463a-ad85-8d7a39b54aeb"
+            fixture.clearAccounts()
+            fixture.addCustomConnector(FixtureCustomConnector(id, "_acme", "Acme"))
+            fixture.addCustomAccount("f76c160f-97b6-4e52-a2bb-026924f254b8", id)
+            fixture.service.directory.install(
+                initial.copy(accounts = initial.accounts.copy(upserts = emptyList())),
+            )
+            withLatch({ fixture.overviewReplyGate = it }) { gate ->
+                model.setOpen(true)
+                val saved = model.await {
+                    it.browse.data != null && it.customConnectors.data != null
+                }
+                val connected = saved.connectorCatalog(ConnectorDirectoryScope.Connected, null, "")
+                assertTrue(connected.pending)
+                assertNull(connected.sections)
+                val all = saved.connectorCatalog(ConnectorDirectoryScope.All, null, "")
+                assertFalse(checkNotNull(all.sections).containsTarget(ConnectorTarget.Custom(id)))
+                gate.countDown()
+                val live = model.await { it.connected.confirmedAt != null }
+                val complete = live.connectorCatalog(ConnectorDirectoryScope.Connected, null, "")
+                assertFalse(complete.pending)
+                assertEquals("Acme", complete.sections?.connected?.single()?.name)
+            }
         }
 
     @Test

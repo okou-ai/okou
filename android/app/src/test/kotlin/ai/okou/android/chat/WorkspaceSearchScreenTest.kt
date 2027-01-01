@@ -3,6 +3,9 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.artifacts.*
 import ai.okou.android.connectors.ConnectorEntry
+import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
+import ai.okou.android.remotedevices.RemoteDeviceReadFailure
+import ai.okou.android.remotedevices.SavedComputer
 import ai.okou.android.runWithManualClock
 import ai.okou.android.state.*
 import androidx.compose.foundation.layout.*
@@ -214,6 +217,44 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
 }
 
 internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
+    @Test
+    fun allSearchShowsSavedComputersInDirectoryOrderWithoutEnablingNavigation() {
+        val ten = SavedComputer("ten", "Lab 10")
+        val two = SavedComputer("two", "Lab 2")
+        val state =
+            RemoteDeviceDirectoryUiState(
+                savedComputers = listOf(ten, SavedComputer("other", "Office"), two),
+                directoryRefreshing = true,
+            )
+        val results = state.searchCatalog("lab")
+        assertEquals(
+            ready(
+                listOf(SearchComputerHit(two), SearchComputerHit(ten)),
+                refresh = SearchRefresh.Reading,
+            ),
+            results,
+        )
+        assertEquals(SearchRead.Loading, state.searchCatalog("Missing"))
+        setSearchContent(
+            ChatSearchState("lab"),
+            computerResults = results,
+            onOpenComputer = { error("Saved titles cannot open a computer") },
+        )
+        text("Lab 2").assertIsDisplayed()
+        clickableText("Lab 2").assertDoesNotExist()
+        val finished = state.copy(directoryRefreshing = false)
+        assertEquals(
+            ready<SearchComputerHit>(),
+            finished.copy(devices = emptyList()).searchCatalog("lab"),
+        )
+        assertEquals(
+            SearchRead.AccessLost,
+            finished
+                .copy(directoryFailure = RemoteDeviceReadFailure.Unavailable)
+                .searchCatalog("lab"),
+        )
+    }
+
     @Test
     fun sameQueryShowsAllChatMatchesOnlyInTheChatsTab() {
         val chats = (1..3).map { confirmedChat("chat-$it", "Launch chat $it") }

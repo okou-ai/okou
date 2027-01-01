@@ -85,7 +85,7 @@ class ConnectorModel(
             val custom = existing.data.orEmpty().filterKeys { it is ConnectorTarget.Custom }
             val builtins =
                 saved.orEmpty().mapValues { (key, entry) ->
-                    entry.copy(entry = existing.data?.get(key)?.entry ?: entry.entry)
+                    entry.copy(entry = existing.data?.get(key)?.entry)
                 }
             state.copy(
                 connected =
@@ -1757,7 +1757,7 @@ class ConnectorModel(
                 state.connected.data?.let { overview ->
                     val existing = overview[target]
                     if (existing == null) overview
-                    else overview + (target to existing.copy(entry = existing.entry.withMode()))
+                    else overview + (target to existing.copy(entry = existing.entry?.withMode()))
                 }
             state.copy(
                 customConnectors = state.customConnectors.copy(data = updatedCustom),

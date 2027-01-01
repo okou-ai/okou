@@ -23,6 +23,15 @@ session access, breaking ties by name in natural numeric order.
   on return and reflect changes to links, presence and permissions. Check live
   presence only for owned devices while the directory or detail is in use. Show
   last seen for an unreachable device without disturbing others.
+- While refreshing, show authorized saved devices in the same cards and order
+  as the directory, using available names, host types and recent access. Keep
+  the status line pending and wait for live data before offering remote actions,
+  access details or presence. A confirmed response replaces all saved rows,
+  including when empty. Remove saved rows on access loss.
+- On Android, match the linked phone by its owned host ID. Show it once under
+  `This phone` and keep other phones with the same name. Include saved name
+  matches in `All` search and wait for the directory before showing totals,
+  no matches or an empty shared list.
 - When empty, show `Connect your first computer`,
   `View your desktop, use a terminal or let your agent work on your computer.`
   and a primary `Connect a computer` button.

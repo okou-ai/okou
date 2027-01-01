@@ -3,6 +3,7 @@ package ai.okou.android.remotedevices
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.SyncFrontierStore
 import ai.okou.android.api.generated.SyncFrontierStreamAction
+import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemConnectionsItemKind as HostKind
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceSyncPage
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceSyncPageUpsertsItem
 import ai.okou.android.cache.WorkspaceSnapshot
@@ -77,8 +78,18 @@ class SavedComputers(
             deletes = deletes,
         )
 
-    private fun RemoteDeviceSyncPage.titles() = upserts.map {
-        SavedComputer(it.id, it.displayName, it.osVersion)
+    private fun RemoteDeviceSyncPage.titles() = upserts.map { row ->
+        when (row.hostKind) {
+            HostKind.ANDROID -> SavedComputer(row.id, row.displayName, isAndroidHost = true)
+            HostKind.DESKTOP ->
+                SavedComputer(
+                    row.id,
+                    row.displayName,
+                    product = RemoteDeviceSoftwareProduct.DESKTOP,
+                )
+            HostKind.STANDALONE ->
+                SavedComputer(row.id, row.displayName, product = RemoteDeviceSoftwareProduct.NODE)
+        }
     }
 
     private suspend fun load() =

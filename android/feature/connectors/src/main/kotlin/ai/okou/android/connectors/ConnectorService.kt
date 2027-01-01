@@ -444,7 +444,8 @@ data class ConnectorMemberPolicy(
 )
 
 data class ConnectedService(
-    val entry: ConnectorEntry,
+    // Account sync carries no branding. Discovery or the member overview supplies it.
+    val entry: ConnectorEntry?,
     val accounts: List<ConnectorSavedAccount>,
 )
 
@@ -1833,7 +1834,7 @@ internal fun ConnectorSyncPage.overview(): Map<ConnectorTarget, ConnectedService
         .map { (slug, rows) ->
             ConnectorTarget.Builtin(slug) to
                 ConnectedService(
-                    ConnectorEntry(slug, slug, "", null, null, null),
+                    null,
                     rows
                         .sortedWith(
                             compareByDescending<

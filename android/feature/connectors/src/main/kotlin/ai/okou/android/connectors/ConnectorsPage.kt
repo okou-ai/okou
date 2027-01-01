@@ -310,7 +310,7 @@ fun ConnectorDetailHost(
                             val catalog = state.builtinCatalogEntry(selected, filter)
                             val connected = state.visibleConnected?.get(selected)?.entry
                             if (connectedOnly && connected != null) {
-                                catalog?.copy(icon = connected.icon) ?: connected
+                                catalog?.withOverviewIcon(connected) ?: connected
                             } else catalog ?: connected
                         }
                         is ConnectorTarget.Custom ->
@@ -668,7 +668,7 @@ fun ConnectorCatalogBody(
     val connectedOnly = scope == ConnectorDirectoryScope.Connected
     val customOnly = scope == ConnectorDirectoryScope.Custom
     val recommended = scope == ConnectorDirectoryScope.All && filter == null
-    val connected = directory.connected.data
+    val connected = directory.connected.data.takeUnless { directory.awaitingOverview }
     val customData = directory.customConnectors.data
     val needsCustom = directory.needsCustomConnectors(scope, category)
     val filtered = directory.directoryMatchesRead(scope, filter)
@@ -1051,6 +1051,13 @@ fun ConnectorCatalogBody(
     }
 }
 
+// The saved stream covers built-in accounts only. Custom membership needs the overview.
+private val ConnectorUiState.awaitingOverview: Boolean
+    get() = connected.confirmedAt == null && connected.failure == null
+
+private fun ConnectorEntry.withOverviewIcon(overview: ConnectorEntry?): ConnectorEntry =
+    if (overview?.icon == null) this else copy(icon = overview.icon)
+
 // Categories contain only built-in services. Custom accounts cannot change a category result.
 private fun ConnectorUiState.needsCustomConnectors(
     scope: ConnectorDirectoryScope,
@@ -1082,10 +1089,10 @@ fun ConnectorUiState.connectorCatalog(
     val category = filter?.category
     val customList = userCustomConnectors
     val filtered = directoryMatchesRead(scope, filter)
+    val needsOverview = scope != ConnectorDirectoryScope.Custom || !customList.isNullOrEmpty()
     val reads =
         buildList<ConnectorRead<*>> {
-            if (scope != ConnectorDirectoryScope.Custom || !customList.isNullOrEmpty())
-                add(connected)
+            if (needsOverview) add(connected)
             if (needsCustomConnectors(scope, category)) add(customConnectors)
             if (filtered != null) add(filtered)
             else if (scope == ConnectorDirectoryScope.All) add(browse)
@@ -1095,8 +1102,9 @@ fun ConnectorUiState.connectorCatalog(
         matches =
             if (pending && !includePartial) null
             else connectorDirectorySections(this, scope, category, filtered, query, customList),
-        hasAllData = reads.all { it.data != null },
-        pending = pending,
+        hasAllData =
+            reads.all { it.data != null } && (!needsOverview || connected.confirmedAt != null),
+        pending = pending || (needsOverview && awaitingOverview),
         failure = reads.mapNotNull { it.failure }.maxOrNull(),
         startedAt = reads.mapNotNull { it.startedAt }.maxByOrNull { it.elapsedNow() },
     )
@@ -1112,7 +1120,7 @@ private fun connectorDirectorySections(
 ): ConnectorCatalogSections? {
     val connected = state.connected.data
     if (scope == ConnectorDirectoryScope.Custom) {
-        if (customList == null) return null
+        if (customList == null || (customList.isNotEmpty() && state.awaitingOverview)) return null
         val rows =
             customList
                 .map(CustomConnectorDefinition::toConnectorEntry)
@@ -1130,56 +1138,35 @@ private fun connectorDirectorySections(
     val recommended = scope == ConnectorDirectoryScope.All && filtered == null
     val catalogRead = filtered ?: state.browse
     val serviceEntries = catalogRead.data?.entries
-    if (connectedOnly) {
-        if (connected == null) return null
-        if (filtered != null && serviceEntries == null) return null
-        val bySlug = serviceEntries.orEmpty().associateBy { it.slug }
-        val connectedRows =
-            state.visibleConnected
-                .orEmpty()
-                .mapNotNull { (target, service) ->
-                    val entry =
-                        when (target) {
-                            is ConnectorTarget.Builtin ->
-                                bySlug[target.slug]?.copy(icon = service.entry.icon)
-                                    ?: if (filtered != null) return@mapNotNull null
-                                    else service.entry
-                            is ConnectorTarget.Custom ->
-                                if (category != null) return@mapNotNull null else service.entry
-                        }
-                    if (matchesConnectedConnector(state, target, entry, query)) entry else null
-                }
-                .sortedWith(compareBy { it.name.lowercase(Locale.ROOT) })
-        return ConnectorCatalogSections(connected = connectedRows, discover = emptyList())
-    }
+    if (connectedOnly && (connected == null || (filtered != null && serviceEntries == null)))
+        return null
     val bySlug = serviceEntries.orEmpty().associateBy { it.slug }
-    val serverKeywordMatch = filtered != null && category == null
+    val serverKeywordMatch = !connectedOnly && filtered != null && category == null
     val connectedRows =
         state.visibleConnected
-            ?.mapNotNull { (target, service) ->
+            .orEmpty()
+            .mapNotNull { (target, service) ->
                 val entry =
                     when (target) {
                         is ConnectorTarget.Builtin ->
-                            bySlug[target.slug]?.copy(icon = service.entry.icon)
-                                ?: if (category != null) return@mapNotNull null else service.entry
-                        is ConnectorTarget.Custom ->
-                            if (category != null) return@mapNotNull null else service.entry
-                    }
+                            bySlug[target.slug]?.withOverviewIcon(service.entry)
+                                ?: if (category != null || connectedOnly && filtered != null) null
+                                else service.entry
+                        is ConnectorTarget.Custom -> if (category != null) null else service.entry
+                    } ?: return@mapNotNull null
                 val matched =
-                    when (target) {
-                        is ConnectorTarget.Builtin ->
-                            (serverKeywordMatch && target.slug in bySlug) ||
-                                matchesConnectedConnector(state, target, entry, query)
-                        is ConnectorTarget.Custom ->
-                            matchesConnectedConnector(state, target, entry, query)
-                    }
-                if (matched) entry else null
+                    (serverKeywordMatch &&
+                        target is ConnectorTarget.Builtin &&
+                        target.slug in bySlug) ||
+                        matchesConnectedConnector(state, target, entry, query)
+                entry.takeIf { matched }
             }
-            ?.sortedWith(compareBy { it.name.lowercase(Locale.ROOT) })
-            .orEmpty()
+            .sortedWith(compareBy { it.name.lowercase(Locale.ROOT) })
+    if (connectedOnly)
+        return ConnectorCatalogSections(connected = connectedRows, discover = emptyList())
     val connectedTargets = connectedRows.mapTo(mutableSetOf()) { it.target }
     val unconnectedCustom =
-        if (category != null) emptyList()
+        if (category != null || state.awaitingOverview) emptyList()
         else
             customList
                 .orEmpty()

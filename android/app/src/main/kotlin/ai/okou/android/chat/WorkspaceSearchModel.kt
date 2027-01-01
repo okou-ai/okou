@@ -18,6 +18,7 @@ import ai.okou.android.connectors.ConnectorSavedAccount
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.markContentReadStart
+import ai.okou.android.remotedevices.ComputerCatalogItem
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
 import ai.okou.android.remotedevices.RemoteDeviceHostPresence
 import ai.okou.android.remotedevices.RemoteDeviceItem
@@ -152,7 +153,7 @@ internal fun ConnectorUiState.searchCatalog(
 }
 
 internal data class SearchComputerHit(
-    val device: RemoteDeviceItem,
+    val device: ComputerCatalogItem,
     val presence: RemoteDeviceHostPresence? = null,
 ) {
     val id: String
@@ -179,7 +180,7 @@ internal fun RemoteDeviceDirectoryUiState.searchCatalog(
         (sections.mine + sections.shared).map { device ->
             SearchComputerHit(
                 device = device,
-                presence = if (device.sharedWithMe) null else presenceFor(device),
+                presence = (device as? RemoteDeviceItem)?.let(::presenceFor),
             )
         }
     return SearchRead.Ready(
@@ -188,6 +189,7 @@ internal fun RemoteDeviceDirectoryUiState.searchCatalog(
             when {
                 directoryRefreshing -> SearchRefresh.Reading
                 directoryFailure != null -> SearchRefresh.Failed
+                devices == null -> SearchRefresh.Reading
                 else -> SearchRefresh.Idle
             },
     )

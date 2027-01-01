@@ -26,6 +26,11 @@ target or saved account identifiers. Use the shared
 [section headings](../shared/components.md#list-rows-and-segmented-lists) and
 `+ New` header action. Disable creation while unavailable or already creating.
 
+Saved built-in accounts can appear as soon as the service catalog supplies
+their display names and icons. Keep the service slug out of the title. Wait
+for the account overview before placing a custom service in an unconnected
+group or concluding that the workspace has no connected accounts.
+
 Combine scope with `Any category` and sorted built-in categories in the
 [secondary filter](../shared/components.md#search-bars-and-filters). Selecting
 `Custom` clears category. Choosing a category there returns to `All`.

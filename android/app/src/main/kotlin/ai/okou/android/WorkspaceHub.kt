@@ -210,6 +210,8 @@ internal fun WorkspaceHubPane(
                 )
             remember(
                 displayed.devices,
+                displayed.savedComputers,
+                displayed.recentAccess,
                 displayed.directoryRefreshing,
                 displayed.directoryFailure,
                 displayed.presenceByHostId,

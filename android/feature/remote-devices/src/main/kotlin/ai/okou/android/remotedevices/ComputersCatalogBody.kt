@@ -47,7 +47,6 @@ import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.state.ComputersDirectoryScope
-import ai.okou.android.visibleSearchRows
 import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchEmptyBottomPadding
 import android.icu.text.Collator
@@ -139,7 +138,7 @@ fun computerRowKey(id: String): String = "computer:$id"
 data class ActiveCloudChat(val id: String, val title: String)
 
 data class ComputersCatalogSections(
-    val mine: List<RemoteDeviceItem>,
+    val mine: List<ComputerCatalogItem>,
     val shared: List<RemoteDeviceItem>,
 ) {
     val isEmpty: Boolean
@@ -160,18 +159,22 @@ fun computersCatalogSections(
     scope: ComputersDirectoryScope,
     query: String,
 ): ComputersCatalogSections? {
-    val devices = state.devices ?: return null
+    if (state.directoryFailure == RemoteDeviceReadFailure.Unavailable) return null
+    val devices = state.devices
     val order =
-        compareByDescending<RemoteDeviceItem> { state.recentAccess[it.id] }
-            .thenByDescending { it.lastAccessedAt }
+        compareByDescending<ComputerCatalogItem> { state.recentAccess[it.id] }
+            .thenByDescending { (it as? RemoteDeviceItem)?.lastAccessedAt }
             .thenComparator { a, b -> computerNames.compare(a.displayName, b.displayName) }
             .thenBy { it.id }
     val mine =
         if (scope == ComputersDirectoryScope.SharedWithMe) emptyList()
-        else devices.filter { !it.sharedWithMe && it.matchesSearch(query) }
+        else
+            (devices ?: state.savedComputers).filter { !it.sharedWithMe && it.matchesSearch(query) }
+    // Personal titles alone cannot confirm an empty search or a shared directory.
+    if (devices == null && mine.isEmpty()) return null
     val shared =
         if (scope == ComputersDirectoryScope.Mine) emptyList()
-        else devices.filter { it.sharedWithMe && it.matchesSearch(query) }
+        else devices.orEmpty().filter { it.sharedWithMe && it.matchesSearch(query) }
     return ComputersCatalogSections(
         mine = mine.sortedWith(order),
         shared = shared.sortedWith(order),
@@ -181,7 +184,7 @@ fun computersCatalogSections(
 internal data class ComputersCatalogPlan(
     val preparingPhone: Boolean,
     val showPhone: Boolean,
-    val matchedPhone: RemoteDeviceItem?,
+    val matchedPhone: ComputerCatalogItem?,
     val remoteSections: ComputersCatalogSections?,
 )
 
@@ -194,10 +197,12 @@ internal fun planComputersCatalog(
     val phoneEligible = link != null && showConnect
     val preparingPhone = phoneEligible && link == PhoneLink.Loading
     val showPhone = phoneEligible && link != PhoneLink.Loading
-    val matchedPhone = link?.deviceIn(directory)
+    val matchedPhone = sections?.mine?.firstOrNull { it.routeId(link) == ThisPhoneId }
     val remoteSections =
         if (showPhone && sections != null && matchedPhone != null) {
-            sections.copy(mine = sections.mine.filterNot { it.id == matchedPhone.id })
+            sections.copy(mine = sections.mine.filterNot { it.id == matchedPhone.id }).takeUnless {
+                directory.devices == null && it.isEmpty
+            }
         } else {
             sections
         }
@@ -258,17 +263,14 @@ fun rememberComputersCatalogState(
     hasPendingInput: Boolean,
 ): RemoteDeviceDirectoryUiState {
     if (state.directoryFailure == RemoteDeviceReadFailure.Unavailable) return state
-    val displayed =
-        key(scope, query) {
-            retainSearchResultsWhileComposing(state.devices, hasPendingInput)
-        }
-    if (displayed === state.devices) return state
+    val displayed = key(scope, query) { retainSearchResultsWhileComposing(state, hasPendingInput) }
+    if (displayed === state) return state
     return remember(displayed, state) {
-        val devices =
-            state.devices?.let { current ->
-                displayed?.visibleSearchRows(current) { it.id }
-            }
-        state.copy(devices = devices)
+        val visible = (state.devices ?: state.savedComputers).mapTo(mutableSetOf()) { it.id }
+        state.copy(
+            devices = state.devices?.let { displayed.devices?.filter { row -> row.id in visible } },
+            savedComputers = displayed.savedComputers.filter { it.id in visible },
+        )
     }
 }
 
@@ -309,7 +311,14 @@ fun ComputersCatalogBody(
     var browserUnavailable by remember(scope, query) { mutableStateOf<FeedbackReceipt<Int>?>(null) }
     val directory = rememberComputersCatalogState(state, scope, query, hasPendingInput)
     val sections =
-        remember(directory.devices, directory.recentAccess, scope, query) {
+        remember(
+            directory.devices,
+            directory.savedComputers,
+            directory.directoryFailure,
+            directory.recentAccess,
+            scope,
+            query,
+        ) {
             computersCatalogSections(directory, scope, query)
         }
     val showCloudCard = scope == ComputersDirectoryScope.All && query.isEmpty()
@@ -326,32 +335,13 @@ fun ComputersCatalogBody(
             showConnect = showConnect,
         )
     val remoteSections = plan.remoteSections
-    val saved =
-        remember(
-            directory.savedComputers,
-            remoteSections,
-            scope,
-            query,
-            directory.directoryFailure,
-        ) {
-            if (
-                remoteSections != null ||
-                    scope == ComputersDirectoryScope.SharedWithMe ||
-                    directory.directoryFailure == RemoteDeviceReadFailure.Unavailable
-            )
-                emptyList()
-            else
-                directory.savedComputers.filter {
-                    it.displayName.contains(query, ignoreCase = true)
-                }
-        }
     val connect: () -> Unit = { model?.openComputerSetup() }
     val visibleDevices =
         remember(plan.showPhone, plan.matchedPhone, remoteSections) {
-            buildList {
-                if (plan.showPhone) plan.matchedPhone?.let(::add)
+            buildList<RemoteDeviceItem> {
+                if (plan.showPhone) (plan.matchedPhone as? RemoteDeviceItem)?.let(::add)
                 if (remoteSections != null) {
-                    addAll(remoteSections.mine)
+                    remoteSections.mine.filterIsInstanceTo(this)
                     addAll(remoteSections.shared)
                 }
             }
@@ -439,7 +429,6 @@ fun ComputersCatalogBody(
                 !plan.showPhone &&
                 !plan.preparingPhone &&
                 remoteSections == null &&
-                saved.isEmpty() &&
                 directory.directoryFailure != null &&
                 !directory.directoryRefreshing
         ) {
@@ -477,7 +466,7 @@ fun ComputersCatalogBody(
                     )
                     .testTag(rowKey)
             @Composable
-            fun rowModifier(device: RemoteDeviceItem): Modifier =
+            fun rowModifier(device: ComputerCatalogItem): Modifier =
                 focusableRowModifier(computerRowKey(device.routeId(link))) {
                     rowStillPresent(device.id)
                 }
@@ -534,26 +523,6 @@ fun ComputersCatalogBody(
                             )
                         }
                     }
-                    if (saved.isNotEmpty()) {
-                        item(key = "saved-computers-heading") {
-                            WorkspaceSearchGroupHeading(
-                                stringResource(R.string.computers_scope_mine),
-                                Modifier.padding(horizontal = 16.dp),
-                                topPadding = OkouSpace.sm,
-                            )
-                        }
-                        items(saved, key = { "saved-computer-${it.id}" }) { row ->
-                            OkouListItem(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                supportingContent = { Text(row.osVersion) },
-                                trailingContent = {
-                                    Text(stringResource(R.string.computers_status_unavailable))
-                                },
-                            ) {
-                                Text(row.displayName)
-                            }
-                        }
-                    }
                     when {
                         remoteSections == null &&
                             directory.directoryFailure != null &&
@@ -566,7 +535,6 @@ fun ComputersCatalogBody(
                                 )
                             }
                         }
-                        remoteSections == null && saved.isNotEmpty() -> Unit
                         remoteSections == null -> {
                             // Its room is held before it shows: were the cloud card first in the
                             // list, the list would stay on it as the computers arrive above.
@@ -1239,7 +1207,7 @@ private fun ComputersSectionHeading(
  */
 @Composable
 private fun ComputerCard(
-    device: RemoteDeviceItem,
+    device: ComputerCatalogItem,
     state: RemoteDeviceDirectoryUiState,
     onOpenSession: ((ComputerMode) -> Unit)?,
     now: Instant,
@@ -1253,18 +1221,20 @@ private fun ComputerCard(
     showLocalSuffix: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
-    val presence = state.presenceFor(device)
+    val live = device as? RemoteDeviceItem
+    val presence = live?.let(state::presenceFor)
     val status =
         when {
-            localState == null -> remoteDeviceStatusLine(device, presence, dates)
+            localState == null -> live?.let { remoteDeviceStatusLine(it, presence, dates) }
             device.id == ThisPhoneId &&
                 localState.link.linkedId == null &&
                 localState.status == AndroidNodeHostStatus.Idle ->
                 stringResource(R.string.phone_entry)
             else -> stringResource(localState.status.phoneLabel())
         }
-    val access = remoteDeviceActiveAccessText(device, now, dates)
-    val updating = state.isUpdating(device)
+    val access = live?.let { remoteDeviceActiveAccessText(it, now, dates) }
+    val updating = live != null && state.isUpdating(live)
+    val interactive = live != null || localState != null
     OkouInsetGroup(
         modifier,
         color =
@@ -1280,7 +1250,10 @@ private fun ComputerCard(
                 rowModifier
                     .fillMaxWidth()
                     .clip(MaterialTheme.shapes.small)
-                    .clickable(role = Role.Button, onClick = onOpen)
+                    .then(
+                        if (interactive) Modifier.clickable(role = Role.Button, onClick = onOpen)
+                        else Modifier,
+                    )
                     .semantics(mergeDescendants = true) { if (selected) this.selected = true }
                     .heightIn(min = OkouControl.minimumTarget),
                 horizontalArrangement = Arrangement.spacedBy(OkouSpace.md),
@@ -1305,7 +1278,7 @@ private fun ComputerCard(
                             dotColor =
                                 when {
                                     localState == null ->
-                                        remoteDeviceStatusDotColor(device, presence)
+                                        live?.let { remoteDeviceStatusDotColor(it, presence) }
                                     device.id == ThisPhoneId && localState.link.linkedId == null ->
                                         null
                                     else -> localState.dotColor()
@@ -1314,7 +1287,10 @@ private fun ComputerCard(
                             color = colors.onSurfaceVariant,
                         )
                     }
-                    if (updating || state.hasAvailableUpdate(device)) {
+                    if (live == null && localState == null && state.directoryRefreshing) {
+                        OkouSkeletonBlock(Modifier.width(80.dp).height(14.dp))
+                    }
+                    if (live != null && (updating || state.hasAvailableUpdate(live))) {
                         Text(
                             stringResource(
                                 if (updating) R.string.computers_updating
@@ -1325,10 +1301,10 @@ private fun ComputerCard(
                         )
                     }
                 }
-                OkouRowChevron()
+                if (interactive) OkouRowChevron() else Spacer(Modifier.width(OkouIconSize.inline))
             }
-            if (onOpenSession != null) {
-                ComputerSessionActions(device, state, onOpenSession, enabled = sessionsEnabled)
+            if (live != null && onOpenSession != null) {
+                ComputerSessionActions(live, state, onOpenSession, enabled = sessionsEnabled)
             }
             if (access != null) {
                 Row(

@@ -301,7 +301,12 @@ internal class SavedComputersTest {
         assertNull(ui.devices)
         assertEquals(old, cache.read(serializer))
         runStep { last.complete(unchanged.copy(throughSeq = 3, deletes = listOf("old"))) }
-        assertEquals(listOf(SavedComputer("studio", "Office", "macOS")), ui.savedComputers)
+        assertEquals(
+            listOf(
+                SavedComputer("studio", "Office", product = RemoteDeviceSoftwareProduct.DESKTOP),
+            ),
+            ui.savedComputers,
+        )
         assertEquals("Office", ui.myDevices.single().displayName)
         assertEquals("host", ui.myDevices.single().connections.single().id)
         assertEquals(initial.copy(throughSeq = 3, upserts = listOf(office)), cache.read(serializer))

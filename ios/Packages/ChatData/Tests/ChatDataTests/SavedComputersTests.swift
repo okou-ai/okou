@@ -4,7 +4,14 @@ import XCTest
 
 @MainActor
 final class SavedComputersTests: XCTestCase {
-  func testRestoresOnlySavedTitlesAndRequiresFreshAccessAfterRestart() async throws {
+  func testLegacyTitleWithoutHostKindStillDecodes() throws {
+    let old = #"{"id":"CC625AD1-C7D3-45F9-91F2-37B767A020AA","displayName":"Studio","osVersion":"macOS"}"#
+    let saved = try JSONDecoder().decode(SavedComputer.self, from: Data(old.utf8))
+    XCTAssertEqual(saved.displayName, "Studio")
+    XCTAssertNil(saved.hostKind)
+  }
+
+  func testRestoresDisplayMetadataAndRequiresFreshAccessAfterRestart() async throws {
     let directory = CacheTestDirectory(owner: self)
     let id = UUID().uuidString
     let shared = UUID().uuidString
@@ -16,7 +23,8 @@ final class SavedComputersTests: XCTestCase {
         return .init(
           body: """
             {"userId":"\(owner)","orgId":"\(workspace)","reset":true,"throughSeq":2,"more":false,
-            "upserts":[{"id":"\(id)","displayName":"Studio","osVersion":"macOS 15"}],"deletes":[],
+            "upserts":[{"id":"\(id)","displayName":"Studio","osVersion":"macOS 15",
+            "hostKind":"desktop"}],"deletes":[],
             "live":{"owned":[{"id":"\(id)","connections":[{"id":"\(id)","kind":"desktop"}]}],
             "shared":[{"id":"\(shared)","displayName":"Lab","connections":[],"sharedWithMe":true}]}}
             """)
@@ -39,11 +47,12 @@ final class SavedComputersTests: XCTestCase {
     let first = try await directory.open(api).refreshComputers { _ in }
     XCTAssertEqual(first?.map(\.displayName), ["Lab", "Studio"])
     XCTAssertEqual(first?.last?.connections.first?.displayName, "Studio")
-    var titles: [[String]] = []
+    var snapshots: [[SavedComputer]] = []
     let removed = try await directory.open(api).refreshComputers {
-      titles.append($0.map(\.displayName))
+      snapshots.append($0)
     }
-    XCTAssertEqual(titles, [["Studio"], []])
+    XCTAssertEqual(snapshots.map { $0.map(\.displayName) }, [["Studio"], []])
+    XCTAssertEqual(snapshots.first?.first?.hostKind, .desktop)
     XCTAssertEqual(removed, [])
     let empty = try await directory.open(api).refreshComputers { XCTAssertTrue($0.isEmpty) }
     XCTAssertEqual(empty, [])
