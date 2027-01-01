@@ -263,6 +263,68 @@ internal class ConnectorDirectorySyncTest {
     }
 
     @Test
+    fun twoWritesShareAnUnchangedRefreshAfterTheOldReadFails() = runTest {
+        val folder = temporary.newFolder()
+        val cache = cache(folder)
+        cache.write(serializer, initial)
+        val checkpoint = folder.resolve("connectors.json")
+        // Give the file a distinct timestamp so an identical rewrite is observable.
+        assertTrue(checkpoint.setLastModified(1_000L))
+        val stale = CompletableDeferred<ConnectorSyncPage>()
+        val followUp = CompletableDeferred<ConnectorSyncPage>()
+        val directory = start(cache) { if (reads.size == 1) stale.await() else followUp.await() }
+        runCurrent()
+
+        val readers =
+            List(2) {
+                directory.invalidate()
+                async(start = CoroutineStart.UNDISPATCHED) { directory.snapshot() }
+            }
+        stale.completeExceptionally(httpError(500))
+        runCurrent()
+        assertTrue(readers.none { it.isCompleted })
+        assertEquals(500, (failures.single() as ApiFailure.Http).status)
+
+        followUp.complete(
+            initial.copy(
+                accounts = initial.accounts.copy(reset = false),
+                permissions = initial.permissions.copy(reset = false),
+            ),
+        )
+        runCurrent()
+        assertTrue(readers.all { it.isCompleted })
+        assertEquals(listOf(initial, initial), readers.awaitAll())
+        assertEquals(listOf(2L to 7L, 2L to 7L), reads)
+        assertEquals(listOf(initial), published)
+        assertEquals(1_000L, checkpoint.lastModified())
+    }
+
+    @Test
+    fun aWriteCannotSupersedeAccessLoss() = runTest {
+        val cache = cache()
+        cache.write(serializer, initial)
+        val stale = CompletableDeferred<ConnectorSyncPage>()
+        val recovery = CompletableDeferred<ConnectorSyncPage>()
+        val directory = start(cache) { if (reads.size == 1) stale.await() else recovery.await() }
+        runCurrent()
+        directory.invalidate()
+        val waiting = async(start = CoroutineStart.UNDISPATCHED) { directory.snapshot() }
+        val denial = httpError(403)
+        stale.completeExceptionally(denial)
+        runCurrent()
+        assertTrue(waiting.isCompleted)
+        assertNull(waiting.await())
+        assertNull(cache.read(serializer))
+        assertEquals(listOf(initial, null), published)
+        assertSame(denial, failures.single())
+        assertEquals(listOf(2L to 7L, null to null), reads)
+
+        recovery.complete(initial)
+        runCurrent()
+        assertEquals(initial, directory.snapshot())
+    }
+
+    @Test
     fun transientFailureReleasesWaitingReadersAndResyncRecovers() = runTest {
         val cache = cache()
         val directory =

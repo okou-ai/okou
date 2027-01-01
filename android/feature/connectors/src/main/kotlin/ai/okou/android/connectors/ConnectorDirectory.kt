@@ -89,25 +89,31 @@ internal class ConnectorDirectory(
                 .collect {
                     if (!foreground.value || !authorized()) return@collect
                     val readRevision = revision.value
+                    fun isCurrentRead() = revision.value == readRevision
+
+                    val snapshot: ConnectorSyncPage
                     try {
-                        val snapshot = refresh(userId, workspaceId, authorized) ?: return@collect
-                        onChanged()
-                        persist(snapshot)
+                        snapshot =
+                            refresh(userId, workspaceId) { authorized() && isCurrentRead() }
+                                ?: return@collect
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {
                         currentCoroutineContext().ensureActive()
                         if (!authorized()) return@collect
+                        // Access loss applies even if a write superseded this read.
                         if (error is ApiFailure.Http && error.status in setOf(401, 403, 404)) {
                             if (install(null)) onChanged()
                             persist(null)
                             if (error.status == 404 || !authorized()) return@collect
-                        } else if (revision.value == readRevision) {
-                            // Readers after a write are waiting for the follow-up request.
+                        } else if (isCurrentRead()) {
                             pending?.completeExceptionally(error)
                         }
                         onFailure(error)
+                        return@collect
                     }
+                    onChanged()
+                    persist(snapshot)
                 }
         }
     }
@@ -138,18 +144,15 @@ internal class ConnectorDirectory(
     suspend fun refresh(
         userId: String,
         orgId: String,
-        authorized: () -> Boolean,
+        canInstall: () -> Boolean,
     ): ConnectorSyncPage? {
         val base = saved
-        val start = revision.value
         val result = read(base?.accounts?.throughSeq, base?.permissions?.throughSeq)
         currentCoroutineContext().ensureActive()
-        if (!authorized()) return null
+        if (!canInstall()) return null
         require(result.userId == userId && result.orgId == orgId)
         val next = result.applyingTo(base)
-        if (revision.value != start) return null
-        install(next)
-        return next.takeUnless { it == base }
+        return if (install(next)) next else null
     }
 
     suspend fun policies(slug: String): Map<String, ConnectorMemberPolicy>? {
