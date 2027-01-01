@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.157.0](https://github.com/okou-ai/okou/compare/ios-v0.156.6...ios-v0.157.0) (2027-01-01)
+
+
+### Features
+
+* unify global event sourcing sync frontier across clients ([#62053](https://github.com/okou-ai/okou/issues/62053)) ([86fba54](https://github.com/okou-ai/okou/commit/86fba54776b878e7df471e1f25a10ab0ef5a6c74))
+
 ## [0.156.6](https://github.com/okou-ai/okou/compare/ios-v0.156.5...ios-v0.156.6) (2027-01-01)
 
 

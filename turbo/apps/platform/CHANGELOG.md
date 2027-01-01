@@ -15,6 +15,25 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.25.0](https://github.com/okou-ai/okou/compare/app-v1.24.0...app-v1.25.0) (2027-01-01)
+
+
+### Features
+
+* **app:** redesign cloud browser panel and unify right-panel controls ([#62066](https://github.com/okou-ai/okou/issues/62066)) ([df3810d](https://github.com/okou-ai/okou/commit/df3810d3d4740ba1266acbd91590f812edf6d5a0))
+* **app:** redesign cloud browser panel and unify right-panel controls ([#62066](https://github.com/okou-ai/okou/issues/62066)) ([96c9821](https://github.com/okou-ai/okou/commit/96c9821db3eb4199d29e86d9eca88fa68ad0aaa8))
+* unify agent session terminology across app, api, and cli ([#62068](https://github.com/okou-ai/okou/issues/62068)) ([ab4d6d2](https://github.com/okou-ai/okou/commit/ab4d6d2a49109dda1db19f667e088d08fea7fcd5))
+* unify global event sourcing sync frontier across clients ([#62053](https://github.com/okou-ai/okou/issues/62053)) ([86fba54](https://github.com/okou-ai/okou/commit/86fba54776b878e7df471e1f25a10ab0ef5a6c74))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.5.0
+    * @okouai/core bumped to 8.1083.8
+    * @okouai/ui bumped to 1.43.0
+
 ## [1.24.0](https://github.com/okou-ai/okou/compare/app-v1.23.4...app-v1.24.0) (2027-01-01)
 
 

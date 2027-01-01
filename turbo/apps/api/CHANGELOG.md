@@ -12,6 +12,24 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [4.6.0](https://github.com/okou-ai/okou/compare/api-v4.5.9...api-v4.6.0) (2027-01-01)
+
+
+### Features
+
+* unify agent session terminology across app, api, and cli ([#62068](https://github.com/okou-ai/okou/issues/62068)) ([ab4d6d2](https://github.com/okou-ai/okou/commit/ab4d6d2a49109dda1db19f667e088d08fea7fcd5))
+* unify global event sourcing sync frontier across clients ([#62053](https://github.com/okou-ai/okou/issues/62053)) ([86fba54](https://github.com/okou-ai/okou/commit/86fba54776b878e7df471e1f25a10ab0ef5a6c74))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.5.0
+    * @okouai/core bumped to 8.1083.8
+    * @okouai/db bumped to 3.66.20
+    * @okouai/pi-agent-runtime bumped to 1.59.137
+
 ## [4.5.9](https://github.com/okou-ai/okou/compare/api-v4.5.8...api-v4.5.9) (2027-01-01)
 
 
