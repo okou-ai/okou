@@ -150,6 +150,56 @@ class MarkdownSummaryTest {
     }
 
     @Test
+    fun multipleWrappersInOneCodeSpanCannotChangeSectionPairing() {
+        val next = "<details><summary>Next</summary>OK</details>"
+        for (example in
+            listOf(
+                "`</summary> or <details>`",
+                "``</summary>\nor <details>``",
+                "`<details>\nor </summary>`",
+                "`</summary> or \\<details>`",
+                "`</summary> or \\</details>\ncontinued`",
+            )) {
+            val source = "<details><summary><b>Use</b> $example here\nKeep\n</details>\n$next"
+            val blocks = markdownBlocks(source, foldSections = true)
+            val buttons =
+                blocks.filterIsInstance<MarkdownBlock.Paragraph>().filter { it.disclosure != null }
+            assertEquals(source, listOf("Next"), buttons.map { it.text.text })
+            assertTrue(source, blocks.markdownFindPassages().any { "Keep" in it.text })
+        }
+    }
+
+    @Test
+    fun anInlineWrapperExampleKeepsThePrecedingHtmlLiteral() {
+        val html = "<kbd>\n![Example](image.png)\n</kbd>"
+        val source =
+            "<details><summary>Demo\n$html\n    Use `</summary> or <details>` here\n\n" +
+                "Keep\n</details>\n<details><summary>Next</summary>OK</details>"
+        val document = parseHistoryMarkdownDocument(source)
+        assertEquals(html, (document.firstChild.next as HtmlBlock).literal)
+        assertTrue(document.markdownImages().none())
+        val blocks = markdownBlocks(source, foldSections = true)
+        assertTrue(
+            blocks.markdownFindPassages().any { it.text == "Use </summary> or <details> here" },
+        )
+        val buttons =
+            blocks.filterIsInstance<MarkdownBlock.Paragraph>().filter { it.disclosure != null }
+        assertEquals("Next", buttons.single().text.text)
+    }
+
+    @Test
+    fun codeAfterACompactSectionCannotCompleteABacktickInItsTitle() {
+        val source = "<details><summary>Key `</summary>**Ready**</details>\nUse `here`"
+        val blocks = markdownBlocks(source, foldSections = true)
+        val title = blocks.first() as MarkdownBlock.Paragraph
+        assertEquals(MarkdownDisclosure(false, 1), title.disclosure)
+        assertEquals(
+            listOf("Key `", "Ready", "Use here"),
+            blocks.markdownFindPassages().map { it.text },
+        )
+    }
+
+    @Test
     fun aCodeBlockAfterABlankLineCannotEndTheTitle() {
         val source = "<details>\n<summary>Example\n\n    </summary>\nVisible\n</details>"
         val blocks = markdownBlocks(source, foldSections = true)

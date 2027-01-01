@@ -12,7 +12,6 @@ import org.commonmark.node.Text
 import org.commonmark.parser.beta.InlineContentParser
 import org.commonmark.parser.beta.InlineContentParserFactory
 import org.commonmark.parser.beta.ParsedInline
-import org.commonmark.text.Characters
 import org.jsoup.nodes.Entities
 
 internal class SummaryText(value: String) : Text(value)
@@ -46,43 +45,34 @@ private class LiteralBackticks : InlineContentParserFactory {
     }
 }
 
-// A code span can close after the apparent end of the title. For a rejected
-// prefix, finish just the current line since a backtick can invalidate a fence.
-private fun String.recordTitleCode(
+// A code span can close after the apparent end of the title. Only code
+// starting in the candidate can affect its interpretation.
+private fun DisclosureBoundaries.inspectTitleCode(
     start: Int,
     end: Int,
     closed: Boolean,
     literals: LiteralBackticks?,
-    boundaries: DisclosureBoundaries,
 ): Boolean {
-    val limit =
-        if (closed) disclosureTag.find(this, end)?.range?.first ?: length
-        else Characters.findLineBreak(this, end).let { if (it < 0) length else it }
     val summaryEnd = end - start
-    val document = parseDisclosureParagraph(substring(start, limit), literals, summaryEnd)
-    var inlineMarkup = false
-    var hasBlock = false
-    fun recordBlock(node: Node) {
-        val span = node.sourceSpans.first()
-        if (span.inputIndex >= summaryEnd) return
-        boundaries.recordTitleCodeBlock(start, span)
-        hasBlock = true
+    val document = parseDisclosureParagraph(titleParagraph(start, end), literals, summaryEnd)
+    var found = false
+    fun record(node: Node) {
+        if (node.sourceSpans.first().inputIndex >= summaryEnd) return
+        recordTitleCode(start, node, closed)
+        found = true
     }
     document.accept(
         object : AbstractVisitor() {
             override fun visit(node: Code) {
-                if (!closed || '<' !in node.literal) return
-                if (node.sourceSpans.first().inputIndex < summaryEnd) inlineMarkup = true
+                if ('<' in node.literal) record(node)
             }
 
-            override fun visit(node: FencedCodeBlock) = recordBlock(node)
+            override fun visit(node: FencedCodeBlock) = record(node)
 
-            override fun visit(node: IndentedCodeBlock) = recordBlock(node)
+            override fun visit(node: IndentedCodeBlock) = record(node)
         },
     )
-    // An inline span needs the original paragraph context, including its indentation.
-    if (inlineMarkup && !hasBlock) boundaries.keepTitleInline(start, end)
-    return inlineMarkup || hasBlock
+    return found
 }
 
 // Read just the inert HTML allowed inside the button. A Markdown inline parser would also
@@ -167,7 +157,7 @@ internal fun String.readSummary(
         }
     }
     val hasCodeMarkup =
-        mayContainCode && recordTitleCode(start.range.first, offset, closed, literals, boundaries)
+        mayContainCode && boundaries.inspectTitleCode(start.range.first, offset, closed, literals)
     if (!closed || hasCodeMarkup) return null
     space?.unlink()
     return SummaryLabel(root, text.toString(), offset)
