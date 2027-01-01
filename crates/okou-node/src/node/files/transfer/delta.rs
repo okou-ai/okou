@@ -8,12 +8,12 @@ use aws_lc_rs::digest::{Context, SHA256, digest as sha256_digest};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
-use super::{TransferError, Upload, block, frame, native, stream::Receipt};
+use super::{TransferError, block, frame, stream::Receipt};
 use crate::node::files::{self, Error};
 
 /// Files smaller than 4 KiB use whole-file SHA-256 reuse when `source_size == basis_size`;
 /// files at least 4 KiB use rolling block signatures (plus whole-file SHA-256 on same size).
-pub(super) const MIN_DELTA_BYTES: u64 = 4096;
+pub const MIN_DELTA_BYTES: u64 = 4096;
 const MIN_BLOCK_SIZE: usize = 1024;
 const MAX_NORMAL_BLOCK_SIZE: usize = 128 * 1024;
 const MAX_BLOCK_SIZE: usize = 4 * 1024 * 1024;
@@ -27,7 +27,7 @@ const SIG_HEADER_BYTES: usize = 16; // u64 basis_size + u32 block_size + u32 blo
 /// disjoint from `Receipt::Failure` (`b'{'`) and `"committed"` (`b'"'`) JSON frames.
 pub(super) const MAX_SIG_FRAME: usize = 2 * 1024 * 1024 + 512 * 1024;
 /// Upper bound for the uncompressed payload of a packed `<= 8 MiB` reuse batch.
-pub(super) const MAX_PACKED_REUSE_RAW: usize = (block::MAX_BYTES as usize) + 1024 * 1024;
+pub(super) const MAX_PACKED_REUSE_RAW: usize = block::MAX_BYTES as usize + 1024 * 1024;
 const TARGET_DELTA_CHUNK: usize = 1024 * 1024;
 const MAX_DELTA_RAW_CHUNK: usize = TARGET_DELTA_CHUNK + 64 * 1024;
 const MAX_LITERAL_OP: usize = TARGET_DELTA_CHUNK;
@@ -87,7 +87,7 @@ fn blocks_sig_raw_size(basis_size: u64, with_digest: bool) -> Option<u64> {
 /// Adaptive cost gate:
 /// - `< MIN_DELTA_BYTES`: allow whole-file hash reuse when `source_size == basis_size` (including `0 B`).
 /// - `>= MIN_DELTA_BYTES`: require `basis_size >= MIN_DELTA_BYTES` and signature overhead below 25% of source.
-pub(super) fn eligible(source_size: u64, basis_size: u64) -> bool {
+pub fn eligible(source_size: u64, basis_size: u64) -> bool {
     if source_size < MIN_DELTA_BYTES {
         return source_size == basis_size;
     }
@@ -342,7 +342,7 @@ struct BlockSig {
 }
 
 #[derive(Clone)]
-pub(super) struct BlockTable {
+pub struct BlockTable {
     basis_size: u64,
     block_size: usize,
     full_blocks: usize,
@@ -381,7 +381,7 @@ impl BlockTable {
 }
 
 #[derive(Clone)]
-pub(super) enum Signature {
+pub enum Signature {
     Missing,
     WholeHash {
         basis_size: u16,
@@ -391,7 +391,7 @@ pub(super) enum Signature {
 }
 
 impl Signature {
-    pub(super) fn missing() -> Self {
+    pub fn missing() -> Self {
         Self::Missing
     }
 
@@ -429,7 +429,7 @@ impl Signature {
         }
     }
 
-    pub(super) fn is_eligible_for(&self, source_size: u64) -> bool {
+    pub fn is_eligible_for(&self, source_size: u64) -> bool {
         match self {
             Self::Missing => true,
             Self::WholeHash { basis_size, .. } => {
@@ -442,7 +442,7 @@ impl Signature {
         }
     }
 
-    pub(super) fn from_slice(
+    pub fn from_slice(
         data: &[u8],
         include_whole_digest: bool,
         cancelled: &CancellationToken,
@@ -455,7 +455,7 @@ impl Signature {
             });
         }
         if basis_size < MIN_DELTA_BYTES {
-            native::check_active(cancelled)?;
+            files::check_active(cancelled)?;
             let size = u16::try_from(basis_size)
                 .map_err(|_| Error::Internal("Whole-hash signature size overflow".into()))?;
             return Ok(Self::WholeHash {
@@ -471,7 +471,7 @@ impl Signature {
         let mut blocks = Vec::with_capacity(total);
         let mut whole_ctx = include_whole_digest.then(|| Context::new(&SHA256));
         for chunk in data.chunks(bs) {
-            native::check_active(cancelled)?;
+            files::check_active(cancelled)?;
             if let Some(ctx) = &mut whole_ctx {
                 ctx.update(chunk);
             }
@@ -490,7 +490,7 @@ impl Signature {
         }))
     }
 
-    pub(super) fn from_reader(
+    pub fn from_reader(
         reader: &mut impl Read,
         basis_size: u64,
         include_whole_digest: bool,
@@ -503,7 +503,7 @@ impl Signature {
             });
         }
         if basis_size < MIN_DELTA_BYTES {
-            native::check_active(cancelled)?;
+            files::check_active(cancelled)?;
             let size = u16::try_from(basis_size)
                 .map_err(|_| Error::Internal("Whole-hash signature size overflow".into()))?;
             let mut buf = [0u8; MIN_DELTA_BYTES as usize];
@@ -526,7 +526,7 @@ impl Signature {
         let mut buf = vec![0u8; bs];
         let mut whole_ctx = include_whole_digest.then(|| Context::new(&SHA256));
         for _ in 0..full_blocks {
-            native::check_active(cancelled)?;
+            files::check_active(cancelled)?;
             reader.read_exact(&mut buf)?;
             if let Some(ctx) = &mut whole_ctx {
                 ctx.update(&buf);
@@ -537,7 +537,7 @@ impl Signature {
             });
         }
         if tail_len > 0 {
-            native::check_active(cancelled)?;
+            files::check_active(cancelled)?;
             let tail = buf
                 .get_mut(..tail_len)
                 .ok_or_else(|| Error::Internal("Tail signature buffer unavailable".into()))?;
@@ -560,7 +560,7 @@ impl Signature {
         }))
     }
 
-    pub(super) fn encode_into(&self, out: &mut Vec<u8>) {
+    pub fn encode_into(&self, out: &mut Vec<u8>) {
         match self {
             Self::Missing => {
                 out.push(SIG_MISSING);
@@ -594,7 +594,7 @@ impl Signature {
         }
     }
 
-    pub(super) fn decode_from(input: &mut &[u8]) -> files::Result<Self> {
+    pub fn decode_from(input: &mut &[u8]) -> files::Result<Self> {
         let tag = take_bytes(input, SIG_TAG_BYTES)?
             .first()
             .copied()
@@ -686,7 +686,7 @@ impl Signature {
     }
 }
 
-pub(super) fn take_bytes<'a>(input: &mut &'a [u8], len: usize) -> files::Result<&'a [u8]> {
+pub fn take_bytes<'a>(input: &mut &'a [u8], len: usize) -> files::Result<&'a [u8]> {
     let (head, rest) = input
         .split_at_checked(len)
         .ok_or(Error::BadRequest("Truncated delta frame"))?;
@@ -717,7 +717,7 @@ fn read_u64_be(slice: &[u8], offset: usize) -> files::Result<u64> {
 /// Write one length-prefixed signature frame (`[frame_len: u32][raw_len: u32][wire]`).
 /// Because `raw_len <= MAX_SIG_FRAME (0x0028_0000)`, the body's first byte is
 /// always `0x00`, keeping it disjoint from JSON frames (`b'{'` and `b'"'`).
-pub(super) async fn write_signature_frame(
+pub async fn write_signature_frame(
     writer: &mut (impl AsyncWrite + Unpin),
     raw: &[u8],
     compressor: &mut Option<zstd::bulk::Compressor<'static>>,
@@ -829,7 +829,7 @@ pub(super) async fn read_signature_frame_or_receipt(
 }
 
 /// Read one signature frame or a `Receipt::Failure` JSON frame sent by the receiver.
-pub(super) async fn read_signature_frame(
+pub async fn read_signature_frame(
     reader: &mut (impl AsyncRead + Unpin),
     decompressor: &mut Option<zstd::bulk::Decompressor<'static>>,
 ) -> Result<Vec<u8>, TransferError> {
@@ -842,8 +842,110 @@ pub(super) async fn read_signature_frame(
     }
 }
 
+pub async fn read_packed_reuse_wire(
+    reader: &mut (impl AsyncRead + Unpin),
+    decoder: &mut block::Decoder,
+) -> Result<(usize, usize), TransferError> {
+    let raw_len = reader.read_u32().await? as usize;
+    let wire_len = reader.read_u32().await? as usize;
+    if raw_len == 0 || raw_len > MAX_PACKED_REUSE_RAW || wire_len == 0 || wire_len > raw_len {
+        return Err(Error::BadRequest("Invalid packed reuse batch length").into());
+    }
+    decoder
+        .read_wire(reader, wire_len, MAX_PACKED_REUSE_RAW)
+        .await?;
+    Ok((raw_len, wire_len))
+}
+
+pub enum Packed<'a> {
+    Unchanged,
+    Delta {
+        ops: &'a [u8],
+        digest: [u8; DIGEST_LEN],
+    },
+    Literal(&'a [u8]),
+}
+
+pub fn parse_packed<'a>(
+    cursor: &mut &'a [u8],
+    sig: &Signature,
+    size: u64,
+) -> files::Result<Packed<'a>> {
+    let len = usize::try_from(size).map_err(|_| Error::BadRequest("Invalid target file size"))?;
+    let tag = take_bytes(cursor, 1)?
+        .first()
+        .copied()
+        .ok_or(Error::BadRequest("Truncated packed reuse tag"))?;
+    match tag {
+        PACKED_UNCHANGED if sig.whole_digest().is_some() && sig.basis_size() == size => {
+            Ok(Packed::Unchanged)
+        }
+        PACKED_UNCHANGED => Err(Error::BadRequest(
+            "Unexpected unchanged tag without matching basis digest",
+        )),
+        PACKED_DELTA if sig.is_blocks() => {
+            let op_len = read_u32_be(take_bytes(cursor, 4)?, 0)? as usize;
+            let ops = take_bytes(cursor, op_len)?;
+            let digest = take_bytes(cursor, DIGEST_LEN)?
+                .try_into()
+                .map_err(|_| Error::BadRequest("Truncated delta digest"))?;
+            Ok(Packed::Delta { ops, digest })
+        }
+        PACKED_DELTA => Err(Error::BadRequest(
+            "Unexpected packed delta for non-block signature",
+        )),
+        PACKED_LITERAL if !sig.is_blocks() => Ok(Packed::Literal(take_bytes(cursor, len)?)),
+        PACKED_LITERAL => Err(Error::BadRequest(
+            "Unexpected packed literal for block signature",
+        )),
+        _ => Err(Error::BadRequest("Unknown packed reuse entry tag")),
+    }
+}
+
+/// Native senders hash the source while waiting for signatures. Sequential
+/// providers can leave the digest unset and hash only when reuse is possible.
+pub fn encode_packed(
+    src: &[u8],
+    sig: Signature,
+    source_digest: Option<[u8; DIGEST_LEN]>,
+    delta_scratch: &mut DeltaScratch,
+    out: &mut Vec<u8>,
+) -> Result<(), TransferError> {
+    let len = src.len();
+    if !matches!(sig, Signature::Missing) {
+        let digest = source_digest.unwrap_or_else(|| sha256_bytes(src));
+        if sig.matches_whole(len as u64, &digest) {
+            block::reserve_bounded(out, 1, MAX_PACKED_REUSE_RAW);
+            out.push(PACKED_UNCHANGED);
+            return Ok(());
+        }
+        if sig.is_blocks() {
+            // Worst-case literal framing for `len <= 8 MiB` adds at most
+            // 1 (tag) + 4 (op_len) + 5 * ceil(len / 1 MiB) + 32 (digest) <= 77 bytes.
+            block::reserve_bounded(out, len.saturating_add(128), MAX_PACKED_REUSE_RAW);
+            out.push(PACKED_DELTA);
+            let len_offset = out.len();
+            out.extend_from_slice(&0u32.to_be_bytes());
+            let ops_start = out.len();
+            encode_slice_ops_into(src, sig, delta_scratch, out);
+            let ops_len = (out.len() - ops_start) as u32;
+            let len_slot = out.get_mut(len_offset..ops_start).ok_or_else(|| {
+                TransferError::Io(io::Error::other("Packed reuse batch header unavailable"))
+            })?;
+            len_slot.copy_from_slice(&ops_len.to_be_bytes());
+            out.extend_from_slice(&digest);
+            return Ok(());
+        }
+    }
+
+    block::reserve_bounded(out, 1 + len, MAX_PACKED_REUSE_RAW);
+    out.push(PACKED_LITERAL);
+    out.extend_from_slice(src);
+    Ok(())
+}
+
 #[derive(Default)]
-pub(super) struct DeltaScratch {
+pub struct DeltaScratch {
     bitset: Vec<u64>,
     buckets: Vec<u32>,
     next: Vec<u32>,
@@ -1195,14 +1297,14 @@ pub(super) fn encode_slice(source: &[u8], sig: Signature) -> (Vec<u8>, [u8; DIGE
 
 /// Stream a chunked Zstd-if-smaller delta stream followed by `raw_len == 0` and
 /// the 32-byte end-to-end SHA-256 digest (bounded memory for arbitrarily large files).
-pub(super) async fn send_stream(
-    file: fs::File,
+pub async fn send_stream(
+    file: impl Read + Send + 'static,
     source_size: u64,
     sig: Signature,
     writer: &mut (impl AsyncWrite + Unpin),
 ) -> Result<u64, TransferError> {
-    struct State {
-        file: fs::File,
+    struct State<R> {
+        file: R,
         remaining: u64,
         index: Option<DeltaIndex>,
         digest: Context,
@@ -1220,7 +1322,7 @@ pub(super) async fn send_stream(
         done: bool,
     }
 
-    impl State {
+    impl<R: Read> State<R> {
         fn check_active(&self) -> io::Result<()> {
             if self.cancelled.is_cancelled() {
                 return Err(io::Error::new(
@@ -1583,7 +1685,7 @@ where
 
 /// Apply delta ops directly into `out` against an in-memory basis byte slice
 /// captured during signature generation, avoiding a second file open and read.
-pub(super) fn apply_buffered_from_slice_into(
+pub fn apply_buffered_from_slice_into(
     ops: &[u8],
     sig: &Signature,
     basis_bytes: &[u8],
@@ -1605,7 +1707,7 @@ pub(super) fn apply_buffered_from_slice_into(
 /// Apply delta ops directly into `out` against a lazily opened basis file
 /// (used for `<= 8 MiB` packed tree batches). Opens the basis only if `ops`
 /// actually references a valid block range; verifies bounds, length, and SHA-256.
-pub(super) fn apply_buffered_into(
+pub fn apply_buffered_into(
     ops: &[u8],
     sig: &Signature,
     open_basis: impl FnMut() -> files::Result<fs::File>,
@@ -1649,9 +1751,21 @@ pub(super) fn apply_buffered(
     Ok((out, basis))
 }
 
-pub(super) enum StreamOutcome {
+/// A stage receives verified output in order. Only the existing basis needs seeking.
+pub trait Stage: Send {
+    fn write(&mut self, chunk: &[u8]) -> impl Future<Output = files::Result<()>> + Send;
+}
+
+#[cfg(not(target_os = "android"))]
+impl Stage for super::Upload {
+    async fn write(&mut self, chunk: &[u8]) -> files::Result<()> {
+        self.write(chunk).await
+    }
+}
+
+pub enum StreamOutcome<S> {
     Unchanged,
-    Written(Box<Upload>),
+    Written(Box<S>),
 }
 
 struct StreamBasis {
@@ -1663,7 +1777,7 @@ struct StreamBasis {
 impl StreamBasis {
     async fn copy_range(
         &mut self,
-        stage: &mut Upload,
+        stage: &mut impl Stage,
         mut digest: Context,
         offset: u64,
         mut left: u64,
@@ -1712,13 +1826,13 @@ impl StreamBasis {
     }
 }
 
-async fn ensure_stage<'a, F, Fut>(
-    stage: &'a mut Option<Upload>,
+async fn ensure_stage<'a, F, Fut, S: Stage>(
+    stage: &'a mut Option<S>,
     open_stage: &mut Option<F>,
-) -> files::Result<&'a mut Upload>
+) -> files::Result<&'a mut S>
 where
     F: FnOnce() -> Fut,
-    Fut: std::future::Future<Output = files::Result<Upload>>,
+    Fut: std::future::Future<Output = files::Result<S>>,
 {
     match stage {
         Some(upload) => Ok(upload),
@@ -1731,16 +1845,16 @@ where
     }
 }
 
-async fn materialize_stage<'a, F, Fut>(
-    stage: &'a mut Option<Upload>,
+async fn materialize_stage<'a, F, Fut, S: Stage>(
+    stage: &'a mut Option<S>,
     open_stage: &mut Option<F>,
     basis: &mut StreamBasis,
     deferred_identity: &mut u64,
     mut digest: Context,
-) -> files::Result<(&'a mut Upload, Context)>
+) -> files::Result<(&'a mut S, Context)>
 where
     F: FnOnce() -> Fut,
-    Fut: std::future::Future<Output = files::Result<Upload>>,
+    Fut: std::future::Future<Output = files::Result<S>>,
 {
     let target = ensure_stage(stage, open_stage).await?;
     if *deferred_identity > 0 {
@@ -1757,20 +1871,20 @@ where
 /// When `allow_in_place` is true and the stream is an exact contiguous identity
 /// copy of `basis` whose `whole_digest` matches the sender's final digest,
 /// returns `StreamOutcome::Unchanged` without ever opening a staging temp file.
-pub(super) async fn apply_stream<F, Fut>(
+pub async fn apply_stream<F, Fut, S: Stage>(
     io: &mut (impl AsyncRead + Unpin),
     open_stage: F,
     sig: &Signature,
     basis: Option<fs::File>,
     expected_size: u64,
     allow_in_place: bool,
-) -> files::Result<(u64, Option<fs::File>, StreamOutcome)>
+) -> files::Result<(u64, Option<fs::File>, StreamOutcome<S>)>
 where
     F: FnOnce() -> Fut,
-    Fut: std::future::Future<Output = files::Result<Upload>>,
+    Fut: std::future::Future<Output = files::Result<S>>,
 {
     let mut open_stage = Some(open_stage);
-    let mut stage: Option<Upload> = None;
+    let mut stage: Option<S> = None;
     let mut decompressor: Option<zstd::bulk::Decompressor<'static>> = None;
     let mut digest = Context::new(&SHA256);
     let mut written = 0u64;
@@ -2402,7 +2516,11 @@ mod tests {
             send_stream(src_file, base.len() as u64, sig.clone(), &mut sender_io),
             apply_stream(
                 &mut receiver_io,
-                || async { Err(Error::Internal("Stage must not be opened".into())) },
+                || async {
+                    Err::<super::super::Upload, _>(Error::Internal(
+                        "Stage must not be opened".into(),
+                    ))
+                },
                 &sig,
                 Some(basis_file),
                 base.len() as u64,
@@ -2534,7 +2652,11 @@ mod tests {
             send_bad,
             apply_stream(
                 &mut receiver_io,
-                || async { Err(Error::Internal("Stage must not be opened".into())) },
+                || async {
+                    Err::<super::super::Upload, _>(Error::Internal(
+                        "Stage must not be opened".into(),
+                    ))
+                },
                 &sig,
                 Some(basis_file),
                 base.len() as u64,

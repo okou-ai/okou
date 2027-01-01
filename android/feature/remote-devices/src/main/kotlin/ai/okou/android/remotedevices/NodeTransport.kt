@@ -76,6 +76,8 @@ internal object NodeTransport {
 
     private external fun initialize(context: Any)
 
+    external fun touchFile(path: ByteArray, expected: ByteArray, seconds: Long, nanos: Int): Int
+
     external fun moveFile(
         source: ByteArray,
         destination: ByteArray,

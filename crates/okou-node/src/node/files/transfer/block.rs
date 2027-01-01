@@ -6,14 +6,15 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 
 use crate::node::files::{self, Error};
 
-pub(super) const MAX_BYTES: u64 = 8 * 1024 * 1024;
+pub const MAX_BYTES: u64 = 8 * 1024 * 1024;
 
-pub(super) fn packed(size: u64) -> bool {
+pub fn packed(size: u64) -> bool {
     (4096..=MAX_BYTES).contains(&size)
 }
 
 // Grow a transfer-scoped scratch buffer without copying stale bytes or doubling
 // past `cap_limit` when consecutive blocks creep closer to the protocol ceiling.
+#[cfg(not(target_os = "android"))]
 pub(super) fn ensure_scratch_len(buf: &mut Vec<u8>, len: usize) {
     ensure_scratch_len_capped(buf, len, MAX_BYTES as usize);
 }
@@ -76,7 +77,7 @@ pub(super) fn compress_into(
 }
 
 #[derive(Default)]
-pub(super) struct Decoder {
+pub struct Decoder {
     wire: Vec<u8>,
     decompressor: Option<zstd::bulk::Decompressor<'static>>,
 }
@@ -96,15 +97,11 @@ impl Decoder {
         Ok(())
     }
 
-    pub(super) fn wire_slice(&self, wire_len: usize) -> Option<&[u8]> {
+    pub fn wire_slice(&self, wire_len: usize) -> Option<&[u8]> {
         self.wire.get(..wire_len)
     }
 
-    pub(super) fn decompress_wire(
-        &mut self,
-        wire_len: usize,
-        raw_len: usize,
-    ) -> io::Result<Vec<u8>> {
+    pub fn decompress_wire(&mut self, wire_len: usize, raw_len: usize) -> io::Result<Vec<u8>> {
         let Some(wire) = self.wire.get(..wire_len) else {
             return Err(io::Error::other("Wire transfer block buffer unavailable"));
         };
@@ -115,7 +112,7 @@ impl Decoder {
         decompressor.decompress(wire, raw_len)
     }
 
-    pub(super) async fn read(
+    pub async fn read(
         &mut self,
         io: &mut (impl AsyncRead + Unpin),
         expected: usize,

@@ -2,6 +2,7 @@
 //! Keep HTTP parsing and flow control in the existing node HTTP server.
 #[cfg(test)]
 mod tests;
+mod tree;
 
 use std::{io, sync::Arc};
 
@@ -51,6 +52,10 @@ struct JavaObject {
 }
 
 impl Files for JavaObject {
+    fn supports_tree(&self) -> bool {
+        true
+    }
+
     fn serve(
         &self,
         stream: IrohBiStream,
@@ -85,7 +90,8 @@ impl Files for JavaObject {
             });
             let _lifetime = CancelOnDrop(request.clone());
             // A local revocation can arrive while the peer sends no body or reads no reply.
-            let serve = http::serve_once(stream, move |req, _| handle(req, request, expires));
+            let serve =
+                http::serve_once(stream, move |req, slot| handle(req, slot, request, expires));
             job.run(serve).await.unwrap_or(Ok(()))
         })
     }
@@ -206,11 +212,20 @@ impl Operation for JavaObject {
     }
 }
 
-async fn handle(req: Request, operation: Arc<impl Operation>, expires: u64) -> Response {
+async fn handle(
+    req: Request,
+    slot: http::UpgradeSlot,
+    operation: Arc<impl Operation>,
+    expires: u64,
+) -> Response {
     if now_unix() >= expires {
         return http::error_response(StatusCode::UNAUTHORIZED, "unauthorized", "Access expired");
     }
-    files::handle(req, Saf(operation)).await
+    let saf = Saf(operation);
+    if req.method() == hyper::Method::POST && req.uri().path() == files::transfer::wire::ROUTE {
+        return saf.tree(req, slot).await;
+    }
+    files::handle(req, saf).await
 }
 
 struct Saf<T>(Arc<T>);
@@ -425,7 +440,7 @@ impl<T: Operation> Writer for Saf<T> {
 
     async fn commit(self) -> files::Result<Option<String>> {
         self.call(|file| {
-            // A final grant or destination check can return a structured conflict.
+            // Publication can return a structured destination conflict.
             let committed = apply_change(file, json!({"op": "commit"}))?;
             Ok(committed.version)
         })

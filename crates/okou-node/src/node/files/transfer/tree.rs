@@ -6,11 +6,13 @@ mod send;
 #[cfg(test)]
 mod tests;
 
+pub use super::wire::Direction;
+use super::wire::*;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::StatusCode;
 use hyper_util::rt::TokioIo;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::{
     ffi::CStr,
     fs, io,
@@ -19,7 +21,9 @@ use std::{
 };
 use tokio_util::io::{InspectReader, InspectWriter};
 
-use super::block::{self, MAX_BYTES};
+use super::block;
+#[cfg(test)]
+use super::block::MAX_BYTES;
 use super::{
     Error, FileVersion, Native, Offer, REUSE, SHA256, TransferError, delta, native, stream,
     verify_version,
@@ -32,12 +36,6 @@ use crate::node::{
     iroh::client::IrohSession,
     ticket::SCOPE_FS,
 };
-
-pub(in crate::node) const ROUTE: &str = "/v1/fs/tree";
-pub(super) const PROTOCOL: &str = "okou-tree/1";
-const MAX_ENTRIES: usize = 256;
-const MAX_WINDOW: usize = 32 * MAX_ENTRIES;
-const MAX_DEPTH: usize = 64;
 
 const MAX_POOL_FDS: usize = 512;
 #[cfg(target_os = "linux")]
@@ -307,210 +305,6 @@ fn partition_by_weight<T>(
     ranges
 }
 
-// A short array (including a split at 64 KiB), the end of the tree, or
-// MAX_WINDOW ends a window. No extra round trip or delimiter.
-fn more_frames(frame_len: usize, total: usize, open: bool) -> bool {
-    frame_len == MAX_ENTRIES && total < MAX_WINDOW && open
-}
-
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, clap::ValueEnum)]
-#[serde(rename_all = "lowercase")]
-pub enum Direction {
-    Upload,
-    Download,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Open {
-    direction: Direction,
-    path: String,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-enum Entry {
-    File(String, #[serde(with = "attributes")] Offer),
-    Directory(String, #[serde(with = "attributes")] Offer),
-    Link(String, String),
-    Leave,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-enum EntryRef<'a> {
-    File(&'a str, #[serde(with = "attributes")] Offer),
-    Directory(&'a str, #[serde(with = "attributes")] Offer),
-    Link(&'a str, &'a str),
-}
-
-// Keep one copy of the validation rules in Offer. Tree frames repeat these
-// fields thousands of times, so only the tree wire format omits their names.
-mod attributes {
-    use super::super::{Offer, Stamp};
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    pub(super) fn serialize<S: Serializer>(
-        offer: &Offer,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        let Stamp {
-            size,
-            mtime,
-            mtime_ns,
-        } = offer.stamp;
-        (size, mtime, mtime_ns, offer.mode).serialize(serializer)
-    }
-
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Offer, D::Error> {
-        let (size, mtime, mtime_ns, mode) = Deserialize::deserialize(deserializer)?;
-        Ok(Offer {
-            stamp: Stamp {
-                size,
-                mtime,
-                mtime_ns,
-            },
-            mode,
-        })
-    }
-}
-
-// The header limit applies to the decoded JSON. Allow Zstd's worst-case
-// expansion on the wire, including tiny offers and scan errors.
-struct ManifestEncoder {
-    compressor: zstd::bulk::Compressor<'static>,
-    wire: Vec<u8>,
-}
-
-impl ManifestEncoder {
-    fn new() -> io::Result<Self> {
-        Ok(Self {
-            compressor: zstd::bulk::Compressor::new(-1)?,
-            wire: Vec::with_capacity(zstd::compress_bound(MAX_HEADER_BYTES)),
-        })
-    }
-
-    fn append_framed(&mut self, json: &[u8], out: &mut Vec<u8>) -> io::Result<()> {
-        self.wire.clear();
-        let bound = zstd::compress_bound(json.len());
-        if self.wire.capacity() < bound {
-            self.wire.reserve(bound);
-        }
-        self.compressor.compress_to_buffer(json, &mut self.wire)?;
-        if self.wire.len() > zstd::compress_bound(MAX_HEADER_BYTES) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "Tunnel header too large",
-            ));
-        }
-        out.extend_from_slice(&(self.wire.len() as u32).to_be_bytes());
-        out.extend_from_slice(&self.wire);
-        Ok(())
-    }
-}
-
-struct ManifestDecoder {
-    decompressor: zstd::bulk::Decompressor<'static>,
-    wire: Vec<u8>,
-    decoded: Box<[u8]>,
-}
-
-impl ManifestDecoder {
-    fn new() -> io::Result<Self> {
-        Ok(Self {
-            decompressor: zstd::bulk::Decompressor::new()?,
-            wire: Vec::with_capacity(8 * 1024),
-            decoded: vec![0u8; MAX_HEADER_BYTES].into_boxed_slice(),
-        })
-    }
-
-    async fn read(
-        &mut self,
-        reader: &mut (impl tokio::io::AsyncRead + Unpin),
-    ) -> Result<Vec<Entry>, TransferError> {
-        use tokio::io::AsyncReadExt;
-
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Failure {
-            scan_error: String,
-        }
-
-        let len = reader.read_u32().await? as usize;
-        if len > zstd::compress_bound(MAX_HEADER_BYTES) {
-            return Err(
-                io::Error::new(io::ErrorKind::InvalidData, "Tunnel header too large").into(),
-            );
-        }
-        self.wire.resize(len, 0);
-        reader.read_exact(&mut self.wire).await?;
-        let decoded_len = self
-            .decompressor
-            .decompress_to_buffer(&self.wire, &mut *self.decoded)?;
-        let json = self
-            .decoded
-            .get(..decoded_len)
-            .ok_or_else(|| io::Error::other("Decoded manifest exceeded buffer"))?;
-        if json.trim_ascii_start().starts_with(b"{") {
-            let failure: Failure = serde_json::from_slice(json).map_err(io::Error::from)?;
-            return Err(TransferError::Rejected(failure.scan_error));
-        }
-        Ok(serde_json::from_slice(json).map_err(io::Error::from)?)
-    }
-}
-
-async fn write_manifest(
-    writer: &mut (impl tokio::io::AsyncWrite + Unpin),
-    json: &[u8],
-) -> io::Result<()> {
-    let wire = zstd::bulk::compress(json, -1)?;
-    frame::write_bytes(writer, &wire, zstd::compress_bound(MAX_HEADER_BYTES)).await
-}
-
-#[cfg(test)]
-async fn read_manifest(
-    reader: &mut (impl tokio::io::AsyncRead + Unpin),
-) -> Result<Vec<Entry>, TransferError> {
-    ManifestDecoder::new()?.read(reader).await
-}
-
-#[derive(Default, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Requests {
-    copy: Vec<usize>,
-    compare: Vec<usize>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    reuse: Vec<usize>,
-}
-
-#[derive(Deserialize)]
-#[serde(untagged, deny_unknown_fields)]
-enum ResponseFrame {
-    Requests(Requests),
-    Failure { failed: serde_json::Value },
-}
-
-// Both endpoints split the same ordered set of requested files. A single
-// large file can stream on its own. Even an all-skip window needs a commit.
-fn data_batches<T>(copies: Vec<T>, size: impl Fn(&T) -> u64) -> Vec<Vec<T>> {
-    let mut batches = Vec::new();
-    let mut current = Vec::new();
-    let mut bytes = 0u64;
-    for copy in copies {
-        let len = size(&copy);
-        if !current.is_empty() && bytes.saturating_add(len) > MAX_BYTES {
-            batches.push(std::mem::take(&mut current));
-            bytes = 0;
-        }
-        bytes += len;
-        current.push(copy);
-    }
-    batches.push(current);
-    batches
-}
-
 #[derive(Default, Debug, Serialize)]
 pub struct Stats {
     pub files: u64,
@@ -710,14 +504,13 @@ impl Drop for Activity {
 
 pub(super) async fn accept(
     host: Native<'_>,
-    bytes: &[u8],
+    open: Open,
     peer_reuse: bool,
     upgrade: UpgradeSlot,
     on_upgrade: hyper::upgrade::OnUpgrade,
 ) -> files::Result<Response> {
-    let Open { direction, path } =
-        serde_json::from_slice(bytes).map_err(|_| Error::BadRequest("Invalid tree request"))?;
-    let path = native::resolve(&host.ctx.directories, &files::target_address(path)?)?;
+    let Open { direction, path } = open;
+    let path = native::resolve(&host.ctx.directories, &path)?;
     let path = root(&path)?;
     let upload = matches!(direction, Direction::Upload);
     let mut activity = Activity {

@@ -176,12 +176,7 @@ fn pin_parent(parent: &Path) -> io::Result<fs::File> {
         .open(parent)
 }
 
-pub(super) fn check_active(cancelled: &CancellationToken) -> Result<()> {
-    if cancelled.is_cancelled() {
-        return Err(Error::PermissionDenied);
-    }
-    Ok(())
-}
+pub(super) use super::check_active;
 
 // Dropping a request detaches a blocking task, even if it is still queued.
 // Check on the worker and between steps. Once committed, always retire caches.

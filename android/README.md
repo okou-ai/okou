@@ -480,10 +480,11 @@ of regular files on rename each require an explicit request. Tree operations
 can stop after partial progress. A failure after a confirmed change
 includes `error.partial: true`. Recursive removal preserves reserved
 upload files and distinguishes a live transfer from a staging conflict.
-Recheck both grants before moves, and
-check each child's permissions during removal. Changes require a writable
-directory descriptor from Android local storage. Other locations display the
-read-only reason. The host has no shell. See the
+Check each affected selection's persisted grant once at the start of the
+request, including both selections for a move. Selection changes cancel
+affected transfers. Check each child's delete flag during recursive removal.
+Changes require a writable directory descriptor from Android local storage.
+Other locations display the read-only reason. The host has no shell. See the
 [V3 file service](../docs/node-tunnel-protocol.md#svcfs) for feature negotiation.
 
 On hardware, verify the picker, persisted grants, removal from another

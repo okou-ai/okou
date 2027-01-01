@@ -1,8 +1,8 @@
 use super::{
     Conflict, EntryRef, Error, FD_POOL, FileVersion, HeldFd, LeafArena, LeafRef, MAX_DEPTH,
-    MAX_ENTRIES, MAX_HEADER_BYTES, ManifestEncoder, Offer, Requests, ResponseFrame, Stats,
-    TransferError, VERIFY_DIRFD_THRESHOLD, block, check_name, cpu_workers, data_batches, delta,
-    files, frame, more_frames, native, open_verify_dir, partition_by_weight, stream,
+    MAX_ENTRIES, MAX_HEADER_BYTES, ManifestEncoder, Offer, Requests, Stats, TransferError,
+    VERIFY_DIRFD_THRESHOLD, block, check_name, cpu_workers, data_batches, delta, files, frame,
+    more_frames, native, open_verify_dir, partition_by_weight, read_requests, stream,
 };
 use crate::node::files::transfer::{LocalFile, Plan, Stamp, verify_version};
 use bytes::{Buf, Bytes};
@@ -758,40 +758,6 @@ impl Walk {
     }
 }
 
-impl Requests {
-    pub(super) fn decisions(self, count: usize, reuse_enabled: bool) -> files::Result<Vec<Plan>> {
-        if !reuse_enabled && !self.reuse.is_empty() {
-            return Err(Error::BadRequest("Unexpected reuse request"));
-        }
-        let mut decisions = vec![Plan::Skip; count];
-        for (indices, plan) in [
-            (self.copy, Plan::Copy),
-            (self.compare, Plan::Compare),
-            (self.reuse, Plan::Reuse),
-        ] {
-            let mut previous = None;
-            for index in indices {
-                let Some(slot) = decisions.get_mut(index) else {
-                    return Err(Error::BadRequest("Invalid tree file index"));
-                };
-                if *slot != Plan::Skip || previous.is_some_and(|last| last >= index) {
-                    return Err(Error::BadRequest("Overlapping or unordered tree requests"));
-                }
-                *slot = plan;
-                previous = Some(index);
-            }
-        }
-        Ok(decisions)
-    }
-}
-
-async fn read_requests(io: &mut (impl AsyncRead + Unpin)) -> Result<Requests, TransferError> {
-    match frame::read_json(io).await? {
-        ResponseFrame::Requests(requests) => Ok(requests),
-        ResponseFrame::Failure { failed } => Err(TransferError::Rejected(failed.to_string())),
-    }
-}
-
 async fn compare(
     io: &mut (impl AsyncRead + AsyncWrite + Unpin),
     manifest: &Window,
@@ -806,22 +772,16 @@ async fn compare(
     let count = files.clone().count();
     let decisions = requests.decisions(count, reuse_enabled)?;
     let mut hashes = Vec::new();
-    for ((item, stamp), decision) in files.clone().zip(&decisions) {
-        let plan = stamp.on_match();
-        match decision {
-            Plan::Copy | Plan::Reuse => {}
-            Plan::Skip if plan == Plan::Skip => {}
-            Plan::Compare if plan == Plan::Compare => {
-                let path = resolve_target_path(&manifest.dirs, &manifest.leaves, &item.target)?;
-                let mut source = open_source(path, item.version).await?;
-                let hash = stream::scan_while_connected(
-                    io,
-                    stream::digest(&mut source.file, source.meta.len()),
-                )
-                .await?;
-                hashes.extend_from_slice(&hash);
-            }
-            _ => return Err(Error::BadRequest("Invalid tree comparison").into()),
+    for ((item, stamp), decision) in files.zip(&decisions) {
+        if decision.needs_digest(stamp)? {
+            let path = resolve_target_path(&manifest.dirs, &manifest.leaves, &item.target)?;
+            let mut source = open_source(path, item.version).await?;
+            let hash = stream::scan_while_connected(
+                io,
+                stream::digest(&mut source.file, source.meta.len()),
+            )
+            .await?;
+            hashes.extend_from_slice(&hash);
         }
     }
     if hashes.is_empty() {
@@ -830,15 +790,9 @@ async fn compare(
     stats.comparison_batches += 1;
     io.write_all(&hashes).await?;
     io.flush().await?;
-    let checked = read_requests(io).await?.decisions(count, reuse_enabled)?;
-    if checked
-        .iter()
-        .zip(&decisions)
-        .any(|(new, old)| *new == Plan::Compare || (*old != Plan::Compare && *new != *old))
-    {
-        return Err(Error::BadRequest("Invalid tree comparison response").into());
-    }
-    Ok(checked)
+    Ok(read_requests(io)
+        .await?
+        .after_comparison(&decisions, reuse_enabled)?)
 }
 
 #[derive(Default)]
@@ -1049,39 +1003,10 @@ impl Block {
         ) -> Result<Vec<CopyItem>, TransferError> {
             let mut items = Vec::with_capacity(entries.len());
             for PackedEntry { item, src, reuse } in entries {
-                let len = src.len();
                 if let Some((sig, digest)) = reuse {
-                    if sig.matches_whole(item.version.size, &digest) {
-                        block::reserve_bounded(out, 1, delta::MAX_PACKED_REUSE_RAW);
-                        out.push(delta::PACKED_UNCHANGED);
-                    } else if sig.is_blocks() {
-                        // Worst-case literal framing for `len <= 8 MiB` adds at most
-                        // 1 (tag) + 4 (op_len) + 5 * ceil(len / 1 MiB) + 32 (digest) <= 77 bytes.
-                        block::reserve_bounded(
-                            out,
-                            len.saturating_add(128),
-                            delta::MAX_PACKED_REUSE_RAW,
-                        );
-                        out.push(delta::PACKED_DELTA);
-                        let len_offset = out.len();
-                        out.extend_from_slice(&0u32.to_be_bytes());
-                        let ops_start = out.len();
-                        delta::encode_slice_ops_into(src, sig, delta_scratch, out);
-                        let ops_len = (out.len() - ops_start) as u32;
-                        let len_slot = out.get_mut(len_offset..ops_start).ok_or_else(|| {
-                            TransferError::Io(io::Error::other(
-                                "Packed reuse batch header unavailable",
-                            ))
-                        })?;
-                        len_slot.copy_from_slice(&ops_len.to_be_bytes());
-                        out.extend_from_slice(&digest);
-                    } else {
-                        block::reserve_bounded(out, 1 + len, delta::MAX_PACKED_REUSE_RAW);
-                        out.push(delta::PACKED_LITERAL);
-                        out.extend_from_slice(src);
-                    }
+                    delta::encode_packed(src, sig, Some(digest), delta_scratch, out)?;
                 } else {
-                    block::reserve_bounded(out, len, delta::MAX_PACKED_REUSE_RAW);
+                    block::reserve_bounded(out, src.len(), delta::MAX_PACKED_REUSE_RAW);
                     out.extend_from_slice(src);
                 }
                 items.push(item);

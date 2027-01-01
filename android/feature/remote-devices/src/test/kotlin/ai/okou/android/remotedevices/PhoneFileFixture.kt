@@ -12,8 +12,13 @@ import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.DocumentsProvider
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import java.io.File
 import java.io.FileNotFoundException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -63,6 +68,8 @@ internal abstract class PhoneFileFixture {
     protected var secondName = "Projects"
     protected var onRootQuery: (() -> Unit)? = null
     protected var afterLocalListing: (MatrixCursor.(File) -> Unit)? = null
+    protected var onDirectoryClosed: (() -> Unit)? = null
+    protected var directoryLocation: (File) -> String = { it.path }
     protected var onChildCheck: ((String) -> Unit)? = null
 
     protected var childCursor: (String, Array<out String>) -> MatrixCursor = { _, columns ->
@@ -253,6 +260,61 @@ internal abstract class PhoneFileFixture {
             },
         )
         ShadowContentResolver.registerProviderInternal(providerAuthority, provider)
+    }
+
+    protected fun withWritableFolder(
+        test: suspend (File, PhoneFileSession, String) -> Unit,
+    ) = runTest {
+        val root = Files.createTempDirectory(context.cacheDir.toPath(), "projects").toFile()
+        installProvider(localRoot = root)
+        val uri = DocumentsContract.buildTreeDocumentUri(localAuthority, "r")
+        val store =
+            FolderStore(
+                PreferenceDataStoreFactory.create(scope = backgroundScope) {
+                    File(context.cacheDir, "search-writes.preferences_pb")
+                },
+            )
+        fun pin(dir: File): PhoneDirectory =
+            PhoneDirectory(
+                dir,
+                1L to (Files.getAttribute(dir.toPath(), "unix:ino") as Long),
+                AutoCloseable { onDirectoryClosed?.invoke() },
+                { directoryLocation(dir) },
+                openChild = ::pin,
+            ) { from, to, mode ->
+                if (mode is PhoneMove.Upload && mode.expectedVersion != null) {
+                    assertTrue(mode.overwrite)
+                    assertEquals("stale", mode.expectedVersion)
+                    throw FileOperationFailure(412)
+                }
+                if (mode.overwrite)
+                    Files.move(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                else Files.move(from.toPath(), to.toPath())
+                "published"
+            }
+        val phone =
+            PhoneFolders(
+                { context },
+                "search-writes",
+                StandardTestDispatcher(testScheduler),
+                pinDirectory = { _, document, _ ->
+                    val id = DocumentsContract.getDocumentId(document)
+                    assertEquals("r", id.substringBefore('/'))
+                    pin(root.resolve(id.substringAfter('/', "")))
+                },
+            ) {
+                store
+            }
+        val selection = phone.inspectSelection(uri, flags, null)
+        phone.add(selection, false)
+        val mount = selection.entry.folder.mount
+        phone.activate(Long.MAX_VALUE)
+        val session = checkNotNull(phone.session)
+        try {
+            test(root, session, mount)
+        } finally {
+            phone.deactivate()
+        }
     }
 
     protected suspend fun PhoneFolders.addReadOnly(uri: Uri): String {

@@ -1,13 +1,13 @@
 use super::{
-    Conflict, Entry, Error, FD_POOL, HeldFd, LeafArena, LeafRef, MAX_DEPTH, MAX_ENTRIES,
-    MAX_WINDOW, ManifestDecoder, Requests, Stats, TransferError, VERIFY_DIRFD_THRESHOLD,
-    WRITEBACK_GROUP, block, check_location, check_name, cpu_workers, data_batches, delta, files,
-    frame, more_frames, native, open_verify_dir, partition_by_weight, stream,
+    Conflict, Entry, Error, FD_POOL, HeldFd, LeafArena, LeafRef, MAX_DEPTH, ManifestDecoder,
+    Requests, Stats, TransferError, VERIFY_DIRFD_THRESHOLD, WRITEBACK_GROUP, block, check_location,
+    check_name, cpu_workers, data_batches, delta, files, frame, native, open_verify_dir,
+    partition_by_weight, stream,
 };
 use crate::node::files::local::FileVersion;
 use crate::node::files::native::WriteDirectory;
 use crate::node::files::transfer::{
-    Destination, FileAttributes, Offer, Plan, Stamp, Upload, can_reuse_basis, open_basis_sync,
+    Destination, ExistingFile, FileAttributes, Offer, Plan, Stamp, Upload, open_basis_sync,
     verify_version,
 };
 use bytes::Bytes;
@@ -814,7 +814,11 @@ impl Target {
         batch: &mut Prepared,
     ) -> files::Result<()> {
         let dest = dest.regular_file()?;
-        let mut decision = offer.stamp.plan(dest.existing.as_ref().map(Stamp::from));
+        let decision = Plan::for_file(
+            offer.stamp,
+            dest.existing.as_ref().map(ExistingFile::from),
+            allow_reuse,
+        );
         let index = batch.file_count;
         if decision == Plan::Skip {
             offer.validate()?;
@@ -829,12 +833,6 @@ impl Target {
             return Ok(());
         }
         let attrs = offer.attributes()?;
-        if decision == Plan::Copy
-            && allow_reuse
-            && can_reuse_basis(offer.stamp.size, dest.existing.as_ref())
-        {
-            decision = Plan::Reuse;
-        }
         batch.active_files.push(ActiveFile {
             index,
             path: dest.path,
@@ -1398,10 +1396,15 @@ impl Tree {
                             })?;
                         let stat_res =
                             statat(&parent_wd.handle, name.as_str(), AtFlags::SYMLINK_NOFOLLOW);
-                        let existing = match stat_res {
+                        let (existing, decision) = match stat_res {
                             Ok(meta) => match FileType::from_raw_mode(meta.st_mode) {
                                 FileType::RegularFile => {
-                                    if offer.stamp.plan(Some(Stamp::from(&meta))) == Plan::Skip {
+                                    let decision = Plan::for_file(
+                                        offer.stamp,
+                                        Some(ExistingFile::from(&meta)),
+                                        allow_reuse,
+                                    );
+                                    if decision == Plan::Skip {
                                         offer.validate()?;
                                         let skip_dir_idx = match top.skip_dir_idx {
                                             Some(idx) => idx,
@@ -1433,7 +1436,7 @@ impl Tree {
                                         self.record_child_name(name, entry_bytes)?;
                                         continue;
                                     }
-                                    Some(meta)
+                                    (Some(meta), decision)
                                 }
                                 FileType::Directory => {
                                     if let Some(pinned) = top.dir.initial() {
@@ -1450,7 +1453,7 @@ impl Tree {
                                     ));
                                 }
                             },
-                            Err(rustix::io::Errno::NOENT) => None,
+                            Err(rustix::io::Errno::NOENT) => (None, Plan::Copy),
                             Err(err) => {
                                 if let Some(pinned) = top.dir.initial() {
                                     check_dir_location(&top.dir.path, pinned)?;
@@ -1465,13 +1468,6 @@ impl Tree {
                         }
                         self.record_child_name(name, entry_bytes)?;
                         let attrs = offer.attributes()?;
-                        let mut decision = offer.stamp.plan(existing.as_ref().map(Stamp::from));
-                        if decision == Plan::Copy
-                            && allow_reuse
-                            && can_reuse_basis(offer.stamp.size, existing.as_ref())
-                        {
-                            decision = Plan::Reuse;
-                        }
                         if matches!(decision, Plan::Copy | Plan::Reuse) {
                             parent_dir.mark_mutated();
                         }
@@ -1755,22 +1751,6 @@ async fn prepare_packed_reuse_sigs(
     .await
 }
 
-async fn read_packed_reuse_wire(
-    reader: &mut (impl AsyncRead + Unpin),
-    decoder: &mut block::Decoder,
-) -> Result<(usize, usize), TransferError> {
-    let raw_len = reader.read_u32().await? as usize;
-    let wire_len = reader.read_u32().await? as usize;
-    if raw_len == 0 || raw_len > delta::MAX_PACKED_REUSE_RAW || wire_len == 0 || wire_len > raw_len
-    {
-        return Err(Error::BadRequest("Invalid packed reuse batch length").into());
-    }
-    decoder
-        .read_wire(reader, wire_len, delta::MAX_PACKED_REUSE_RAW)
-        .await?;
-    Ok((raw_len, wire_len))
-}
-
 enum NextBatch {
     Pending(Vec<CopyFile>),
     ReadyReuse {
@@ -1949,17 +1929,8 @@ async fn apply_packed_reuse(
                 let (sig, basis_range) = sigs_iter
                     .next()
                     .ok_or_else(|| Error::Internal("Missing batch signature".into()))?;
-                let tag = delta::take_bytes(&mut cursor, 1)?
-                    .first()
-                    .copied()
-                    .ok_or(Error::BadRequest("Truncated packed reuse tag"))?;
-                match tag {
-                    delta::PACKED_UNCHANGED => {
-                        if sig.whole_digest().is_none() || sig.basis_size() != file.size {
-                            return Err(Error::BadRequest(
-                                "Unexpected unchanged tag without matching basis digest",
-                            ));
-                        }
+                match delta::parse_packed(&mut cursor, &sig, file.size)? {
+                    delta::Packed::Unchanged => {
                         let old = file
                             .existing
                             .ok_or(Error::BadRequest("Missing reuse basis"))?;
@@ -1970,43 +1941,18 @@ async fn apply_packed_reuse(
                             ParsedEntry::HardlinkUnchanged { basis_range }
                         }
                     }
-                    delta::PACKED_DELTA => {
-                        if !sig.is_blocks() {
-                            return Err(Error::BadRequest(
-                                "Unexpected packed delta for non-block signature",
-                            ));
-                        }
-                        let op_len =
-                            delta::read_u32_be(delta::take_bytes(&mut cursor, 4)?, 0)? as usize;
-                        let delta_ops = delta::take_bytes(&mut cursor, op_len)?;
-                        let digest_slice = delta::take_bytes(&mut cursor, delta::DIGEST_LEN)?;
-                        let expected_digest: [u8; delta::DIGEST_LEN] = digest_slice
-                            .try_into()
-                            .map_err(|_| Error::BadRequest("Truncated delta digest"))?;
-                        let _ = usize::try_from(file.size)
-                            .map_err(|_| Error::BadRequest("Invalid target file size"))?;
+                    delta::Packed::Delta { ops, digest } => {
                         write_bytes += file.size;
                         ParsedEntry::Delta {
                             sig,
                             basis_range,
-                            ops: delta_ops,
-                            digest: expected_digest,
+                            ops,
+                            digest,
                         }
                     }
-                    delta::PACKED_LITERAL => {
-                        if sig.is_blocks() {
-                            return Err(Error::BadRequest(
-                                "Unexpected packed literal for block signature",
-                            ));
-                        }
-                        let len = usize::try_from(file.size)
-                            .map_err(|_| Error::BadRequest("Invalid target file size"))?;
-                        let raw = delta::take_bytes(&mut cursor, len)?;
+                    delta::Packed::Literal(raw) => {
                         write_bytes += file.size;
                         ParsedEntry::Literal(raw)
-                    }
-                    _ => {
-                        return Err(Error::BadRequest("Unknown packed reuse entry tag"));
                     }
                 }
             } else {
@@ -2075,30 +2021,13 @@ async fn apply_packed_reuse(
 
 impl Prepared {
     fn requests(&self) -> files::Result<Requests> {
-        let mut requests = Requests::default();
-        let mut linked = HashSet::new();
-        for file in &self.active_files {
-            // A comparison may still turn into a skip. Check only confirmed copies/reuses.
-            if matches!(file.decision, Plan::Copy | Plan::Reuse)
-                && let Some(old) = &file.existing
-            {
-                if old.st_mode & 0o222 == 0 {
-                    return Err(Error::PermissionDenied);
-                }
-                // Replacing either name changes the inode's ctime, invalidating
-                // the version captured for the other name in this batch.
-                if old.st_nlink > 1 && !linked.insert((old.st_dev, old.st_ino)) {
-                    return Err(Error::Conflict(Conflict::InvalidReplacement));
-                }
-            }
-            match file.decision {
-                Plan::Copy => requests.copy.push(file.index),
-                Plan::Compare => requests.compare.push(file.index),
-                Plan::Reuse => requests.reuse.push(file.index),
-                Plan::Skip => {}
-            }
-        }
-        Ok(requests)
+        Requests::from_plans(self.active_files.iter().map(|file| {
+            (
+                file.index,
+                file.decision,
+                file.existing.as_ref().map(ExistingFile::from),
+            )
+        }))
     }
 
     fn build_plan(mut self, stack_dirs: &[Arc<DeferredDir>]) -> files::Result<WindowPlan> {
@@ -2294,20 +2223,7 @@ impl Prepared {
                 let local =
                     stream::scan_while_connected(io, stream::destination_digest(path, existing))
                         .await?;
-                // A missing or unreadable basis requires a staged copy.
-                // Whole-second comparison already proved the bytes differ, so `< MIN_DELTA_BYTES`
-                // files skip whole-file reuse and stream directly via Plan::Copy.
-                *decision = if local == Some(hash) {
-                    Plan::Skip
-                } else if local.is_some()
-                    && ctx.allow_reuse
-                    && size >= delta::MIN_DELTA_BYTES
-                    && can_reuse_basis(size, existing)
-                {
-                    Plan::Reuse
-                } else {
-                    Plan::Copy
-                };
+                *decision = Plan::after_comparison(size, local, hash, ctx.allow_reuse);
             }
             frame::write_json(io, &self.requests()?).await?;
         }
@@ -2424,7 +2340,8 @@ impl Prepared {
                         .await?;
                         delta::write_signature_frame(io, &prepared.raw_sigs, sig_compressor)
                             .await?;
-                        let (raw_len, wire_len) = read_packed_reuse_wire(io, decoder).await?;
+                        let (raw_len, wire_len) =
+                            delta::read_packed_reuse_wire(io, decoder).await?;
                         stats.payload_bytes += wire_len as u64;
                         let (ops, used_caches) =
                             apply_packed_reuse(batch, prepared, raw_len, wire_len, decoder, true)
@@ -2584,7 +2501,7 @@ impl Prepared {
                             };
                             let res = async {
                                 let (raw_len, wire_len) =
-                                    read_packed_reuse_wire(&mut reader, decoder).await?;
+                                    delta::read_packed_reuse_wire(&mut reader, decoder).await?;
                                 let (ops, used_caches) = apply_packed_reuse(
                                     next_batch, prepared, raw_len, wire_len, decoder, false,
                                 )
@@ -3077,7 +2994,6 @@ async fn receive(
     let mut scratch = ReceiveScratch::default();
     let mut manifest_decoder = ManifestDecoder::new()?;
     loop {
-        let mut total = 0;
         for entry in &mut tree.stack {
             entry.skip_dir_idx = None;
         }
@@ -3085,51 +3001,9 @@ async fn receive(
             prev_stack: tree.stack.iter().map(|entry| entry.dir.clone()).collect(),
             ..Default::default()
         };
-        let mut frames = Vec::with_capacity(MAX_WINDOW / MAX_ENTRIES);
         let mut depth = tree.stack.len();
-        let mut root_open = tree.root.is_some();
-        loop {
-            let frame = manifest_decoder.read(io).await?;
-            let len = frame.len();
-            if len == 0 || len > MAX_ENTRIES || total + len > MAX_WINDOW {
-                return Err(Error::BadRequest("Invalid tree batch size").into());
-            }
-            let mut invalid_structure = false;
-            for entry in &frame {
-                match entry {
-                    Entry::Directory(..) => {
-                        if root_open {
-                            root_open = false;
-                        } else if depth == 0 || depth >= MAX_DEPTH {
-                            invalid_structure = true;
-                            break;
-                        }
-                        depth += 1;
-                    }
-                    Entry::Leave => {
-                        let Some(next) = depth.checked_sub(1) else {
-                            invalid_structure = true;
-                            break;
-                        };
-                        depth = next;
-                    }
-                    Entry::File(..) | Entry::Link(..) => {
-                        if root_open {
-                            root_open = false;
-                        } else if depth == 0 {
-                            invalid_structure = true;
-                            break;
-                        }
-                    }
-                }
-            }
-            stats.manifest_frames += 1;
-            total += len;
-            frames.push(frame);
-            if invalid_structure || !more_frames(len, total, depth > 0) {
-                break;
-            }
-        }
+        let frames = manifest_decoder.window(io, &mut depth).await?;
+        stats.manifest_frames += frames.len() as u64;
         let open = open_dirs.clone();
         let prepare_lease = FD_POOL
             .acquire_prepare(open_dirs.load(Ordering::Acquire), directory_limit)
