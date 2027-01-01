@@ -384,11 +384,13 @@ function ComposerModelPlanActions({
   model: ComposerSignals["model"];
 }) {
   const { t } = useTranslation();
-  const { providers, title, detail, disabled } = useConnectProvider(
-    "composer_model_panel",
-  );
+  const linking = useConnectProvider("composer_model_panel");
   const choose = useSet(chooseModelSubscription$);
   const viewSignal = useViewSignal();
+  if (!linking) {
+    return null;
+  }
+  const { providers, title, detail, disabled, groups } = linking;
   return (
     <div className="flex flex-col gap-0.5 pb-1 empty:hidden">
       {providers
@@ -416,7 +418,11 @@ function ComposerModelPlanActions({
                 )}
                 onClick={() => {
                   detach(
-                    choose(model.setModelPickerOpen$, providerType, viewSignal),
+                    choose(
+                      model.setModelPickerOpen$,
+                      groups[providerType],
+                      viewSignal,
+                    ),
                     Reason.DomCallback,
                   );
                 }}

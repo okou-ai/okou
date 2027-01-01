@@ -5,16 +5,23 @@ import { captureSubscriptionLinkingEvent } from "../../lib/posthog.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { thirdPartySubscriptions$ } from "../external/third-party-subscriptions.ts";
 import {
-  openAntigravitySignIn$,
-  antigravitySignInEnabled$,
-} from "./settings/antigravity-device-auth.ts";
-import { openClaudeCodeDeviceAuthDialogPersonal$ } from "./settings/claude-code-device-auth.ts";
-import { openCodexDeviceAuthDialogPersonal$ } from "./settings/codex-device-auth.ts";
+  personalAccountGroups,
+  personalAccountChanges$,
+  type PersonalAccountGroup,
+} from "./personal-accounts.ts";
 import {
-  grokAccounts$,
-  grokSignInEnabled$,
-  openGrokSignIn$,
-} from "./settings/grok-device-auth.ts";
+  antigravitySignInDialog$,
+  openAntigravitySignIn$,
+} from "./settings/antigravity-device-auth.ts";
+import {
+  claudeCodeDeviceAuthDialogStatePersonal$,
+  openClaudeCodeDeviceAuthDialogPersonal$,
+} from "./settings/claude-code-device-auth.ts";
+import {
+  codexDeviceAuthDialogStatePersonal$,
+  openCodexDeviceAuthDialogPersonal$,
+} from "./settings/codex-device-auth.ts";
+import { grokDialog$, openGrokSignIn$ } from "./settings/grok-device-auth.ts";
 import type { PersonalDeviceAuthArgs } from "./settings/personal-device-dialog.ts";
 
 export type SubscriptionLinkingSource =
@@ -26,6 +33,11 @@ export const SUBSCRIPTION_PROVIDERS: readonly PersonalSubscriptionProviderType[]
 export const PERSONAL_SUBSCRIPTION_PROVIDERS: readonly PersonalSubscriptionProviderType[] =
   [...SUBSCRIPTION_PROVIDERS, "antigravity"];
 
+const providers: readonly SubscriptionLinkingProvider[] = [
+  ...PERSONAL_SUBSCRIPTION_PROVIDERS,
+  "grok",
+];
+
 const signIn = Object.freeze({
   "codex-oauth-token": openCodexDeviceAuthDialogPersonal$,
   "claude-code-oauth-token": openClaudeCodeDeviceAuthDialogPersonal$,
@@ -33,27 +45,33 @@ const signIn = Object.freeze({
   grok: openGrokSignIn$,
 });
 
-// The Grok preview supports sign-in without a runnable model provider.
+// The Grok preview has identities but no runnable model provider.
 export type SubscriptionLinkingProvider = keyof typeof signIn;
 
-/** Each entry point decides when to offer sign-in. The provider owns the flow. */
+const signInOpen$ = computed((get) => {
+  return (
+    get(codexDeviceAuthDialogStatePersonal$).open ||
+    get(claudeCodeDeviceAuthDialogStatePersonal$).open ||
+    get(antigravitySignInDialog$) !== null ||
+    get(grokDialog$).open
+  );
+});
+
 export const openPersonalSignIn$ = command(
   async (
-    { set },
+    { get, set },
     provider: SubscriptionLinkingProvider,
     args: PersonalDeviceAuthArgs,
     signal: AbortSignal,
   ) => {
+    signal.throwIfAborted();
+    if (
+      get(signInOpen$) ||
+      get(personalAccountChanges$).cancelling.includes(provider)
+    ) {
+      return;
+    }
     await set(signIn[provider], args, signal);
-  },
-);
-
-export const linkableSubscriptions$ = computed(
-  async (get): Promise<readonly SubscriptionLinkingProvider[]> => {
-    const providers = (await get(antigravitySignInEnabled$))
-      ? PERSONAL_SUBSCRIPTION_PROVIDERS
-      : SUBSCRIPTION_PROVIDERS;
-    return (await get(grokSignInEnabled$)) ? [...providers, "grok"] : providers;
   },
 );
 
@@ -63,12 +81,45 @@ export const subscriptionLinkingEnabled$ = computed(async (get) => {
   ];
 });
 
-export const subscriptionLinkingUnlinked$ = computed(async (get) => {
-  if (!(await get(subscriptionLinkingEnabled$))) {
+export const subscriptionLinkingAccounts$ = computed(async (get) => {
+  const features = await get(featureSwitches$);
+  if (!features[FeatureSwitchKey.SubscriptionLinkingEntry]) {
     return null;
   }
-  const { subscriptions, grokAccounts } = await get(thirdPartySubscriptions$);
-  return subscriptions.length === 0 && !grokAccounts?.length;
+  const accounts = await get(thirdPartySubscriptions$);
+  const groups = personalAccountGroups(accounts, features);
+  const unlinked =
+    accounts.subscriptions.length === 0 && accounts.grokAccounts.length === 0;
+  const marks = providers.filter((provider) => {
+    return groups[provider]?.accounts.length === 0;
+  });
+  return { groups, marks, unlinked };
+});
+
+export type AccountAddition = "hidden" | "busy" | "disabled" | "ready";
+
+export const personalAccountAction$ = computed((get) => {
+  const { cancelling, revision, cancellation } = get(personalAccountChanges$);
+  const open = get(signInOpen$);
+  return (group: PersonalAccountGroup | null): AccountAddition => {
+    if (!group?.canAdd) {
+      return "hidden";
+    }
+    if (open || cancelling.includes(group.provider)) {
+      return "busy";
+    }
+    if (group.revision !== revision) {
+      // Only the list immediately preceding this cancellation is still proof
+      // for other providers. An intervening approval or push invalidates it.
+      if (cancellation?.previous !== group.revision) {
+        return "disabled";
+      }
+      if (cancellation.provider === group.provider) {
+        return "busy";
+      }
+    }
+    return group.accounts.length >= 10 ? "disabled" : "ready";
+  };
 });
 
 export const trackSubscriptionLinkingOpened$ = command(
@@ -77,23 +128,32 @@ export const trackSubscriptionLinkingOpened$ = command(
   },
 );
 
-/** Every entry names the provider itself, so it opens that provider's sign-in. */
-export const connectSubscriptionLinkingProvider$ = command(
+/** Recheck the rendered account decision without waiting on a newer list.
+ * A click must never queue a dialog behind a different sign-in. */
+export const addPersonalAccount$ = command(
   async (
     { get, set },
-    source: SubscriptionLinkingSource,
-    provider: SubscriptionLinkingProvider,
+    group: PersonalAccountGroup | null,
+    source: SubscriptionLinkingSource | null,
     signal: AbortSignal,
   ) => {
-    if (
-      !(await get(subscriptionLinkingEnabled$)) ||
-      !(await get(linkableSubscriptions$)).includes(provider) ||
-      (provider === "grok" && (await get(grokAccounts$)).length > 0)
-    ) {
+    if (!group) {
+      return;
+    }
+    const { provider, feature } = group;
+    if (source && !(await get(subscriptionLinkingEnabled$))) {
+      return;
+    }
+    if (feature && !(await get(featureSwitches$))[feature]) {
       return;
     }
     signal.throwIfAborted();
-    captureSubscriptionLinkingEvent("provider_selected", source, provider);
+    if (get(personalAccountAction$)(group) !== "ready") {
+      return;
+    }
+    if (source) {
+      captureSubscriptionLinkingEvent("provider_selected", source, provider);
+    }
     await set(openPersonalSignIn$, provider, { mode: "connect" }, signal);
   },
 );
@@ -103,16 +163,11 @@ export const chooseModelSubscription$ = command(
   async (
     { set },
     setPickerOpen$: Command<void, [boolean]>,
-    provider: SubscriptionLinkingProvider,
+    group: PersonalAccountGroup | null,
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
     set(setPickerOpen$, false);
-    await set(
-      connectSubscriptionLinkingProvider$,
-      "composer_model_panel",
-      provider,
-      signal,
-    );
+    await set(addPersonalAccount$, group, "composer_model_panel", signal);
   },
 );

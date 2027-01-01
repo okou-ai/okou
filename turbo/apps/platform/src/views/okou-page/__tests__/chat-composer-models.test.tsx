@@ -72,11 +72,24 @@ test("auto-model-accounts-001 each empty provider opens its own authorization an
     } else {
       await within(login).findByText("PLAN-8261");
     }
+    const cancel = context.mocks.deferred<void>();
+    const contract =
+      provider === "Claude"
+        ? claudeCodeDeviceAuthContract
+        : codexDeviceAuthContract;
+    context.mocks.api(contract.cancel, async ({ respond }) => {
+      await cancel.promise;
+      return respond(200, { status: "cancelled" });
+    });
     click(getAction("button", "Close", login));
     await waitFor(() => {
       return expect(login).not.toBeInTheDocument();
     });
-    expect(connect).toBeEnabled();
+    expect(connect).toBeDisabled();
+    cancel.resolve();
+    await waitFor(() => {
+      expect(connect).toBeEnabled();
+    });
   }
 });
 
@@ -107,6 +120,7 @@ test("a late Claude rejection leaves the reopened approval form clean and ready 
   click(getAction("button", "Close", first));
   await waitFor(() => {
     expect(first).not.toBeInTheDocument();
+    expect(section.button("Connect account")).toBeEnabled();
   });
   click(section.button("Connect account"));
   const next = await screen.findByRole("dialog", { name: "Connect Claude" });

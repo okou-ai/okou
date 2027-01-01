@@ -624,6 +624,7 @@ test("refreshes the Google AI account list when sign-in completion hits a 409 co
 test("closing the dialog while completion is in flight reloads Google AI accounts when the server commits", async () => {
   const completeStarted = context.mocks.deferred<void>();
   const completeRelease = context.mocks.deferred<void>();
+  const cancel = context.mocks.deferred<void>();
   let connected = false;
   const cancelledTokens: string[] = [];
   context.mocks.api(antigravityDeviceAuthContract.start, ({ respond }) => {
@@ -650,8 +651,9 @@ test("closing the dialog while completion is in flight reloads Google AI account
   );
   context.mocks.api(
     antigravityDeviceAuthContract.cancel,
-    ({ body, respond }) => {
+    async ({ body, respond }) => {
       cancelledTokens.push(body.sessionToken);
+      await cancel.promise;
       return respond(200, { status: "cancelled" });
     },
   );
@@ -684,7 +686,8 @@ test("closing the dialog while completion is in flight reloads Google AI account
   await waitFor(() => {
     expect(cancelledTokens).toStrictEqual(["session-inflight-complete"]);
   });
-
+  expect(group.button("Connect account")).toBeDisabled();
+  cancel.resolve();
   completeRelease.resolve();
   const refreshed = await providerGroup("Google AI");
   await expect(

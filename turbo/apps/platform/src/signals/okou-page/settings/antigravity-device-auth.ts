@@ -1,6 +1,5 @@
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/client/antigravity-device-auth";
 import { ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES } from "@okouai/api-contracts/validators/antigravity-device-auth";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { command, computed, state } from "ccstate";
 
@@ -9,12 +8,8 @@ import { accept } from "../../../lib/accept.ts";
 import { checkGeminiCallback } from "../../../lib/gemini-callback.ts";
 import { now } from "../../../lib/time.ts";
 import { apiClient$ } from "../../api-client.ts";
-import { featureSwitches$ } from "../../external/feature-switch.ts";
 import { reloadThirdPartySubscriptions$ } from "../../external/third-party-subscriptions.ts";
-
-export const antigravitySignInEnabled$ = computed(async (get) => {
-  return (await get(featureSwitches$))[FeatureSwitchKey.GeminiAntigravity];
-});
+import { cancelPersonalSignIn$ } from "../personal-accounts.ts";
 
 interface SignInDialog {
   readonly mode: "connect" | "reconnect";
@@ -285,6 +280,12 @@ export const closeAntigravitySignIn$ = command(
     if (!session) {
       return;
     }
-    await set(cancelSession$, session.sessionToken, signal);
+    await set(
+      cancelPersonalSignIn$,
+      "antigravity",
+      cancelSession$,
+      session.sessionToken,
+      signal,
+    );
   },
 );

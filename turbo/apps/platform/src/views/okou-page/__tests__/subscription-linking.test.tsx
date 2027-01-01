@@ -30,6 +30,7 @@ import {
 import { buildRunModel } from "./chat-model-builders.ts";
 import { findComposer } from "./chat-message-experience-test-helpers.ts";
 import { composerModelTrigger } from "./chat-composer-test-helpers.ts";
+import { closeModelPanel } from "./chat-model-panel-test-helpers.ts";
 const context = testContext();
 const subscriptionScopeNotice =
   "Your subscription is used only to run your tasks on your Okou cloud computer.";
@@ -180,11 +181,7 @@ test("subscription-linking-002 completing Codex returns to Auto without replacin
 });
 test("a late Grok cancellation cannot re-enable Codex in Me while the approved account is loading", async () => {
   servePendingGrokLogin();
-  const cancellation = context.mocks.deferred<void>();
-  context.mocks.api(grokDeviceAuthContract.cancel, async ({ respond }) => {
-    await cancellation.promise;
-    return respond(200, { status: "cancelled" });
-  });
+  const cancel = holdGrokCancellation();
   serveCodexLogin(context);
   const approval = context.mocks.deferred<void>();
   const refresh = context.mocks.deferred<void>();
@@ -229,7 +226,9 @@ test("a late Grok cancellation cannot re-enable Codex in Me while the approved a
     expect(grok).not.toBeInTheDocument();
   });
   click(entry);
-  click(await screen.findByText("ChatGPT (Codex)"));
+  const otherPlan = await screen.findByText("ChatGPT (Codex)");
+  expect(screen.queryByText("Grok")).toBeNull();
+  click(otherPlan);
   const dialog = await screen.findByRole("dialog", { name: "Connect Codex" });
   await within(dialog).findByText("PLAN-8261");
   approval.resolve();
@@ -237,7 +236,7 @@ test("a late Grok cancellation cannot re-enable Codex in Me while the approved a
     expect(dialog).not.toBeInTheDocument();
     expect(refreshes).toBe(1);
   });
-  cancellation.resolve();
+  cancel.resolve();
   await waitFor(() => {
     expect(refreshes).toBe(2);
   });
@@ -468,6 +467,15 @@ test("Grok in the model panel retries its own sign-in and leaves the current mod
   expect(reopened.queryByLabelText("Grok")).toBeNull();
 });
 
+function holdGrokCancellation() {
+  const cancel = context.mocks.deferred<void>();
+  context.mocks.api(grokDeviceAuthContract.cancel, async ({ respond }) => {
+    await cancel.promise;
+    return respond(200, { status: "cancelled" });
+  });
+  return cancel;
+}
+
 function servePendingGrokLogin() {
   context.mocks.api(grokDeviceAuthContract.start, ({ respond }) => {
     return respond(200, grokSession);
@@ -504,10 +512,13 @@ test("the model panel keeps linked accounts out of Connect when a Grok cancellat
   const dialog = await screen.findByRole("dialog", { name: "Connect Grok" });
   await within(dialog).findByText(grokSession.verificationCode);
 
+  const cancel = holdGrokCancellation();
   const fail = context.mocks.deferred<void>();
+  const refreshing = context.mocks.deferred<void>();
   context.mocks.api(
     thirdPartySubscriptionsMainContract.list,
     async ({ respond }) => {
+      refreshing.resolve();
       await fail.promise;
       return respond(500, {
         error: {
@@ -522,22 +533,31 @@ test("the model panel keeps linked accounts out of Connect when a Grok cancellat
     expect(dialog).not.toBeInTheDocument();
   });
   const reopened = await openPanel();
-  expect(reopened.queryByLabelText("Google AI")).toBeNull();
+  await expect(
+    reopened.findByLabelText("Claude", { selector: "button" }),
+  ).resolves.toBeEnabled();
+  expect(reopened.queryByLabelText("Grok")).toBeNull();
+  cancel.resolve();
+  await refreshing.promise;
+  await closeModelPanel();
+  const refreshingPanel = await openPanel();
+  expect(refreshingPanel.queryByLabelText("Grok")).toBeNull();
+  expect(refreshingPanel.queryByLabelText("Google AI")).toBeNull();
   fail.resolve();
   await screen.findByText("Accounts unavailable");
-  expect(reopened.queryByLabelText("Google AI")).toBeNull();
+  expect(refreshingPanel.queryByLabelText("Google AI")).toBeNull();
 
   context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
     return respond(200, { subscriptions: [codex, google] });
   });
   context.mocks.ably.trigger("runModelsChanged");
   await expect(
-    reopened.findByLabelText("Grok", { selector: "button" }),
+    refreshingPanel.findByLabelText("Grok", { selector: "button" }),
   ).resolves.toBeEnabled();
   expect(
-    reopened.getByLabelText("Claude", { selector: "button" }),
+    refreshingPanel.getByLabelText("Claude", { selector: "button" }),
   ).toBeEnabled();
-  expect(reopened.queryByLabelText("Google AI")).toBeNull();
+  expect(refreshingPanel.queryByLabelText("Google AI")).toBeNull();
 });
 
 async function cancelGrokAndHoldRefresh() {
@@ -547,6 +567,7 @@ async function cancelGrokAndHoldRefresh() {
   const dialog = await screen.findByRole("dialog", { name: "Connect Grok" });
   await within(dialog).findByText(grokSession.verificationCode);
 
+  const cancel = holdGrokCancellation();
   const refreshing = context.mocks.deferred<void>();
   const refreshed = context.mocks.deferred<ModelProviderResponse[]>();
   context.mocks.api(
@@ -559,9 +580,14 @@ async function cancelGrokAndHoldRefresh() {
     },
   );
   click(getAction("button", "Close", dialog));
-  await refreshing.promise;
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
   const menu = within(await plans());
   const claude = await menu.findByText("Claude");
+  expect(menu.queryByText("Grok")).toBeNull();
+  cancel.resolve();
+  await refreshing.promise;
   expect(menu.queryByText("Grok")).toBeNull();
   return { menu, claude, refreshed };
 }

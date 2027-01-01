@@ -18,20 +18,13 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@okouai/ui";
-import {
-  useGet,
-  useLastResolved,
-  useLoadableState,
-  useSet,
-} from "ccstate-react";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { ChevronRight, Cpu } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { thirdPartySubscriptions$ } from "../../signals/external/third-party-subscriptions.ts";
-import { subscriptionReload$ } from "../../signals/external/user-models.ts";
 import {
-  connectSubscriptionLinkingProvider$,
-  linkableSubscriptions$,
-  subscriptionLinkingUnlinked$,
+  addPersonalAccount$,
+  personalAccountAction$,
+  subscriptionLinkingAccounts$,
   trackSubscriptionLinkingOpened$,
   type SubscriptionLinkingProvider,
   type SubscriptionLinkingSource,
@@ -46,40 +39,25 @@ import { ProviderIcon } from "./components/settings/provider-icons.tsx";
 import { personalProviderTitle } from "./components/settings/provider-ui-config.ts";
 import { AccountCodexResetDialog } from "./sidebar-subscriptions.tsx";
 
-/** True once the member is known to have no personal subscription. */
-export function useSubscriptionLinkingAvailable(): boolean {
-  return useLastResolved(subscriptionLinkingUnlinked$) === true;
-}
-
 export function useConnectProvider(source: SubscriptionLinkingSource) {
   const { t } = useTranslation();
-  const connect = useSet(connectSubscriptionLinkingProvider$);
+  const connect = useSet(addPersonalAccount$);
   const pageSignal = useGet(pageSignal$);
-  const marks = useLastResolved(linkableSubscriptions$) ?? [];
-  // Keep known accounts out of the menu while reloading. A model can
-  // appear later than its account, and Grok has no model in the preview.
-  const accounts = useLastResolved(thirdPartySubscriptions$);
-  const loading = useLoadableState(thirdPartySubscriptions$) === "loading";
-  const { onlyProvider } = useGet(subscriptionReload$);
+  const snapshot = useLastResolved(subscriptionLinkingAccounts$);
+  const action = useGet(personalAccountAction$);
+  if (!snapshot) {
+    return null;
+  }
+  const { groups, marks, unlinked } = snapshot;
   return {
+    groups,
+    unlinked,
     marks,
     providers: marks.filter((type) => {
-      if (type === "grok") {
-        return (
-          !loading && accounts !== undefined && !accounts.grokAccounts?.length
-        );
-      }
-      if (accounts === undefined) {
-        // Only the first-account menus have already checked that the list
-        // was empty. A reopened model panel has no previous snapshot.
-        return loading && source !== "composer_model_panel";
-      }
-      return !accounts.subscriptions.some((account) => {
-        return account.type === type;
-      });
+      return action(groups[type]) !== "busy";
     }),
     disabled: (type: SubscriptionLinkingProvider) => {
-      return loading && (!onlyProvider || onlyProvider === type);
+      return action(groups[type]) !== "ready";
     },
     title: personalProviderTitle,
     detail: (type: SubscriptionLinkingProvider) => {
@@ -102,7 +80,7 @@ export function useConnectProvider(source: SubscriptionLinkingSource) {
           });
     },
     connect: (type: SubscriptionLinkingProvider) => {
-      detach(connect(source, type, pageSignal), Reason.DomCallback);
+      detach(connect(groups[type], source, pageSignal), Reason.DomCallback);
     },
   };
 }
@@ -155,13 +133,14 @@ function SubscriptionProviderMarks({
  */
 export function SubscriptionLinkingComposerMenu({
   shape,
+  linking,
 }: {
   readonly shape: ButtonProps["shape"];
+  readonly linking: NonNullable<ReturnType<typeof useConnectProvider>>;
 }) {
   const { t } = useTranslation();
   const trackOpened = useSet(trackSubscriptionLinkingOpened$);
-  const { marks, providers, title, detail, connect, disabled } =
-    useConnectProvider("composer_model_slot");
+  const { marks, providers, title, detail, connect, disabled } = linking;
   const label = t(($) => {
     return $.settings.models.personal.autoTitle;
   });
@@ -275,11 +254,11 @@ export function SubscriptionLinkingComposerMenu({
 
 /** One row per subscription; each opens that provider's sign-in. */
 export function SubscriptionLinkingProviderItems({
-  source,
+  linking,
 }: {
-  source: "account_menu" | "me_page";
+  readonly linking: NonNullable<ReturnType<typeof useConnectProvider>>;
 }) {
-  const { providers, title, connect, disabled } = useConnectProvider(source);
+  const { providers, title, connect, disabled } = linking;
   return (
     <>
       {providers.map((type) => {
@@ -307,8 +286,8 @@ export function SubscriptionLinkingProviderItems({
  */
 export function SubscriptionLinkingMenuItem() {
   const { t } = useTranslation();
-  const available = useSubscriptionLinkingAvailable();
-  if (!available) {
+  const linking = useConnectProvider("account_menu");
+  if (!linking?.unlinked) {
     return null;
   }
   return (
@@ -323,7 +302,7 @@ export function SubscriptionLinkingMenuItem() {
         <ChevronRight size={14} aria-hidden="true" />
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent className="w-[220px]">
-        <SubscriptionLinkingProviderItems source="account_menu" />
+        <SubscriptionLinkingProviderItems linking={linking} />
       </DropdownMenuSubContent>
     </DropdownMenuSub>
   );
@@ -332,10 +311,10 @@ export function SubscriptionLinkingMenuItem() {
 /** Me and the account menu offer the same subscriptions. */
 export function useSubscriptionLinkingEntry() {
   const { t } = useTranslation();
-  const available = useSubscriptionLinkingAvailable();
+  const linking = useConnectProvider("me_page");
   const trackOpened = useSet(trackSubscriptionLinkingOpened$);
   return {
-    available,
+    linking,
     label: t(($) => {
       return $.settings.models.personal.autoTitle;
     }),

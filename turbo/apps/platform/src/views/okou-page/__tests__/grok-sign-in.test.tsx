@@ -109,6 +109,64 @@ test("grok-sign-in-002 shows device instructions until approval, then displays t
   expect(completions).toStrictEqual(["session", "session"]);
 });
 
+test("closing Grok after approval keeps Connect disabled through cancellation and account confirmation", async () => {
+  const approved = context.mocks.deferred<void>();
+  const completion = context.mocks.deferred<void>();
+  const cancel = context.mocks.deferred<void>();
+  const refreshing = context.mocks.deferred<void>();
+  const refresh = context.mocks.deferred<void>();
+  context.mocks.api(grokDeviceAuthContract.start, ({ respond }) => {
+    return respond(200, {
+      sessionToken: "approved",
+      browserUrl,
+      verificationCode: "TEST-CODE",
+      expiresIn: 120,
+      interval: 1,
+    });
+  });
+  context.mocks.api(grokDeviceAuthContract.complete, async ({ respond }) => {
+    approved.resolve();
+    await completion.promise;
+    return respond(200, { status: "complete" });
+  });
+  context.mocks.api(grokDeviceAuthContract.cancel, async ({ respond }) => {
+    await cancel.promise;
+    return respond(200, { status: "cancelled" });
+  });
+  context.mocks.api(
+    thirdPartySubscriptionsMainContract.list,
+    async ({ respond }) => {
+      if (!approved.settled()) {
+        return respond(200, { subscriptions: [] });
+      }
+      refreshing.resolve();
+      await refresh.promise;
+      return respond(200, { subscriptions: [], grokAccounts: [account] });
+    },
+  );
+
+  await openModels(true);
+  const group = await providerGroup("Grok");
+  click(group.button("Connect account"));
+  const dialog = await screen.findByRole("dialog", { name: "Connect Grok" });
+  await approved.promise;
+  click(getAction("button", "Close", dialog));
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  completion.resolve();
+  expect(group.button("Connect account")).toBeDisabled();
+  expect(
+    (await providerGroup("Claude")).button("Connect account"),
+  ).toBeEnabled();
+  cancel.resolve();
+  await refreshing.promise;
+  expect(group.button("Connect account")).toBeDisabled();
+  refresh.resolve();
+  await group.findByText(account.label);
+  expect(group.queryByText("Connect account")).toBeNull();
+});
+
 test("grok-sign-in-003 allows reconnect, cancel and removal of an existing identity with the switch off", async () => {
   const starts: unknown[] = [];
   const cancellations: string[] = [];

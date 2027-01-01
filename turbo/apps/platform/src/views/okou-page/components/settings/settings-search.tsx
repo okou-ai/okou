@@ -16,6 +16,7 @@ import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts
 import { thirdPartySubscriptions$ } from "../../../../signals/external/third-party-subscriptions.ts";
 import { imagePreviewMode$ } from "../../../../signals/image-preview-mode.ts";
 import { availableLocalePreferences$ } from "../../../../signals/locale.ts";
+import { personalAccountGroups } from "../../../../signals/okou-page/personal-accounts.ts";
 import { orgPlanCapabilities$ } from "../../../../signals/okou-page/org-plan-capabilities.ts";
 import { dataRouterCatalog$ } from "../../../../signals/okou-page/settings/paid-tools-catalog.ts";
 import {
@@ -38,7 +39,6 @@ import { isOrgAdmin$ } from "../../../../signals/org.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import { PageScrollArea } from "../../../components/page-scroll-area.tsx";
-import { personalAccountCard } from "./provider-ui-config.ts";
 import {
   settingsOnPage,
   type SettingsFacts,
@@ -75,6 +75,7 @@ function useSettingsFacts(searching: boolean): SettingsFacts {
   const accounts = useLastResolved(
     searching ? thirdPartySubscriptions$ : inactiveSearchFact$,
   );
+  const groups = accounts && personalAccountGroups(accounts, features);
   const platform = useGet(editableShortcutPlatform$);
   const shortcuts = useGet(shortcuts$);
   const hiddenChannels = new Set<ChannelId>();
@@ -94,18 +95,8 @@ function useSettingsFacts(searching: boolean): SettingsFacts {
       return locale !== "en-US";
     }),
     imagePreview: useGet(imagePreviewMode$) !== null,
-    antigravity:
-      personalAccountCard(
-        accounts?.subscriptions.filter((account) => {
-          return account.type === "antigravity";
-        }),
-        features?.[FeatureSwitchKey.GeminiAntigravity] === true,
-      ) !== null,
-    grok:
-      personalAccountCard(
-        accounts && (accounts.grokAccounts ?? []),
-        features?.[FeatureSwitchKey.GrokSubscription] === true,
-      ) !== null,
+    antigravity: Boolean(groups?.antigravity),
+    grok: Boolean(groups?.grok),
     families:
       useLastResolved(searching ? dataRouterCatalog$ : inactiveSearchFact$) ??
       [],

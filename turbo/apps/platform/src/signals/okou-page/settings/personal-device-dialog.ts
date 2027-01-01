@@ -5,9 +5,8 @@ import { command, computed, state, type Command } from "ccstate";
 
 import { accept } from "../../../lib/accept.ts";
 import { apiClient$ } from "../../api-client.ts";
-import { reloadThirdPartySubscriptions$ } from "../../external/third-party-subscriptions.ts";
-import { subscriptionReload$ } from "../../external/user-models.ts";
 import { resetSignal } from "../../utils.ts";
+import { cancelPersonalSignIn$ } from "../personal-accounts.ts";
 import type { SubscriptionLinkingProvider } from "../subscription-linking.ts";
 
 export type PersonalDeviceAuthArgs =
@@ -55,30 +54,31 @@ export function createPersonalDeviceDialog<
     set(internalOperation$, null);
   });
 
+  const cancelSession$ = command(
+    async ({ get }, sessionToken: string, signal: AbortSignal) => {
+      const client = get(apiClient$)(contract);
+      await accept(
+        client.cancel({
+          body: { sessionToken },
+          fetchOptions: { signal },
+        }),
+        [200],
+      );
+      signal.throwIfAborted();
+    },
+  );
+
   const close$ = command(async ({ get, set }, signal: AbortSignal) => {
     const flow = get(flow$);
     set(reset$);
     set(clear$);
-    // Approval can race with dismissal. Recheck this provider without
-    // blocking an immediate sign-in with a different one.
-    if (flow.status !== "pending" || !flow.sessionToken) {
-      set(reloadThirdPartySubscriptions$, provider);
-      return;
-    }
-    const beforeCancel = get(subscriptionReload$);
-    const client = get(apiClient$)(contract);
-    await accept(
-      client.cancel({
-        body: { sessionToken: flow.sessionToken },
-        fetchOptions: { signal },
-      }),
-      [200],
-    ).finally(() => {
-      // A later sign-in may already be refreshing other accounts.
-      const unchanged = get(subscriptionReload$) === beforeCancel;
-      set(reloadThirdPartySubscriptions$, unchanged ? provider : undefined);
-    });
-    signal.throwIfAborted();
+    await set(
+      cancelPersonalSignIn$,
+      provider,
+      cancelSession$,
+      flow.status === "pending" ? flow.sessionToken : undefined,
+      signal,
+    );
   });
   return {
     open$: command(({ set }, args: PersonalDeviceAuthArgs) => {

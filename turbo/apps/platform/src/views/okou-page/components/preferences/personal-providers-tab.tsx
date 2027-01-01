@@ -1,3 +1,4 @@
+import type { GrokAccount } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import {
   Badge,
@@ -27,7 +28,6 @@ import {
   useGet,
   useLastLoadable,
   useLastResolved,
-  useLoadableState,
   useSet,
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -39,17 +39,13 @@ import {
   formatSubscriptionPlan,
 } from "../../../../lib/subscription-usage-windows.ts";
 import { now } from "../../../../lib/time.ts";
-import { thirdPartySubscriptions$ } from "../../../../signals/external/third-party-subscriptions.ts";
+import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts";
 import {
   monthDayTimeFormat$,
   numberFormat$,
   twoDecimalMaxFormat$,
 } from "../../../../signals/locale-formatters.ts";
-import { antigravitySignInEnabled$ } from "../../../../signals/okou-page/settings/antigravity-device-auth.ts";
-import {
-  grokAccounts$,
-  grokSignInEnabled$,
-} from "../../../../signals/okou-page/settings/grok-device-auth.ts";
+import { personalAccountGroups } from "../../../../signals/okou-page/personal-accounts.ts";
 import {
   activatePersonalOAuthCredentialAccount$,
   confirmSettingsCodexUsageReset$,
@@ -62,20 +58,20 @@ import {
   settingsCodexResetDialog$,
 } from "../../../../signals/okou-page/settings/personal-model-providers.ts";
 import {
+  addPersonalAccount$,
   openPersonalSignIn$,
+  personalAccountAction$,
   PERSONAL_SUBSCRIPTION_PROVIDERS,
   SUBSCRIPTION_PROVIDERS,
   type SubscriptionLinkingProvider,
+  type AccountAddition,
 } from "../../../../signals/okou-page/subscription-linking.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import { SettingsGroupHeading } from "../settings/settings-list.tsx";
 import { ConnectorEntryStatus } from "../settings/connector-entry-card.tsx";
 import { ProviderIcon } from "../settings/provider-icons.tsx";
-import {
-  personalAccountCard,
-  personalProviderTitle,
-} from "../settings/provider-ui-config.ts";
+import { personalProviderTitle } from "../settings/provider-ui-config.ts";
 import { formatSubscriptionCredits } from "../../subscription-credits-format.ts";
 import {
   SubscriptionResetCreditExpiry,
@@ -116,8 +112,9 @@ type SignIn = (type: SubscriptionLinkingProvider, accountId?: string) => void;
 function OAuthAccountGroupsSection() {
   const providersLoadable = useLastLoadable(settingsProviders$);
   const openSignIn = useSet(openPersonalSignIn$);
-  const antigravityEnabled =
-    useLastResolved(antigravitySignInEnabled$) === true;
+  const add = useSet(addPersonalAccount$);
+  const action = useGet(personalAccountAction$);
+  const features = useLastResolved(featureSwitches$);
   const setDisconnectDialog = useSet(setPersonalAccountDisconnectDialog$);
   const setResetDialog = useSet(setSettingsCodexResetDialog$);
   const pageSignal = useGet(pageSignal$);
@@ -129,17 +126,17 @@ function OAuthAccountGroupsSection() {
       />
     );
   }
-  const providers = providersLoadable.data;
+  const groups = personalAccountGroups(providersLoadable.data, features);
 
   const signIn: SignIn = (type, accountId) => {
     detach(
-      openSignIn(
-        type,
-        accountId === undefined
-          ? { mode: "connect" }
-          : { mode: "reconnect", modelProviderId: accountId },
-        pageSignal,
-      ),
+      accountId === undefined
+        ? add(groups[type], null, pageSignal)
+        : openSignIn(
+            type,
+            { mode: "reconnect", modelProviderId: accountId },
+            pageSignal,
+          ),
       Reason.DomCallback,
     );
   };
@@ -149,16 +146,11 @@ function OAuthAccountGroupsSection() {
       <PersonalModelsHeading />
       <TooltipProvider delay={100}>
         {PERSONAL_SUBSCRIPTION_PROVIDERS.map((type) => {
-          const card = personalAccountCard(
-            providers.filter((provider) => {
-              return provider.type === type;
-            }),
-            type !== "antigravity" || antigravityEnabled,
-          );
+          const card = groups[type];
           if (!card) {
             return null;
           }
-          const { accounts, canAdd } = card;
+          const { accounts } = card;
           const globalResetAt = accounts.find((account) => {
             return account.globalResetAt;
           })?.globalResetAt;
@@ -167,7 +159,7 @@ function OAuthAccountGroupsSection() {
               key={type}
               type={type}
               count={accounts.length}
-              canAdd={canAdd}
+              addition={action(card)}
               globalResetAt={globalResetAt}
               onAdd={() => {
                 signIn(type);
@@ -201,7 +193,13 @@ function OAuthAccountGroupsSection() {
             </PersonalProviderCard>
           );
         })}
-        <GrokAccounts signIn={signIn} />
+        {groups.grok && (
+          <GrokAccounts
+            accounts={groups.grok.accounts}
+            addition={action(groups.grok)}
+            signIn={signIn}
+          />
+        )}
       </TooltipProvider>
       <PersonalAccountDisconnectDialogController />
       <CodexResetDialogController />
@@ -258,18 +256,13 @@ function AutoPersonalAccountsReadState({
 }
 
 function ConnectPersonalAccountAction({
-  count,
+  disabled,
   onAdd,
 }: {
-  readonly count: number;
+  readonly disabled: boolean;
   readonly onAdd: () => void;
 }) {
   const { t } = useTranslation();
-  // Cards keep their last snapshot during refresh. An empty card can already
-  // have a newly connected account by the time its sign-in dialog closes.
-  const accountsReady =
-    useLoadableState(thirdPartySubscriptions$) === "hasData";
-
   // A narrow card keeps the name and its status on one line each and shows
   // only the plus; the label stays the button's accessible name.
   return (
@@ -278,7 +271,7 @@ function ConnectPersonalAccountAction({
       variant="neutral"
       size="sm"
       className="w-8 gap-1.5 px-0 @[25rem]:w-auto @[25rem]:px-3"
-      disabled={!accountsReady || count >= 10}
+      disabled={disabled}
       onClick={onAdd}
     >
       <Plus />
@@ -291,26 +284,26 @@ function ConnectPersonalAccountAction({
   );
 }
 
-function GrokAccounts({ signIn }: { readonly signIn: SignIn }) {
-  const card = personalAccountCard(
-    useLastResolved(grokAccounts$),
-    useLastResolved(grokSignInEnabled$) === true,
-  );
+function GrokAccounts({
+  accounts,
+  addition,
+  signIn,
+}: {
+  readonly accounts: readonly GrokAccount[];
+  readonly addition: AccountAddition;
+  readonly signIn: SignIn;
+}) {
   const setDisconnect = useSet(setPersonalAccountDisconnectDialog$);
   const [activation, activate] = useLoadableSet(
     activatePersonalOAuthCredentialAccount$,
   );
   const pageSignal = useGet(pageSignal$);
-  if (!card) {
-    return null;
-  }
-  const { accounts, canAdd } = card;
   const pending = activation.state === "loading";
   return (
     <PersonalProviderCard
       type="grok"
       count={accounts.length}
-      canAdd={canAdd}
+      addition={addition}
       onAdd={() => {
         signIn("grok");
       }}
@@ -363,14 +356,14 @@ const CODEX_RESET_URL = "https://codex-reset.com/";
 function PersonalProviderCard({
   type,
   count,
-  canAdd,
+  addition,
   globalResetAt,
   onAdd,
   children,
 }: {
   readonly type: SubscriptionLinkingProvider;
   readonly count: number;
-  readonly canAdd: boolean;
+  readonly addition: AccountAddition;
   readonly globalResetAt?: string | null;
   readonly onAdd: () => void;
   readonly children: ReactNode;
@@ -430,8 +423,11 @@ function PersonalProviderCard({
               </p>
             )}
           </div>
-          {canAdd && (
-            <ConnectPersonalAccountAction count={count} onAdd={onAdd} />
+          {addition !== "hidden" && (
+            <ConnectPersonalAccountAction
+              disabled={addition !== "ready"}
+              onAdd={onAdd}
+            />
           )}
         </div>
         {!empty &&
