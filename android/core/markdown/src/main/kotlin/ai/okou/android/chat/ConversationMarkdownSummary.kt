@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import java.util.BitSet
+import org.commonmark.node.AbstractVisitor
 import org.commonmark.node.Code
 import org.commonmark.node.CustomNode
 import org.commonmark.node.FencedCodeBlock
@@ -11,6 +12,7 @@ import org.commonmark.node.Text
 import org.commonmark.parser.beta.InlineContentParser
 import org.commonmark.parser.beta.InlineContentParserFactory
 import org.commonmark.parser.beta.ParsedInline
+import org.commonmark.text.Characters
 import org.jsoup.nodes.Entities
 
 internal class SummaryText(value: String) : Text(value)
@@ -22,16 +24,6 @@ internal class SummaryLabel(val content: Node, val literal: String, val end: Int
 private val summaryStart = Regex("""<summary[ \t]*>""", RegexOption.IGNORE_CASE)
 private val possibleCode = Regex("""`|~~~|^ {4}|^ {0,3}\t""")
 private val summaryPart = Regex("""<(/?)([A-Za-z]+)[ \t]*>|[^<\r\n]+|\r\n?|\n""")
-
-private fun Node.codeContainsTitleMarkup(end: Int): Boolean {
-    if ((sourceSpans.firstOrNull()?.inputIndex ?: 0) >= end) return false
-    return when (this) {
-        is Code -> '<' in literal
-        is FencedCodeBlock,
-        is IndentedCodeBlock -> true
-        else -> generateSequence(firstChild) { it.next }.any { it.codeContainsTitleMarkup(end) }
-    }
-}
 
 // A backtick in a key or code label cannot open a Markdown span. Let CommonMark
 // consume it normally when it closes a span that started outside the label.
@@ -54,13 +46,43 @@ private class LiteralBackticks : InlineContentParserFactory {
     }
 }
 
-// A code span can close after the apparent end of the title. Include the continuation
-// up to the next wrapper, but ignore code starting in the body.
-private fun String.hasCodeMarkup(start: Int, end: Int, literals: LiteralBackticks?): Boolean {
-    val limit = disclosureTag.find(this, end)?.range?.first ?: length
+// A code span can close after the apparent end of the title. For a rejected
+// prefix, finish just the current line since a backtick can invalidate a fence.
+private fun String.recordTitleCode(
+    start: Int,
+    end: Int,
+    closed: Boolean,
+    literals: LiteralBackticks?,
+    boundaries: DisclosureBoundaries,
+): Boolean {
+    val limit =
+        if (closed) disclosureTag.find(this, end)?.range?.first ?: length
+        else Characters.findLineBreak(this, end).let { if (it < 0) length else it }
     val summaryEnd = end - start
-    return parseDisclosureParagraph(substring(start, limit), literals, summaryEnd)
-        .codeContainsTitleMarkup(summaryEnd)
+    val document = parseDisclosureParagraph(substring(start, limit), literals, summaryEnd)
+    var inlineMarkup = false
+    var hasBlock = false
+    fun recordBlock(node: Node) {
+        val span = node.sourceSpans.first()
+        if (span.inputIndex >= summaryEnd) return
+        boundaries.recordTitleCodeBlock(start, span)
+        hasBlock = true
+    }
+    document.accept(
+        object : AbstractVisitor() {
+            override fun visit(node: Code) {
+                if (!closed || '<' !in node.literal) return
+                if (node.sourceSpans.first().inputIndex < summaryEnd) inlineMarkup = true
+            }
+
+            override fun visit(node: FencedCodeBlock) = recordBlock(node)
+
+            override fun visit(node: IndentedCodeBlock) = recordBlock(node)
+        },
+    )
+    // An inline span needs the original paragraph context, including its indentation.
+    if (inlineMarkup && !hasBlock) boundaries.keepTitleInline(start, end)
+    return inlineMarkup || hasBlock
 }
 
 // Read just the inert HTML allowed inside the button. A Markdown inline parser would also
@@ -86,32 +108,29 @@ internal fun String.readSummary(
     var lineIndex = line.lineIndex
     var lineStart = line.inputIndex
     var literals: LiteralBackticks? = null
-    var checkCode = false
+    var mayContainCode = false
+    var closed = false
     var offset = start.range.last + 1
     while (offset < length) {
-        val part = summaryPart.matchAt(this, offset) ?: return null
+        val part = summaryPart.matchAt(this, offset) ?: break
         val from = offset
         offset = part.range.last + 1
         when (this[from]) {
             '<' -> {
-                if (isEscaped(from)) return null
+                if (isEscaped(from)) break
                 val name = part.groupValues[2].lowercase()
                 if (part.groupValues[1] == "/") {
                     if (name == "summary" && tags.isEmpty()) {
-                        if (checkCode && hasCodeMarkup(start.range.first, offset, literals)) {
-                            boundaries.keepTitleInline(start.range.first, offset)
-                            return null
-                        }
-                        space?.unlink()
-                        return SummaryLabel(root, text.toString(), offset)
+                        closed = true
+                        break
                     }
-                    if (tags.removeLastOrNull() != name) return null
+                    if (tags.removeLastOrNull() != name) break
                     parent = parent.parent
                 } else {
-                    if (tags.size >= MaxInlineNesting) return null
+                    if (tags.size >= MaxInlineNesting) break
                     val span =
                         if (name == "code") SummaryCode()
-                        else SafeHtmlSpanNode(safeStyles[name] ?: return null)
+                        else SafeHtmlSpanNode(safeStyles[name] ?: break)
                     tags.addLast(name)
                     parent.appendChild(span)
                     parent = span
@@ -126,7 +145,7 @@ internal fun String.readSummary(
             else -> {
                 val raw = part.value
                 if (possibleCode.containsMatchIn(raw)) {
-                    checkCode = true
+                    mayContainCode = true
                     if ('`' in raw && ("code" in tags || "kbd" in tags)) {
                         if (literals == null) literals = LiteralBackticks()
                         literals.positions.set(from - start.range.first, offset - start.range.first)
@@ -147,5 +166,9 @@ internal fun String.readSummary(
             }
         }
     }
-    return null
+    val hasCodeMarkup =
+        mayContainCode && recordTitleCode(start.range.first, offset, closed, literals, boundaries)
+    if (!closed || hasCodeMarkup) return null
+    space?.unlink()
+    return SummaryLabel(root, text.toString(), offset)
 }

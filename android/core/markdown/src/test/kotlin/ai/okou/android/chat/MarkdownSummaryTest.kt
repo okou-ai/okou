@@ -64,17 +64,64 @@ class MarkdownSummaryTest {
     }
 
     @Test
-    fun anInlineExampleAfterAStandaloneStyleIsNotATitleCloser() {
+    fun codeInAnUnfinishedTitleCannotConsumeTheNextSection() {
+        val before = "<details><summary>Before</summary>**Done**</details>\n"
+        val next = "<details><summary>Next</summary>Ready</details>"
+        for (example in listOf("<p>hi</p>\n</summary>", "\\</summary>", "sample")) {
+            val code = "$example\n\ntext\n"
+            val source =
+                "$before<details><summary>\n<b>\nDemo</b>\n" +
+                    "~~~html\n${code}~~~\nAfter\n</details>\n$next"
+            val blocks = markdownBlocks(source, foldSections = true, showCode = true)
+            val buttons =
+                blocks.filterIsInstance<MarkdownBlock.Paragraph>().filter { it.disclosure != null }
+            assertEquals(source, listOf("Before", "Next"), buttons.map { it.text.text })
+            assertEquals(
+                ConversationCodeSource("html", code, closed = true),
+                blocks.filterIsInstance<MarkdownBlock.Code>().single().source,
+            )
+            assertTrue(blocks.markdownFindPassages().any { it.text == "After" })
+        }
+    }
+
+    @Test
+    fun htmlBeforeATitleFenceKeepsImageExamplesLiteral() {
+        val example = "<details><summary>Test</summary>\ninside\n</details>"
         val source =
-            "<details><summary>Example\n\n<kbd>\nCtrl\n</kbd>\n" +
-                "Use `</summary>` here\nVisible\n</details>"
-        val blocks = markdownBlocks(source, foldSections = true)
-        assertTrue(
-            blocks.filterIsInstance<MarkdownBlock.Paragraph>().none { it.disclosure != null },
-        )
-        val text = blocks.markdownFindPassages().joinToString(" ") { it.text }
-        assertTrue("Use </summary> here" in text)
-        assertTrue("Visible" in text)
+            "<details><summary>Example\n<b>\n![Example](image.png)\n" +
+                "```html\n$example\n\ntext\n```\nAfter\n</details>\n" +
+                "<details><summary>Next</summary>Ready</details>"
+        val document = parseHistoryMarkdownDocument(source)
+        assertTrue(document.markdownImages().none())
+        assertEquals("$example\n\ntext\n", conversationMarkdownCode(source, "2")?.text)
+        val sections =
+            generateSequence(document.firstChild) { it.next }.filterIsInstance<MarkdownSummary>()
+        assertEquals("Next", sections.single().label.literal)
+    }
+
+    @Test
+    fun inlineBackticksAroundAnUnsupportedTagKeepTheHtmlLiteral() {
+        val html = "<b>\nDemo</b>\n```<p>hi</p>```\n![Example](image.png)"
+        val source = "<details><summary>Example\n$html\n\nAfter\n</details>"
+        val document = parseHistoryMarkdownDocument(source)
+        assertEquals(html, (document.firstChild.next as HtmlBlock).literal)
+        assertTrue(document.markdownImages().none())
+    }
+
+    @Test
+    fun anInlineExampleAfterAStandaloneStyleIsNotATitleCloser() {
+        for (indent in listOf("", "    ")) {
+            val source =
+                "<details><summary>Example\n\n<kbd>\nCtrl\n</kbd>\n" +
+                    "${indent}Use `</summary>` here\nVisible\n</details>"
+            val blocks = markdownBlocks(source, foldSections = true)
+            assertTrue(
+                blocks.filterIsInstance<MarkdownBlock.Paragraph>().none { it.disclosure != null },
+            )
+            val text = blocks.markdownFindPassages().joinToString(" ") { it.text }
+            assertTrue("Use </summary> here" in text)
+            assertTrue("Visible" in text)
+        }
     }
 
     @Test

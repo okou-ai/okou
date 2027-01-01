@@ -77,17 +77,24 @@ internal class DisclosureBoundaries(private val source: String) {
     private val pending = mutableSetOf<Int>()
     private val confirmed = mutableSetOf<Int>()
     private val splits = mutableListOf<Int>()
-    // A rejected opener may disappear on replay. Keep its title's inline HTML
-    // context so the opening fence and closing fence still belong to one block.
-    private val literalTitles = BitSet()
+    // A rejected opener can disappear on replay. Keep the exact lines where
+    // CommonMark found code in the title, even if HTML now starts earlier.
+    private val titleCodeBlocks = mutableSetOf<Int>()
+    private val inlineTitles = BitSet()
     var replay = false
         private set
 
     fun accepts(offset: Int) = !replay || offset in confirmed
 
-    fun keepTitleInline(start: Int, end: Int) = literalTitles.set(start, end)
+    fun recordTitleCodeBlock(start: Int, span: SourceSpan) {
+        titleCodeBlocks.add(start + span.inputIndex - span.columnIndex)
+    }
 
-    fun inLiteralTitle(offset: Int) = literalTitles[offset]
+    fun startsTitleCodeBlock(offset: Int) = offset in titleCodeBlocks
+
+    fun keepTitleInline(start: Int, end: Int) = inlineTitles.set(start, end)
+
+    fun requiresInlineTitle(offset: Int) = inlineTitles[offset]
 
     fun consider(offset: Int) {
         if (!replay) pending.add(offset)
@@ -281,9 +288,17 @@ private fun MatchedBlockParser.withParser(parser: BlockParser) =
         override fun getMatchedBlockParser() = parser
     }
 
-// Start in the original paragraph. Within a candidate title every tag has already
-// been checked as inline markup. Even after a blank line it cannot start an HTML
-// block that swallows the next code fence. Leave indented code to CommonMark.
+// Preserve the raw HTML prefix. Reinterpreting it as a paragraph would turn
+// literal image and link examples into active Markdown.
+private class HtmlBeforeCode(private val html: BlockParser, private val end: Int) :
+    BlockParser by html {
+    override fun tryContinue(state: ParserState): BlockContinue? =
+        if (checkNotNull(state.line.sourceSpan).inputIndex == end) BlockContinue.none()
+        else html.tryContinue(state)
+}
+
+// Start in the original paragraph. Keep standalone title styles inline even
+// after a blank line so CommonMark can recognize code in the candidate.
 internal fun disclosureParagraphStart(summaryEnd: Int) = BlockParserFactory { state, matched ->
     val span = checkNotNull(state.line.sourceSpan)
     val start = state.nextNonSpaceIndex
@@ -387,15 +402,19 @@ internal class DisclosureBlockFactory(
             return BlockStart.of(parser).atIndex(html.newIndex)
         }
 
-        // A type 7 block takes everything up to the next blank line. If that
-        // includes a disclosure marker or a title containing code, stay inline.
+        // A type 7 block would take everything up to the next blank line.
+        // Leave confirmed code to CommonMark at its original position.
         val line = checkNotNull(state.line.sourceSpan)
         val paragraphStart = BlockStart.of(paragraph).atIndex(state.nextNonSpaceIndex)
         if (line.inputIndex > inlineHtmlThrough) {
             inlineHtmlThrough =
                 source.scanBlockLines(line, boundaries) { offset, text ->
                     if (Characters.isBlank(text)) return html
-                    if (boundaries.inLiteralTitle(offset)) return paragraphStart
+                    if (boundaries.requiresInlineTitle(offset)) return paragraphStart
+                    if (boundaries.startsTitleCodeBlock(offset)) {
+                        val prefix = HtmlBeforeCode(html.blockParsers.single(), offset)
+                        return BlockStart.of(prefix).atIndex(html.newIndex)
+                    }
                 } ?: return html
         }
         return paragraphStart
