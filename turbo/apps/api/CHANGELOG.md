@@ -11,6 +11,26 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [4.5.1](https://github.com/okou-ai/okou/compare/api-v4.5.0...api-v4.5.1) (2027-01-01)
+
+
+### Refactoring
+
+* **api:** drop unused MODEL_PROVIDER_PI_APIS export and restore NormalizedWireRequest typing ([#61982](https://github.com/okou-ai/okou/issues/61982)) ([325115f](https://github.com/okou-ai/okou/commit/325115ff95972e683fed87b5d54955e3d2693543))
+* **api:** prune dead m-z service branches, unused inputs, and duplicate predicates ([#61977](https://github.com/okou-ai/okou/issues/61977)) ([48472d2](https://github.com/okou-ai/okou/commit/48472d28fe2fd3812544c92eb24ca2191aa3346a))
+* **api:** remove redundant auth and multipart checks in m-z routes ([#61978](https://github.com/okou-ai/okou/issues/61978)) ([5757da4](https://github.com/okou-ai/okou/commit/5757da4b474414b864e15962026bc134250a1997))
+* remove expired deployment compatibility ([#61988](https://github.com/okou-ai/okou/issues/61988)) ([274cfec](https://github.com/okou-ai/okou/commit/274cfec84332bcc70f3c7cbf257e88846ff89950))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.2
+    * @okouai/core bumped to 8.1083.1
+    * @okouai/db bumped to 3.66.12
+    * @okouai/pi-agent-runtime bumped to 1.59.130
+
 ## [4.5.0](https://github.com/okou-ai/okou/compare/api-v4.4.0...api-v4.5.0) (2026-12-31)
 
 

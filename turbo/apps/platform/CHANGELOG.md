@@ -14,6 +14,24 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.20.1](https://github.com/okou-ai/okou/compare/app-v1.20.0...app-v1.20.1) (2027-01-01)
+
+
+### Refactoring
+
+* **app:** prune dead view props, branches, and unused return fields ([#61985](https://github.com/okou-ai/okou/issues/61985)) ([8f46457](https://github.com/okou-ai/okou/commit/8f4645785c0d1cbed5101b1d7bfbf93300a58072))
+* **app:** prune unused signal factory members, dead options, and unreachable guards ([#61984](https://github.com/okou-ai/okou/issues/61984)) ([11d3b9c](https://github.com/okou-ai/okou/commit/11d3b9c8b558ea797edb071600a7f178258f06e9))
+* **app:** remove unused sentry log context and mock helper inputs ([#61974](https://github.com/okou-ai/okou/issues/61974)) ([86b4dd3](https://github.com/okou-ai/okou/commit/86b4dd3337f32a36611d4ae321b1d7f4b3aff39a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.2
+    * @okouai/core bumped to 8.1083.1
+    * @okouai/ui bumped to 1.42.4
+
 ## [1.20.0](https://github.com/okou-ai/okou/compare/app-v1.19.0...app-v1.20.0) (2026-12-31)
 
 
