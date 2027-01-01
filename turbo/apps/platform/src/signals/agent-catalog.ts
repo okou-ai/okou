@@ -10,8 +10,10 @@ import {
   type PendingAgentHost,
 } from "./agent-device.ts";
 import { accept } from "../lib/accept.ts";
+import { i18n } from "../i18n/index.ts";
 import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
+import { locale$ } from "./locale.ts";
 import { setAblyInvalidationLoop$ } from "./realtime.ts";
 import { onDomEventFn, resetSignal, detach, Reason } from "./utils.ts";
 import { reverify$ } from "./reverification.ts";
@@ -111,14 +113,27 @@ export const agentNames = Object.freeze({
   antigravity: "Antigravity",
 });
 
-export function agentSearchText(row: AgentSessionRow) {
-  return [row.name, row.computer, row.folderLabel, agentNames[row.agent]]
+export function agentSearchText(row: AgentSessionRow, sessionLabel?: string) {
+  return [
+    row.name,
+    row.computer,
+    row.folderLabel,
+    agentNames[row.agent],
+    "agent session",
+    "agent-session",
+    "agentsession",
+    ...(sessionLabel ? [sessionLabel] : []),
+  ]
     .join("\n")
     .toLowerCase();
 }
 
-function matchesAgent(row: AgentSessionRow, search: string) {
-  return agentSearchText(row).includes(search);
+function matchesAgent(
+  row: AgentSessionRow,
+  search: string,
+  sessionLabel?: string,
+) {
+  return agentSearchText(row, sessionLabel).includes(search);
 }
 
 // Search text and decrypted folder labels stay in memory.
@@ -142,8 +157,12 @@ export const sidebarAgentSessions$ = computed(
     if (!term) {
       return sessions;
     }
+    get(locale$);
+    const sessionLabel = i18n.t(($) => {
+      return $.localAgent.session;
+    });
     return sessions.filter((session) => {
-      return matchesAgent(get(session.row$), term);
+      return matchesAgent(get(session.row$), term, sessionLabel);
     });
   },
 );
@@ -172,11 +191,18 @@ export const homeCatalog$ = computed((get) => {
   const idle = rows.every((row) => {
     return row.state === "idle";
   });
-  const filtered = expanded
-    ? sorted.filter((row) => {
-        return matchesAgent(row, search);
-      })
-    : sorted.slice(0, 4);
+  let filtered: readonly AgentSessionRow[];
+  if (expanded) {
+    get(locale$);
+    const sessionLabel = i18n.t(($) => {
+      return $.localAgent.session;
+    });
+    filtered = sorted.filter((row) => {
+      return matchesAgent(row, search, sessionLabel);
+    });
+  } else {
+    filtered = sorted.slice(0, 4);
+  }
   return {
     showComputer: get(catalogComputers$).length > 1,
     rows: filtered,

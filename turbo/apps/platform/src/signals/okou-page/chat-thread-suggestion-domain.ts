@@ -1,5 +1,6 @@
 import type { RemoteDeviceConnectionKind } from "@okouai/api-contracts/contracts/remote-devices";
 import type { Project } from "@okouai/api-contracts/validators/projects";
+import type { AgentSessionRow } from "../agent-device.ts";
 
 export interface ChatThreadSuggestionRange {
   readonly start: number;
@@ -18,6 +19,7 @@ export type ComposerChatThreadSuggestion =
       readonly kind: "local_agent";
       readonly id: string;
       readonly title: string;
+      readonly agent: AgentSessionRow["agent"];
       readonly deviceId: string;
       readonly computer: string;
       readonly provider: string;

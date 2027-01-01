@@ -1049,7 +1049,7 @@ function DevicesAndAgentsDirectory({
       <section
         data-sidebar-agents=""
         aria-label={t(($) => {
-          return $.localAgent.title;
+          return $.localAgent.home.title;
         })}
         className="ph-no-capture flex shrink-0 flex-col"
       >

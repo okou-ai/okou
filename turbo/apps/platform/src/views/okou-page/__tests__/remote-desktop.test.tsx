@@ -2570,6 +2570,15 @@ test("a named Agent keeps its device menu in the editor and message after the se
   );
   await setupPage({ context, path: "/" });
   const editor = await findComposerEditor();
+  await fill(editor, "Check @agent");
+  const agentOption = await screen.findByRole("option", {
+    name: /private-build.*Agent session · Codex · Build Mac/,
+  });
+  expect(agentOption.querySelector("img")).toBeInTheDocument();
+  await fill(editor, "Check @session");
+  await screen.findByRole("option", {
+    name: /private-build.*Agent session · Codex · Desk/,
+  });
   await fill(editor, "Check @PrIvAtE");
   await screen.findByRole("option", { name: /private-build.*Desk/ });
   await screen.findByRole("option", { name: /private-build.*Build Mac/ });
@@ -2592,9 +2601,19 @@ test("a named Agent keeps its device menu in the editor and message after the se
     /@private-build.*Build Mac/,
     editor,
   );
+  expect(chip.querySelector("img")).toBeInTheDocument();
   await user.click(chip);
+  const openSession = await findFastControl("button", /Open agent session/);
+  expect(openSession).toHaveTextContent("Working");
   await screen.findByText("Remove reference");
-  await user.keyboard("{Escape}");
+  await user.click(openSession);
+  await waitFor(() => {
+    const params = new URLSearchParams(location.search);
+    expect(params.get("pnl_type")).toBe("node");
+    expect(params.get("pnl_tool")).toBe("agent");
+    expect(params.get("pnl_deviceId")).toBe(id);
+    expect(params.get("pnl_agentSession")).toBe(session.name);
+  });
   setActive([]);
   pending.resolve();
   click(await findEnabledButton("Send"));
@@ -2609,8 +2628,14 @@ test("a named Agent keeps its device menu in the editor and message after the se
   await waitFor(() => {
     expect(location.pathname).toMatch(/^\/chats\//);
   });
-  click(await findFastControl("button", /@private-build.*Build Mac/));
+  const messageChip = await findFastControl(
+    "button",
+    /@private-build.*Build Mac/,
+  );
+  expect(messageChip.querySelector("img")).toBeNull();
+  click(messageChip);
   const menu = within(await screen.findByRole("dialog"));
+  await expect(menu.findByText("Agent sessions")).resolves.toBeInTheDocument();
   await expect(menu.findByText("Agent access")).resolves.toBeInTheDocument();
   expect(menu.queryByText("Remove reference")).toBeNull();
 });
@@ -3043,8 +3068,10 @@ test("Agent sidebar installs on the selected computer and opens only the confirm
   await openAgentSidebar();
   const editor = await findComposerEditor();
   await fill(editor, "Keep this draft");
-  click(await findFastControl("button", "New session"));
-  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  click(await findFastControl("button", "New agent session"));
+  const dialog = await screen.findByRole("dialog", {
+    name: "New agent session",
+  });
   click(await findFastControl("button", /Build Mac/, dialog));
   click(await findFastControl("button", "Install Codex", dialog));
   const folder = await within(dialog).findByLabelText("Working folder");
@@ -3104,10 +3131,12 @@ test("Agent sidebar keeps the form when the confirmed name is missing from the c
     },
   });
   await openAgentSidebar();
-  const search = await screen.findByPlaceholderText("Search sessions");
+  const search = await screen.findByPlaceholderText("Search agent sessions");
   await fill(search, "notes");
-  click(await findFastControl("button", "New session"));
-  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  click(await findFastControl("button", "New agent session"));
+  const dialog = await screen.findByRole("dialog", {
+    name: "New agent session",
+  });
   click(await findFastControl("button", /Build Mac/, dialog));
   const folder = await within(dialog).findByLabelText("Working folder");
   const start = await findFastControl("button", "Start session", dialog);
@@ -3146,8 +3175,10 @@ test("Agent sidebar isolates folders across computers and keeps a rejected launc
     },
   });
   await openAgentSidebar();
-  click(await findFastControl("button", "New session"));
-  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  click(await findFastControl("button", "New agent session"));
+  const dialog = await screen.findByRole("dialog", {
+    name: "New agent session",
+  });
   click(await findFastControl("button", /Build Mac/, dialog));
   await fill(
     await within(dialog).findByLabelText("Working folder"),
@@ -3168,7 +3199,7 @@ test("Agent sidebar isolates folders across computers and keeps a rejected launc
   expect(folder).toHaveValue("/projects/two");
   expect(start).toBeEnabled();
   click(await findFastControl("button", "Cancel", dialog));
-  await findFastControl("button", "New session");
+  await findFastControl("button", "New agent session");
   expect(new URLSearchParams(location.search).get("sb_type")).toBe("devices");
 });
 
@@ -3202,11 +3233,13 @@ test("Agent sidebar separates ended history from search and restores on the orig
     },
   });
   await openAgentSidebar();
-  const search = await screen.findByPlaceholderText("Search sessions");
+  const search = await screen.findByPlaceholderText("Search agent sessions");
   await fill(search, "auth-check");
-  await screen.findByText("No matching sessions");
-  click(await findFastControl("button", "Session history"));
-  const dialog = await screen.findByRole("dialog", { name: "Session history" });
+  await screen.findByText("No matching agent sessions");
+  click(await findFastControl("button", "Agent session history"));
+  const dialog = await screen.findByRole("dialog", {
+    name: "Agent session history",
+  });
   click(await findFastControl("button", /Build Mac/, dialog));
   await within(dialog).findByText("auth-check");
   const disabled = await findFastControl("button", "Resume no-record", dialog);
@@ -3236,7 +3269,7 @@ test("Agent switches between filtered live sessions and retires only the device 
   click(await findFastControl("button", "Device"));
   const tab = await findFastControl("button", "Device");
   expect(tab).toHaveAttribute("aria-keyshortcuts", "Alt+2");
-  const search = await screen.findByPlaceholderText("Search sessions");
+  const search = await screen.findByPlaceholderText("Search agent sessions");
   await findFastControl("button", "Review");
   await fill(search, "private-source");
   expect(location.search).not.toContain("private-source");
@@ -3346,7 +3379,7 @@ test("a missing session never selects another live name", async () => {
     context,
     path: `/?pnl_type=node&pnl_tool=agent&pnl_deviceId=${id}&pnl_agentSession=missing`,
   });
-  await screen.findByText(/Couldn.t open this session/);
+  await screen.findByText(/Couldn.t open this agent session/);
   expect(requests).toStrictEqual([{ type: "list" }]);
 });
 
@@ -3555,10 +3588,12 @@ test("the dashboard lists agents without attaching and the breadcrumb switches t
   expect(location.href).toBe(before);
   expect(requests.at(-1)).toStrictEqual({ type: "attach", name: "two" });
   click(await findFastControl("button", "New", panel));
-  const create = await findFastControl("menuitem", "New session");
+  const create = await findFastControl("menuitem", "New agent session");
   expect(document.fullscreenElement).toBeFalsy();
   click(create);
-  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  const dialog = await screen.findByRole("dialog", {
+    name: "New agent session",
+  });
   fireEvent.change(within(dialog).getByLabelText(/Session name/), {
     target: { value: "bug-fix" },
   });
@@ -3619,8 +3654,10 @@ test("a new session browses the current computer and uses the selected folder na
   await findFastControl("button", /one/);
   const panel = screen.getByRole("region", { name: "Build Mac" });
   click(await findFastControl("button", "Enter fullscreen", panel));
-  await chooseDeviceTool("New", "New session");
-  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  await chooseDeviceTool("New", "New agent session");
+  const dialog = await screen.findByRole("dialog", {
+    name: "New agent session",
+  });
   const name = within(dialog).getByLabelText(/Session name/);
   const folder = within(dialog).getByLabelText("Working folder");
   expect(folder).toHaveValue(workspace);
@@ -3666,8 +3703,10 @@ test("a blank session name skips ended and live names on the device", async () =
     path: `/computers?pnl_type=node&pnl_tool=agent&pnl_deviceId=${deviceId}`,
     featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
   });
-  await chooseDeviceTool("New", "New session");
-  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  await chooseDeviceTool("New", "New agent session");
+  const dialog = await screen.findByRole("dialog", {
+    name: "New agent session",
+  });
   const name = within(dialog).getByLabelText(/Session name/);
   const folder = within(dialog).getByLabelText("Working folder");
   const publish = await stream.promise;
@@ -3745,7 +3784,9 @@ test("installing an agent preselects it and leaves authentication to the session
   await expect(screen.findByText("Installing…")).resolves.toBeInTheDocument();
   expect(installClaude).toHaveAttribute("aria-busy", "true");
   install.resolve();
-  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  const dialog = await screen.findByRole("dialog", {
+    name: "New agent session",
+  });
   expect(
     within(dialog).getByRole("combobox", { name: "Agent" }),
   ).toHaveTextContent("Claude Code");
@@ -3795,9 +3836,11 @@ test("a failed installation can be retried or discovered after installing outsid
   installed = true;
   const check = await findFastControl("button", "Check again");
   click(check);
-  const create = await findFastControl("button", "New session");
+  const create = await findFastControl("button", "New agent session");
   click(create);
-  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  const dialog = await screen.findByRole("dialog", {
+    name: "New agent session",
+  });
   expect(
     within(dialog).getByRole("combobox", { name: "Agent" }),
   ).toHaveTextContent("Antigravity");
@@ -3833,7 +3876,7 @@ test("Check again disappears when the last missing agent is discovered", async (
   agents.push("antigravity");
   click(check);
   await waitFor(() => {
-    expect(screen.getAllByText("New session")).toHaveLength(3);
+    expect(screen.getAllByText("New agent session")).toHaveLength(3);
   });
   expect(queryFastControl("button", "Check again")).toBeNull();
 });
@@ -3874,9 +3917,11 @@ test("rechecking agents requires a new choice if the selected CLI disappears", a
   const check = await findFastControl("button", "Check again");
   rechecking = true;
   click(check);
-  const create = await findFastControl("button", "New session");
+  const create = await findFastControl("button", "New agent session");
   click(create);
-  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  const dialog = await screen.findByRole("dialog", {
+    name: "New agent session",
+  });
   const select = within(dialog).getByRole("combobox", { name: "Agent" });
   const start = within(dialog).getByText("Start session");
   expect(select).toHaveTextContent("Claude Code");
@@ -3927,9 +3972,11 @@ test("older nodes can rediscover a manual installation without sending install r
   expect(queryFastControl("button", "Install Codex")).toBeNull();
   agents.push("codex");
   click(check);
-  const create = await screen.findByText("New session");
+  const create = await screen.findByText("New agent session");
   click(create);
-  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  const dialog = await screen.findByRole("dialog", {
+    name: "New agent session",
+  });
   click(within(dialog).getByText("Start session"));
   await screen.findByLabelText("Terminal input");
   expect(requests).toStrictEqual([
@@ -3951,8 +3998,10 @@ test("the standalone session name follows the working folder until the user supp
     path: `/connectors?scope=remote-control&localAgent=${deviceId}`,
     featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
   });
-  click(await findFastControl("button", "New session"));
-  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  click(await findFastControl("button", "New agent session"));
+  const dialog = await screen.findByRole("dialog", {
+    name: "New agent session",
+  });
   const name = within(dialog).getByLabelText(/Session name/);
   const folder = within(dialog).getByLabelText("Working folder");
   expect(name).toHaveAttribute("placeholder", "home");
@@ -3990,15 +4039,15 @@ test("an expired Agent link does not attach the keyboard to a different live ses
     path: `/computers?pnl_type=node&pnl_tool=agent&pnl_deviceId=${deviceId}&pnl_agentSession=missing`,
     featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
   });
-  await screen.findByText(/Couldn.t open this session/);
+  await screen.findByText(/Couldn.t open this agent session/);
   expect(requests).toStrictEqual([{ type: "list" }]);
-  click(await findFastControl("button", "Local agents"));
+  click(await findFastControl("button", "Agent sessions"));
   click(await findFastControl("menuitem", /two/));
   await findFastControl("button", /two/);
   navigatePanel(
     `/computers?pnl_type=node&pnl_tool=agent&pnl_deviceId=${deviceId}&pnl_agentSession=missing`,
   );
-  await screen.findByText(/Couldn.t open this session/);
+  await screen.findByText(/Couldn.t open this agent session/);
   expect(requests).toStrictEqual([
     { type: "list" },
     { type: "attach", name: "two" },
@@ -4081,7 +4130,7 @@ test("a session that becomes live can be opened from the Agent menu at the same 
     path: `/computers?pnl_type=node&pnl_tool=agent&pnl_deviceId=${deviceId}&pnl_agentSession=branch`,
     featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
   });
-  await screen.findByText(/Couldn.t open this session/);
+  await screen.findByText(/Couldn.t open this agent session/);
   const publish = await stream.promise;
   await publish({
     type: "agentSessions",
@@ -4108,9 +4157,9 @@ test("a session that becomes live can be opened from the Agent menu at the same 
       },
     ],
   });
-  click(await findFastControl("button", "Ended sessions"));
+  click(await findFastControl("button", "Ended agent sessions"));
   await screen.findByText("300");
-  click(await findFastControl("button", "Local agents"));
+  click(await findFastControl("button", "Agent sessions"));
   click(await findFastControl("menuitem", /branch/));
   await findFastControl("button", /branch/);
   expect(requests).toStrictEqual([
@@ -4241,7 +4290,7 @@ test.each(["catalog", "detach"] as const)(
     await publish(first === "catalog" ? catalog : detach);
     await publish(first === "catalog" ? detach : catalog);
     await findFastControl("button", /one.*Needs input/);
-    await chooseDeviceTool("New", "New session");
+    await chooseDeviceTool("New", "New agent session");
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText(/Session name/), {
       target: { value: "next" },
@@ -4274,14 +4323,14 @@ test("a shared agent detaches while its end confirmation is open", async () => {
   expect(current).toHaveTextContent("Idle");
   await publish({ type: "agentStatus", name: "two", state: "blocked" });
   await within(current).findByText("Needs input");
-  click(await findFastControl("button", "End session"));
+  click(await findFastControl("button", "End agent session"));
   const dialog = await screen.findByRole("dialog");
-  expect(dialog).toHaveTextContent("Stop two");
+  expect(dialog).toHaveTextContent("End two");
   await publish({ type: "detached" });
   await waitFor(() => {
     expect(dialog).not.toBeInTheDocument();
   });
-  await screen.findByText(/Couldn.t open this session/);
+  await screen.findByText(/Couldn.t open this agent session/);
   expect(
     new URLSearchParams(location.search).has("pnl_agentSession"),
   ).toBeFalsy();
@@ -4659,7 +4708,7 @@ test.each(["terminal", "agent"])(
       featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
     });
     const region = await screen.findByRole("region", {
-      name: agent ? "Agent" : "Terminal",
+      name: agent ? "Agent sessions" : "Terminal",
     });
     const header = (await within(region).findByText("Build Mac")).closest(
       "header",
@@ -4680,7 +4729,7 @@ test.each(["terminal", "agent"])(
     expect(
       queryFastControl(
         "button",
-        agent ? "New session" : "New terminal",
+        agent ? "New agent session" : "New terminal",
         header,
       ),
     ).toBeInTheDocument();
@@ -4773,7 +4822,7 @@ test.each(["Terminal", "Agent", "Desktop"])(
     await chooseDeviceTool(
       tab === "Agent" ? "Dashboard" : "New",
       tab === "Agent"
-        ? "Local agents"
+        ? "Agent sessions"
         : tab === "Desktop"
           ? "New desktop"
           : "New terminal",

@@ -672,7 +672,9 @@ async function runTunnelForward(
 function registerAgentCommands(remote: Command, deviceIdHelp: string) {
   const agent = remote
     .command("agent")
-    .description("Inspect and message live Local Agents using Control access");
+    .description(
+      "Inspect and message live agent sessions using Control access",
+    );
   const command = (type: AgentAction["type"], description: string) => {
     const cmd = agent
       .command(type)
@@ -680,7 +682,7 @@ function registerAgentCommands(remote: Command, deviceIdHelp: string) {
       .requiredOption("--device-id <id>", deviceIdHelp)
       .option("--json", "Print compact JSON");
     if (type !== "list") {
-      cmd.requiredOption("--name <name>", "Exact live Local Agent name");
+      cmd.requiredOption("--name <name>", "Exact live agent session name");
     }
     return cmd;
   };
@@ -693,13 +695,13 @@ function registerAgentCommands(remote: Command, deviceIdHelp: string) {
       !localAgentTarget.shape.name.safeParse(action.name).success
     ) {
       throw new Error(
-        "Supply an exact Local Agent name, not a terminal address or path.",
+        "Supply an exact agent session name, not a terminal address or path.",
       );
     }
     const device = await resolveDevice(options.deviceId);
     if (device.status === "offline") throw new Error("Device is offline.");
     assertDeviceAccess(device, "exec");
-    assertCapability("computer-use:shell:write", "Local Agent");
+    assertCapability("computer-use:shell:write", "Agent session");
     const result = await requestDaemon(device.id, {
       type: "agent",
       ...daemonService(device),
@@ -719,7 +721,7 @@ function registerAgentCommands(remote: Command, deviceIdHelp: string) {
     name: string;
     json?: boolean;
   }
-  command("list", "List live Local Agents on one device").action(
+  command("list", "List live agent sessions on one device").action(
     withErrorHandler(async (options: Omit<Target, "name">) => {
       await run(options, { type: "list" });
     }),
@@ -747,7 +749,7 @@ function registerAgentCommands(remote: Command, deviceIdHelp: string) {
         });
       }),
     );
-  command("send", "Submit one message to an idle or completed Local Agent")
+  command("send", "Submit one message to an idle or completed agent session")
     .requiredOption("--text <text>", "Plain text to submit with Enter")
     .option(
       "--wait",

@@ -3694,7 +3694,9 @@ test("Mod+Alt+E toggles panel fullscreen from the composer, respects ownership, 
 
 test("Agents and Devices share the Device tab with independent searches", async () => {
   await openWorkspace(threadPath + "?sb_type=devices");
-  const agentsSearch = await screen.findByPlaceholderText("Search sessions");
+  const agentsSearch = await screen.findByPlaceholderText(
+    "Search agent sessions",
+  );
   const devicesSearch = await screen.findByPlaceholderText("Search devices");
   await button("Build Mac");
   await button("Spare Mac");
@@ -3718,7 +3720,7 @@ test("Agents pane height snaps in discrete rows via drag, keyboard, and double-c
   await openWorkspace(threadPath + "?sb_type=devices");
   await button("Build Mac");
   const divider = await screen.findByRole("separator", {
-    name: "Resize agents",
+    name: "Resize agent sessions",
   });
   expect(divider).toHaveAttribute("aria-valuenow", "3");
   expect(
@@ -3762,7 +3764,7 @@ test("Agents pane height snaps in discrete rows via drag, keyboard, and double-c
   await button("Search chats");
   click(await button("Device"));
   const reloadedDivider = await screen.findByRole("separator", {
-    name: "Resize agents",
+    name: "Resize agent sessions",
   });
   expect(reloadedDivider).toHaveAttribute("aria-valuenow", "1");
   expect(
