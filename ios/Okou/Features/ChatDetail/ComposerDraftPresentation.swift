@@ -60,7 +60,7 @@ struct ComposerDraftPresentation: Equatable {
     if let error { return .draft(error) }
     if voiceHasError { return .voice }
     if let deliveryError { return .delivery(deliveryError) }
-    if let message = attachments.error { return .attachment(message) }
+    if let message = attachments.error ?? attachments.uploadError { return .attachment(message) }
     return status.syncWarning.map(Notice.sync)
   }
 
@@ -156,7 +156,7 @@ extension ComposerDraftStore {
   /// Dismiss the current failure episode together, leaving all unsent content intact.
   func dismissWriteNotice() {
     voice?.dismissError()
-    if attachments.error != nil { attachments.error = nil }
+    attachments.dismissNotice()
     dismissSyncWarning()
   }
 

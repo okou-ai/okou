@@ -622,6 +622,8 @@ extension WorkspaceStore {
     get { shell.error }
     set { updateShell { $0.error = newValue } }
   }
+  func dismissComposerError() { error = nil }
+
   private(set) var newComposer: ComposerDraftStore {
     get { shell.newComposer }
     set { updateShell { $0.newComposer = newValue } }

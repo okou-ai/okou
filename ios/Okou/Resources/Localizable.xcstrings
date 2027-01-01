@@ -149,6 +149,43 @@
         }
       }
     },
+    "Couldn’t upload attachment.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Anhang konnte nicht hochgeladen werden." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "No se pudo subir el archivo adjunto." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Échec de l’envoi de la pièce jointe." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "अटैचमेंट अपलोड नहीं हो सका।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Lampiran gagal diunggah." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Impossibile caricare l’allegato." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "添付ファイルをアップロードできませんでした。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "첨부 파일을 업로드하지 못했습니다." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Não foi possível enviar o anexo." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "附件上传失败。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "附件上传失败。" }
+        }
+      }
+    },
     "Couldn’t load projects": {
       "localizations": {
         "de": {
