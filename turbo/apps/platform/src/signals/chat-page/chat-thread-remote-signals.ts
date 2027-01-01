@@ -49,7 +49,7 @@ import {
   type RealtimeInvalidationCommands,
 } from "../realtime.ts";
 import {
-  chatThreadMetaMap$,
+  chatThreadsById$,
   optimisticChatThreadCreateUnsettled,
   registerOptimisticChatThreadEvent$,
   type ThreadMeta,
@@ -123,7 +123,8 @@ export const patchChatThreadModelSelection$ = command(
     { threadId, modelSelection }: PatchModelSelectionArgs,
     signal: AbortSignal,
   ) => {
-    const threadMeta = get(chatThreadMetaMap$).get(threadId);
+    const entity = get(chatThreadsById$).get(threadId);
+    const threadMeta = entity ? get(entity.meta$) : undefined;
     const modelSettingsPatch = changedModelSettingsPatch({
       threadMeta,
       selection: modelSelection,

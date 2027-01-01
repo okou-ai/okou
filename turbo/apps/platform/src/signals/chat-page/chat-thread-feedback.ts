@@ -22,8 +22,7 @@ import { writeToClipboard } from "../okou-page/clipboard.ts";
 
 import type { ComposerSignals } from "../okou-page/composer-signals.ts";
 import {
-  chatThreadMetaMap$,
-  eventDrivenChatThreads$,
+  chatThreadsById$,
   type ThreadMeta,
 } from "./chat-thread-event-sourcing.ts";
 import { onDomEventFn, onRef, resetSignal } from "../utils.ts";
@@ -687,18 +686,16 @@ function createStartForward(
         return false;
       }
       signal.throwIfAborted();
-      const source = get(chatThreadMetaMap$).get(captured.threadId);
-      if (!source) {
+      const sourceEntity = get(chatThreadsById$).get(captured.threadId);
+      const source = sourceEntity ? get(sourceEntity.meta$) : undefined;
+      if (!sourceEntity || !source) {
         throw new Error("Fork source is unavailable");
       }
       await set(
         forward.prepareRequest$,
         {
           forward: forwardContextFrom(captured, source),
-          projectId:
-            get(eventDrivenChatThreads$).find((thread) => {
-              return thread.id === captured.threadId;
-            })?.projectId ?? undefined,
+          projectId: get(sourceEntity.projectId$) ?? undefined,
         },
         signal,
       );

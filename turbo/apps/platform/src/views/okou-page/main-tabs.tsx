@@ -26,13 +26,15 @@ import { ChevronDown, Folder, House, MessageSquare, Plus } from "lucide-react";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import { projects$ } from "../../signals/projects/projects.ts";
 import {
-  chatThreadMetaMap$,
+  chatThreadsById$,
   optimisticChatThreadCreateIds$,
+  type ChatThreadSignals,
 } from "../../signals/chat-page/chat-thread-event-sourcing.ts";
 import { getChatThreadTitleParts } from "../../signals/chat-page/chat-thread-title.ts";
 import {
   activateMainTab$,
   closeMainTab$,
+  mainTabChatTitles$,
   mainTabs$,
   moveMainTab$,
   openMainTab$,
@@ -111,10 +113,27 @@ function NewTabButton() {
   );
 }
 
+function sameTitleMap(
+  previous: ReadonlyMap<string, string | null>,
+  next: ReadonlyMap<string, string | null>,
+): boolean {
+  if (previous.size !== next.size) {
+    return false;
+  }
+  for (const [id, title] of previous) {
+    if (!next.has(id) || next.get(id) !== title) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function useNamedTabs(selection: MainTabSelection) {
   const { t } = useTranslation();
   const projects = useGet(projects$);
-  const threads = useGet(chatThreadMetaMap$);
+  const chatTitles = useLastResolved(mainTabChatTitles$, {
+    equalityFn: sameTitleMap,
+  });
   const running = useLastResolved(sidebarActiveThreadIds$);
   const unread = useLastResolved(sidebarUnreadThreadIds$);
   const sideChatId = useGet(sideChatId$);
@@ -132,7 +151,7 @@ function useNamedTabs(selection: MainTabSelection) {
       }
       case "chat": {
         title =
-          threads.get(page.threadId)?.title ||
+          chatTitles?.get(page.threadId) ||
           t(($) => {
             return $.chat.newChat;
           });
@@ -178,7 +197,7 @@ function useNamedTabs(selection: MainTabSelection) {
   const active = selection.active.page;
   const editable =
     active.type === "chat" &&
-    threads.has(active.threadId) &&
+    (chatTitles?.has(active.threadId) ?? false) &&
     !creating.has(active.threadId);
   return { tabs, editableChat: editable ? active : null };
 }
@@ -276,22 +295,31 @@ function MultipleTabs({ selection }: { selection: MainTabSelection }) {
   );
 }
 
-function SingleChatTitle({ threadId }: { readonly threadId: string }) {
+function SingleChatTitleContent({
+  thread,
+}: {
+  readonly thread: ChatThreadSignals;
+}) {
   const { t } = useTranslation();
-  const chat = useGet(chatThreadMetaMap$).get(threadId);
+  const title = useGet(thread.title$);
   const running = useLastResolved(sidebarActiveThreadIds$);
   const creating = useGet(optimisticChatThreadCreateIds$);
-  return chat ? (
+  return (
     <ChatTitle
-      threadId={threadId}
-      title={chat.title}
-      editable={!creating.has(threadId)}
-      running={running?.has(threadId)}
+      threadId={thread.id}
+      title={title}
+      editable={!creating.has(thread.id)}
+      running={running?.has(thread.id)}
       emptyTitle={t(($) => {
         return $.chat.newChat;
       })}
     />
-  ) : null;
+  );
+}
+
+function SingleChatTitle({ threadId }: { readonly threadId: string }) {
+  const thread = useGet(chatThreadsById$).get(threadId);
+  return thread ? <SingleChatTitleContent thread={thread} /> : null;
 }
 
 function MainTabList() {

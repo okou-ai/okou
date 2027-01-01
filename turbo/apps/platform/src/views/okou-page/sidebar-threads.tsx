@@ -100,7 +100,6 @@ import {
   type SidebarChatThreadListSignals,
   type SidebarChatThreadRow,
   type SidebarChatThreadScrollSignals,
-  getSidebarChatThreadWindow,
   type SidebarChatThreadWindow,
 } from "../../signals/chat-page/sidebar-chat-thread-scroll.ts";
 import type { SidebarChatThreadItemSignals } from "../../signals/chat-page/sidebar-chat-thread-item.ts";
@@ -1553,18 +1552,11 @@ function AllChatThreadsContent({
 }: {
   scrollSignals: SidebarChatThreadScrollSignals;
 }) {
-  const listLoadable = useLastLoadable(scrollSignals.list$);
-
-  if (listLoadable.state === "loading") {
-    return <ChatThreadsSkeleton />;
-  }
-  if (listLoadable.state === "hasError") {
-    return null;
-  }
+  const listSignals = useGet(scrollSignals.list$);
 
   return (
     <ResolvedAgentChatThreadsContent
-      listSignals={listLoadable.data}
+      listSignals={listSignals}
       scrollSignals={scrollSignals}
     />
   );
@@ -2031,20 +2023,11 @@ export function ChatThreadListRows({
   /** Trailing visible rows that stack inside the same virtual window. */
   children?: ReactNode | ((showAllChatsRow: boolean) => ReactNode);
 }) {
-  const rows = useLastResolved(listSignals.rows$);
-  const metrics = useGet(listSignals.scrollMetrics$);
-  const motion = useGet(listSignals.motion$);
+  const window = useLastResolved(listSignals.window$);
   const motionHostRef = useSet(listSignals.motionHostRef$);
-  if (!rows) {
+  if (!window) {
     return null;
   }
-  const window = getSidebarChatThreadWindow(
-    rows,
-    metrics,
-    motion,
-    listSignals.showAllChatsRow,
-    rowHeight,
-  );
   return (
     <ChatThreadListRowsView
       {...options}
@@ -2055,7 +2038,8 @@ export function ChatThreadListRows({
       motionHostRef={motionHostRef}
       rowHeight={rowHeight}
       height={
-        (rows.length + (options.touch && listSignals.showAllChatsRow ? 1 : 0)) *
+        (window.totalCount +
+          (options.touch && listSignals.showAllChatsRow ? 1 : 0)) *
         rowHeight
       }
     >

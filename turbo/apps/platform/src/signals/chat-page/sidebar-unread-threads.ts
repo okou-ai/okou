@@ -4,7 +4,7 @@ import { chatThreadMarkAllReadContract } from "@okouai/api-contracts/client/chat
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { chatThreadIndicators$ } from "./chat-thread-indicators.ts";
-import { eventDrivenChatThreads$ } from "./chat-thread-event-sourcing.ts";
+import { chatThreadsById$ } from "./chat-thread-event-sourcing.ts";
 import { optimisticReadMarks$ } from "./optimistic-chat-thread-read-marks.ts";
 
 /**
@@ -37,21 +37,18 @@ export const sidebarUnreadThreadIds$ = computed(
         return [project.id, project];
       }),
     );
-    const threads = new Map(
-      get(eventDrivenChatThreads$).map((thread) => {
-        return [thread.id, thread];
-      }),
-    );
+    const threads = get(chatThreadsById$);
     const ids = new Set<string>();
     for (const [threadId, timestamp] of Object.entries(unreadAt)) {
       const markedAt = marks.get(threadId)?.at;
       const thread = threads.get(threadId);
-      const project = thread?.projectId
-        ? projects.get(thread.projectId)
-        : undefined;
+      if (!thread) {
+        continue;
+      }
+      const projectId = get(thread.projectId$);
+      const project = projectId ? projects.get(projectId) : undefined;
       if (
-        thread &&
-        !thread.muted &&
+        !get(thread.muted$) &&
         !project?.archived &&
         (!project?.lastArchivedAt ||
           Date.parse(timestamp) > Date.parse(project.lastArchivedAt)) &&

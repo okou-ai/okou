@@ -6,7 +6,7 @@ import { navigateTo$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
 import { onDomEventFn } from "../utils.ts";
 import { setChatThreadArchived$ } from "./chat-event.ts";
-import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
+import { chatThreadsById$ } from "./chat-thread-event-sourcing.ts";
 
 // One line says what happened and when the chat comes back. The API brings an
 // archived chat back on a new reply unless it is muted.
@@ -44,7 +44,8 @@ export const setChatThreadArchivedWithFeedback$ = command(
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    const meta = get(chatThreadMetaMap$).get(threadId);
+    const thread = get(chatThreadsById$).get(threadId);
+    const meta = thread ? get(thread.meta$) : undefined;
     if (meta?.archived === archived) {
       return;
     }

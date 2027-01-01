@@ -36,6 +36,7 @@ import {
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import {
   activatePanelTab$,
+  panelTabChatTitles$,
   panelTabName$,
   panelDetailTitle$,
   savedPanelTitles$,
@@ -272,8 +273,9 @@ export function usePanelTabName() {
   const name = useGet(panelTabName$);
   const detail = useLastResolved(panelDetailTitle$);
   const saved = useLastResolved(savedPanelTitles$);
+  const chatTitles = useLastResolved(panelTabChatTitles$);
   return (tab: PanelTab) => {
-    return name(tab, detail, saved);
+    return name(tab, detail, saved, chatTitles);
   };
 }
 

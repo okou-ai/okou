@@ -53,7 +53,7 @@ import type { Project } from "@okouai/api-contracts/validators/projects";
 import { composerWorkflows$ } from "./composer-workflows.ts";
 import type { ComposerWorkflow } from "@okouai/api-contracts/contracts/workflows";
 import type { WorkspaceSkill } from "@okouai/api-contracts/contracts/workspaces";
-import { eventDrivenChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
+import { chatThreadsById$ } from "../chat-page/chat-thread-event-sourcing.ts";
 import { projectSkills$ } from "../projects/project-skills.ts";
 import { projects$, unconfirmedProjectIds$ } from "../projects/projects.ts";
 import type { ChatRunModelSelection } from "../chat-page/chat-event-state.ts";
@@ -274,6 +274,7 @@ export interface ComposerSignals {
   readonly taskChips: ComposerTaskChipsSignals;
   readonly imageModelUpgrade: ImageModelUpgradeDialogSignals;
   readonly threadId?: string;
+  readonly threadPinned$: Computed<boolean>;
   /** Present on a new chat's page composer, which can start it in a Project. */
   readonly project?: ComposerProjectSignals;
   readonly activeProject$: Computed<Project | null>;
@@ -359,11 +360,13 @@ function createActiveProjectSignal(
   options: Pick<CreateComposerSignalsOptions, "threadId" | "project">,
 ): Computed<Project | null> {
   return computed((get): Project | null => {
-    const projectId = options.threadId
-      ? (get(eventDrivenChatThreads$).find((thread) => {
-          return thread.id === options.threadId;
-        })?.projectId ?? null)
-      : (options.project?.projectId ?? null);
+    let projectId: string | null;
+    if (options.threadId) {
+      const thread = get(chatThreadsById$).get(options.threadId);
+      projectId = thread ? get(thread.projectId$) : null;
+    } else {
+      projectId = options.project?.projectId ?? null;
+    }
     if (!projectId) {
       return null;
     }
@@ -661,8 +664,16 @@ export function createComposerSignals(
     options.draft,
     lifecycle.openFilePicker$,
   );
+  const threadPinned$ = computed((get): boolean => {
+    if (options.threadId === undefined) {
+      return false;
+    }
+    const thread = get(chatThreadsById$).get(options.threadId);
+    return thread ? get(thread.pinned$) : false;
+  });
   return {
     threadId: options.threadId,
+    threadPinned$,
     activeProject$,
     followup: options.followup ?? noThreadFollowup(),
     /** Starts the composer's owner-scoped work under its owner's signal. */

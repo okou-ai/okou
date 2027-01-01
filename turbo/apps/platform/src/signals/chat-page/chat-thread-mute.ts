@@ -3,7 +3,7 @@ import { TEXT_TOAST_ACTION, toast } from "@okouai/ui/components/ui/sonner";
 import { i18n } from "../../i18n/index.ts";
 import { onDomEventFn } from "../utils.ts";
 import { setChatThreadMuted$ } from "./chat-event.ts";
-import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
+import { chatThreadsById$ } from "./chat-thread-event-sourcing.ts";
 import { markChatThreadRead$ } from "./chat-thread-mark-read.ts";
 
 function muteToastMessage(muted: boolean) {
@@ -26,7 +26,8 @@ export const setChatThreadMutedWithFeedback$ = command(
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    if (get(chatThreadMetaMap$).get(threadId)?.muted === muted) {
+    const thread = get(chatThreadsById$).get(threadId);
+    if (thread && get(thread.muted$) === muted) {
       return;
     }
     // Replies that arrived while muted were never shown as unread, so

@@ -1,7 +1,7 @@
 import { ROUTES } from "../route-paths.ts";
 import { detachedNavigateTo$ } from "../route.ts";
 import { pinChatThread$, unpinChatThread$ } from "../chat-page/chat-event.ts";
-import { chatThreadMetaMap$ } from "../chat-page/chat-thread-event-sourcing.ts";
+import { chatThreadsById$ } from "../chat-page/chat-thread-event-sourcing.ts";
 import { setChatThreadArchivedWithFeedback$ } from "../chat-page/chat-thread-archive.ts";
 import { openRenameChatThreadDialogForThreadId$ } from "../chat-page/chat-thread-rename.ts";
 import {
@@ -58,7 +58,8 @@ export const runThreadActionFromSlash$ = command(
         return set(openRenameChatThreadDialogForThreadId$, threadId, signal);
       }
       case "pin": {
-        const pinned = get(chatThreadMetaMap$).get(threadId)?.pinnedAt;
+        const thread = get(chatThreadsById$).get(threadId);
+        const pinned = thread ? get(thread.pinned$) : false;
         return set(
           pinned ? unpinChatThread$ : pinChatThread$,
           threadId,

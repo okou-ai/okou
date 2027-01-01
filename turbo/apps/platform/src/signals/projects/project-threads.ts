@@ -16,7 +16,7 @@ export type ProjectIndicatorState = "running" | "unread";
  */
 export const projectIndicatorStates$ = computed(
   async (get): Promise<ReadonlyMap<string, ProjectIndicatorState>> => {
-    const list = await get(currentChatThreadList$);
+    const list = get(currentChatThreadList$);
     const runningThreadIds = await get(sidebarActiveThreadIds$);
     const unreadThreadIds = await get(sidebarUnreadThreadIds$);
     const currentThreadId = get(pathParams$)?.threadId;

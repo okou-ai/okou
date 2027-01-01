@@ -10,15 +10,18 @@ import {
 } from "./sync-primary-thread.ts";
 import { pathParams$ } from "../route.ts";
 import { queryChatThreadEventDatabase$ } from "../chat-database/signals.ts";
-import { command, computed, state, type Command } from "ccstate";
+import { command, computed, state, type Command, type Computed } from "ccstate";
+import { dequal } from "dequal";
 import { chatThreadMetadataContract } from "@okouai/api-contracts/client/chat-threads";
 import type {
   ChatThreadMetadata,
   ChatThreadWorkspace,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import type { ModelSettings } from "@okouai/api-contracts/contracts/model-reasoning-effort";
+import type { EventDrivenChatThread } from "@okouai/core/chat-thread-event-replay";
 import { visibleChatThreads } from "../chat-database/visible-chat-threads.ts";
 import { accept } from "../../lib/accept.ts";
+import { equalArrays } from "../../lib/equality.ts";
 import { nowDate } from "../../lib/time.ts";
 import { captureChatThreadMetadataShortcut$ } from "../../lib/posthog.ts";
 import { resetSignal, createDeferredPromise } from "../utils.ts";
@@ -40,6 +43,20 @@ export interface ThreadMeta {
   readonly modelSettings: ModelSettings;
   readonly serviceTier: "priority" | "ultrafast" | null;
   readonly workspace: ChatThreadWorkspace | null;
+}
+
+export interface ChatThreadListStructureEntry {
+  readonly id: string;
+  readonly projectId: string | null;
+  readonly pinnedAt: string | null;
+  readonly pinOrder: string | null;
+  readonly archived: boolean;
+  readonly muted: boolean;
+}
+
+interface ChatThreadEntityData {
+  readonly thread: EventDrivenChatThread | null;
+  readonly meta: ThreadMeta;
 }
 
 interface BootstrapThreadMetaEntry {
@@ -72,14 +89,202 @@ interface ThreadMetaLookupResult {
   readonly resolutionPath: ThreadMetaResolutionPath;
 }
 
+function threadMetaFromThread(thread: EventDrivenChatThread): ThreadMeta {
+  return {
+    id: thread.id,
+    title: thread.title,
+    pinnedAt: thread.pinnedAt,
+    archived: thread.archived,
+    muted: thread.muted,
+    hasDraft: thread.hasDraft ?? false,
+    selectedModel: thread.selectedModel,
+    modelSettings: thread.modelSettings,
+    serviceTier: thread.serviceTier,
+    workspace: thread.workspace,
+  };
+}
+
+function sameThreadMeta(previous: ThreadMeta, next: ThreadMeta): boolean {
+  return (
+    previous.id === next.id &&
+    previous.title === next.title &&
+    previous.pinnedAt === next.pinnedAt &&
+    previous.archived === next.archived &&
+    previous.muted === next.muted &&
+    (previous.hasDraft ?? false) === (next.hasDraft ?? false) &&
+    previous.selectedModel === next.selectedModel &&
+    previous.modelSettings === next.modelSettings &&
+    previous.serviceTier === next.serviceTier &&
+    previous.workspace === next.workspace
+  );
+}
+
+function sameEventDrivenThread(
+  previous: EventDrivenChatThread,
+  next: EventDrivenChatThread,
+): boolean {
+  return (
+    sameThreadMeta(previous, next) &&
+    previous.projectId === next.projectId &&
+    previous.sortAt === next.sortAt &&
+    previous.createdAt === next.createdAt &&
+    previous.updatedAt === next.updatedAt &&
+    (previous.pinOrder ?? null) === (next.pinOrder ?? null) &&
+    previous.hidden === next.hidden &&
+    previous.renamedAt === next.renamedAt
+  );
+}
+
+function reconcileThreadEntityData(
+  previous: ChatThreadEntityData,
+  next: ChatThreadEntityData,
+): ChatThreadEntityData {
+  const modelSettings = dequal(
+    previous.meta.modelSettings,
+    next.meta.modelSettings,
+  )
+    ? previous.meta.modelSettings
+    : next.meta.modelSettings;
+  const workspace = dequal(previous.meta.workspace, next.meta.workspace)
+    ? previous.meta.workspace
+    : next.meta.workspace;
+
+  const candidateMeta: ThreadMeta =
+    modelSettings === next.meta.modelSettings &&
+    workspace === next.meta.workspace
+      ? next.meta
+      : { ...next.meta, modelSettings, workspace };
+  const meta = sameThreadMeta(previous.meta, candidateMeta)
+    ? previous.meta
+    : candidateMeta;
+
+  let thread: EventDrivenChatThread | null;
+  if (next.thread === null) {
+    thread = null;
+  } else {
+    const candidateThread: EventDrivenChatThread =
+      modelSettings === next.thread.modelSettings &&
+      workspace === next.thread.workspace
+        ? next.thread
+        : { ...next.thread, modelSettings, workspace };
+    thread =
+      previous.thread !== null &&
+      sameEventDrivenThread(previous.thread, candidateThread)
+        ? previous.thread
+        : candidateThread;
+  }
+
+  return thread === previous.thread && meta === previous.meta
+    ? previous
+    : { thread, meta };
+}
+
+function sameStructureEntry(
+  previous: ChatThreadListStructureEntry,
+  next: ChatThreadListStructureEntry,
+): boolean {
+  return (
+    previous.id === next.id &&
+    previous.projectId === next.projectId &&
+    previous.pinnedAt === next.pinnedAt &&
+    previous.pinOrder === next.pinOrder &&
+    previous.archived === next.archived &&
+    previous.muted === next.muted
+  );
+}
+
+function sameThreadEntityMap(
+  a: ReadonlyMap<string, InternalChatThread>,
+  b: ReadonlyMap<string, InternalChatThread>,
+): boolean {
+  if (a.size !== b.size) {
+    return false;
+  }
+  for (const [key, value] of a) {
+    if (b.get(key) !== value) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function createChatThreadSignals(initial: ChatThreadEntityData) {
+  const data$ = state(initial);
+  const snapshot$ = computed((get): EventDrivenChatThread | null => {
+    return get(data$).thread;
+  });
+  const meta$ = computed((get): ThreadMeta => {
+    return get(data$).meta;
+  });
+  const title$ = computed((get): string | null => {
+    return get(data$).meta.title;
+  });
+  const pinned$ = computed((get): boolean => {
+    return get(data$).meta.pinnedAt !== null;
+  });
+  const muted$ = computed((get): boolean => {
+    return get(data$).meta.muted;
+  });
+  const projectId$ = computed((get): string | null => {
+    return get(data$).thread?.projectId ?? null;
+  });
+  const update$ = command(({ set }, next: ChatThreadEntityData) => {
+    set(data$, (previous) => {
+      return reconcileThreadEntityData(previous, next);
+    });
+  });
+  return {
+    id: initial.meta.id,
+    snapshot$,
+    meta$,
+    title$,
+    pinned$,
+    muted$,
+    projectId$,
+    update$,
+  };
+}
+type InternalChatThread = ReturnType<typeof createChatThreadSignals>;
+export type ChatThreadSignals = Omit<InternalChatThread, "update$">;
+
 const chatThreadEventState$ = state<ChatThreadEventQueryResult>({
   snapshot: null,
   events: [],
 });
+const internalCanonicalThreads$ = state<readonly EventDrivenChatThread[]>([]);
+const internalEffectiveThreads$ = state<readonly EventDrivenChatThread[]>([]);
+const internalThreadsById$ = state<ReadonlyMap<string, InternalChatThread>>(
+  new Map(),
+);
+const internalThreadListStructure$ = state<
+  readonly ChatThreadListStructureEntry[]
+>([]);
+
 /** Membership without optimistic moves, for server-backed Project directories. */
 export const canonicalProjectChatThreads$ = computed((get) => {
-  return visibleChatThreads(get(chatThreadEventState$));
+  return get(internalCanonicalThreads$);
 });
+export const hasCanonicalChatThreads$ = computed((get): boolean => {
+  return get(internalCanonicalThreads$).length > 0;
+});
+export const eventDrivenChatThreads$ = computed((get) => {
+  return get(internalEffectiveThreads$);
+});
+export const chatThreadsById$ = computed(
+  (get): ReadonlyMap<string, ChatThreadSignals> => {
+    return get(internalThreadsById$);
+  },
+);
+/** Fallback field signal for views reading an optional thread entity. */
+export const missingThreadField$ = computed((): null => {
+  return null;
+});
+
+/** Ordered list membership and sort/filter keys; omits content fields like title and hasDraft. */
+export const threadListStructure$ = computed((get) => {
+  return get(internalThreadListStructure$);
+});
+
 const threadEdits = createOptimisticEdits<OptimisticChatThreadEvent>(
   computed((get) => {
     return new Set(
@@ -94,6 +299,90 @@ const bootstrapThreadMetaState$ = state<
   ReadonlyMap<string, BootstrapThreadMetaEntry>
 >(new Map());
 const chatThreadEventSyncVersion$ = state(0);
+
+const syncChatThreads$ = command(({ get, set }): void => {
+  const eventState = get(chatThreadEventState$);
+  const canonical = visibleChatThreads(eventState);
+  const pendingEdits = get(threadEdits.pending$);
+  const effective = pendingEdits.length
+    ? visibleChatThreads(eventState, pendingEdits)
+    : canonical;
+  const bootstrap = get(bootstrapThreadMetaState$);
+
+  const currentById = get(internalThreadsById$);
+  const previousEffective = get(internalEffectiveThreads$);
+  const nextById = new Map<string, InternalChatThread>();
+  const nextEffective: EventDrivenChatThread[] = [];
+  const nextStructure: ChatThreadListStructureEntry[] = [];
+  let effectiveChanged = previousEffective.length !== effective.length;
+
+  for (let i = 0; i < effective.length; i += 1) {
+    const thread = effective[i]!;
+    const data: ChatThreadEntityData = {
+      thread,
+      meta: threadMetaFromThread(thread),
+    };
+    const existing = currentById.get(thread.id);
+    let entity: InternalChatThread;
+    if (existing) {
+      set(existing.update$, data);
+      entity = existing;
+    } else {
+      entity = createChatThreadSignals(data);
+    }
+    nextById.set(thread.id, entity);
+    const stableThread = get(entity.snapshot$)!;
+    nextEffective.push(stableThread);
+    if (!effectiveChanged && previousEffective[i] !== stableThread) {
+      effectiveChanged = true;
+    }
+    nextStructure.push({
+      id: stableThread.id,
+      projectId: stableThread.projectId,
+      pinnedAt: stableThread.pinnedAt,
+      pinOrder: stableThread.pinOrder ?? null,
+      archived: stableThread.archived,
+      muted: stableThread.muted,
+    });
+  }
+
+  for (const { meta } of bootstrap.values()) {
+    if (nextById.has(meta.id)) {
+      continue;
+    }
+    const data: ChatThreadEntityData = { thread: null, meta };
+    const existing = currentById.get(meta.id);
+    if (existing) {
+      set(existing.update$, data);
+      nextById.set(meta.id, existing);
+    } else {
+      nextById.set(meta.id, createChatThreadSignals(data));
+    }
+  }
+
+  if (!sameThreadEntityMap(currentById, nextById)) {
+    set(internalThreadsById$, nextById);
+  }
+  const previousStructure = get(internalThreadListStructure$);
+  if (!equalArrays(previousStructure, nextStructure, sameStructureEntry)) {
+    set(internalThreadListStructure$, nextStructure);
+  }
+  if (effectiveChanged) {
+    set(internalEffectiveThreads$, nextEffective);
+  }
+  const previousCanonical = get(internalCanonicalThreads$);
+  const nextCanonical = pendingEdits.length
+    ? canonical
+    : effectiveChanged
+      ? nextEffective
+      : previousEffective;
+  if (
+    previousCanonical !== nextCanonical &&
+    !equalArrays(previousCanonical, nextCanonical, sameEventDrivenThread)
+  ) {
+    set(internalCanonicalThreads$, nextCanonical);
+  }
+});
 
 const registerBootstrapThreadMeta$ = command(
   (
@@ -117,12 +406,14 @@ const registerBootstrapThreadMeta$ = command(
         const remaining = new Map(current);
         remaining.delete(meta.id);
         set(bootstrapThreadMetaState$, remaining);
+        set(syncChatThreads$);
       },
       { once: true },
     );
     const next = new Map(get(bootstrapThreadMetaState$));
     next.set(meta.id, { meta, owner });
     set(bootstrapThreadMetaState$, next);
+    set(syncChatThreads$);
     return true;
   },
 );
@@ -218,16 +509,28 @@ const applyPersistedChatThreadEventResult$ = command(
     { get, set },
     result: ChatThreadEventQueryResult,
     signal: AbortSignal,
+    clearBootstrap = false,
   ): void => {
-    if (!sameMetadataEvents(get(chatThreadEventState$), result)) {
+    const eventsChanged = !sameMetadataEvents(
+      get(chatThreadEventState$),
+      result,
+    );
+    const clearedBootstrap =
+      clearBootstrap && get(bootstrapThreadMetaState$).size > 0;
+    if (clearedBootstrap) {
+      set(bootstrapThreadMetaState$, new Map());
+    }
+    if (eventsChanged) {
       set(chatThreadEventState$, result);
     } else if (
       !get(threadEdits.edits$).length &&
+      !clearedBootstrap &&
       !get(bootstrapThreadMetaState$).size
     ) {
       return;
     }
     set(threadEdits.reconcile$);
+    set(syncChatThreads$);
     set(syncVisibleGitFolders$);
     set(syncCurrentChatThreadDocumentTitle$, signal);
   },
@@ -298,10 +601,7 @@ const catchUpChatThreadsInternal$ = command(
     ) {
       return;
     }
-    set(applyPersistedChatThreadEventResult$, result, signal);
-    if (get(bootstrapThreadMetaState$).size > 0) {
-      set(bootstrapThreadMetaState$, new Map());
-    }
+    set(applyPersistedChatThreadEventResult$, result, signal, true);
     set(chatThreadEventSyncVersion$, get(chatThreadEventSyncVersion$) + 1);
 
     if (!session.canonical.settled()) {
@@ -339,56 +639,16 @@ export const initializeChatThreadEventSourceWithFrontier$ = command(
   },
 );
 
-export const eventDrivenChatThreads$ = computed((get) => {
-  const edits = get(threadEdits.pending$);
-  return edits.length
-    ? visibleChatThreads(get(chatThreadEventState$), edits)
-    : get(canonicalProjectChatThreads$);
-});
-
 export function optimisticChatThreadCreateUnsettled(threadId: string) {
   return computed((get): boolean => {
     return get(optimisticChatThreadCreateIds$).has(threadId);
   });
 }
 
-const canonicalThreadMetaMap$ = computed((get) => {
-  const metaById = new Map<string, ThreadMeta>();
-  for (const thread of get(eventDrivenChatThreads$)) {
-    metaById.set(thread.id, {
-      id: thread.id,
-      title: thread.title,
-      pinnedAt: thread.pinnedAt,
-      archived: thread.archived,
-      muted: thread.muted,
-      hasDraft: thread.hasDraft ?? false,
-      selectedModel: thread.selectedModel,
-      modelSettings: thread.modelSettings,
-      serviceTier: thread.serviceTier,
-      workspace: thread.workspace,
-    });
-  }
-  return metaById;
-});
-
-export const chatThreadMetaMap$ = computed((get) => {
-  const canonical = get(canonicalThreadMetaMap$);
-  const bootstrap = get(bootstrapThreadMetaState$);
-  if (!bootstrap.size) {
-    return canonical;
-  }
-  const metaById = new Map(canonical);
-  for (const { meta } of bootstrap.values()) {
-    if (!canonical.has(meta.id)) {
-      metaById.set(meta.id, meta);
-    }
-  }
-  return metaById;
-});
-
-export function threadMeta(threadId: string) {
+export function threadMeta(threadId: string): Computed<ThreadMeta | null> {
   return computed((get): ThreadMeta | null => {
-    return get(chatThreadMetaMap$).get(threadId) ?? null;
+    const thread = get(chatThreadsById$).get(threadId);
+    return thread ? get(thread.meta$) : null;
   });
 }
 
@@ -442,9 +702,10 @@ const lookupEventStreamThreadMeta$ = command(
     signal.throwIfAborted();
     await eventStreamReady;
     signal.throwIfAborted();
+    const thread = get(chatThreadsById$).get(threadId);
     return {
       source: "event-stream",
-      meta: get(chatThreadMetaMap$).get(threadId) ?? null,
+      meta: thread ? get(thread.meta$) : null,
     };
   },
 );
@@ -513,7 +774,8 @@ export function createThreadMetaLookup(): Command<
       signal: AbortSignal,
     ): Promise<ThreadMetaLookupResult> => {
       signal.throwIfAborted();
-      let meta = get(chatThreadMetaMap$).get(threadId) ?? null;
+      let entity = get(chatThreadsById$).get(threadId);
+      let meta = entity ? get(entity.meta$) : null;
       if (meta) {
         return { meta, resolutionPath: "current-projection" };
       }
@@ -525,7 +787,8 @@ export function createThreadMetaLookup(): Command<
       const cacheHydrationWaitMs = Math.round(
         performance.now() - cacheHydrationStartedAt,
       );
-      meta = get(chatThreadMetaMap$).get(threadId) ?? null;
+      entity = get(chatThreadsById$).get(threadId);
+      meta = entity ? get(entity.meta$) : null;
       if (meta) {
         return {
           cacheHydrationWaitMs,
@@ -555,7 +818,11 @@ export function createThreadMetaLookup(): Command<
           signal,
         );
         if (!registered) {
-          meta = get(canonicalThreadMetaMap$).get(threadId) ?? null;
+          const canonicalEntity = get(chatThreadsById$).get(threadId);
+          meta =
+            canonicalEntity && get(canonicalEntity.snapshot$) !== null
+              ? get(canonicalEntity.meta$)
+              : null;
           return {
             cacheHydrationWaitMs,
             cacheMissResolutionMs: Math.round(
@@ -590,7 +857,9 @@ const syncCurrentChatThreadDocumentTitle$ = command(
     if (typeof threadId !== "string") {
       return;
     }
-    const meta = get(canonicalThreadMetaMap$).get(threadId);
+    const entity = get(chatThreadsById$).get(threadId);
+    const meta =
+      entity && get(entity.snapshot$) !== null ? get(entity.meta$) : null;
     signal.throwIfAborted();
     if (meta) {
       set(syncPrimaryThread$, meta, signal);
@@ -600,7 +869,12 @@ const syncCurrentChatThreadDocumentTitle$ = command(
   },
 );
 
-export const discardOptimisticChatThreadEvent$ = threadEdits.discard$;
+export const discardOptimisticChatThreadEvent$ = command(
+  ({ set }, id: string) => {
+    set(threadEdits.discard$, id);
+    set(syncChatThreads$);
+  },
+);
 
 export const registerOptimisticChatThreadEvent$ = command(
   ({ get, set }, input: OptimisticChatThreadEventInput) => {
@@ -619,6 +893,7 @@ export const registerOptimisticChatThreadEvent$ = command(
       })
     ) {
       set(threadEdits.append$, event);
+      set(syncChatThreads$);
     }
     set(syncVisibleGitFolders$);
   },

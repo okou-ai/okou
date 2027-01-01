@@ -27,7 +27,7 @@ import { remoteDeviceDirectory$ } from "../remote-device-directory.ts";
 import { panelRouter, sideChatId } from "../route.ts";
 import { artifactTitles$ } from "../artifacts-page/owned-artifacts.ts";
 import { savedComputers$ } from "../owned-computers.ts";
-import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
+import { chatThreadsById$ } from "./chat-thread-event-sourcing.ts";
 import {
   imageFullscreen$,
   imageGallery$,
@@ -135,15 +135,17 @@ function panelLabel(type: PanelType) {
 // The workspace already has these names, including for inactive tabs.
 const panelDirectoryTitle$ = computed((get) => {
   const artifacts = get(artifactTitles$);
-  const threads = get(chatThreadMetaMap$);
   const computers = get(savedComputers$);
-  return (tab: Pick<PanelTab, "icon" | "query">) => {
+  return (
+    tab: Pick<PanelTab, "icon" | "query">,
+    chatTitles?: ReadonlyMap<string, string | null>,
+  ) => {
     const params = new URLSearchParams(tab.query);
     if (tab.icon === "artifact" || tab.icon === "sharedThread") {
       return artifacts.get(params.get("pnl_artifactId") ?? "");
     }
     if (tab.icon === "chat") {
-      return threads.get(params.get("pnl_threadId") ?? "")?.title;
+      return chatTitles?.get(params.get("pnl_threadId") ?? "") ?? undefined;
     }
     if (tab.icon === "node") {
       const id = params.get("pnl_deviceId");
@@ -226,11 +228,43 @@ const savedPanelTabs$ = computed(async (get) => {
   return owner ? await readPanelTabs(owner) : [];
 });
 
+/** Titles for chat tabs currently listed in the side panel; ignores unrelated threads. */
+export const panelTabChatTitles$ = computed(
+  async (get): Promise<ReadonlyMap<string, string | null>> => {
+    const { tabs, active, recent } = await get(panelTabs$);
+    const threads = get(chatThreadsById$);
+    const titles = new Map<string, string | null>();
+    for (const tab of [...tabs, ...recent, ...(active ? [active] : [])]) {
+      if (tab.icon !== "chat") {
+        continue;
+      }
+      const threadId = new URLSearchParams(tab.query).get("pnl_threadId");
+      if (!threadId || titles.has(threadId)) {
+        continue;
+      }
+      const thread = threads.get(threadId);
+      if (thread) {
+        titles.set(threadId, get(thread.title$));
+      }
+    }
+    return titles;
+  },
+);
+
 // The selected filename can change within a gallery. Never associate an
 // earlier response with a new URL, even when both visits use one tab.
 export const panelDetailTitle$ = computed(async (get) => {
   const active = get(activePanelTab$);
-  if (!active || get(panelDirectoryTitle$)(active)) {
+  if (!active) {
+    return undefined;
+  }
+  if (active.icon === "chat") {
+    const threadId = new URLSearchParams(active.query).get("pnl_threadId");
+    const thread = threadId ? get(chatThreadsById$).get(threadId) : undefined;
+    if (thread && get(thread.title$)) {
+      return undefined;
+    }
+  } else if (get(panelDirectoryTitle$)(active)) {
     return undefined;
   }
   return { query: active.query, title: await get(panelTitle$) };
@@ -253,9 +287,10 @@ export const panelTabName$ = computed((get) => {
     tab: PanelTab,
     detail: Awaited<ReturnType<typeof panelDetailTitle$.read>>,
     saved?: ReadonlyMap<string, string>,
+    chatTitles?: ReadonlyMap<string, string | null>,
   ) => {
     const title =
-      directoryTitle(tab) ||
+      directoryTitle(tab, chatTitles) ||
       (detail?.query === tab.query && detail.title) ||
       saved?.get(tab.query) ||
       tab.title;
@@ -437,8 +472,18 @@ const persist$ = command(({ get, set }, change: Change) => {
   set(lastInteraction$, time);
   const rows = get(savedPanelTabs$);
   const prior = get(currentSession$)?.pending ?? rows;
-  const title =
-    change.type === "visit" ? get(panelDirectoryTitle$)(change.tab) : undefined;
+  let title: string | undefined;
+  if (change.type === "visit") {
+    if (change.tab.icon === "chat") {
+      const threadId = new URLSearchParams(change.tab.query).get(
+        "pnl_threadId",
+      );
+      const thread = threadId ? get(chatThreadsById$).get(threadId) : undefined;
+      title = (thread ? get(thread.title$) : undefined) ?? undefined;
+    } else {
+      title = get(panelDirectoryTitle$)(change.tab);
+    }
+  }
   const owner = get(currentWorkspaceIdentity$);
   const pending = changeTabs(owner, prior, change, time, {
     mode: "save",
