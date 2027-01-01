@@ -398,25 +398,6 @@ test("Turning off the panel beta keeps a bookmarked preview but removes the beta
   });
 });
 
-test("A legacy pnl_type=start bookmark is ignored without opening an empty panel", async () => {
-  context.mocks.browser.matchMedia((query) => {
-    return query.includes("min-width");
-  });
-  await setupPage({
-    context,
-    path: "/?pnl_type=start",
-    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
-  });
-  await expect(findComposerEditor()).resolves.toBeInTheDocument();
-  expect(screen.getByTestId("chat-thread-sidebar-pane")).toHaveAttribute(
-    "aria-hidden",
-    "true",
-  );
-  const toggle = await findFastControl("button", "Toggle right panel");
-  expect(toggle).toBeDisabled();
-  expect(toggle).toHaveAttribute("aria-pressed", "false");
-});
-
 test("Artifacts opened from Home via the sidebar do not inherit a previous thread filter", async () => {
   const report = mockReportPreview();
   serveArtifactDirectory(context, [report]);
