@@ -5,7 +5,6 @@ import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.WorkspaceForYouResponses
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.InterruptibleRetryWait
-import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.api.readWithBoundedRetry
@@ -76,8 +75,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 enum class SessionStage {
     Restoring,
@@ -1073,44 +1070,15 @@ class SessionModel(
         snapshot: AuthenticationState,
         verification: CompletableDeferred<Unit>? = null,
     ): WorkspaceSession {
-        val session = checkNotNull(snapshot.session)
-        val reverification = SessionReverification(viewModelScope)
-        return factory
-            .create(
-                identity,
-                object : WorkspaceTokenProvider {
-                    private val renewal = Mutex()
-
-                    override suspend fun reverify(required: suspend () -> Boolean) {
-                        verification?.await()
-                        requireCurrent(ticket, snapshot)
-                        val needsVerification = required()
-                        requireCurrent(ticket, snapshot)
-                        if (needsVerification) reverification.verify(authentication, session)
-                        currentCoroutineContext().ensureActive()
-                        requireCurrent(ticket, snapshot)
-                    }
-
-                    override suspend fun token(): String? = whileCurrent {
-                        authentication.token(session)
-                    }
-
-                    override suspend fun renew(rejectedToken: String): String? = renewal.withLock {
-                        token()?.takeIf { it != rejectedToken }
-                            ?: whileCurrent { authentication.renewToken(session) }
-                    }
-
-                    private suspend fun whileCurrent(read: suspend () -> String?): String? {
-                        verification?.await()
-                        requireCurrent(ticket, snapshot)
-                        val credential = read()
-                        currentCoroutineContext().ensureActive()
-                        requireCurrent(ticket, snapshot)
-                        return credential
-                    }
-                },
+        val credentials =
+            WorkspaceCredentials(
+                authentication = authentication,
+                session = checkNotNull(snapshot.session),
+                scope = viewModelScope,
+                verification = verification,
+                requireCurrent = { requireCurrent(ticket, snapshot) },
             )
-            .also { workspace = it }
+        return factory.create(identity, credentials).also { workspace = it }
     }
 
     private fun ViewModelStore.chatModels(

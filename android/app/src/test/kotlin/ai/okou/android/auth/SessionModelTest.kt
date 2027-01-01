@@ -1591,6 +1591,32 @@ class SessionModelTest : SessionModelTestFixture() {
     }
 
     @Test
+    fun permissionChangeIsolatesChallengesEvenForTheSameWorkspace() =
+        start(memberAuth()) {
+            val release = gate()
+            var challenges = 0
+            auth.reverifyAction = {
+                challenges++
+                if (challenges == 1) release.await()
+            }
+            val original = resources.single()
+            val pending = step { async { original.tokens.reverify { true } } }
+            try {
+                assertEquals(1, challenges)
+                step { auth.setAccess(memberAccess(permissions = listOf("updated"))) }
+                assertTrue(original.closed)
+                val replacement = resources.last()
+                assertEquals(original.identity.workspaceId, replacement.identity.workspaceId)
+                val next = step { async { replacement.tokens.reverify { true } } }
+                assertEquals(2, challenges)
+                next.await()
+            } finally {
+                open(release)
+            }
+            assertTrue(pending.isCancelled)
+        }
+
+    @Test
     fun concurrentRejectionsUseTheSameRenewedWorkspaceCredential() = start {
         val release = gate()
         var credential = "rejected"

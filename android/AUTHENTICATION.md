@@ -29,9 +29,9 @@ those native steps:
   factors, or unmapped sign-up fields) or when the user chooses password help.
 - **Account and security (`UserProfileView`):** opened from Settings via
   `NativeAccountProfile` (see [Ownership and canonical bootstrap](#ownership-and-canonical-bootstrap)).
-- **Sensitive-action reverification (`Clerk.reverify`):** invoked via
-  `SessionReverification` for privileged workspace actions gated by
-  `/api/org/reverification` (see below).
+- **Sensitive-action reverification (`Clerk.reverify`):** the app supplies
+  `presentClerkReverification` to `ClerkAuthentication` for privileged workspace
+  actions gated by `/api/org/reverification` (see below).
 
 The platform launch window briefly covers SDK initialization. The first native
 frame shows the shared brand if restoration is still pending. Initialization
@@ -126,8 +126,9 @@ starts or falls back automatically to browser OAuth in Chrome Custom Tabs.
 Privileged workspace actions gated by `/api/org/reverification` use Clerk's prebuilt
 `Clerk.reverify(ReverificationConfig.Strict)` UI (`ReverificationActivity`,
 `exported="false"`), supporting passkeys, biometrics, and other Clerk-configured
-verification factors without custom verification dialogs. Concurrent callers in the
-same workspace share one active reverification challenge via `SessionReverification`.
+verification factors without custom verification dialogs. `:core:auth` shares one
+active challenge per workspace owner. Each caller can stop waiting independently.
+The last waiter to leave cancels any unfinished challenge.
 
 The app does not receive tokens or credentials from Intent extras or deep-link URIs,
 and Intent data never authorizes an account or workspace. `ConnectorAuthorizationCallbackActivity`
@@ -265,10 +266,14 @@ retry twice at three-second intervals on recoverable failures.
 
 Signing out or changing account/workspace closes API resources, cancels pending
 work and clears the old presentation store before another owner can be published.
-Both before and after token acquisition, the captured identity and generation must
-still match. Non-cooperative late completion cannot publish into a replacement.
-Healthy requests use the SDK's cache and refresh policy. Concurrent read
-rejections serialize credential renewal and reuse the replacement from Clerk.
+`SessionModel` creates one `WorkspaceCredentials` provider in `:core:auth` per
+workspace owner. It supplies the expected session, the cached-access gate and a
+check of the captured generation and authorization snapshot. The provider checks
+that authorization across token reads, renewal and reverification so late results
+cannot authorize a replacement. Healthy requests use the SDK's cache and refresh
+policy. Concurrent rejections serialize renewal and reuse a credential already
+replaced by Clerk. Push registration uses separate session credentials that
+survive workspace switches.
 
 ## Verification
 
