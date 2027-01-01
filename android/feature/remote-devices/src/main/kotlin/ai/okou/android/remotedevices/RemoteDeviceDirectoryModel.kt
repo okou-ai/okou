@@ -903,7 +903,9 @@ class RemoteDeviceDirectoryModel(
                 source.writeInFlight = true
                 try {
                     service.setSharing(deviceId, form.audience)
-                    updateConfirmedDevice(deviceId) { it.copy(sharing = form.audience) }
+                    updateDevices { state ->
+                        state.withConfirmedDevice(deviceId) { it.copy(sharing = form.audience) }
+                    }
                 } finally {
                     source.writeInFlight = false
                     reconcileSharingEditor(deviceId)
@@ -963,7 +965,17 @@ class RemoteDeviceDirectoryModel(
                 ) {
                     service.renameDevice(deviceId, form.name)
                 }
-            updateConfirmedDevice(deviceId) { it.copy(displayName = confirmedName) }
+            directoryRead.cancel(keepScheduledRetry = true)
+            savedComputers?.updateTitle(deviceId, confirmedName)
+            updateDevices { state ->
+                val saved =
+                    state.savedComputers.map {
+                        if (it.id == deviceId) it.copy(displayName = confirmedName) else it
+                    }
+                state
+                    .withConfirmedDevice(deviceId) { it.copy(displayName = confirmedName) }
+                    .copy(savedComputers = saved)
+            }
             onDirectoryMutated()
             refreshDirectoryAfterMutation(invalidate = false)
         }
@@ -1029,24 +1041,24 @@ class RemoteDeviceDirectoryModel(
         }
     }
 
-    private fun removeConfirmedDevice(deviceId: String) {
+    private suspend fun removeConfirmedDevice(deviceId: String) {
+        val invalidated = mutableState.value.directoryConfirmedAt == null
+        val replaceRead = canLoad() && directoryRead.running && invalidated
+        directoryRead.cancel(keepScheduledRetry = !foreground || replaceRead)
+        // Keep the pending dialog until removal and the return to the catalog can happen together.
+        savedComputers?.updateTitle(deviceId, null)
         if (editor?.deviceId == deviceId) retireEditor(clearMembers = true)
         val removedHostIds =
             mutableState.value.deviceById(deviceId)?.connections.orEmpty().mapTo(mutableSetOf()) {
                 it.id
             }
-        val invalidated = mutableState.value.directoryConfirmedAt == null
-        val replaceRead = canLoad() && directoryRead.running && invalidated
-        if (!replaceRead) {
-            // A paused visit will refresh on return. Its scheduled read already follows the delete.
-            directoryRead.cancel(keepScheduledRetry = !foreground)
-        }
         removedHostIds.forEach { presenceJobs.remove(it)?.cancel() }
         probedHostsThisVisit -= removedHostIds
         removeCheckedHosts(removedHostIds)
         updateDevices { current ->
             current.copy(
                 devices = current.devices?.filterNot { it.id == deviceId },
+                savedComputers = current.savedComputers.filterNot { it.id == deviceId },
                 directoryConfirmedAt =
                     current.directoryConfirmedAt?.let { snapshotClock.markNow() },
                 presenceByHostId = current.presenceByHostId - removedHostIds,
@@ -1220,20 +1232,14 @@ class RemoteDeviceDirectoryModel(
         }
     }
 
-    private fun updateConfirmedDevice(
+    private fun RemoteDeviceDirectoryUiState.withConfirmedDevice(
         deviceId: String,
         transform: (RemoteDeviceItem) -> RemoteDeviceItem,
-    ) {
-        updateDevices { current ->
-            val updated =
-                current.devices?.map { item -> if (item.id == deviceId) transform(item) else item }
-            current.copy(
-                devices = updated,
-                directoryConfirmedAt =
-                    current.directoryConfirmedAt?.let { snapshotClock.markNow() },
-            )
-        }
-    }
+    ) =
+        copy(
+            devices = devices?.map { if (it.id == deviceId) transform(it) else it },
+            directoryConfirmedAt = directoryConfirmedAt?.let { snapshotClock.markNow() },
+        )
 
     private fun List<RemoteDeviceItem>.withSavedPolicyStatus(
         status: RemoteDeviceControlPolicy.Saved,

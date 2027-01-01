@@ -11,6 +11,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** The workspace lease owns the file. The directory model serializes reads for both consumers. */
@@ -21,10 +23,12 @@ class SavedComputers(
     private val frontier: SyncFrontierStore? = null,
 ) {
     private val serializer = RemoteDeviceSyncPage.serializer()
+    // Confirmed mutations can overlap a picker read. Serialize only local snapshot access.
+    private val lock = Mutex()
+    private var revision = 0L
     private var canRestore = true
 
-    suspend fun cachedCursor(): Long? =
-        cache.read(serializer)?.takeIf { it.reset && !it.more && it.forMember() }?.throughSeq
+    suspend fun cachedCursor(): Long? = lock.withLock { load()?.throughSeq }
 
     private fun RemoteDeviceSyncPage.forMember() =
         userId == ownerId && orgId == workspaceId && throughSeq >= 0
@@ -77,6 +81,10 @@ class SavedComputers(
         SavedComputer(it.id, it.displayName, it.osVersion)
     }
 
+    private suspend fun load() =
+        if (canRestore) cache.read(serializer)?.takeIf { it.reset && !it.more && it.forMember() }
+        else null
+
     private suspend fun write(snapshot: RemoteDeviceSyncPage?) {
         try {
             cache.write(serializer, snapshot)
@@ -92,8 +100,28 @@ class SavedComputers(
     internal suspend fun clear() {
         // Finish an accepted eviction even if the screen closes while waiting for the file lock.
         // The lease still checks ownership. A cancelled sync must not proceed to list devices.
-        withContext(NonCancellable) { write(null) }
+        withContext(NonCancellable) { lock.withLock { write(null) } }
         currentCoroutineContext().ensureActive()
+    }
+
+    /** A null name removes a confirmed deletion or unlink. Only sync advances the cursor. */
+    internal suspend fun updateTitle(deviceId: String, displayName: String?) = lock.withLock {
+        revision++
+        val saved = load()
+        if (saved == null) {
+            // A temporarily unreadable file could still contain the previous title.
+            canRestore = false
+            return@withLock
+        }
+        val rows =
+            saved.upserts.mapNotNull { row ->
+                when {
+                    row.id != deviceId -> row
+                    displayName == null -> null
+                    else -> row.copy(displayName = displayName)
+                }
+            }
+        if (rows != saved.upserts) write(saved.copy(upserts = rows).forStorage())
     }
 
     internal suspend fun read(
@@ -101,34 +129,42 @@ class SavedComputers(
         authorized: () -> Boolean,
         publish: (List<SavedComputer>) -> Unit,
     ): List<RemoteDeviceItem>? {
-        val saved =
-            if (canRestore)
-                cache.read(serializer)?.takeIf { it.reset && !it.more && it.forMember() }
-            else null
-        if (saved != null) publish(saved.titles())
-        val decision = frontier?.takeDevices()
-        if (
-            decision?.action == SyncFrontierStreamAction.UPTODATE &&
-                saved != null &&
-                saved.upserts.isEmpty()
-        ) {
-            return emptyList()
-        }
-        var checkpoint = saved
         try {
             while (true) {
-                val page = service.syncComputers(checkpoint?.throughSeq) ?: return null
-                currentCoroutineContext().ensureActive()
-                if (!authorized()) throw CancellationException()
-                val next = page.applyChanges(checkpoint)
-                if (!page.more) {
-                    val complete = next.forStorage()
-                    if (complete != saved) write(complete)
-                    val rows = complete.titles()
-                    publish(rows)
-                    return page.live?.devicesFor(rows)
+                val (readRevision, saved) =
+                    lock.withLock {
+                        val page = load()
+                        if (page != null) publish(page.titles())
+                        revision to page
+                    }
+                // The frontier producer needs cachedCursor() before it can release this reader.
+                val decision = frontier?.takeDevices()
+                if (
+                    decision?.action == SyncFrontierStreamAction.UPTODATE &&
+                        saved != null &&
+                        saved.upserts.isEmpty()
+                ) {
+                    return emptyList()
                 }
-                checkpoint = next
+                var checkpoint = saved
+                var page: RemoteDeviceSyncPage
+                var next: RemoteDeviceSyncPage
+                do {
+                    page = service.syncComputers(checkpoint?.throughSeq) ?: return null
+                    currentCoroutineContext().ensureActive()
+                    if (!authorized()) throw CancellationException()
+                    next = page.applyChanges(checkpoint)
+                    checkpoint = next
+                } while (page.more)
+                val complete = next.forStorage()
+                val rows = complete.titles()
+                lock.withLock {
+                    // A picker read that crossed a confirmation must replay the corrected snapshot.
+                    if (revision != readRevision) continue
+                    if (complete != saved) write(complete)
+                    publish(rows)
+                }
+                return page.live?.devicesFor(rows)
             }
         } catch (error: ApiFailure.Http) {
             if (error.status != 404) throw error
