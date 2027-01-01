@@ -10,5 +10,8 @@ DROP TABLE "node_stream_pairings" CASCADE;--> statement-breakpoint
 DROP TABLE "openai_image_webhook_receipts" CASCADE;--> statement-breakpoint
 DROP TABLE "proactive_dispatch_handoff" CASCADE;--> statement-breakpoint
 DROP TABLE "remote_pipes" CASCADE;--> statement-breakpoint
+DROP TABLE "browser_authorization_requests" CASCADE;--> statement-breakpoint
 DROP TABLE "desktop_shell_authorizations" CASCADE;--> statement-breakpoint
+DROP TABLE "remote_approval_requests" CASCADE;--> statement-breakpoint
+DROP TABLE "user_behavior_count" CASCADE;--> statement-breakpoint
 DROP TABLE "workflow_schedule_skips" CASCADE;

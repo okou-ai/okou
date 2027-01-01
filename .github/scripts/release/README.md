@@ -54,8 +54,8 @@ tagged. A new run with no pending release PR has no creation result to reuse.
 ## Production rollback
 
 The [production floor](../../rollback-floors/production) is the commit of
-[release #61289](https://github.com/okou-ai/okou/pull/61289) (API 3.129.2,
-Runner 0.288.18, App 0.1392.0). Each resolver reads it from current main.
+[release #61874](https://github.com/okou-ai/okou/pull/61874) (API 4.2.0,
+Runner 0.288.48, App 1.17.0). Each resolver reads it from current main.
 The API artifact, the Runner release tag selected by that artifact, and an
 independent App rollback must each include this commit. The Runner tag must
 also be reachable from the API target. Release, deployment, reader and serving
