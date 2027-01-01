@@ -56,16 +56,15 @@ test("The composer can turn off image generation and restore the same model", as
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.QwenImage35]: false },
   });
   click(await findFastControl("button", "Image"));
   click(await findImagePicker("Off"));
-  click(await screen.findByRole("option", { name: "Qwen Image 3 $$" }));
-  click(await findImagePicker("Qwen Image 3"));
+  click(await screen.findByRole("option", { name: "Qwen Image 3.5 $" }));
+  click(await findImagePicker("Qwen Image 3.5"));
   click(await screen.findByRole("option", { name: "Off" }));
   click(await findImagePicker("Off"));
-  click(await screen.findByRole("option", { name: "Qwen Image 3 $$" }));
-  await expect(findImagePicker("Qwen Image 3")).resolves.toBeEnabled();
+  click(await screen.findByRole("option", { name: "Qwen Image 3.5 $" }));
+  await expect(findImagePicker("Qwen Image 3.5")).resolves.toBeEnabled();
 });
 
 test("paid-media-creation-004 the disabled image category leaves Website templates available", async () => {

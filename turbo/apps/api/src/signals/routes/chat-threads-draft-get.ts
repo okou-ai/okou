@@ -5,16 +5,12 @@ import {
 import { command } from "ccstate";
 import { chatThreadDraftContract } from "@okouai/api-contracts/contracts/chat-threads";
 
-import {
-  realtimeDrafts$,
-  realtimeDraft,
-} from "../services/realtime-draft.service";
+import { realtimeDraft } from "../services/realtime-draft.service";
 import { rememberIosDraft$ } from "../services/ios-composer-draft.service";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { chatThreadNotFound } from "../../lib/error";
 import { authRoute } from "../auth/auth-route";
 import { pathParamsOf } from "../context/request";
-import { chatThreadDraft } from "../services/chat-thread.service";
 import type { RouteEntry } from "../route-entry";
 
 function getThreadDraft(
@@ -26,38 +22,20 @@ function getThreadDraft(
   return command(async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
     const params = get(pathParamsOf(route));
-    if (await get(realtimeDrafts$)) {
-      const draft = await get(
-        realtimeDraft({
-          threadId: params.id,
-          legacyMemberDraft,
-          orgId: auth.orgId,
-          userId: auth.userId,
-        }),
-      );
-      signal.throwIfAborted();
-      if (!legacyMemberDraft) {
-        if (!draft) {
-          return chatThreadNotFound();
-        }
-        set(rememberIosDraft$, draft.sync);
-      }
-      return {
-        status: 200 as const,
-        body: draft ?? { draftUserMessage: null, draftAttachments: null },
-      };
-    }
     const draft = await get(
-      chatThreadDraft({
+      realtimeDraft({
         threadId: params.id,
+        legacyMemberDraft,
         orgId: auth.orgId,
         userId: auth.userId,
-        legacyMemberDraft,
       }),
     );
     signal.throwIfAborted();
-    if (!draft && !legacyMemberDraft) {
-      return chatThreadNotFound();
+    if (!legacyMemberDraft) {
+      if (!draft) {
+        return chatThreadNotFound();
+      }
+      set(rememberIosDraft$, draft.sync);
     }
     return {
       status: 200 as const,

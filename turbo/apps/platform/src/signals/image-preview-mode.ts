@@ -1,7 +1,6 @@
 import type { ImagePreviewMode } from "@okouai/api-contracts/contracts/user-preferences";
 import { command, computed, state } from "ccstate";
 import { authenticatedSessionKey$ } from "./auth.ts";
-import { imagePreviewModeEnabled$ } from "./external/feature-switch.ts";
 import {
   savedImagePreviewMode$,
   updateUserPreference$,
@@ -16,9 +15,6 @@ const pendingMode$ = state<{ session: string; mode: ImagePreviewMode } | null>(
 );
 
 export const imagePreviewMode$ = computed((get) => {
-  if (!get(imagePreviewModeEnabled$)) {
-    return null;
-  }
   const pending = get(pendingMode$);
   return pending && pending.session === get(authenticatedSessionKey$)
     ? pending.mode
@@ -49,7 +45,7 @@ const saveMode$ = throttleCommand(
 export const setImagePreviewMode$ = command(
   async ({ get, set }, mode: ImagePreviewMode, signal: AbortSignal) => {
     const session = get(authenticatedSessionKey$);
-    if (!session || !get(imagePreviewModeEnabled$)) {
+    if (!session) {
       return;
     }
     const choice = { session, mode };

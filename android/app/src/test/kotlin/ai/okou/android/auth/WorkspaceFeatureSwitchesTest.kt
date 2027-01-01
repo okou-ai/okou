@@ -113,8 +113,8 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
                     hideChatReplyAvatar = true,
                 )
             assertEquals(expectedValue, populated.conversationOptions.value)
-            runStep { switches.applyEffective(mapOf("geminiAntigravity" to true)) }
-            val expected = checkNotNull(populated.conversationOptions.value).copy(googleAi = true)
+            runStep { switches.applyEffective(mapOf("chatForms" to true)) }
+            val expected = checkNotNull(populated.conversationOptions.value).copy(chatForms = true)
             assertEquals(expected, settings.uiState.value.conversationOptions.value)
             runStep { switches.applyEffective(mapOf("hideChatReplyAvatar" to false)) }
             assertEquals(

@@ -124,21 +124,6 @@ test("subscription-linking-010 Google AI opens the Antigravity sign-in for a new
   ).resolves.toHaveAttribute("href", browserUrl);
   expect(within(dialog).getByText(subscriptionScopeNotice)).toBeInTheDocument();
 });
-test("subscription-linking-011 opting out hides Google AI without hiding other plans", async () => {
-  await setupPage({
-    context,
-    path: "/",
-    featureSwitches: {
-      [FeatureSwitchKey.SubscriptionLinkingEntry]: true,
-      [FeatureSwitchKey.GeminiAntigravity]: false,
-    },
-  });
-  const menu = within(await plans());
-  expect(menu.queryByLabelText("Google AI")).toBeNull();
-  expect(
-    menu.getByLabelText("Claude", { selector: '[role="menuitem"]' }),
-  ).toBeInTheDocument();
-});
 test("subscription-linking-002 completing Codex returns to Auto without replacing the draft", async () => {
   serveCodexLogin(context);
   const approved = context.mocks.deferred<void>();
@@ -379,11 +364,9 @@ test("connecting only Grok from the composer keeps the draft and removes unlinke
   });
   const composer = await home({
     [FeatureSwitchKey.GrokSubscription]: true,
-    [FeatureSwitchKey.GeminiAntigravity]: false,
   });
   await fill(composer, "Keep this draft");
   const menu = within(await plans());
-  expect(menu.queryByLabelText("Google AI")).toBeNull();
   const row = menu.getByLabelText("Grok", { selector: '[role="menuitem"]' });
   expect(row).toHaveAccessibleDescription("Device code");
   expect(within(row).getByAltText("")).toHaveAttribute(
@@ -443,7 +426,6 @@ test("Grok in the model panel retries its own sign-in and leaves the current mod
   });
   await home({
     [FeatureSwitchKey.GrokSubscription]: true,
-    [FeatureSwitchKey.GeminiAntigravity]: true,
   });
   click(await composerModelTrigger("GPT 6 Luna"));
   const panel = await screen.findByRole("dialog", { name: "Chat models" });
@@ -495,7 +477,6 @@ test("the model panel keeps linked accounts out of Connect when a Grok cancellat
   servePendingGrokLogin();
   await home({
     [FeatureSwitchKey.GrokSubscription]: true,
-    [FeatureSwitchKey.GeminiAntigravity]: true,
   });
   async function openPanel() {
     click(await composerModelTrigger("Okou"));
@@ -629,7 +610,6 @@ test.each(["account menu", "Me"])(
       featureSwitches: {
         [FeatureSwitchKey.SubscriptionLinkingEntry]: true,
         [FeatureSwitchKey.GrokSubscription]: true,
-        [FeatureSwitchKey.GeminiAntigravity]: true,
         [FeatureSwitchKey.WorkspaceMode]: true,
       },
     });

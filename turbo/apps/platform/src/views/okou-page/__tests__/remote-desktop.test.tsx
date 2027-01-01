@@ -2513,13 +2513,12 @@ test("Devices opens the Agent panel on a computer without a live session", async
   );
 });
 
-test("the device menu opens the selected Agent session with the Home list off", async () => {
+test("the device menu opens the selected Agent session", async () => {
   const session = liveAgent("two", "docs", "blocked");
   const { requests } = agentComputers([session]);
   await setupPage({
     context,
     path: "/computers",
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
   });
   click(await findFastControl("button", "Agent sessions · Build Mac"));
   click(await findFastControl("menuitem", /two.*Needs input/));
@@ -2792,7 +2791,6 @@ test("Home discovers the first and last Agent sessions without listing all devic
     path: "/",
     featureSwitches: {
       [FeatureSwitchKey.WorkspaceMode]: true,
-      [FeatureSwitchKey.LocalCodingAgents]: false,
     },
   });
   await findFastControl("button", "Choose a folder");
@@ -3518,7 +3516,6 @@ test("Agent deep links stay on the dashboard without host capability", async () 
   await setupPage({
     context,
     path: `/computers?scope=remote-control&pnl_type=node&pnl_tool=agent&pnl_deviceId=${deviceId}`,
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
   });
   await findFastControl("button", "Dashboard");
   expect(queryFastControl("tab", "Agent")).toBeNull();
@@ -3540,7 +3537,6 @@ test("Mac opens the selected Agent in a native window and detaches the panel", a
   await setupPage({
     context,
     path: `/computers?pnl_type=node&pnl_tool=agent&pnl_deviceId=${deviceId}&pnl_agentSession=two`,
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
   });
   await findFastControl("button", /two/);
   const panel = screen.getByRole("region", { name: "Build Mac" });
@@ -3570,7 +3566,6 @@ test("the terminal menu keeps the dashboard's live agent sessions", async () => 
   await setupPage({
     context,
     path: "/connectors?scope=remote-control",
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
   });
   click(await findFastControl("link", /Build Mac/));
   await findFastControl("button", /one.*Needs input/);
@@ -3590,7 +3585,6 @@ test("the dashboard lists agents without attaching and the breadcrumb switches t
   await setupPage({
     context,
     path: "/connectors?scope=remote-control",
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
   });
   click(await findFastControl("link", /Build Mac/));
   const row = await findFastControl("button", /one.*Needs input/);
@@ -3693,7 +3687,6 @@ test("a new session browses the current computer and uses the selected folder na
   await setupPage({
     context,
     path: `/computers?pnl_type=node&pnl_tool=agent&pnl_deviceId=${deviceId}&pnl_projectId=${local.id}`,
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
   });
   await findFastControl("button", /one/);
   const panel = screen.getByRole("region", { name: "Build Mac" });
@@ -3745,7 +3738,6 @@ test("a blank session name skips ended and live names on the device", async () =
   await setupPage({
     context,
     path: `/computers?pnl_type=node&pnl_tool=agent&pnl_deviceId=${deviceId}`,
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
   });
   await chooseDeviceTool("New", "New agent session");
   const dialog = await screen.findByRole("dialog", {
@@ -3821,7 +3813,6 @@ test("installing an agent preselects it and leaves authentication to the session
   await setupPage({
     context,
     path: `/computers?localAgent=${deviceId}`,
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
   });
   const installClaude = await findFastControl("button", "Install Claude Code");
   click(installClaude);
@@ -3869,7 +3860,6 @@ test("a failed installation can be retried or discovered after installing outsid
   await setupPage({
     context,
     path: `/computers?pnl_type=node&pnl_tool=agent&pnl_deviceId=${deviceId}`,
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
   });
   const installAgent = await findFastControl("button", "Install Antigravity");
   click(installAgent);
@@ -3914,7 +3904,6 @@ test("Check again disappears when the last missing agent is discovered", async (
   await setupPage({
     context,
     path: `/computers?pnl_type=node&pnl_tool=agent&pnl_deviceId=${deviceId}`,
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
   });
   const check = await findFastControl("button", "Check again");
   agents.push("antigravity");
@@ -3956,7 +3945,6 @@ test("rechecking agents requires a new choice if the selected CLI disappears", a
   await setupPage({
     context,
     path: `/computers?pnl_type=node&pnl_tool=agent&pnl_deviceId=${deviceId}`,
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
   });
   const check = await findFastControl("button", "Check again");
   rechecking = true;
@@ -4032,7 +4020,6 @@ test("device panel Local agents shows coding agents alongside ended sessions and
   await setupPage({
     context,
     path: `/computers?pnl_type=node&pnl_deviceId=${deviceId}`,
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
   });
   const panel = await screen.findByRole("region", { name: "Build Mac" });
   await findFastControl("button", "New agent session", panel);
@@ -4094,7 +4081,6 @@ test("device panel with zero installed CLIs and ended sessions shows Set up agen
   await setupPage({
     context,
     path: `/computers?pnl_type=node&pnl_deviceId=${deviceId}`,
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
   });
   const panel = await screen.findByRole("region", { name: "Build Mac" });
   await within(panel).findByText("No coding agents installed");
@@ -4197,7 +4183,6 @@ test("older nodes can rediscover a manual installation without sending install r
   await setupPage({
     context,
     path: `/computers?localAgent=${deviceId}`,
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
   });
   const check = await findFastControl("button", "Check again");
   expect(queryFastControl("button", "Install Codex")).toBeNull();
@@ -4227,7 +4212,6 @@ test("the standalone session name follows the working folder until the user supp
   await setupPage({
     context,
     path: `/connectors?scope=remote-control&localAgent=${deviceId}`,
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
   });
   click(await findFastControl("button", "New agent session"));
   const dialog = await screen.findByRole("dialog", {
@@ -4268,7 +4252,6 @@ test("an expired Agent link does not attach the keyboard to a different live ses
   await setupPage({
     context,
     path: `/computers?pnl_type=node&pnl_tool=agent&pnl_deviceId=${deviceId}&pnl_agentSession=missing`,
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
   });
   await screen.findByText(/Couldn.t open this agent session/);
   expect(requests).toStrictEqual([{ type: "list" }]);
@@ -4315,7 +4298,6 @@ test("an unnamed Agent link disarms the old keyboard until the user selects a se
   await setupPage({
     context,
     path: path + "&pnl_agentSession=two",
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
   });
   await findFastControl("button", /two/);
   const keyboard = screen.getByLabelText("Terminal input");
@@ -4359,7 +4341,6 @@ test("a session that becomes live can be opened from the Agent menu at the same 
   await setupPage({
     context,
     path: `/computers?pnl_type=node&pnl_tool=agent&pnl_deviceId=${deviceId}&pnl_agentSession=branch`,
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
   });
   await screen.findByText(/Couldn.t open this agent session/);
   const publish = await stream.promise;
@@ -4464,7 +4445,6 @@ test.each([
     await setupPage({
       context,
       path: path(first),
-      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
     });
     await attaching.promise;
     navigatePanel(path(next));
@@ -4512,7 +4492,6 @@ test.each(["catalog", "detach"] as const)(
     await setupPage({
       context,
       path: `/computers?pnl_type=node&pnl_tool=agent&pnl_deviceId=${deviceId}&pnl_agentSession=two`,
-      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
     });
     await findFastControl("button", /two/);
     const publish = await stream.promise;
@@ -4545,7 +4524,6 @@ test("a shared agent detaches while its end confirmation is open", async () => {
   await setupPage({
     context,
     path: `/computers?pnl_type=node&pnl_tool=agent&pnl_deviceId=${deviceId}&pnl_agentSession=two`,
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
   });
   const active = await findFastControl("button", /two/);
   const publish = await stream.promise;
@@ -4653,9 +4631,6 @@ test.each([
     await setupPage({
       context,
       path: `/computers?pnl_type=node&pnl_tool=${tab}&pnl_deviceId=${deviceId}${agent ? "&pnl_agentSession=one" : ""}`,
-      featureSwitches: {
-        [FeatureSwitchKey.LocalCodingAgents]: false,
-      },
     });
     const keyboard = await screen.findByLabelText("Terminal input");
     const surface = keyboard.parentElement!;
@@ -4700,9 +4675,6 @@ test.each(["terminal", "agent"])(
     await setupPage({
       context,
       path: `/computers?pnl_type=node&pnl_tool=${tab}&pnl_deviceId=${deviceId}&settings=preference${agent ? "&pnl_agentSession=one" : ""}`,
-      featureSwitches: {
-        [FeatureSwitchKey.LocalCodingAgents]: false,
-      },
     });
     await screen.findByLabelText("Terminal input");
     const publish = await stream.promise;
@@ -4794,7 +4766,6 @@ test.each(["agent", "terminal"])(
     await setupPage({
       context,
       path: `/computers?pnl_type=node&pnl_tool=${tab}&pnl_deviceId=${deviceId}${agent ? "&pnl_agentSession=one" : ""}`,
-      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
     });
     await screen.findByLabelText("Terminal input");
     const publish = await stream.promise;
@@ -4842,7 +4813,6 @@ test.each(["agent", "terminal"])(
     await setupPage({
       context,
       path: `/computers?pnl_type=node&pnl_tool=${tab}&pnl_deviceId=${deviceId}&${selection}`,
-      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
     });
     const title = agent ? "two" : "Logs";
     await findFastControl("button", title);
@@ -4936,7 +4906,6 @@ test.each(["terminal", "agent"])(
     await setupPage({
       context,
       path: `/connectors?scope=remote-control&${query}=${deviceId}&session=${ids[1]}`,
-      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
     });
     const region = await screen.findByRole("region", {
       name: agent ? "Agent sessions" : "Terminal",
@@ -5023,7 +4992,6 @@ test("the standalone Agent requires host capability", async () => {
   await setupPage({
     context,
     path: `/computers?localAgent=${deviceId}`,
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
   });
   await screen.findByText("Access denied.");
   expect(requests).toStrictEqual([]);

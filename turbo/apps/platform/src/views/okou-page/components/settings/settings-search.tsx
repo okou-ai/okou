@@ -14,7 +14,6 @@ import { brandName$ } from "../../../../signals/branding.ts";
 import { thisMac$ } from "../../../../signals/desktop-computer.ts";
 import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts";
 import { thirdPartySubscriptions$ } from "../../../../signals/external/third-party-subscriptions.ts";
-import { imagePreviewMode$ } from "../../../../signals/image-preview-mode.ts";
 import { availableLocalePreferences$ } from "../../../../signals/locale.ts";
 import { personalAccountGroups } from "../../../../signals/okou-page/personal-accounts.ts";
 import { orgPlanCapabilities$ } from "../../../../signals/okou-page/org-plan-capabilities.ts";
@@ -94,8 +93,6 @@ function useSettingsFacts(searching: boolean): SettingsFacts {
     languages: locales.some((locale) => {
       return locale !== "en-US";
     }),
-    imagePreview: useGet(imagePreviewMode$) !== null,
-    antigravity: Boolean(groups?.antigravity),
     grok: Boolean(groups?.grok),
     families:
       useLastResolved(searching ? dataRouterCatalog$ : inactiveSearchFact$) ??

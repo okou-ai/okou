@@ -3,7 +3,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES } from "@okouai/api-contracts/validators/antigravity-device-auth";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
@@ -14,7 +13,6 @@ import { mockNow } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { antigravityDeviceAuthRoutes } from "../model-provider-device-auth";
 import { meModelProvidersListRoutes } from "../me-model-providers-list";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -159,11 +157,6 @@ describe("Antigravity Google sign-in", () => {
     const challenge = params.get("code_challenge");
     expect(state).toBeTruthy();
     expect(challenge).toBeTruthy();
-
-    await updateFeatureSwitchesForUser(context, member, {
-      [FeatureSwitchKey.GeminiAntigravity]: false,
-    });
-    await accept(api.start({ headers, body: { mode: "add" } }), [404]);
 
     const pasted = `  ${redirectAddress({ state: state ?? "", code: "auth-code-1" })}  `;
     const completed = await accept(

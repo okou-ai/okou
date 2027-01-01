@@ -1829,9 +1829,9 @@ rights on that instance's channel. Presence never grants tunnel access.
 `POST /api/node-tunnel/v3/connect?service=sandbox` accepts `threadId` and one
 service in `target`. Browser sessions can request only `svc:agent:context`.
 A different eligible Run owned by the same user and organization can request
-`svc:network` or an agent service. With peer services enabled and
-`computer-use:shell:write`, the calling Run can also request `svc:fs` or
-`svc:exec` and connect directly to the target's loopback ports. The API checks presence
+`svc:network` or an agent service. With `computer-use:shell:write`, the calling
+Run can also request `svc:fs` or `svc:exec` and connect directly to the target's
+loopback ports. The API checks presence
 and rechecks the Run assignments before signing. Tickets last at most 60
 seconds and bind `aud` to the Thread ID, `runId` to the target Run, `eid` to
 its endpoint and `scope` to one service. They grant no device access.

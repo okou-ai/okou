@@ -81,8 +81,8 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
     }
 
     @Test
-    fun enabledUpgradeShowsOnlyQwenImage35ForTheSavedQwenPreference() {
-        render(ToolFixture("alibaba/qwen-image-3/text-to-image"), qwenImage35 = true)
+    fun savedQwenPreferenceShowsOnlyQwenImage35() {
+        render(ToolFixture("alibaba/qwen-image-3/text-to-image"))
         text("Qwen Image 3.5").assertIsDisplayed()
         modelPicker().performClick()
         selectable("Qwen Image 3.5").assertIsSelected()
@@ -90,13 +90,21 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
     }
 
     @Test
-    fun choosingQwenImage35SavesTheSamePreferenceAsEarlierVersions() {
-        val model = render(ToolFixture(), qwenImage35 = true)
+    fun choosingQwenImage35KeepsQwenImage35SelectedAcrossPreferenceNormalization() {
+        val model =
+            render(
+                ToolFixture(
+                    onSelectImage = { id ->
+                        assertEquals("alibaba/qwen-image-3.5", id)
+                        "alibaba/qwen-image-3/text-to-image"
+                    },
+                ),
+            )
         modelPicker().performClick()
         selectable("Qwen Image 3.5").performClick()
         text("Qwen Image 3.5").assertIsDisplayed()
         compose.runOnIdle {
-            assertEquals("alibaba/qwen-image-3/text-to-image", model.state.value.confirmedImage)
+            assertEquals("alibaba/qwen-image-3.5", model.state.value.confirmedImage)
         }
         modelPicker().performClick()
         selectable("Qwen Image 3.5").assertIsSelected()
@@ -130,7 +138,6 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
     private fun render(
         service: BuiltInToolsService,
         inputModeManager: InputModeManager? = null,
-        qwenImage35: Boolean = false,
         nowMillis: () -> Long = System::currentTimeMillis,
         onSessionFailure: (Exception) -> Unit = { throw it },
     ): BuiltInToolsSettings {
@@ -161,7 +168,7 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
                     val refreshFailure =
                         model.state.collectAsStateWithLifecycle().value.catalog.refreshFailure
                     Column {
-                        BuiltInToolsPage("My Space", model, snackbar, qwenImage35 = qwenImage35) {
+                        BuiltInToolsPage("My Space", model, snackbar) {
                             feedbackInOverlay.value = it
                         }
                         PaneFeedback(

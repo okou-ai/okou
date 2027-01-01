@@ -297,20 +297,6 @@ describe("/api/user-preferences", () => {
     });
   });
 
-  it("keeps the saved image mode when the preview switch is disabled", async () => {
-    const member = { orgId: newOrg(), userId: newUser() };
-    signIn(member.userId, member.orgId);
-    await initialize({ locale: "en-US" });
-    await save({ imagePreviewMode: "dialog" });
-    await updateFeatureSwitchesForUser(context, member, {
-      [FeatureSwitchKey.ImagePreviewMode]: false,
-    });
-    await expect(
-      rejectSave({ imagePreviewMode: "sidebar" }),
-    ).resolves.toContain("Image preview mode");
-    expect((await read()).imagePreviewMode).toBe("dialog");
-  });
-
   it("keeps the Recents height when a workspace member folds the panel", async () => {
     const actor = { orgId: newOrg(), userId: newUser() };
     signIn(actor.userId, actor.orgId);
@@ -410,21 +396,6 @@ describe("installed keyboard shortcuts", () => {
       mac: { toggleChatList: "mod+j", rename: null },
       linux: { copyLink: null },
     });
-  });
-  it("rejects disabled shortcut writes and preserves the member's overrides", async () => {
-    const actor = { orgId: newOrg(), userId: newUser() };
-    signIn(actor.userId, actor.orgId);
-    await initialize({ locale: "en-US" });
-    await save({
-      shortcuts: { platform: "linux", overrides: { rename: null } },
-    });
-    await updateFeatureSwitchesForUser(context, actor, {
-      [FeatureSwitchKey.CustomShortcuts]: false,
-    });
-    await expect(
-      rejectSave({ shortcuts: { platform: "linux", overrides: {} } }),
-    ).resolves.toContain("Keyboard shortcuts");
-    expect((await read()).shortcuts).toStrictEqual({ linux: { rename: null } });
   });
 
   it("rejects a shortcut update from a CLI token", async () => {

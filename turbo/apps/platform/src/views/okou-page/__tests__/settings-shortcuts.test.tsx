@@ -310,35 +310,6 @@ test("keyboard activation focuses the recorder and Escape returns focus without 
   expect(row).toHaveTextContent("CtrlB");
 });
 
-test("disabling shortcut customization protects the direct link and leaves installed defaults active", async () => {
-  context.mocks.browser.userAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
-  context.mocks.browser.matchMedia((query) => {
-    return (
-      query.includes("min-width") || query === "(display-mode: standalone)"
-    );
-  });
-  context.mocks.data.userPreferences({
-    locale: "en-US",
-    timezone: "UTC",
-    shortcuts: { windows: { toggleChatList: null } },
-  });
-  await setupPage({
-    context,
-    path: "/?settings=shortcuts",
-    featureSwitches: { [FeatureSwitchKey.CustomShortcuts]: false },
-  });
-  const settings = await screen.findByRole("dialog");
-  await within(settings).findByRole("heading", { name: "Preference" });
-  expect(within(settings).queryByText("Keyboard")).toBeNull();
-  click(getAction("button", "Close", settings));
-  await waitFor(() => {
-    expect(settings).not.toBeVisible();
-  });
-  const user = userEvent.setup({ delay: null });
-  await user.keyboard("{Control>}b{/Control}");
-  await findAction("button", "Show chat list");
-});
-
 test("a saved panel toggle still works alongside a legacy binding", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (X11; Linux x86_64)");
   context.mocks.browser.matchMedia((query) => {

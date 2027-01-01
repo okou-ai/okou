@@ -12,10 +12,7 @@ import {
 } from "../../../__tests__/page-helper.ts";
 import { defaultBillingStatus } from "../../../mocks/handlers/api-billing.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import {
-  antigravityAccount,
-  grokAccount,
-} from "./personal-account-settings-fixtures.ts";
+import { grokAccount } from "./personal-account-settings-fixtures.ts";
 
 const context = testContext();
 
@@ -28,7 +25,6 @@ async function openSettings(
     path: `/?settings=${section}`,
     featureSwitches: {
       [FeatureSwitchKey.OkouDebug]: true,
-      [FeatureSwitchKey.CustomShortcuts]: true,
       ...switches,
     },
   });
@@ -77,75 +73,63 @@ test("Escape clears the search before it closes Settings", async () => {
   });
 });
 
-test.each([
-  { enabled: "Grok", hidden: "Google AI", aliases: [] },
-  { enabled: "Google AI", hidden: "Grok", aliases: ["agy", "Gemini"] },
-])(
-  "without shortcuts, search offers $enabled and omits $hidden when neither has accounts",
-  async ({ enabled, hidden, aliases }) => {
-    const { settings, search } = await openSettings("preference", {
-      [FeatureSwitchKey.SubscriptionLinkingEntry]: false,
-      [FeatureSwitchKey.GrokSubscription]: enabled === "Grok",
-      [FeatureSwitchKey.GeminiAntigravity]: enabled === "Google AI",
-    });
-    const results = within(settings);
-    for (const term of aliases) {
-      await fill(search, term);
-      await results.findByRole("option", { name: /^Use more models/u });
-    }
-    await fill(search, enabled);
-    click(await results.findByRole("option", { name: /^Use more models/u }));
-    const card = await results.findByRole("region", { name: enabled });
-    expect(within(card).getByText("Connect account")).toBeInTheDocument();
-    await fill(search, hidden);
-    await expect(
-      results.findByText("No results found"),
-    ).resolves.toBeInTheDocument();
-  },
-);
-
-test.each([
-  {
-    title: "Grok",
-    term: "grok",
-    identity: grokAccount.label,
-    list: { subscriptions: [], grokAccounts: [grokAccount] },
-  },
-  {
-    title: "Google AI",
-    term: "Antigravity",
-    identity: "pilot@gmail.com",
-    list: { subscriptions: [antigravityAccount()] },
-  },
-])(
-  "Enter opens an existing $title account after returning to a late search result",
-  async ({ title, term, identity, list }) => {
-    const accounts = context.mocks.deferred<void>();
-    context.mocks.api(
-      thirdPartySubscriptionsMainContract.list,
-      async ({ respond }) => {
-        await accounts.promise;
-        return respond(200, list);
-      },
-    );
-    const { settings, search } = await openSettings("preference", {
-      [FeatureSwitchKey.SubscriptionLinkingEntry]: false,
-      [FeatureSwitchKey.GrokSubscription]: false,
-      [FeatureSwitchKey.GeminiAntigravity]: false,
-    });
-    const results = within(settings);
+test("without shortcuts, search always offers Google AI aliases and gates Grok by switch", async () => {
+  const { settings, search } = await openSettings("preference", {
+    [FeatureSwitchKey.SubscriptionLinkingEntry]: false,
+    [FeatureSwitchKey.GrokSubscription]: false,
+  });
+  const results = within(settings);
+  for (const term of ["agy", "Gemini"]) {
     await fill(search, term);
-    search.blur();
-    accounts.resolve();
     await results.findByRole("option", { name: /^Use more models/u });
-    expect(search).not.toHaveFocus();
-    search.focus();
-    await userEvent.keyboard("{Enter}");
-    const card = within(await results.findByRole("region", { name: title }));
-    expect(card.getByText(identity)).toBeInTheDocument();
-    expect(card.queryByText("Connect account")).toBeNull();
-  },
-);
+  }
+  await fill(search, "Google AI");
+  click(await results.findByRole("option", { name: /^Use more models/u }));
+  const card = await results.findByRole("region", { name: "Google AI" });
+  expect(within(card).getByText("Connect account")).toBeInTheDocument();
+  await fill(search, "Grok");
+  await expect(
+    results.findByText("No results found"),
+  ).resolves.toBeInTheDocument();
+});
+
+test("without shortcuts, search offers Grok when enabled", async () => {
+  const { settings, search } = await openSettings("preference", {
+    [FeatureSwitchKey.SubscriptionLinkingEntry]: false,
+    [FeatureSwitchKey.GrokSubscription]: true,
+  });
+  const results = within(settings);
+  await fill(search, "Grok");
+  click(await results.findByRole("option", { name: /^Use more models/u }));
+  const card = await results.findByRole("region", { name: "Grok" });
+  expect(within(card).getByText("Connect account")).toBeInTheDocument();
+});
+
+test("Enter opens an existing Grok account after returning to a late search result", async () => {
+  const accounts = context.mocks.deferred<void>();
+  context.mocks.api(
+    thirdPartySubscriptionsMainContract.list,
+    async ({ respond }) => {
+      await accounts.promise;
+      return respond(200, { subscriptions: [], grokAccounts: [grokAccount] });
+    },
+  );
+  const { settings, search } = await openSettings("preference", {
+    [FeatureSwitchKey.SubscriptionLinkingEntry]: false,
+    [FeatureSwitchKey.GrokSubscription]: false,
+  });
+  const results = within(settings);
+  await fill(search, "grok");
+  search.blur();
+  accounts.resolve();
+  await results.findByRole("option", { name: /^Use more models/u });
+  expect(search).not.toHaveFocus();
+  search.focus();
+  await userEvent.keyboard("{Enter}");
+  const card = within(await results.findByRole("region", { name: "Grok" }));
+  expect(card.getByText(grokAccount.label)).toBeInTheDocument();
+  expect(card.queryByText("Connect account")).toBeNull();
+});
 
 test("Enter opens a Grok result that disappeared and returned without editing the query", async () => {
   let linked = true;

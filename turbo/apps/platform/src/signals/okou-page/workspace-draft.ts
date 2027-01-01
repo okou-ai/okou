@@ -32,7 +32,7 @@ export function createWorkspaceDraftSignals(): WorkspaceDraftEntry {
   const draft = createDraftSignals();
   const sync = createDraftSync(draft, null);
   const load$ = sync.withRealtime(
-    createWorkspaceDraftLoad(draft, sync.queueDraftSync$, sync.readInitial$),
+    createWorkspaceDraftLoad(draft, sync.queueDraftSync$),
   );
   return { draft, load$, ...sync };
 }
@@ -91,18 +91,13 @@ function createWorkspaceDraftHandoffSync(
 function createWorkspaceDraftLoad(
   draft: DraftSignals,
   queueDraftSync$: WorkspaceDraftEntry["queueDraftSync$"],
-  readInitial$: Command<Promise<ChatThreadDraft | null>, [AbortSignal]>,
 ) {
   const finishHandoff$ = createWorkspaceDraftHandoffSync(
     draft,
     queueDraftSync$,
   );
   const load$ = command(
-    async (
-      { get, set },
-      initial: ChatThreadDraft | undefined,
-      signal: AbortSignal,
-    ) => {
+    async ({ get, set }, initial: ChatThreadDraft, signal: AbortSignal) => {
       const hasLocalDraft = (): boolean => {
         return (
           get(draft.hasLocalInput$) ||
@@ -119,8 +114,7 @@ function createWorkspaceDraftLoad(
         return;
       }
 
-      const remote = initial ?? (await set(readInitial$, signal));
-      const restoredDraft = remote ? userMessageDraftState(remote) : null;
+      const restoredDraft = userMessageDraftState(initial);
       signal.throwIfAborted();
 
       if (get(draft.composerDraftHandoff$)) {
@@ -152,11 +146,3 @@ function createWorkspaceDraftLoad(
   );
   return load$;
 }
-
-export const clearComposerDraft$ = command(
-  async ({ set }, signal: AbortSignal) => {
-    const entry = await set(ensureDraft$, signal);
-    set(entry.draft.clear$);
-    await set(entry.flushDraftClear$, Promise.resolve(), signal);
-  },
-);

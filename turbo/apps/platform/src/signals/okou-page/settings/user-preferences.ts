@@ -23,7 +23,6 @@ import { accept } from "../../../lib/accept.ts";
 import { resetSignal } from "../../utils.ts";
 
 import { installedApp$ } from "../shortcut-display-mode.ts";
-import { customShortcutsEnabled$ } from "../../external/feature-switch.ts";
 
 const preferenceReload$ = state(0);
 
@@ -36,9 +35,7 @@ export const savedImagePreviewMode$ = computed((get) => {
 // across display mode changes so installing an open tab needs no reload.
 const savedShortcuts$ = state<UserPreferences["shortcuts"]>(undefined);
 export const editableShortcutPlatform$ = computed((get) => {
-  return get(customShortcutsEnabled$) && get(installedApp$)
-    ? shortcutPlatform()
-    : null;
+  return get(installedApp$) ? shortcutPlatform() : null;
 });
 export const shortcutOverrides$ = computed((get): ShortcutOverrides => {
   const platform = get(editableShortcutPlatform$);

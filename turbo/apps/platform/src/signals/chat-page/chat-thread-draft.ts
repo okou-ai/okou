@@ -10,10 +10,9 @@ import {
 } from "../okou-page/user-message-document-codec.ts";
 
 export function createThreadDraftLoad(
-  readInitial$: Command<Promise<ChatThreadDraft | null>, [AbortSignal]>,
   draft: DraftSignals,
   save$: Command<Promise<void>, [AbortSignal]>,
-): Command<Promise<void>, [ChatThreadDraft | undefined, AbortSignal]> {
+): Command<Promise<void>, [ChatThreadDraft, AbortSignal]> {
   const hasLocalDraft$ = computed((get) => {
     return (
       get(draft.hasLocalInput$) ||
@@ -46,11 +45,7 @@ export function createThreadDraftLoad(
     },
   );
   const load$ = command(
-    async (
-      { get, set },
-      initial: ChatThreadDraft | undefined,
-      signal: AbortSignal,
-    ) => {
+    async ({ get, set }, initial: ChatThreadDraft, signal: AbortSignal) => {
       const handoff = get(draft.composerDraftHandoff$);
       if (!handoff && get(persistencePending$)) {
         await set(finishHandoff$, null, signal);
@@ -63,7 +58,7 @@ export function createThreadDraftLoad(
         await set(finishHandoff$, null, signal);
         return;
       }
-      const threadDraft = initial ?? (await set(readInitial$, signal));
+      const threadDraft = initial;
       signal.throwIfAborted();
 
       if (get(draft.composerDraftHandoff$)) {

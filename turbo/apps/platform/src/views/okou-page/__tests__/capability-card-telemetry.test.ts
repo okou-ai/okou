@@ -1,5 +1,4 @@
 // @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
@@ -146,11 +145,12 @@ test.each([
   "$name distinguishes its cover from each choice",
   async ({ name, card, choices }) => {
     const events = captureCards();
+    const threadId = crypto.randomUUID();
+    mockChatLifecycle(context, { threadId, chatEvents: [] });
     await setupPage({
       context,
-      path: "/",
+      path: "/chats/" + threadId,
       host: "app.okou.ai",
-      featureSwitches: { [FeatureSwitchKey.UnifiedBuildHome]: false },
     });
     const back = await openCard(name);
     if (card === "workflow") {
@@ -167,7 +167,7 @@ test.each([
     expect(events("clicked")).toStrictEqual(
       actions.map((action) => {
         return {
-          surface: "home",
+          surface: "empty_thread",
           card,
           action,
           impression_id: expect.any(String),
