@@ -90,17 +90,28 @@ enum class ApprovalError {
  */
 class ApprovalState
 internal constructor(
-    val view: ChatActionView? = null,
+    internal val snapshot: ChatActionView? = null,
     val busy: Boolean = false,
-    val error: ApprovalError? = null,
     internal val selected: String? = null,
+    internal val reviewError: ApprovalError? = null,
+    val error: ApprovalError? = reviewError,
 ) {
+    // Keep the reviewed facts for comparison, but expose no decision until status is known.
+    val view = snapshot.takeUnless { error == ApprovalError.StatusUnknown }
     val pending = view?.takeIf { it.status == ChatActionViewStatus.PENDING }
     private val approve = pending?.approveAction
     val canApprove = approve != null
     val canDeny = canApprove && pending?.dialog?.actions?.any { it.id == "deny" } == true
     val durations = approve?.durations.orEmpty()
     val duration = selected?.takeIf { it in durations } ?: durations.firstOrNull()
+
+    internal fun statusUnknown(reason: ApprovalError) =
+        ApprovalState(
+            snapshot,
+            selected = selected,
+            reviewError = reason,
+            error = ApprovalError.StatusUnknown,
+        )
 }
 
 /** One authorized workspace. Card events and request transitions run on its main scope. */
@@ -176,7 +187,12 @@ class ApprovalModel(
             if (isCurrent(reviewed) && duration in reviewed.durations)
                 publish(
                     key,
-                    ApprovalState(reviewed.view, error = reviewed.error, selected = duration),
+                    ApprovalState(
+                        reviewed.view,
+                        selected = duration,
+                        reviewError = reviewed.reviewError,
+                        error = reviewed.error,
+                    ),
                 )
         }
 
@@ -197,7 +213,7 @@ class ApprovalModel(
                         submit(key, pending, allow, reviewed.duration)
                     } finally {
                         if (current === submitting && scope.isActive)
-                            publish(key, ApprovalState(error = ApprovalError.StatusUnknown))
+                            publish(key, submitting.statusUnknown(ApprovalError.Failed))
                         prune(key)
                     }
                 }
@@ -208,7 +224,7 @@ class ApprovalModel(
     fun onChatChanges(changes: ChatChanges) {
         for (key in resumed.keys) {
             val read = reads[key] ?: continue
-            val view = states.value[key]?.view
+            val view = states.value[key]?.snapshot
             // The first response identifies which targeted updates apply to this action.
             if (view == null && read.running) {
                 changesDuringLoad[key] = changesDuringLoad[key]?.plus(changes) ?: changes
@@ -326,7 +342,7 @@ class ApprovalModel(
             throw cancel
         } catch (failure: ApiFailure) {
             currentCoroutineContext().ensureActive()
-            readFailed(key, failure)
+            readFailed(key, failure, pendingError)
         }
         return false
     }
@@ -351,39 +367,40 @@ class ApprovalModel(
                 (next.status != prior.view.status || next.request != prior.view.request)
         )
             return
-        val error =
+        // A successful GET can clear a read error, but cannot confirm a pending decision.
+        val reviewError =
             when {
                 next.status != ChatActionViewStatus.PENDING -> null
-                prior?.pending != null && prior.pending != next -> ApprovalError.Changed
-                prior?.error == ApprovalError.StatusUnknown -> ApprovalError.Failed
-                else -> pendingError
+                prior?.snapshot != null && prior.snapshot != next -> ApprovalError.Changed
+                else -> pendingError ?: prior?.reviewError
             }
         val options = next.approveAction?.durations.orEmpty()
         publish(
             key,
             ApprovalState(
-                view = next,
+                snapshot = next,
                 selected = prior?.selected?.takeIf { it in options },
-                error = error,
+                reviewError = reviewError,
             ),
         )
     }
 
-    private fun readFailed(key: Key, failure: Exception) {
+    private fun readFailed(key: Key, failure: Exception, pendingError: ApprovalError? = null) {
         val prior = states.value[key]
         val state =
             when {
                 failure is ApiFailure &&
                     (failure.isWorkspaceSessionFailure() || failure.targetUnavailable()) ->
                     ApprovalState(error = ApprovalError.Unavailable)
-                prior?.error == ApprovalError.Unavailable -> prior
-                prior?.busy == true || prior?.error == ApprovalError.StatusUnknown ->
-                    ApprovalState(error = ApprovalError.StatusUnknown)
+                prior?.error == ApprovalError.Unavailable ||
+                    prior?.error == ApprovalError.StatusUnknown -> prior
+                prior != null && pendingError != null -> prior.statusUnknown(pendingError)
                 prior?.view != null ->
                     ApprovalState(
                         prior.view,
                         error = ApprovalError.RefreshFailed,
                         selected = prior.selected,
+                        reviewError = prior.reviewError,
                     )
                 else -> ApprovalState(error = ApprovalError.LoadFailed)
             }

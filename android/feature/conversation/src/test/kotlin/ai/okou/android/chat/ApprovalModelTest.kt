@@ -452,6 +452,64 @@ class ApprovalModelTest {
     }
 
     @Test
+    fun recoveredDecisionComparesTheLastReviewAfterStatusChecksFail() = runTest {
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(view(durations = """["1h","24h","7d"]"""), "{}")
+            repeat(3) { server.enqueue(errorResponse("UNAVAILABLE", "Later", 503)) }
+            server.enqueueJson(view())
+            val card = model(transport) {}.mount()
+            card.selectDuration(card.awaitView(), "24h")
+            val reviewed = card.current
+            assertFalse(card.decide(reviewed, allow = true))
+            assertEquals(ApprovalError.StatusUnknown, card.current.error)
+            assertNull(card.current.view)
+            assertFalse(card.decide(card.current, allow = true))
+            card.refresh()
+            val recovered = card.awaitView()
+            assertEquals(ApprovalError.Changed, recovered.error)
+            assertEquals("24h", recovered.duration)
+            assertFalse(card.decide(reviewed, allow = true))
+            server.requireRequest("GET", readPath)
+            server.requireRequest("POST", writePath)
+            repeat(4) { server.requireRequest("GET", readPath) }
+            assertEquals(6, server.requestCount)
+        }
+    }
+
+    @Test
+    fun resyncDoesNotClearTheReviewRequiredAfterAnUnconfirmedInlineDecision() = runTest {
+        withMockApiTransport { server, transport ->
+            val inline =
+                view(type = "browser.authorize", durations = "[]")
+                    .replace(""""reviewRequired":true""", """"reviewRequired":false""")
+            server.enqueueJson(inline, "{}", inline, inline)
+            repeat(3) { server.enqueue(errorResponse("UNAVAILABLE", "Later", 503)) }
+            server.enqueueJson(inline, view(type = "browser.authorize", status = "approved"))
+            val owner = model(transport)
+            val card = owner.mount()
+            assertFalse(card.decide(card.awaitView(), allow = true))
+            val failed = card.current
+            assertEquals(ApprovalError.Failed, failed.error)
+            owner.onChatChanges(ChatChanges(resync = true))
+            val refreshed = card.state.first { it !== failed }
+            assertEquals(ApprovalError.Failed, refreshed.error)
+            assertFalse(card.decide(failed, allow = true))
+            card.refresh()
+            card.state.first { it.error == ApprovalError.RefreshFailed }
+            card.refresh()
+            card.state.first { it.error == ApprovalError.Failed }
+            card.refresh()
+            val receipt = card.state.first { it.view?.status == ChatActionViewStatus.APPROVED }
+            assertNull(receipt.error)
+            assertNull(receipt.pending)
+            server.requireRequest("GET", readPath)
+            server.requireRequest("POST", writePath)
+            repeat(7) { server.requireRequest("GET", readPath) }
+            assertEquals(9, server.requestCount)
+        }
+    }
+
+    @Test
     fun uncertainWriteUsesOnlyBoundedGetsAndRequiresReviewWhenStillPending() = runTest {
         withMockApiTransport { server, transport ->
             server.enqueueJson(view(), "{}")
