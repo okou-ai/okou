@@ -1151,6 +1151,10 @@ and any UI hierarchy and emulator diagnostics captured during the run.
   follow-up receipts and renders shared action cards and approval sheets. Features
   supply the actions and decide which work to cancel when the last card leaves.
 - `:feature:settings` holds member preference state in `MemberPreferencesModel`.
+- `:feature:remote-devices` shares one computer directory reader between the
+  mention picker and the catalog. It restores saved titles and commits complete
+  personal checkpoints through the workspace lease. Only the live response
+  supplies connections, presence, access grants and shared computers.
 - `:checks` enforces test source policies. The embedded Kotlin compiler stays on
   this module's test classpath.
 - `scripts/` covers SDK setup, verification, shared-token sync and CI selection.

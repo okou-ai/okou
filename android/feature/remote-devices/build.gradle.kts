@@ -13,10 +13,12 @@ android {
 
 dependencies {
     api(project(":core:action-cards"))
+    api(project(":core:api"))
     api(project(":core:network"))
     api(project(":core:ui"))
     api(libs.lifecycle.viewmodel.ktx)
     implementation(project(":core:api-remote-devices"))
+    implementation(project(":core:workspace-cache"))
     implementation(libs.core.ktx)
     implementation(libs.datastore.preferences.core)
     implementation(libs.coroutines.android)

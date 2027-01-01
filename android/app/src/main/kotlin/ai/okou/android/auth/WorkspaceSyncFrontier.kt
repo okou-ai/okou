@@ -3,9 +3,9 @@ package ai.okou.android.auth
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.SyncFrontierCursors
 import ai.okou.android.api.SyncFrontierStore
-import ai.okou.android.api.generated.remotedevices.RemoteDeviceSyncPage
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatChanges
+import ai.okou.android.remotedevices.SavedComputers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -21,6 +21,7 @@ internal suspend fun observeSyncFrontier(
     frontier: SyncFrontierStore,
     identity: WorkspaceIdentity,
     cache: ChatCacheStore.Lease,
+    savedComputers: SavedComputers,
     changes: Flow<ChatChanges>,
     foreground: StateFlow<Boolean>,
     authorized: () -> Boolean,
@@ -38,7 +39,7 @@ internal suspend fun observeSyncFrontier(
             }
             frontier.begin()
             try {
-                val cursors = readCachedFrontierCursors(owner, identity, cache)
+                val cursors = readCachedFrontierCursors(owner, identity, cache, savedComputers)
                 val response = owner.readSyncFrontier(cursors)
                 if (response == null) {
                     frontier.release()
@@ -62,6 +63,7 @@ private suspend fun readCachedFrontierCursors(
     owner: WorkspaceSession,
     identity: WorkspaceIdentity,
     cache: ChatCacheStore.Lease,
+    savedComputers: SavedComputers,
 ): SyncFrontierCursors = coroutineScope {
     val chatThreads = async { runCatching { cache.load()?.checkpoint?.cursor?.seqId }.getOrNull() }
     val projects = async {
@@ -87,14 +89,7 @@ private suspend fun readCachedFrontierCursors(
         }
             .getOrNull()
     }
-    val devices = async {
-        runCatching {
-            cache.computerDirectory.read(RemoteDeviceSyncPage.serializer())?.takeIf {
-                it.reset && !it.more && it.forMember(identity)
-            }
-        }
-            .getOrNull()
-    }
+    val devices = async { runCatching { savedComputers.cachedCursor() }.getOrNull() }
     val artifactCursors = artifacts.await()
     val connectorCursors = connectors.await()
     SyncFrontierCursors(
@@ -104,6 +99,6 @@ private suspend fun readCachedFrontierCursors(
         artifactFavorites = artifactCursors?.second,
         connectorAccounts = connectorCursors?.first,
         connectorPermissions = connectorCursors?.second,
-        devices = devices.await()?.throughSeq,
+        devices = devices.await(),
     )
 }

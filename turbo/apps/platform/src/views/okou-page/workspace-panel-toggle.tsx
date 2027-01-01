@@ -94,7 +94,7 @@ export function WorkspacePanelClose(props: ComponentProps<typeof PanelClose>) {
   return (
     <span
       aria-hidden
-      className="w-26 shrink-0 group-not-has-[[data-slot=panel-fullscreen]]/panel-frame:w-17 group-has-[[data-panel-tab-row]]/panel-frame:hidden"
+      className="w-17 shrink-0 group-not-has-[[data-slot=panel-fullscreen]]/panel-frame:w-8 group-has-[[data-panel-tab-menu]]/panel-frame:w-26 group-has-[[data-panel-tab-row]]/panel-frame:hidden"
     />
   );
 }

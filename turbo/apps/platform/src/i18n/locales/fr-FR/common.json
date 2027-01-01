@@ -1255,6 +1255,7 @@
       "starting": "Démarrage",
       "stopped": "Arrêté"
     },
+    "stop": "Arrêter le navigateur",
     "title": "Navigateur cloud",
     "unavailable": {
       "title": "Navigateur indisponible"

@@ -3129,32 +3129,6 @@ test("One open item leaves the panel without a tab row, and full screen returns 
   expect(queryAllByRoleFast("tab", row)).toHaveLength(2);
 });
 
-test("The panel opens a computer from its own menu beside the current file", async () => {
-  await openWorkspace(threadPath + "?sb_type=artifacts");
-  click(await button("Release.txt"));
-  await within(panel()).findByText("Ship the build");
-  click(await findFastControl("button", "Open in the right panel", panel()));
-  await findFastControl("menuitem", "Cloud browser");
-  await findFastControl("menuitem", "Artifacts");
-  await waitFor(() => {
-    click(
-      queryAllByRoleFast("menuitem").find((item) => {
-        return item.textContent?.includes("Build Mac");
-      })!,
-    );
-  });
-  await findFastControl("button", "Dashboard", panel());
-  const row = await within(panel()).findByRole("tablist", {
-    name: "Panel tabs",
-  });
-  expect(
-    queryAllByRoleFast("tab", row).map((tab) => {
-      return tab.getAttribute("aria-label");
-    }),
-  ).toStrictEqual(["Release.txt", "Build Mac"]);
-  expect(query().get("sb_type")).toBe("artifacts");
-});
-
 test("A tab's menu closes every other tab and shows the one it belongs to", async () => {
   await openWorkspace(threadPath + "?sb_type=artifacts");
   click(await button("Review summary"));

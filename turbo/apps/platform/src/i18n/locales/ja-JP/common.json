@@ -1248,6 +1248,7 @@
       "starting": "開始",
       "stopped": "停止しました"
     },
+    "stop": "ブラウザを停止",
     "title": "クラウドブラウザ",
     "unavailable": {
       "title": "ブラウザが使用できません"
