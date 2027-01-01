@@ -18,6 +18,7 @@ import org.commonmark.parser.Parser
 import org.commonmark.parser.beta.InlineContentParser
 import org.commonmark.parser.beta.InlineContentParserFactory
 import org.commonmark.parser.beta.ParsedInline
+import org.commonmark.parser.beta.Scanner
 import org.jsoup.nodes.Entities
 
 internal class SummaryText(value: String) : Text(value)
@@ -41,29 +42,44 @@ private val summaryPart = Regex("""<$SummaryTagPattern|[^<\r\n]+|\r\n?|\n""")
 private val linkStart = Regex("""\][(:]|\[(?![^\[\]\\]*\])""")
 private val requiresLookahead = Regex("""`|\]:|<(?!$SummaryTagPattern)""")
 
-// Only a real <code> or <kbd> inline tag changes how a backtick is read. A span
-// starting outside the tag still consumes its own closing backtick normally.
-private val keyTag = Regex("""</?(?:code|kbd)[ \t]*>""", RegexOption.IGNORE_CASE)
+// Use the same style and nesting rules when locating a literal key and
+// when building the visible label.
+private fun ArrayDeque<String>.acceptTag(name: String, closing: Boolean): Boolean {
+    if (closing) return removeLastOrNull() == name
+    if (size >= MaxInlineNesting || (name != "code" && name !in safeStyles)) return false
+    addLast(name)
+    return true
+}
 
-private class LiteralBackticks(private val source: String) : InlineContentParserFactory {
-    private var depth = 0
-
-    override fun getTriggerCharacters() = setOf('<', '`')
+// A literal key can contain a bracket or backtick whose apparent partner is
+// in the body. Read the complete inline as HTML, keeping its original spans.
+// CommonMark still owns spans and links that start before the key.
+private class LiteralKeys(private val source: String) : InlineContentParserFactory {
+    override fun getTriggerCharacters() = setOf('<')
 
     override fun create() = InlineContentParser { state ->
         val scanner = state.scanner()
         val start = scanner.position()
-        if (scanner.next('<')) {
-            val offset = scanner.getSource(start, scanner.position()).sourceSpans.first().inputIndex
-            scanner.setPosition(start)
-            val tag = keyTag.matchAt(source, offset)
-            if (tag != null) depth = if (tag.value[1] == '/') maxOf(0, depth - 1) else depth + 1
-        } else if (depth > 0) {
-            scanner.matchMultiple('`')
-            // A literal key is complete even if the paragraph continues.
-            return@InlineContentParser ParsedInline.of(object : CustomNode() {}, scanner.position())
-        }
-        ParsedInline.none()
+        if (!scanner.consumeKey()) return@InlineContentParser ParsedInline.none()
+        val end = scanner.position()
+        val html = HtmlInline().apply { literal = scanner.getSource(start, end).content }
+        ParsedInline.of(html, end)
+    }
+
+    private fun Scanner.consumeKey(): Boolean {
+        val tags = ArrayDeque<String>()
+        do {
+            val start = position()
+            next()
+            val offset = getSource(start, position()).sourceSpans.first().inputIndex
+            if (source.isEscaped(offset)) return false
+            val tag = summaryPart.matchAt(source, offset) ?: return false
+            val name = tag.groupValues[2].lowercase()
+            if (tags.isEmpty() && name != "code" && name != "kbd") return false
+            if (!tags.acceptTag(name, tag.groupValues[1] == "/")) return false
+            if (tags.isEmpty()) return next(tag.value.drop(1))
+        } while (find('<') >= 0)
+        return false
     }
 }
 
@@ -236,7 +252,7 @@ internal class SummaryReader(
                     disclosureParagraphStart(containers) { markers.containerEnd = it },
                 )
         if ('[' in text) boundaries.protectReferenceLabels(parser)
-        if ('`' in text) parser.customInlineContentParserFactory(LiteralBackticks(text))
+        if ('`' in text || '[' in text) parser.customInlineContentParserFactory(LiteralKeys(text))
         val document = parser.build().parse(text)
         val scope = if (containers.isEmpty()) document else document.firstChild
         scope.accept(markers)
@@ -270,15 +286,14 @@ private fun String.readLabel(line: SourceSpan, content: IntRange): SummaryLabel?
             '<' -> {
                 if (isEscaped(from)) return null
                 val name = part.groupValues[2].lowercase()
-                if (part.groupValues[1] == "/") {
-                    if (tags.removeLastOrNull() != name) return null
+                val closing = part.groupValues[1] == "/"
+                if (!tags.acceptTag(name, closing)) return null
+                if (closing) {
                     parent = parent.parent
                 } else {
-                    if (tags.size >= MaxInlineNesting) return null
                     val span =
                         if (name == "code") SummaryCode()
-                        else SafeHtmlSpanNode(safeStyles[name] ?: return null)
-                    tags.addLast(name)
+                        else SafeHtmlSpanNode(safeStyles.getValue(name))
                     parent.appendChild(span)
                     parent = span
                 }

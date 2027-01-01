@@ -6,7 +6,7 @@ import org.junit.Test
 
 class MarkdownSummaryTest {
     @Test
-    fun literalBackticksInCodeAndKeyboardLabelsSurviveWrapping() {
+    fun literalDelimitersInCodeAndKeyboardLabelsSurviveWrapping() {
         val keys = "<code>Ctrl + `</code> or <kbd><b>`</b></kbd>"
         val expected = listOf("Ctrl + ` or `", "Use app", "After")
         for (title in
@@ -20,6 +20,27 @@ class MarkdownSummaryTest {
             val code =
                 text.getStringAnnotations(ConversationInlineCodeAnnotation, 0, text.length).first()
             assertEquals(source, "Ctrl + `", text.text.substring(code.start, code.end))
+        }
+
+        for ((label, expected) in
+            listOf(
+                "<kbd>Ctrl+[</kbd>" to "Ctrl+[",
+                "<code>a[i][</code>" to "a[i][",
+                "<kbd><b>Ctrl+[</b></kbd>" to "Ctrl+[",
+            )) {
+            val source =
+                "<details><summary>Use\n$label</summary>Press Ctrl+][^b]</details>\n" +
+                    "<details><summary>Next</summary>Done</details>\n\n[^b]: Close"
+            val document = parseHistoryMarkdownDocument(source)
+            val titles =
+                generateSequence(document.firstChild) { it.next }
+                    .filterIsInstance<MarkdownSummary>()
+            assertEquals(
+                source,
+                listOf("Use $expected", "Next"),
+                titles.map { it.label.literal }.toList(),
+            )
+            assertEquals(source, "b", document.footnoteReferences().single().label)
         }
     }
 
