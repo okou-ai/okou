@@ -117,7 +117,7 @@ internal class SavedComputersTest {
                         reset = false,
                         throughSeq = 2,
                         more = true,
-                        upserts = listOf(office),
+                        upserts = listOf(office.copy(hasLocalAgentSession = true)),
                     )
                 2L -> last.await()
                 else -> error("Unexpected cursor $since")
@@ -135,6 +135,34 @@ internal class SavedComputersTest {
         assertEquals(initial.copy(throughSeq = 3, upserts = listOf(office)), cache.read(serializer))
         assertEquals(ui.devices, model.listForMentions())
         assertEquals(listOf(1L, 2L), cursors)
+        assertEquals(0, service.listCalls)
+    }
+
+    @Test
+    fun sharingComesFromLiveAccessAndStaysOutOfNewAndExistingCheckpoints() = withDirectory {
+        val members =
+            RemoteDeviceDirectoryDevicesItemSharingVariant3(
+                RemoteDeviceDirectoryDevicesItemSharingVariant3Scope.MEMBERS,
+                listOf("member-a"),
+            )
+        val privateSharing =
+            RemoteDeviceDirectoryDevicesItemSharingVariant1(
+                RemoteDeviceDirectoryDevicesItemSharingVariant1Scope.PRIVATE,
+            )
+        val privateDevice = live.owned.single().copy(sharing = privateSharing)
+        val snapshot = initial.copy(upserts = listOf(studio.copy(sharing = members)))
+        sync = { snapshot.copy(live = live.copy(owned = listOf(privateDevice))) }
+        assertEquals(RemoteDeviceSharingAudience.Private, model.listForMentions().single().sharing)
+        assertEquals(initial, cache.read(serializer))
+
+        // A previously saved audience must also disappear when the cursor is already current.
+        cache.write(serializer, snapshot)
+        sync = { unchanged }
+        runStep { model.setOpen(true) }
+        assertNull(ui.myDevices.single().sharing)
+        assertEquals("Studio", ui.savedComputers.single().displayName)
+        assertEquals(initial, cache.read(serializer))
+        assertEquals(listOf(null, 1L), cursors)
         assertEquals(0, service.listCalls)
     }
 

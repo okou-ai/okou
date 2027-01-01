@@ -27,7 +27,7 @@ class SavedComputers(
     ): RemoteDeviceSyncPage {
         if (!forMember() || (reset && more)) throw ApiFailure.IncompatibleResponse()
         // A complete reset can repair a cursor ahead of the server.
-        if (reset) return copy(live = null)
+        if (reset) return this
         if (previous == null || throughSeq < previous.throughSeq) {
             throw ApiFailure.IncompatibleResponse()
         }
@@ -41,12 +41,18 @@ class SavedComputers(
         val rows = previous.upserts.associateBy { it.id }.toMutableMap()
         deletes.forEach(rows::remove)
         upserts.associateByTo(rows) { it.id }
-        return copy(
-            reset = true,
-            upserts = rows.values.toList(),
-            deletes = emptyList(),
-            live = null,
-        )
+        return copy(reset = true, upserts = rows.values.toList(), deletes = emptyList())
+    }
+
+    private fun RemoteDeviceSyncPage.forStorage(): RemoteDeviceSyncPage {
+        // Personal rows can also carry a sharing audience and local agent session state.
+        if (upserts.any { it.sharing != null || it.hasLocalAgentSession != null }) {
+            return copy(
+                live = null,
+                upserts = upserts.map { it.copy(sharing = null, hasLocalAgentSession = null) },
+            )
+        }
+        return if (live == null) this else copy(live = null)
     }
 
     private fun RemoteDeviceSyncPage.titles() = upserts.map {
@@ -90,8 +96,9 @@ class SavedComputers(
                 if (!authorized()) throw CancellationException()
                 val next = page.applyChanges(checkpoint)
                 if (!page.more) {
-                    if (next !== saved) write(next)
-                    val rows = next.titles()
+                    val complete = next.forStorage()
+                    if (complete !== saved) write(complete)
+                    val rows = complete.titles()
                     publish(rows)
                     return page.live?.devicesFor(rows)
                 }
