@@ -1249,6 +1249,7 @@
       "starting": "啟動中",
       "stopped": "已停止"
     },
+    "stop": "停止瀏覽器",
     "title": "雲端瀏覽器",
     "unavailable": {
       "title": "瀏覽器不可用"

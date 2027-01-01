@@ -1249,6 +1249,7 @@
       "starting": "Starting",
       "stopped": "Stopped"
     },
+    "stop": "Stop browser",
     "title": "Cloud browser",
     "unavailable": {
       "title": "Browser unavailable"

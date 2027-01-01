@@ -471,8 +471,10 @@ function HeaderActions({
   terminal,
   desktop,
   agent,
+  hasPopout,
 }: Pick<Props, "tool" | "terminal" | "desktop" | "agent"> & {
   readonly connection: RemoteDeviceConnection;
+  readonly hasPopout: boolean;
 }) {
   const nodePanel = useNodePanel();
   const phase = useGet(nodePanel.desktop.phase$);
@@ -525,7 +527,13 @@ function HeaderActions({
           </Button>
         )}
       </PanelActions>
-      <PanelSeparator />
+      <PanelSeparator
+        className={
+          hasPopout
+            ? undefined
+            : "group-has-[[data-panel-tab-row]]/panel-frame:hidden"
+        }
+      />
     </>
   );
 }
@@ -610,6 +618,7 @@ export function WorkspaceDeviceControls(props: Props) {
           terminal={terminal}
           desktop={desktop}
           agent={agent}
+          hasPopout={Boolean(popout)}
         />
       )}
       <RemotePanelActions sidebar popout={popout} onClose={onClose} />

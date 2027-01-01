@@ -7,23 +7,33 @@ import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
   ArrowRight,
+  Check,
   ChevronDown,
   Globe,
   Loader2,
+  Power,
   Scaling,
+  SlidersHorizontal,
   Plus,
   RotateCw,
-  Settings,
   X,
 } from "lucide-react";
 import {
   PanelHeader,
+  PanelAction,
   PanelActions,
   PanelSeparator,
   Button,
   cn,
   IconButton,
   Input,
+  Popover,
+  PopoverClose,
+  PopoverContent,
+  PopoverItem,
+  PopoverTrigger,
+  ScrollArea,
+  ScrollBar,
   Slider,
   Textarea,
   TransientAlert,
@@ -152,17 +162,20 @@ function BrowserSettings({
       >
         <DropdownMenuTrigger
           render={
-            <IconButton
+            <Button
               type="button"
+              variant="quiet"
+              size="icon-sm"
+              highlightWhenOpen
+              showTooltip
               disabled={disabled}
               aria-label={t(($) => {
                 return $.browserViewer.settings;
               })}
-              className="size-8"
             />
           }
         >
-          <Settings size={16} />
+          <SlidersHorizontal aria-hidden />
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="end"
@@ -665,6 +678,7 @@ function TransportSettingsMenu({
 interface BrowserNavigationProps {
   readonly signals: BrowserSignals;
   readonly settingsDisabled: boolean;
+  readonly embedded?: boolean;
 }
 
 function isCurrentNavigationFailure(error: unknown, scope: object | null) {
@@ -814,9 +828,11 @@ function BrowserHistoryButtons({
   const entries = history.state === "hasData" ? history.data : null;
   return (
     <>
-      <IconButton
+      <Button
         type="button"
-        className="size-8"
+        variant="quiet"
+        size="icon-sm"
+        showTooltip
         aria-label={t(($) => {
           return $.browserViewer.back;
         })}
@@ -825,11 +841,13 @@ function BrowserHistoryButtons({
           onNavigate("back");
         }}
       >
-        <ArrowLeft size={16} />
-      </IconButton>
-      <IconButton
+        <ArrowLeft aria-hidden />
+      </Button>
+      <Button
         type="button"
-        className="size-8"
+        variant="quiet"
+        size="icon-sm"
+        showTooltip
         aria-label={t(($) => {
           return $.browserViewer.forward;
         })}
@@ -838,8 +856,8 @@ function BrowserHistoryButtons({
           onNavigate("forward");
         }}
       >
-        <ArrowRight size={16} />
-      </IconButton>
+        <ArrowRight aria-hidden />
+      </Button>
     </>
   );
 }
@@ -876,6 +894,7 @@ const TOOLBAR_INSET = "px-[calc((var(--panel-header-height)-2rem)/2)]";
 function BrowserNavigation({
   signals,
   settingsDisabled,
+  embedded,
 }: BrowserNavigationProps) {
   const { t } = useTranslation();
   const streaming = useGet(signals.streaming$);
@@ -886,9 +905,13 @@ function BrowserNavigation({
   return (
     <div
       className={cn(
-        "relative flex shrink-0 items-center gap-1 border-b border-divider py-1.5",
-        "group-has-[[data-panel-tab-row]]/panel-frame:-order-1 group-has-[[data-panel-tab-row]]/panel-frame:h-(--panel-header-height) group-has-[[data-panel-tab-row]]/panel-frame:grow-999 group-has-[[data-panel-tab-row]]/panel-frame:basis-64 group-has-[[data-panel-tab-row]]/panel-frame:py-0",
-        TOOLBAR_INSET,
+        "relative flex min-w-0 items-center gap-1",
+        embedded
+          ? cn(
+              "col-span-2 row-start-2 h-10 px-2.5",
+              "group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:col-span-1 group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:col-start-2 group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:row-start-1 group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:h-auto group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:px-0",
+            )
+          : cn("shrink-0 border-b border-divider py-1.5", TOOLBAR_INSET),
       )}
     >
       <BrowserHistoryButtons
@@ -899,9 +922,11 @@ function BrowserNavigation({
           detach(navigate(action, viewSignal), Reason.DomCallback);
         }}
       />
-      <IconButton
+      <Button
         type="button"
-        className="size-8"
+        variant="quiet"
+        size="icon-sm"
+        showTooltip
         aria-label={t(($) => {
           return $.browserViewer.reload;
         })}
@@ -910,8 +935,8 @@ function BrowserNavigation({
           detach(navigate("reload", viewSignal), Reason.DomCallback);
         }}
       >
-        <RotateCw size={15} />
-      </IconButton>
+        <RotateCw aria-hidden />
+      </Button>
       <BrowserAddress
         signals={signals}
         canSubmit={canSubmitAddress}
@@ -920,7 +945,9 @@ function BrowserNavigation({
           detach(navigate(action, viewSignal), Reason.DomCallback);
         }}
       />
-      <BrowserSettings signals={signals} disabled={settingsDisabled} />
+      {!embedded && (
+        <BrowserSettings signals={signals} disabled={settingsDisabled} />
+      )}
       {/* Overlays keep the canvas box stable; layout changes are commanded. */}
       <BrowserNavigationErrors signals={signals} operation={operation} />
     </div>
@@ -1112,20 +1139,362 @@ function BrowserNewTabButton({
   const { t } = useTranslation();
   const canCreateTab = useGet(signals.canCreateTab$);
   return (
-    <IconButton
+    <Button
       data-browser-new-tab
       type="button"
+      variant="quiet"
+      size="icon-sm"
+      showTooltip
       aria-label={t(($) => {
         return $.browserViewer.newTab;
       })}
       disabled={!canCreateTab || creating}
-      className="size-8"
       onClick={() => {
         detach(onCreate(), Reason.DomCallback);
       }}
     >
-      <Plus size={16} />
-    </IconButton>
+      <Plus aria-hidden />
+    </Button>
+  );
+}
+
+function useBrowserTabTitle(signals: BrowserSignals) {
+  const { t } = useTranslation();
+  const selectedTabId = useGet(signals.selectedTabId$);
+  const navigation = useGet(signals.navigation$);
+  return (id: string, value: string) => {
+    return (selectedTabId === id && navigation?.url === "about:blank") ||
+      value === "about:blank"
+      ? t(($) => {
+          return $.browserSession.blankTabTitle;
+        })
+      : value ||
+          t(($) => {
+            return $.browserViewer.untitledTab;
+          });
+  };
+}
+
+function BrowserTabMenuRow({
+  signals,
+  target,
+  name,
+  selected,
+  selecting,
+  onSelect,
+}: {
+  readonly signals: BrowserSignals;
+  readonly target: BrowserTabTarget;
+  readonly name: string;
+  readonly selected: boolean;
+  readonly selecting: boolean;
+  readonly onSelect: (tabId: string) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const tabsDisabled = useGet(signals.tabsDisabled$);
+  const canMutateTabs = useGet(signals.canMutateTabs$);
+  const viewSignal = useViewSignal();
+  const [closeOperation, closeTab] = useLoadableSet(signals.closeTab$);
+  const closing = closeOperation.state === "loading";
+  const disabled = tabsDisabled || selecting || closing;
+  return (
+    <div
+      className={cn(
+        "relative flex items-center rounded-lg",
+        selected && "bg-state-selected text-selected-foreground",
+      )}
+    >
+      <PopoverClose
+        render={
+          <PopoverItem
+            data-browser-tab-id={target.id}
+            className="min-w-0 flex-1 text-inherit"
+            aria-current={selected || undefined}
+            disabled={disabled}
+            onClick={() => {
+              detach(onSelect(target.id), Reason.DomCallback);
+            }}
+          />
+        }
+      >
+        <BrowserTabIcon signals={signals} target={target} />
+        <span className="min-w-0 flex-1 truncate" dir="auto">
+          {name}
+        </span>
+        {selected && <Check aria-hidden className="ml-auto shrink-0" />}
+      </PopoverClose>
+      <PanelAction
+        data-close-target={target.id}
+        showTooltip={false}
+        className="shrink-0 text-muted-foreground hover:text-foreground"
+        disabled={!canMutateTabs || closing || selecting}
+        aria-label={t(
+          ($) => {
+            return $.browserViewer.closeTab;
+          },
+          { title: name },
+        )}
+        onClick={() => {
+          detach(closeTab(target.id, viewSignal), Reason.DomCallback);
+        }}
+      >
+        <X aria-hidden />
+      </PanelAction>
+      <BrowserOperationError
+        occurrences={[
+          closeOperation.state === "hasError" &&
+            isBrowserOperationFailure(closeOperation.error) &&
+            closeOperation,
+        ]}
+        className="absolute left-0 top-full z-20 w-56 rounded-lg border border-divider bg-popover p-3 text-sm shadow-md"
+      />
+    </div>
+  );
+}
+
+function BrowserTabDropdown({
+  signals,
+  selecting,
+  creating,
+  onSelect,
+  onCreate,
+}: {
+  readonly signals: BrowserSignals;
+  readonly selecting: boolean;
+  readonly creating: boolean;
+  readonly onSelect: (tabId: string) => Promise<void>;
+  readonly onCreate: () => Promise<string>;
+}) {
+  const { t } = useTranslation();
+  const tabs = useGet(signals.tabs$);
+  const selectedTabId = useGet(signals.selectedTabId$);
+  const canCreateTab = useGet(signals.canCreateTab$);
+  const title = useBrowserTabTitle(signals);
+  const activeTab =
+    tabs.find((tab) => {
+      return tab.id === selectedTabId;
+    }) ?? tabs[0];
+  const activeTitle = activeTab
+    ? title(activeTab.id, activeTab.title)
+    : t(($) => {
+        return $.browserViewer.noTabs;
+      });
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            size="sm"
+            variant="quiet"
+            highlightWhenOpen
+            data-browser-tab-picker
+            aria-label={t(($) => {
+              return $.browserViewer.allTabs;
+            })}
+            className="min-w-0 max-w-full shrink gap-1.5 px-2"
+          />
+        }
+      >
+        {activeTab ? (
+          <BrowserTabIcon signals={signals} target={activeTab} />
+        ) : (
+          <Globe
+            size={16}
+            aria-hidden
+            className="shrink-0 text-muted-foreground"
+          />
+        )}
+        <span className="truncate" dir="auto">
+          {activeTitle}
+        </span>
+        {tabs.length > 1 && (
+          <span
+            aria-hidden
+            className="shrink-0 rounded-md border border-divider bg-gray-50 px-1.5 text-[11px] leading-4 font-medium tabular-nums text-muted-foreground"
+          >
+            {tabs.length}
+          </span>
+        )}
+        <ChevronDown
+          aria-hidden
+          className="size-3.5 shrink-0 text-muted-foreground"
+        />
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        className="w-72 max-w-[calc(100vw-1.5rem)] p-1 text-sm"
+      >
+        <ScrollArea.Root>
+          <ScrollArea.Viewport
+            focusable={false}
+            className="max-h-[50vh] overscroll-contain"
+          >
+            <ScrollArea.Content style={{ minWidth: 0 }}>
+              {tabs.length === 0 ? (
+                <p className="px-2 py-2 text-xs text-muted-foreground">
+                  {t(($) => {
+                    return $.browserViewer.noTabs;
+                  })}
+                </p>
+              ) : (
+                tabs.map((target) => {
+                  return (
+                    <BrowserTabMenuRow
+                      key={target.id}
+                      signals={signals}
+                      target={target}
+                      name={title(target.id, target.title)}
+                      selected={selectedTabId === target.id}
+                      selecting={selecting}
+                      onSelect={onSelect}
+                    />
+                  );
+                })
+              )}
+            </ScrollArea.Content>
+          </ScrollArea.Viewport>
+          <ScrollBar />
+        </ScrollArea.Root>
+        <div role="separator" className="my-1 h-px bg-divider" />
+        <PopoverClose
+          render={
+            <PopoverItem
+              disabled={!canCreateTab || creating}
+              onClick={() => {
+                detach(onCreate(), Reason.DomCallback);
+              }}
+            />
+          }
+        >
+          <Plus aria-hidden />
+          <span>
+            {t(($) => {
+              return $.browserViewer.newTab;
+            })}
+          </span>
+        </PopoverClose>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function BrowserEmbeddedHeader({
+  signals,
+  actions,
+  presence,
+  onStop,
+  settingsDisabled,
+  selecting,
+  creating,
+  onSelect,
+  onCreate,
+}: {
+  readonly signals: BrowserSignals;
+  readonly actions: ReactNode;
+  readonly presence: ReactNode;
+  readonly onStop?: () => void;
+  readonly settingsDisabled: boolean;
+  readonly selecting: boolean;
+  readonly creating: boolean;
+  readonly onSelect: (tabId: string) => Promise<void>;
+  readonly onCreate: () => Promise<string>;
+}) {
+  const { t } = useTranslation();
+  const toolbarRef = useSet(signals.refs.toolbar$);
+  const tabsRef = useSet(signals.refs.tabs$);
+  const actionsRef = useSet(signals.refs.toolbarActions$);
+  return (
+    <div
+      ref={toolbarRef}
+      data-browser-toolbar
+      className={cn(
+        "@container/browser-header relative z-10 grid shrink-0 grid-cols-[minmax(0,1fr)_auto] border-b border-divider bg-background",
+        "group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:h-(--panel-header-height)",
+        "group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:grid-cols-[auto_minmax(0,1fr)_auto]",
+        "group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:items-center",
+        "group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:gap-1",
+        "group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:px-2",
+      )}
+    >
+      <div
+        ref={tabsRef}
+        className={cn(
+          "col-start-1 row-start-1 flex h-(--panel-header-height) min-w-0 items-center border-b border-divider pr-1 pl-2 mac-window:[app-region:drag] mac-control:[app-region:no-drag]",
+          "group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:h-auto group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:max-w-48 group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:border-b-0 group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:px-0",
+        )}
+      >
+        <span className="flex shrink-0 items-center gap-1.5 px-2 text-sm text-muted-foreground group-has-[[data-panel-tab-row]]/panel-frame:hidden">
+          <Globe
+            size={16}
+            aria-hidden
+            className="shrink-0 @max-sm/browser-header:hidden"
+          />
+          <span className="truncate">
+            {t(($) => {
+              return $.browserSession.title;
+            })}
+          </span>
+        </span>
+        <span
+          aria-hidden
+          className="text-muted-foreground group-has-[[data-panel-tab-row]]/panel-frame:hidden"
+        >
+          /
+        </span>
+        <BrowserTabDropdown
+          signals={signals}
+          selecting={selecting}
+          creating={creating}
+          onSelect={onSelect}
+          onCreate={onCreate}
+        />
+        <PanelSeparator className="hidden group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:inline-block" />
+      </div>
+      <BrowserNavigation
+        embedded
+        signals={signals}
+        settingsDisabled={settingsDisabled}
+      />
+      <div
+        ref={actionsRef}
+        className={cn(
+          "col-start-2 row-start-1 flex h-(--panel-header-height) shrink-0 items-center gap-1 border-b border-divider pr-2 pl-1 mac-window:[app-region:drag] mac-control:[app-region:no-drag]",
+          "group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:col-start-3 group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:h-auto group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:border-b-0 group-has-[[data-panel-tab-row]]/panel-frame:@[34rem]/browser-header:px-0",
+        )}
+      >
+        {presence}
+        <PanelActions>
+          <BrowserNewTabButton
+            signals={signals}
+            creating={creating}
+            onCreate={onCreate}
+          />
+          <BrowserSettings signals={signals} disabled={settingsDisabled} />
+          {onStop && (
+            <Button
+              type="button"
+              variant="quiet"
+              size="icon-sm"
+              showTooltip
+              aria-label={t(($) => {
+                return $.browserSession.stop;
+              })}
+              className="hover:bg-destructive/10 hover:text-destructive"
+              onClick={onStop}
+            >
+              <Power aria-hidden />
+            </Button>
+          )}
+        </PanelActions>
+        {actions && (
+          <>
+            <PanelSeparator />
+            {actions}
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -1144,34 +1513,19 @@ function BrowserTabs({
   readonly onSelect: (tabId: string) => Promise<void>;
   readonly onCreate: () => Promise<string>;
 }) {
-  const { t } = useTranslation();
   const tabs = useGet(signals.tabs$);
   const selectedTabId = useGet(signals.selectedTabId$);
-  const navigation = useGet(signals.navigation$);
   const layout = useGet(signals.tabLayout$);
   const toolbarRef = useSet(signals.refs.toolbar$);
   const tabsRef = useSet(signals.refs.tabs$);
   const actionsRef = useSet(signals.refs.toolbarActions$);
-  const title = (id: string, value: string) => {
-    return (selectedTabId === id && navigation?.url === "about:blank") ||
-      value === "about:blank"
-      ? t(($) => {
-          return $.browserSession.blankTabTitle;
-        })
-      : value ||
-          t(($) => {
-            return $.browserViewer.untitledTab;
-          });
-  };
+  const title = useBrowserTabTitle(signals);
   return (
     <PanelHeader
       render={<div />}
       ref={toolbarRef}
       data-browser-toolbar
-      className={cn(
-        "h-(--panel-header-height) gap-1 py-0 group-has-[[data-panel-tab-row]]/panel-frame:grow group-has-[[data-panel-tab-row]]/panel-frame:basis-56 group-has-[[data-panel-tab-row]]/panel-frame:border-divider",
-        TOOLBAR_INSET,
-      )}
+      className={cn("h-(--panel-header-height) gap-1 py-0", TOOLBAR_INSET)}
     >
       <div
         data-browser-tab-budget
@@ -1180,6 +1534,7 @@ function BrowserTabs({
         <TooltipProvider delay={200}>
           <TabsList
             ref={tabsRef}
+            variant="plain"
             className="h-9 min-w-0 flex-1 justify-start gap-1 rounded-none bg-transparent p-0"
           >
             {layout.items.map(({ target }) => {
@@ -1646,13 +2001,17 @@ function BrowserContent({
 }
 
 export function Browser({
+  embedded,
   signals,
   actions,
+  onStop,
   presence,
   placeholder,
 }: {
+  readonly embedded?: boolean;
   readonly signals: BrowserSignals;
   readonly actions: ReactNode;
+  readonly onStop?: () => void;
   readonly presence: ReactNode;
   /** Paused content uses the real surface geometry before Browser creation. */
   readonly placeholder?: ReactNode;
@@ -1664,6 +2023,12 @@ export function Browser({
   const [selectOperation, selectTab] = useLoadableSet(signals.selectTab$);
   // Both New tab entry points share one request owner to prevent duplicate creation.
   const [createOperation, createTab] = useLoadableSet(signals.createTab$);
+  const handleSelectTab = (tabId: string) => {
+    return selectTab(tabId, viewSignal);
+  };
+  const handleCreateTab = () => {
+    return createTab(viewSignal);
+  };
   return (
     <Tabs
       render={<section />}
@@ -1680,35 +2045,41 @@ export function Browser({
         return $.browserViewer.browser;
       })}
     >
-      {/* Under the panel's own tab row, web pages share the address row. They
-          wrap above it again when the panel is too narrow for both. */}
-      <div className="contents group-has-[[data-panel-tab-row]]/panel-frame:flex group-has-[[data-panel-tab-row]]/panel-frame:shrink-0 group-has-[[data-panel-tab-row]]/panel-frame:flex-wrap-reverse">
-        <BrowserTabs
+      {embedded ? (
+        <BrowserEmbeddedHeader
           signals={signals}
           actions={actions}
+          presence={presence}
+          onStop={onStop}
+          settingsDisabled={placeholder !== undefined}
           selecting={selectOperation.state === "loading"}
           creating={createOperation.state === "loading"}
-          onSelect={(tabId) => {
-            return selectTab(tabId, viewSignal);
-          }}
-          onCreate={() => {
-            return createTab(viewSignal);
-          }}
+          onSelect={handleSelectTab}
+          onCreate={handleCreateTab}
         />
-        <BrowserNavigation
-          signals={signals}
-          settingsDisabled={placeholder !== undefined}
-        />
-      </div>
+      ) : (
+        <>
+          <BrowserTabs
+            signals={signals}
+            actions={actions}
+            selecting={selectOperation.state === "loading"}
+            creating={createOperation.state === "loading"}
+            onSelect={handleSelectTab}
+            onCreate={handleCreateTab}
+          />
+          <BrowserNavigation
+            signals={signals}
+            settingsDisabled={placeholder !== undefined}
+          />
+        </>
+      )}
       <BrowserContent
         signals={signals}
         selectedTabId={selectedTabId}
         operations={[selectOperation, createOperation]}
         creating={createOperation.state === "loading"}
-        onCreate={() => {
-          return createTab(viewSignal);
-        }}
-        presence={presence}
+        onCreate={handleCreateTab}
+        presence={embedded ? null : presence}
         placeholder={placeholder}
       />
     </Tabs>

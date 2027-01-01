@@ -1256,6 +1256,7 @@
       "starting": "Iniciando",
       "stopped": "Detenido"
     },
+    "stop": "Detener navegador",
     "title": "Navegador en la nube",
     "unavailable": {
       "title": "Navegador no disponible"

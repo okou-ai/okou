@@ -114,12 +114,12 @@ export function PanelActions({
   );
 }
 
-export function PanelSeparator() {
+export function PanelSeparator({ className }: { className?: string }) {
   return (
     <span
       role="separator"
       aria-orientation="vertical"
-      className="mx-0.5 h-5 w-px shrink-0 bg-divider/70"
+      className={cn("mx-0.5 h-5 w-px shrink-0 bg-divider/70", className)}
     />
   );
 }

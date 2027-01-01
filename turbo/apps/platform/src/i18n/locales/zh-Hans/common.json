@@ -1249,6 +1249,7 @@
       "starting": "启动中",
       "stopped": "已停止"
     },
+    "stop": "停止浏览器",
     "title": "云端浏览器",
     "unavailable": {
       "title": "浏览器不可用"

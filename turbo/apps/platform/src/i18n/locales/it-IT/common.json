@@ -1256,6 +1256,7 @@
       "starting": "Avvio",
       "stopped": "Arrestato"
     },
+    "stop": "Arresta browser",
     "title": "Browser cloud",
     "unavailable": {
       "title": "Browser non disponibile"

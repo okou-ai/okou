@@ -1249,6 +1249,7 @@
       "starting": "시작 중",
       "stopped": "중지됨"
     },
+    "stop": "브라우저 중지",
     "title": "클라우드 브라우저",
     "unavailable": {
       "title": "브라우저를 사용할 수 없습니다"
