@@ -79,6 +79,10 @@ import {
   BrowserFrameRate,
   BrowserFrameRateMenu,
 } from "./browser-frame-rate.tsx";
+import {
+  browserBlankImg,
+  browserDisconnectedImg,
+} from "../okou-page/platform-assets.ts";
 
 function BrowserOperationError({
   occurrences,
@@ -1747,6 +1751,31 @@ function useBrowserStatusText(signals: BrowserSignals, recovering: boolean) {
             });
 }
 
+function BrowserStatusVisual({
+  connecting,
+  paused,
+  empty,
+}: {
+  readonly connecting: boolean;
+  readonly paused: boolean;
+  readonly empty: boolean;
+}) {
+  if (connecting) {
+    return <Loader2 size={20} className="animate-spin" />;
+  }
+  if (paused) {
+    return null;
+  }
+  return (
+    <img
+      src={empty ? browserBlankImg : browserDisconnectedImg}
+      alt=""
+      role="presentation"
+      className="h-24 w-36 object-contain"
+    />
+  );
+}
+
 function BrowserStatus({
   signals,
   creating,
@@ -1758,6 +1787,7 @@ function BrowserStatus({
   readonly contentVisible: boolean;
   readonly onCreate: () => Promise<string>;
 }) {
+  const controls = useGet(signals.controls$);
   const presentation = useGet(signals.presentation$);
   const recovery = useBrowserRecovery(signals);
   const { failures, recovering } = recovery;
@@ -1774,8 +1804,12 @@ function BrowserStatus({
           : "contents"
       }
     >
-      {showStatus && (recovering || presentation.status === "connecting") && (
-        <Loader2 size={20} className="animate-spin" />
+      {showStatus && (
+        <BrowserStatusVisual
+          connecting={recovering || presentation.status === "connecting"}
+          paused={presentation.status === "paused"}
+          empty={controls.empty}
+        />
       )}
       {showStatus && <p>{text}</p>}
       {showStatus && !recovering && error && error.message !== text && (
@@ -2086,7 +2120,12 @@ function BrowserBlankPage() {
   const { t } = useTranslation();
   return (
     <div className="flex h-full flex-col items-center justify-center px-8 pb-10 text-center">
-      <Globe size={20} aria-hidden className="text-muted-foreground" />
+      <img
+        src={browserBlankImg}
+        alt=""
+        role="presentation"
+        className="h-24 w-36 object-contain"
+      />
       <p className="mt-3 text-sm font-medium text-foreground">
         {t(($) => {
           return $.browserSession.blankPage.title;
