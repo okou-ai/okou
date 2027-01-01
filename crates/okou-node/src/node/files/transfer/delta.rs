@@ -1975,7 +1975,7 @@ where
 }
 
 /// Stream-apply chunked delta frames from `io` into a lazily opened stage,
-/// verifying block bounds, exact output length, and 32-byte SHA-256.
+/// verifying block bounds, exact output length, and 32-byte BLAKE3 digest.
 /// When `allow_in_place` is true and the stream is an exact contiguous identity
 /// copy of `basis` whose `whole_digest` matches the sender's final digest,
 /// returns `StreamOutcome::Unchanged` without ever opening a staging temp file.
