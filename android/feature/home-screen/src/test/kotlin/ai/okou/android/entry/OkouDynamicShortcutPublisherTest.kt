@@ -1,11 +1,11 @@
 package ai.okou.android.entry
 
-import ai.okou.android.*
-import ai.okou.android.api.generated.*
-import ai.okou.android.chat.*
-import java.util.concurrent.*
-import kotlinx.coroutines.*
-import kotlinx.coroutines.test.*
+import ai.okou.android.api.generated.IndicatorsThreadsValue
+import ai.okou.android.assertEachCount
+import ai.okou.android.testConfirmedChat
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -13,7 +13,7 @@ class OkouDynamicShortcutPublisherTest {
     private val identity = homeSurfaceIdentity
 
     private fun confirmedThread(id: String, title: String) =
-        ChatListUiState(listOf(homeSurfaceChat(id, "12:00:00", title)), confirmedAt = 1_000L)
+        homeSurfaceProjection(listOf(homeSurfaceChat(id, "12:00:00", title)))
 
     @Test
     fun shortcutsRankEligibleChatsByPriorityThenRecencyAndActiveOverridesUnread() {
@@ -76,8 +76,6 @@ class OkouDynamicShortcutPublisherTest {
                 "recent-old",
                 "bad-time",
             )
-        val selected = selectPriorityChats(threads, projects, indicators, unread, limit = 12)
-        assertEquals(expected, selected.map { it.id })
         val full = projectPriorityChats(threads, projects, indicators, unread, limit = 12)
         assertEquals(expected, full.chats.map { it.thread.id })
         assertNull(full.chats.last().sortAtMillis)
@@ -95,7 +93,16 @@ class OkouDynamicShortcutPublisherTest {
     }
 
     @Test
-    fun publisherIgnoresUnconfirmedStateCapsAtTwoUsesUntitledFallbackAndDeduplicates() = runTest {
+    fun equallyRecentChatsUseAscendingIdsAtTheCutoff() {
+        val threads = listOf("c", "b", "a").map { homeSurfaceChat(it, "12:00:00") }
+        val projection =
+            projectPriorityChats(threads, emptyList(), emptyMap(), emptySet(), limit = 2)
+
+        assertEquals(listOf("a", "b"), projection.chats.map { it.thread.id })
+    }
+
+    @Test
+    fun publisherCapsAtTwoUsesUntitledFallbackAndDeduplicates() = runTest {
         val store = RecordingDynamicShortcutStore()
         val publisher = publisher(store)
         val threads =
@@ -105,15 +112,7 @@ class OkouDynamicShortcutPublisherTest {
                 homeSurfaceChat("t3", "10:00:00", title = "Third"),
             )
 
-        publisher.publish(identity, ChatListUiState(threads = threads))
-        assertEachCount(0, store.publishCalls.size, store.clearCount)
-
-        val confirmed =
-            ChatListUiState(
-                threads = threads,
-                confirmedAt = 1_000L,
-                indicators = Indicators(emptyMap(), emptyMap()),
-            )
+        val confirmed = homeSurfaceProjection(threads)
         publisher.publish(identity, confirmed)
         publisher.publish(identity, confirmed)
         val expected =
@@ -122,6 +121,21 @@ class OkouDynamicShortcutPublisherTest {
                 DynamicChatShortcut("user-a", "org-a", "t2", "Second"),
             )
         assertEquals(expected, store.publishCalls.single())
+    }
+
+    @Test
+    fun publisherRetriesRejectedShortcutsOnTheNextEquivalentConfirmation() = runTest {
+        val store = RecordingDynamicShortcutStore()
+        val publisher = publisher(store)
+        val confirmed = confirmedThread("t1", "Alpha")
+
+        store.acceptSet = false
+        publisher.publish(identity, confirmed)
+        assertTrue(store.persisted.isEmpty())
+
+        store.acceptSet = true
+        publisher.publish(identity, confirmed)
+        assertEquals("Alpha", store.persisted.single().title)
     }
 
     @Test
@@ -135,7 +149,7 @@ class OkouDynamicShortcutPublisherTest {
         assertEquals(expectedA, store.persisted)
 
         store.acceptClear = false
-        publisher.publish(identity, ChatListUiState(confirmedAt = 2_000L))
+        publisher.publish(identity, homeSurfaceProjection(emptyList()))
         publisher.clear()
         publisher.clearIfMismatch(identity.copy(workspaceId = "org-b"))
         assertEquals(3, store.clearCount)
@@ -170,32 +184,24 @@ class OkouDynamicShortcutPublisherTest {
         val store = RecordingDynamicShortcutStore()
         val publisher = publisher(store)
         val nonEmpty = confirmedThread("t1", "Alpha")
-        val empty = ChatListUiState(confirmedAt = 2_000L)
+        val empty = homeSurfaceProjection(emptyList())
 
         publisher.publish(identity, nonEmpty)
         publisher.publish(identity, empty)
         assertEachCount(1, store.publishCalls.size, store.clearCount)
     }
 
-    private fun publisher(
-        store: DynamicShortcutStore,
-        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    ) = OkouDynamicShortcutPublisher(store = store, ioDispatcher = ioDispatcher) { "New chat" }
+    private fun TestScope.publisher(store: DynamicShortcutStore) =
+        OkouDynamicShortcutPublisher(store, StandardTestDispatcher(testScheduler)) { "New chat" }
 
-    private class RecordingDynamicShortcutStore(
-        persisted: List<DynamicChatShortcut> = emptyList(),
-        @Volatile var acceptSet: Boolean = true,
-        @Volatile var acceptClear: Boolean = true,
-        private val beforeSet: () -> Unit = {},
-        private val beforeClear: () -> Unit = {},
-        private val afterClear: () -> Unit = {},
-    ) : DynamicShortcutStore {
-        val publishCalls = CopyOnWriteArrayList<List<DynamicChatShortcut>>()
-        @Volatile var persisted: List<DynamicChatShortcut> = persisted
-        @Volatile var clearCount: Int = 0
+    private class RecordingDynamicShortcutStore : DynamicShortcutStore {
+        val publishCalls = mutableListOf<List<DynamicChatShortcut>>()
+        var persisted = emptyList<DynamicChatShortcut>()
+        var acceptSet = true
+        var acceptClear = true
+        var clearCount = 0
 
         override fun setDynamicShortcuts(entries: List<DynamicChatShortcut>): Boolean {
-            beforeSet()
             publishCalls += entries
             if (!acceptSet) return false
             persisted = entries
@@ -203,21 +209,15 @@ class OkouDynamicShortcutPublisherTest {
         }
 
         override fun clear(): Boolean {
-            beforeClear()
             clearCount++
-            val succeeded = acceptClear
-            if (succeeded) {
-                persisted = emptyList()
-            }
-            afterClear()
-            return succeeded
+            if (!acceptClear) return false
+            persisted = emptyList()
+            return true
         }
 
         override fun clearIfMismatch(userId: String, workspaceId: String): Boolean {
-            if (persisted.isEmpty()) return false
             val mismatched = persisted.any { it.userId != userId || it.workspaceId != workspaceId }
-            if (!mismatched) return false
-            return clear()
+            return mismatched && clear()
         }
     }
 }

@@ -305,6 +305,8 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
                 }
                 assertTrue(shortcutStore.latest.isEmpty())
                 assertNull(widgetStore.latest)
+                assertEquals(0, shortcutStore.setCount)
+                assertEquals(0, widgetStore.writeCount)
                 allowChatEvents.complete(Unit)
                 waitMainIdle {
                     shortcutStore.threadIds() == listOf(THREAD_A) &&

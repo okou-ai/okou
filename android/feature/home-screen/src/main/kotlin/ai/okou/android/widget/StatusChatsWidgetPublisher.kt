@@ -2,11 +2,8 @@ package ai.okou.android.widget
 
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.chat.ChatListUiState
-import ai.okou.android.chat.projectUnreadChatIds
 import ai.okou.android.entry.PriorityChatProjection
 import ai.okou.android.entry.PriorityChatState
-import ai.okou.android.entry.projectPriorityChats
 import ai.okou.android.push.AndroidPushPayload
 import java.time.Instant
 import java.time.LocalDate
@@ -22,7 +19,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal const val MAX_WIDGET_CHATS = 12
+const val MAX_WIDGET_CHATS = 12
 
 internal fun projectStatusChatsWidgetSnapshot(
     identity: WorkspaceIdentity,
@@ -57,30 +54,6 @@ internal fun projectStatusChatsWidgetSnapshot(
         chats = rows,
         unreadThreadIds = projection.unreadThreadIds,
         workingThreadIds = projection.workingThreadIds,
-    )
-}
-
-internal fun projectStatusChatsWidgetSnapshot(
-    identity: WorkspaceIdentity,
-    state: ChatListUiState,
-    draftThreadIds: Set<String>,
-    untitledLabel: () -> String,
-    nowMillis: Long,
-): StatusChatsWidgetSnapshot {
-    val projection =
-        projectPriorityChats(
-            threads = state.threads,
-            projects = state.projects,
-            indicators = state.indicators?.threads.orEmpty(),
-            unreadChatIds = state.projectUnreadChatIds(),
-            limit = MAX_WIDGET_CHATS,
-        )
-    return projectStatusChatsWidgetSnapshot(
-        identity = identity,
-        projection = projection,
-        draftThreadIds = draftThreadIds,
-        untitledLabel = untitledLabel,
-        nowMillis = nowMillis,
     )
 }
 
@@ -175,25 +148,6 @@ class StatusChatsWidgetPublisher(
     }
 
     suspend fun publish(
-        identity: WorkspaceIdentity,
-        state: ChatListUiState,
-        draftThreadIds: Set<String> = emptySet(),
-    ) {
-        if (state.confirmedAt == null) return
-        val projection =
-            withContext(ioDispatcher) {
-                projectPriorityChats(
-                    threads = state.threads,
-                    projects = state.projects,
-                    indicators = state.indicators?.threads.orEmpty(),
-                    unreadChatIds = state.projectUnreadChatIds(),
-                    limit = MAX_WIDGET_CHATS,
-                )
-            }
-        publish(identity, projection, draftThreadIds)
-    }
-
-    internal suspend fun publish(
         identity: WorkspaceIdentity,
         projection: PriorityChatProjection,
         draftThreadIds: Set<String> = emptySet(),

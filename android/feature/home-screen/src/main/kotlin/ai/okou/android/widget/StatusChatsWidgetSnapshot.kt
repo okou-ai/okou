@@ -22,8 +22,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 
-internal const val STATUS_CHATS_SNAPSHOT_VERSION = 3
-internal const val WIDGET_AUTH_READY_TIMEOUT_MS = 5_000L
+const val STATUS_CHATS_SNAPSHOT_VERSION = 3
+const val WIDGET_AUTH_READY_TIMEOUT_MS = 5_000L
 
 @Serializable
 enum class WidgetChatState {
@@ -60,7 +60,7 @@ data class StatusChatsWidgetSnapshot(
         get() = workingThreadIds.size
 }
 
-internal fun AuthenticationState.authorizesWidgetSnapshot(
+fun AuthenticationState.authorizesWidgetSnapshot(
     snapshot: StatusChatsWidgetSnapshot,
 ): Boolean {
     if (!initialized || failed || !complete) return false
