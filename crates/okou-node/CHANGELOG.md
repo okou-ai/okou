@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.61.2](https://github.com/okou-ai/okou/compare/okou-node-v1.61.1...okou-node-v1.61.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **app,node:** explain duplicate agent session names and illustrate unavailable states ([#62127](https://github.com/okou-ai/okou/issues/62127)) ([a463c42](https://github.com/okou-ai/okou/commit/a463c423a375c8411a6e044f1b79b0cdb40b7265))
+
 ## [1.61.1](https://github.com/okou-ai/okou/compare/okou-node-v1.61.0...okou-node-v1.61.1) (2027-01-01)
 
 

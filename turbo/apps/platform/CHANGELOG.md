@@ -15,6 +15,36 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.27.2](https://github.com/okou-ai/okou/compare/app-v1.27.1...app-v1.27.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **app,node:** explain duplicate agent session names and illustrate unavailable states ([#62127](https://github.com/okou-ai/okou/issues/62127)) ([a463c42](https://github.com/okou-ai/okou/commit/a463c423a375c8411a6e044f1b79b0cdb40b7265))
+* **app:** stop sidebar footer gear blink and stabilize row height ([#62135](https://github.com/okou-ai/okou/issues/62135)) ([aef24c1](https://github.com/okou-ai/okou/commit/aef24c1142226d222f601e2a75ebacb35d472f7d))
+
+
+### Refactoring
+
+* **app:** rely on ably sdk for subscription recovery ([#62125](https://github.com/okou-ai/okou/issues/62125)) ([7558007](https://github.com/okou-ai/okou/commit/755800700fbcb56d143af6c0ff7b463c2404a9be))
+* **app:** remove empty right panel guide and disable toggle when empty ([#62138](https://github.com/okou-ai/okou/issues/62138)) ([242ff25](https://github.com/okou-ai/okou/commit/242ff25590b08b5e4802d361f15542690422f4f4))
+* **platform:** isolate per-thread signals and window sidebar items ([#62119](https://github.com/okou-ai/okou/issues/62119)) ([4e25a94](https://github.com/okou-ai/okou/commit/4e25a94aad3ae6acfa2038c7a01c453961e843d7))
+* remove retired /ideas page, unused api routes, and drained db tables ([#62141](https://github.com/okou-ai/okou/issues/62141)) ([6a03306](https://github.com/okou-ai/okou/commit/6a0330675d9e62293a1e4a56a061dd4878ff6fd7))
+
+
+### Performance Improvements
+
+* **app:** load sidebar connectors from connected endpoint and remove /ideas ([#62143](https://github.com/okou-ai/okou/issues/62143)) ([be768f0](https://github.com/okou-ai/okou/commit/be768f06b5d56e4d2a87bb98369cb433436a05d6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.6.3
+    * @okouai/core bumped to 8.1083.12
+    * @okouai/ui bumped to 1.43.4
+
 ## [1.27.1](https://github.com/okou-ai/okou/compare/app-v1.27.0...app-v1.27.1) (2027-01-01)
 
 

@@ -17,6 +17,20 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1083.12](https://github.com/okou-ai/okou/compare/core-v8.1083.11...core-v8.1083.12) (2027-01-01)
+
+
+### Bug Fixes
+
+* **app,node:** explain duplicate agent session names and illustrate unavailable states ([#62127](https://github.com/okou-ai/okou/issues/62127)) ([a463c42](https://github.com/okou-ai/okou/commit/a463c423a375c8411a6e044f1b79b0cdb40b7265))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.6.3
+
 ## [8.1083.11](https://github.com/okou-ai/okou/compare/core-v8.1083.10...core-v8.1083.11) (2027-01-01)
 
 

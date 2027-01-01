@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.250.2](https://github.com/okou-ai/okou/compare/android-v0.250.1...android-v0.250.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **android:** coordinate approval reviews and return focus to the opening control ([#62114](https://github.com/okou-ai/okou/issues/62114)) ([0618d7c](https://github.com/okou-ai/okou/commit/0618d7c8c7c5f65a72d2a8e385c4594e2ea7f81a))
+
+
+### Refactoring
+
+* **android:** consolidate sign-in, profile and reverification in the account feature ([#62130](https://github.com/okou-ai/okou/issues/62130)) ([842d8ec](https://github.com/okou-ai/okou/commit/842d8eca707e43525b0c4d86921b641f6a93dbf9))
+* **android:** coordinate home screen publishing from confirmed inputs ([#62132](https://github.com/okou-ai/okou/issues/62132)) ([71aff71](https://github.com/okou-ai/okou/commit/71aff7180e6ab4b321310782a3957e07d7f9d69e))
+* **android:** move explicit workspace actions into workspace selection ([#62131](https://github.com/okou-ai/okou/issues/62131)) ([8859304](https://github.com/okou-ai/okou/commit/88593049f7f45a0df1fe13c5fcc5bbabf94b4b95))
+* **android:** move workspace discovery reads into workspace selection ([#62133](https://github.com/okou-ai/okou/issues/62133)) ([aa16077](https://github.com/okou-ai/okou/commit/aa16077802c6f6a14cc39a47d773bdcdbdeb87b2))
+
+
+### Performance Improvements
+
+* **app:** load sidebar connectors from connected endpoint and remove /ideas ([#62143](https://github.com/okou-ai/okou/issues/62143)) ([be768f0](https://github.com/okou-ai/okou/commit/be768f06b5d56e4d2a87bb98369cb433436a05d6))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.250.1](https://github.com/okou-ai/okou/compare/android-v0.250.0...android-v0.250.1) (2027-01-01)
 
 ### Release Dependencies
