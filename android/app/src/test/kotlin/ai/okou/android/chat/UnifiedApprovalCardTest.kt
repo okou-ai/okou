@@ -414,12 +414,13 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             compose.openApproval("chat-action-card")
             desc("Access duration").performClick()
             text("Allow for 24 hours").performClick()
-            val deny = compose.onApprovalText("Deny").clickAction()
+            compose.onApprovalText("Allow for 24 hours").assertIsEnabled()
             compose.runOnIdle { interactive.value = false }
             compose.runOnIdle { interactive.value = true }
             compose.waitForCardText("Action unavailable")
             waitGone(hasTestTag(ConversationApprovalSheetTag))
-            compose.runOnIdle { assertTrue(deny()) }
+            text("Build Mac").assertDoesNotExist()
+            text("Deny").assertDoesNotExist()
             tag("chat-action-card").performClick()
             compose.waitForCardText("Verified request")
             compose.openApproval("chat-action-card")
