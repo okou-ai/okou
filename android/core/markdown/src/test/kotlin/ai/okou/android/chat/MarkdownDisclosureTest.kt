@@ -54,8 +54,10 @@ class MarkdownDisclosureImageTest {
         val start = "<details><summary><b>Use</b> `"
         val sample = "$start<details>Sample</details>\nand $image` here</summary>"
         val ends = "$start</summary> or </details>\nand $image` here"
+        val mixed = "$start</summary> or </details>\nand <details> $image` here</summary>"
+        val longer = "$start`</summary> or </details>\ntry ` or <summary> $image`` here</summary>"
         val outer = "<details><summary>Outer</summary>"
-        for (header in listOf(sample, "$ends</summary>", "$ends\n  </summary>")) {
+        for (header in listOf(sample, "$ends</summary>", "$ends\n  </summary>", mixed, longer)) {
             assertLiteralExample("$header\nKeep\n</details>", image)
             val quoted = header.prependIndent("> ")
             assertLiteralExample("$outer\n$quoted\n</details>\n</details>", image)
@@ -65,12 +67,14 @@ class MarkdownDisclosureImageTest {
     @Test
     fun codeAfterACompactSectionLeavesRealImagesAndNotesActive() {
         for (title in listOf("<b>Key</b> `", "Key `<b>bad</i>")) {
-            val source =
-                "<details><summary>$title</summary>Ready</details>\n" +
-                    "Read ![Actual](live.png)[^b] and type `</summary>`\n\n[^b]: Real"
-            val document = parseSearchMarkdown(source)
-            assertEquals(source, "live.png", document.markdownImages().single().destination)
-            assertEquals(source, "b", document.footnoteReferences().single().label)
+            for (after in listOf("type `</summary>`", "type ` before <summary>Title</summary>")) {
+                val source =
+                    "<details><summary>$title</summary>Ready</details>\n" +
+                        "Read ![Actual](live.png)[^b] and $after\n\n[^b]: Real"
+                val document = parseSearchMarkdown(source)
+                assertEquals(source, "live.png", document.markdownImages().single().destination)
+                assertEquals(source, "b", document.footnoteReferences().single().label)
+            }
         }
     }
 

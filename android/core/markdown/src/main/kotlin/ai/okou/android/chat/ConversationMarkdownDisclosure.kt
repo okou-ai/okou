@@ -22,6 +22,7 @@ import org.commonmark.node.LinkReferenceDefinition
 import org.commonmark.node.Node
 import org.commonmark.node.Paragraph
 import org.commonmark.node.SourceSpan
+import org.commonmark.node.Text
 import org.commonmark.parser.InlineParser
 import org.commonmark.parser.Parser
 import org.commonmark.parser.SourceLine
@@ -106,28 +107,28 @@ internal class DisclosureBoundaries(private val source: String) {
         return if (text.continuesTitle(closer, containers)) text else text.substring(0, closer)
     }
 
-    // A single backtick in a key must not pair with code after a complete section.
-    // Check for a real summary end in the continuation, ignoring code in that text.
+    // After a complete section, code has its own delimiters. A continuation
+    // can end the title's code only at a backtick CommonMark left as text.
     private fun String.continuesTitle(closer: Int, containers: List<Node>): Boolean {
         if (indexOf('`', closer) < 0 || indexOf("</summary", closer, ignoreCase = true) < 0)
             return false
-        // Start at the closer to keep the first line in its original paragraph.
+        // Include the closer so the next line keeps its paragraph context.
         val paragraph =
             parseDisclosureParagraph(substring(closer), containers = containers).firstChild
                 as? Paragraph ?: return false
-        val inline =
-            generateSequence(paragraph.firstChild) { it.next }
-                .drop(1) // The leading </details> belongs to the candidate.
-                .filterIsInstance<HtmlInline>()
-                .mapNotNull { it.disclosureName }
-                .firstOrNull()
+        var unmatchedTick = false
+        for (node in generateSequence(paragraph.firstChild) { it.next }) {
+            if (node is Text && '`' in node.literal) unmatchedTick = true
+            if (!unmatchedTick || node !is HtmlInline) continue
+            val tag = node.disclosureName ?: continue
+            if (tag.equals("</summary", ignoreCase = true)) return true
+            // A new wrapper has its own title.
+            unmatchedTick = false
+        }
         // A closing tag on its own line starts an HTML block.
-        val tag =
-            inline
-                ?: (paragraph.next as? HtmlBlock)?.literal?.let {
-                    disclosureTag.matchAt(it.trimStart(), 0)?.value
-                }
-        return tag.equals("</summary", ignoreCase = true)
+        val block = paragraph.next as? HtmlBlock ?: return false
+        val tag = disclosureTag.matchAt(block.literal.trimStart(), 0)?.value
+        return unmatchedTick && tag.equals("</summary", ignoreCase = true)
     }
 
     fun recordTitleCodeSpan(start: Int, first: SourceSpan, last: SourceSpan) {
