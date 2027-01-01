@@ -12,6 +12,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [4.7.0](https://github.com/okou-ai/okou/compare/api-v4.6.0...api-v4.7.0) (2027-01-01)
+
+
+### Features
+
+* **api:** store and serve per-account grok plan usage ([#62076](https://github.com/okou-ai/okou/issues/62076)) ([d607cf2](https://github.com/okou-ai/okou/commit/d607cf2410094c7b5979a45f014d1c5cd9cd0e28))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.6.0
+    * @okouai/core bumped to 8.1083.9
+    * @okouai/db bumped to 3.66.21
+    * @okouai/pi-agent-runtime bumped to 1.59.138
+
 ## [4.6.0](https://github.com/okou-ai/okou/compare/api-v4.5.9...api-v4.6.0) (2027-01-01)
 
 

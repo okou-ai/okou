@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.249.0](https://github.com/okou-ai/okou/compare/android-v0.248.0...android-v0.249.0) (2027-01-01)
+
+
+### Features
+
+* **api:** store and serve per-account grok plan usage ([#62076](https://github.com/okou-ai/okou/issues/62076)) ([d607cf2](https://github.com/okou-ai/okou/commit/d607cf2410094c7b5979a45f014d1c5cd9cd0e28))
+
+
+### Bug Fixes
+
+* **android:** keep saved computer titles in sync after confirmed changes ([#62072](https://github.com/okou-ai/okou/issues/62072)) ([528752a](https://github.com/okou-ai/okou/commit/528752a39cb3ca6ae7a7035a99fe4159b5eeab29))
+* **android:** refresh computer mention suggestions after reconnect ([#62069](https://github.com/okou-ai/okou/issues/62069)) ([43974a6](https://github.com/okou-ai/okou/commit/43974a6589fe705b025174771d82d9b9e15368a5))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.248.0](https://github.com/okou-ai/okou/compare/android-v0.247.2...android-v0.248.0) (2027-01-01)
 
 
