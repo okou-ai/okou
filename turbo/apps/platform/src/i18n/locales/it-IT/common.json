@@ -3456,7 +3456,7 @@
     "quantity_many": "{{count}} Computer Okou",
     "quantity_other": "{{count}} Computer Okou",
     "queued": "L’attività è in coda e inizierà automaticamente appena si libera un computer.",
-    "reconnect": "Verifica che il dispositivo sia attivo e connesso a Internet e che Okou sia in esecuzione. Se è in corso un aggiornamento, il dispositivo potrebbe impiegare qualche minuto per tornare online.",
+    "reconnect": "Verifica che il dispositivo sia attivo e connesso a Internet e che Okou sia in esecuzione. Se è in corso un aggiornamento, il dispositivo tornerà online automaticamente tra qualche minuto.",
     "rule": "Ogni attività usa un computer cloud fino al completamento.",
     "scopeHint": "Qui appaiono solo le chat attive recenti. Altre attività potrebbero ancora usare un computer.",
     "settings": "Computer",

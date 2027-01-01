@@ -3422,7 +3422,7 @@
     "quantity_one": "{{count}} Okou-Computer",
     "quantity_other": "{{count}} Okou-Computer",
     "queued": "Deine Aufgabe wartet und startet automatisch, sobald ein Computer frei ist.",
-    "reconnect": "Prüfe, ob das Gerät wach und online ist und Okou ausgeführt wird. Wenn das Gerät gerade ein Update installiert, kann es einige Minuten dauern, bis es wieder online ist.",
+    "reconnect": "Prüfe, ob das Gerät wach und online ist und Okou ausgeführt wird. Wenn das Gerät gerade ein Update installiert, geht es in wenigen Minuten automatisch wieder online.",
     "rule": "Jede Aufgabe nutzt bis zum Abschluss einen Cloud-Computer.",
     "scopeHint": "Hier siehst du nur kürzlich aktive Chats. Auch andere Aufgaben können Computer belegen.",
     "settings": "Computer",
