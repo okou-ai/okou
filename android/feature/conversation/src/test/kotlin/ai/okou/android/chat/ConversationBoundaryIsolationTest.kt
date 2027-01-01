@@ -14,6 +14,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
@@ -71,6 +72,39 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
                 }
             },
         )
+    }
+
+    @Test
+    fun firstFrameShowsLoadingOnAColdOpenAndTheReplyAvatarOnARetainedOpen() {
+        val gate = CompletableDeferred<Unit>()
+        val reply = testHistoryEvent(eventId(1), 1, payload = """{"content":"Saved reply"}""")
+        val (model, _) = createIsolatedModel(IsolatedConversationService(listOf(reply), gate))
+        var mounted by mutableStateOf(true)
+        val loading = desc(str(R.string.history_loading))
+        val avatar = unmergedTag("conversation_reply_avatar")
+        try {
+            compose.runWithManualClock {
+                compose.runOnUiThread { model.open(testConfirmedChat()) }
+                compose.setOkouContent {
+                    if (mounted)
+                        ConversationRoute(model, CHAT_PERSONAL, EmptyConversationThreadState)
+                }
+                loading.assertIsDisplayed()
+                avatar.assertDoesNotExist()
+            }
+        } finally {
+            gate.complete(Unit)
+        }
+        awaitLabel("Saved reply").assertIsDisplayed()
+        avatar.assertIsDisplayed()
+        onIdle { mounted = false }
+        compose.waitForIdle()
+        compose.runWithManualClock {
+            onIdle { Snapshot.withMutableSnapshot { mounted = true } }
+            compose.mainClock.advanceTimeByFrame()
+            avatar.assertIsDisplayed()
+            loading.assertDoesNotExist()
+        }
     }
 
     @Test
