@@ -560,15 +560,23 @@ function DisconnectAccountConfirmation() {
   );
 }
 
-function ConnectorAccountSearch({ value }: { readonly value: string }) {
+function ConnectorAccountSearch({
+  accounts,
+}: {
+  readonly accounts: Loadable<ConnectorAccountList>;
+}) {
   const { t } = useTranslation();
+  const search = useGet(settingsConnectorAccounts.search$);
   const setSearch = useSet(settingsConnectorAccounts.setSearch$);
   const signal = useGet(pageSignal$);
+  if (!connectorAccountSearchIsVisible(search, accounts)) {
+    return null;
+  }
   const findLabel = t(($) => {
     return $.connectors.accounts.find;
   });
   return (
-    <div className="relative">
+    <div className="relative shrink-0">
       <Search
         size={16}
         aria-hidden="true"
@@ -578,7 +586,7 @@ function ConnectorAccountSearch({ value }: { readonly value: string }) {
         data-account-search
         className="pl-9"
         aria-label={findLabel}
-        value={value}
+        value={search}
         onChange={(event) => {
           detach(setSearch(event.target.value, signal), Reason.DomCallback);
         }}
@@ -665,7 +673,6 @@ function LoadedConnectorAccountManagerDialog({
   const { t } = useTranslation();
 
   const accountsLoadable = useLastLoadable(settingsConnectorAccounts.accounts$);
-  const search = useGet(settingsConnectorAccounts.search$);
   const [loadMoreLoadable, loadMore] = useLoadableSet(
     settingsConnectorAccounts.loadMore$,
   );
@@ -691,11 +698,7 @@ function LoadedConnectorAccountManagerDialog({
           connectorLabel={connectorLabel}
           icon={icon}
         />
-        {connectorAccountSearchIsVisible(search, accountsLoadable) ? (
-          <div className="shrink-0">
-            <ConnectorAccountSearch value={search} />
-          </div>
-        ) : null}
+        <ConnectorAccountSearch accounts={accountsLoadable} />
         <div className="min-h-0 overflow-y-auto">
           <AccountsCard
             accessSettings={accessSettings}
