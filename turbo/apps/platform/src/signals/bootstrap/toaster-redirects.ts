@@ -2,11 +2,9 @@ import { command } from "ccstate";
 import { handleBillingFeedbackRedirect$ } from "../billing-feedback.ts";
 import { handleInvitationRedirect$ } from "../invitation-redirect.ts";
 import { isAbortError } from "../utils.ts";
-import { realtimeNotice$ } from "../realtime.ts";
 
 export const handleAppToasterReady$ = command(
   async ({ set }, signal: AbortSignal): Promise<void> => {
-    set(realtimeNotice$, "ready");
     const results = await Promise.allSettled([
       set(handleBillingFeedbackRedirect$, signal),
       set(handleInvitationRedirect$, signal),

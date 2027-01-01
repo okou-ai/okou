@@ -301,7 +301,7 @@ const syncAgentHosts$ = command(async ({ get, set }, signal: AbortSignal) => {
   for (const [id, device] of next) {
     const row = snapshot.get(id);
     if (row && device.matches(row.presence)) {
-      set(device.reconcile$, row.displayName, directory.signal);
+      set(device.reconcile$, row.displayName);
       snapshot.delete(id);
     } else {
       set(device.cleanup$);

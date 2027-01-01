@@ -184,9 +184,9 @@ export function createAgentDeviceSignals({
   const name$ = state(displayName);
   const lifetime$ = resetSignal();
   const stream$ = state<DeviceStreamLoop | undefined>(undefined);
-  const availability$ = state<
-    "subscribing" | "offline" | "online" | "disconnected"
-  >("subscribing");
+  const availability$ = state<"subscribing" | "offline" | "online">(
+    "subscribing",
+  );
   const sessions = createAgentSessions(id, name$);
   const host$ = computed((get): AgentComputer => {
     const name = get(name$);
@@ -221,7 +221,7 @@ export function createAgentDeviceSignals({
   });
 
   const onPresence$ = command(
-    ({ get, set }, online: boolean | undefined, signal: AbortSignal) => {
+    ({ get, set }, online: boolean, signal: AbortSignal) => {
       signal.throwIfAborted();
       const stream = get(stream$);
       if (!online) {
@@ -229,7 +229,7 @@ export function createAgentDeviceSignals({
           set(stream.suspend$);
           set(sessions.clear$);
         }
-        set(availability$, online === false ? "offline" : "disconnected");
+        set(availability$, "offline");
         return;
       }
       if (stream) {
@@ -261,18 +261,13 @@ export function createAgentDeviceSignals({
       set(onPresence$, presence === undefined, signal);
     }
   });
-  const reconcile$ = command(
-    ({ get, set }, name: string, parent: AbortSignal) => {
-      set(name$, name);
-      const stream = get(stream$);
-      if (get(availability$) === "disconnected") {
-        set(stream$, undefined);
-        set(setup$, parent);
-      } else if (stream && get(availability$) === "online") {
-        set(stream.ensure$);
-      }
-    },
-  );
+  const reconcile$ = command(({ get, set }, name: string) => {
+    set(name$, name);
+    const stream = get(stream$);
+    if (stream && get(availability$) === "online") {
+      set(stream.ensure$);
+    }
+  });
   const verified$ = command(({ get, set }) => {
     const stream = get(stream$);
     if (
