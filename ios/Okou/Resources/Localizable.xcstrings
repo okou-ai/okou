@@ -8157,6 +8157,117 @@
         }
       }
     },
+    "Recording paused. Use the saved recording when you're ready.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Aufnahme pausiert. Sie können die gespeicherte Aufnahme verwenden, sobald Sie bereit sind." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Grabación en pausa. Usa la grabación guardada cuando quieras." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Enregistrement en pause. Utilisez l’enregistrement sauvegardé quand vous le souhaitez." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "रिकॉर्डिंग रुक गई है। जब आप तैयार हों, तो सेव की गई रिकॉर्डिंग का इस्तेमाल करें।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Rekaman dijeda. Gunakan rekaman yang disimpan saat Anda siap." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Registrazione in pausa. Usa la registrazione salvata quando vuoi." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "録音を一時停止しました。準備ができたら保存済みの録音を使用してください。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "녹음이 일시 정지되었습니다. 준비되면 저장된 녹음을 사용하세요." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Gravação pausada. Use a gravação salva quando quiser." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "录音已暂停。准备好后，可以使用已保存的录音。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "錄音已暫停。準備好後，可以使用已儲存的錄音。" }
+        }
+      }
+    },
+    "Recording saved": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Aufnahme gespeichert" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Grabación guardada" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Enregistrement sauvegardé" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "रिकॉर्डिंग सेव हो गई" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Rekaman disimpan" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Registrazione salvata" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "録音を保存しました" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "녹음이 저장되었습니다" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Gravação salva" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "录音已保存" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "錄音已儲存" }
+        }
+      }
+    },
+    "Allow microphone access in Settings to use voice input.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Erlauben Sie in den Einstellungen den Mikrofonzugriff, um die Spracheingabe zu verwenden." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Permite el acceso al micrófono en Ajustes para usar la entrada de voz." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Autorisez l’accès au microphone dans Réglages pour utiliser la saisie vocale." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "बोलकर लिखने के लिए सेटिंग में माइक्रोफ़ोन का ऐक्सेस दें।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Izinkan akses mikrofon di Pengaturan untuk menggunakan input suara." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Consenti l’accesso al microfono in Impostazioni per usare l’input vocale." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "音声入力を使うには、「設定」でマイクへのアクセスを許可してください。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "음성 입력을 사용하려면 설정에서 마이크 접근을 허용하세요." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Permita o acesso ao microfone nos Ajustes para usar a entrada de voz." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "请在“设置”中允许访问麦克风，以使用语音输入。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "請在「設定」中允許取用麥克風，以使用語音輸入。" }
+        }
+      }
+    },
     "Couldn't start recording. Try again.": {
       "localizations": {
         "de": {
