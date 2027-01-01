@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <!-- Clerk requires this component at startup even when shared sessions are disabled. -->
+        <provider
+            android:name="com.clerk.api.sharedsession.SharedSessionSyncProvider"
+            android:authorities="${applicationId}.clerk.shared-session-sync"
+            android:enabled="false"
+            android:exported="false"
+            android:grantUriPermissions="false"
+            tools:replace="android:exported" />
+    </application>
+</manifest>

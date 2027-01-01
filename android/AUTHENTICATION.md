@@ -153,13 +153,14 @@ The existing source-manifest and JSON/SARIF guard exempts only the reviewed
 (`https://app.okou.ai/native/connector-authorization` and `ai.okou.android://connector-authorization`),
 and `ShareEntryActivity` (`SEND`/`SEND_MULTIPLE`)
 entries. `check<Variant>AuthenticationManifest` also checks the actual merged
-dependency manifest during debug/release assembly: exact package-specific Clerk
+dependency manifest for debug, release APK and Play AAB builds: exact package-specific Clerk
 callback filters, exact connector callback filters, permission-protected Google revocation, profile installer and
 FCM (`com.google.android.c2dm.permission.SEND`) entries, debug-only Compose test
 activity, no unknown public components, removal of `FirebaseInitProvider`,
 `SentryInitProvider` and `SentryPerformanceProvider`, a private
 `OkouFirebaseMessagingService`, a private disabled shared-session provider and
-no app backup. Clerk initialization addresses that provider by component name,
+no app backup. The `:core:auth` manifest overrides the Clerk API provider's
+export setting. Clerk initialization addresses that provider by component name,
 so it must remain registered even when sharing is disabled. No Semgrep baseline
 is widened.
 
