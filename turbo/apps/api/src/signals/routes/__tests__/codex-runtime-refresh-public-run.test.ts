@@ -255,7 +255,7 @@ describe("Codex runtime OAuth refresh", () => {
     // forceRefresh: true exchanges the refresh token once and rotates both siblings.
     const forcedA = await firewall.requestFirewallAuth(
       { authorization: `Bearer ${execA.firewallToken}` },
-      codexFirewallAuthBody(execA, true),
+      codexFirewallAuthBody({}, true),
       [200],
     );
     expect(forcedA.body).toMatchObject({

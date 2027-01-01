@@ -482,9 +482,6 @@ describe("personal subscription run identity", () => {
           authHeaders: {
             Authorization: `Bearer ${secretTemplate("CLAUDE_CODE_OAUTH_TOKEN")}`,
           },
-          secretConnectorMap: execution.secretConnectorMap ?? undefined,
-          secretConnectorMetadataMap:
-            execution.secretConnectorMetadataMap ?? undefined,
         },
         [200],
       );
@@ -556,9 +553,6 @@ describe("personal subscription run identity", () => {
             Authorization: `Bearer ${secretTemplate("CHATGPT_ACCESS_TOKEN")}`,
             "ChatGPT-Account-ID": secretTemplate("CHATGPT_ACCOUNT_ID"),
           },
-          secretConnectorMap: execution.secretConnectorMap ?? undefined,
-          secretConnectorMetadataMap:
-            execution.secretConnectorMetadataMap ?? undefined,
         },
         [200],
       );
@@ -691,6 +685,7 @@ describe("personal subscription run identity", () => {
         {
           authHeaders: {
             Authorization: `Bearer ${secretTemplate("CHATGPT_ACCESS_TOKEN")}`,
+            "ChatGPT-Account-ID": secretTemplate("CHATGPT_ACCOUNT_ID"),
           },
           secretConnectorMap: execution.secretConnectorMap ?? undefined,
           secretConnectorMetadataMap:
