@@ -3064,6 +3064,7 @@
         "website": "Sito web",
         "workflow": "Flusso di lavoro"
       },
+      "categoryFilter": "Filtra per categoria",
       "noMatches": "Nessun modello corrispondente",
       "previewTemplate": "Modello di anteprima {{title}}",
       "removeTemplate": "Rimuovi modello {{title}}",
@@ -4433,10 +4434,6 @@
       "refresh": "Aggiorna",
       "title": "Sessione cambiata"
     }
-  },
-  "ideation": {
-    "all": "Tutto",
-    "categoryFilter": "Filtra per categoria"
   },
   "invitationRedirect": {
     "accountMismatch": {
@@ -6731,18 +6728,6 @@
       "automationDisabled": {
         "backToWorkflows": "Torna alle skill"
       }
-    },
-    "ideation": {
-      "catalog": {
-        "everyone": {
-          "cases": {
-            "tavily-web-research-pipeline": {
-              "title": "Pipeline di ricerca web Tavily"
-            }
-          }
-        }
-      },
-      "description": "Fai clic su qualsiasi scheda per avviare una conversazione. Potrebbe diventare un'attività su richiesta, una skill ricorrente o un agente secondario."
     },
     "settings": {
       "export": {

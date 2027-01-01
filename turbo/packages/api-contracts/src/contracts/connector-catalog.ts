@@ -144,23 +144,19 @@ const publicConnectorCatalogDetailResponseSchema = object({
   connector: publicConnectorCatalogStatusItemSchema,
 });
 
-const publicConnectorCatalogStatusResponseSchema = object({
+const publicConnectorCatalogDiscoveryResponseSchema = object({
   connectors: array(publicConnectorCatalogStatusItemSchema),
+  totalConnectorCount: number().int().nonnegative(),
+  /**
+   * How many connectors each category holds in total. Discovery returns a
+   * slice per category, so the client needs this to offer "show all" without
+   * a second request.
+   */
+  categoryConnectorCounts: record(
+    string(),
+    number().int().nonnegative(),
+  ).optional(),
 });
-
-const publicConnectorCatalogDiscoveryResponseSchema =
-  publicConnectorCatalogStatusResponseSchema.extend({
-    totalConnectorCount: number().int().nonnegative(),
-    /**
-     * How many connectors each category holds in total. Discovery returns a
-     * slice per category, so the client needs this to offer "show all" without
-     * a second request.
-     */
-    categoryConnectorCounts: record(
-      string(),
-      number().int().nonnegative(),
-    ).optional(),
-  });
 
 const publicFirewallPolicyValueSchema = zEnum(["allow", "deny", "ask"]);
 
@@ -256,9 +252,6 @@ export type PublicConnectorCatalogConnectItem = zInfer<
 export type PublicConnectorCatalogConnectListResponse = zInfer<
   typeof publicConnectorCatalogConnectListResponseSchema
 >;
-export type PublicConnectorCatalogStatusResponse = zInfer<
-  typeof publicConnectorCatalogStatusResponseSchema
->;
 export type PublicConnectorCatalogDiscoveryResponse = zInfer<
   typeof publicConnectorCatalogDiscoveryResponseSchema
 >;
@@ -290,18 +283,6 @@ export const connectorCatalogContract = c.router({
       503: apiErrorSchema,
     },
     summary: "List public connector catalog metadata",
-  },
-  status: {
-    method: "GET",
-    path: "/api/connector-catalog/status",
-    headers: authHeadersSchema,
-    responses: {
-      200: publicConnectorCatalogStatusResponseSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      503: apiErrorSchema,
-    },
-    summary: "List public connector catalog metadata and connect hints",
   },
   discovery: {
     method: "GET",

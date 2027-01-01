@@ -3016,6 +3016,7 @@
         "website": "網站",
         "workflow": "工作流"
       },
+      "categoryFilter": "按分類篩選",
       "noMatches": "沒有匹配的模板",
       "previewTemplate": "預覽模板 {{title}}",
       "removeTemplate": "移除模板 {{title}}",
@@ -4376,10 +4377,6 @@
       "refresh": "重新整理",
       "title": "登入狀態已變更"
     }
-  },
-  "ideation": {
-    "all": "全部",
-    "categoryFilter": "按分類篩選"
   },
   "invitationRedirect": {
     "accountMismatch": {
@@ -6654,18 +6651,6 @@
       "automationDisabled": {
         "backToWorkflows": "返回技能"
       }
-    },
-    "ideation": {
-      "catalog": {
-        "everyone": {
-          "cases": {
-            "tavily-web-research-pipeline": {
-              "title": "Tavily 網頁調研流水線"
-            }
-          }
-        }
-      },
-      "description": "點選任意卡片即可開始對話。它可以變成一次性任務、定期執行的技能，或者一個子智能體。"
     },
     "settings": {
       "export": {

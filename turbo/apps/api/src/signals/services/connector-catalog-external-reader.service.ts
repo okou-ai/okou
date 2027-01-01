@@ -30,7 +30,6 @@ import {
   type PublicConnectorCatalogListResponse,
   type PublicConnectorCatalogPermissionDetail,
   type PublicConnectorCatalogStatusItem,
-  type PublicConnectorCatalogStatusResponse,
 } from "@okouai/api-contracts/contracts/connector-catalog";
 import type { BuiltinConnectorBrief } from "@okouai/api-contracts/contracts/connected-connectors";
 import { connectorCatalogEntries } from "@okouai/db/runtime/connector-catalog";
@@ -1016,14 +1015,10 @@ export function connectorBriefsFromSource(
   });
 }
 
-export function connectorCatalogStatusFromSnapshot(
-  args: ExternalCatalogSnapshotArgs,
-): PublicConnectorCatalogStatusResponse {
-  const effective = effectiveConnectors({
-    catalog: catalogSource(args.catalog),
-    featureStates: args.featureStates,
-  });
-  return connectorCatalogStatusResponse(effective);
+export function connectorCatalogStatusFromSource(
+  args: ExternalCatalogSourceArgs,
+): readonly PublicConnectorCatalogStatusItem[] {
+  return connectorCatalogStatusItems(effectiveConnectors(args));
 }
 
 export function connectorCatalogDiscoveryFromSnapshot(
@@ -1034,7 +1029,7 @@ export function connectorCatalogDiscoveryFromSnapshot(
     featureStates: args.featureStates,
   });
   return {
-    ...connectorCatalogStatusResponse(
+    connectors: connectorCatalogStatusItems(
       discoveryEffectiveConnectors(effective, args),
     ),
     totalConnectorCount: effective.length,
@@ -1042,17 +1037,16 @@ export function connectorCatalogDiscoveryFromSnapshot(
   };
 }
 
-function connectorCatalogStatusResponse(
+function connectorCatalogStatusItems(
   effective: readonly EffectiveConnector[],
-): PublicConnectorCatalogStatusResponse {
+): PublicConnectorCatalogStatusItem[] {
   const popularityIndex = createConnectorPopularityIndex();
-  const connectors = effective.map((entry) => {
+  return effective.map((entry) => {
     return connectorCatalogStatusItem({
       effective: entry,
       popularityIndex,
     });
   });
-  return { connectors };
 }
 
 export function publicConnectorCatalogPermissionDetailsFromSource(

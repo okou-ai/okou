@@ -466,12 +466,12 @@ describe("Run identity and Chat allowance", () => {
     cli.use(
       http.get(origin + "/api/connector-catalog", () => {
         return HttpResponse.json({
-          connectors: [{ slug: "slack", label: "status" }],
+          connectors: [{ slug: "slack", label: "discovery" }],
         });
       }),
     );
     const calls = diagnose(cli, { outcome: "no-match", scope: "catalog" });
-    await rejected(...byUrl, "--connector", "builtin:status");
+    await rejected(...byUrl, "--connector", "builtin:discovery");
     expect(calls).toEqual([{ mode: "url", method: "GET", url, target }]);
   });
 

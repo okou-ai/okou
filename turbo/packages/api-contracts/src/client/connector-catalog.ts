@@ -17,16 +17,6 @@ export const connectorCatalogContract: ClientDescriptor<
       503: true,
     },
   },
-  status: {
-    method: "GET",
-    path: "/api/connector-catalog/status",
-    statuses: {
-      200: true,
-      401: true,
-      403: true,
-      503: true,
-    },
-  },
   discovery: {
     method: "GET",
     path: "/api/connector-catalog/discovery",

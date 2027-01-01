@@ -3016,6 +3016,7 @@
         "website": "Situs web",
         "workflow": "Alur kerja"
       },
+      "categoryFilter": "Filter menurut kategori",
       "noMatches": "Tidak ada template yang cocok",
       "previewTemplate": "Pratinjau template {{title}}",
       "removeTemplate": "Hapus template {{title}}",
@@ -4376,10 +4377,6 @@
       "refresh": "Muat ulang",
       "title": "Sesi berubah"
     }
-  },
-  "ideation": {
-    "all": "Semua",
-    "categoryFilter": "Filter menurut kategori"
   },
   "invitationRedirect": {
     "accountMismatch": {
@@ -6654,18 +6651,6 @@
       "automationDisabled": {
         "backToWorkflows": "Kembali ke skill"
       }
-    },
-    "ideation": {
-      "catalog": {
-        "everyone": {
-          "cases": {
-            "tavily-web-research-pipeline": {
-              "title": "Alur riset web Tavily"
-            }
-          }
-        }
-      },
-      "description": "Klik kartu apa pun untuk memulai percakapan. Ini bisa menjadi tugas sesuai permintaan, skill berulang, atau subagen."
     },
     "settings": {
       "export": {

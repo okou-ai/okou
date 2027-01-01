@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { connectedConnectorsContract } from "@okouai/api-contracts/contracts/connected-connectors";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { DomUtils, parseDocument } from "htmlparser2";
 import { http, HttpResponse } from "msw";
@@ -9,6 +10,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { connectedConnectorsRoutes } from "../connected-connectors";
 import { connectorCatalogRoutes } from "../connector-catalog";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import {
@@ -37,6 +39,12 @@ const ONE_CLICK_GRANT_KINDS: readonly string[] = Object.freeze([
 function catalog() {
   return setupApp({ context, routes: connectorCatalogRoutes })(
     connectorCatalogContract,
+  );
+}
+
+function connectedConnectors() {
+  return setupApp({ context, routes: connectedConnectorsRoutes })(
+    connectedConnectorsContract,
   );
 }
 
@@ -195,7 +203,6 @@ describe("GET /api/connector-catalog", () => {
 
   it("connector-catalog-008 shares the same public icon descriptor across views", async () => {
     const list = await accept(catalog().list({ headers: signIn() }), [200]);
-    const status = await accept(catalog().status({ headers: signIn() }), [200]);
     const detail = await accept(
       catalog().get({ headers: signIn(), params: { connectorSlug: "openai" } }),
       [200],
@@ -204,12 +211,8 @@ describe("GET /api/connector-catalog", () => {
     const listIcon = list.body.connectors.find((connector) => {
       return connector.slug === "openai";
     })?.icon;
-    const statusIcon = status.body.connectors.find((connector) => {
-      return connector.slug === "openai";
-    })?.icon;
     expect(listIcon?.url).toMatch(/\.svg$/u);
     expect(listIcon?.invertInDarkMode).toBeTruthy();
-    expect(statusIcon).toStrictEqual(listIcon);
     expect(detail.body.connector.icon).toStrictEqual(listIcon);
 
     const slackIcon = list.body.connectors.find((connector) => {
@@ -310,16 +313,19 @@ describe("GET /api/connector-catalog", () => {
     expectNondecreasingRank(scoped.body.connectors);
   });
 
-  it("connector-catalog-015 returns public status connect hints", async () => {
-    const response = await accept(
-      catalog().status({ headers: signIn() }),
+  it("connector-catalog-015 returns public detail connect hints", async () => {
+    const openaiResponse = await accept(
+      catalog().get({ headers: signIn(), params: { connectorSlug: "openai" } }),
+      [200],
+    );
+    const neonResponse = await accept(
+      catalog().get({ headers: signIn(), params: { connectorSlug: "neon" } }),
       [200],
     );
 
-    assertPublicConnectorCatalogHasNoPrivateFields(response.body);
-    const openai = response.body.connectors.find((connector) => {
-      return connector.slug === "openai";
-    });
+    assertPublicConnectorCatalogHasNoPrivateFields(openaiResponse.body);
+    assertPublicConnectorCatalogHasNoPrivateFields(neonResponse.body);
+    const openai = openaiResponse.body.connector;
     expect(openai).toMatchObject({
       singleAuthCodeAuthMethodId: null,
       connectNotice: null,
@@ -340,19 +346,16 @@ describe("GET /api/connector-catalog", () => {
         },
       ],
     });
-    expect(openai?.authMethods).toHaveLength(1);
-    expect(openai?.authMethods[0]?.manualFields).toHaveLength(1);
-    const neon = response.body.connectors.find((connector) => {
-      return connector.slug === "neon";
-    });
+    expect(openai.authMethods).toHaveLength(1);
+    expect(openai.authMethods[0]?.manualFields).toHaveLength(1);
     expect(
-      neon?.authMethods.map((method) => {
+      neonResponse.body.connector.authMethods.map((method) => {
         return method.id;
       }),
     ).toStrictEqual(["api-token"]);
   });
 
-  it("connector-catalog-017 lists one-click connectors matching the status grant kinds", async () => {
+  it("connector-catalog-017 lists one-click connectors matching the one-click grant kinds", async () => {
     const owner = createBddApi(context).user();
     await connectGitHub(owner, "bdd-github-owner");
 
@@ -360,36 +363,29 @@ describe("GET /api/connector-catalog", () => {
       catalog().oneClick({ headers: signIn(owner) }),
       [200],
     );
-    const status = await accept(
-      catalog().status({ headers: signIn(owner) }),
+    const githubDetail = await accept(
+      catalog().get({
+        headers: signIn(owner),
+        params: { connectorSlug: "github" },
+      }),
       [200],
     );
 
     assertPublicConnectorCatalogHasNoPrivateFields(oneClick.body);
-    expect(
-      oneClick.body.connectors
-        .map((connector) => {
-          return connector.slug;
-        })
-        .sort(),
-    ).toStrictEqual(
-      status.body.connectors
-        .filter((connector) => {
-          return connector.authMethods.some((method) => {
-            return ONE_CLICK_GRANT_KINDS.includes(method.grantKind);
-          });
-        })
-        .map((connector) => {
-          return connector.slug;
-        })
-        .sort(),
-    );
-    const githubStatus = status.body.connectors.find((connector) => {
-      return connector.slug === "github";
-    });
-    if (!githubStatus) {
-      throw new Error("Expected GitHub in catalog status");
+    expect(oneClick.body.connectors.length).toBeGreaterThan(0);
+    for (const connector of oneClick.body.connectors) {
+      expect(
+        connector.authMethods.some((method) => {
+          return ONE_CLICK_GRANT_KINDS.includes(method.grantKind);
+        }),
+      ).toBeTruthy();
     }
+    expect(
+      oneClick.body.connectors.some((connector) => {
+        return connector.slug === "openai";
+      }),
+    ).toBeFalsy();
+    const githubStatus = githubDetail.body.connector;
     const githubBrief = oneClick.body.connectors.find((connector) => {
       return connector.slug === "github";
     });
@@ -422,8 +418,8 @@ describe("GET /api/connector-catalog", () => {
     }
     const connectionId = granted.body.connectionId;
 
-    const status = await accept(
-      catalog().status({ headers: signIn(member) }),
+    const connected = await accept(
+      connectedConnectors().list({ headers: signIn(member) }),
       [200],
     );
     const accounts = await connectors.listBuiltinConnectorAccounts(
@@ -431,9 +427,11 @@ describe("GET /api/connector-catalog", () => {
       "openai",
     );
 
-    assertPublicConnectorCatalogHasNoPrivateFields(status.body);
+    assertPublicConnectorCatalogHasNoPrivateFields({
+      connectors: connected.body.builtinCatalog,
+    });
     expect(
-      status.body.connectors.map((connector) => {
+      connected.body.builtinCatalog.map((connector) => {
         return connector.slug;
       }),
     ).toContain("openai");
@@ -452,16 +450,18 @@ describe("GET /api/connector-catalog", () => {
     const member = createBddApi(context).user();
     await connectGitHub(member, "bdd-github-member");
 
-    const status = await accept(
-      catalog().status({ headers: signIn(member) }),
+    const connected = await accept(
+      connectedConnectors().list({ headers: signIn(member) }),
       [200],
     );
     const accounts = await createConnectorBddApi(
       context,
     ).listBuiltinConnectorAccounts(member, "github");
 
-    assertPublicConnectorCatalogHasNoPrivateFields(status.body);
-    const github = status.body.connectors.find((connector) => {
+    assertPublicConnectorCatalogHasNoPrivateFields({
+      connectors: connected.body.builtinCatalog,
+    });
+    const github = connected.body.builtinCatalog.find((connector) => {
       return connector.slug === "github";
     });
     expect(github?.singleAuthCodeAuthMethodId).toBe("oauth");
@@ -501,8 +501,8 @@ describe("GET /api/connector-catalog", () => {
     expect(polled.account.connectionStatus).toBe("connected");
     mockNow(Date.parse(expiresAt) + 1);
 
-    const status = await accept(
-      catalog().status({ headers: signIn(member) }),
+    const connected = await accept(
+      connectedConnectors().list({ headers: signIn(member) }),
       [200],
     );
     const account = await connectors.readBuiltinConnectorAccount(
@@ -511,9 +511,11 @@ describe("GET /api/connector-catalog", () => {
       polled.account.id,
     );
 
-    assertPublicConnectorCatalogHasNoPrivateFields(status.body);
+    assertPublicConnectorCatalogHasNoPrivateFields({
+      connectors: connected.body.builtinCatalog,
+    });
     expect(
-      status.body.connectors.find((connector) => {
+      connected.body.builtinCatalog.find((connector) => {
         return connector.slug === "stripe";
       }),
     ).toMatchObject({ slug: "stripe", label: "Stripe" });

@@ -110,16 +110,22 @@ function expectClearedProofCookie(headers: Headers): void {
   );
 }
 
-async function readConnectorCatalogStatus(actor: ApiTestUser) {
+async function readConnectorCatalogItem(
+  actor: ApiTestUser,
+  connectorSlug: string,
+) {
   routeMocks.clerk.session(actor.userId, actor.orgId, actor.orgRole);
   const client = setupApp({ context, routes: connectorCatalogRoutes })(
     connectorCatalogContract,
   );
   const response = await accept(
-    client.status({ headers: { authorization: "Bearer clerk-session" } }),
+    client.get({
+      headers: { authorization: "Bearer clerk-session" },
+      params: { connectorSlug },
+    }),
     [200],
   );
-  return response.body;
+  return response.body.connector;
 }
 
 async function readUsagePackCredits(actor: ApiTestUser) {
@@ -1906,12 +1912,8 @@ describe("connectors BDD", () => {
     expect(scopeDiff.addedScopes).toStrictEqual([]);
     expect(scopeDiff.removedScopes).toStrictEqual([]);
 
-    const catalogStatus = await readConnectorCatalogStatus(member);
-    expect(
-      catalogStatus.connectors.some((entry) => {
-        return entry.slug === "datadog";
-      }),
-    ).toBeTruthy();
+    const datadog = await readConnectorCatalogItem(member, "datadog");
+    expect(datadog.slug).toBe("datadog");
   });
 
   it("connectors.bdd-007 starts and completes a device authorization session, with state visible through connector APIs", async () => {

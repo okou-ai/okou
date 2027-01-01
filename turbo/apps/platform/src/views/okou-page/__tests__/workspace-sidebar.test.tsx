@@ -169,6 +169,7 @@ function workspacePage(
         },
       ],
       customConnectors: [],
+      builtinCatalog: [git],
     });
   });
   context.mocks.api(
@@ -3679,4 +3680,56 @@ test("Agents pane height snaps in discrete rows via drag, keyboard, and double-c
     document.querySelector<HTMLElement>("[data-sidebar-agents-list]")?.style
       .height,
   ).toBe("120px");
+});
+
+test("Built-in connectors render before custom connectors finish loading and stay visible during refresh", async () => {
+  const page = workspacePage(threadPath);
+  const customPending = context.mocks.deferred<void>();
+  const refreshPending = context.mocks.deferred<void>();
+  let connectedReads = 0;
+  const git = publicStatusItem({
+    connectorSlug: "github",
+    label: "GitHub",
+    description: "Code and pull requests",
+  });
+  context.mocks.api(connectedConnectorsContract.list, async ({ respond }) => {
+    connectedReads += 1;
+    if (connectedReads > 1) {
+      await refreshPending.promise;
+    }
+    return respond(200, {
+      builtinConnectors: [
+        {
+          slug: git.slug,
+          label: git.label,
+          icon: git.icon,
+          hasPermissions: false,
+        },
+      ],
+      customConnectors: [],
+      builtinCatalog: [git],
+    });
+  });
+  context.mocks.api(customConnectorsContract.list, async ({ respond }) => {
+    await customPending.promise;
+    return respond(200, { connectors: [customConnector()] });
+  });
+  await setupPage(page);
+  click(await button("Connector"));
+  // Built-in row appears immediately from /api/connectors/connected while custom connectors are still pending.
+  await expect(button("GitHub")).resolves.toBeEnabled();
+  expect(connectedReads).toBe(1);
+  customPending.resolve();
+  await expect(button("Acme Search")).resolves.toBeEnabled();
+  // Triggering a connector:changed reload keeps existing rows visible instead of flashing back to a skeleton.
+  context.mocks.ably.trigger("connector:changed", { connectorSlug: "github" });
+  await waitFor(() => {
+    expect(connectedReads).toBe(2);
+  });
+  expect(queryFastControl("button", "GitHub")).toBeInTheDocument();
+  expect(
+    screen.queryByRole("status", { name: "Loading connectors…" }),
+  ).toBeNull();
+  refreshPending.resolve();
+  await expect(button("GitHub")).resolves.toBeEnabled();
 });

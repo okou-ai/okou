@@ -49,7 +49,7 @@ test("onboarding-sources-002 lists the visible onboarding sources in recommendat
   const catalog = await accept(
     setupApp({ context, routes: connectorCatalogRoutes })(
       connectorCatalogContract,
-    ).status({ headers }),
+    ).list({ headers, query: {} }),
     [200],
   );
 

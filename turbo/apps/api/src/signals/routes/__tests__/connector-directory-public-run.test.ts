@@ -69,7 +69,11 @@ const mcpGuidance =
 const skills = connectorClient(connectorSkillContract);
 const search = connectorClient(builtinConnectorsSearchContract);
 const gitlab = { kind: "builtin", connectorSlug: "gitlab" } as const;
-const empty = Object.freeze({ builtinConnectors: [], customConnectors: [] });
+const empty = Object.freeze({
+  builtinConnectors: [],
+  customConnectors: [],
+  builtinCatalog: [],
+});
 const lookupBase = "https://docs-fixture.example.com/v1";
 const lookupUrl = `${lookupBase}/release-notes`;
 const secretField = Object.freeze({
@@ -162,6 +166,12 @@ function expectDirectory(
     },
   ]);
   expect(body.customConnectors).toStrictEqual([brief(definition)]);
+  expect(body.builtinCatalog).toStrictEqual([
+    expect.objectContaining({
+      slug: "gitlab",
+      label: "GitLab",
+    }),
+  ]);
 }
 
 async function launch(owner: Awaited<ReturnType<typeof publicChatActor>>) {
@@ -346,6 +356,7 @@ test("connected-connectors-005 (1/2) lists one saved connector brief through acc
   await expect(saved(session(actor))).resolves.toStrictEqual({
     builtinConnectors: [],
     customConnectors: [brief(definition)],
+    builtinCatalog: [],
   });
 });
 

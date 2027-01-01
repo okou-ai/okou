@@ -3016,6 +3016,7 @@
         "website": "网站",
         "workflow": "工作流"
       },
+      "categoryFilter": "按分类筛选",
       "noMatches": "没有匹配的模板",
       "previewTemplate": "预览模板 {{title}}",
       "removeTemplate": "移除模板 {{title}}",
@@ -4376,10 +4377,6 @@
       "refresh": "刷新",
       "title": "登录状态已变更"
     }
-  },
-  "ideation": {
-    "all": "全部",
-    "categoryFilter": "按分类筛选"
   },
   "invitationRedirect": {
     "accountMismatch": {
@@ -6654,18 +6651,6 @@
       "automationDisabled": {
         "backToWorkflows": "返回技能"
       }
-    },
-    "ideation": {
-      "catalog": {
-        "everyone": {
-          "cases": {
-            "tavily-web-research-pipeline": {
-              "title": "Tavily 网页调研流水线"
-            }
-          }
-        }
-      },
-      "description": "点击任意卡片即可开始对话。它可以变成一次性任务、定期运行的技能，或者一个子智能体。"
     },
     "settings": {
       "export": {

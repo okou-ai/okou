@@ -73,7 +73,7 @@ internal class WorkflowApiFixture(
                     if (calendarConnected || calendarId != null)
                         add(connector("google-calendar", "Google Calendar"))
                 }
-                """{"builtinConnectors":[${connectors.joinToString()}],"customConnectors":[]}"""
+                """{"builtinConnectors":[${connectors.joinToString()}],"customConnectors":[],"builtinCatalog":[]}"""
                     .toJsonResponse()
             }
             "/api/workflows" -> {

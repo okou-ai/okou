@@ -3016,6 +3016,7 @@
         "website": "웹사이트",
         "workflow": "워크플로"
       },
+      "categoryFilter": "카테고리별 필터",
       "noMatches": "일치하는 템플릿이 없습니다",
       "previewTemplate": "템플릿 미리보기 {{title}}",
       "removeTemplate": "템플릿 삭제 {{title}}",
@@ -4376,10 +4377,6 @@
       "refresh": "새로고침",
       "title": "로그인 상태가 변경되었습니다"
     }
-  },
-  "ideation": {
-    "all": "전체",
-    "categoryFilter": "카테고리별 필터"
   },
   "invitationRedirect": {
     "accountMismatch": {
@@ -6654,18 +6651,6 @@
       "automationDisabled": {
         "backToWorkflows": "스킬로 돌아가기"
       }
-    },
-    "ideation": {
-      "catalog": {
-        "everyone": {
-          "cases": {
-            "tavily-web-research-pipeline": {
-              "title": "Tavily 웹 리서치 파이프라인"
-            }
-          }
-        }
-      },
-      "description": "카드를 클릭해 대화를 시작하세요. 주문형 작업, 반복 스킬, 하위 에이전트가 될 수 있습니다."
     },
     "settings": {
       "export": {

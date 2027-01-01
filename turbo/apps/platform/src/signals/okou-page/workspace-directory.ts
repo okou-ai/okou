@@ -18,7 +18,7 @@ import { expandWorkspacePanel$ } from "../chat-page/panel-coordinator.ts";
 import { panelParams } from "../chat-page/panel-location.ts";
 import { prepareNarrowPanelScroll$ } from "../chat-page/chat-layout.ts";
 import {
-  connectorCatalogStatusBySlug$,
+  connectedBuiltinCatalog$,
   subscribeBuiltinConnectorChanges$,
   withBuiltinConnectorDefaults,
 } from "../external/connectors.ts";
@@ -312,10 +312,7 @@ export const builtinDirectoryAccounts$ = computed(async (get) => {
   return groups;
 });
 
-export const sidebarBuiltins$ = computed(async (get) => {
-  const catalog = await get(connectorCatalogStatusBySlug$);
-  return [...catalog.values()];
-});
+export const sidebarBuiltins$ = connectedBuiltinCatalog$;
 
 // Only inspect saved account defaults when the user asks about account health.
 const checkedDefaults$ = withBuiltinConnectorDefaults(sidebarBuiltins$);

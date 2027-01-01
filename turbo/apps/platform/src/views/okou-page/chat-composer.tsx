@@ -1882,7 +1882,7 @@ export function ComposerPresentationRecommendations({
       <BuiltinTemplateError />
       <TemplateCategoryFilter
         label={t(($) => {
-          return $.ideation.categoryFilter;
+          return $.chat.templates.categoryFilter;
         })}
         value={activePanel.value}
         onValueChange={selectCategory}

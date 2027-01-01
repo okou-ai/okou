@@ -3031,6 +3031,7 @@
         "website": "Webseite",
         "workflow": "Workflow"
       },
+      "categoryFilter": "Nach Kategorie filtern",
       "noMatches": "Keine passenden Vorlagen",
       "previewTemplate": "Vorschauvorlage {{title}}",
       "removeTemplate": "Vorlage {{title}} entfernen",
@@ -4393,10 +4394,6 @@
       "refresh": "Neu laden",
       "title": "Sitzung geändert"
     }
-  },
-  "ideation": {
-    "all": "Alle",
-    "categoryFilter": "Nach Kategorie filtern"
   },
   "invitationRedirect": {
     "accountMismatch": {
@@ -6679,18 +6676,6 @@
       "automationDisabled": {
         "backToWorkflows": "Zurück zu Skills"
       }
-    },
-    "ideation": {
-      "catalog": {
-        "everyone": {
-          "cases": {
-            "tavily-web-research-pipeline": {
-              "title": "Tavily Web-Recherche-Pipeline"
-            }
-          }
-        }
-      },
-      "description": "Klicken Sie auf eine beliebige Karte, um eine Unterhaltung zu beginnen. Es könnte sich um eine On-Demand-Aufgabe, einen wiederkehrenden Skill oder einen Sub-Agenten handeln."
     },
     "settings": {
       "export": {

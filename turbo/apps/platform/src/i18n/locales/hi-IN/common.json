@@ -3031,6 +3031,7 @@
         "website": "वेबसाइट",
         "workflow": "वर्कफ़्लो"
       },
+      "categoryFilter": "श्रेणी के अनुसार फ़िल्टर करें",
       "noMatches": "कोई मिलता-जुलता टेम्पलेट नहीं मिला",
       "previewTemplate": "पूर्वावलोकन टेम्पलेट {{title}}",
       "removeTemplate": "टेम्प्लेट {{title}} हटाएँ",
@@ -4393,10 +4394,6 @@
       "refresh": "रीफ़्रेश करें",
       "title": "सेशन बदल गया है"
     }
-  },
-  "ideation": {
-    "all": "सभी",
-    "categoryFilter": "श्रेणी के अनुसार फ़िल्टर करें"
   },
   "invitationRedirect": {
     "accountMismatch": {
@@ -6679,18 +6676,6 @@
       "automationDisabled": {
         "backToWorkflows": "स्किल्स पर वापस जाएँ"
       }
-    },
-    "ideation": {
-      "catalog": {
-        "everyone": {
-          "cases": {
-            "tavily-web-research-pipeline": {
-              "title": "Tavily से वेब रिसर्च की प्रक्रिया"
-            }
-          }
-        }
-      },
-      "description": "बातचीत शुरू करने के लिए किसी भी कार्ड पर क्लिक करें। यह एक ऑन-डिमांड कार्य, एक आवर्ती स्किल, या एक सबएजेंट बन सकता है।"
     },
     "settings": {
       "export": {

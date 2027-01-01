@@ -40,7 +40,14 @@ import {
   catalogIdentityColumns,
   connectorCatalogDisplayColumns,
 } from "../services/connector-catalog-columns";
-import { connectorBriefsFromSource } from "../services/connector-catalog-external-reader.service";
+import {
+  connectorBriefsFromSource,
+  connectorCatalogStatusFromSource,
+} from "../services/connector-catalog-external-reader.service";
+import {
+  personalToolCounts$,
+  withPersonalTools,
+} from "../services/connector-tool-policy";
 import { isConnectorCatalogUnavailableError } from "../services/connector-catalog-reader.service";
 import {
   connectorCatalogSlugJoin,
@@ -59,15 +66,15 @@ interface ConnectorOwner {
 }
 
 /** Shared member discovery policy for directory and Chat overview reads. */
-function connectedConnectorBriefs(
+function connectedConnectorData(
   owner$: Computed<ConnectorOwner>,
   context$: Computed<Promise<FeatureSwitchContext>>,
 ) {
   const builtinSlugs$ = builtinConnectorAccountSlugs(owner$);
-  const builtinBriefs$ = computed(async (get) => {
+  const builtinSource$ = computed(async (get) => {
     const owner = get(owner$);
     if (owner.target?.kind === "custom") {
-      return [];
+      return null;
     }
     const [saved, context] = await Promise.all([
       owner.directorySlugs ?? get(builtinSlugs$),
@@ -80,7 +87,7 @@ function connectedConnectorBriefs(
         })
       : saved;
     if (slugs.length === 0) {
-      return [];
+      return null;
     }
     const rows = await get(db$)
       .select({
@@ -90,9 +97,20 @@ function connectedConnectorBriefs(
       .from(connectorCatalog)
       .leftJoin(connectorCatalogEntries, connectorCatalogSlugJoin(slugs))
       .where(currentCatalogSchema);
-    return connectorBriefsFromSource({
+    return {
+      slugs,
       catalog: connectorCatalogSlugSourceFromRows(rows, slugs),
       featureStates: getAllFeatureStates(context),
+    };
+  });
+  const builtinBriefs$ = computed(async (get) => {
+    const source = await get(builtinSource$);
+    if (!source) {
+      return [];
+    }
+    return connectorBriefsFromSource({
+      catalog: source.catalog,
+      featureStates: source.featureStates,
     });
   });
   const customBriefs$ = computed(async (get) => {
@@ -159,13 +177,27 @@ function connectedConnectorBriefs(
       };
     });
   });
-  return computed(async (get): Promise<ConnectedConnectors> => {
-    const [builtinConnectors, customConnectors] = await Promise.all([
-      get(builtinBriefs$),
-      get(customBriefs$),
-    ]);
-    return { builtinConnectors: [...builtinConnectors], customConnectors };
-  });
+  const briefs$ = computed(
+    async (
+      get,
+    ): Promise<
+      Pick<ConnectedConnectors, "builtinConnectors" | "customConnectors">
+    > => {
+      const [builtinConnectors, customConnectors] = await Promise.all([
+        get(builtinBriefs$),
+        get(customBriefs$),
+      ]);
+      return { builtinConnectors: [...builtinConnectors], customConnectors };
+    },
+  );
+  return { briefs$, builtinSource$, customBriefs$ };
+}
+
+function connectedConnectorBriefs(
+  owner$: Computed<ConnectorOwner>,
+  context$: Computed<Promise<FeatureSwitchContext>>,
+) {
+  return connectedConnectorData(owner$, context$).briefs$;
 }
 
 const owner$ = computed((get) => {
@@ -173,10 +205,60 @@ const owner$ = computed((get) => {
   return { orgId, userId };
 });
 const context$ = createUserFeatureSwitchContext(owner$);
-const connected$ = connectedConnectorBriefs(owner$, context$);
+const connectedData = connectedConnectorData(owner$, context$);
 const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "no-store");
-  const result = await settle(get(connected$));
+  const result = await settle(
+    (async (): Promise<ConnectedConnectors> => {
+      const [source, customConnectors] = await Promise.all([
+        get(connectedData.builtinSource$),
+        get(connectedData.customBriefs$),
+      ]);
+      signal.throwIfAborted();
+      if (!source) {
+        return {
+          builtinConnectors: [],
+          customConnectors,
+          builtinCatalog: [],
+        };
+      }
+      const builtinConnectors = [
+        ...connectorBriefsFromSource({
+          catalog: source.catalog,
+          featureStates: source.featureStates,
+        }),
+      ];
+      let catalog = source.catalog;
+      if (
+        catalog.connectors.some(({ permissionSummary }) => {
+          return permissionSummary.hasToolPolicy;
+        })
+      ) {
+        const counts = await set(
+          personalToolCounts$,
+          get(owner$),
+          catalog.identity.catalogDigest,
+          source.slugs,
+        );
+        signal.throwIfAborted();
+        if (counts.size) {
+          catalog = {
+            ...catalog,
+            connectors: catalog.connectors.map((entry) => {
+              return withPersonalTools(entry, counts);
+            }),
+          };
+        }
+      }
+      const builtinCatalog = [
+        ...connectorCatalogStatusFromSource({
+          catalog,
+          featureStates: source.featureStates,
+        }),
+      ];
+      return { builtinConnectors, customConnectors, builtinCatalog };
+    })(),
+  );
   signal.throwIfAborted();
   if (!result.ok) {
     if (isConnectorCatalogUnavailableError(result.error)) {

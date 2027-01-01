@@ -3064,6 +3064,7 @@
         "website": "Sitio web",
         "workflow": "Flujo de trabajo"
       },
+      "categoryFilter": "Filtrar por categoría",
       "noMatches": "No hay plantillas que coincidan",
       "previewTemplate": "Plantilla de vista previa {{title}}",
       "removeTemplate": "Eliminar la plantilla {{title}}",
@@ -4433,10 +4434,6 @@
       "refresh": "Actualizar",
       "title": "La sesión ha cambiado"
     }
-  },
-  "ideation": {
-    "all": "Todos",
-    "categoryFilter": "Filtrar por categoría"
   },
   "invitationRedirect": {
     "accountMismatch": {
@@ -6731,18 +6728,6 @@
       "automationDisabled": {
         "backToWorkflows": "Volver a las skills"
       }
-    },
-    "ideation": {
-      "catalog": {
-        "everyone": {
-          "cases": {
-            "tavily-web-research-pipeline": {
-              "title": "Flujo de investigación web con Tavily"
-            }
-          }
-        }
-      },
-      "description": "Haz clic en cualquier tarjeta para iniciar una conversación. Podría convertirse en una tarea bajo demanda, una skill recurrente o un subagente."
     },
     "settings": {
       "export": {

@@ -3031,6 +3031,7 @@
         "website": "Website",
         "workflow": "Workflow"
       },
+      "categoryFilter": "Filter by category",
       "noMatches": "No matching templates",
       "previewTemplate": "Preview template {{title}}",
       "removeTemplate": "Remove template {{title}}",
@@ -4393,10 +4394,6 @@
       "refresh": "Refresh",
       "title": "Session changed"
     }
-  },
-  "ideation": {
-    "all": "All",
-    "categoryFilter": "Filter by category"
   },
   "invitationRedirect": {
     "accountMismatch": {
@@ -6679,18 +6676,6 @@
       "automationDisabled": {
         "backToWorkflows": "Back to skills"
       }
-    },
-    "ideation": {
-      "catalog": {
-        "everyone": {
-          "cases": {
-            "tavily-web-research-pipeline": {
-              "title": "Tavily web research pipeline"
-            }
-          }
-        }
-      },
-      "description": "Click any card to start a conversation. It could become an on-demand task, a skill that runs automatically, or a subagent."
     },
     "settings": {
       "export": {

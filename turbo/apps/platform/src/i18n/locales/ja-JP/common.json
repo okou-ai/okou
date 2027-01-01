@@ -3016,6 +3016,7 @@
         "website": "ウェブサイト",
         "workflow": "ワークフロー"
       },
+      "categoryFilter": "カテゴリで絞り込む",
       "noMatches": "一致するテンプレートがありません",
       "previewTemplate": "プレビュー テンプレート {{title}}",
       "removeTemplate": "テンプレート {{title}} を削除します",
@@ -4376,10 +4377,6 @@
       "refresh": "再読み込み",
       "title": "ログイン状態が変わりました"
     }
-  },
-  "ideation": {
-    "all": "すべて",
-    "categoryFilter": "カテゴリで絞り込む"
   },
   "invitationRedirect": {
     "accountMismatch": {
@@ -6654,18 +6651,6 @@
       "automationDisabled": {
         "backToWorkflows": "スキルに戻る"
       }
-    },
-    "ideation": {
-      "catalog": {
-        "everyone": {
-          "cases": {
-            "tavily-web-research-pipeline": {
-              "title": "Tavily ウェブリサーチパイプライン"
-            }
-          }
-        }
-      },
-      "description": "任意のカードをクリックして会話を開始します。これは、オンデマンド タスク、定期的なスキル、またはサブエージェントになる可能性があります。"
     },
     "settings": {
       "export": {
