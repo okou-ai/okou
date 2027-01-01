@@ -195,6 +195,39 @@ async def test_forwards_compact_json_response_body_with_firewall_token() -> None
     assert body["responseBody"] == json.dumps(payload, separators=(",", ":"))
 
 
+async def test_codex_usage_needs_injected_credentials_but_no_routing_metadata() -> None:
+    sandbox = _sandbox(account_id=OTHER_ACCOUNT_ID)
+    metadata = sandbox.pop("secretConnectorMetadataMap")
+    [(_, _, body)] = await _run_and_capture(_make_flow(), sandbox=sandbox)
+    assert body["accountId"] == OTHER_ACCOUNT_ID
+    assert body["endpoint"] == "codex_usage"
+
+    flow = _make_flow()
+    flow.metadata[metadata_keys.AUTH_RESOLVED_SECRETS] = ["CHATGPT_ACCESS_TOKEN"]
+    assert not await _run_and_capture(flow, sandbox=sandbox)
+
+    del metadata["CHATGPT_ACCOUNT_ID"]
+    metadata["SLACK_TOKEN"] = {"sourceType": "connector", "sourceId": "unrelated"}
+    sandbox["secretConnectorMetadataMap"] = metadata
+    [(_, _, body)] = await _run_and_capture(_make_flow(), sandbox=sandbox)
+    assert body["accountId"] == OTHER_ACCOUNT_ID
+
+
+@pytest.mark.parametrize(
+    "conflict",
+    [
+        {"sourceType": "connector"},
+        {"sourceUserId": "another-user"},
+        {"metadataKey": "antigravity"},
+        {"sourceId": OTHER_ACCOUNT_ID},
+    ],
+)
+async def test_codex_rejects_conflicting_supplied_metadata(conflict: dict) -> None:
+    sandbox = _sandbox()
+    sandbox["secretConnectorMetadataMap"]["CHATGPT_ACCOUNT_ID"].update(conflict)
+    assert not await _run_and_capture(_make_flow(), sandbox=sandbox)
+
+
 async def test_codex_credit_details_only_forward_the_exact_read() -> None:
     url = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits"
     payload = b'{"credits":[{"status":"available","expires_at":"2030-01-01T00:00:00Z"}]}'
@@ -262,6 +295,10 @@ async def test_claude_usage_only_forwards_bound_oauth_reads() -> None:
         assert not await observe(status=status)
     sandbox["secretConnectorMetadataMap"][secret]["sourceId"] = OTHER_ACCOUNT_ID
     assert not await observe()
+    sandbox["secretConnectorMetadataMap"] = {}
+    [(_, _, body)] = await observe()
+    assert body["accountId"] == ACCOUNT_ID
+    assert not await observe(injected=False)
 
 
 async def test_skips_observation_when_missing_token_or_personal_identity() -> None:
@@ -453,16 +490,6 @@ async def test_rejects_scoped_ipv6_post_auth_mutation_ambiguous_auth_and_release
         send_mock.assert_not_called()
 
     assert await _run_and_capture(_make_flow(), release_before_finalize=True) == []
-
-    partial_map = {
-        "CHATGPT_ACCESS_TOKEN": {
-            "sourceType": "model-provider",
-            "sourceUserId": USER_ID,
-            "sourceId": ACCOUNT_ID,
-            "metadataKey": "codex-oauth-token",
-        }
-    }
-    assert await _run_and_capture(_make_flow(), sandbox=_sandbox(metadata_map=partial_map)) == []
 
     ambiguous_map = {
         **_sandbox()["secretConnectorMetadataMap"],

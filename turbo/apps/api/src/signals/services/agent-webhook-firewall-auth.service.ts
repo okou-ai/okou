@@ -4435,8 +4435,8 @@ function rejectInvalidFirewallAuthRequest(
   return null;
 }
 
-// The host also sends mappings for usage reporting. Reject contradictory
-// claims without using them to locate a subscription.
+// Only the Run selects the subscription. Reject conflicting routing metadata
+// when the host supplies it.
 function rejectConflictingSubscriptionMappings(
   body: FirewallAuthBody,
   keys: ReadonlySet<string>,

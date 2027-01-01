@@ -1,9 +1,10 @@
-"""Best-effort per-inference telemetry for member model subscriptions."""
+"""Run identity and best-effort per-inference telemetry for member subscriptions."""
 
 import json
 import re
 import time
 from collections.abc import Callable
+from typing import TypedDict
 
 from mitmproxy import http
 
@@ -19,8 +20,11 @@ from utc_timestamp import utc_millisecond_timestamp
 
 PREFIX = b"VM0_SUBSCRIPTION_LLM_USAGE_V1 "
 _ATTRIBUTION = "_subscription_usage_attribution"
-_CREDENTIAL_ALIASES = "_subscription_usage_credential_aliases"
-_ANTIGRAVITY_CREDENTIAL_ALIAS = "ANTIGRAVITY_ACCESS_TOKEN"
+_REQUIRED_SECRETS = {
+    "claude-code-oauth-token": frozenset({"CLAUDE_CODE_OAUTH_TOKEN"}),
+    "codex-oauth-token": frozenset({"CHATGPT_ACCESS_TOKEN", "CHATGPT_ACCOUNT_ID"}),
+    "antigravity": frozenset({"ANTIGRAVITY_ACCESS_TOKEN"}),
+}
 _REQUEST_EFFORT = "_subscription_usage_request_effort"
 _HTTP_REPORTED = "_subscription_usage_http_reported"
 _IDENTIFIER = re.compile(r"[a-zA-Z0-9_.:/-]{1,192}")
@@ -41,58 +45,81 @@ _TOKEN_FIELDS = {
 }
 
 
+class SubscriptionIdentity(TypedDict):
+    run_id: str
+    provider_type: str
+    user_id: str
+    org_id: str
+    subscription_account_id: str
+
+
 def _identifier(value: object) -> str | None:
     return value if isinstance(value, str) and _IDENTIFIER.fullmatch(value) else None
 
 
-def record_attribution(flow: http.HTTPFlow, namespace: str, sandbox: dict) -> None:
-    """Bind attribution to the trusted firewall match for this request."""
-    flow.metadata.pop(_ATTRIBUTION, None)
-    flow.metadata.pop(_CREDENTIAL_ALIASES, None)
-    provider = namespace.removeprefix("model-provider:")
-    if provider not in _EFFORT_PATHS or not namespace.startswith("model-provider:"):
-        return
+def resolve_identity(
+    flow: http.HTTPFlow, sandbox: dict, provider: str
+) -> SubscriptionIdentity | None:
+    """Use only the Run's subscription account for both inference and quota reports."""
+    run_id = _identifier(sandbox.get("runId"))
+    if not run_id or run_id != flow_metadata.run_id(flow.metadata):
+        return None
     identity = sandbox.get("subscriptionUsageIdentity")
-    if not isinstance(identity, dict):
-        return
+    if not isinstance(identity, dict) or identity.get("providerType") != provider:
+        return None
     user_id = _identifier(identity.get("userId"))
     org_id = _identifier(identity.get("orgId"))
-    if not user_id or not org_id:
-        return
+    account_id = _identifier(identity.get("accountId"))
+    if not user_id or not org_id or not account_id:
+        return None
+
+    # Routing metadata can contradict the Run, but cannot supply a missing identity.
     sources = sandbox.get("secretConnectorMetadataMap")
-    matching_sources = (
-        {
-            alias: _identifier(source.get("sourceId"))
-            for alias, source in sources.items()
-            if isinstance(source, dict)
+    if sources is not None and not isinstance(sources, dict):
+        return None
+    for alias, source in (sources or {}).items():
+        matches_provider = (
+            isinstance(source, dict)
             and source.get("sourceType") == "model-provider"
             and source.get("metadataKey") == provider
-        }
-        if isinstance(sources, dict)
-        else {}
-    )
-    accounts = set(matching_sources.values())
-    if len(accounts) == 1 and None not in accounts:
-        aliases: tuple[str, ...] = tuple(matching_sources)
-        account_id = accounts.pop()
-    elif (
-        provider == "antigravity"
-        and not matching_sources
-        and identity.get("providerType") == "antigravity"
-    ):
-        account_id = _identifier(identity.get("accountId"))
-        if account_id is None:
-            return
-        aliases = (_ANTIGRAVITY_CREDENTIAL_ALIAS,)
-    else:
-        return
-    flow.metadata[_CREDENTIAL_ALIASES] = aliases
-    flow.metadata[_ATTRIBUTION] = {
+        )
+        if not matches_provider and alias not in _REQUIRED_SECRETS[provider]:
+            continue
+        if (
+            not matches_provider
+            or source.get("sourceId") != account_id
+            or source.get("sourceUserId") != user_id
+        ):
+            return None
+
+    return {
+        "run_id": run_id,
         "provider_type": provider,
         "user_id": user_id,
         "org_id": org_id,
         "subscription_account_id": account_id,
     }
+
+
+def credentials_injected(flow: http.HTTPFlow, identity: SubscriptionIdentity | None) -> bool:
+    resolved = flow.metadata.get(metadata_keys.AUTH_RESOLVED_SECRETS)
+    return (
+        identity is not None
+        and identity["run_id"] == flow_metadata.run_id(flow.metadata)
+        and isinstance(resolved, (list, tuple, set, frozenset))
+        and _REQUIRED_SECRETS[identity["provider_type"]].issubset(resolved)
+    )
+
+
+def record_attribution(flow: http.HTTPFlow, namespace: str, sandbox: dict) -> None:
+    """Bind attribution to the trusted firewall match for this request."""
+    flow.metadata.pop(_ATTRIBUTION, None)
+    provider = namespace.removeprefix("model-provider:")
+    if provider not in _EFFORT_PATHS or not namespace.startswith("model-provider:"):
+        return
+    identity = resolve_identity(flow, sandbox, provider)
+    if identity is not None:
+        flow.metadata[_ATTRIBUTION] = identity
 
 
 def normalize_effort(value: object) -> str | None:
@@ -138,12 +165,6 @@ def request_observer(flow: http.HTTPFlow) -> Callable[[bytes], None] | None:
     return observe
 
 
-def _used_subscription(flow: http.HTTPFlow) -> bool:
-    aliases = flow.metadata.get(_CREDENTIAL_ALIASES, ())
-    resolved = flow.metadata.get(metadata_keys.AUTH_RESOLVED_SECRETS, ())
-    return any(alias in resolved for alias in aliases)
-
-
 def _emit(
     flow: http.HTTPFlow,
     values: dict,
@@ -156,14 +177,9 @@ def _emit(
     status_code: int | None,
     effort: str | None,
 ) -> None:
-    attribution = flow.metadata.get(_ATTRIBUTION)
-    run_id = _identifier(flow_metadata.run_id(flow.metadata))
-    if attribution is None or run_id is None:
-        return
     row = {
-        **attribution,
+        **flow.metadata[_ATTRIBUTION],
         "_time": utc_millisecond_timestamp(),
-        "run_id": run_id,
         "event_id": event_id,
         "response_id": _identifier(response_id),
         "transport": transport,
@@ -182,13 +198,12 @@ def _emit(
 
 def report_http(flow: http.HTTPFlow, *, latency_ms: int, interrupted: bool = False) -> None:
     if (
-        _ATTRIBUTION not in flow.metadata
+        not credentials_injected(flow, flow.metadata.get(_ATTRIBUTION))
         or flow.metadata.get(_HTTP_REPORTED)
         or flow.metadata.get(metadata_keys.WEBSOCKET_UPGRADE_REQUEST)
         or flow.request.method.upper() != "POST"
         or model_usage_request.explicit_protocol(model_usage_request.normalized_target(flow))
         is None
-        or not _used_subscription(flow)
     ):
         return
     flow.metadata[_HTTP_REPORTED] = True
@@ -227,7 +242,7 @@ def report_websocket(
     started_at_ns: int,
 ) -> None:
     identity = _identifier(response_id)
-    if not _used_subscription(flow):
+    if not credentials_injected(flow, flow.metadata.get(_ATTRIBUTION)):
         return
     _emit(
         flow,
