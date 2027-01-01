@@ -90,14 +90,15 @@ enum class ApprovalError {
  */
 class ApprovalState
 internal constructor(
-    internal val snapshot: ChatActionView? = null,
+    val view: ChatActionView? = null,
     val busy: Boolean = false,
     internal val selected: String? = null,
+    internal val unconfirmed: ChatActionView? = null,
     internal val reviewError: ApprovalError? = null,
     val error: ApprovalError? = reviewError,
 ) {
-    // Keep the reviewed facts for comparison, but expose no decision until status is known.
-    val view = snapshot.takeUnless { error == ApprovalError.StatusUnknown }
+    // The last pending response can inform a status check without authorizing a new decision.
+    internal val snapshot = view ?: unconfirmed
     val pending = view?.takeIf { it.status == ChatActionViewStatus.PENDING }
     private val approve = pending?.approveAction
     val canApprove = approve != null
@@ -106,15 +107,19 @@ internal constructor(
     val duration = selected?.takeIf { it in durations } ?: durations.firstOrNull()
 
     internal fun withSelection(duration: String?) =
-        ApprovalState(snapshot, busy, selected = duration, reviewError = reviewError, error = error)
+        ApprovalState(view, busy, duration, unconfirmed, reviewError, error)
 
     internal fun statusUnknown(reason: ApprovalError) =
         ApprovalState(
-            snapshot,
             selected = selected,
+            unconfirmed = snapshot,
             reviewError = reason,
             error = ApprovalError.StatusUnknown,
         )
+
+    internal fun detached(): ApprovalState? = unconfirmed?.let {
+        ApprovalState(unconfirmed = it, reviewError = reviewError, error = null)
+    }
 }
 
 /** One authorized workspace. Card events and request transitions run on its main scope. */
@@ -126,7 +131,7 @@ class ApprovalModel(
 ) {
     private data class Key(val actionId: String, val threadId: String?)
 
-    private val mounted = VisibleConversationCards<Key>()
+    private val mounted = ConversationCardTracker<Key>(scope)
     private val resumed = VisibleConversationCards<Key>()
     private val reads = mutableMapOf<Key, CoalescedRead<ChatActionView>>()
     private val changesDuringLoad = mutableMapOf<Key, ChatChanges>()
@@ -152,12 +157,12 @@ class ApprovalModel(
         val state = states.map { it[key] ?: loading }.distinctUntilChanged()
 
         fun mount() {
-            mounted.enter(key)
+            mounted.activate(key)
         }
 
         fun unmount() {
             pause()
-            mounted.leave(key)
+            mounted.deactivate(key)
             prune(key)
         }
 
@@ -363,11 +368,12 @@ class ApprovalModel(
         }
         // Both the initial readback and later status checks must wait for a newer
         // queued GET before a pending result can enable another decision.
-        val checkingDecision = pendingError != null || prior?.error == ApprovalError.StatusUnknown
+        val unconfirmed = pendingError != null || prior?.unconfirmed != null
         if (
-            checkingDecision &&
+            unconfirmed &&
+                (prior?.view == null || prior.busy) &&
                 next.status == ChatActionViewStatus.PENDING &&
-                key in mounted &&
+                mounted.isVisible(key) &&
                 reads.getValue(key).pending
         )
             return
@@ -387,7 +393,9 @@ class ApprovalModel(
         publish(
             key,
             ApprovalState(
-                snapshot = next,
+                view = next,
+                unconfirmed =
+                    next.takeIf { unconfirmed && it.status == ChatActionViewStatus.PENDING },
                 selected = prior?.selected?.takeIf { it in options },
                 reviewError = reviewError,
             ),
@@ -409,8 +417,10 @@ class ApprovalModel(
                         prior.view,
                         error = ApprovalError.RefreshFailed,
                         selected = prior.selected,
+                        unconfirmed = prior.unconfirmed,
                         reviewError = prior.reviewError,
                     )
+                prior?.reviewError != null -> prior.statusUnknown(prior.reviewError)
                 else -> ApprovalState(error = ApprovalError.LoadFailed)
             }
         publish(key, state)
@@ -422,9 +432,14 @@ class ApprovalModel(
     }
 
     private fun prune(key: Key) {
-        if (!scope.isActive || (key !in mounted && states.value[key]?.busy != true)) {
-            reads.remove(key)?.cancel()
-            states.value = states.value - key
-        }
+        val state = states.value[key]
+        if (scope.isActive && (mounted.isVisible(key) || state?.busy == true)) return
+        reads.remove(key)?.cancel()
+
+        // Recycling the last row must not turn an uncertain decision into a one-tap approval.
+        val retained = if (scope.isActive) state?.detached() else null
+        if (retained != null) publish(key, retained)
+        val evicted = mounted.keyToEvict(key, retain = retained != null) ?: return
+        states.value = states.value - evicted
     }
 }

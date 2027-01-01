@@ -53,6 +53,10 @@ private fun view(
     "dialog":{"title":"Review access","description":"Check this device","details":[],
     "reviewRequired":true,"actions":[{"id":"approve","durations":$durations},{"id":"deny"}]}}"""
 
+private fun inlineApproval() =
+    view(type = "browser.authorize", durations = "[]")
+        .replace(""""reviewRequired":true""", """"reviewRequired":false""")
+
 private fun CoroutineScope.model(
     transport: ApiTransport,
     allowNativeApproval: (String) -> Boolean = { true },
@@ -75,6 +79,51 @@ private fun ApprovalModel.mount(action: String = id, source: String? = thread) =
 private suspend fun ApprovalModel.Card.awaitView() = state.first { it.view != null }
 
 class ApprovalReadTest {
+    @Test
+    fun recyclingTheLastCardCannotRestoreInlineApprovalAfterAnUncertainDecision() = runTest {
+        val inline = inlineApproval()
+        for (exhausted in listOf(false, true)) {
+            withMockApiTransport { server, transport ->
+                server.enqueueJson(inline, "{}")
+                if (exhausted) {
+                    // Exhaust both initial readback and the check on remount.
+                    repeat(6) { server.enqueue(errorResponse("UNAVAILABLE", "Later", 503)) }
+                } else server.enqueueJson(inline)
+                server.enqueueJson(inline)
+                server.enqueue(errorResponse("NOT_FOUND", "Gone", 404))
+                server.enqueueJson(inline)
+
+                val owner = model(transport)
+                val first = owner.mount()
+                val reviewed = first.awaitView()
+                assertFalse(first.decide(reviewed, allow = true))
+                first.unmount()
+                val replacement = owner.mount()
+                assertNull(replacement.current.view)
+                if (exhausted) {
+                    val unknown = replacement.state.first { it.error != null }
+                    assertEquals(ApprovalError.StatusUnknown, unknown.error)
+                    assertNull(unknown.view)
+                    replacement.refresh()
+                }
+                val recovered = replacement.awaitView()
+                assertNotNull(recovered.pending)
+                assertEquals(ApprovalError.Failed, recovered.error)
+                assertFalse(replacement.decide(reviewed, allow = true))
+
+                replacement.refresh()
+                replacement.state.first { it.error == ApprovalError.Unavailable }
+                replacement.unmount()
+                assertNull(owner.mount().awaitView().error)
+                server.requireRequest("GET", readPath)
+                server.requireRequest("POST", writePath)
+                val reads = if (exhausted) 9 else 4
+                repeat(reads) { server.requireRequest("GET", readPath) }
+                assertEquals(reads + 2, server.requestCount)
+            }
+        }
+    }
+
     private suspend fun afterConnectorChange(request: String, change: ChatChanges) =
         withMockApiTransport { server, transport ->
             server.enqueueJson(request)
@@ -541,9 +590,7 @@ class ApprovalModelTest {
     @Test
     fun resyncDoesNotClearTheReviewRequiredAfterAnUnconfirmedInlineDecision() = runTest {
         withMockApiTransport { server, transport ->
-            val inline =
-                view(type = "browser.authorize", durations = "[]")
-                    .replace(""""reviewRequired":true""", """"reviewRequired":false""")
+            val inline = inlineApproval()
             server.enqueueJson(inline, "{}", inline, inline)
             repeat(3) { server.enqueue(errorResponse("UNAVAILABLE", "Later", 503)) }
             server.enqueueJson(inline, view(type = "browser.authorize", status = "approved"))
