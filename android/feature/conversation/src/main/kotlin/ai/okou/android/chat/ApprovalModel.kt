@@ -117,8 +117,11 @@ internal constructor(
             error = ApprovalError.StatusUnknown,
         )
 
-    internal fun detached(): ApprovalState? = unconfirmed?.let {
-        ApprovalState(unconfirmed = it, reviewError = reviewError, error = null)
+    internal fun detached(): ApprovalState? {
+        if (error == ApprovalError.Unavailable) return this
+        return unconfirmed?.let {
+            ApprovalState(unconfirmed = it, reviewError = reviewError, error = null)
+        }
     }
 }
 
@@ -436,9 +439,9 @@ class ApprovalModel(
         if (scope.isActive && (mounted.isVisible(key) || state?.busy == true)) return
         reads.remove(key)?.cancel()
 
-        // Recycling the last row must not turn an uncertain decision into a one-tap approval.
+        // Only a successful read can restore access or show a pending decision again.
         val retained = if (scope.isActive) state?.detached() else null
-        if (retained != null) publish(key, retained)
+        if (retained != null && retained !== state) publish(key, retained)
         val evicted = mounted.keyToEvict(key, retain = retained != null) ?: return
         states.value = states.value - evicted
     }

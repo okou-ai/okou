@@ -282,7 +282,7 @@ class ApprovalReadTest {
     }
 
     @Test
-    fun losingAccessRetiresTheSelectionAndThePreviouslyReviewedDecision() = runTest {
+    fun accessLossSurvivesCardRecyclingAndFailedRevalidation() = runTest {
         val recheck = SuspendGate()
         var checkingAccess = false
         withMockApiTransport(
@@ -296,18 +296,22 @@ class ApprovalReadTest {
             server.enqueue("{}".toJsonResponse(403))
             repeat(3) { server.enqueue("{}".toJsonResponse(503)) }
             server.enqueueJson(view())
-            val card = model(transport).mount()
-            card.selectDuration(card.awaitView(), "24h")
-            val prior = card.current
+            val owner = model(transport)
+            val first = owner.mount()
+            first.selectDuration(first.awaitView(), "24h")
+            val prior = first.current
             assertEquals("24h", prior.duration)
-            card.refresh()
-            val lost = card.state.first { it.error == ApprovalError.Unavailable }
+            first.refresh()
+            val lost = first.state.first { it.error == ApprovalError.Unavailable }
             assertNull(lost.view)
+            first.unmount()
             checkingAccess = true
-            card.refresh()
+            val card = owner.mount()
             completeOnExit(recheck.release) {
                 recheck.started.await()
                 assertEquals(ApprovalError.Unavailable, card.current.error)
+                assertNull(card.current.view)
+                assertNull(card.current.duration)
             }
             joinFixtureJobs(coroutineContext.job.children.toList())
             assertEquals(ApprovalError.Unavailable, card.current.error)
