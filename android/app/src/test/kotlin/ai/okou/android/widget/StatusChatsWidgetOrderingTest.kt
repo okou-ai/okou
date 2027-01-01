@@ -3,31 +3,23 @@ package ai.okou.android.widget
 import ai.okou.android.R
 import ai.okou.android.SuspendGate
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
-import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.completeOnExit
 import ai.okou.android.entry.homeSurfaceChat
 import ai.okou.android.entry.homeSurfaceIdentity
+import ai.okou.android.entry.homeSurfaceProjection
 import ai.okou.android.widget.WidgetChatState as ChatState
 import android.appwidget.AppWidgetManager
 import android.view.View
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
-import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -60,7 +52,7 @@ class StatusChatsWidgetOrderingTest {
     @Config(sdk = [28, 35])
     fun replacementAfterHeldProviderReadShowsNewerWorkspaceAndCompletesBroadcast() = runTest {
         val file = temp.newFolder().resolve("status-chats-widget.preferences_pb")
-        withStore(file) { writer -> writer.write(privateSnapshot()) }
+        withWidgetStore(file) { writer -> writer.write(privateSnapshot()) }
 
         val manager = AppWidgetManager.getInstance(app)
         val shadowManager = shadowOf(manager)
@@ -70,7 +62,7 @@ class StatusChatsWidgetOrderingTest {
                 R.layout.widget_status_chats_signed_out,
             )
 
-        withStore(file) { realStore ->
+        withWidgetStore(file) { realStore ->
             assertFalse(realStore.hasCachedValue)
             val dispatcher = StandardTestDispatcher(testScheduler)
             val readGate = SuspendGate()
@@ -93,18 +85,13 @@ class StatusChatsWidgetOrderingTest {
                     "t-b2" to IndicatorsThreadsValue.UNREAD,
                 )
             val confirmedOrgB =
-                ChatListUiState(
+                homeSurfaceProjection(
                     threads =
                         listOf(
                             homeSurfaceChat("t-b1", "11:00:00", title = "Workspace B report"),
                             homeSurfaceChat("t-b2", "10:00:00", title = "Workspace B triage"),
                         ),
-                    confirmedAt = 2_000L,
-                    indicators =
-                        Indicators(
-                            threads = indicators,
-                            unreadAt = indicators.mapValues { "2026-12-17T12:00:00Z" },
-                        ),
+                    indicators = indicators,
                 )
             val finished = AtomicBoolean(false)
             val updateJob =
@@ -147,23 +134,10 @@ class StatusChatsWidgetOrderingTest {
             assertEquals("Workspace B report", realStore.peekCached()?.chats?.first()?.title)
         }
 
-        withStore(file) { afterReplace ->
+        withWidgetStore(file) { afterReplace ->
             val persisted = checkNotNull(afterReplace.read())
             assertEquals("org-b", persisted.workspaceId)
             assertEquals("Workspace B report", persisted.chats.first().title)
-        }
-    }
-
-    private suspend fun TestScope.withStore(
-        file: File,
-        block: suspend (DataStoreWidgetSnapshotStore) -> Unit,
-    ) {
-        val job = SupervisorJob(backgroundScope.coroutineContext[Job])
-        val scope = CoroutineScope(backgroundScope.coroutineContext + job)
-        try {
-            block(DataStoreWidgetSnapshotStore.create(scope) { file })
-        } finally {
-            withContext(NonCancellable) { job.cancelAndJoin() }
         }
     }
 
