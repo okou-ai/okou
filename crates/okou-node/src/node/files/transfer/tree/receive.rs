@@ -1,8 +1,8 @@
 use super::{
     Conflict, Entry, Error, FD_POOL, HeldFd, LeafArena, LeafRef, MAX_DEPTH, ManifestDecoder,
-    Requests, ReuseBudget, Stats, TransferError, VERIFY_DIRFD_THRESHOLD, WRITEBACK_GROUP, block,
-    check_location, check_name, data_batches, delta, file_weight, files, frame, native,
-    open_verify_dir, partition_by_weight, payload_weight, run_shards, stream,
+    Requests, ReuseBudget, Stats, TransferError, VERIFY_DIRFD_THRESHOLD, block, check_location,
+    check_name, data_batches, delta, file_weight, files, frame, native, open_verify_dir,
+    partition_by_weight, payload_weight, run_shards, stream,
 };
 use crate::node::files::local::FileVersion;
 use crate::node::files::native::WriteDirectory;
@@ -2364,6 +2364,7 @@ impl Prepared {
             let following = batches.next();
             let last = following.is_none();
             let commit = Commit {
+                budget,
                 directory_limit,
                 open_dirs: open_dirs.clone(),
                 early_finish_dirs: std::mem::take(&mut plan.early_finish_dirs),
@@ -2524,6 +2525,7 @@ impl Pending {
 
     async fn publish(
         self,
+        budget: ReuseBudget,
         directory_limit: usize,
         open_dirs: &Arc<AtomicUsize>,
     ) -> files::Result<()> {
@@ -2602,10 +2604,6 @@ impl Pending {
             .await;
         let wave_dir_limit = lease.dir_limit;
         let publications = lease.publications;
-        #[cfg(target_os = "macos")]
-        let mut seen_devs = HashSet::new();
-        #[cfg(target_os = "macos")]
-        let mut sync_handles = Vec::new();
 
         while !remaining.is_empty() {
             let wave = {
@@ -2642,10 +2640,6 @@ impl Pending {
                 touches: Vec<native::TouchFile>,
                 completed_parents: Vec<Arc<DeferredDir>>,
                 creation_mask: Option<Mode>,
-                #[cfg(target_os = "macos")]
-                seen_devs: HashSet<u64>,
-                #[cfg(target_os = "macos")]
-                sync_handles: Vec<fs::File>,
             }
 
             let open = open_dirs.clone();
@@ -2654,10 +2648,6 @@ impl Pending {
                 touches,
                 completed_parents,
                 creation_mask,
-                #[cfg(target_os = "macos")]
-                    seen_devs: next_seen_devs,
-                #[cfg(target_os = "macos")]
-                    sync_handles: next_sync_handles,
             } = native::run_change(move |cancelled| {
                 let mut writes = Vec::new();
                 let mut touches = Vec::new();
@@ -2666,8 +2656,6 @@ impl Pending {
                 let mut new_mode_union = Mode::empty();
                 #[cfg(target_os = "macos")]
                 let mut probe_dir: Option<Arc<WriteDirectory>> = None;
-                #[cfg(target_os = "macos")]
-                let mut seen_dirs = HashSet::new();
                 for op in wave {
                     let (file, bytes) = match op {
                         BufferedOp::Write(file, bytes) => (file, Some(bytes)),
@@ -2688,17 +2676,10 @@ impl Pending {
                     };
                     if let Some(bytes) = bytes {
                         #[cfg(target_os = "macos")]
-                        {
-                            if dest.existing.is_none() {
-                                new_mode_union |= file.attrs.mode;
-                                if probe_dir.is_none() {
-                                    probe_dir = Some(dest.directory.clone());
-                                }
-                            }
-                            if seen_dirs.insert(Arc::as_ptr(&dest.directory))
-                                && seen_devs.insert(dest.directory.dev())
-                            {
-                                sync_handles.push(dest.directory.handle.try_clone()?);
+                        if dest.existing.is_none() {
+                            new_mode_union |= file.attrs.mode;
+                            if probe_dir.is_none() {
+                                probe_dir = Some(dest.directory.clone());
                             }
                         }
                         writes.push((dest, file.attrs, bytes));
@@ -2718,53 +2699,30 @@ impl Pending {
                     touches,
                     completed_parents,
                     creation_mask,
-                    #[cfg(target_os = "macos")]
-                    seen_devs,
-                    #[cfg(target_os = "macos")]
-                    sync_handles,
                 })
             })
             .await?;
-            #[cfg(target_os = "macos")]
-            {
-                seen_devs = next_seen_devs;
-                sync_handles = next_sync_handles;
-            }
 
             if !writes.is_empty() {
-                // Group Linux files for writeback across new, overwritten, and mixed waves.
-                // Charge the whole group against the open-file budget, even while some of
-                // its syncs are still pending.
-                #[cfg(target_os = "macos")]
-                const MACOS_PUBLISH_WORKERS: usize = 8;
-
-                let group_size = if cfg!(target_os = "linux") {
-                    WRITEBACK_GROUP.min(publications)
-                } else {
-                    1
-                };
-                let max_workers = publications / group_size;
-                #[cfg(target_os = "macos")]
-                let max_workers = max_workers.min(MACOS_PUBLISH_WORKERS);
-                let workers = writes.len().div_ceil(group_size).min(max_workers);
-                // Stop assigning work on the first failure and settle active groups.
+                let workers = budget.publish_workers(writes.len(), publications);
+                // Stop assigning work on the first failure and settle active workers.
                 let queue = Arc::new(Mutex::new(VecDeque::from(writes)));
                 let jobs = (0..workers).map(|_| {
                     let queue = queue.clone();
                     native::run_change(move |cancelled| {
-                        let mut group = Vec::with_capacity(group_size);
                         loop {
-                            {
-                                let mut queue = queue.lock().unwrap_or_else(|err| err.into_inner());
-                                if queue.is_empty() {
-                                    return Ok(());
-                                }
-                                let count = group_size.min(queue.len());
-                                group.extend(queue.drain(..count));
-                            }
-                            if let Err(error) =
-                                native::publish_group(group.drain(..), creation_mask, cancelled)
-                            {
+                            let next = queue
+                                .lock()
+                                .unwrap_or_else(|err| err.into_inner())
+                                .pop_front();
+                            let Some(item) = next else {
+                                return Ok(());
+                            };
+                            if let Err(error) = native::publish_group(
+                                std::iter::once(item),
+                                creation_mask,
+                                cancelled,
+                            ) {
                                 queue.lock().unwrap_or_else(|err| err.into_inner()).clear();
                                 return Err(error);
                             }
@@ -2795,19 +2753,13 @@ impl Pending {
                 .await?;
             }
         }
-        // Flush each destination APFS/macOS volume once per batch after all waves
-        // finish and before acknowledging the commit.
-        #[cfg(target_os = "macos")]
-        if !sync_handles.is_empty() {
-            native::run_change(move |cancelled| native::sync_volumes(sync_handles, cancelled))
-                .await?;
-        }
         drop(lease);
         Ok(())
     }
 }
 
 struct Commit {
+    budget: ReuseBudget,
     directory_limit: usize,
     open_dirs: Arc<AtomicUsize>,
     early_finish_dirs: Vec<Arc<DeferredDir>>,
@@ -2872,7 +2824,7 @@ impl Commit {
             .await?;
         }
         self.pending
-            .publish(self.directory_limit, &self.open_dirs)
+            .publish(self.budget, self.directory_limit, &self.open_dirs)
             .await?;
         let caches = caches.cloned();
         let open_dirs = self.open_dirs;
