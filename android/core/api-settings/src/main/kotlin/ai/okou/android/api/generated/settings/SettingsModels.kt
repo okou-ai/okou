@@ -622,6 +622,14 @@ data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly(
 )
 
 @Serializable
+data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageMonthly(
+    val `usedPercent`: Double?,
+    val `remainingPercent`: Double?,
+    val `resetAt`: String?,
+    val `windowSeconds`: Double?,
+)
+
+@Serializable
 data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageModelWindowsItem(
     val `usedPercent`: Double?,
     val `remainingPercent`: Double?,
@@ -635,6 +643,7 @@ data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageModelWindowsIt
 data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsage(
     val `fiveHour`: RecoverySubscriptionsSubscriptionsItemSubscriptionUsageFiveHour?,
     val `weekly`: RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly?,
+    val `monthly`: RecoverySubscriptionsSubscriptionsItemSubscriptionUsageMonthly? = null,
     val `modelWindows`:
         List<RecoverySubscriptionsSubscriptionsItemSubscriptionUsageModelWindowsItem>? =
         null,
@@ -657,6 +666,14 @@ data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetWee
 )
 
 @Serializable
+data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetMonthly(
+    val `usedPercent`: Double?,
+    val `remainingPercent`: Double?,
+    val `resetAt`: String?,
+    val `windowSeconds`: Double?,
+)
+
+@Serializable
 data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetModelWindowsItem(
     val `usedPercent`: Double?,
     val `remainingPercent`: Double?,
@@ -670,6 +687,8 @@ data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetMod
 data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeReset(
     val `fiveHour`: RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetFiveHour?,
     val `weekly`: RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetWeekly?,
+    val `monthly`: RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetMonthly? =
+        null,
     val `modelWindows`:
         List<RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetModelWindowsItem>? =
         null,
@@ -713,32 +732,47 @@ data class RecoverySubscriptionsSubscriptionsItem(
 )
 
 @Serializable
-enum class RecoverySubscriptionsGrokAccountsItemSubscriptionUsagePeriod {
-    @SerialName("weekly") WEEKLY,
-    @SerialName("monthly") MONTHLY,
-}
-
-@Serializable
-data class RecoverySubscriptionsGrokAccountsItemSubscriptionUsage(
-    val `period`: RecoverySubscriptionsGrokAccountsItemSubscriptionUsagePeriod?,
+data class RecoverySubscriptionsGrokAccountsItemSubscriptionUsageWeekly(
     val `usedPercent`: Double?,
     val `remainingPercent`: Double?,
     val `resetAt`: String?,
-    val `observedAt`: String,
+    val `windowSeconds`: Double?,
 )
 
 @Serializable
-enum class RecoverySubscriptionsGrokAccountsItemSubscriptionUsageBeforeResetPeriod {
-    @SerialName("weekly") WEEKLY,
-    @SerialName("monthly") MONTHLY,
-}
-
-@Serializable
-data class RecoverySubscriptionsGrokAccountsItemSubscriptionUsageBeforeReset(
-    val `period`: RecoverySubscriptionsGrokAccountsItemSubscriptionUsageBeforeResetPeriod?,
+data class RecoverySubscriptionsGrokAccountsItemSubscriptionUsageMonthly(
     val `usedPercent`: Double?,
     val `remainingPercent`: Double?,
     val `resetAt`: String?,
+    val `windowSeconds`: Double?,
+)
+
+@Serializable
+data class RecoverySubscriptionsGrokAccountsItemSubscriptionUsage(
+    val `weekly`: RecoverySubscriptionsGrokAccountsItemSubscriptionUsageWeekly? = null,
+    val `monthly`: RecoverySubscriptionsGrokAccountsItemSubscriptionUsageMonthly? = null,
+)
+
+@Serializable
+data class RecoverySubscriptionsGrokAccountsItemSubscriptionUsageBeforeResetWeekly(
+    val `usedPercent`: Double?,
+    val `remainingPercent`: Double?,
+    val `resetAt`: String?,
+    val `windowSeconds`: Double?,
+)
+
+@Serializable
+data class RecoverySubscriptionsGrokAccountsItemSubscriptionUsageBeforeResetMonthly(
+    val `usedPercent`: Double?,
+    val `remainingPercent`: Double?,
+    val `resetAt`: String?,
+    val `windowSeconds`: Double?,
+)
+
+@Serializable
+data class RecoverySubscriptionsGrokAccountsItemSubscriptionUsageBeforeReset(
+    val `weekly`: RecoverySubscriptionsGrokAccountsItemSubscriptionUsageBeforeResetWeekly? = null,
+    val `monthly`: RecoverySubscriptionsGrokAccountsItemSubscriptionUsageBeforeResetMonthly? = null,
     val `observedAt`: String,
 )
 
@@ -750,6 +784,7 @@ data class RecoverySubscriptionsGrokAccountsItem(
     val `needsReconnect`: Boolean? = null,
     val `planType`: String? = null,
     val `subscriptionUsage`: RecoverySubscriptionsGrokAccountsItemSubscriptionUsage? = null,
+    val `subscriptionUsageCachedAt`: String? = null,
     val `subscriptionUsageBeforeReset`:
         RecoverySubscriptionsGrokAccountsItemSubscriptionUsageBeforeReset? =
         null,

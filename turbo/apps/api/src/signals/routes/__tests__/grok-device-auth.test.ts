@@ -179,6 +179,7 @@ test("grok-device-auth-001 requires opt-in for add and keeps secrets out of the 
         needsReconnect: false,
         planType: null,
         subscriptionUsage: null,
+        subscriptionUsageCachedAt: null,
       },
     ],
   });
@@ -418,6 +419,7 @@ test("grok-device-auth-008 displays the verified subject instead of an unverifie
       needsReconnect: false,
       planType: null,
       subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
     },
   ]);
 });

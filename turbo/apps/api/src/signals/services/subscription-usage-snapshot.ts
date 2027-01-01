@@ -507,7 +507,7 @@ export function applySubscriptionObservation(
         subscriptionUsageCache: {
           ...shared?.subscriptionUsageCache,
           planType: grokUsage.planType,
-          grokUsedPercent: grokUsage.usedPercent,
+          subscriptionUsage: grokUsage.subscriptionUsage,
         },
         subscriptionUsageCachedAt: observedAt,
         subscriptionResetPeriod: grokUsage.period,

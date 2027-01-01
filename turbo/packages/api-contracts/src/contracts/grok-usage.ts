@@ -7,65 +7,71 @@ import {
   enum as zEnum,
   type infer as zInfer,
 } from "zod";
-
-const period = zEnum(["weekly", "monthly"]);
-const percent = number().min(0).max(100);
+import type { ModelProviderResponse } from "./model-providers";
 
 // Grok CLI 2.0.31, user-guide/17-sessions.md. Only the no-session
-// `grok usage --json` result describes the account's included allowance.
+// `grok usage --json` result describes the account's plan allowance.
 export const grokUsageReportSchema = object({
   status: literal("ok"),
   plan: string().trim().min(1).nullish(),
-  period: period.nullish(),
-  usedPercent: percent.nullish(),
+  period: zEnum(["weekly", "monthly"]).nullish(),
+  usedPercent: number().min(0).max(100).nullish(),
   resetsAt: iso
     .datetime({ offset: true })
     .regex(/(?:Z|\+00:00)$/u)
     .nullish(),
 })
+  .refine((report) => {
+    // A percentage alone cannot identify a weekly or monthly window.
+    return (
+      report.plan != null || report.period != null || report.resetsAt != null
+    );
+  })
   .transform((report) => {
+    const period = report.period ?? null;
+    const resetAt = report.resetsAt ? new Date(report.resetsAt) : null;
+    const usedPercent = report.usedPercent ?? null;
+    const window = {
+      usedPercent,
+      remainingPercent: usedPercent === null ? null : 100 - usedPercent,
+      resetAt: resetAt?.toISOString() ?? null,
+      windowSeconds: period === "weekly" ? 7 * 24 * 60 * 60 : null,
+    };
     return {
       planType: report.plan ?? null,
-      period: report.period ?? null,
-      usedPercent: report.usedPercent ?? null,
-      resetAt: report.resetsAt ? new Date(report.resetsAt) : null,
+      period,
+      resetAt,
+      subscriptionUsage: period
+        ? {
+            fiveHour: null,
+            weekly: period === "weekly" ? window : null,
+            ...(period === "monthly" && { monthly: window }),
+          }
+        : null,
     };
-  })
-  .refine((report) => {
-    return Object.values(report).some((value) => {
-      return value !== null;
-    });
   });
 
 export type GrokUsageReport = zInfer<typeof grokUsageReportSchema>;
 
-// A single period can have a known percentage even when its cadence is unknown.
-export const grokUsageWindowSchema = object({
-  period: period.nullable(),
-  usedPercent: percent.nullable(),
-  remainingPercent: percent.nullable(),
-  resetAt: string().nullable(),
-  observedAt: string(),
-});
-
 export function grokUsageAt(
-  observation: {
-    readonly period: string | null;
-    readonly usedPercent: number | null;
-    readonly resetAt: Date | null;
-    readonly observedAt: Date;
-  },
+  usage: ModelProviderResponse["subscriptionUsage"],
+  observedAt: Date | null | undefined,
   nowMs: number,
 ) {
-  const { usedPercent, resetAt, observedAt } = observation;
-  const window = {
-    period: period.safeParse(observation.period).data ?? null,
-    usedPercent,
-    remainingPercent: usedPercent === null ? null : 100 - usedPercent,
-    resetAt: resetAt?.toISOString() ?? null,
-    observedAt: observedAt.toISOString(),
-  };
-  return resetAt && resetAt.getTime() <= nowMs
-    ? { subscriptionUsage: null, subscriptionUsageBeforeReset: window }
-    : { subscriptionUsage: window };
+  const subscriptionUsageCachedAt = observedAt?.toISOString() ?? null;
+  const window = usage?.weekly ?? usage?.monthly;
+  if (!window || !subscriptionUsageCachedAt) {
+    return { subscriptionUsage: null, subscriptionUsageCachedAt };
+  }
+  const current = usage?.weekly ? { weekly: window } : { monthly: window };
+  return window.resetAt && Date.parse(window.resetAt) <= nowMs
+    ? {
+        subscriptionUsage: null,
+        subscriptionUsageCachedAt,
+        subscriptionUsageBeforeReset: {
+          ...current,
+          observedAt: subscriptionUsageCachedAt,
+        },
+      }
+    : { subscriptionUsage: current, subscriptionUsageCachedAt };
 }

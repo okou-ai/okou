@@ -45,18 +45,11 @@ export const readPersonalSubscriptions$ = command(
             isActive: account.isActive,
             needsReconnect: account.needsReconnect,
             planType: shared?.subscriptionUsageCache.planType ?? null,
-            ...(shared?.subscriptionUsageCachedAt
-              ? grokUsageAt(
-                  {
-                    period: shared.subscriptionResetPeriod,
-                    usedPercent:
-                      shared.subscriptionUsageCache.grokUsedPercent ?? null,
-                    resetAt: shared.subscriptionNextResetAt,
-                    observedAt: shared.subscriptionUsageCachedAt,
-                  },
-                  nowMs,
-                )
-              : { subscriptionUsage: null }),
+            ...grokUsageAt(
+              shared?.subscriptionUsageCache.subscriptionUsage,
+              shared?.subscriptionUsageCachedAt,
+              nowMs,
+            ),
           },
         ];
       }),
