@@ -152,6 +152,55 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
     }
 
     @Test
+    fun retryOpensASearchResultBeyondTheVisibleHistory() {
+        val prompt =
+            testHistoryEvent(
+                eventId(1),
+                1,
+                type = "input.prompt",
+                payload = promptPayload("Earlier message"),
+            )
+        val service = TestHistoryService(rowsRead = singlePageRowsRead { prompt })
+        val (model, _) = createIsolatedModel(service, dispatcher = Dispatchers.Main.immediate)
+        val feedback = SnackbarHostState()
+        var anchor by mutableStateOf<SearchMessageAnchor?>(null)
+        var found = false
+        compose.setOkouContent {
+            ConversationRoute(
+                model,
+                CHAT_PERSONAL,
+                EmptyConversationThreadState,
+                feedback = feedback,
+                searchMessageAnchor = anchor,
+                onSearchMessageResolved = { _, resolved ->
+                    found = resolved
+                    anchor = null
+                },
+            )
+        }
+        onIdle { model.open(testConfirmedChat()) }
+        awaitLabel("Earlier message").assertIsDisplayed()
+
+        onIdle {
+            service.rowsRead = { _, _ -> throw httpError(400) }
+            anchor = SearchMessageAnchor(2, null)
+        }
+        awaitLabel(str(R.string.conversation_find_unavailable)).assertIsDisplayed()
+        text("Earlier message").assertIsDisplayed()
+
+        val reply = testHistoryEvent(eventId(2), 2, payload = """{"content":"Matched reply"}""")
+        onIdle {
+            service.rowsRead = { _, cursor ->
+                if (cursor.seqId == 1L) historyPage(reply) else emptyHistoryPage(cursor)
+            }
+        }
+        text(str(UiR.string.recovery_retry)).performClick()
+        waitIdle { found }
+        text("Matched reply").assertIsDisplayed()
+        text(str(R.string.conversation_find_unavailable)).assertDoesNotExist()
+    }
+
+    @Test
     fun pendingAndRejectedLocalMessagesDeduplicateByEventIdAndRetryOnlyWhenInteractive() {
         val localId = eventId(10)
         val service = IsolatedConversationService(initialEvents = emptyList())

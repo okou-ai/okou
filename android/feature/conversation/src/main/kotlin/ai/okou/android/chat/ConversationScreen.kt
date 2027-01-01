@@ -438,19 +438,31 @@ fun ConversationRoute(
                         completion = completion,
                         summarizeRun = summarizeRun,
                     )
-            // Local messages can occupy the timeline before the first transcript arrives.
-            val showLoadRetry =
-                thread != null &&
-                    transcript == null &&
-                    hasContent &&
+            val searchMessage =
+                remember(transcript, searchMessageAnchor) {
+                    searchMessageAnchor?.let { transcript?.searchMessage(it.sequence) }
+                }
+            // A visible timeline can lack the first transcript or the requested search result.
+            val loadFailure =
+                when {
+                    thread == null || !hasContent -> null
+                    transcript == null -> R.string.history_failed
+                    searchMessageAnchor != null && searchMessage == null ->
+                        R.string.conversation_find_unavailable
+                    else -> null
+                }
+            if (
+                loadFailure != null &&
+                    feedback != null &&
                     (state.phase == HistoryPhase.Failed || state.consecutiveReadFailures >= 3)
-            if (showLoadRetry && feedback != null) {
-                var notice by remember(model, threadId) { mutableStateOf<Any?>(Any()) }
+            ) {
+                var notice by
+                    remember(model, threadId, searchMessageAnchor) { mutableStateOf<Any?>(Any()) }
                 notice?.let { shown ->
                     PaneFeedbackRetry(
                         feedback,
                         shown,
-                        stringResource(R.string.history_failed),
+                        stringResource(loadFailure),
                         retry = {
                             // The next read can fail before Compose draws a loading frame.
                             notice = Any()
@@ -461,10 +473,6 @@ fun ConversationRoute(
                 }
             }
             val linkTarget = linkPosition?.destination
-            val searchMessage =
-                remember(transcript, searchMessageAnchor) {
-                    searchMessageAnchor?.let { transcript?.searchMessage(it.sequence) }
-                }
             val requestedSearchTarget =
                 if (searchMessage != null && searchMessageAnchor != null) {
                     key(searchMessageAnchor, searchMessage, inlineImages) {
