@@ -41,7 +41,6 @@ import type {
 import type { ConnectorCredentialReconnectReason } from "@okouai/api-contracts/contracts/connector-schemas";
 import { MODEL_PROVIDER_TYPES } from "../../lib/model-provider-config";
 import { MODEL_PROVIDER_FIREWALL_CONFIGS } from "../../lib/model-provider-firewalls";
-import { modelProviderTypeSchema } from "@okouai/api-contracts/contracts/model-providers";
 import type { SecretConnectorMetadata } from "@okouai/api-contracts/contracts/runners";
 import { refreshConnectorAuthProviderAccessTokenWithMethod } from "@okouai/connectors/auth-providers";
 import { isOAuthProviderHttpError } from "@okouai/connectors/auth-providers/oauth/error";
@@ -426,13 +425,6 @@ function connectorNotConfigured(): ResolveFirewallAuthErrorResult {
   });
 }
 
-function forbiddenModelProviderOwner(): ResolveFirewallAuthErrorResult {
-  return firewallAuthError(403, {
-    message: "Invalid model-provider secret owner",
-    code: "FORBIDDEN",
-  });
-}
-
 function forbiddenTerminalRun(): ResolveFirewallAuthErrorResult {
   return firewallAuthError(403, {
     message: "Agent run is no longer active",
@@ -486,6 +478,13 @@ function negotiatedDataRouterTarget(body: FirewallAuthBody) {
     : null;
 }
 
+function hasConnectorBinding(body: FirewallAuthBody, key: string): boolean {
+  return (
+    Object.hasOwn(body.secretConnectorMap ?? {}, key) ||
+    Object.hasOwn(body.secretConnectorMetadataMap ?? {}, key)
+  );
+}
+
 function isDataRouterSecretRequest(
   body: FirewallAuthBody,
   referenced: ReferencedAuthKeys,
@@ -493,8 +492,7 @@ function isDataRouterSecretRequest(
   return (
     referenced.secrets.has("OKOU_DATA_TOKEN") &&
     body.matchedFirewall === undefined &&
-    !Object.hasOwn(body.secretConnectorMap ?? {}, "OKOU_DATA_TOKEN") &&
-    !Object.hasOwn(body.secretConnectorMetadataMap ?? {}, "OKOU_DATA_TOKEN")
+    !hasConnectorBinding(body, "OKOU_DATA_TOKEN")
   );
 }
 
@@ -566,8 +564,7 @@ function isManagedBuiltInModelFirewallRequest(body: FirewallAuthBody): boolean {
   return (
     referenced.secrets.size === 1 &&
     referenced.secrets.has(managedSecretName) &&
-    !Object.hasOwn(body.secretConnectorMap ?? {}, managedSecretName) &&
-    !Object.hasOwn(body.secretConnectorMetadataMap ?? {}, managedSecretName)
+    !hasConnectorBinding(body, managedSecretName)
   );
 }
 
@@ -821,21 +818,6 @@ const L = logger("webhook:firewall-auth");
 const REFRESH_BUFFER_SECS = 60;
 const DEFAULT_ACCESS_TOKEN_EXPIRES_IN_SECS = 15 * 60;
 const TEMPLATE_RE = /\$\{\{\s*(secrets|vars)\.([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}/g;
-
-function resolveRefreshMetadata(
-  accessSourceKey: string,
-  metadata: SecretConnectorMetadata | undefined,
-): SecretConnectorMetadata {
-  const sourceType =
-    metadata?.sourceType ??
-    (modelProviderTypeSchema.safeParse(accessSourceKey).success
-      ? "model-provider"
-      : "connector");
-  return {
-    sourceType,
-    sourceId: sourceType === "connector" ? metadata?.sourceId : undefined,
-  };
-}
 
 function refreshFailureReasonFromError(
   error: unknown,
@@ -1915,10 +1897,9 @@ function referencedMappedSecretEntries(args: {
     entries.push({
       key,
       accessSourceKey,
-      metadata: resolveRefreshMetadata(
-        accessSourceKey,
-        args.secretConnectorMetadataMap?.[key],
-      ),
+      metadata: args.secretConnectorMetadataMap?.[key] ?? {
+        sourceType: "connector",
+      },
     });
   }
   return entries;
@@ -2145,14 +2126,11 @@ function canResolveMissingAccessSecret(args: {
     args.secretConnectorMap,
     args.key,
   );
-  if (!accessSourceKey) {
-    return false;
-  }
-  const refreshMetadata = resolveRefreshMetadata(
-    accessSourceKey,
-    args.secretConnectorMetadataMap?.[args.key],
-  );
-  if (refreshMetadata.sourceType !== "connector") {
+  if (
+    !accessSourceKey ||
+    args.secretConnectorMetadataMap?.[args.key]?.sourceType ===
+      "platform-secret"
+  ) {
     return false;
   }
   return (
@@ -2162,26 +2140,6 @@ function canResolveMissingAccessSecret(args: {
       connectorAccessBySlug: args.connectorAccessBySlug,
     }) !== undefined
   );
-}
-
-function referencedConnectorSlugs(args: {
-  readonly secretConnectorMap: Record<string, string> | undefined;
-  readonly secretConnectorMetadataMap:
-    Record<string, SecretConnectorMetadata> | undefined;
-  readonly referencedKeys: Set<string>;
-}): readonly string[] {
-  const connectorSlugs = new Set<string>();
-  for (const { accessSourceKey, metadata } of referencedMappedSecretEntries(
-    args,
-  )) {
-    if (
-      metadata.sourceType === "connector" ||
-      metadata.sourceType === "platform-secret"
-    ) {
-      connectorSlugs.add(accessSourceKey);
-    }
-  }
-  return [...connectorSlugs];
 }
 
 function connectorAccessCredentialStatus(
@@ -2219,12 +2177,6 @@ function connectorSlugsWithReconnectRequiredStatus(args: {
     accessSourceKey,
     metadata,
   } of referencedMappedSecretEntries(args)) {
-    if (
-      metadata.sourceType !== "connector" &&
-      metadata.sourceType !== "platform-secret"
-    ) {
-      continue;
-    }
     const connectorAccess = args.connectorAccessBySlug.get(accessSourceKey);
     const isAvailableKey =
       connectorAccess !== undefined &&
@@ -2244,19 +2196,20 @@ function connectorSlugsWithReconnectRequiredStatus(args: {
 
 function firewallAuthReferencedConnectorSlugs(args: {
   readonly body: FirewallAuthBody;
-  readonly referencedSecretKeys: Set<string>;
+  readonly referencedSecretKeys: ReadonlySet<string>;
 }): readonly string[] {
+  const slugs = new Set<string>();
+  for (const key of args.referencedSecretKeys) {
+    const owner = getOwnConnectorOwner(args.body.secretConnectorMap, key);
+    if (owner) {
+      slugs.add(owner);
+    }
+  }
   const matchedConnectorSlug = args.body.matchedFirewall?.connectorSlug;
-  return [
-    ...new Set([
-      ...referencedConnectorSlugs({
-        secretConnectorMap: args.body.secretConnectorMap,
-        secretConnectorMetadataMap: args.body.secretConnectorMetadataMap,
-        referencedKeys: args.referencedSecretKeys,
-      }),
-      ...(matchedConnectorSlug === undefined ? [] : [matchedConnectorSlug]),
-    ]),
-  ];
+  if (matchedConnectorSlug !== undefined) {
+    slugs.add(matchedConnectorSlug);
+  }
+  return [...slugs];
 }
 
 function builtinConnectorAccountRequestsForMetadata(args: {
@@ -2264,21 +2217,19 @@ function builtinConnectorAccountRequestsForMetadata(args: {
   readonly metadataByAccessSource: ReadonlyMap<string, SecretConnectorMetadata>;
 }): readonly ConnectorAccountResolutionRequest[] {
   return args.connectorSlugs.flatMap((connectorSlug) => {
-    const metadata = resolveRefreshMetadata(
-      connectorSlug,
-      args.metadataByAccessSource.get(connectorSlug),
-    );
-    return metadata.sourceId === undefined
-      ? []
-      : [
-          {
-            target: { kind: "builtin" as const, connectorSlug },
-            selection: {
-              kind: "exact" as const,
-              sourceId: metadata.sourceId,
-            },
-          },
-        ];
+    const metadata = args.metadataByAccessSource.get(connectorSlug);
+    if (
+      metadata?.sourceType !== "connector" ||
+      metadata.sourceId === undefined
+    ) {
+      return [];
+    }
+    return [
+      {
+        target: { kind: "builtin" as const, connectorSlug },
+        selection: { kind: "exact" as const, sourceId: metadata.sourceId },
+      },
+    ];
   });
 }
 
@@ -2315,10 +2266,7 @@ function builtinConnectorAccountRequestsForFirewall(args: {
   readonly body: FirewallAuthBody;
   readonly referencedSecretKeys: ReadonlySet<string>;
 }): readonly ConnectorAccountResolutionRequest[] {
-  return firewallAuthReferencedConnectorSlugs({
-    body: args.body,
-    referencedSecretKeys: new Set(args.referencedSecretKeys),
-  }).flatMap((connectorSlug) => {
+  return firewallAuthReferencedConnectorSlugs(args).flatMap((connectorSlug) => {
     const sourceIds = builtinConnectorSourceIdsForFirewall({
       ...args,
       connectorSlug,
@@ -2549,9 +2497,6 @@ const prepareFirewallAuthResolutionContext$ = command(
         secretConnectorMetadataMap: body.secretConnectorMetadataMap,
         referencedKeys: referenced.secrets,
       }).some(({ key, accessSourceKey, metadata }) => {
-        if (metadata.sourceType === "model-provider") {
-          return true;
-        }
         const connectorAccess = connectorAccessBySlug.get(accessSourceKey);
         if (!connectorAccess) {
           return true;
@@ -2813,11 +2758,9 @@ const prepareNonCustomFirewallSecrets$ = command(
     if (
       referenced.secrets.has(managedSecretName) &&
       body.matchedFirewall === undefined &&
-      !Object.hasOwn(body.secretConnectorMap ?? {}, managedSecretName) &&
-      !Object.hasOwn(body.secretConnectorMetadataMap ?? {}, managedSecretName)
+      !hasConnectorBinding(body, managedSecretName)
     ) {
-      // The host requests a name; only the authenticated Run selects the key.
-      // Mapped account/connector names keep their own credential authority.
+      // Only the authenticated Run selects the managed key.
       const [key] = await db
         .select({ apiKey: builtInModelKeys.apiKey })
         .from(activeAgentRuns)
@@ -4398,10 +4341,7 @@ function matchedConnectorSourceConflicts(args: {
   readonly body: FirewallAuthBody;
   readonly referencedSecretKeys: ReadonlySet<string>;
 }): boolean {
-  return firewallAuthReferencedConnectorSlugs({
-    body: args.body,
-    referencedSecretKeys: new Set(args.referencedSecretKeys),
-  }).some((connectorSlug) => {
+  return firewallAuthReferencedConnectorSlugs(args).some((connectorSlug) => {
     return (
       builtinConnectorSourceIdsForFirewall({
         ...args,
@@ -4431,38 +4371,6 @@ function rejectInvalidFirewallAuthRequest(
     return badRequestMessage(
       "Matched connector source does not match secret metadata",
     );
-  }
-  return null;
-}
-
-// Only the Run selects the subscription. Reject conflicting routing metadata
-// when the host supplies it.
-function rejectConflictingSubscriptionMappings(
-  body: FirewallAuthBody,
-  keys: ReadonlySet<string>,
-  userId: string,
-  provider: StoredAccountType,
-  accountId: string,
-): ResolveFirewallAuthErrorResult | null {
-  for (const key of keys) {
-    const owner = body.secretConnectorMap?.[key];
-    if (owner !== undefined && owner !== provider) {
-      return connectorNotConfigured();
-    }
-    const metadata = body.secretConnectorMetadataMap?.[key];
-    if (!metadata) {
-      continue;
-    }
-    if (metadata.sourceUserId !== userId || !metadata.sourceId) {
-      return forbiddenModelProviderOwner();
-    }
-    if (
-      metadata.sourceType !== "model-provider" ||
-      metadata.sourceId !== accountId ||
-      (metadata.metadataKey !== undefined && metadata.metadataKey !== provider)
-    ) {
-      return connectorNotConfigured();
-    }
   }
   return null;
 }
@@ -4516,6 +4424,9 @@ const prepareFirewallAuthRequest$ = command(
         run.modelProviderCredentialScope !== "member" ||
         !run.modelProviderId ||
         body.matchedFirewall !== undefined ||
+        [...referenced.secrets].some((key) => {
+          return hasConnectorBinding(body, key);
+        }) ||
         !isDeepStrictEqual(
           body.authHeaders,
           runSubscriptionHeaders(provider),
@@ -4526,16 +4437,6 @@ const prepareFirewallAuthRequest$ = command(
         body.mcpRequest !== undefined
       ) {
         return { ok: false, response: connectorNotConfigured() };
-      }
-      const conflict = rejectConflictingSubscriptionMappings(
-        body,
-        referenced.secrets,
-        auth.userId,
-        provider,
-        run.modelProviderId,
-      );
-      if (conflict) {
-        return { ok: false, response: conflict };
       }
       preparation = {
         ok: true,

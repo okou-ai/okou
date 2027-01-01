@@ -68,25 +68,24 @@ async fn account_binding_replaces_credential_alias_sources_for_its_connector() {
     let aliases = HashMap::from([
         ("SLACK_TOKEN".to_string(), "slack".to_string()),
         ("SLACK_LEGACY_TOKEN".to_string(), "slack".to_string()),
+        ("SLACK_CLIENT_SECRET".to_string(), "slack".to_string()),
         ("GITHUB_TOKEN".to_string(), "github".to_string()),
     ]);
     let metadata = HashMap::from([
         (
             "SLACK_TOKEN".into(),
-            SecretConnectorMetadata {
-                source_type: "connector".into(),
-                source_user_id: Some("member".into()),
+            SecretConnectorMetadata::Connector {
                 source_id: Some(source_a.into()),
-                metadata_key: Some("accessToken".into()),
             },
         ),
         (
+            "SLACK_CLIENT_SECRET".into(),
+            SecretConnectorMetadata::PlatformSecret,
+        ),
+        (
             "GITHUB_TOKEN".into(),
-            SecretConnectorMetadata {
-                source_type: "connector".into(),
-                source_user_id: Some("member".into()),
+            SecretConnectorMetadata::Connector {
                 source_id: Some(source_a.into()),
-                metadata_key: None,
             },
         ),
     ]);
@@ -132,9 +131,11 @@ async fn account_binding_replaces_credential_alias_sources_for_its_connector() {
     let updated = &sandbox["secretConnectorMetadataMap"];
     assert_eq!(
         updated["SLACK_TOKEN"],
-        serde_json::json!({
-            "sourceType": "connector", "sourceUserId": "member", "sourceId": source_b, "metadataKey": "accessToken"
-        })
+        serde_json::json!({"sourceType": "connector", "sourceId": source_b})
+    );
+    assert_eq!(
+        updated["SLACK_CLIENT_SECRET"],
+        serde_json::json!({"sourceType": "platform-secret"})
     );
     assert_eq!(
         updated["SLACK_LEGACY_TOKEN"],

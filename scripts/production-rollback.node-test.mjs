@@ -89,7 +89,7 @@ echo '{"assets":[{"name":"runner-v2.0.0-x86_64-linux"}]}'
   reject(resolve(current), /Cannot read the api-runner rollback floor/);
   writeFileSync(pairPolicy, pair + "\n");
   git("add", pairPolicy);
-  git("commit", "-qm", "require Run-bound subscription readers");
+  git("commit", "-qm", "set the API and Runner release minimum");
   reject(resolve(floor), /API target predates the api-runner rollback floor/);
   reject(
     resolve(staleRunner),

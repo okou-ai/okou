@@ -404,11 +404,10 @@ async def fetch_firewall_headers(
 ) -> FirewallAuthSuccess:
     """Resolve application or network credentials with host-only authority.
 
-    request.secret_connector_map maps firewall auth secret env aliases (the
-    `NAME` in `${{ secrets.NAME }}`) to the connector or provider owner that
-    can refresh/resolve access. request.secret_connector_metadata_map uses the
-    same keys to add source details when the owner alone is not enough to
-    locate access storage.
+    request.secret_connector_map maps firewall secret aliases to connector
+    slugs. request.secret_connector_metadata_map uses the same aliases to
+    identify a connector account or platform secret. The API resolves
+    subscription credentials from the authenticated Run.
 
     When request.secret_connector_map is provided, the auth endpoint can refresh
     expired access tokens and returns an expiresAt timestamp for TTL caching.

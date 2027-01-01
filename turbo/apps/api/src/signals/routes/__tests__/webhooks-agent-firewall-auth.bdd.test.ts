@@ -1856,6 +1856,7 @@ describe("FW-6: Test OAuth token resolution", () => {
       } as const;
       const directAuth = (slug: keyof typeof definitions, api = 0) => {
         const [name, defaultBase] = definitions[slug];
+        const source = execution.secretConnectorMetadataMap?.[name];
         const base = [
           defaultBase,
           "https://www.googleapis.com/upload/drive",
@@ -1870,7 +1871,10 @@ describe("FW-6: Test OAuth token resolution", () => {
             matchedFirewall: {
               name: slug,
               connectorSlug: slug,
-              sourceId: execution.secretConnectorMetadataMap?.[name]?.sourceId,
+              sourceId:
+                source?.sourceType === "connector"
+                  ? source.sourceId
+                  : undefined,
               apiId: slug + ":" + api,
               base,
               routingVariables: {},
@@ -2035,35 +2039,15 @@ describe("FW-9: Codex model provider firewall", () => {
     "ChatGPT-Account-ID": secretTemplate("CHATGPT_ACCOUNT_ID"),
   };
 
-  function tokenBody(sourceUserId: string, sourceId?: string) {
-    const metadata = {
-      sourceType: "model-provider" as const,
-      sourceUserId,
-      sourceId,
-      metadataKey: "codex-oauth-token",
-    };
-    return {
-      authHeaders: codexHeaders,
-      secretConnectorMap: {
-        CHATGPT_ACCESS_TOKEN: "codex-oauth-token",
-        CHATGPT_ACCOUNT_ID: "codex-oauth-token",
-      },
-      secretConnectorMetadataMap: {
-        CHATGPT_ACCESS_TOKEN: metadata,
-        CHATGPT_ACCOUNT_ID: metadata,
-      },
-    };
-  }
-
-  it("webhooks-agent-firewall-auth.bdd-076 denies Codex credentials to a Claude run even with the same owner's valid mapping", async () => {
+  it("webhooks-agent-firewall-auth.bdd-076 denies the owner's Codex credentials to a Claude Run", async () => {
     const harness = await subscriptionHarness();
     const { execution } = await harness.launchRun("Run Claude", CLAUDE_MODEL);
-    const account = await connectExpiredCodex(harness.actor, "other-provider");
+    await connectExpiredCodex(harness.actor, "other-provider");
     for (const forceRefresh of [false, true]) {
       const result = await accept(
         firewallAuthApi.firewallAuth({
           headers: bearerHeaders(execution.firewallToken),
-          body: { ...tokenBody(harness.actor.userId, account), forceRefresh },
+          body: { authHeaders: codexHeaders, forceRefresh },
         }),
         [424],
       );
@@ -2135,34 +2119,37 @@ describe("FW-9: Codex model provider firewall", () => {
   );
 
   it(
-    "webhooks-agent-firewall-auth.bdd-062 rejects foreign and incomplete Codex sources and unknown aliases",
+    "webhooks-agent-firewall-auth.bdd-062 rejects incomplete Codex templates and connector claims on subscription aliases",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const harness = await subscriptionHarness();
-      const actor = harness.actor;
-      const providerId = await connectExpiredCodex(actor, "pinned");
+      await connectExpiredCodex(harness.actor, "pinned");
+      const connectionId = await harness.connectTestOAuth({
+        accessToken: "connector-access",
+        refreshToken: "connector-refresh",
+        expiresIn: 3600,
+      });
       const { execution } = await harness.launchRun("Use Codex", "gpt-6-luna");
       const headers = bearerHeaders(execution.firewallToken);
-      const crossUser = await accept(
+      const connector = testOAuthFirewallBody(connectionId);
+      const resolved = await accept(
         firewallAuthApi.firewallAuth({
           headers,
-          body: tokenBody(bdd.user().userId, providerId),
+          body: { ...connector, authHeaders: codexHeaders },
         }),
-        [403],
+        [200],
       );
-      expect(crossUser.body).not.toHaveProperty("headers");
+      expect(resolved.body.headers["ChatGPT-Account-ID"]).toBe(
+        "codex-account-pinned",
+      );
 
-      const mapped = tokenBody(actor.userId, providerId);
-      const metadata = mapped.secretConnectorMetadataMap.CHATGPT_ACCESS_TOKEN;
       const invalidBodies: Parameters<
         typeof firewallAuthApi.firewallAuth
       >[0]["body"][] = [
         {
-          ...mapped,
           authHeaders: { Authorization: codexHeaders.Authorization },
         },
         {
-          ...mapped,
           authHeaders: {
             ...codexHeaders,
             "ChatGPT-Account-ID": secretTemplate("CLAUDE_CODE_OAUTH_TOKEN"),
@@ -2172,35 +2159,32 @@ describe("FW-9: Codex model provider firewall", () => {
           authHeaders: {
             Authorization: `Bearer ${secretTemplate("CHATGPT_REFRESH_TOKEN")}`,
           },
-          secretConnectorMap: { CHATGPT_REFRESH_TOKEN: "codex-oauth-token" },
-          secretConnectorMetadataMap: { CHATGPT_REFRESH_TOKEN: metadata },
+        },
+        {
+          authHeaders: codexHeaders,
+          secretConnectorMap: { CHATGPT_ACCESS_TOKEN: "test-oauth" },
         },
         {
           authHeaders: codexHeaders,
           secretConnectorMetadataMap: {
-            CHATGPT_ACCOUNT_ID: { ...metadata, sourceId: randomUUID() },
+            CHATGPT_ACCOUNT_ID:
+              connector.secretConnectorMetadataMap.TEST_OAUTH_TOKEN,
           },
         },
       ];
       for (const body of invalidBodies) {
-        const denied = await accept(
-          firewallAuthApi.firewallAuth({ headers, body }),
-          [424],
-        );
-        expect(denied.body.error.code).toBe("CONNECTOR_NOT_CONFIGURED");
+        for (const forceRefresh of [false, true]) {
+          const denied = await accept(
+            firewallAuthApi.firewallAuth({
+              headers,
+              body: { ...body, forceRefresh },
+            }),
+            [424],
+          );
+          expect(denied.body.error.code).toBe("CONNECTOR_NOT_CONFIGURED");
+          expect(denied.body).not.toHaveProperty("headers");
+        }
       }
-
-      const missingAccount = await accept(
-        firewallAuthApi.firewallAuth({
-          headers,
-          body: tokenBody(actor.userId),
-        }),
-        [403],
-      );
-      expect(missingAccount.body).toMatchObject({
-        error: { code: "FORBIDDEN" },
-      });
-      expect(missingAccount.body).not.toHaveProperty("headers");
     },
   );
 
@@ -2270,17 +2254,11 @@ describe("FW-9: Codex model provider firewall", () => {
         actor,
         healthyAccountId,
       );
-      const mismatched = tokenBody(actor.userId, healthyAccountId);
-      for (const forceRefresh of [false, true]) {
-        const denied = await fw.requestFirewallAuth(
-          headers,
-          { ...mismatched, forceRefresh },
-          [424],
-        );
-        expect(denied.body).toMatchObject({
-          error: { code: "CONNECTOR_NOT_CONFIGURED" },
-        });
-      }
+      const body = { authHeaders: codexHeaders };
+      const pinned = await fw.requestFirewallAuth(headers, body, [200]);
+      expect(pinned.body).toMatchObject({
+        headers: { "ChatGPT-Account-ID": "expired-account" },
+      });
       let refreshCalls = 0;
       server.use(
         codexRefreshHandler([expiredRefreshToken], () => {
@@ -2305,9 +2283,12 @@ describe("FW-9: Codex model provider firewall", () => {
       );
       expect(refreshCalls).toBe(1);
 
-      const body = { authHeaders: codexHeaders };
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        const failed = await fw.requestFirewallAuth(headers, body, [502]);
+      for (const forceRefresh of [false, true]) {
+        const failed = await fw.requestFirewallAuth(
+          headers,
+          { ...body, forceRefresh },
+          [502],
+        );
         expect(failed.body).toMatchObject({
           error: {
             code: "TOKEN_REFRESH_FAILED",
@@ -2394,7 +2375,7 @@ describe("FW-9: Codex model provider firewall", () => {
         "gpt-6-luna",
       );
       const headers = bearerHeaders(launched.execution.firewallToken);
-      const body = tokenBody(harness.actor.userId, providerId);
+      const body = { authHeaders: codexHeaders };
 
       await support.deletePersonalModelProviderAccount(
         harness.actor,

@@ -654,16 +654,11 @@ fn apply_connector_runtime_update(
                         if owner != connector_slug {
                             continue;
                         }
-                        let source = metadata.entry(alias.clone()).or_insert_with(|| {
-                            SecretConnectorMetadata {
-                                source_type: "connector".to_string(),
-                                source_user_id: None,
-                                source_id: None,
-                                metadata_key: None,
-                            }
-                        });
-                        if source.source_type == "connector" {
-                            source.source_id = Some(binding.connection_id.clone());
+                        let source = metadata
+                            .entry(alias.clone())
+                            .or_insert(SecretConnectorMetadata::Connector { source_id: None });
+                        if let SecretConnectorMetadata::Connector { source_id } = source {
+                            *source_id = Some(binding.connection_id.clone());
                         }
                     }
                 }
