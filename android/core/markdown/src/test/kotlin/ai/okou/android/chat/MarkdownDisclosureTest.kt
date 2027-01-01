@@ -87,6 +87,13 @@ class MarkdownDisclosureImageTest {
                 "[Docs](guide \"</summary>\n</details>\nmore\")",
                 "[Docs](guide (</summary>\n</details>\nmore))",
                 "![Icon](</summary>)",
+                "[Read </summary> here](guide)",
+                "![Icon </summary>](icon.png)",
+                "[Docs </summary> `]` more](guide)",
+                "[Docs </summary> [term]](guide)",
+                "[Read </summary>\n</details>\nmore](guide)",
+                "\n\n[guide]: docs \"</summary>\n</details>\nmore\"",
+                "\n\n[guide]: docs\n  \"</summary>\n</details>\nmore\"",
                 "<!-- </summary> -->",
                 "<i title=\"</summary>\">Note</i>",
                 "<!--\n</details>\n-->",
@@ -393,11 +400,17 @@ class MarkdownDisclosureImageTest {
 
 class MarkdownDisclosureTest {
     @Test
-    fun aLinkTitleCannotSupplyAMissingSummaryEnd() {
+    fun aMarkdownLinkCannotSupplyAMissingSummaryEnd() {
         val next = "<details><summary>Next</summary>Done</details>"
-        for (prefix in listOf("", "\n  ")) {
-            val link = "[Docs](https://example.org \"</summary>\")"
-            val source = "<details><summary>$prefix$link\nVisible\n</details>\n$next"
+        for (link in
+            listOf(
+                "[Docs](https://example.org \"</summary>\")",
+                "\n  [Docs](https://example.org \"</summary>\")",
+                "[</summary>](guide)",
+                "![Icon </summary>](icon.png)",
+                "Title\n\n[guide]: docs \"</summary>\n</details>\nmore\"",
+            )) {
+            val source = "<details><summary>$link\nVisible\n</details>\n$next"
             val blocks = markdownBlocks(source, foldSections = true, interactiveLinks = true)
             val buttons =
                 blocks.filterIsInstance<MarkdownBlock.Paragraph>().filter { it.disclosure != null }
@@ -417,6 +430,7 @@ class MarkdownDisclosureTest {
                 "<?xml",
                 "<!--",
                 "<![CDATA[",
+                "[Open",
                 "[Docs](guide",
                 "[Docs](guide \"unfinished",
             )) {

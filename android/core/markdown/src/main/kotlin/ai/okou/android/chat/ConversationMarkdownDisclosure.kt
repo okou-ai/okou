@@ -63,7 +63,14 @@ private val summaryStart = Regex("""<summary[ \t]*>""", RegexOption.IGNORE_CASE)
 private val blankLine = Regex("""^[ \t]*$""", RegexOption.MULTILINE)
 private val linkTitleStart = Regex("""\s["'(]""")
 private val linkEnd = Regex("""\s*\)""")
-private val htmlEndOrBlank = Regex("""-->|\]\]>|\?>|${blankLine.pattern}""", RegexOption.MULTILINE)
+private val definitionEnd = Regex("""[ \t]*$""", RegexOption.MULTILINE)
+// Do not let an independent [label](url) keep an earlier unfinished label open.
+// Other possible endings are only hints. CommonMark decides which ones are links.
+private val inlineEndOrBlank =
+    Regex(
+        """-->|\]\]>|\?>|(?<!\\)\[[^\[\]\\<>`\r\n]*\][(:]|\][(:]|${blankLine.pattern}""",
+        RegexOption.MULTILINE,
+    )
 
 // A bare opening tag in a literal block cannot start a section without a summary.
 private val paragraphBreak =
@@ -95,8 +102,8 @@ internal class DisclosureBoundaries(private val source: String) {
     private val confirmed = mutableSetOf<Int>()
     private val splits = mutableListOf<Int>()
     private val summaries = mutableMapOf<Int, SummaryHeader>()
-    private var htmlParagraph = IntRange.EMPTY
-    private val htmlEnds = mutableMapOf<String, Int>()
+    private var inlineParagraph = IntRange.EMPTY
+    private val inlineEnds = mutableMapOf<String, Int>()
     // A rejected opener can disappear on replay. Keep the exact lines where
     // CommonMark found code in the title, even if HTML now starts earlier.
     private val titleCodeLines = mutableSetOf<Int>()
@@ -165,6 +172,8 @@ internal class DisclosureBoundaries(private val source: String) {
     // A destination cannot span a line break. In a multiline link title, the first
     // unescaped delimiter must close the link. A later link has its own delimiters.
     fun canFinishLinkTitle(text: String, end: Int): Boolean {
+        val definition = "]:" in text
+        if (!definition && "](" !in text) return false
         val openers = linkTitleStart.findAll(text).map { it.value.last() }.distinct()
         return openers.any { opener ->
             val delimiters = if (opener == '(') charArrayOf('(', ')') else charArrayOf(opener)
@@ -172,26 +181,30 @@ internal class DisclosureBoundaries(private val source: String) {
             while (next >= 0 && source.isEscaped(next)) {
                 next = source.indexOfAny(delimiters, next + 1)
             }
-            next >= 0 && source[next] != '(' && linkEnd.matchesAt(source, next + 1)
+            next >= 0 &&
+                source[next] != '(' &&
+                (linkEnd.matchesAt(source, next + 1) ||
+                    definition && definitionEnd.matchesAt(source, next + 1))
         }
     }
 
     // A missing terminator is common in a partial reply. Scan the rest of this
     // paragraph once, even when several sections contain the same opener.
-    fun hasHtmlEnd(from: Int, token: String): Boolean {
-        if (from !in htmlParagraph) {
-            htmlEnds.clear()
+    fun hasInlineEnd(from: Int, token: String): Boolean {
+        if (from !in inlineParagraph) {
+            inlineEnds.clear()
             var end = source.length
-            for (match in htmlEndOrBlank.findAll(source, from)) {
+            for (match in inlineEndOrBlank.findAll(source, from)) {
                 if (match.value.isBlank()) {
                     end = match.range.first
                     break
                 }
-                htmlEnds[match.value] = match.range.first
+                if (match.value.startsWith('[')) continue
+                inlineEnds[match.value] = match.range.first
             }
-            htmlParagraph = from until end
+            inlineParagraph = from until end
         }
-        return (htmlEnds[token] ?: -1) >= from
+        return (inlineEnds[token] ?: -1) >= from
     }
 
     // Only an inline code span crossing the end of a compact section can borrow

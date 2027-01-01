@@ -7,7 +7,10 @@ import org.commonmark.node.CustomNode
 import org.commonmark.node.FencedCodeBlock
 import org.commonmark.node.Heading
 import org.commonmark.node.HtmlInline
+import org.commonmark.node.Image
 import org.commonmark.node.IndentedCodeBlock
+import org.commonmark.node.Link
+import org.commonmark.node.LinkReferenceDefinition
 import org.commonmark.node.ListBlock
 import org.commonmark.node.Node
 import org.commonmark.node.SourceSpan
@@ -35,6 +38,8 @@ internal class SummaryHeader(val end: Int, private val content: IntRange? = null
 private val summaryEnd = Regex("""</summary[ \t]*>""", RegexOption.IGNORE_CASE)
 private const val SummaryTagPattern = """(/?)([A-Za-z]+)[ \t]*>"""
 private val summaryPart = Regex("""<$SummaryTagPattern|[^<\r\n]+|\r\n?|\n""")
+// A complete plain label such as [Android] needs no more input.
+private val linkStart = Regex("""\][(:]|\[(?![^\[\]\\]*\])""")
 private val requiresLookahead = Regex("""`|\]:|<(?!$SummaryTagPattern)""")
 
 // Only a real <code> or <kbd> inline tag changes how a backtick is read. A span
@@ -75,10 +80,14 @@ private val titleBlocks =
         IndentedCodeBlock::class.java,
     )
 
-private class SummaryMarkers(private val content: Int, private val canContinue: (Text) -> Boolean) :
-    AbstractVisitor() {
+private class SummaryMarkers(
+    private val content: Int,
+    private val source: String,
+    private val canContinue: (Text) -> Boolean,
+) : AbstractVisitor() {
     var wrapper: HtmlInline? = null
     var containerEnd: Int? = null
+    var possibleLink = false
     var lastHtmlLine = -1
     val codeSpans = mutableListOf<Code>()
     val blocks = mutableListOf<Int>()
@@ -94,7 +103,23 @@ private class SummaryMarkers(private val content: Int, private val canContinue: 
     }
 
     override fun visit(node: Text) {
-        if (wrapper == null && !unfinishedInline) unfinishedInline = canContinue(node)
+        if (wrapper != null || unfinishedInline) return
+        if (!possibleLink && ('[' in node.literal || ']' in node.literal)) {
+            possibleLink =
+                node.sourceSpans.any {
+                    linkStart.containsMatchIn(source.subSequence(it.inputRange))
+                }
+        }
+        unfinishedInline = canContinue(node)
+    }
+
+    // Inline HTML in a link label or image description is part of the example.
+    override fun visit(node: Link) = Unit
+
+    override fun visit(node: Image) = Unit
+
+    override fun visit(node: LinkReferenceDefinition) {
+        if (wrapper == null && node.title == null) possibleLink = true
     }
 
     override fun visit(node: Code) {
@@ -127,7 +152,7 @@ internal class SummaryReader(
         val title = source.subSequence(content, limit)
         if (requiresLookahead.containsMatchIn(title)) return null
         val end = close.range.last + 1
-        if ('\n' !in title && '\r' !in title && "](" !in title)
+        if ('\n' !in title && '\r' !in title && !linkStart.containsMatchIn(title))
             return SummaryHeader(end, content until limit)
         return read(start, source.substring(start, end), truncated = true)
     }
@@ -166,36 +191,34 @@ internal class SummaryReader(
             val end = boundaries.compactTitleEnd(text, code.sourceSpans, containers) ?: continue
             return parseMarkers(text.substring(0, end), start)
         }
-        return markers.takeUnless { truncated && it.needsMoreInput }
+        if (!truncated) return markers
+        if (markers.needsMoreInput) return null
+        if (!markers.possibleLink || markers.wrapper == null) return markers
+        val end = start + text.length
+        if (text.endsWith('>') || boundaries.canFinishLinkTitle(text, end)) return null
+        if (boundaries.hasInlineEnd(end, "](") || boundaries.hasInlineEnd(end, "]:")) return null
+        return markers
     }
 
-    private fun String.canContinue(offset: Int, end: Int, link: Lazy<Boolean>): Boolean {
+    private fun String.canContinue(offset: Int, end: Int): Boolean {
         val marker = this[offset]
-        if ((marker != '<' && marker != '`' && marker != ']') || isEscaped(offset)) return false
+        if ((marker != '<' && marker != '`') || isEscaped(offset)) return false
         return when {
             marker == '`' -> true
-            marker == ']' -> startsWith("](", offset) && link.value
-            startsWith("<!--", offset) -> boundaries.hasHtmlEnd(end, "-->")
-            startsWith("<![CDATA[", offset) -> boundaries.hasHtmlEnd(end, "]]>")
-            startsWith("<?", offset) -> boundaries.hasHtmlEnd(end, "?>")
+            startsWith("<!--", offset) -> boundaries.hasInlineEnd(end, "-->")
+            startsWith("<![CDATA[", offset) -> boundaries.hasInlineEnd(end, "]]>")
+            startsWith("<?", offset) -> boundaries.hasInlineEnd(end, "?>")
             else -> endsInQuotedHtmlAttribute(offset)
         }
     }
 
     private fun parseMarkers(text: String, start: Int, truncated: Boolean = false): SummaryMarkers {
-        // CommonMark consumes ]( for a complete link. If it remains text, a link
-        // can still span the candidate </summary> or a subsequent section boundary.
-        val end = start + text.length
-        val link =
-            lazy(LazyThreadSafetyMode.NONE) {
-                text.endsWith('>') || boundaries.canFinishLinkTitle(text, end)
-            }
         // Check the source spans because CommonMark decodes escapes and entities in Text.
         val markers =
-            SummaryMarkers(content - start) { node ->
+            SummaryMarkers(content - start, text) { node ->
                 truncated &&
                     node.sourceSpans.any { span ->
-                        span.inputRange.any { text.canContinue(it, end, link) }
+                        span.inputRange.any { text.canContinue(it, start + text.length) }
                     }
             }
         val parser =
