@@ -233,6 +233,46 @@ class ApprovalReadTest {
     }
 
     @Test
+    fun losingAccessRetiresTheSelectionAndThePreviouslyReviewedDecision() = runTest {
+        val recheck = SuspendGate()
+        var checkingAccess = false
+        withMockApiTransport(
+            tokens =
+                WorkspaceTokenProvider {
+                    if (checkingAccess) recheck.hold()
+                    "token"
+                },
+        ) { server, transport ->
+            server.enqueueJson(view())
+            server.enqueue("{}".toJsonResponse(403))
+            repeat(3) { server.enqueue("{}".toJsonResponse(503)) }
+            server.enqueueJson(view())
+            val card = model(transport).mount()
+            card.selectDuration(card.awaitView(), "24h")
+            val prior = card.current
+            assertEquals("24h", prior.duration)
+            card.refresh()
+            val lost = card.state.first { it.error == ApprovalError.Unavailable }
+            assertNull(lost.view)
+            checkingAccess = true
+            card.refresh()
+            completeOnExit(recheck.release) {
+                recheck.started.await()
+                assertEquals(ApprovalError.Unavailable, card.current.error)
+            }
+            joinFixtureJobs(coroutineContext.job.children.toList())
+            assertEquals(ApprovalError.Unavailable, card.current.error)
+            assertNull(card.current.view)
+            assertFalse(card.decide(prior, allow = false))
+            card.refresh()
+            assertEquals("1h", card.awaitView().duration)
+            assertFalse(card.decide(prior, allow = false))
+            repeat(6) { server.requireRequest("GET", readPath) }
+            assertEquals(6, server.requestCount)
+        }
+    }
+
+    @Test
     fun sessionFailureClearsDetailsAndReturnsControlToTheWorkspace() = runTest {
         withMockApiTransport { server, transport ->
             server.enqueueJson(view())
@@ -657,6 +697,48 @@ class ApprovalModelTest {
     }
 
     @Test
+    fun manualStatusCheckKeepsInputLockedUntilTheNewerDecisionArrives() = runTest {
+        val stale = RequestBarrier()
+        val latest = RequestBarrier()
+        val dispatcher = uncertainDecision { attempt ->
+            when (attempt) {
+                in 1..3 -> errorResponse("UNAVAILABLE", "Later", 503)
+                4 -> {
+                    stale.hold()
+                    view().toJsonResponse()
+                }
+                else -> {
+                    latest.hold()
+                    view(status = "denied").toJsonResponse()
+                }
+            }
+        }
+        withMockApiTransport(dispatcher = dispatcher) { server, transport ->
+            val owner = model(transport)
+            val card = owner.mount()
+            val sheet = owner.mount()
+            assertFalse(sheet.decide(sheet.awaitView(), allow = false))
+            assertEquals(ApprovalError.StatusUnknown, sheet.current.error)
+            sheet.refresh()
+            stale.run {
+                stale.await()
+                repeat(2) { owner.onChatChanges(ChatChanges(detailThreads = setOf(thread))) }
+            }
+            latest.run {
+                latest.await()
+                assertEquals(ApprovalError.StatusUnknown, card.current.error)
+                assertNull(sheet.current.pending)
+                assertFalse(sheet.decide(sheet.current, allow = false))
+            }
+            assertEquals(ChatActionViewStatus.DENIED, card.awaitView().view?.status)
+            server.requireRequest("GET", readPath)
+            server.requireRequest("POST", writePath)
+            repeat(5) { server.requireRequest("GET", readPath) }
+            assertEquals(7, server.requestCount)
+        }
+    }
+
+    @Test
     fun returningDuringAnUncertainDecisionWaitsForReadbackBeforeAcceptingInput() = runTest {
         val post = RequestBarrier()
         val checkStatus = RequestBarrier()
@@ -767,46 +849,6 @@ class ApprovalModelTest {
             }
             assertTrue(decision.await())
             assertEquals(5, server.requestCount)
-        }
-    }
-
-    @Test
-    fun losingAccessRetiresTheSelectionAndThePreviouslyReviewedDecision() = runTest {
-        val recheck = SuspendGate()
-        var checkingAccess = false
-        withMockApiTransport(
-            tokens =
-                WorkspaceTokenProvider {
-                    if (checkingAccess) recheck.hold()
-                    "token"
-                },
-        ) { server, transport ->
-            server.enqueueJson(view())
-            server.enqueue("{}".toJsonResponse(403))
-            repeat(3) { server.enqueue("{}".toJsonResponse(503)) }
-            server.enqueueJson(view())
-            val card = model(transport).mount()
-            card.selectDuration(card.awaitView(), "24h")
-            val prior = card.current
-            assertEquals("24h", prior.duration)
-            card.refresh()
-            val lost = card.state.first { it.error == ApprovalError.Unavailable }
-            assertNull(lost.view)
-            checkingAccess = true
-            card.refresh()
-            completeOnExit(recheck.release) {
-                recheck.started.await()
-                assertEquals(ApprovalError.Unavailable, card.current.error)
-            }
-            joinFixtureJobs(coroutineContext.job.children.toList())
-            assertEquals(ApprovalError.Unavailable, card.current.error)
-            assertNull(card.current.view)
-            assertFalse(card.decide(prior, allow = false))
-            card.refresh()
-            assertEquals("1h", card.awaitView().duration)
-            assertFalse(card.decide(prior, allow = false))
-            repeat(6) { server.requireRequest("GET", readPath) }
-            assertEquals(6, server.requestCount)
         }
     }
 

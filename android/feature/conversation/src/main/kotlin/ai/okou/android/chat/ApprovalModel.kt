@@ -337,13 +337,7 @@ class ApprovalModel(
                 scope = this,
                 canRead = { states.value[key]?.busy == true },
                 read = { service.read(key.actionId) },
-                onSuccess = { next ->
-                    // A newer update may already have settled the decision. Keep input locked
-                    // until the queued GET replaces an outdated pending response.
-                    val settled = next.status != ChatActionViewStatus.PENDING || !key.matches(next)
-                    if (settled || key !in resumed || !reads.getValue(key).pending)
-                        accept(key, next, pendingError)
-                },
+                onSuccess = { next -> accept(key, next, pendingError) },
                 onFailure = { failure, _ -> readFailed(key, failure, pendingError) },
                 onFinish = { reads.remove(key) },
                 rerunPendingOnFailure = { false },
@@ -367,6 +361,16 @@ class ApprovalModel(
             publish(key, ApprovalState(error = ApprovalError.Unavailable))
             return
         }
+        // Both the initial readback and later status checks must wait for a newer
+        // queued GET before a pending result can enable another decision.
+        val checkingDecision = pendingError != null || prior?.error == ApprovalError.StatusUnknown
+        if (
+            checkingDecision &&
+                next.status == ChatActionViewStatus.PENDING &&
+                key in mounted &&
+                reads.getValue(key).pending
+        )
+            return
         if (
             prior?.view?.status == ChatActionViewStatus.COMPLETED &&
                 (next.status != prior.view.status || next.request != prior.view.request)
