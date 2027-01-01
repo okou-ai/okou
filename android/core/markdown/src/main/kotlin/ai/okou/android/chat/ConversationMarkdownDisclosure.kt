@@ -477,7 +477,8 @@ internal class DisclosureBlockFactory(
         private val matched: MatchedBlockParser,
         header: SummaryHeader?,
     ) : AbstractBlockParser() {
-        private val lines = SourceLines.empty()
+        private val literal = StringBuilder()
+        private val markerLines = SourceLines.empty()
         private var end = header?.end ?: -1
 
         override fun getBlock() = node
@@ -496,17 +497,26 @@ internal class DisclosureBlockFactory(
             )
                 return BlockContinue.none()
             // Only the remaining indentation inside the container can start code.
-            if (!state.isBlank && state.indent >= 4 && lines.lines.last().content.isBlank())
+            if (!state.isBlank && state.indent >= 4 && markerLines.lines.last().content.isBlank())
                 return BlockContinue.none()
             return BlockContinue.atIndex(state.index)
         }
 
         override fun addLine(line: SourceLine) {
-            lines.addLine(line)
+            if (!markerLines.isEmpty) literal.append('\n')
+            literal.append(line.content)
+            // A list or quote can consume part of a tab. Keep the expanded spaces
+            // for display, but count that tab once when locating inline markers.
+            val span = line.sourceSpan
+            val input =
+                if (span != null && line.content.length > span.length)
+                    SourceLine.of(line.content.takeLast(span.length), span)
+                else line
+            markerLines.addLine(input)
             // Another header can begin right after </summary> on this line.
-            val span = line.sourceSpan ?: return
-            val text = line.content
-            while (end in span.inputIndex until span.inputIndex + text.length) {
+            if (span == null) return
+            val text = input.content
+            while (end in span.inputRange) {
                 val start = Characters.skipSpaceTab(text, end - span.inputIndex, text.length)
                 val opening = openingTag.matchAt(text, start) ?: break
                 end =
@@ -516,13 +526,13 @@ internal class DisclosureBlockFactory(
         }
 
         override fun closeBlock() {
-            node.literal = lines.content
+            node.literal = literal.toString()
         }
 
         override fun parseInlines(inlineParser: InlineParser) {
             if (node !is DisclosureLine) return
             val inlines = LiteralInlines()
-            inlineParser.parse(lines, inlines)
+            inlineParser.parse(markerLines, inlines)
             node.literalInlines = inlines
         }
     }

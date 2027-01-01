@@ -9,6 +9,28 @@ import org.junit.Test
 
 class MarkdownDisclosureListTest {
     @Test
+    fun aTabSharedWithAListOrQuoteKeepsTheLiteralTitleAndItsSearchOffsets() {
+        val example = "<code>![Example](demo.png)</code>"
+        val next = "<details><summary>Next</summary>Done</details>"
+        for ((marker, indent) in listOf("- " to "\t", "> " to ">\t")) {
+            val source =
+                "$marker<details><summary>Inner\n$indent$example</summary>Body</details>\n\n$next"
+            val document = parseSearchMarkdown(source)
+            assertTrue(source, document.markdownImages().none())
+            val offset = source.indexOf("Example")
+            val hit = offset until offset + "Example".length
+            val excerpt = workspaceSearchMarkdownExcerpt(source, listOf(hit), document)
+            assertEquals(source, hit, excerpt.sourceRange)
+            assertEquals(source, "Example", excerpt.text.substring(excerpt.ranges.single()))
+            val blocks = markdownBlocks(source, foldSections = true)
+            val titles =
+                blocks.filterIsInstance<MarkdownBlock.Paragraph>().filter { it.disclosure != null }
+            assertEquals(source, "Next", titles.single().text.text)
+            assertTrue(source, "Inner\n  $example" in blocks.markdownFindPassages().first().text)
+        }
+    }
+
+    @Test
     fun anIndentedTableExampleAfterASectionStaysCode() {
         val example = "File | Preview\n--- | ---\nAPK | ![Logo](app.png)"
         val source =
