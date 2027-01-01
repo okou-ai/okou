@@ -116,17 +116,26 @@ function OpenTab({ section }: { readonly section: SidebarSection }) {
         // The top border adds exactly one rendered hairline to the tab height,
         // even when WebKit rounds the sheet's border up at the current zoom.
         "pointer-events-none absolute top-0 -z-10 box-content h-full rounded-t-xl border border-b-0 border-border bg-workspace-canvas",
-        // Fade from the border color at zero alpha. Older WebKit blends
-        // `transparent` through black, leaving dark specks along both curves.
-        "before:absolute before:right-full before:bottom-0 before:size-2.5 before:bg-[radial-gradient(circle_at_0_0,hsl(var(--border)/0)_9.25px,var(--color-border)_9.5px,var(--color-border)_10px,var(--color-workspace-canvas)_10.25px)]",
-        "after:absolute after:bottom-0 after:left-full after:size-2.5 after:bg-[radial-gradient(circle_at_100%_0,hsl(var(--border)/0)_9.25px,var(--color-border)_9.5px,var(--color-border)_10px,var(--color-workspace-canvas)_10.25px)]",
-        "motion-safe:transition-[left,right] motion-safe:before:transition-opacity",
+        "motion-safe:transition-[left,right]",
         switchMotion,
-        "motion-safe:before:duration-300",
-        section === "chats" && "before:opacity-0",
         tabInsets[section],
       )}
-    />
+    >
+      {/* Clip one quarter of a bordered circle for each concave foot and fill
+          the spandrel behind it with a solid shadow so both curves use the same
+          native hairline border rasterization and rounding as the top corners. */}
+      <span
+        className={cn(
+          "absolute right-full bottom-0 size-2.5 overflow-hidden motion-safe:transition-opacity motion-safe:duration-300",
+          section === "chats" && "opacity-0",
+        )}
+      >
+        <span className="absolute right-0 bottom-0 size-5 rounded-full border border-border shadow-[10px_10px_0_4px_var(--color-workspace-canvas)]" />
+      </span>
+      <span className="absolute bottom-0 left-full size-2.5 overflow-hidden">
+        <span className="absolute bottom-0 left-0 size-5 rounded-full border border-border shadow-[-10px_10px_0_4px_var(--color-workspace-canvas)]" />
+      </span>
+    </span>
   );
 }
 
