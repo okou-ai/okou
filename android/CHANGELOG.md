@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.247.1](https://github.com/okou-ai/okou/compare/android-v0.247.0...android-v0.247.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **android:** share approval decisions across duplicate conversation cards ([#62044](https://github.com/okou-ai/okou/issues/62044)) ([f994c44](https://github.com/okou-ai/okou/commit/f994c447652ea839767aa98df43851d404747c34))
+
+
+### Refactoring
+
+* **android:** move artifact directory sync into the artifacts feature ([#62042](https://github.com/okou-ai/okou/issues/62042)) ([60a416e](https://github.com/okou-ai/okou/commit/60a416e75633c06ef73b50959ccffd45ddfe6212))
+
 ## [0.247.0](https://github.com/okou-ai/okou/compare/android-v0.246.4...android-v0.247.0) (2027-01-01)
 
 
