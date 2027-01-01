@@ -209,8 +209,7 @@ private struct MessageRenderUnitView: View {
     case .chatAction(let id, let url):
       if let approvals = message.approvals {
         ChatApprovalCard(
-          store: approvals.chatAction(id: id), url: url, loadsState: message.loadsActions,
-          approvals: approvals
+          id: id, url: url, loadsState: message.loadsActions, approvals: approvals
         ).id(id).id(ObjectIdentifier(approvals))
       }
     case .browserSession(let action):

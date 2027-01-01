@@ -3,20 +3,35 @@ import ChatData
 import SwiftUI
 
 struct ChatApprovalCard: View {
-  let store: ChatApprovalStore
+  let id: UUID
   let url: URL
   let loadsState: Bool
   let approvals: ApprovalCardRegistry
+  @State private var store: ChatApprovalStore?
 
   var body: some View {
-    StoreProvider(approvals.stateStore) {
-      ChatApprovalContent(store: store, url: url, loadsState: loadsState, approvals: approvals)
+    if let store {
+      StoreProvider(approvals.stateStore) {
+        ChatApprovalContent(store: store, url: url, loadsState: loadsState, approvals: approvals)
+      }
+    } else {
+      ChatApprovalStore.Presentation().summary
+        .task(id: loadsState) {
+          guard loadsState, !Task.isCancelled else { return }
+          store = approvals.chatAction(id: id)
+        }
     }
   }
 }
 
 extension ChatApprovalStore.Presentation {
   var view: ChatActionView? { review?.view }
+
+  @MainActor var summary: ChatCardSummary<OkouIcon> {
+    ChatCardSummary(
+      title: view?.dialog.title ?? String(localized: "Approval request", table: "Approval"),
+      icon: decision?.icon ?? "shield-check", subtitle: nil, status: status)
+  }
 
   struct Decision {
     let label: String
@@ -170,9 +185,7 @@ private struct ChatApprovalContent: View {
         Button {
           presented = true
         } label: {
-          ChatCardSummary(
-            title: view?.dialog.title ?? String(localized: "Approval request", table: "Approval"),
-            icon: state.decision?.icon ?? "shield-check", subtitle: nil, status: state.status)
+          state.summary
         }
         .buttonStyle(.plain)
       }

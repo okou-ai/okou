@@ -78,7 +78,7 @@ final class ChatApprovalTests: XCTestCase {
     for card in [first, second] {
       let display = try approvals.stateStore.get(card.presentation)
       XCTAssertEqual(
-        display.status,
+        display.summary.status,
         String(localized: "Approved", table: "Approval") + " · "
           + String(localized: "Task queued", table: "Approval"))
       XCTAssertFalse(display.canDecide)
