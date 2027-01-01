@@ -956,8 +956,10 @@ internal class ConnectorOverviewReadTest : ConnectorModelTestFixture() {
                 withTimeout(10.seconds) { accounts.await() }
                 fixture.onAccountListReply = null
                 assertNull(model.uiState.value.accounts.data)
-                if (denied) fixture.rejectOverviewStatus = 403
-                else fixture.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
+                if (denied) {
+                    fixture.rejectOverviewStatus = 403
+                    fixture.denyAccountReads = true
+                } else fixture.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
                 model.enterDirectoryTab(ConnectorDirectoryScope.Connected)
                 val refreshed = model.await {
                     if (denied) it.connected.failure == ConnectorReadFailure.Unavailable
@@ -968,6 +970,7 @@ internal class ConnectorOverviewReadTest : ConnectorModelTestFixture() {
 
             val settled = model.await { it.accounts.startedAt == null }
             if (denied) {
+                assertEquals(ConnectorReadFailure.Unavailable, settled.accounts.failure)
                 assertNull(settled.selectedAccountContent)
                 assertFalse(settled.canChangeAccounts)
                 assertEquals(ConnectorPermissionAccess.Denied, settled.permissionAccess)

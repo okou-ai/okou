@@ -383,10 +383,7 @@ class ConnectorModel(
                 }
                 inspectConnected(value)
                 permissions.syncAccountAccess()
-                // An older list can still arrive even on the first opening, before any
-                // scoped data is visible. Coalesce a fresh read and discard that reply.
-                if (overviewAttempt?.supersedes(activeAccountList) == true) accountsRead.refresh()
-                else if (changedTarget != null) refreshAccounts(changedTarget)
+                reconcileAccountRead(changedTarget)
             },
             onFailure = { error, denied ->
                 val read =
@@ -398,8 +395,6 @@ class ConnectorModel(
                     }
                 if (denied) {
                     service.directory.rejectAccounts()
-                    if (overviewAttempt?.supersedes(activeAccountList) == true)
-                        accountsRead.cancel()
                     inspectionRead.cancel()
                     memberPolicies.clearAll()
                     clearRecentServiceAccounts()
@@ -415,7 +410,10 @@ class ConnectorModel(
                         cachedAccounts = state.cachedAccounts.takeUnless { denied },
                     )
                 }
-                if (denied) permissions.syncAccountAccess()
+                if (denied) {
+                    permissions.syncAccountAccess()
+                    reconcileAccountRead(null)
+                }
             },
             onFinish = {
                 overviewAttempt = null
@@ -2021,6 +2019,13 @@ class ConnectorModel(
             )
         }
         if (mutableState.value.target == connectorTarget) permissions.syncAccountAccess()
+    }
+
+    // An older list can still arrive on first open, before any scoped data is visible.
+    // Discard that reply but keep the open detail's request for independent confirmation.
+    private fun reconcileAccountRead(changedTarget: ConnectorTarget?) {
+        if (overviewAttempt?.supersedes(activeAccountList) == true) accountsRead.refresh()
+        else if (changedTarget != null) refreshAccounts(changedTarget)
     }
 
     // In two panes a directory refresh can change membership without reopening the detail.
