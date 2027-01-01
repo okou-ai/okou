@@ -1242,11 +1242,11 @@ the process soft file descriptor limit, reserving headroom for sockets and
 non-transfer services across every limit tier
 (`clamp(rlim_cur - max(floor(3 * rlim_cur / 8), 32), 16, 512)` — yielding `512`
 shared transfer slots at `>= 1,024` descriptors, `160` at `256`, and `80` at
-`128`). Each transfer caps its own local preparation and writeback bursts (`18`
-open directories and `56` concurrent staged publication descriptors on Linux;
-`32` open directories and `32` concurrent staged publication descriptors on
-non-Linux hosts), acquiring
-pool leases only for local filesystem phases and never across network I/O.
+`128`). The receiver requests up to `18` directory slots per transfer on
+Linux or `32` on other native hosts. For buffered writes, it also requests
+up to `56` staging slots on Linux or `32` elsewhere. Under contention, the
+pool can grant a smaller lease or make the receiver wait for another local
+operation to release its slots. Leases never span network I/O.
 During manifest inspection the receiver drops transient subdirectory scan
 handles on `"leave"` and between windows rather than retaining verification
 handles across network round trips. At commit time, both endpoints group
@@ -1386,10 +1386,6 @@ the entire following manifest window. Keep reading failures during writes.
 
 Check skipped versions on both ends at the first commit of a window, before
 any replacements. The receiver holds a decoded block in memory until commit.
-Publish up to 48 files concurrently. With a 68-directory budget, publish
-up to two. A 164-directory receiver can use 48 while no other receiver
-needs the shared slots. Otherwise it also uses two. A second receiver
-can wait for local writeback to finish before opening directories.
 For each published file, flush the stage, set its modification time, sync it,
 and check the pinned parent. Apply the source mode subject to creation defaults
 (umask or inherited permissions) before exclusive creation, retain existing
