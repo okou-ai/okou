@@ -8,9 +8,12 @@ import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.SessionOutputDelta
 import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.api.httpError
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.conversation.R
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -105,6 +108,41 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
             avatar.assertIsDisplayed()
             loading.assertDoesNotExist()
         }
+    }
+
+    @Test
+    fun retryLoadsMissingHistoryWithoutHidingThePendingMessage() {
+        val service = TestHistoryService(rowsRead = { _, _ -> throw httpError(400) })
+        val (model, _) = createIsolatedModel(service)
+        val feedback = SnackbarHostState()
+        val pending =
+            ConversationLocalMessage(
+                eventId(2),
+                "Pending message",
+                ConversationLocalMessageDisposition.Pending,
+            )
+        compose.setOkouContent {
+            ConversationRoute(
+                model,
+                CHAT_PERSONAL,
+                EmptyConversationThreadState,
+                localMessages = listOf(pending),
+                feedback = feedback,
+            )
+        }
+        compose.runOnUiThread { model.open(testConfirmedChat()) }
+        awaitLabel(str(R.string.history_failed)).assertIsDisplayed()
+        text(pending.text).assertIsDisplayed()
+
+        onIdle {
+            service.rowsRead = singlePageRowsRead {
+                testHistoryEvent(eventId(1), 1, payload = """{"content":"Saved reply"}""")
+            }
+        }
+        text(str(UiR.string.recovery_retry)).performClick()
+        awaitLabel("Saved reply").assertIsDisplayed()
+        text(pending.text).assertIsDisplayed()
+        text(str(R.string.history_failed)).assertDoesNotExist()
     }
 
     @Test
@@ -234,7 +272,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
     }
 
     private fun createIsolatedModel(
-        service: IsolatedConversationService,
+        service: ConversationHistoryService,
         markRead: suspend (String, HistoryConfirmation) -> Boolean = { _, _ -> true },
         canConfirmCachedRead: (String, HistoryConfirmation) -> Boolean = { _, _ -> false },
         allowCreditAdvice: Boolean = true,
