@@ -310,8 +310,7 @@ private fun ApprovalCardContent(
             pending.dialog.groups.isNullOrEmpty() &&
             error == null
     val canCheckStatus = state.error == ApprovalError.StatusUnknown
-    val enabled =
-        !busy && (view != null || canCheckStatus) && host?.interaction?.threadId != null
+    val enabled = !busy && (view != null || canCheckStatus) && host?.interaction?.threadId != null
     val summary = rememberCardOverlayFocus(cards, card, busy, enabled)
     val decisionLabel = state.decisionLabel()
     BoxWithConstraints(modifier.fillMaxWidth()) {

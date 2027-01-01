@@ -105,6 +105,9 @@ internal constructor(
     val durations = approve?.durations.orEmpty()
     val duration = selected?.takeIf { it in durations } ?: durations.firstOrNull()
 
+    internal fun withSelection(duration: String?) =
+        ApprovalState(snapshot, busy, selected = duration, reviewError = reviewError, error = error)
+
     internal fun statusUnknown(reason: ApprovalError) =
         ApprovalState(
             snapshot,
@@ -134,8 +137,7 @@ class ApprovalModel(
     fun discardSelections() {
         states.value =
             states.value.mapValues { (_, state) ->
-                if (state.busy || state.selected == null) state
-                else ApprovalState(state.view, error = state.error)
+                if (state.busy || state.selected == null) state else state.withSelection(null)
             }
     }
 
@@ -185,15 +187,7 @@ class ApprovalModel(
 
         fun selectDuration(reviewed: ApprovalState, duration: String) {
             if (isCurrent(reviewed) && duration in reviewed.durations)
-                publish(
-                    key,
-                    ApprovalState(
-                        reviewed.view,
-                        selected = duration,
-                        reviewError = reviewed.reviewError,
-                        error = reviewed.error,
-                    ),
-                )
+                publish(key, reviewed.withSelection(duration))
         }
 
         /**

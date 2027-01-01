@@ -444,21 +444,32 @@ class ApprovalModelTest {
     }
 
     @Test
-    fun reverificationChallengeKeepsTheReadableRequestPending() = runTest {
-        withMockApiTransport { server, transport ->
-            server.enqueueJson(view())
-            server.enqueue(errorResponse("REVERIFICATION_REQUIRED", "Verify", 403))
-            server.enqueueJson(view())
-            val card = model(transport) {}.mount()
-            val reviewed = card.awaitView()
-            assertFalse(card.decide(reviewed, allow = true))
-            assertEquals(ApprovalError.Failed, card.current.error)
-            assertNotNull(card.current.pending)
-            assertFalse(card.decide(reviewed, allow = true))
-            server.requireRequest("GET", readPath)
-            server.requireRequest("POST", writePath)
-            server.requireRequest("GET", readPath)
-            assertEquals(3, server.requestCount)
+    fun leavingChatDiscardsTheSelectionButKeepsTheUnconfirmedReview() = runTest {
+        val changed = view(durations = """["1h","24h","7d"]""")
+        for ((next, expected) in
+            listOf(view() to ApprovalError.Failed, changed to ApprovalError.Changed)) {
+            withMockApiTransport { server, transport ->
+                server.enqueueJson(view(), "{}")
+                repeat(3) { server.enqueue(errorResponse("UNAVAILABLE", "Later", 503)) }
+                server.enqueueJson(next)
+                val owner = model(transport) {}
+                val card = owner.mount()
+                card.selectDuration(card.awaitView(), "24h")
+                assertFalse(card.decide(card.current, allow = true))
+                assertEquals(ApprovalError.StatusUnknown, card.current.error)
+                assertTrue(card.isCurrent(card.current))
+                card.pause()
+                owner.discardSelections()
+                assertNull(card.current.view)
+                card.resume()
+                val recovered = card.awaitView()
+                assertEquals(expected, recovered.error)
+                assertEquals("1h", recovered.duration)
+                server.requireRequest("GET", readPath)
+                server.requireRequest("POST", writePath)
+                repeat(4) { server.requireRequest("GET", readPath) }
+                assertEquals(6, server.requestCount)
+            }
         }
     }
 
