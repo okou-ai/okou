@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.23.1](https://github.com/okou-ai/okou/compare/app-v1.23.0...app-v1.23.1) (2027-01-01)
+
+
+### Refactoring
+
+* **devices:** render owned devices from event sourcing and decouple shared and presence ([#62023](https://github.com/okou-ai/okou/issues/62023)) ([6c65397](https://github.com/okou-ai/okou/commit/6c653972525c9d1730288640c4e3500feff67df2))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.6
+    * @okouai/core bumped to 8.1083.5
+    * @okouai/ui bumped to 1.42.8
+
 ## [1.23.0](https://github.com/okou-ai/okou/compare/app-v1.22.0...app-v1.23.0) (2027-01-01)
 
 

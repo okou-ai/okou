@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [4.5.5](https://github.com/okou-ai/okou/compare/api-v4.5.4...api-v4.5.5) (2027-01-01)
+
+
+### Refactoring
+
+* **devices:** render owned devices from event sourcing and decouple shared and presence ([#62023](https://github.com/okou-ai/okou/issues/62023)) ([6c65397](https://github.com/okou-ai/okou/commit/6c653972525c9d1730288640c4e3500feff67df2))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.6
+    * @okouai/core bumped to 8.1083.5
+    * @okouai/db bumped to 3.66.16
+    * @okouai/pi-agent-runtime bumped to 1.59.134
+
 ## [4.5.4](https://github.com/okou-ai/okou/compare/api-v4.5.3...api-v4.5.4) (2027-01-01)
 
 
