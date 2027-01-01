@@ -175,6 +175,42 @@ internal class SavedComputersTest {
     }
 
     @Test
+    fun unreadableCheckpointAtConfirmationCannotRestoreTheOldNameOnReturn() = withDirectory {
+        sync = { initial.copy(upserts = listOf(studio, second), live = live) }
+        runStep { model.setOpen(true) }
+        val response = CompletableDeferred<String>()
+        service.renameHandler = { _, _ -> response.await() }
+        runStep { model.renameDevice(studio.id, "Lab") }
+        model.setOpen(false)
+
+        // Make the old checkpoint unavailable only during the confirmed edit.
+        val file = temporary.root.resolve("computers.json")
+        val previous = temporary.root.resolve("previous")
+        assertTrue(file.renameTo(previous))
+        runStep { response.complete("Lab") }
+        assertTrue(previous.renameTo(file))
+
+        val recovery = CompletableDeferred<RemoteDeviceSyncPage>()
+        sync = { recovery.await() }
+        model.onExternalChange()
+        runStep { model.setOpen(true) }
+        assertNull(ui.devices)
+        assertEquals(listOf("Lab", "Office"), ui.savedComputers.map { it.displayName })
+        assertEquals(listOf(null, null), cursors)
+
+        val repaired =
+            initial.copy(
+                throughSeq = 2,
+                upserts = listOf(studio.copy(displayName = "Lab"), second),
+            )
+        runStep { recovery.complete(repaired.copy(live = live)) }
+        assertEquals(repaired, cache.read(serializer))
+        sync = { awaitCancellation() }
+        runStep { model.onExternalChange() }
+        assertEquals(2L, cursors.last())
+    }
+
+    @Test
     fun rejectedAndCancelledRenamesPreserveTheServerNameAndWorkspaceBoundary() = withDirectory {
         sync = { initial.copy(upserts = listOf(studio, second), live = live) }
         runStep { model.setOpen(true) }

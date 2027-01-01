@@ -107,7 +107,12 @@ class SavedComputers(
     /** A null name removes a confirmed deletion or unlink. Only sync advances the cursor. */
     internal suspend fun updateTitle(deviceId: String, displayName: String?) = lock.withLock {
         revision++
-        val saved = load() ?: return@withLock
+        val saved = load()
+        if (saved == null) {
+            // A temporarily unreadable file could still contain the previous title.
+            canRestore = false
+            return@withLock
+        }
         val rows =
             saved.upserts.mapNotNull { row ->
                 when {
