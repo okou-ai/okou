@@ -82,8 +82,13 @@ export const prepareWorkflowUserAutomationThread$ = command(
       db
         .select({
           officialDefinitionName: workflows.officialDefinitionName,
+          chatThreadId: workflowUserAutomationThreads.chatThreadId,
         })
         .from(workflows)
+        .leftJoin(
+          workflowUserAutomationThreads,
+          workflowUserAutomationThreadOwnerCondition(args),
+        )
         .where(
           and(
             eq(workflows.orgId, args.orgId),
@@ -97,11 +102,8 @@ export const prepareWorkflowUserAutomationThread$ = command(
     if (context && context.officialDefinitionName !== null) {
       throw new Error(RETIRED_WORKFLOW_RUN_MESSAGE);
     }
-    const unavailable = isUnavailablePersonalPin(initialModel);
-    const existingThreadId = unavailable
-      ? await set(loadWorkflowUserAutomationThreadId$, args, signal)
-      : null;
-    if (unavailable && !existingThreadId) {
+    const existingThreadId = context?.chatThreadId ?? null;
+    if (!existingThreadId && isUnavailablePersonalPin(initialModel)) {
       return {
         kind: "conflict",
         message:

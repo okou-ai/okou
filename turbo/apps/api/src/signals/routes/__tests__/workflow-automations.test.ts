@@ -25,6 +25,7 @@ import {
 import { mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { createDeferredPromise } from "../../utils";
 import { chatThreadDeleteRoutes } from "../chat-threads-delete";
 import { chatThreadGetRoutes } from "../chat-threads-get";
 import { githubOauthRoutes } from "../github-oauth";
@@ -34,7 +35,10 @@ import { workflowsRoutes } from "../workflows";
 import { captureAblyPublications } from "./helpers/ably-publications";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
-import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
+import {
+  createChatFilesBddApi,
+  threadEventCursor,
+} from "./helpers/api-bdd-chat-files";
 import { mockClerkMembership } from "./helpers/api-bdd-clerk";
 import {
   mockGmailConnectorOAuth,
@@ -1670,17 +1674,13 @@ describe("okou workflow automations", () => {
     );
   });
 
-  it("workflow-automations-027 creates Notion child page automations by validating and storing the parent page", async () => {
-    mockNotionConnectorOAuth();
-    const { setupOrgWorkflow, asActor, automations } = setupClients();
-    const { actor, workflowId } = await setupOrgWorkflow({ tier: "pro" });
-    await workflowsBdd.connectConnector(actor, "notion");
-
+  function mockNotionParentPage(beforeResponse?: () => Promise<void>) {
     const pageId = randomUUID();
     const rawUrl = `https://www.notion.so/Roadmap-${pageId.replaceAll("-", "")}`;
     const canonicalUrl = `https://www.notion.so/Roadmap-${pageId.replaceAll("-", "")}`;
     server.use(
-      http.get(`https://api.notion.com/v1/pages/${pageId}`, () => {
+      http.get(`https://api.notion.com/v1/pages/${pageId}`, async () => {
+        await beforeResponse?.();
         return HttpResponse.json({
           object: "page",
           id: pageId,
@@ -1696,7 +1696,16 @@ describe("okou workflow automations", () => {
         });
       }),
     );
+    return { pageId, rawUrl, canonicalUrl };
+  }
 
+  it("workflow-automations-027 creates Notion child page automations by validating and storing the parent page", async () => {
+    mockNotionConnectorOAuth();
+    const { setupOrgWorkflow, asActor, automations } = setupClients();
+    const { actor, workflowId } = await setupOrgWorkflow({ tier: "pro" });
+    await workflowsBdd.connectConnector(actor, "notion");
+
+    const { pageId, rawUrl, canonicalUrl } = mockNotionParentPage();
     asActor(actor);
     const created = await accept(
       automations.create({
@@ -1735,6 +1744,74 @@ describe("okou workflow automations", () => {
         },
       },
     });
+  });
+
+  it("does not replace a workflow chat deleted during Notion validation", async () => {
+    mockNotionConnectorOAuth();
+    const {
+      setupOrgWorkflow,
+      asActor,
+      workflowDetail,
+      automations,
+      chatThreadById,
+    } = setupClients();
+    const { actor, workflowId } = await setupOrgWorkflow();
+    await workflowsBdd.connectConnector(actor, "notion");
+    asActor(actor);
+    const params = { workflowId };
+    const opened = await accept(
+      workflowDetail.chatThread({
+        headers: AUTH_HEADERS,
+        params,
+        body: undefined,
+      }),
+      [200],
+    );
+    const started = createDeferredPromise<void>(context.signal);
+    const finish = createDeferredPromise<void>(context.signal);
+    const { rawUrl } = mockNotionParentPage(() => {
+      if (!started.settled()) {
+        started.resolve();
+      }
+      return finish.promise;
+    });
+    const create = () => {
+      return automations.create({
+        headers: AUTH_HEADERS,
+        params,
+        body: {
+          kind: "event",
+          eventType: "notion-child-page-created",
+          eventConfig: {
+            provider: "notion",
+            event: "child_page_created",
+            parentPageUrl: rawUrl,
+          },
+        },
+      });
+    };
+    const pending = create();
+    await started.promise;
+    await accept(
+      chatThreadById.delete({
+        headers: AUTH_HEADERS,
+        params: { id: opened.body.chatThreadId },
+      }),
+      [204],
+    );
+    const afterDelete = await threadEventCursor(context, actor);
+    finish.resolve();
+    await accept(pending, [409]);
+    await expect(threadEventCursor(context, actor)).resolves.toBe(afterDelete);
+    asActor(actor);
+    const list = await accept(
+      automations.list({ headers: AUTH_HEADERS, params }),
+      [200],
+    );
+    expect(list.body).toHaveLength(0);
+    const retry = await accept(create(), [201]);
+    expect(retry.body.chatThreadId).toStrictEqual(expect.any(String));
+    expect(retry.body.chatThreadId).not.toBe(opened.body.chatThreadId);
   });
 
   function mockNotionDatabase() {
