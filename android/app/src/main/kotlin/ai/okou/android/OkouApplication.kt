@@ -59,6 +59,7 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.os.Process
+import android.provider.Settings
 import android.text.format.DateFormat
 import android.webkit.WebView
 import androidx.compose.runtime.Composable
@@ -225,8 +226,21 @@ open class OkouApplication :
     internal val hostVisibility = AppHostVisibilityTracker()
     open val updates by lazy { createAppUpdates() }
     private val responseRatings by lazy { localPreferences("response-ratings") }
+    // Read once on the first chat send or feedback upload, both off the main thread.
+    private val firebaseTestLab by lazy {
+        try {
+            Settings.System.getString(contentResolver, "firebase.test.lab") == "true"
+        } catch (_: RuntimeException) {
+            // An unavailable settings provider must never block a send.
+            false
+        }
+    }
     private val feedbackEvents by lazy {
-        PostHogResponseFeedback(applicationScope, BuildConfig.POSTHOG_KEY)
+        PostHogResponseFeedback(
+            applicationScope,
+            BuildConfig.POSTHOG_KEY,
+            isTestLab = { firebaseTestLab },
+        )
     }
 
     internal open fun createResponseFeedback(identity: WorkspaceIdentity): ResponseFeedbackService =
@@ -397,6 +411,7 @@ open class OkouApplication :
             onUpdateRequired = updates::requireUpdate,
             hostVisibility = hostVisibility,
             responseFeedback = createResponseFeedback(identity),
+            isTestLab = { firebaseTestLab },
         )
 
     protected open fun isIsolatedProcess(): Boolean = Process.isIsolated()

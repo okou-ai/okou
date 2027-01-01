@@ -459,6 +459,7 @@ export const declareSteeredInput$ = command(
                   runId: scope.runId,
                   sourceEventId,
                   dispatchPath: "active-input",
+                  firebaseTestLab: source.firebaseTestLab,
                   templates,
                 },
                 signal,

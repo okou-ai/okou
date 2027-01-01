@@ -24,6 +24,7 @@ class PostHogResponseFeedback(
     private val scope: CoroutineScope,
     private val projectKey: String,
     private val endpoint: HttpUrl = "https://j.okou.io/capture/".toHttpUrl(),
+    private val isTestLab: () -> Boolean = { false },
 ) {
     private val client by lazy {
         OkHttpClient.Builder()
@@ -42,6 +43,7 @@ class PostHogResponseFeedback(
         if (projectKey.isEmpty() || identity.apiOrigin.trimEnd('/') != "https://api.okou.ai") return
         val timestamp = Instant.now().toString()
         scope.launch {
+            if (isTestLab()) return@launch
             val event = buildJsonObject {
                 put("api_key", projectKey)
                 put("event", "chat_response_feedback_changed")

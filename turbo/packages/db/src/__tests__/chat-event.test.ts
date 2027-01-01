@@ -21,6 +21,7 @@ describe("chatEvents schema", () => {
       "org_id",
       "autonomy_budget",
       "source_node_access",
+      "firebase_test_lab",
       "run_id",
       "revokes_event_id",
       "event_type",

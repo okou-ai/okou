@@ -20,7 +20,12 @@ import {
   publishCommittedChatThreadEvents$,
 } from "./chat-event-publication.service";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { apiStartTime$ } from "../context/hono";
+import {
+  CLIENT_TYPE_ANDROID,
+  CLIENT_TYPE_HEADER,
+  FIREBASE_TEST_LAB_HEADER,
+} from "@okouai/api-contracts/contracts/client-headers";
+import { apiStartTime$, request$ } from "../context/hono";
 import { db$, writeDb$ } from "../external/db";
 import { cancelRun$ } from "./agent-run-cancellation.service";
 import { notifyBrowserUserActionCallback$ } from "./browser-user-action-callback.service";
@@ -234,6 +239,7 @@ type OrganizationAuthContext = AuthContext & {
   readonly orgId: string;
 };
 interface NormalSendRequest {
+  readonly firebaseTestLab?: boolean;
   /** Files already staged by a trusted route, outside the durable upload library. */
   readonly runAttachments?: readonly Extract<
     UserMessageDocument["parts"][number],
@@ -1063,7 +1069,11 @@ function normalSendInputFacts(
   chatThreadId: string,
   event: Pick<
     EnqueuedChatInputFacts,
-    "id" | "userMessage" | "modelSelection" | "sourceNodeAccess"
+    | "id"
+    | "userMessage"
+    | "modelSelection"
+    | "sourceNodeAccess"
+    | "firebaseTestLab"
   >,
   sourceAutonomyBudget: number | null,
 ): EnqueuedChatInputFacts {
@@ -1074,6 +1084,7 @@ function normalSendInputFacts(
     id: event.id,
     userMessage: event.userMessage,
     modelSelection: event.modelSelection,
+    firebaseTestLab: event.firebaseTestLab,
     ...(args.projectReferences?.length
       ? { projectReferences: args.projectReferences }
       : {}),
@@ -1306,6 +1317,7 @@ function normalSendUserMessage(
  * identities are resolved separately after publication loses a race.
  */
 function normalSendEvent(params: {
+  readonly firebaseTestLab?: boolean;
   readonly modelSelection: ChatInputModelSelection;
   readonly id: string;
   readonly threadId: string;
@@ -1334,6 +1346,7 @@ function normalSendEvent(params: {
       ? {
           contextType: "web",
           contextId: webChatContextId(),
+          firebaseTestLab: params.firebaseTestLab,
         }
       : {}),
     ...(params.triggerSource === "agent" && params.chatRunSource
@@ -2243,6 +2256,7 @@ function preparedNormalSendEvent(
         modelBootstrap.memberMetadata.preferences?.presentationFormat ?? null,
     }),
     sourceNodeAccess: prepared.sourceNodeAccess,
+    firebaseTestLab: args.firebaseTestLab,
     triggerSource: normalSendTriggerSource(args.auth),
     chatRunSource,
     sourceAutonomyBudget,
@@ -3305,6 +3319,7 @@ export const handleSendChatEvent$ = command(
       return badRequestMessage("Prompt is required");
     }
     signal.throwIfAborted();
+    const request = get(request$);
     const result = await set(
       sendNormalEvent$,
       {
@@ -3321,6 +3336,11 @@ export const handleSendChatEvent$ = command(
         userId: auth.userId,
         orgId: auth.orgId,
         requestReceivedAt: get(apiStartTime$),
+        firebaseTestLab:
+          request.header(CLIENT_TYPE_HEADER) === CLIENT_TYPE_ANDROID &&
+          request.header(FIREBASE_TEST_LAB_HEADER) === "true"
+            ? true
+            : undefined,
       },
       signal,
     );

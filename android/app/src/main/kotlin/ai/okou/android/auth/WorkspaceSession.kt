@@ -138,6 +138,7 @@ class CanonicalWorkspaceSession(
     onUpdateRequired: (RequiredUpdate) -> Unit = {},
     hostVisibility: AppHostVisibilityTracker? = null,
     responseFeedback: ResponseFeedbackService? = null,
+    isTestLab: () -> Boolean = { false },
 ) : WorkspaceSession {
     private val apiOrigin = identity.apiOrigin.toHttpUrl()
     private val transport =
@@ -147,6 +148,7 @@ class CanonicalWorkspaceSession(
             version = appVersion,
             onUpdateRequired = onUpdateRequired,
             allowLoopbackCleartext = BuildConfig.DEBUG,
+            isTestLab = isTestLab,
         )
     private val api = ApiClient(transport)
     override val settings =
