@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.156.4](https://github.com/okou-ai/okou/compare/ios-v0.156.3...ios-v0.156.4) (2027-01-01)
+
+
+### Refactoring
+
+* **devices:** render owned devices from event sourcing and decouple shared and presence ([#62023](https://github.com/okou-ai/okou/issues/62023)) ([6c65397](https://github.com/okou-ai/okou/commit/6c653972525c9d1730288640c4e3500feff67df2))
+
 ## [0.156.3](https://github.com/okou-ai/okou/compare/ios-v0.156.2...ios-v0.156.3) (2026-12-31)
 
 
