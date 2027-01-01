@@ -115,6 +115,7 @@ class ApprovalModel(
     private val mounted = VisibleConversationCards<Key>()
     private val resumed = VisibleConversationCards<Key>()
     private val reads = mutableMapOf<Key, CoalescedRead<ChatActionView>>()
+    private val changesDuringLoad = mutableMapOf<Key, ChatChanges>()
     private val states = MutableStateFlow<Map<Key, ApprovalState>>(emptyMap())
     private val loading = ApprovalState()
 
@@ -206,24 +207,22 @@ class ApprovalModel(
 
     fun onChatChanges(changes: ChatChanges) {
         for (key in resumed.keys) {
+            val read = reads[key] ?: continue
             val view = states.value[key]?.view
-            val thread = key.threadId ?: view?.threadId
-            val affected =
-                when {
-                    changes.resync -> true
-                    view?.status == ChatActionViewStatus.COMPLETED -> changes.wallet
-                    changes.organization ||
-                        thread in changes.messageThreads ||
-                        thread in changes.detailThreads -> true
-                    view != null -> changes.affect(view)
-                    else -> false
-                }
-            if (affected) reads[key]?.refresh()
+            // The first response identifies which targeted updates apply to this action.
+            if (view == null && read.running) {
+                changesDuringLoad[key] = changesDuringLoad[key]?.plus(changes) ?: changes
+            } else if (changes.affect(key, view)) read.refresh()
         }
     }
 
-    private fun ChatChanges.affect(view: ChatActionView): Boolean =
-        when (view.request.actionType) {
+    private fun ChatChanges.affect(key: Key, view: ChatActionView?): Boolean {
+        if (resync) return true
+        if (view?.status == ChatActionViewStatus.COMPLETED) return wallet
+        val thread = key.threadId ?: view?.threadId
+        if (organization || thread in messageThreads || thread in detailThreads) return true
+        if (view == null) return false
+        return when (view.request.actionType) {
             "wallet.approval",
             "wallet.connect" -> wallet
             "remote.access" -> remoteDevices
@@ -239,6 +238,7 @@ class ApprovalModel(
             "subscription.reset" -> runModels
             else -> false
         }
+    }
 
     private fun canRead(key: Key): Boolean {
         if (key !in resumed) return false
@@ -256,12 +256,21 @@ class ApprovalModel(
         CoalescedRead(
             scope = scope,
             canRead = { canRead(key) },
-            read = { service.read(key.actionId) },
+            read = {
+                changesDuringLoad.remove(key)
+                service.read(key.actionId)
+            },
             onStart = {
                 if (states.value[key]?.error == ApprovalError.LoadFailed) publish(key, loading)
             },
-            onSuccess = { next -> accept(key, next) },
+            onSuccess = { next ->
+                val changes = changesDuringLoad.remove(key)
+                accept(key, next)
+                if (changes != null && key.matches(next) && changes.affect(key, next))
+                    reads[key]?.refresh()
+            },
             onFailure = { failure, _ -> readFailed(key, failure) },
+            onFinish = { changesDuringLoad.remove(key) },
             rerunPendingOnFailure = { false },
         )
 

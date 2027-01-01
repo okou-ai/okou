@@ -12,6 +12,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -187,12 +188,47 @@ class ApprovalModelTest {
         }
     }
 
+    private fun receipt(detail: String) =
+        view(type = "wallet.approval", status = "completed")
+            .replace(""""details":[]""", """"details":["$detail"]""")
+
+    @Test
+    fun walletChangesDuringFirstReadRefreshOnlyTheMatchingReceipt() = runTest {
+        for (purchase in listOf(true, false)) {
+            val initial = RequestBarrier()
+            val dispatcher =
+                object : Dispatcher() {
+                    private val reads = AtomicInteger()
+
+                    override fun dispatch(request: RecordedRequest): MockResponse {
+                        val first = reads.incrementAndGet() == 1
+                        if (first) initial.hold()
+                        if (!purchase) return view().toJsonResponse()
+                        return receipt(if (first) "Payment unconfirmed" else "Purchase succeeded")
+                            .toJsonResponse()
+                    }
+                }
+            withMockApiTransport(dispatcher = dispatcher) { server, transport ->
+                val card = coroutineScope {
+                    val owner = model(transport)
+                    val card = owner.mount()
+                    initial.run {
+                        initial.await()
+                        repeat(2) { owner.onChatChanges(ChatChanges(wallet = true)) }
+                    }
+                    card
+                }
+                if (purchase) {
+                    assertEquals("Purchase succeeded", card.current.view?.dialog?.details?.single())
+                    assertNull(card.current.pending)
+                } else assertNotNull(card.current.pending)
+                assertEquals(if (purchase) 2 else 1, server.requestCount)
+            }
+        }
+    }
+
     @Test
     fun visiblePurchaseRefreshesItsCompletedReceiptOnReturnAndWalletUpdates() = runTest {
-        fun receipt(detail: String) =
-            view(type = "wallet.approval", status = "completed")
-                .replace(""""details":[]""", """"details":["$detail"]""")
-
         withMockApiTransport { server, transport ->
             server.enqueueJson(
                 receipt("Purchase approved · Payment unconfirmed"),
