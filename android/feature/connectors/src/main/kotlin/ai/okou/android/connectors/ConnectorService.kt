@@ -350,6 +350,14 @@ data class ConnectorSavedAccount(
 ) {
     val identity: String? = identities.firstOrNull()
 
+    internal fun withDetails(previous: ConnectorSavedAccount): ConnectorSavedAccount =
+        previous.copy(
+            displayName = displayName,
+            identities = identities,
+            authMethod = authMethod,
+            status = if (status == ConnectorAccountStatus.Unknown) previous.status else status,
+        )
+
     internal val savedLabel: String?
         get() = displayName ?: identity
 
@@ -444,7 +452,8 @@ data class ConnectorMemberPolicy(
 )
 
 data class ConnectedService(
-    val entry: ConnectorEntry,
+    // Account sync carries no branding. Discovery or the member overview supplies it.
+    val entry: ConnectorEntry?,
     val accounts: List<ConnectorSavedAccount>,
 )
 
@@ -675,7 +684,8 @@ class ConnectorService(
                 key to
                     ConnectedService(
                         directoryEntry,
-                        entry.accounts.map { account ->
+                        // The custom overview is oldest first. Management pages are newest first.
+                        entry.accounts.asReversed().map { account ->
                             ConnectorSavedAccount(
                                 account.connectionId,
                                 account.authMethod,
@@ -856,10 +866,7 @@ class ConnectorService(
         val rows =
             local.accounts.upserts
                 .filter { it.connectorSlug == target.slug }
-                .sortedWith(
-                    compareByDescending<ConnectorSyncPageAccountsUpsertsItem> { it.createdAt }
-                        .thenByDescending { it.id },
-                )
+                .sortedWith(newestAccountFirst)
         val checked = mutableListOf<ConnectorSavedAccount>()
         for (batch in rows.chunked(256)) {
             val selections = batch.map {
@@ -1826,6 +1833,10 @@ class ConnectorService(
             .connectionId
 }
 
+private val newestAccountFirst =
+    compareByDescending<ConnectorSyncPageAccountsUpsertsItem> { it.createdAt }
+        .thenByDescending { it.id }
+
 // A cached identity can render before live branding, custom entries and inspection arrive.
 internal fun ConnectorSyncPage.overview(): Map<ConnectorTarget, ConnectedService> =
     accounts.upserts
@@ -1833,30 +1844,21 @@ internal fun ConnectorSyncPage.overview(): Map<ConnectorTarget, ConnectedService
         .map { (slug, rows) ->
             ConnectorTarget.Builtin(slug) to
                 ConnectedService(
-                    ConnectorEntry(slug, slug, "", null, null, null),
-                    rows
-                        .sortedWith(
-                            compareByDescending<
-                                    ConnectorSyncPageAccountsUpsertsItem,
-                                > {
-                                    it.isDefault
-                                }
-                                .thenBy { it.createdAt },
+                    null,
+                    rows.sortedWith(newestAccountFirst).map {
+                        ConnectorSavedAccount(
+                            it.id,
+                            it.authMethod,
+                            it.displayName,
+                            accountIdentities(
+                                it.externalEmail,
+                                it.externalUsername,
+                                it.externalId,
+                            ),
+                            if (it.needsReconnect) ConnectorAccountStatus.Reauthorize
+                            else ConnectorAccountStatus.Unknown,
                         )
-                        .map {
-                            ConnectorSavedAccount(
-                                it.id,
-                                it.authMethod,
-                                it.displayName,
-                                accountIdentities(
-                                    it.externalEmail,
-                                    it.externalUsername,
-                                    it.externalId,
-                                ),
-                                if (it.needsReconnect) ConnectorAccountStatus.Reauthorize
-                                else ConnectorAccountStatus.Unknown,
-                            )
-                        },
+                    },
                 )
         }
         .toMap()

@@ -5,6 +5,7 @@ public struct SavedComputer: Codable, Identifiable, Equatable, Sendable {
   public let id: UUID
   public let displayName: String
   public let osVersion: String
+  public let hostKind: ChatRemoteDevice.Connection.Kind?
 }
 
 struct ComputerCheckpoint: Codable, Sendable {
@@ -26,7 +27,9 @@ struct ComputerCheckpoint: Codable, Sendable {
 
   var computers: [SavedComputer] {
     rows.values.sorted {
-      $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
+      let names = $0.displayName.localizedStandardCompare($1.displayName)
+      if names == .orderedSame { return $0.id.uuidString < $1.id.uuidString }
+      return names == .orderedAscending
     }
   }
 
@@ -123,7 +126,8 @@ extension ChatSync {
     try Task.checkCancellation()
     try await publish(checkpoint?.computers ?? [])
     if frontier?.action == .upToDate, let checkpoint, checkpoint.rows.isEmpty {
-      return []
+      // The cursor covers only owned devices. The caller still needs live shares.
+      return nil
     }
     while true {
       try Task.checkCancellation()

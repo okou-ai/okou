@@ -65,7 +65,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
     }
 
     private fun waitAndClick(label: String, scroll: Boolean = false) {
-        val target = compose.awaitNode(hasText(label))
+        val target = compose.awaitNode(hasText(label) and isEnabled())
         if (scroll) target.performScrollTo()
         target.performClick()
     }

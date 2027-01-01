@@ -10,7 +10,9 @@ import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.chat.trimJsWhitespace
+import ai.okou.android.connectors.ConnectorAccountDirectory.Access
 import ai.okou.android.freshestMemorySnapshotMark
+import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.markContentReadStart
 import ai.okou.android.renameForm
 import ai.okou.android.state.ConnectorDirectoryScope
@@ -45,12 +47,12 @@ private const val RECENT_READ_LIMIT = 8
 
 private class ReceiptAccountReadSuperseded : CancellationException()
 
-private class OverviewAttempt {
-    // Keep the selection with each update. The search query may change before the overview arrives.
-    val updates = mutableMapOf<ConnectorTarget, ConnectorEntry?>()
+private class OverviewAttempt(private val earlierAccountList: Any?) {
+    val updates = mutableSetOf<ConnectorTarget>()
 
-    // Account lists are serialized. A list already in flight when this overview began is older.
-    var accountListStarted = false
+    // Only the list already dispatched when this overview began can be older.
+    fun supersedes(accountList: Any?): Boolean =
+        accountList != null && accountList === earlierAccountList
 }
 
 internal fun cancelOtherJob(job: Job?, callerJob: Job?): Job? {
@@ -76,40 +78,80 @@ class ConnectorModel(
     private val mutableState = MutableStateFlow(ConnectorUiState())
     val uiState = mutableState.asStateFlow()
 
+    private inline fun updateAccountDirectory(
+        change: (ConnectorAccountDirectory) -> ConnectorAccountDirectory,
+    ) = mutableState.update { state ->
+        state.copy(accountDirectory = change(state.accountDirectory))
+    }
+
     internal fun directoryChanged() {
         if (!authorized()) return
         val saved = service.directory.current?.overview()
-        val confirmed = mutableState.value.connected.isConfirmed
-        mutableState.update { state ->
-            val existing = state.connected
-            val custom = existing.data.orEmpty().filterKeys { it is ConnectorTarget.Custom }
+        val state = mutableState.value
+        val directory = state.accountDirectory
+        val overview = directory.overview
+        val confirmed = overview.isConfirmed
+        // A sync denial also withdraws independent builtin reads. An older successful
+        // sync must not replace the services still visible after an overview denial.
+        val cleared = !service.directory.hasCheckpoint
+        if (cleared || (saved != null && overview.failure != ConnectorReadFailure.Unavailable)) {
+            if (cleared) clearRecentServiceAccountsExcept { it is ConnectorTarget.Custom }
+            val custom = directory.services.filterKeys { it is ConnectorTarget.Custom }
             val builtins =
-                saved.orEmpty().mapValues { (key, entry) ->
-                    entry.copy(entry = existing.data?.get(key)?.entry ?: entry.entry)
-                }
-            state.copy(
-                connected =
-                    existing.copy(
-                        data =
-                            (custom + builtins).takeUnless {
-                                saved == null && it.isEmpty()
-                            },
-                    ),
-            )
+                saved
+                    .orEmpty()
+                    .filterKeys { it !in directory.denied }
+                    .mapValues { (key, entry) ->
+                        entry.copy(entry = directory.services[key]?.entry)
+                    }
+            val read =
+                overview.copy(
+                    data = saved?.let { Unit },
+                    // A newly synced account may still need its service name.
+                    confirmedAt =
+                        overview.confirmedAt.takeUnless {
+                            saved == null || builtins.values.any { it.entry == null }
+                        },
+                )
+            publishDirectory(directory.refreshed(custom + builtins, read, directory.denied))
+            if (cleared) permissions.syncAccountAccess()
         }
         if (canLoad()) {
-            if (confirmed) refreshDirectory(browse = false, custom = false)
+            // Even the first overview can already hold accounts while awaiting branding.
+            if (cleared && connectedRead.running) connectedRead.replace()
+            else if (confirmed) refreshDirectory(browse = false, custom = false)
             val target = mutableState.value.target
             if (target is ConnectorTarget.Builtin) refreshAccounts(target, invalidate = true)
         }
         permissions.invalidate()
     }
 
-    private fun ConnectorRead<Map<ConnectorTarget, ConnectedService>>.forDirectoryEntry():
-        ConnectorRead<Map<ConnectorTarget, ConnectedService>> {
-        val live = forEntry()
-        if (live.isConfirmed || !authorized()) return live
-        return live.copy(data = service.directory.current?.overview())
+    private fun forDirectoryEntry(keepSelection: Boolean): ConnectorAccountDirectory {
+        val previous = mutableState.value.accountDirectory
+        val directory =
+            if (keepSelection) previous else previous.select(previous.target, previous.previewTime)
+        val denied = directory.overview.failure == ConnectorReadFailure.Unavailable
+        val live = if (denied) directory.overview else directory.overview.forEntry()
+        if (live.data != null) return directory.copy(overview = live)
+        // The overview may expire before a more recent service read. Keep just those previews
+        // and the independently confirmed selection when switching tabs.
+        val fresh =
+            recentServices.keys.toList().filterTo(mutableSetOf()) {
+                recentServices.getFresh(it)?.accountsConfirmedAt.isFreshMemorySnapshot()
+            }
+        val saved = if (!denied && authorized()) service.directory.current?.overview() else null
+        val target = directory.target
+        val rows = saved.orEmpty().filterKeys { it !in directory.denied }.toMutableMap()
+        for (key in fresh) {
+            if (key != target && (key is ConnectorTarget.Custom || saved == null)) {
+                directory.services[key]?.let { rows[key] = it }
+            }
+        }
+        if (target != null && directory.selected.data != null) {
+            val selected = directory.services[target]
+            if (selected == null) rows.remove(target) else rows[target] = selected
+        }
+        return directory.copy(services = rows, overview = live.copy(data = saved?.let { Unit }))
     }
 
     var renameEditor by mutableStateOf<ConnectorRenameEditor?>(null)
@@ -123,6 +165,7 @@ class ConnectorModel(
     private val recentServices =
         TimedLruSnapshots<ConnectorTarget, ServiceReadSnapshot>(RECENT_READ_LIMIT, snapshotClock)
     private var overviewAttempt: OverviewAttempt? = null
+    private var activeAccountList: Any? = null
     private var pendingInspection: Map<ConnectorTarget, ConnectedService>? = null
     private var overviewDeferred = false
     private var deferredAccountsTarget: ConnectorTarget? = null
@@ -314,55 +357,62 @@ class ConnectorModel(
             canRead = { canLoad() && authorization.pendingTarget() == null },
             onStart = {
                 val startedAt = markContentReadStart(snapshotClock)
-                mutableState.update { state ->
-                    state.copy(
-                        connected =
-                            state.connected.starting(state.connected.startedAt ?: startedAt),
-                    )
+                updateAccountDirectory { directory ->
+                    val read = directory.overview
+                    directory.copy(overview = read.starting(read.startedAt ?: startedAt))
                 }
             },
             read = {
-                overviewAttempt = OverviewAttempt()
+                overviewAttempt = OverviewAttempt(activeAccountList)
                 service.connected()
             },
             onSuccess = { incoming ->
                 if (connectedRead.pending) return@CoalescedRead
-                val confirmedAt = snapshotClock.markNow()
-                val value = reconcileOverview(incoming)
-                mutableState.update { state ->
-                    val connected = value.mapValues { (target, service) ->
-                        val statuses =
-                            state.connected.data?.get(target)?.accounts.orEmpty().associate {
-                                it.id to it.status
-                            }
-                        service.withStatuses(statuses)
-                    }
-                    state.copy(connected = ConnectorRead(connected, confirmedAt = confirmedAt))
-                }
-                inspectConnected(value)
+                val next =
+                    mutableState.value.accountDirectory.withOverview(
+                        incoming,
+                        overviewAttempt?.updates.orEmpty(),
+                        snapshotClock.markNow(),
+                    )
+                val changedTarget = publishDirectory(next)
+                inspectConnected(next.services)
                 permissions.syncAccountAccess()
+                reconcileAccountRead(changedTarget)
             },
             onFailure = { error, denied ->
-                val read =
-                    error.toConnectorRead<Map<ConnectorTarget, ConnectedService>>(snapshotClock)
+                val read = error.toConnectorRead<Unit>(snapshotClock)
+                // A newer service result stays valid even if the user already left its detail.
+                val newer = overviewAttempt?.updates.orEmpty()
+                val withdrawn = mutableState.value.target?.takeIf { denied && it !in newer }
                 if (denied) {
+                    service.directory.rejectAccounts()
                     inspectionRead.cancel()
                     memberPolicies.clearAll()
-                    clearRecentServiceAccounts()
+                    clearRecentServiceAccountsExcept(newer::contains)
+                    withdrawn?.let(::invalidateRename)
                 }
-                mutableState.update { state ->
-                    state.copy(
-                        connected = read.retaining(state.connected),
-                        cachedAccounts = state.cachedAccounts.takeUnless { denied },
+                updateAccountDirectory { directory ->
+                    directory.copy(
+                        overview = read.retaining(directory.overview),
+                        services =
+                            if (denied) directory.services.filterKeys { it in newer }
+                            else directory.services,
+                        selected =
+                            if (withdrawn != null && directory.selected.data != null)
+                                directory.selected.copy(data = null, confirmedAt = null)
+                            else directory.selected,
                     )
                 }
-                if (denied) permissions.syncAccountAccess()
+                if (denied) {
+                    permissions.syncAccountAccess()
+                    reconcileAccountRead(null)
+                }
             },
             onFinish = {
                 overviewAttempt = null
-                mutableState.update { state ->
-                    if (state.connected.startedAt == null) state
-                    else state.copy(connected = state.connected.copy(startedAt = null))
+                updateAccountDirectory { directory ->
+                    if (directory.overview.startedAt == null) directory
+                    else directory.copy(overview = directory.overview.copy(startedAt = null))
                 }
             },
             onSessionFailure = ::reportSessionFailure,
@@ -376,12 +426,18 @@ class ConnectorModel(
             read = { pendingInspection?.let { service.inspect(it) } },
             onSuccess = { statuses ->
                 if (inspectionRead.pending) return@CoalescedRead
-                mutableState.update { state ->
-                    val data =
-                        state.connected.data?.mapValues { (_, service) ->
-                            service.withStatuses(statuses, preserveScopeMismatch = true)
+                updateAccountDirectory { directory ->
+                    val services =
+                        directory.services.mapValues { (target, service) ->
+                            // Setup inspection for the open service includes scope checks.
+                            if (
+                                target == directory.target &&
+                                    directory.selected.data == Access.Confirmed
+                            )
+                                service
+                            else service.withStatuses(statuses)
                         }
-                    state.copy(connected = state.connected.copy(data = data))
+                    directory.copy(services = services)
                 }
             },
             onFailure = { _, _ -> },
@@ -545,39 +601,41 @@ class ConnectorModel(
             },
             onStart = {
                 val startedAt = markContentReadStart(snapshotClock)
-                mutableState.update { state ->
+                updateAccountDirectory { directory ->
+                    val selected = directory.selected
                     val base =
-                        if (state.selectedAccountContent == null) state.accounts.confirmed()
-                        else state.accounts
-                    state.copy(accounts = base.copy(startedAt = base.startedAt ?: startedAt))
+                        if (directory.target?.let(directory::accounts) == null) selected.confirmed()
+                        else selected
+                    directory.copy(selected = base.copy(startedAt = base.startedAt ?: startedAt))
                 }
             },
             read = {
                 val target = mutableState.value.target ?: return@CoalescedRead null
-                readAccounts(target) { overviewAttempt?.accountListStarted = true }
+                // Policies load before the account request. Order the actual list dispatch.
+                activeAccountList = null
+                readAccounts(target) { activeAccountList = Any() }
             },
             onSuccess = { accounts ->
                 if (accountsRead.pending) return@CoalescedRead
                 val state = mutableState.value
                 val target = state.target ?: return@CoalescedRead
                 val overview = overviewAttempt
-                if (overview?.accountListStarted == true) {
-                    overview.updates[target] = state.selectedPreview
+                if (overview != null && !overview.supersedes(activeAccountList)) {
+                    overview.updates.add(target)
                 }
                 publishAccounts(target, accounts)
             },
             onFailure = { error, denied ->
                 if (!denied) {
-                    val read = error.toConnectorRead<List<ConnectorSavedAccount>>(snapshotClock)
-                    mutableState.update { state ->
-                        state.copy(accounts = read.retaining(state.accounts))
-                    }
+                    val read = error.toConnectorRead<Access>(snapshotClock)
+                    updateAccountDirectory { it.copy(selected = read.retaining(it.selected)) }
                 }
             },
             onFinish = {
-                mutableState.update { state ->
-                    if (state.accounts.startedAt == null) state
-                    else state.copy(accounts = state.accounts.copy(startedAt = null))
+                activeAccountList = null
+                updateAccountDirectory { directory ->
+                    if (directory.selected.startedAt == null) directory
+                    else directory.copy(selected = directory.selected.copy(startedAt = null))
                 }
             },
             onSessionFailure = ::reportSessionFailure,
@@ -724,22 +782,16 @@ class ConnectorModel(
         }
         this.open = open
         if (open) {
+            val directory = forDirectoryEntry(keepSelection = false)
             updateDefinitions { state ->
-                val accounts = state.accounts.confirmed().retaining(state.cachedAccounts).forEntry()
                 state.copy(
                     browse = if (loadBrowse) state.browse.forEntry() else state.browse,
-                    connected = state.connected.forDirectoryEntry(),
+                    accountDirectory = directory,
                     customConnectors =
                         if (loadCustom) state.customConnectors.forEntry()
                         else state.customConnectors,
                     matches = state.matches?.let { it.copy(entries = it.entries.forEntry()) },
                     detail = state.detail.forEntry(),
-                    accounts =
-                        ConnectorRead(
-                            failure = accounts.failure,
-                            confirmedAt = accounts.confirmedAt,
-                        ),
-                    cachedAccounts = accounts.takeIf { it.data != null },
                     permissions = state.permissions.forEntry(),
                     permissionGrants = state.permissionGrants.forEntry(),
                 )
@@ -771,11 +823,12 @@ class ConnectorModel(
 
     fun enterDirectoryTab(scope: ConnectorDirectoryScope) {
         val wantsBrowse = scope == ConnectorDirectoryScope.All
+        val directory = forDirectoryEntry(keepSelection = true)
         updateDefinitions { state ->
             val matches = state.matches?.let { it.copy(entries = it.entries.forEntry()) }
             state.copy(
                 browse = if (wantsBrowse && loadBrowse) state.browse.forEntry() else state.browse,
-                connected = state.connected.forDirectoryEntry(),
+                accountDirectory = directory,
                 customConnectors =
                     if (loadCustom) state.customConnectors.forEntry() else state.customConnectors,
                 matches = matches,
@@ -869,38 +922,24 @@ class ConnectorModel(
             val snapshot =
                 ServiceReadSnapshot(
                     previous.detail.confirmed().copy(startedAt = null),
-                    previous.accounts
-                        .confirmed()
-                        .retaining(previous.cachedAccounts)
-                        .copy(startedAt = null),
+                    previous.accountDirectory.previewTime,
                     previous.permissions.confirmed().copy(startedAt = null),
                     if (writingPrevious) ConnectorRead()
                     else previous.permissionGrants.confirmed().copy(startedAt = null),
                 )
-            if (
-                snapshot.detail.isConfirmed ||
-                    snapshot.accounts.isConfirmed ||
-                    snapshot.permissions.isConfirmed ||
-                    snapshot.permissionGrants.isConfirmed
-            ) {
-                putRecentService(previousTarget, snapshot)
-            } else recentServices.remove(previousTarget)
+            putRecentService(previousTarget, snapshot)
         }
         cancelDetailReads()
         hidePermissions()
         impactRead.cancel()
         val cached = target?.let(recentServices::getFresh)
-        val accounts = cached?.accounts?.forEntry()
         val detail = cached?.detail?.forEntry() ?: ConnectorRead()
         updateDefinitions {
             it.copy(
-                target = target,
                 selectedPreview =
                     preview.takeUnless { detail.failure == ConnectorReadFailure.Unavailable },
                 detail = detail,
-                accounts =
-                    ConnectorRead(failure = accounts?.failure, confirmedAt = accounts?.confirmedAt),
-                cachedAccounts = accounts?.takeIf { it.data != null },
+                accountDirectory = it.accountDirectory.select(target, cached?.accountsConfirmedAt),
                 permissions = cached?.permissions?.forEntry() ?: ConnectorRead(),
                 permissionGrants = cached?.permissionGrants?.forEntry() ?: ConnectorRead(),
                 impact = null,
@@ -958,7 +997,7 @@ class ConnectorModel(
         try {
             return service.accounts(target, onListStart = onListStart) {
                 if (authorized()) {
-                    evictServicePolicies(target)
+                    clearPolicies(target)
                     memberPolicies.cancelService(target)
                 }
             }
@@ -989,7 +1028,7 @@ class ConnectorModel(
     private fun clearMissingPermissionAccounts(target: ConnectorTarget) {
         invalidateReceiptAccountRead(target)
         invalidateRename(target)
-        overviewAttempt?.updates?.set(target, null)
+        overviewAttempt?.updates?.add(target)
         if (mutableState.value.target == target) {
             accountsRead.cancel()
         }
@@ -1570,7 +1609,7 @@ class ConnectorModel(
             created.target,
             ServiceReadSnapshot(
                 detail = ConnectorRead(created.toServiceDetail(), confirmedAt = now),
-                accounts = ConnectorRead(emptyList(), confirmedAt = now),
+                accountsConfirmedAt = now,
                 permissions =
                     ConnectorRead(failure = ConnectorReadFailure.Unavailable, confirmedAt = now),
                 permissionGrants =
@@ -1753,15 +1792,13 @@ class ConnectorModel(
                 state.customConnectors.data?.map { definition ->
                     if (definition.target == target) definition.withMode() else definition
                 }
-            val updatedConnected =
-                state.connected.data?.let { overview ->
-                    val existing = overview[target]
-                    if (existing == null) overview
-                    else overview + (target to existing.copy(entry = existing.entry.withMode()))
-                }
+            val directory = state.accountDirectory
+            val existing = directory.services[target]
             state.copy(
                 customConnectors = state.customConnectors.copy(data = updatedCustom),
-                connected = state.connected.copy(data = updatedConnected),
+                accountDirectory =
+                    if (existing == null) directory
+                    else directory.replace(target, existing.accounts, existing.entry?.withMode()),
                 detail =
                     if (state.target == target)
                         state.detail.copy(data = state.detail.data?.withMode())
@@ -1826,12 +1863,10 @@ class ConnectorModel(
                     state.customConnectors.copy(
                         data = state.customConnectors.data?.filterNot { it.target == target },
                     ),
-                connected = state.connected.copy(data = state.connected.data?.minus(target)),
+                accountDirectory = state.accountDirectory.without(target),
                 detail = if (isSelected) detailIfSelected else state.detail,
                 selectedPreview =
                     if (isSelected && clearSelectedPreview) null else state.selectedPreview,
-                accounts = if (isSelected) ConnectorRead() else state.accounts,
-                cachedAccounts = if (isSelected) null else state.cachedAccounts,
                 permissions = if (isSelected) ConnectorRead() else state.permissions,
                 permissionGrants = if (isSelected) ConnectorRead() else state.permissionGrants,
                 impact = if (isSelected) null else state.impact,
@@ -1933,105 +1968,80 @@ class ConnectorModel(
         }
 
         invalidateConnectionReads()
-        updateRecentService(connectorTarget) { cached ->
-            cached.copy(accounts = cached.accounts.copy(data = cached.accounts.data?.let(::update)))
-        }
-        mutableState.update { state ->
-            val overview = state.connected.data
-            val service = overview?.get(connectorTarget)
-            val updated =
-                if (overview == null || service == null) overview
-                else {
-                    val accounts = update(service.accounts)
-                    if (accounts.isEmpty()) overview - connectorTarget
-                    else overview + (connectorTarget to service.copy(accounts = accounts))
-                }
-            state.copy(
-                connected = state.connected.copy(data = updated),
-                accounts =
-                    if (state.target == connectorTarget)
-                        state.accounts.copy(data = state.accounts.data?.let(::update))
-                    else state.accounts,
-                cachedAccounts =
-                    if (state.target == connectorTarget)
-                        state.cachedAccounts?.let { it.copy(data = it.data?.let(::update)) }
-                    else state.cachedAccounts,
-            )
-        }
+        updateAccountDirectory { it.updateAccounts(connectorTarget, ::update) }
         if (mutableState.value.target == connectorTarget) permissions.syncAccountAccess()
     }
 
-    private fun reconcileOverview(
-        incoming: Map<ConnectorTarget, ConnectedService>,
-    ): Map<ConnectorTarget, ConnectedService> {
-        val updates = overviewAttempt?.updates
-        if (updates.isNullOrEmpty()) return incoming
+    // An older list can still arrive on first open, before any scoped data is visible.
+    // Discard that reply but keep the open detail's request for independent confirmation.
+    private fun reconcileAccountRead(changedTarget: ConnectorTarget?) {
+        if (overviewAttempt?.supersedes(activeAccountList) == true) accountsRead.refresh()
+        else if (changedTarget != null) refreshAccounts(changedTarget)
+    }
+
+    private fun publishDirectory(next: ConnectorAccountDirectory): ConnectorTarget? {
         val state = mutableState.value
-        val merged = incoming.toMutableMap()
-        for ((target, preview) in updates) {
-            val current = state.connected.data?.get(target)
-            // A scoped read can finish before the first overview has any rows to update.
-            val cached = if (current == null) recentServices.getFresh(target) else null
-            val accounts =
-                current?.accounts
-                    ?: state.accounts.data?.takeIf { state.target == target }
-                    ?: cached?.accounts?.data
-            if (accounts.isNullOrEmpty()) {
-                merged.remove(target)
-                continue
-            }
-            val entry =
-                incoming[target]?.entry ?: state.accountEntry(target, cached, preview) ?: continue
-            merged[target] = ConnectedService(entry, accounts)
+        mutableState.update { it.copy(accountDirectory = next) }
+        val target = state.target ?: return null
+        if (target is ConnectorTarget.Builtin || next.complete) {
+            closeRemovedRename(target, next.services[target]?.accounts.orEmpty())
         }
-        return merged
+        if (
+            state.accountDirectory.selected.data != Access.Confirmed ||
+                next.selected.data == Access.Confirmed
+        )
+            return null
+        val ids = next.services[target]?.accounts.orEmpty().mapTo(mutableSetOf()) { it.id }
+        for (account in state.accounts.data.orEmpty()) {
+            if (account.id in ids) continue
+            if (state.impact?.accountId == account.id) clearImpact()
+            memberPolicies.cancelAccount(target, account.id)
+        }
+        return target
     }
 
     // Account reads carry no artwork. Prefer the catalog entry from the overview.
     private fun ConnectorUiState.accountEntry(
         target: ConnectorTarget,
         cached: ServiceReadSnapshot?,
-        preview: ConnectorEntry? = selectedPreview,
     ): ConnectorEntry? {
         val cachedEntry = cached?.detail?.data?.entry
-        return connected.data?.get(target)?.entry
+        return accountDirectory.services[target]?.entry
             ?: detail.data?.entry?.takeIf { it.target == target }
             ?: when (target) {
                 is ConnectorTarget.Builtin ->
                     cachedEntry
                         ?: builtinCatalogEntry(target, filter)
-                        ?: preview?.takeIf { it.target == target }
+                        ?: selectedPreview?.takeIf { it.target == target }
                 is ConnectorTarget.Custom ->
                     userCustomByTarget?.get(target)?.toConnectorEntry() ?: cachedEntry
             }
+    }
+
+    private fun closeRemovedRename(target: ConnectorTarget, accounts: List<ConnectorSavedAccount>) {
+        val editor = renameEditor ?: return
+        if (editor.target.target == target && accounts.none { it.id == editor.accountId }) {
+            closeRename(editor)
+        }
     }
 
     private fun publishAccounts(
         target: ConnectorTarget,
         accounts: List<ConnectorSavedAccount>,
     ) {
-        val editor = renameEditor
-        if (
-            editor != null &&
-                editor.target.target == target &&
-                accounts.none { it.id == editor.accountId }
-        ) {
-            closeRename(editor)
-        }
-        val confirmed = ConnectorRead(accounts, confirmedAt = snapshotClock.markNow())
+        closeRemovedRename(target, accounts)
+        val now = snapshotClock.markNow()
         val cached = recentServices.getFresh(target)
-        if (cached != null) putRecentService(target, cached.copy(accounts = confirmed))
+        if (cached != null) putRecentService(target, cached.copy(accountsConfirmedAt = now))
         mutableState.update { state ->
-            val services =
-                state.connected.data?.let { known ->
-                    if (accounts.isEmpty()) return@let known - target
-                    val entry = state.accountEntry(target, cached) ?: return@let known
-                    known + (target to ConnectedService(entry, accounts))
-                }
             state.copy(
-                connected = state.connected.copy(data = services),
-                accounts = if (state.target == target) confirmed else state.accounts,
-                cachedAccounts = if (state.target == target) null else state.cachedAccounts,
+                accountDirectory =
+                    state.accountDirectory.confirm(
+                        target,
+                        accounts,
+                        state.accountEntry(target, cached),
+                        now,
+                    ),
             )
         }
         if (mutableState.value.target == target) permissions.syncAccountAccess()
@@ -2054,13 +2064,8 @@ class ConnectorModel(
             detailRead.cancel(keepScheduledRetry = target is ConnectorTarget.Builtin)
             permissions.onAccountChanged(target)
         }
-        mutableState.update { state ->
-            val connected = state.connected.data?.minus(target)?.takeIf { it.isNotEmpty() }
-            state.copy(
-                connected = ConnectorRead(data = connected),
-                accounts = if (selected) ConnectorRead() else state.accounts,
-                cachedAccounts = if (selected) null else state.cachedAccounts,
-            )
+        updateAccountDirectory { directory ->
+            directory.without(target).copy(overview = ConnectorRead())
         }
         if (canLoad()) {
             refreshDirectory(
@@ -2107,84 +2112,44 @@ class ConnectorModel(
 
     private fun clearRecentServicePermissions() {
         recentServices.retainEntries { _, snapshot ->
-            val cleared =
-                snapshot.value.copy(
-                    permissions = ConnectorRead(),
-                    permissionGrants = ConnectorRead(),
-                )
-            freshestMemorySnapshotMark(cleared.detail.confirmedAt, cleared.accounts.confirmedAt)
-                ?.let { TimedMemorySnapshot(cleared, it) }
+            snapshot.value
+                .copy(permissions = ConnectorRead(), permissionGrants = ConnectorRead())
+                .timed()
         }
     }
 
-    private fun clearRecentServiceAccounts() {
-        recentServices.retainEntries { _, snapshot ->
-            val cleared =
-                snapshot.value.copy(
-                    accounts = ConnectorRead(),
+    private fun clearRecentServiceAccountsExcept(keep: (ConnectorTarget) -> Boolean) {
+        recentServices.retainEntries { target, snapshot ->
+            snapshot.value
+                .copy(
+                    accountsConfirmedAt =
+                        snapshot.value.accountsConfirmedAt.takeIf { keep(target) },
                     permissionGrants = ConnectorRead(),
                 )
-            freshestMemorySnapshotMark(
-                    cleared.detail.confirmedAt,
-                    cleared.accounts.confirmedAt,
-                    cleared.permissions.confirmedAt,
-                )
-                ?.let { TimedMemorySnapshot(cleared, it) }
+                .timed()
         }
     }
 
     private fun evictServiceAccounts(target: ConnectorTarget) {
+        if (target is ConnectorTarget.Builtin) service.directory.rejectAccounts()
         invalidateRename(target)
         permissions.forgetGrants(target)
-        overviewAttempt?.updates?.set(target, null)
-        val denied =
-            ConnectorRead<List<ConnectorSavedAccount>>(
-                failure = ConnectorReadFailure.Unavailable,
-                confirmedAt = snapshotClock.markNow(),
-            )
-        updateRecentService(target) { cached -> cached.copy(accounts = denied) }
-        mutableState.update { state ->
-            state.copy(
-                accounts = if (state.target == target) denied else state.accounts,
-                cachedAccounts = if (state.target == target) null else state.cachedAccounts,
-                connected = state.connected.copy(data = state.connected.data?.minus(target)),
-            )
-        }
+        overviewAttempt?.updates?.add(target)
+        val now = snapshotClock.markNow()
+        updateRecentService(target) { it.copy(accountsConfirmedAt = null) }
+        updateAccountDirectory { it.deny(target, now) }
     }
 
-    private fun evictServicePolicies(target: ConnectorTarget) {
-        fun clearPolicies(accounts: List<ConnectorSavedAccount>) = accounts.map {
-            if (it.policy == null) it else it.copy(policy = null)
+    private fun clearPolicies(target: ConnectorTarget, connectionId: String? = null) {
+        fun clear(accounts: List<ConnectorSavedAccount>) = accounts.map { account ->
+            if (connectionId == null || account.id == connectionId) account.copy(policy = null)
+            else account
         }
-
-        updateRecentService(target) { cached -> cached.copy(accounts = ConnectorRead()) }
-        mutableState.update { state ->
-            val overview = state.connected.data
-            val connectedService = overview?.get(target)
-            val updatedOverview =
-                if (overview == null || connectedService == null) overview
-                else
-                    overview +
-                        (target to
-                            connectedService.copy(
-                                accounts = clearPolicies(connectedService.accounts),
-                            ))
-            state.copy(
-                connected = state.connected.copy(data = updatedOverview),
-                accounts =
-                    if (state.target == target)
-                        state.accounts.copy(
-                            data = state.accounts.data?.let(::clearPolicies),
-                            confirmedAt = null,
-                        )
-                    else state.accounts,
-                cachedAccounts =
-                    if (state.target == target)
-                        state.cachedAccounts?.let {
-                            it.copy(data = it.data?.let(::clearPolicies), confirmedAt = null)
-                        }
-                    else state.cachedAccounts,
-            )
+        updateRecentService(target) { it.copy(accountsConfirmedAt = null) }
+        updateAccountDirectory {
+            val directory = it.updateAccounts(target, ::clear)
+            if (directory.target != target) directory
+            else directory.copy(selected = directory.selected.copy(confirmedAt = null))
         }
     }
 
@@ -2195,53 +2160,9 @@ class ConnectorModel(
     ) {
         if (!authorized()) return
         invalidateReceiptAccountRead(target)
-        fun clearPolicy(accounts: List<ConnectorSavedAccount>) = accounts.map { account ->
-            if (account.id == connectionId && account.policy != null) account.copy(policy = null)
-            else account
-        }
-
         val restartAccounts = mutableState.value.target == target && accountsRead.running
         if (restartAccounts) accountsRead.cancel()
-        updateRecentService(target) { cached ->
-            val updatedAccounts =
-                cached.accounts.copy(
-                    data = cached.accounts.data?.let(::clearPolicy),
-                    confirmedAt = null,
-                )
-            cached.copy(accounts = updatedAccounts)
-        }
-        mutableState.update { state ->
-            val overview = state.connected.data
-            val connectedService = overview?.get(target)
-            val updatedOverview =
-                if (overview == null || connectedService == null) overview
-                else
-                    overview +
-                        (target to
-                            connectedService.copy(
-                                accounts = clearPolicy(connectedService.accounts),
-                            ))
-            state.copy(
-                connected = state.connected.copy(data = updatedOverview),
-                accounts =
-                    if (state.target == target)
-                        state.accounts.copy(
-                            data = state.accounts.data?.let(::clearPolicy),
-                            startedAt = state.accounts.startedAt.takeUnless { restartAccounts },
-                            confirmedAt = null,
-                        )
-                    else state.accounts,
-                cachedAccounts =
-                    if (state.target == target)
-                        state.cachedAccounts?.let { cached ->
-                            cached.copy(
-                                data = cached.data?.let(::clearPolicy),
-                                confirmedAt = null,
-                            )
-                        }
-                    else state.cachedAccounts,
-            )
-        }
+        clearPolicies(target, connectionId)
         if ((restartAccounts || mayHaveSaved) && mutableState.value.target == target && canLoad()) {
             refreshAccounts(target)
         }
@@ -2269,13 +2190,11 @@ class ConnectorModel(
         updateDefinitions { state ->
             state.copy(
                 browse = ConnectorRead(),
-                connected = ConnectorRead(),
+                accountDirectory = ConnectorAccountDirectory(target = state.target),
                 customConnectors = ConnectorRead(),
                 matches = state.matches?.copy(entries = ConnectorRead()),
                 selectedPreview = null,
                 detail = ConnectorRead(),
-                accounts = ConnectorRead(),
-                cachedAccounts = null,
                 permissions = ConnectorRead(),
                 permissionGrants = ConnectorRead(),
                 permissionDraft = ConnectorFirewallDraft(),
@@ -2312,32 +2231,30 @@ class ConnectorModel(
     }
 
     private fun putRecentService(target: ConnectorTarget, snapshot: ServiceReadSnapshot) {
-        val freshest =
-            freshestMemorySnapshotMark(
-                snapshot.detail.confirmedAt,
-                snapshot.accounts.confirmedAt,
-                snapshot.permissions.confirmedAt,
-                snapshot.permissionGrants.confirmedAt,
-            )
-        if (freshest != null) {
-            recentServices.putSnapshot(target, TimedMemorySnapshot(snapshot, freshest))
-        } else {
-            recentServices.remove(target)
-        }
+        val timed = snapshot.timed()
+        if (timed != null) recentServices.putSnapshot(target, timed)
+        else recentServices.remove(target)
     }
 }
 
+private fun ServiceReadSnapshot.timed(): TimedMemorySnapshot<ServiceReadSnapshot>? =
+    freshestMemorySnapshotMark(
+            detail.confirmedAt,
+            accountsConfirmedAt,
+            permissions.confirmedAt,
+            permissionGrants.confirmedAt,
+        )
+        ?.let { TimedMemorySnapshot(this, it) }
+
 private fun ConnectedService.withStatuses(
     statuses: Map<String, ConnectorAccountStatus>,
-    preserveScopeMismatch: Boolean = false,
 ): ConnectedService =
     copy(
         accounts =
             accounts.map { account ->
                 val status = statuses[account.id] ?: account.status
                 if (
-                    preserveScopeMismatch &&
-                        account.status == ConnectorAccountStatus.UpdatePermissions &&
+                    account.status == ConnectorAccountStatus.UpdatePermissions &&
                         status == ConnectorAccountStatus.Connected
                 )
                     account

@@ -44,6 +44,7 @@ import ai.okou.android.rememberExpiryClock
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.rememberPageBottomInset
 import ai.okou.android.rememberPaneReadFeedback
+import ai.okou.android.remotedevices.RemoteDeviceItem
 import ai.okou.android.remotedevices.iconResource
 import ai.okou.android.remotedevices.remoteDeviceSummaryText
 import ai.okou.android.restoreFocusIfKeyboard
@@ -583,7 +584,7 @@ private fun SearchResults(
     val computerExpiries =
         remember(computers) {
             if (computers.isEmpty()) emptyList()
-            else computers.flatMap { it.device.timedExpiries() }
+            else computers.flatMap { (it.device as? RemoteDeviceItem)?.timedExpiries().orEmpty() }
         }
     val computerNow = if (computers.isNotEmpty()) rememberExpiryClock(computerExpiries) else null
     val topMatches =
@@ -985,14 +986,15 @@ private fun SearchResults(
                     }
                     is SearchItem.Computer -> {
                         val hit = row.computer
-                        val metadata =
+                        val live = hit.device as? RemoteDeviceItem
+                        val metadata = live?.let {
                             remoteDeviceSummaryText(
-                                    device = hit.device,
-                                    presence = hit.presence,
-                                    now = checkNotNull(computerNow),
-                                    dates = checkNotNull(dates),
-                                )
-                                .ifEmpty { null }
+                                device = it,
+                                presence = hit.presence,
+                                now = checkNotNull(computerNow),
+                                dates = checkNotNull(dates),
+                            )
+                        }
                         SearchResult(
                             search,
                             row.key,
@@ -1007,13 +1009,19 @@ private fun SearchResults(
                                     hit.device.isAndroidHost -> R.string.chat_search_android_match
                                     else -> R.string.chat_search_computer_match
                                 },
-                            metadata = metadata,
-                        ) {
-                            guardResultNavigation {
-                                search.returnToResult(row.key)
-                                onOpenComputer?.invoke(hit)
-                            }
-                        }
+                            // Reserve the status line while only a saved name is available.
+                            metadata = metadata.orEmpty(),
+                            onOpen =
+                                if (live == null) null
+                                else {
+                                    {
+                                        guardResultNavigation {
+                                            search.returnToResult(row.key)
+                                            onOpenComputer?.invoke(hit)
+                                        }
+                                    }
+                                },
+                        )
                     }
                 }
             }
@@ -1142,7 +1150,7 @@ private fun SearchResult(
     @StringRes badge: Int? = null,
     snippet: @Composable (() -> Unit)? = null,
     metadata: String? = null,
-    onOpen: () -> Unit,
+    onOpen: (() -> Unit)?,
 ) {
     val request =
         search.returnFocus.pending?.takeIf {

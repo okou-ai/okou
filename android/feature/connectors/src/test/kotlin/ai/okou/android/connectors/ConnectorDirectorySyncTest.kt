@@ -148,6 +148,34 @@ internal class ConnectorDirectorySyncTest {
         assertEquals(invalid.map { initial }, waiting.awaitAll())
     }
 
+    @Test
+    fun accountDenialEvictsBeforeAnOlderSyncReturnsAndWaitsForAFreshCheckpoint() = runTest {
+        val cache = cache()
+        cache.write(serializer, initial)
+        val old = CompletableDeferred<ConnectorSyncPage>()
+        val next = initial.copy(accounts = initial.accounts.copy(throughSeq = 3))
+        val directory = start(cache) { if (reads.size == 1) old.await() else next }
+        runCurrent()
+        assertEquals(initial, directory.snapshot())
+        directory.rejectAccounts()
+        runCurrent()
+        assertNull(directory.snapshot())
+        assertNull(cache.read(serializer))
+
+        old.complete(next)
+        runCurrent()
+        assertNull(directory.snapshot())
+        assertNull(cache.read(serializer))
+        assertEquals(listOf(initial, null), published)
+
+        changes.emit(ChatChanges(resync = true))
+        runCurrent()
+        assertEquals(listOf(2L to 7L, 3L to 7L), reads)
+        assertEquals(next, directory.snapshot())
+        assertEquals(next, cache.read(serializer))
+        assertTrue(failures.isEmpty())
+    }
+
     @Test fun unauthorizedEvictsAndReportsSessionFailure() = checkEviction(401)
 
     @Test fun forbiddenEvictsAndReportsAccessFailure() = checkEviction(403)
@@ -181,6 +209,21 @@ internal class ConnectorDirectorySyncTest {
         assertEquals(listOf(2L to 7L, null to null), reads)
         assertEquals(initial, directory.snapshot())
         assertEquals(initial, cache.read(serializer))
+    }
+
+    @Test
+    fun syncDenialWithdrawsDirectlyReadAccountsWithoutACheckpoint() = runTest {
+        val denial = httpError(403)
+        val directory = start(cache()) { if (reads.size == 2) initial else throw denial }
+        runCurrent()
+        assertEquals(initial, directory.requireSnapshot())
+        assertNull(directory.current)
+        published.clear()
+
+        changes.emit(ChatChanges(connectorPermissions = true))
+        runCurrent()
+        assertEquals(listOf<ConnectorSyncPage?>(null), published)
+        assertEquals(listOf(denial, denial), failures)
     }
 
     @Test

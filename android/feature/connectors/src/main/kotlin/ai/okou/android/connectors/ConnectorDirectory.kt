@@ -21,10 +21,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** The workspace owns one serial refresh loop. A write during a read wakes the next pass. */
 internal class ConnectorDirectory(
@@ -34,8 +37,19 @@ internal class ConnectorDirectory(
     private val revision = MutableStateFlow(0L)
     private var loadedRevision = 0L
     private var saved: ConnectorSyncPage? = null
+    private val accountRejection = MutableStateFlow<Any?>(null)
+
+    // A rejected checkpoint can still advance the sync cursor. Neither accounts nor
+    // permissions may use its membership until a sync started after the denial succeeds.
+    val hasCheckpoint: Boolean
+        get() = saved != null && loadedRevision == revision.value
+
     val current
-        get() = saved?.takeIf { loadedRevision == revision.value }
+        get() = if (hasCheckpoint && accountRejection.value == null) saved else null
+
+    fun rejectAccounts() {
+        accountRejection.value = Any()
+    }
 
     private var pending: CompletableDeferred<Unit>? = null
 
@@ -54,10 +68,12 @@ internal class ConnectorDirectory(
         beginRead()
         scope.launch {
             val serializer = ConnectorSyncPage.serializer()
+            // Order refresh and eviction before switching to the disk dispatcher.
+            val writes = Mutex()
             // A disk failure belongs to this checkpoint, never to a newer read barrier.
             suspend fun persist(snapshot: ConnectorSyncPage?) {
                 try {
-                    cache.write(serializer, snapshot)
+                    writes.withLock { cache.write(serializer, snapshot) }
                 } catch (error: IOException) {
                     currentCoroutineContext().ensureActive()
                     if (authorized()) onFailure(error)
@@ -66,6 +82,8 @@ internal class ConnectorDirectory(
 
             val restored = cache.read(serializer)
             if (!authorized()) return@launch
+            // An access rejection must retire the checkpoint even during a slow refresh.
+            launch { accountRejection.filterNotNull().collect { persist(null) } }
             if (
                 restored != null &&
                     restored.accounts.reset &&
@@ -106,7 +124,9 @@ internal class ConnectorDirectory(
                         if (!authorized()) return@collect
                         // Access loss applies even if a write superseded this read.
                         if (error is ApiFailure.Http && error.status in setOf(401, 403, 404)) {
-                            if (install(null)) onChanged()
+                            // A direct account read can populate the UI without a checkpoint.
+                            install(null)
+                            onChanged()
                             persist(null)
                             if (error.status == 404 || !authorized()) return@collect
                         } else if (isCurrentRead()) {
@@ -116,7 +136,7 @@ internal class ConnectorDirectory(
                         return@collect
                     }
                     onChanged()
-                    persist(snapshot)
+                    if (accountRejection.value == null) persist(snapshot)
                 }
         }
     }
@@ -154,8 +174,10 @@ internal class ConnectorDirectory(
     ): ConnectorSyncPage? {
         val decision = frontier?.takeConnectors()
         val base = saved?.takeIf { it.userId == userId && it.orgId == orgId }
+        val rejection = accountRejection.value
         if (
-            decision != null &&
+            rejection == null &&
+                decision != null &&
                 decision.first.action == SyncFrontierStreamAction.UPTODATE &&
                 decision.second.action == SyncFrontierStreamAction.UPTODATE &&
                 base != null &&
@@ -169,7 +191,9 @@ internal class ConnectorDirectory(
         if (!canInstall()) return null
         require(result.userId == userId && result.orgId == orgId)
         val next = result.applyingTo(base)
-        return if (install(next)) next else null
+        // Recreate an evicted checkpoint even when the new read has no changes.
+        val reauthorized = rejection != null && accountRejection.compareAndSet(rejection, null)
+        return if (install(next) || reauthorized) next else null
     }
 
     suspend fun policies(slug: String): Map<String, ConnectorMemberPolicy> =

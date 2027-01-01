@@ -87,9 +87,6 @@ data class ComputerSetupState(
 // A return to the same computer and name starts a new review after any interruption.
 class ComputerDeleteTarget internal constructor(val deviceId: String, val displayName: String)
 
-// Saved rows are presentation only. They cannot enter a session or grant review.
-data class SavedComputer(val id: String, val displayName: String, val osVersion: String)
-
 data class RemoteDeviceDirectoryUiState(
     val savedComputers: List<SavedComputer> = emptyList(),
     val devices: List<RemoteDeviceItem>? = null,

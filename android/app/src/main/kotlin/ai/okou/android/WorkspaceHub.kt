@@ -191,10 +191,7 @@ internal fun WorkspaceHubPane(
         if (connectorCatalog != null) {
             remember(
                 connectorCatalog,
-                connectorState.connected,
-                connectorState.target,
-                connectorState.accounts,
-                connectorState.cachedAccounts,
+                connectorState.accountDirectory,
             ) {
                 connectorState.searchCatalog(connectorCatalog)
             }
@@ -210,6 +207,8 @@ internal fun WorkspaceHubPane(
                 )
             remember(
                 displayed.devices,
+                displayed.savedComputers,
+                displayed.recentAccess,
                 displayed.directoryRefreshing,
                 displayed.directoryFailure,
                 displayed.presenceByHostId,

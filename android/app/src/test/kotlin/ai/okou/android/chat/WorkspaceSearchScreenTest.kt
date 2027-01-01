@@ -3,6 +3,10 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.artifacts.*
 import ai.okou.android.connectors.ConnectorEntry
+import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
+import ai.okou.android.remotedevices.RemoteDeviceItem
+import ai.okou.android.remotedevices.RemoteDeviceReadFailure
+import ai.okou.android.remotedevices.SavedComputer
 import ai.okou.android.runWithManualClock
 import ai.okou.android.state.*
 import androidx.compose.foundation.layout.*
@@ -90,7 +94,7 @@ internal abstract class WorkspaceSearchScreenTestFixture : ActivityComposeFixtur
         remote: () -> WorkspaceSearchResults? = { null },
         workflowResults: () -> SearchRead<SearchWorkflowHit>? = { null },
         connectorResults: SearchRead<SearchConnectorHit>? = null,
-        computerResults: SearchRead<SearchComputerHit>? = null,
+        computerResults: () -> SearchRead<SearchComputerHit>? = { null },
         recentlyOpened: () -> List<String> = { emptyList() },
         restoreResultFocus: () -> Boolean = { true },
         onOpenMessage: (SearchMessageHit) -> Unit = {},
@@ -119,7 +123,7 @@ internal abstract class WorkspaceSearchScreenTestFixture : ActivityComposeFixtur
                             remote = remote(),
                             workflowResults = workflowResults(),
                             connectorResults = connectorResults,
-                            computerResults = computerResults,
+                            computerResults = computerResults(),
                             recentlyOpened = recentlyOpened(),
                             restoreResultFocus = restoreResultFocus(),
                             onOpenMessage = onOpenMessage,
@@ -214,6 +218,65 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
 }
 
 internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
+    @Test
+    fun allSearchKeepsSavedComputerResultsInPlaceUntilLiveStatusAndActionsArrive() {
+        val top = SavedComputer("top", "Lab")
+        val ten = SavedComputer("ten", "My Lab 10")
+        val two = SavedComputer("two", "My Lab 2")
+        val state =
+            RemoteDeviceDirectoryUiState(
+                savedComputers = listOf(ten, SavedComputer("other", "Office"), two, top),
+                directoryRefreshing = true,
+            )
+        var results by mutableStateOf(state.searchCatalog("lab"))
+        assertEquals(
+            ready(
+                listOf(SearchComputerHit(top), SearchComputerHit(two), SearchComputerHit(ten)),
+                refresh = SearchRefresh.Reading,
+            ),
+            results,
+        )
+        assertEquals(SearchRead.Loading, state.searchCatalog("Missing"))
+        var opened: String? = null
+        setSearchContent(
+            ChatSearchState("lab"),
+            computerResults = { results },
+            onOpenComputer = { opened = it.id },
+            width = { 320.dp },
+            fontScale = { 1.5f },
+        )
+        fun titlePositions() =
+            listOf(top, two, ten).map {
+                text(it.displayName, useUnmergedTree = true).displayedBounds().top
+            }
+        val positions = titlePositions()
+        clickableText(top.displayName).assertDoesNotExist()
+        clickableText(two.displayName).assertDoesNotExist()
+        assertSearchCount("Computers", null)
+        val finished = state.copy(directoryRefreshing = false)
+        compose.runOnIdle {
+            val live = state.savedComputers.map { RemoteDeviceItem(it.id, it.displayName) }
+            results = finished.copy(devices = live).searchCatalog("lab")
+        }
+        assertSearchCount("Computers", 3)
+        assertEquals(positions, titlePositions())
+        clickableText(top.displayName).assertIsDisplayed()
+        clickableText(two.displayName)
+            .assertTextContains("No connection", substring = true)
+            .performClick()
+        assertEquals(two.id, opened)
+        assertEquals(
+            ready<SearchComputerHit>(),
+            finished.copy(devices = emptyList()).searchCatalog("lab"),
+        )
+        assertEquals(
+            SearchRead.AccessLost,
+            finished
+                .copy(directoryFailure = RemoteDeviceReadFailure.Unavailable)
+                .searchCatalog("lab"),
+        )
+    }
+
     @Test
     fun sameQueryShowsAllChatMatchesOnlyInTheChatsTab() {
         val chats = (1..3).map { confirmedChat("chat-$it", "Launch chat $it") }

@@ -3,7 +3,7 @@ import Foundation
 
 public struct ChatRemoteDevice: Decodable, Sendable, Identifiable, Equatable {
   public struct Connection: Decodable, Sendable, Identifiable, Equatable {
-    public enum Kind: String, Decodable, Sendable { case desktop, standalone, android }
+    public enum Kind: String, Codable, Sendable { case desktop, standalone, android }
 
     public let id: UUID
     public let kind: Kind
