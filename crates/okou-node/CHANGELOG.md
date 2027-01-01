@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.60.2](https://github.com/okou-ai/okou/compare/okou-node-v1.60.1...okou-node-v1.60.2) (2027-01-01)
+
+
+### Performance Improvements
+
+* **okou-node:** align svc:fs tree flush policy and fix stream chunking ([#62078](https://github.com/okou-ai/okou/issues/62078)) ([20ba03f](https://github.com/okou-ai/okou/commit/20ba03fd239ea92bd8005615a7b4ace488e65029))
+
 ## [1.60.1](https://github.com/okou-ai/okou/compare/okou-node-v1.60.0...okou-node-v1.60.1) (2027-01-01)
 
 

@@ -15,6 +15,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.26.0](https://github.com/okou-ai/okou/compare/app-v1.25.0...app-v1.26.0) (2027-01-01)
+
+
+### Features
+
+* **app:** unify local agent setup across sidebar and device panel ([#62073](https://github.com/okou-ai/okou/issues/62073)) ([2f80703](https://github.com/okou-ai/okou/commit/2f8070388a8fbc38f9be35cb67745b5659be4391))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.6.0
+    * @okouai/core bumped to 8.1083.9
+    * @okouai/ui bumped to 1.43.1
+
 ## [1.25.0](https://github.com/okou-ai/okou/compare/app-v1.24.0...app-v1.25.0) (2027-01-01)
 
 
