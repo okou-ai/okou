@@ -128,6 +128,7 @@ final class ConnectorReturnTests: XCTestCase {
 
   func testConfirmationIconsReadOnlyTheAuthenticatedActionsTarget() async throws {
     let actionID = try XCTUnwrap(UUID(uuidString: API.threadID))
+    let catalogReads = Mutex(0)
     let http = ChatHTTPFixture.api { request in
       if matchesChatRequest(
         request, method: "GET", path: "/api/chat/actions/\(API.threadID)",
@@ -144,18 +145,31 @@ final class ConnectorReturnTests: XCTestCase {
       if matchesChatRequest(
         request, method: "GET", path: "/api/connector-catalog/google-workspace-drive-mcp")
       {
+        catalogReads.withLock { $0 += 1 }
         return .init(body: API.catalog(slug: "google-workspace-drive-mcp"))
       }
       XCTFail("Loading a logo must not start authorization")
       throw URLError(.unsupportedURL)
     }
-    let api = ChatActionClient(client: http.client, id: actionID, threadID: storeThreadID)
-    let view = try await api.read()
-    XCTAssertTrue(view.isConnectorAuthorization)
-    XCTAssertNil(view.approval)
-    let icon = try await api.confirmationIcon(for: view)
-    guard case .catalog(let image) = icon else { return XCTFail("Expected the Drive logo") }
-    XCTAssertEqual(image.url.lastPathComponent, "google-workspace-drive-mcp.svg")
+    let chat = http.approvalConversation(threadID: storeThreadID)
+    defer {
+      chat.close()
+      http.session.invalidateAndCancel()
+    }
+    let approvals = chat.approvals
+    approvals.activate()
+    let first = approvals.chatAction(id: actionID)
+    let second = approvals.chatAction(id: actionID)
+    for card in [first, second] {
+      await card.load()
+      let view = try XCTUnwrap(card.current.view)
+      XCTAssertTrue(view.isConnectorAuthorization)
+      XCTAssertNil(view.approval)
+      let icon = try await approvals.stateStore.get(card.confirmationIcon).value
+      guard case .catalog(let image) = icon else { return XCTFail("Expected the Drive logo") }
+      XCTAssertEqual(image.url.lastPathComponent, "google-workspace-drive-mcp.svg")
+    }
+    XCTAssertEqual(catalogReads.withLock { $0 }, 1)
   }
 
   func testCustomConfirmationRejectsTheWrongConnectorAndSkipsExpiredTargets() async throws {

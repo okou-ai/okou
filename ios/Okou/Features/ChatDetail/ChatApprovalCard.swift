@@ -90,6 +90,27 @@ extension ChatApprovalStore.Presentation {
   }
 }
 
+private struct ChatApprovalConnectorMark: View {
+  @LoadableValue private var icon: Loadable<ChatConnectorConfirmationIcon?>
+  @ScaledMetric(relativeTo: .body) private var side = OkouIconSize.inline
+
+  init(store: ChatApprovalStore) {
+    _icon = LoadableValue(task: store.confirmationIcon)
+  }
+
+  var body: some View {
+    let mark = icon.data ?? nil
+    if case .catalog(let catalog) = mark {
+      ConnectorLogo(icon: catalog, fallback: "link", pointSize: OkouIconSize.inline)
+    } else if case .customPNG(let bytes) = mark, let image = UIImage(data: bytes) {
+      Image(uiImage: image).renderingMode(.original).resizable().scaledToFit()
+        .frame(width: side, height: side)
+    } else {
+      OkouIcon("link", size: OkouIconSize.inline)
+    }
+  }
+}
+
 private struct ChatApprovalContent: View {
   let store: ChatApprovalStore
   let url: URL
@@ -97,8 +118,6 @@ private struct ChatApprovalContent: View {
   let approvals: ApprovalCardRegistry
   @Environment(\.scenePhase) private var scenePhase
   @LoadableValue private var presentation: Loadable<ChatApprovalStore.Presentation>
-  @State private var icon: ChatConnectorConfirmationIcon?
-  @ScaledMetric(relativeTo: .body) private var side = OkouIconSize.inline
   @State private var catalogs: [String: ChatPermissionMetadata] = [:]
   @State private var presented = false
 
@@ -116,17 +135,6 @@ private struct ChatApprovalContent: View {
 
   private var view: ChatActionView? { state.view }
 
-  @ViewBuilder private var connectorMark: some View {
-    if case .catalog(let catalog) = icon {
-      ConnectorLogo(icon: catalog, fallback: "link", pointSize: OkouIconSize.inline)
-    } else if case .customPNG(let bytes) = icon, let image = UIImage(data: bytes) {
-      Image(uiImage: image).renderingMode(.original).resizable().scaledToFit()
-        .frame(width: side, height: side)
-    } else {
-      OkouIcon("link", size: OkouIconSize.inline)
-    }
-  }
-
   var body: some View {
     Group {
       if let mail = view?.mailReview {
@@ -138,10 +146,11 @@ private struct ChatApprovalContent: View {
             batchID: id,
             approvals: approvals, loadsState: loadsState)
         }
-      } else if let view, view.isConnectorAuthorization, view.status == "pending" {
+      } else if let view = state.pendingConnector {
         Link(destination: url) {
           ChatCardSummary(
-            title: String(localized: "Connect account"), icon: connectorMark,
+            title: String(localized: "Connect account"),
+            icon: ChatApprovalConnectorMark(store: store),
             subtitle: view.dialog.details.first, status: String(localized: "Connect"))
         }
         .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
@@ -151,15 +160,6 @@ private struct ChatApprovalContent: View {
     }
     .task(id: state.activation) {
       if state.activation != nil { await store.load() }
-    }
-    .task(
-      id: view?.isConnectorAuthorization == true ? state.review.map(ObjectIdentifier.init) : nil
-    ) {
-      icon = nil
-      guard let view, view.isConnectorAuthorization, view.status == "pending" else { return }
-      let mark = try? await store.api.confirmationIcon(for: view)
-      guard !Task.isCancelled else { return }
-      icon = mark
     }
     .onChange(of: scenePhase) { _, phase in
       if phase == .active, loadsState, !state.isSubmitting { Task { await store.load() } }

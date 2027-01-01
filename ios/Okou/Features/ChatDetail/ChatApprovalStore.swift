@@ -39,6 +39,12 @@ final class ChatApprovalStore {
       return review
     }
 
+    var pendingConnector: ChatActionView? {
+      guard let view = review?.view, view.isConnectorAuthorization, view.status == "pending"
+      else { return nil }
+      return view
+    }
+
     var canDecide: Bool {
       activation != nil && !isSubmitting && review?.view.approval != nil
     }
@@ -57,6 +63,7 @@ final class ChatApprovalStore {
   private let retain: @MainActor (ChatApprovalStore) -> Void
   private let release: @MainActor () -> Void
   private var readTask: Task<ChatActionView, Error>?
+  private var iconTask: Task<ChatConnectorConfirmationIcon?, Error>?
   private var operation: Task<Bool, Never>?
   private var closed = false
 
@@ -88,6 +95,37 @@ final class ChatApprovalStore {
   }
 
   private lazy var lookup = makeLookup()
+  private(set) lazy var confirmationIcon = makeConfirmationIcon()
+
+  private func makeConfirmationIcon() -> Computed<Task<ChatConnectorConfirmationIcon?, Error>> {
+    // A second row rechecks the action, but an unchanged target still has the same logo.
+    let model = model
+    let source = Computed<(activation: UUID, view: ChatActionView)?>(
+      equals: {
+        $0?.activation == $1?.activation
+          && $0?.view.dialog.connectorTarget == $1?.view.dialog.connectorTarget
+      },
+      { get in
+        let state = try get(model)
+        guard let activation = state.activation, let view = state.pendingConnector
+        else { return nil }
+        return (activation, view)
+      })
+    return Computed { [weak self] get, options in
+      guard let self, let request = try get(source) else { throw CancellationError() }
+      let signal = options.signal
+      let task = Task { @MainActor [api] in
+        try Task.checkCancellation()
+        let icon = try await api.confirmationIcon(for: request.view)
+        try Task.checkCancellation()
+        try signal.checkCancellation()
+        return icon
+      }
+      iconTask = task
+      signal.onCancel { task.cancel() }
+      return task
+    }
+  }
 
   private func makeLookup() -> Computed<Task<ChatActionView, Error>> {
     Computed { [weak self] get, options in
@@ -112,9 +150,15 @@ final class ChatApprovalStore {
     update { $0.activation = UUID() }
   }
 
-  func deactivate() {
+  private func cancelReads() {
     readTask?.cancel()
     readTask = nil
+    iconTask?.cancel()
+    iconTask = nil
+  }
+
+  func deactivate() {
+    cancelReads()
     update {
       if $0.isSubmitting {
         $0.activation = nil
@@ -126,8 +170,7 @@ final class ChatApprovalStore {
 
   func close() {
     closed = true
-    readTask?.cancel()
-    readTask = nil
+    cancelReads()
     operation?.cancel()
     operation = nil
     update { $0 = Presentation() }
@@ -220,7 +263,7 @@ final class ChatApprovalStore {
   }
 
   isolated deinit {
-    readTask?.cancel()
+    cancelReads()
     operation?.cancel()
   }
 }
