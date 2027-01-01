@@ -2,6 +2,7 @@ import CCStateSwiftUI
 import ChatData
 import ChatDomain
 import SwiftUI
+import Textual
 
 private let minimumGalleryRatio: CGFloat = 9.0 / 20
 
@@ -49,6 +50,9 @@ struct MessageMediaGallery: View {
   let items: [MessageArtifactBody.Media]
   let card: MessageArtifactCard
   let reads: MessageArtifactResources
+  @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+  @Environment(\.locale) private var locale
+  @Environment(\.timeZone) private var timeZone
 
   var body: some View {
     let images = items.map(\.resource).filter { $0.kind == .image }
@@ -68,7 +72,17 @@ struct MessageMediaGallery: View {
             tile(item, images: images).frame(width: 108)
             VStack(alignment: .leading, spacing: OkouSpace.xs) {
               Text(verbatim: item.title).font(.okou(.body).weight(.semibold))
-              Text(verbatim: item.caption ?? "").font(.okou(.body))
+              if let caption = item.caption {
+                let timeFormat = MessageTime.format(locale: locale, timeZone: timeZone)
+                StructuredText(
+                  String(caption.characters),
+                  parser: PreparedMessageParser(
+                    content: caption, drawsInlineCode: !voiceOver, timeFormat: timeFormat)
+                )
+                .id(caption)
+                .id(voiceOver)
+                .id(timeFormat)
+              }
             }
             .fixedSize(horizontal: false, vertical: true)
           }

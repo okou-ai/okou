@@ -56,6 +56,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlinx.coroutines.launch
@@ -75,6 +76,14 @@ internal const val MinimumGalleryRatio = 9.0 / 20
 
 private val MarkdownMediaItem.frameRatio: Double?
     get() = imageRatio?.coerceIn(MinimumGalleryRatio, 8.0)
+
+private fun AnnotatedString.trimmedSlice(start: Int): AnnotatedString {
+    var from = start
+    var to = length
+    while (from < to && text[from].isWhitespace()) from++
+    while (to > from && text[to - 1].isWhitespace()) to--
+    return subSequence(from, to)
+}
 
 // Keep the original inserts for Find, copy and full-screen navigation. A
 // continuation consumes its paragraph but draws in the first preview's row.
@@ -118,7 +127,7 @@ internal fun List<MarkdownBlock>.replyMediaSpans(
                         imageRatio(image.title),
                         layout,
                         if (layout == MarkdownImageLayout.List)
-                            content.text.text.substring(image.end).trim()
+                            content.text.trimmedSlice(image.end)
                         else null,
                     ),
                 )
@@ -129,7 +138,7 @@ internal fun List<MarkdownBlock>.replyMediaSpans(
 }
 
 private fun MarkdownContent.previewLayout(): MarkdownImageLayout? {
-    if (images.isEmpty() || cards.isNotEmpty() || actions.isNotEmpty()) return null
+    if (images.isEmpty() || actions.isNotEmpty()) return null
     var offset = 0
     for (image in images) {
         if (
@@ -140,8 +149,8 @@ private fun MarkdownContent.previewLayout(): MarkdownImageLayout? {
             return null
         offset = image.end
     }
-    // Only the parser's marked image plus one plain caption can reach here
-    // with trailing text. Rich captions and list items stay in the text flow.
+    // Only the parser's marked image plus trailing caption content can reach here
+    // with trailing text. Nested media and list items stay in the text flow.
     if (text.text.substring(offset).isNotBlank()) {
         val image = images.singleOrNull() ?: return null
         return MarkdownImageLayout.List.takeIf {
@@ -150,6 +159,7 @@ private fun MarkdownContent.previewLayout(): MarkdownImageLayout? {
                 !isKnownInlineVideoSource(checkNotNull(image.source))
         }
     }
+    if (cards.isNotEmpty()) return null
     return if (
         images.all {
             it.title.imageLayout() == MarkdownImageLayout.Grid &&
@@ -197,7 +207,14 @@ internal fun ConversationMediaGallery(
                         CollectionTile(item, artifacts, links, Modifier.size(108.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(item.label, style = MaterialTheme.typography.titleMedium)
-                            Text(item.caption.orEmpty(), style = MaterialTheme.typography.bodyLarge)
+                            item.caption?.let { caption ->
+                                ConversationLinkText(
+                                    text = caption,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    key = "${item.focusKey}:caption",
+                                    actions = links,
+                                )
+                            }
                         }
                     }
                 }

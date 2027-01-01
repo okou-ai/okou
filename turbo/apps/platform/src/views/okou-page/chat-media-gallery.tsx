@@ -756,9 +756,20 @@ function GalleryViewport({ gallery }: { gallery: GalleryViewRow }) {
   );
 }
 
-function ImageCollection({ gallery }: { gallery: ChatMediaGallery }) {
+function ImageCollection({
+  gallery,
+  children,
+}: {
+  gallery: ChatMediaGallery;
+  children?: ReactNode;
+}) {
   const first = gallery.items[0];
   const list = first?.layout === "image_list";
+  const childList = Array.isArray(children)
+    ? children
+    : children
+      ? [children]
+      : [];
   const aspectRatio =
     !list &&
     first?.ratio &&
@@ -768,7 +779,7 @@ function ImageCollection({ gallery }: { gallery: ChatMediaGallery }) {
       ? Math.min(2, Math.max(0.5, first.ratio))
       : 1;
   return (
-    <div data-markdown-ui className="@container my-3">
+    <div data-markdown-ui={list ? undefined : ""} className="@container my-3">
       <div
         className={cn(
           list ? "divide-y divide-border" : "grid grid-cols-2 gap-2",
@@ -778,6 +789,7 @@ function ImageCollection({ gallery }: { gallery: ChatMediaGallery }) {
         {gallery.items.map((item, index) => {
           const frame = (
             <div
+              data-markdown-ui={list ? "" : undefined}
               className={cn(
                 "group/quote relative min-w-0 overflow-hidden rounded-[var(--okou-chat-card-radius)] bg-muted/40 [container-type:size]",
                 list && "w-1/3 max-w-27 shrink-0",
@@ -795,7 +807,7 @@ function ImageCollection({ gallery }: { gallery: ChatMediaGallery }) {
               {frame}
               <div className="min-w-0 wrap-anywhere">
                 <strong className="block">{item.label}</strong>
-                <div className="mt-1">{item.caption}</div>
+                {childList[index * 2 + 1]}
               </div>
             </div>
           ) : (
@@ -809,8 +821,10 @@ function ImageCollection({ gallery }: { gallery: ChatMediaGallery }) {
 
 export function ChatMediaGalleryView({
   gallery,
+  children,
 }: {
   gallery: ChatMediaGallery;
+  children?: ReactNode;
 }) {
   const { items, selection } = gallery;
   const selected = useGet(selection.selectedUrl$);
@@ -833,7 +847,7 @@ export function ChatMediaGalleryView({
   const measureThumbnail = useSet(selection.measureThumbnail$);
   const { contextMenu } = useGalleryPreview();
   if (items[0]?.layout) {
-    return <ImageCollection gallery={gallery} />;
+    return <ImageCollection gallery={gallery}>{children}</ImageCollection>;
   }
   return (
     <div data-markdown-ui className="@container my-3">

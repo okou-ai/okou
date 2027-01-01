@@ -943,20 +943,32 @@ private fun Paragraph.standaloneParagraphDestination(requireUrlTerminator: Boole
 private fun Node.isPreviewParagraph(): Boolean {
     if (this !is Paragraph || parent !is Document) return false
     val image = firstChild as? Image
-    val caption = image?.next as? MarkdownText
     if (
         image != null &&
             image.title.imageLayout() == MarkdownImageLayout.List &&
-            caption != null &&
-            caption.next == null &&
-            caption.literal.isNotBlank() &&
             image.imageDescription().isNotBlank()
-    )
-        return true
+    ) {
+        val trailing = generateSequence(image.next) { it.next }.toList()
+        if (
+            trailing.isNotEmpty() &&
+                trailing.none { it.markdownImages().any() } &&
+                trailing.any { it.hasVisibleCaptionContent() }
+        )
+            return true
+    }
     return children().all {
         it is Image || it is SoftLineBreak || (it is MarkdownText && it.literal.isBlank())
     }
 }
+
+private fun Node.hasVisibleCaptionContent(): Boolean =
+    when (this) {
+        is MarkdownText -> literal.isNotBlank()
+        is SoftLineBreak,
+        is HardLineBreak -> false
+        is Code -> literal.isNotBlank()
+        else -> firstChild == null || children().any { it.hasVisibleCaptionContent() }
+    }
 
 private fun Node.children(): Sequence<Node> = generateSequence(firstChild) { it.next }
 

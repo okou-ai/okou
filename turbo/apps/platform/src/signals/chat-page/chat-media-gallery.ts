@@ -14,7 +14,6 @@ interface MediaSource {
   readonly card?: Artifact;
   readonly poster?: string;
   readonly layout?: "image_list" | "image_grid";
-  readonly caption?: string;
 }
 
 interface Display {
@@ -269,28 +268,81 @@ function inlineReferences(node: Element) {
   }
 }
 
+function containsMedia(node: ElementContent): boolean {
+  if (node.type !== "element") {
+    return false;
+  }
+  if (node.tagName === "img" || node.tagName === "video") {
+    return true;
+  }
+  return node.children.some(containsMedia);
+}
+
+function trimCaptionNodes(nodes: readonly ElementContent[]): ElementContent[] {
+  const result: ElementContent[] = [...nodes];
+  while (result.length > 0) {
+    const first = result[0];
+    if (!first || first.type !== "text") {
+      break;
+    }
+    const trimmed = first.value.trimStart();
+    if (!trimmed) {
+      result.shift();
+      continue;
+    }
+    if (trimmed !== first.value) {
+      result[0] = { ...first, value: trimmed };
+    }
+    break;
+  }
+  while (result.length > 0) {
+    const last = result[result.length - 1];
+    if (!last || last.type !== "text") {
+      break;
+    }
+    const trimmed = last.value.trimEnd();
+    if (!trimmed) {
+      result.pop();
+      continue;
+    }
+    if (trimmed !== last.value) {
+      result[result.length - 1] = { ...last, value: trimmed };
+    }
+    break;
+  }
+  return result;
+}
+
 function previewItems(node: Element) {
   const children = node.tagName === "p" ? node.children : [node];
-  const previews: { node: Element; item: MediaSource }[] = [];
-  // An illustrated row has exactly one marked preview and a plain-text
-  // description. Never consume links or rich text as a caption.
-  const [first, description] = children;
+  const previews: {
+    node: Element;
+    captionNodes?: ElementContent[];
+    item: MediaSource;
+  }[] = [];
+  // An illustrated row has one marked preview followed by rich inline caption
+  // content (without nested media).
+  const [first, ...rest] = children;
   if (
-    children.length === 2 &&
+    node.tagName === "p" &&
+    rest.length > 0 &&
     first?.type === "element" &&
     first.data?.imageLayout === "image_list" &&
-    description?.type === "text" &&
-    description.value.trim()
+    !rest.some(containsMedia)
   ) {
+    const captionNodes = trimCaptionNodes(rest);
+    const hasVisible = captionNodes.some((child) => {
+      return child.type !== "element" || child.tagName !== "br";
+    });
     const item = mediaItem(first);
-    if (item?.kind === "image" && labelOf(first).trim()) {
+    if (hasVisible && item?.kind === "image" && labelOf(first).trim()) {
       return [
         {
           node: first,
+          captionNodes,
           item: {
             ...item,
             layout: first.data.imageLayout,
-            caption: description.value.trim(),
           },
         },
       ];
@@ -344,7 +396,7 @@ export function createChatMediaGalleries(threadId: string) {
         result.push(node);
         continue;
       }
-      for (const { node: part, item } of previews) {
+      for (const { node: part, captionNodes, item } of previews) {
         if (items[0]?.layout !== item.layout) {
           active = undefined;
           seen.clear();
@@ -379,6 +431,14 @@ export function createChatMediaGalleries(threadId: string) {
         }
         // Keep original nodes discoverable by folded-work and artifact navigation.
         active.children.push(part);
+        if (captionNodes) {
+          active.children.push({
+            type: "element",
+            tagName: "div",
+            properties: { className: ["mt-1"] },
+            children: captionNodes,
+          });
+        }
         items.push({ ...item, threadId, eventId });
         seen.add(item.url);
       }
