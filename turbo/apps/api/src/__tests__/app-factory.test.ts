@@ -176,7 +176,7 @@ describe("createApp", () => {
   });
 
   it.each([
-    ["App", "1.5.0", "1.5.1"],
+    ["App", "1.16.0", webClientCompatibility.minimumSupportedVersion],
     ["Android", "0.237.0", "0.238.0"],
   ])(
     "checks the %s floor before authorizing artifact reads",
