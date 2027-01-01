@@ -1100,7 +1100,8 @@ fun ConnectorUiState.connectorCatalog(
     val pending = reads.any { it.data == null && it.failure == null }
     return ConnectorCatalog(
         matches =
-            if (pending && !includePartial) null
+            // A slow custom list need not hide resolved built-in accounts.
+            if (pending && !includePartial && connected.data == null) null
             else connectorDirectorySections(this, scope, category, filtered, query, customList),
         hasAllData =
             reads.all { it.data != null } && (!needsOverview || connected.confirmedAt != null),
@@ -1284,14 +1285,15 @@ fun ConnectorFilterButton(
 internal fun ConnectorUiState.directoryAccounts(
     target: ConnectorTarget,
 ): List<ConnectorSavedAccount>? {
-    val rows = accountsFor(target)
-    if (rows.isNotEmpty() || (this.target == target && accounts.data != null)) return rows
-    if (
-        connected.data == null ||
-            (target is ConnectorTarget.Custom && connected.confirmedAt == null)
-    )
-        return null
-    return rows
+    if (target in unavailableAccountTargets) return null
+    if (this.target == target) {
+        if (accounts.failure == ConnectorReadFailure.Unavailable) return null
+        if (accounts.data != null) return accounts.data
+    }
+    // A partial overview can retain other services while this one is being reauthorized.
+    return accountsFor(target).takeIf {
+        it.isNotEmpty() || (connected.data != null && connected.confirmedAt != null)
+    }
 }
 
 /** A chevron opens details. A plus also indicates that another account can be added. */

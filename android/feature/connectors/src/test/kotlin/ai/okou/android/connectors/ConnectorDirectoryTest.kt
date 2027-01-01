@@ -86,24 +86,28 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
             assertTrue(model.uiState.value.connected.data.isNullOrEmpty())
         }
 
+    private fun savedCalendar(): ConnectorSyncPage {
+        val row =
+            initial.accounts.upserts
+                .first()
+                .copy(
+                    id = CONNECTOR_CALENDAR_SECONDARY,
+                    connectorSlug = CONNECTOR_CALENDAR,
+                )
+        return initial.copy(accounts = initial.accounts.copy(upserts = listOf(row)))
+    }
+
     @Test
     fun savedAccountsKeepTheDiscoveredNameAndIconUntilOverviewArrives() =
         withSingleThreadMainModel { fixture, model ->
-            val row =
-                initial.accounts.upserts
-                    .first()
-                    .copy(
-                        id = CONNECTOR_CALENDAR_SECONDARY,
-                        connectorSlug = CONNECTOR_CALENDAR,
-                    )
-            fixture.service.directory.install(
-                initial.copy(accounts = initial.accounts.copy(upserts = listOf(row))),
-            )
-            withLatch({ fixture.overviewReplyGate = it }) { gate ->
+            fixture.service.directory.install(savedCalendar())
+            withLatch({
+                fixture.overviewReplyGate = it
+                fixture.customConnectorsReplyGate = it
+            }) { gate ->
                 model.setOpen(true)
-                val saved = model.await {
-                    it.browse.data != null && it.customConnectors.data != null
-                }
+                val saved = model.await { it.browse.data != null }
+                assertNull(saved.customConnectors.data)
                 val catalog = saved.connectorCatalog(ConnectorDirectoryScope.All, null, "")
                 assertTrue(catalog.pending)
                 val sections = checkNotNull(catalog.sections)
@@ -121,6 +125,23 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
                         ?.connected
                         ?.single(),
                 )
+            }
+        }
+
+    @Test
+    fun reauthorizingOneServiceDoesNotSuggestAddingAnAccountWhileOtherServicesRemain() =
+        withSingleThreadMainModel { fixture, model ->
+            model.setOpen(true)
+            val initial = model.await { it.connected.confirmedAt != null }
+            assertEquals(2, initial.directoryAccounts(calendarTarget)?.size)
+            withLatch({ fixture.overviewReplyGate = it }) { gate ->
+                model.invalidateExternalChange(calendarTarget, CONNECTOR_CALENDAR_SECONDARY)
+                val pending = model.uiState.value
+                assertFalse(pending.directoryAccounts(slackTarget).isNullOrEmpty())
+                assertNull(pending.directoryAccounts(calendarTarget))
+                gate.countDown()
+                val live = model.await { it.connected.confirmedAt != null }
+                assertEquals(2, live.directoryAccounts(calendarTarget)?.size)
             }
         }
 
@@ -157,10 +178,35 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
                 val live = model.await { it.connected.confirmedAt != null }
                 val complete = live.connectorCatalog(ConnectorDirectoryScope.Connected, null, "")
                 assertFalse(complete.pending)
+                assertEquals(
+                    emptyList<ConnectorSavedAccount>(),
+                    live.directoryAccounts(calendarTarget),
+                )
                 assertEquals(1, live.directoryAccounts(target)?.size)
                 assertEquals("Acme", complete.sections?.connected?.single()?.name)
             }
         }
+
+    @Test
+    fun savedAccountCannotReappearAfterLeavingADeniedService() {
+        val clock = TestTimeSource()
+        withSingleThreadMainModel(clock = clock) { fixture, model ->
+            model.setOpen(true)
+            model.await { it.connected.confirmedAt != null }
+            fixture.denyAccountReads = true
+            model.select(calendarTarget)
+            model.await { it.accounts.failure == ConnectorReadFailure.Unavailable }
+            model.select(null)
+            model.pause()
+            fixture.service.directory.install(savedCalendar())
+            model.directoryChanged()
+            assertNull(model.uiState.value.connected.data?.get(calendarTarget))
+            clock += 1.hours
+            model.enterDirectoryTab(ConnectorDirectoryScope.Connected)
+            assertNull(model.uiState.value.connected.data?.get(calendarTarget))
+            assertNull(model.uiState.value.directoryAccounts(calendarTarget))
+        }
+    }
 
     @Test
     fun aLaterSyncCannotRestoreSavedAccountsAfterOverviewAccessIsRevoked() {

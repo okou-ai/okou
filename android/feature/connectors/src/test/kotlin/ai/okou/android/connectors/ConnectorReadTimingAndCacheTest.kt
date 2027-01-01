@@ -930,10 +930,24 @@ internal class ConnectorOverviewReadTest : ConnectorModelTestFixture() {
                     it.accounts.failure == ConnectorReadFailure.Unavailable
             }
             assertNull(model.uiState.value.connected.data?.get(calendarTarget))
+            assertNull(model.uiState.value.directoryAccounts(calendarTarget))
+            model.select(null)
+            assertNull(model.uiState.value.directoryAccounts(calendarTarget))
             release.countDown()
-            val overview = model.await { it.connected.startedAt == null }.connected.data
-            assertNull(overview?.get(calendarTarget))
-            assertNotNull(overview?.get(slackTarget))
+            val settled = model.await { it.connected.startedAt == null }
+            assertNull(settled.connected.data?.get(calendarTarget))
+            assertNull(settled.directoryAccounts(calendarTarget))
+            assertNotNull(settled.connected.data?.get(slackTarget))
+
+            fixture.denyAccountReads = false
+            fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
+            fixture.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
+            model.enterDirectoryTab(ConnectorDirectoryScope.Connected)
+            val fresh = model.await { it.connected.confirmedAt != settled.connected.confirmedAt }
+            assertEquals(
+                emptyList<ConnectorSavedAccount>(),
+                fresh.directoryAccounts(calendarTarget),
+            )
         }
 
     @Test

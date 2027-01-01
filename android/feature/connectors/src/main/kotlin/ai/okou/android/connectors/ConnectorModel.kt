@@ -78,7 +78,7 @@ class ConnectorModel(
 
     internal fun directoryChanged() {
         if (!authorized()) return
-        val saved = service.directory.current?.overview()
+        val saved = savedOverview()
         val confirmed = mutableState.value.connected.isConfirmed
         mutableState.update { state ->
             val existing = state.connected
@@ -111,12 +111,18 @@ class ConnectorModel(
         permissions.invalidate()
     }
 
+    private fun savedOverview(): Map<ConnectorTarget, ConnectedService>? {
+        val saved = service.directory.current?.overview() ?: return null
+        val unavailable = mutableState.value.unavailableAccountTargets
+        return if (unavailable.isEmpty()) saved else saved - unavailable
+    }
+
     private fun ConnectorRead<Map<ConnectorTarget, ConnectedService>>.forDirectoryEntry():
         ConnectorRead<Map<ConnectorTarget, ConnectedService>> {
         if (failure == ConnectorReadFailure.Unavailable) return this
         val live = forEntry()
         if (live.isConfirmed || !authorized()) return live
-        return live.copy(data = service.directory.current?.overview())
+        return live.copy(data = savedOverview())
     }
 
     var renameEditor by mutableStateOf<ConnectorRenameEditor?>(null)
@@ -344,7 +350,14 @@ class ConnectorModel(
                             }
                         service.withStatuses(statuses)
                     }
-                    state.copy(connected = ConnectorRead(connected, confirmedAt = confirmedAt))
+                    state.copy(
+                        connected = ConnectorRead(connected, confirmedAt = confirmedAt),
+                        // Only denials newer than this overview still override it.
+                        unavailableAccountTargets =
+                            state.unavailableAccountTargets.intersect(
+                                overviewAttempt?.updates.orEmpty().keys,
+                            ),
+                    )
                 }
                 inspectConnected(value)
                 permissions.syncAccountAccess()
@@ -2037,6 +2050,7 @@ class ConnectorModel(
                 }
             state.copy(
                 connected = state.connected.copy(data = services),
+                unavailableAccountTargets = state.unavailableAccountTargets - target,
                 accounts = if (state.target == target) confirmed else state.accounts,
                 cachedAccounts = if (state.target == target) null else state.cachedAccounts,
             )
@@ -2153,6 +2167,7 @@ class ConnectorModel(
         mutableState.update { state ->
             state.copy(
                 accounts = if (state.target == target) denied else state.accounts,
+                unavailableAccountTargets = state.unavailableAccountTargets + target,
                 cachedAccounts = if (state.target == target) null else state.cachedAccounts,
                 connected = state.connected.copy(data = state.connected.data?.minus(target)),
             )
@@ -2277,6 +2292,7 @@ class ConnectorModel(
             state.copy(
                 browse = ConnectorRead(),
                 connected = ConnectorRead(),
+                unavailableAccountTargets = emptySet(),
                 customConnectors = ConnectorRead(),
                 matches = state.matches?.copy(entries = ConnectorRead()),
                 selectedPreview = null,

@@ -214,6 +214,8 @@ data class ConnectorUiState(
     val customEditor: CustomConnectorEditorState? = null,
     val createdCustomConnector: CustomConnectorDefinition? = null,
     internal val deleteTarget: CustomConnectorDeleteTarget? = null,
+    // Losing access removes a service from the overview without confirming an empty account list.
+    internal val unavailableAccountTargets: Set<ConnectorTarget> = emptySet(),
 ) {
     val slug: String?
         get() = (target as? ConnectorTarget.Builtin)?.slug
