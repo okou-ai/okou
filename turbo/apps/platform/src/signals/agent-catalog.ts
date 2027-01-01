@@ -280,7 +280,7 @@ const clearComputers$ = command(({ get, set }) => {
   set(computers$, new Map());
 });
 
-const refreshLocalAgents$ = command(({ get, set }) => {
+export const refreshLocalAgents$ = command(({ get, set }) => {
   const directory = get(directory$);
   if (!directory || document.hidden) {
     return;
@@ -323,11 +323,10 @@ export const setupLocalAgent$ = command(({ get, set }, signal: AbortSignal) => {
     },
     { once: true },
   );
-  set(refreshLocalAgents$);
 });
 
-// Start the indexed read immediately. The authenticated realtime owner
-// reports startup failures once and registers listeners after connection.
+// Register realtime listeners after connection and let the single reconcile
+// perform the initial snapshot read without racing pre-attach startup.
 export const subscribeLocalAgents$ = command(({ set }, signal: AbortSignal) => {
   set(
     setAblyInvalidationLoop$,

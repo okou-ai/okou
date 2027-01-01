@@ -3,7 +3,11 @@ import {
   runConnectorDirectory$,
   retireConnectorDirectory$,
 } from "./connector-directory.ts";
-import { setupLocalAgent$, subscribeLocalAgents$ } from "./agent-catalog.ts";
+import {
+  refreshLocalAgents$,
+  setupLocalAgent$,
+  subscribeLocalAgents$,
+} from "./agent-catalog.ts";
 import { startComputers$, retireComputers$ } from "./owned-computers.ts";
 import { routeSessionChanged$ } from "./route.ts";
 import {
@@ -127,6 +131,14 @@ const initializeAuthenticatedRealtime$ = command(
     }
 
     set(setupLocalAgent$, signal);
+    let realtimeReady = false;
+    using _fallbackAgents = {
+      [Symbol.dispose]() {
+        if (!realtimeReady && !signal.aborted) {
+          set(refreshLocalAgents$);
+        }
+      },
+    };
     detach(
       set(startComputers$, signal),
       Reason.Daemon,
@@ -136,6 +148,7 @@ const initializeAuthenticatedRealtime$ = command(
     signal.throwIfAborted();
     await set(setupRealtime$, signal);
     signal.throwIfAborted();
+    realtimeReady = true;
     set(subscribeForYouSources$, signal);
     return true;
   },
