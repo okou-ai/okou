@@ -88,6 +88,7 @@ internal class ConnectorDirectory(
                 .conflate()
                 .collect {
                     if (!foreground.value || !authorized()) return@collect
+                    val readRevision = revision.value
                     try {
                         val snapshot = refresh(userId, workspaceId, authorized) ?: return@collect
                         onChanged()
@@ -101,7 +102,8 @@ internal class ConnectorDirectory(
                             if (install(null)) onChanged()
                             persist(null)
                             if (error.status == 404 || !authorized()) return@collect
-                        } else {
+                        } else if (revision.value == readRevision) {
+                            // Readers after a write are waiting for the follow-up request.
                             pending?.completeExceptionally(error)
                         }
                         onFailure(error)

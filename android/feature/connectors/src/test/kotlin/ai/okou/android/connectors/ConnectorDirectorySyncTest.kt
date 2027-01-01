@@ -238,6 +238,31 @@ internal class ConnectorDirectorySyncTest {
     }
 
     @Test
+    fun supersededReadFailureLeavesReadersWaitingForThePostWriteRefresh() = runTest {
+        val cache = cache()
+        cache.write(serializer, initial)
+        val stale = CompletableDeferred<ConnectorSyncPage>()
+        val followUp = CompletableDeferred<ConnectorSyncPage>()
+        val directory = start(cache) { if (reads.size == 1) stale.await() else followUp.await() }
+        runCurrent()
+        assertEquals(listOf(2L to 7L), reads)
+
+        directory.invalidate()
+        val waiting = async(start = CoroutineStart.UNDISPATCHED) { directory.snapshot() }
+        stale.completeExceptionally(httpError(500))
+        runCurrent()
+        assertEquals(500, (failures.single() as ApiFailure.Http).status)
+        assertEquals(listOf(2L to 7L, 2L to 7L), reads)
+        assertFalse(waiting.isCompleted)
+
+        val updated = initial.copy(permissions = initial.permissions.copy(throughSeq = 8))
+        followUp.complete(updated)
+        runCurrent()
+        assertEquals(updated, waiting.await())
+        assertEquals(updated, cache.read(serializer))
+    }
+
+    @Test
     fun transientFailureReleasesWaitingReadersAndResyncRecovers() = runTest {
         val cache = cache()
         val directory =
