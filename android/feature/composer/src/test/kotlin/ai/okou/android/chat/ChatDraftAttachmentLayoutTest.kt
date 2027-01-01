@@ -180,7 +180,8 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture, DraftComposer
         withAttachment(oversized, fontScale = 2f) { _, _ ->
             desc("cover.png").assert(hasStateDescription("File exceeds 512 MiB"))
             val status = unmergedText("File exceeds 512 MiB")
-            assertFalse(status.textLayoutResult().multiParagraph.didExceedMaxLines)
+            status.assertIsDisplayed()
+            assertEquals(1, status.textLayoutResult().lineCount)
         }
     }
 

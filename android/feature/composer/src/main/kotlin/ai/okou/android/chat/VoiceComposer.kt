@@ -43,8 +43,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -55,11 +53,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -273,7 +273,10 @@ private fun VoiceDraft(
         if (failed) {
             Modifier.background(MaterialTheme.colorScheme.errorContainer, shape)
                 .border(
-                    BorderStroke(OkouSpace.hairline, MaterialTheme.colorScheme.error.copy(alpha = 0.36f)),
+                    BorderStroke(
+                        OkouSpace.hairline,
+                        MaterialTheme.colorScheme.error.copy(alpha = 0.36f),
+                    ),
                     shape,
                 )
         } else {

@@ -290,8 +290,8 @@ internal fun ChatDraftAttachmentsSheet(dismiss: () -> Unit, content: @Composable
  * - Visual media (image / video): 24 dp thumbnail + embedded trailing close button.
  * - Files: 24 dp leading icon/progress + single-line middle-ellipsized filename + optional upload
  *   percent + embedded trailing close button.
- * - Failures: single-row destructive chip (never expands vertically) with retry/reselect action
- *   and embedded trailing close button.
+ * - Failures: single-row destructive chip (never expands vertically) with retry/reselect action and
+ *   embedded trailing close button.
  */
 @Composable
 private fun ChatDraftAttachmentCard(
@@ -340,7 +340,10 @@ private fun ChatDraftAttachmentCard(
         if (failed) {
             Modifier.background(MaterialTheme.colorScheme.errorContainer, chipShape)
                 .border(
-                    BorderStroke(OkouSpace.hairline, MaterialTheme.colorScheme.error.copy(alpha = 0.36f)),
+                    BorderStroke(
+                        OkouSpace.hairline,
+                        MaterialTheme.colorScheme.error.copy(alpha = 0.36f),
+                    ),
                     chipShape,
                 )
         } else {
@@ -359,7 +362,8 @@ private fun ChatDraftAttachmentCard(
             val actionLabel =
                 when (attachment.failure) {
                     AttachmentFailure.UploadFailed -> stringResource(R.string.chat_attachment_retry)
-                    AttachmentFailure.SourceUnavailable -> stringResource(R.string.chat_attachment_reselect)
+                    AttachmentFailure.SourceUnavailable ->
+                        stringResource(R.string.chat_attachment_reselect)
                     else -> null
                 }
             val primaryAction = if (actionLabel != null) recover else open
@@ -399,9 +403,10 @@ private fun ChatDraftAttachmentCard(
                 }
                 Text(
                     actionLabel ?: failure,
-                    color = MaterialTheme.colorScheme.error.copy(
-                        alpha = if (actionEnabled) 1f else DisabledActionAlpha,
-                    ),
+                    color =
+                        MaterialTheme.colorScheme.error.copy(
+                            alpha = if (actionEnabled) 1f else DisabledActionAlpha,
+                        ),
                     style = typography.labelMedium.copy(fontWeight = FontWeight.Medium),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -588,7 +593,8 @@ private fun AttachmentThumbnail(
                     Canvas(Modifier.size(OkouIconSize.badge)) {
                         val stroke = OkouSpace.two.toPx()
                         val diameter = (size.minDimension - stroke).coerceAtLeast(0f)
-                        val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
+                        val topLeft =
+                            Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
                         val arcSize = Size(diameter, diameter)
                         drawArc(
                             color = trackColor,
