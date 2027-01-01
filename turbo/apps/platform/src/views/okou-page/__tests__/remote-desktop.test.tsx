@@ -3172,50 +3172,28 @@ test("Agent sidebar isolates folders across computers and keeps a rejected launc
   expect(new URLSearchParams(location.search).get("sb_type")).toBe("devices");
 });
 
-test("Agent sidebar separates ended history from search and restores on the original computer", async () => {
+test("Agent sidebar excludes ended sessions from session search", async () => {
   const id = crypto.randomUUID();
   mockDevice(id, false, true);
-  const active = liveAgent("auth-check", "atlas");
-  const past = { ...active, state: "ended" };
-  const requests: unknown[] = [];
-  let resumed = false;
+  const past = { ...liveAgent("auth-check", "atlas"), state: "ended" as const };
   arrangeDesktop({
     ids: [],
-    requests,
+    requests: [],
     agent: true,
-    async agentReply(request, publish) {
-      if (request.type === "resume") {
-        resumed = true;
-        await replyToAgent(request, publish);
-      }
-      if (request.type === "attach") {
-        await replyToAgent(request, publish);
-        return;
-      }
+    async agentReply(_request, publish) {
       await publish({
         type: "agents",
         agents: ["codex"],
-        sessions: resumed
-          ? [active]
-          : [past, { ...past, name: "no-record", resumable: false }],
+        sessions: [past, { ...past, name: "no-record", resumable: false }],
       });
     },
   });
   await openAgentSidebar();
   const search = await screen.findByPlaceholderText("Search sessions");
   await fill(search, "auth-check");
-  await screen.findByText("No matching sessions");
-  click(await findFastControl("button", "Session history"));
-  const dialog = await screen.findByRole("dialog", { name: "Session history" });
-  click(await findFastControl("button", /Build Mac/, dialog));
-  await within(dialog).findByText("auth-check");
-  const disabled = await findFastControl("button", "Resume no-record", dialog);
-  expect(disabled).toBeDisabled();
-  click(await findFastControl("button", "Resume auth-check", dialog));
-  await screen.findByLabelText("Terminal input");
-  expect(new URLSearchParams(location.search).get("pnl_deviceId")).toBe(id);
-  expect(search).toHaveValue("");
-  expect(requests).toContainEqual({ type: "resume", name: "auth-check" });
+  await expect(
+    screen.findByText("No matching sessions"),
+  ).resolves.toBeInTheDocument();
 });
 
 test("Agent switches between filtered live sessions and retires only the device that lost its last session", async () => {

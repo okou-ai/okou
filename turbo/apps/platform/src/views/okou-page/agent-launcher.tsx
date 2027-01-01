@@ -1,6 +1,6 @@
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, History, Laptop, Plus } from "lucide-react";
+import { ChevronRight, Laptop, Plus } from "lucide-react";
 import { localAgent } from "@okouai/core/node-tunnel/agent";
 import {
   Button,
@@ -21,12 +21,7 @@ import {
   searchAgents$,
 } from "../../signals/agent-catalog.ts";
 import { ownedComputerCatalog$ } from "../../signals/remote-device-directory.ts";
-import {
-  AgentChoices,
-  AgentIcon,
-  SessionForm,
-  CheckAgents,
-} from "./remote-agent.tsx";
+import { AgentChoices, SessionForm, CheckAgents } from "./remote-agent.tsx";
 import {
   useDeviceOnline,
   RemoteDeviceLoadError,
@@ -38,34 +33,19 @@ export function AgentShortcuts() {
   const { t } = useTranslation();
   const show = useSet(agentLauncher.show$);
   return (
-    <>
-      <Button
-        variant="quiet"
-        size="icon-sm"
-        showTooltip
-        aria-label={t(($) => {
-          return $.localAgent.sessionHistory;
-        })}
-        onClick={() => {
-          return show("history");
-        }}
-      >
-        <History />
-      </Button>
-      <Button
-        variant="quiet"
-        size="icon-sm"
-        showTooltip
-        aria-label={t(($) => {
-          return $.localAgent.create;
-        })}
-        onClick={() => {
-          return show("new");
-        }}
-      >
-        <Plus />
-      </Button>
-    </>
+    <Button
+      variant="quiet"
+      size="icon-sm"
+      showTooltip
+      aria-label={t(($) => {
+        return $.localAgent.create;
+      })}
+      onClick={() => {
+        return show(true);
+      }}
+    >
+      <Plus />
+    </Button>
   );
 }
 
@@ -164,93 +144,9 @@ function ComputerPicker() {
   );
 }
 
-function SessionHistory() {
-  const { t } = useTranslation();
-  const { sessions, agents, phase, failed } = useGet(agentLauncher.view$);
-  const send = useSet(agentLauncher.action$);
-  const create = useSet(agentLauncher.createSession$);
-  const ended = sessions.filter((s) => {
-    return s.state === "ended";
-  });
-  return (
-    <DialogBody className="grid gap-3">
-      {!ended.length && (
-        <p className="text-sm text-muted-foreground">
-          {t(($) => {
-            return $.localAgent.noHistory;
-          })}
-        </p>
-      )}
-      {ended.map((s) => {
-        const installed = agents.includes(s.agent);
-        return (
-          <div key={s.name} className="flex min-w-0 items-center gap-3">
-            <AgentIcon agent={s.agent} size={20} />
-            <div className="min-w-0 flex-1 text-sm">
-              <div className="truncate font-medium">{s.name}</div>
-              <p
-                className="truncate text-xs text-muted-foreground"
-                title={s.cwd}
-              >
-                {s.cwd}
-              </p>
-              {(!installed || !s.resumable) && (
-                <p className="text-xs text-muted-foreground">
-                  {t(($) => {
-                    return s.resumable
-                      ? $.localAgent.agentMissing
-                      : $.localAgent.notResumable;
-                  })}
-                </p>
-              )}
-            </div>
-            <Button
-              size="sm"
-              variant="outline"
-              aria-label={t(
-                ($) => {
-                  return $.localAgent.resume;
-                },
-                { name: s.name },
-              )}
-              disabled={phase !== "empty" || !s.resumable || !installed}
-              onClick={() => {
-                return send({ type: "resume", name: s.name });
-              }}
-            >
-              {t(($) => {
-                return $.localAgent.resumeAction;
-              })}
-            </Button>
-          </div>
-        );
-      })}
-      {failed && (
-        <p role="alert" className="text-sm text-destructive">
-          {t(($) => {
-            return $.localAgent.launchFailed;
-          })}
-        </p>
-      )}
-      <Button
-        variant="neutral"
-        disabled={phase !== "empty"}
-        onClick={() => {
-          return create();
-        }}
-      >
-        <Plus />
-        {t(($) => {
-          return $.localAgent.create;
-        })}
-      </Button>
-    </DialogBody>
-  );
-}
-
 function Preparation() {
   const { t } = useTranslation();
-  const { phase, intent, target, canInstall, agents, failed } = useGet(
+  const { phase, target, canInstall, agents, failed } = useGet(
     agentLauncher.view$,
   );
   const dialog = useGet(agentLauncher.draft$);
@@ -294,9 +190,6 @@ function Preparation() {
       </DialogBody>
     );
   }
-  if (intent === "history") {
-    return <SessionHistory />;
-  }
   if (!dialog || ("name" in target && !agents.length)) {
     return canInstall ? (
       <AgentChoices panel={agentLauncher} />
@@ -331,19 +224,19 @@ function Preparation() {
 
 export function AgentLauncher() {
   const { t } = useTranslation();
-  const { intent, target, phase, installation } = useGet(agentLauncher.view$);
+  const { open, target, phase, installation } = useGet(agentLauncher.view$);
   const show = useSet(agentLauncher.show$);
   const busy = phase === "pending" || installation?.status === "pending";
   return (
     <Dialog
-      open={intent !== null}
-      onOpenChange={(open, details) => {
-        if (!open) {
+      open={open}
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen) {
           if (busy) {
             details.cancel();
             return;
           }
-          show(null);
+          show(false);
         }
       }}
     >
@@ -356,17 +249,13 @@ export function AgentLauncher() {
         <DialogHeader>
           <DialogTitle>
             {t(($) => {
-              return intent === "history"
-                ? $.localAgent.sessionHistory
-                : $.localAgent.create;
+              return $.localAgent.create;
             })}
           </DialogTitle>
           {!target && (
             <DialogDescription>
               {t(($) => {
-                return intent === "history"
-                  ? $.localAgent.historyHint
-                  : $.localAgent.pickComputer;
+                return $.localAgent.pickComputer;
               })}
             </DialogDescription>
           )}
@@ -382,7 +271,7 @@ export function AgentLauncher() {
               size="sm"
               disabled={busy}
               onClick={() => {
-                return show(intent);
+                return show(true);
               }}
             >
               {t(($) => {
@@ -391,7 +280,7 @@ export function AgentLauncher() {
             </Button>
           </div>
         )}
-        {intent && <Preparation />}
+        {open && <Preparation />}
       </DialogContent>
     </Dialog>
   );

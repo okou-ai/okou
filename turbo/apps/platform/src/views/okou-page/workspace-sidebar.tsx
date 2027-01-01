@@ -9,10 +9,8 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-  Kbd,
   TooltipHint,
   getShortcutLabel,
-  getShortcutParts,
 } from "@okouai/ui";
 import { useGet, useSet, useLastResolved } from "ccstate-react";
 import { Check, ListFilter, Monitor, Package, Plug, X } from "lucide-react";
@@ -48,7 +46,12 @@ import {
   sidebarDrawerOpen$,
   shouldHandleShortcutPress,
 } from "../../signals/okou-page/nav.ts";
-import { SearchField, SearchFieldIcon } from "./search-field.tsx";
+import {
+  SearchField,
+  SearchFieldIcon,
+  SidebarSearchShortcut,
+} from "./search-field.tsx";
+import { sidebarAgentSearchFocused$ } from "../../signals/okou-page/sidebar-agents-split.ts";
 import {
   navigateSidebar$,
   sidebarDirection$,
@@ -282,6 +285,7 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
   const open = useSet(openThreeColumnSearchDialog$);
   const search = useGet(directorySearch$);
   const update = useSet(searchDirectory$);
+  const agentSearchFocused = useGet(sidebarAgentSearchFocused$);
   const page = useViewSignal();
   const labels = {
     chats: t(($) => {
@@ -298,16 +302,6 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
     }),
   };
   const shortcut = shortcuts.searchSidebar;
-  const keys = (
-    <span
-      className="pointer-events-none absolute inset-y-0 right-1.5 hidden items-center gap-0.5 text-muted-foreground md:@min-[13rem]/search:flex"
-      aria-hidden
-    >
-      {getShortcutParts(shortcut.binding).map((part) => {
-        return <Kbd key={part}>{part}</Kbd>;
-      })}
-    </span>
-  );
   if (section === "chats") {
     return (
       <Button
@@ -322,10 +316,11 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
       >
         <SearchFieldIcon className={SIDEBAR_ICON_SLOT_CLASS} />
         <span className="truncate">{labels.chats}</span>
-        {keys}
+        <SidebarSearchShortcut binding={shortcut.binding} />
       </Button>
     );
   }
+  const shortcutActive = section !== "devices" || agentSearchFocused;
   return (
     <div className="relative">
       <SearchField
@@ -339,7 +334,9 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
         }}
         inputProps={{
           autoComplete: "off",
-          "aria-keyshortcuts": shortcut.ariaKeyShortcuts,
+          "aria-keyshortcuts": shortcutActive
+            ? shortcut.ariaKeyShortcuts
+            : undefined,
           className: cn(
             SIDEBAR_SEARCH_CLASS,
             "focus:bg-input focus:inset-ring focus:inset-ring-primary",
@@ -357,7 +354,9 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
           },
         }}
       />
-      {!search && keys}
+      {shortcutActive && !search && (
+        <SidebarSearchShortcut binding={shortcut.binding} />
+      )}
     </div>
   );
 }

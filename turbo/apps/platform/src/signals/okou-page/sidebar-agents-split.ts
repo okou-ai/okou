@@ -17,6 +17,16 @@ const rowsStorage = localStorageSignals("workspace-agents-rows");
 const dragRows$ = state<number | null>(null);
 const drag$ = resetSignal();
 const availableRows$ = state(SIDEBAR_AGENT_MAX_ROWS);
+const agentSearchFocused$ = state(false);
+
+export const sidebarAgentSearchFocused$ = computed((get) => {
+  return get(agentSearchFocused$);
+});
+export const setSidebarAgentSearchFocused$ = command(
+  ({ set }, focused: boolean) => {
+    set(agentSearchFocused$, focused);
+  },
+);
 
 function parseStoredRows(raw: string | null): number | null {
   if (raw === null || raw.trim() === "") {
@@ -59,6 +69,13 @@ export const sidebarAgentsSplitRef$ = onRef(
     }
     measure();
     window.addEventListener("resize", onDomEventFn(measure), { signal });
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(agentSearchFocused$, false);
+      },
+      { once: true },
+    );
   }),
 );
 

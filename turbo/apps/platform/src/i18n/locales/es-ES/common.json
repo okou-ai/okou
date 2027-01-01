@@ -4835,7 +4835,6 @@
     }
   },
   "localAgent": {
-    "agentMissing": "Instala este agente para continuar.",
     "alreadyInstalled": "¿Ya lo instalaste?",
     "blocked": "Requiere atención",
     "change": "Cambiar",
@@ -4850,7 +4849,6 @@
     "error": "Error",
     "format": "Empieza con una letra minúscula. Usa a-z, números, - o _. Nombres como t1 están reservados.",
     "history": "Sesiones finalizadas",
-    "historyHint": "Elige un ordenador para ver sus sesiones anteriores.",
     "home": {
       "all": "Ver todo",
       "explore": "Explorar funciones",
@@ -4876,12 +4874,8 @@
     "installing": "Instalando…",
     "launchFailed": "No se pudo abrir la sesión. Revisa el ordenador, el nombre de la sesión y la carpeta.",
     "name": "Nombre de la sesión",
-    "noHistory": "No hay sesiones anteriores en este ordenador.",
-    "notResumable": "No hay ninguna sesión guardada.",
     "pickComputer": "Elige dónde ejecutar tu agente.",
     "resume": "Reanudar {{name}}",
-    "resumeAction": "Reanudar",
-    "sessionHistory": "Historial de sesiones",
     "setup": "Configura un agente de programación",
     "start": "Iniciar sesión",
     "title": "Agente",
