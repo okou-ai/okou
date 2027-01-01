@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.156.6](https://github.com/okou-ai/okou/compare/ios-v0.156.5...ios-v0.156.6) (2027-01-01)
+
+
+### Bug Fixes
+
+* **ios:** keep cached chats quiet and show one composer error ([#62059](https://github.com/okou-ai/okou/issues/62059)) ([f45c46a](https://github.com/okou-ai/okou/commit/f45c46a760b1d74848ce6cc9d61e5e74213747d9))
+
+
+### Refactoring
+
+* **ios:** let ably drive workspace recovery without read retries ([#62063](https://github.com/okou-ai/okou/issues/62063)) ([b7e18f3](https://github.com/okou-ai/okou/commit/b7e18f3d8f97bc9ffb8a0a0588302f547a785787))
+
 ## [0.156.5](https://github.com/okou-ai/okou/compare/ios-v0.156.4...ios-v0.156.5) (2027-01-01)
 
 
