@@ -1,5 +1,5 @@
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
-import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
+import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -108,10 +108,10 @@ test("without shortcuts, search offers Grok when enabled", async () => {
 test("Enter opens an existing Grok account after returning to a late search result", async () => {
   const accounts = context.mocks.deferred<void>();
   context.mocks.api(
-    thirdPartySubscriptionsMainContract.list,
+    personalModelProvidersMainContract.list,
     async ({ respond }) => {
       await accounts.promise;
-      return respond(200, { subscriptions: [], grokAccounts: [grokAccount] });
+      return respond(200, { modelProviders: [grokAccount] });
     },
   );
   const { settings, search } = await openSettings("preference", {
@@ -127,16 +127,15 @@ test("Enter opens an existing Grok account after returning to a late search resu
   search.focus();
   await userEvent.keyboard("{Enter}");
   const card = within(await results.findByRole("region", { name: "Grok" }));
-  expect(card.getByText(grokAccount.label)).toBeInTheDocument();
+  expect(card.getByText(grokAccount.accountEmail)).toBeInTheDocument();
   expect(card.queryByText("Connect account")).toBeNull();
 });
 
 test("Enter opens a Grok result that disappeared and returned without editing the query", async () => {
   let linked = true;
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
     return respond(200, {
-      subscriptions: [],
-      ...(linked ? { grokAccounts: [grokAccount] } : {}),
+      modelProviders: linked ? [grokAccount] : [],
     });
   });
   const { settings, search } = await openSettings("preference", {
@@ -154,7 +153,7 @@ test("Enter opens a Grok result that disappeared and returned without editing th
   await results.findByRole("option", match);
   await userEvent.keyboard("{Enter}");
   const card = await results.findByRole("region", { name: "Grok" });
-  expect(within(card).getByText(grokAccount.label)).toBeInTheDocument();
+  expect(within(card).getByText(grokAccount.accountEmail)).toBeInTheDocument();
 });
 
 test("A member never finds a setting that only administrators have", async () => {

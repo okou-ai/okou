@@ -213,7 +213,7 @@ function SubscriptionConnectLabel({
 }
 
 /**
- * The connect for the chosen plan. Connected is what `/api/me/3rd-party-subscriptions`
+ * The connect for the chosen plan. Connected is what `/api/me/model-providers`
  * answers. Startup errors come from the actual operation, not an inferred
  * session outcome; the step remains passable either way.
  */

@@ -1,4 +1,3 @@
-import type { GrokAccount } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import {
   Badge,
@@ -63,6 +62,7 @@ import {
   openPersonalSignIn$,
   personalAccountAction$,
   PERSONAL_SUBSCRIPTION_PROVIDERS,
+  SUBSCRIPTION_PROVIDERS,
   type SubscriptionLinkingProvider,
   type AccountAddition,
 } from "../../../../signals/okou-page/subscription-linking.ts";
@@ -154,6 +154,9 @@ function OAuthAccountGroupsSection() {
       <TooltipProvider delay={100}>
         {PERSONAL_SUBSCRIPTION_PROVIDERS.map((type) => {
           const card = groups[type];
+          if (!card) {
+            return null;
+          }
           const { accounts } = card;
           const globalResetAt = accounts.find((account) => {
             return account.globalResetAt;
@@ -197,13 +200,6 @@ function OAuthAccountGroupsSection() {
             </PersonalProviderCard>
           );
         })}
-        {groups.grok && (
-          <GrokAccounts
-            accounts={groups.grok.accounts}
-            addition={action(groups.grok)}
-            signIn={signIn}
-          />
-        )}
       </TooltipProvider>
       <PersonalAccountDisconnectDialogController />
       <CodexResetDialogController />
@@ -239,7 +235,7 @@ function AutoPersonalAccountsReadState({
           })}
           className="flex flex-col gap-3"
         >
-          {PERSONAL_SUBSCRIPTION_PROVIDERS.map((type) => {
+          {SUBSCRIPTION_PROVIDERS.map((type) => {
             return (
               <div
                 key={type}
@@ -285,73 +281,6 @@ function ConnectPersonalAccountAction({
         })}
       </span>
     </Button>
-  );
-}
-
-function GrokAccounts({
-  accounts,
-  addition,
-  signIn,
-}: {
-  readonly accounts: readonly GrokAccount[];
-  readonly addition: AccountAddition;
-  readonly signIn: SignIn;
-}) {
-  const setDisconnect = useSet(setPersonalAccountDisconnectDialog$);
-  const [activation, activate] = useLoadableSet(
-    activatePersonalOAuthCredentialAccount$,
-  );
-  const pageSignal = useGet(pageSignal$);
-  const pending = activation.state === "loading";
-  return (
-    <PersonalProviderCard
-      type="grok"
-      count={accounts.length}
-      addition={addition}
-      onAdd={() => {
-        signIn("grok");
-      }}
-    >
-      {accounts.map((account, index) => {
-        return (
-          <div key={account.id} className={PERSONAL_ACCOUNT_ROW_CLASS}>
-            <div className={cn(ACCOUNT_IDENTITY_CLASS, "@2xl:col-span-4")}>
-              <OAuthAccountActivateButton
-                actionPending={pending}
-                detail={null}
-                accessibleIdentity={account.label}
-                visibleIdentity={account.label}
-                isActive={account.isActive}
-                onActivate={() => {
-                  detach(
-                    activate({ type: "grok", id: account.id }, pageSignal),
-                    Reason.DomCallback,
-                  );
-                }}
-              />
-              <OAuthAccountIdentity
-                identity={account.label}
-                needsReconnect={false}
-              />
-            </div>
-            <div className={ACCOUNT_MENU_CLASS}>
-              <OAuthAccountMenu
-                actionPending={pending}
-                onReconnect={() => {
-                  signIn("grok", account.id);
-                }}
-                onDisconnect={() => {
-                  setDisconnect({
-                    account: { ...account, type: "grok" },
-                    fallbackIndex: index + 1,
-                  });
-                }}
-              />
-            </div>
-          </div>
-        );
-      })}
-    </PersonalProviderCard>
   );
 }
 
@@ -434,15 +363,12 @@ function PersonalProviderCard({
             />
           )}
         </div>
-        {!empty &&
-          (type === "grok" ? (
-            <div className="pb-1.5">{children}</div>
-          ) : (
-            <div role="table" aria-labelledby={headingId} className="pb-1.5">
-              <AccountColumnHeaders />
-              <div role="rowgroup">{children}</div>
-            </div>
-          ))}
+        {!empty && (
+          <div role="table" aria-labelledby={headingId} className="pb-1.5">
+            <AccountColumnHeaders />
+            <div role="rowgroup">{children}</div>
+          </div>
+        )}
       </div>
     </section>
   );
@@ -545,13 +471,14 @@ function OAuthAccountTableRow({
   const pageSignal = useGet(pageSignal$);
   const actionPending = activation.state === "loading";
   const onActivate = () => {
-    detach(activate(account, pageSignal), Reason.DomCallback);
+    detach(activate(account.id, pageSignal), Reason.DomCallback);
   };
   const usage = fallbackSubscriptionUsage(account);
   const hasUsage = !account.needsReconnect && usage !== null;
   const visibleEmail = nonBlank(account.accountEmail);
   const visibleWorkspace = nonBlank(account.workspaceName);
-  const visibleIdentity = visibleEmail ?? visibleWorkspace;
+  const visibleIdentity =
+    visibleEmail ?? nonBlank(account.accountLabel) ?? visibleWorkspace;
   const accessibleIdentity =
     visibleIdentity ??
     t(
@@ -1005,11 +932,10 @@ function PersonalAccountDisconnectDialogController() {
   }
 
   const identity =
-    dialog.account.type === "grok"
-      ? dialog.account.label
-      : (nonBlank(dialog.account.accountEmail) ??
-        nonBlank(dialog.account.workspaceName) ??
-        personalProviderTitle(dialog.account.type));
+    nonBlank(dialog.account.accountEmail) ??
+    nonBlank(dialog.account.accountLabel) ??
+    nonBlank(dialog.account.workspaceName) ??
+    personalProviderTitle(dialog.account.type);
 
   const confirmDisconnect = () => {
     detach(disconnectAccount(pageSignal), Reason.DomCallback);

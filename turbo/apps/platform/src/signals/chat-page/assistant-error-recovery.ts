@@ -10,7 +10,7 @@ import type {
 } from "@okouai/api-contracts/contracts/model-providers";
 import { v2ModelProviderToSubscriptionType } from "@okouai/api-contracts/contracts/v2-model-helpers";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
-import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/client/third-party-subscriptions";
+import { personalModelProvidersMainContract } from "@okouai/api-contracts/client/personal-model-providers";
 import {
   normalizeRunFailureReason,
   type KnownRunFailureReason,
@@ -464,10 +464,10 @@ function createFailureAccountsComputed(
     get(latestFailureEventId$);
     get(subscriptionReload$);
     const result = await accept(
-      get(apiClient$)(thirdPartySubscriptionsMainContract).list(),
+      get(apiClient$)(personalModelProvidersMainContract).list(),
       [200],
     );
-    return result.body.subscriptions;
+    return result.body.modelProviders;
   });
 }
 

@@ -13,7 +13,9 @@ import { db$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely$ } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 import {
+  activateAccountRow$,
   activatePersonalModelProviderAccount$,
+  isPublishedAccount,
   disconnectPersonalModelProviderAccounts$,
   connectedPersonalAccounts,
 } from "../services/model-provider-account.service";
@@ -39,12 +41,28 @@ const getSubscriptionInner$ = command(
       signal,
     );
     const response = result.modelProviders[0];
-    if (!response) {
+    if (!response || !isPublishedAccount(response)) {
       return notFound("Resource not found");
     }
     return { status: 200 as const, body: response };
   },
 );
+
+const selectInner$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const { orgId, userId } = get(organizationAuthContext$);
+  const { id } = get(
+    pathParamsOf(personalModelProviderAccountsByIdContract.select),
+  );
+  const result = await set(
+    activateAccountRow$,
+    { orgId, userId, id },
+    "session",
+    signal,
+  );
+  return "status" in result
+    ? result
+    : { status: 204 as const, body: undefined };
+});
 
 const activateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
@@ -74,7 +92,11 @@ const deleteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     {
       orgId: auth.orgId,
       userId: auth.userId,
-      selection: { kind: "account", id: params.id },
+      selection: {
+        kind: "account",
+        id: params.id,
+        access: auth.tokenType === "session" ? "session" : "published",
+      },
     },
     signal,
   );
@@ -133,6 +155,10 @@ export const meModelProviderAccountRoutes: readonly RouteEntry[] = [
   {
     route: personalSubscriptionsContract.get,
     handler: authRoute({ ...auth, agentAccess: true }, getSubscriptionInner$),
+  },
+  {
+    route: personalModelProviderAccountsByIdContract.select,
+    handler: authRoute({ ...auth, accept: ["session"] }, selectInner$),
   },
   {
     route: personalModelProviderAccountsByIdContract.activate,

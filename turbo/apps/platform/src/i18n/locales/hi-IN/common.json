@@ -5595,6 +5595,7 @@
         "limitReached": "सीमा पूरी हो गई",
         "lowUsage": "सदस्यता का उपयोग: 20% से कम शेष",
         "modelWeeklyLimit": "{{model}} साप्ताहिक सीमा",
+        "monthlyLimit": "मासिक सीमा",
         "resetTimeUnavailable": "रीसेट का समय उपलब्ध नहीं है",
         "updated": "{{date}} को अपडेट किया गया",
         "usage": "{{provider}} उपयोग",
@@ -5864,6 +5865,8 @@
           "fiveHourShort": "5h",
           "left": "{{percent}} बाकी",
           "modelWeekly": "{{model}} की साप्ताहिक सीमा",
+          "month": "महीना",
+          "monthShort": "मा",
           "stale": "फिर से कनेक्ट करना होगा",
           "week": "सप्ताह",
           "weekShort": "स"

@@ -5572,6 +5572,7 @@
         "limitReached": "上限に達しました",
         "lowUsage": "サブスクリプションの使用状況：残り20%未満",
         "modelWeeklyLimit": "{{model}} 週間上限",
+        "monthlyLimit": "月間上限",
         "resetTimeUnavailable": "リセット時刻を取得できません",
         "updated": "{{date}} に更新",
         "usage": "{{provider}}の使用量",
@@ -5841,6 +5842,8 @@
           "fiveHourShort": "5h",
           "left": "残り {{percent}}",
           "modelWeekly": "{{model}} の週間利用枠",
+          "month": "月間",
+          "monthShort": "月",
           "stale": "再接続が必要です",
           "week": "週",
           "weekShort": "週"

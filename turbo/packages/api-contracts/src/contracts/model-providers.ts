@@ -135,13 +135,14 @@ export const modelProviderResponseSchema = object({
   modelProviderId: uuid().optional(),
   isActive: boolean().optional(),
   hideAccountIdentity: boolean().optional(),
-  type: publishedModelProviderTypeSchema,
-  framework: publishedFrameworkSchema,
+  type: modelProviderTypeSchema,
+  framework: modelProviderFrameworkSchema,
   createdAt: string(),
   updatedAt: string(),
   // OAuth account metadata populated by provider-specific connect flows. Other
   // provider types omit these.
   accountEmail: string().nullable().optional(),
+  accountLabel: string().optional(),
   workspaceName: string().nullable().optional(),
   planType: string().nullable().optional(),
   // Subscription quota metadata. Providers omit these until an upstream source
@@ -180,6 +181,18 @@ export const modelProviderResponseSchema = object({
 
 export type ModelProviderResponse = zInfer<typeof modelProviderResponseSchema>;
 
+// Installed clients decode the provider and framework on these responses
+// with closed enums. Account management can precede execution support.
+export const publishedModelProviderResponseSchema = modelProviderResponseSchema
+  .omit({ accountLabel: true })
+  .extend({
+    type: publishedModelProviderTypeSchema,
+    framework: publishedFrameworkSchema,
+  });
+export type PublishedModelProviderResponse = zInfer<
+  typeof publishedModelProviderResponseSchema
+>;
+
 /**
  * List model providers response
  */
@@ -213,7 +226,7 @@ export type UpsertModelProviderRequest = zInfer<
  * Upsert response includes created flag
  */
 export const upsertModelProviderResponseSchema = object({
-  provider: modelProviderResponseSchema,
+  provider: publishedModelProviderResponseSchema,
   created: boolean(),
 });
 

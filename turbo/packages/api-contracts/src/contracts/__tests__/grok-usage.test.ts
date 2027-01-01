@@ -1,15 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { grokUsageAt, grokUsageReportSchema } from "../grok-usage";
 import { modelProviderSubscriptionUsageSchema } from "../model-providers";
-import { thirdPartySubscriptionsMainContract } from "../third-party-subscriptions";
+import { personalModelProvidersMainContract } from "../personal-model-providers";
 
 const observedAt = new Date("2026-06-01T12:00:00Z");
-const preview = {
+const identity = {
   id: "dd5cd00c-399f-4d4b-a49c-093855ff3f43",
-  label: "member@example.com",
+  type: "grok",
+  framework: "grok",
+  accountEmail: "member@example.com",
+  needsReconnect: false,
+  lastRefreshErrorCode: null,
+  createdAt: observedAt.toISOString(),
+  updatedAt: observedAt.toISOString(),
   isActive: true,
 };
-const response = thirdPartySubscriptionsMainContract.list.responses[200];
+const response = personalModelProvidersMainContract.list.responses[200];
 
 function readAccount(input: unknown, nowMs = observedAt.getTime()) {
   const report = grokUsageReportSchema.parse(input);
@@ -17,12 +23,12 @@ function readAccount(input: unknown, nowMs = observedAt.getTime()) {
     .nullable()
     .parse(report.subscriptionUsage);
   const account = {
-    ...preview,
+    ...identity,
     planType: report.planType,
     ...grokUsageAt(usage, observedAt, nowMs),
   };
-  const result = response.parse({ subscriptions: [], grokAccounts: [account] });
-  return result.grokAccounts?.[0];
+  const result = response.parse({ modelProviders: [account] });
+  return result.modelProviders[0];
 }
 
 describe("Grok account usage", () => {
@@ -41,10 +47,11 @@ describe("Grok account usage", () => {
       Date.parse("2026-06-03T00:00:00Z"),
     );
     expect(account).toStrictEqual({
-      ...preview,
+      ...identity,
       planType: "Pro",
       subscriptionUsageCachedAt: observedAt.toISOString(),
       subscriptionUsage: {
+        fiveHour: null,
         weekly: {
           usedPercent: 42.5,
           remainingPercent: 57.5,
@@ -53,11 +60,6 @@ describe("Grok account usage", () => {
         },
       },
     });
-  });
-
-  it("can read the identity-only preview before a quota-aware API deploys", () => {
-    const oldList = { subscriptions: [], grokAccounts: [preview] };
-    expect(response.parse(oldList)).toStrictEqual(oldList);
   });
 
   it("moves exhausted monthly usage to the prior window exactly at reset", () => {
@@ -77,18 +79,20 @@ describe("Grok account usage", () => {
       windowSeconds: null,
     };
     const account = {
-      ...preview,
+      ...identity,
       planType: plan,
       subscriptionUsageCachedAt: observedAt.toISOString(),
     };
     expect(readAccount(input, reset - 1)).toStrictEqual({
       ...account,
-      subscriptionUsage: { monthly },
+      subscriptionUsage: { fiveHour: null, weekly: null, monthly },
     });
     expect(readAccount(input, reset)).toStrictEqual({
       ...account,
       subscriptionUsage: null,
       subscriptionUsageBeforeReset: {
+        fiveHour: null,
+        weekly: null,
         monthly,
         observedAt: observedAt.toISOString(),
       },
@@ -105,7 +109,7 @@ describe("Grok account usage", () => {
         partialFailure: "usage",
       }),
     ).toStrictEqual({
-      ...preview,
+      ...identity,
       planType: "Pro",
       subscriptionUsageCachedAt: observedAt.toISOString(),
       subscriptionUsage: null,
@@ -117,6 +121,8 @@ describe("Grok account usage", () => {
     expect(
       readAccount({ ...report, usedPercent: null })?.subscriptionUsage,
     ).toStrictEqual({
+      fiveHour: null,
+      weekly: null,
       monthly: {
         usedPercent: null,
         remainingPercent: null,
@@ -127,6 +133,8 @@ describe("Grok account usage", () => {
     expect(
       readAccount({ ...report, usedPercent: 0 })?.subscriptionUsage,
     ).toStrictEqual({
+      fiveHour: null,
+      weekly: null,
       monthly: {
         usedPercent: 0,
         remainingPercent: 100,

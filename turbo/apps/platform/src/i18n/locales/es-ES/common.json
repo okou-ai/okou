@@ -5642,6 +5642,7 @@
         "limitReached": "Límite alcanzado",
         "lowUsage": "Uso de suscripciones: queda menos del 20 %",
         "modelWeeklyLimit": "Límite semanal de {{model}}",
+        "monthlyLimit": "Límite mensual",
         "resetTimeUnavailable": "Hora de restablecimiento no disponible",
         "updated": "Actualizado el {{date}}",
         "usage": "Uso de {{provider}}",
@@ -5911,6 +5912,8 @@
           "fiveHourShort": "5h",
           "left": "{{percent}} restante",
           "modelWeekly": "Límite semanal de {{model}}",
+          "month": "Mes",
+          "monthShort": "M",
           "stale": "Hay que volver a conectar",
           "week": "Semana",
           "weekShort": "S"

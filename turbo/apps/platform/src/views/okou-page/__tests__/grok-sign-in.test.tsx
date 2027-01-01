@@ -1,6 +1,9 @@
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { grokDeviceAuthContract } from "@okouai/api-contracts/contracts/grok-device-auth";
-import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
+import {
+  personalModelProviderAccountsByIdContract,
+  personalModelProvidersMainContract,
+} from "@okouai/api-contracts/contracts/personal-model-providers";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
@@ -20,8 +23,9 @@ import {
 const context = testContext();
 const browserUrl = "https://accounts.x.ai/device";
 const second = Object.freeze({
+  ...account,
   id: "da000062-0000-4000-8000-000000000072",
-  label: "second@example.com",
+  accountEmail: "second@example.com",
   isActive: false,
 });
 function openModels(enabled: boolean) {
@@ -45,14 +49,13 @@ test("grok-sign-in-002 shows device instructions until approval, then displays t
   const completions: string[] = [];
   let connected = false;
   context.mocks.api(
-    thirdPartySubscriptionsMainContract.list,
+    personalModelProvidersMainContract.list,
     async ({ respond }) => {
       if (connected) {
         await refresh.promise;
       }
       return respond(200, {
-        subscriptions: [],
-        grokAccounts: connected ? [account] : [],
+        modelProviders: connected ? [account] : [],
       });
     },
   );
@@ -107,7 +110,7 @@ test("grok-sign-in-002 shows device instructions until approval, then displays t
   expect(group.button("Connect account")).toBeDisabled();
   refresh.resolve();
   const linked = await providerGroup("Grok");
-  await linked.findByText(account.label);
+  await linked.findByText(account.accountEmail);
   expect(linked.getByText("Connected")).toBeInTheDocument();
   expect(linked.queryByText("Connect account")).toBeNull();
   expect(linked.queryByText("No accounts connected.")).toBeNull();
@@ -139,14 +142,14 @@ test("closing Grok after approval keeps Connect disabled through cancellation an
     return respond(200, { status: "cancelled" });
   });
   context.mocks.api(
-    thirdPartySubscriptionsMainContract.list,
+    personalModelProvidersMainContract.list,
     async ({ respond }) => {
       if (!approved.settled()) {
-        return respond(200, { subscriptions: [] });
+        return respond(200, { modelProviders: [] });
       }
       refreshing.resolve();
       await refresh.promise;
-      return respond(200, { subscriptions: [], grokAccounts: [account] });
+      return respond(200, { modelProviders: [account] });
     },
   );
 
@@ -168,7 +171,7 @@ test("closing Grok after approval keeps Connect disabled through cancellation an
   await refreshing.promise;
   expect(group.button("Connect account")).toBeDisabled();
   refresh.resolve();
-  await group.findByText(account.label);
+  await group.findByText(account.accountEmail);
   expect(group.queryByText("Connect account")).toBeNull();
 });
 
@@ -177,10 +180,9 @@ test("grok-sign-in-003 allows reconnect, cancel and removal of an existing ident
   const cancellations: string[] = [];
   const release = context.mocks.deferred<void>();
   let connected = true;
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
     return respond(200, {
-      subscriptions: [],
-      grokAccounts: connected ? [account] : [],
+      modelProviders: connected ? [account] : [],
     });
   });
   context.mocks.api(grokDeviceAuthContract.start, ({ body, respond }) => {
@@ -207,7 +209,7 @@ test("grok-sign-in-003 allows reconnect, cancel and removal of an existing ident
     return respond(200, { status: "cancelled" });
   });
   context.mocks.api(
-    grokDeviceAuthContract.disconnect,
+    personalModelProviderAccountsByIdContract.delete,
     ({ params, respond }) => {
       if (params.id === account.id) {
         connected = false;
@@ -251,11 +253,11 @@ test("grok-sign-in-003 allows reconnect, cancel and removal of an existing ident
 
 test("reconnecting a second Grok account works while the first cancellation is pending", async () => {
   const cancel = context.mocks.deferred<void>();
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
     const first = cancel.settled()
-      ? { ...account, label: "updated@example.com" }
+      ? { ...account, accountEmail: "updated@example.com" }
       : account;
-    return respond(200, { subscriptions: [], grokAccounts: [first, second] });
+    return respond(200, { modelProviders: [first, second] });
   });
   context.mocks.api(grokDeviceAuthContract.start, ({ body, respond }) => {
     const id = body.modelProviderId;
@@ -307,7 +309,7 @@ test("closing a failed Grok start keeps the confirmed accounts available for ret
   click(group.button("Connect account"));
   const dialog = await screen.findByRole("dialog", { name: "Connect Grok" });
   await within(dialog).findByText("Grok unavailable");
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
     return respond(500, {
       error: { code: "INTERNAL_SERVER_ERROR", message: "Accounts unavailable" },
     });
@@ -373,8 +375,8 @@ test("grok-sign-in-004 retries a failed poll with a new sign-in and shows a subs
 });
 
 test("grok-sign-in-005 a failed Lab switch refresh does not hide connected accounts", async () => {
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
-    return respond(200, { subscriptions: [], grokAccounts: [account] });
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
+    return respond(200, { modelProviders: [account] });
   });
   await setupPage({ context, path: "/_/lab" });
   const toggle = await screen.findByRole("switch", {
@@ -394,7 +396,7 @@ test("grok-sign-in-005 a failed Lab switch refresh does not hide connected accou
   click(await findAction("button", "Models", settings));
   await providerGroup("Claude");
   const group = await providerGroup("Grok");
-  expect(group.getByText(account.label)).toBeInTheDocument();
+  expect(group.getByText(account.accountEmail)).toBeInTheDocument();
   expect(group.queryByText("Connect account")).toBeNull();
 });
 
@@ -421,20 +423,70 @@ test("grok-sign-in-006 shows the same expiry message when the server ends sign-i
   );
 });
 
+test("Grok accounts show their own plan, allowance and reconnect state in the subscription table", async () => {
+  const window = {
+    usedPercent: 25,
+    remainingPercent: 75,
+    resetAt: null,
+    windowSeconds: null,
+  };
+  context.mocks.data.personalModelProviders([
+    {
+      ...account,
+      planType: "Pro",
+      subscriptionUsage: { fiveHour: null, weekly: null, monthly: window },
+    },
+    {
+      ...second,
+      accountEmail: null,
+      accountLabel: "verified-subject",
+      subscriptionUsage: {
+        fiveHour: null,
+        weekly: {
+          ...window,
+          remainingPercent: 40,
+          usedPercent: 60,
+          windowSeconds: 604_800,
+        },
+      },
+    },
+    {
+      ...second,
+      id: "da000062-0000-4000-8000-000000000073",
+      needsReconnect: true,
+    },
+  ]);
+  await openModels(false);
+  const group = await providerGroup("Grok");
+  const current = within(group.getByTestId(`oauth-account-${account.id}`));
+  expect(current.getByText("Pro")).toBeVisible();
+  expect(
+    current.getByRole("progressbar", { name: /Month remaining/u }),
+  ).toHaveAttribute("aria-valuenow", "75");
+  const other = within(group.getByTestId(`oauth-account-${second.id}`));
+  expect(other.getByText("verified-subject")).toBeVisible();
+  expect(
+    other.getByRole("progressbar", { name: /Week remaining/u }),
+  ).toHaveAttribute("aria-valuenow", "40");
+  expect(group.button("Reconnect")).toBeEnabled();
+});
+
 test("grok-sign-in-007 switching a linked account confirms the new selection with the switch off", async () => {
   let activeId: string = account.id;
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
     return respond(200, {
-      subscriptions: [],
-      grokAccounts: [account, second].map((item) => {
+      modelProviders: [account, second].map((item) => {
         return { ...item, isActive: item.id === activeId };
       }),
     });
   });
-  context.mocks.api(grokDeviceAuthContract.activate, ({ params, respond }) => {
-    activeId = params.id;
-    return respond(204);
-  });
+  context.mocks.api(
+    personalModelProviderAccountsByIdContract.select,
+    ({ params, respond }) => {
+      activeId = params.id;
+      return respond(204);
+    },
+  );
   await openModels(false);
   const group = await providerGroup("Grok");
   click(group.button("Use: second@example.com"));

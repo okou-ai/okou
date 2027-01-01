@@ -4,6 +4,8 @@ import {
   type PersonalSubscriptionProviderType,
   isPersonalSubscriptionProviderType,
   type ModelProviderResponse,
+  type PublishedModelProviderResponse,
+  publishedModelProviderTypeSchema,
 } from "@okouai/api-contracts/contracts/model-providers";
 import {
   getAllowedSecretNamesForType,
@@ -75,12 +77,11 @@ const MAX_PERSONAL_PROVIDER_ACCOUNTS = 10;
 const CODEX_TYPE = "codex-oauth-token";
 const CLAUDE_CODE_TYPE = "claude-code-oauth-token";
 const ANTIGRAVITY_TYPE = "antigravity";
-const GROK_TYPE = "grok";
 const CODEX_ACCOUNT_ID_SECRET = "CHATGPT_ACCOUNT_ID";
 const ACCOUNT_CONFLICT_MESSAGE =
   "The subscription account changed concurrently. Refresh and try again.";
 
-// Only providers with a runtime participate in generic credentials and usage.
+// Generic credential import and execution require an installed runtime.
 type RuntimeSubscriptionProviderType = Extract<
   PersonalSubscriptionProviderType,
   RuntimeModelProviderType
@@ -97,6 +98,24 @@ export function isRuntimeSubscriptionProviderType(
 const runtimeSubscriptionTypes = PERSONAL_SUBSCRIPTION_PROVIDER_TYPES.filter(
   isRuntimeSubscriptionProviderType,
 );
+
+// Session-based account management is available before a provider has a
+// runtime. Installed clients and delegated credentials retain the published set.
+const accountTypes = {
+  session: PERSONAL_SUBSCRIPTION_PROVIDER_TYPES,
+  published: PERSONAL_SUBSCRIPTION_PROVIDER_TYPES.filter((type) => {
+    return publishedModelProviderTypeSchema.safeParse(type).success;
+  }),
+} as const;
+type AccountAccess = keyof typeof accountTypes;
+
+export function isPublishedAccount(
+  account: ModelProviderResponse,
+): account is PublishedModelProviderResponse {
+  return accountTypes.published.some((type) => {
+    return type === account.type;
+  });
+}
 
 export type PersonalProviderAccountMutation =
   | { readonly kind: "add" }
@@ -143,7 +162,10 @@ function normalizedEmail(value: string | null | undefined): string | null {
 }
 
 export function accountResponse(account: AccountRow): ModelProviderResponse {
-  const type = account.type as RuntimeSubscriptionProviderType;
+  const { type } = account;
+  if (!isPersonalSubscriptionProviderType(type)) {
+    throw new Error("Invalid personal subscription provider");
+  }
   return {
     id: account.id,
     modelProviderId: account.modelProviderId,
@@ -152,6 +174,13 @@ export function accountResponse(account: AccountRow): ModelProviderResponse {
     type,
     framework: getFrameworkForType(type),
     accountEmail: account.hideAccountIdentity ? null : account.accountEmail,
+    // xAI supplies a verified subject even when it has no verified email.
+    ...(type === "grok" &&
+    !account.hideAccountIdentity &&
+    !account.accountEmail &&
+    account.externalAccountId
+      ? { accountLabel: account.externalAccountId }
+      : {}),
     workspaceName: account.hideAccountIdentity ? null : account.workspaceName,
     planType: account.planType,
     subscriptionResetSupported: type === CODEX_TYPE,
@@ -165,14 +194,18 @@ export function accountResponse(account: AccountRow): ModelProviderResponse {
 function accountSummary(
   account: AccountRow,
   shared: SummaryUsageFields,
-): ModelProviderResponse {
+): PublishedModelProviderResponse {
   const claude = account.type === CLAUDE_CODE_TYPE;
+  const summary = accountResponse({
+    ...account,
+    planType: shared.sharedPlanType ?? account.planType,
+    workspaceName: shared.sharedWorkspaceName ?? account.workspaceName,
+  });
+  if (!isPublishedAccount(summary)) {
+    throw new Error("Unpublished subscription in an installed client response");
+  }
   return {
-    ...accountResponse({
-      ...account,
-      planType: shared.sharedPlanType ?? account.planType,
-      workspaceName: shared.sharedWorkspaceName ?? account.workspaceName,
-    }),
+    ...summary,
     subscriptionResetPeriod: claude ? null : shared.subscriptionResetPeriod,
     subscriptionNextResetAt: claude
       ? null
@@ -1079,15 +1112,13 @@ export const activateAccountRow$ = command(
   async (
     { set },
     args: AccountSelection,
-    targetType: "subscription" | "grok",
+    access: AccountAccess,
     signal: AbortSignal,
   ) => {
     const db = set(writeDb$);
     const eligibleAccount = and(
       connectedPersonalAccounts(args, args.id),
-      targetType === "grok"
-        ? eq(modelProviderAccounts.type, GROK_TYPE)
-        : inArray(modelProviderAccounts.type, runtimeSubscriptionTypes),
+      inArray(modelProviderAccounts.type, accountTypes[access]),
     );
     const target = db.$with("activation_target").as(
       db
@@ -1162,7 +1193,11 @@ export const activateAccountRow$ = command(
     }
     const row = rows[0];
     if (!row) {
-      return notFound("Resource not found");
+      // A selection from a stale account list conflicts with the current set.
+      // Installed clients still expect 404 for an unknown account.
+      return access === "published"
+        ? notFound("Resource not found")
+        : conflict(ACCOUNT_CONFLICT_MESSAGE);
     }
     const { account, ...shared } = row;
     if (!account) {
@@ -1176,7 +1211,7 @@ export const activateAccountRow$ = command(
 
 export const activatePersonalModelProviderAccount$ = command(
   async ({ set }, args: AccountSelection, signal: AbortSignal) => {
-    const result = await set(activateAccountRow$, args, "subscription", signal);
+    const result = await set(activateAccountRow$, args, "published", signal);
     return "status" in result
       ? result
       : accountSummary(result.account, result.shared);
@@ -1184,7 +1219,11 @@ export const activatePersonalModelProviderAccount$ = command(
 );
 
 type PersonalAccountDisconnectSelection =
-  | { readonly kind: "account" | "grok"; readonly id: string }
+  | {
+      readonly kind: "account";
+      readonly id: string;
+      readonly access: AccountAccess;
+    }
   | {
       readonly kind: "provider";
       readonly type: RuntimeSubscriptionProviderType;
@@ -1399,20 +1438,21 @@ export const disconnectPersonalModelProviderAccounts$ = command(
           eq(modelProviderAccounts.orgId, args.orgId),
           eq(modelProviderAccounts.userId, args.userId),
           isNull(modelProviderAccounts.disconnectedAt),
-          args.selection.kind !== "provider"
-            ? eq(modelProviderAccounts.id, args.selection.id)
+          args.selection.kind === "account"
+            ? and(
+                eq(modelProviderAccounts.id, args.selection.id),
+                inArray(
+                  modelProviderAccounts.type,
+                  accountTypes[args.selection.access],
+                ),
+              )
             : eq(modelProviderAccounts.type, args.selection.type),
         ),
       )
       .orderBy(asc(modelProviderAccounts.id));
     signal.throwIfAborted();
     const first = accounts[0];
-    if (
-      !first ||
-      !(args.selection.kind === "grok"
-        ? first.type === GROK_TYPE
-        : isRuntimeSubscriptionProviderType(first.type))
-    ) {
+    if (!first) {
       return notFound("Resource not found");
     }
     const providerId = first.modelProviderId;

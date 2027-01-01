@@ -13,6 +13,7 @@ import {
   modelProviderResponseSchema,
   modelProviderSubscriptionUsageSchema,
   modelProviderTypeSchema,
+  publishedModelProviderResponseSchema,
   upsertModelProviderRequestSchema,
 } from "../model-providers";
 import {
@@ -86,6 +87,9 @@ describe("model-provider contracts", () => {
     expect(v2ModelProviderToSubscriptionType("grok")).toBe("grok");
     expect(
       modelProviderResponseSchema.shape.type.safeParse("grok").success,
+    ).toBe(true);
+    expect(
+      publishedModelProviderResponseSchema.shape.type.safeParse("grok").success,
     ).toBe(false);
     expect(
       upsertModelProviderRequestSchema.safeParse({

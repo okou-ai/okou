@@ -148,22 +148,3 @@ export const openGrokSignIn$ = command(
     await set(startGrokSignIn$, signal);
   },
 );
-
-export const changeGrokAccount$ = command(
-  async (
-    { get, set },
-    action: "activate" | "disconnect",
-    id: string,
-    signal: AbortSignal,
-  ) => {
-    const client = get(apiClient$)(grokDeviceAuthContract);
-    const args = { params: { id }, fetchOptions: { signal } };
-    if (action === "activate") {
-      await accept(client.activate({ ...args, body: {} }), [204]);
-    } else {
-      await accept(client.disconnect(args), [204]);
-    }
-    signal.throwIfAborted();
-    set(reloadThirdPartySubscriptions$);
-  },
-);

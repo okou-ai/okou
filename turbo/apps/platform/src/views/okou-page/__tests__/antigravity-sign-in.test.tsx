@@ -1,6 +1,6 @@
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
-import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
+import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES } from "@okouai/api-contracts/validators/antigravity-device-auth";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
@@ -75,9 +75,9 @@ function serveSignIn() {
     calls.cancel += 1;
     return respond(200, { status: "cancelled" });
   });
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
     return respond(200, {
-      subscriptions: connected ? [antigravityAccount()] : [],
+      modelProviders: connected ? [antigravityAccount()] : [],
     });
   });
   return calls;
@@ -240,7 +240,7 @@ test("closing before submitting the Google redirect keeps retry available with t
     name: "Connect your Gemini plan",
   });
   await findAction("link", "Continue with Google", dialog);
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
     return respond(500, {
       error: { code: "INTERNAL_SERVER_ERROR", message: "Accounts unavailable" },
     });
@@ -348,9 +348,9 @@ test("reconnecting a Google AI model from the composer opens the Google AI sign-
       provider: antigravityAccount({ needsReconnect: false }),
     });
   });
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
     return respond(200, {
-      subscriptions: [antigravityAccount({ needsReconnect })],
+      modelProviders: [antigravityAccount({ needsReconnect })],
     });
   });
   context.mocks.api(modelsV2Contract.list, ({ respond }) => {
@@ -481,10 +481,10 @@ test.each([
       return respond(200, { status: "cancelled" });
     });
     context.mocks.api(
-      thirdPartySubscriptionsMainContract.list,
+      personalModelProvidersMainContract.list,
       ({ respond }) => {
         return respond(200, {
-          subscriptions: connected ? [antigravityAccount()] : [],
+          modelProviders: connected ? [antigravityAccount()] : [],
         });
       },
     );
@@ -559,9 +559,9 @@ test("refreshes the Google AI account list when sign-in completion hits a 409 co
       },
     });
   });
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
     return respond(200, {
-      subscriptions: concurrentAccount ? [concurrentAccount] : [],
+      modelProviders: concurrentAccount ? [concurrentAccount] : [],
     });
   });
 
@@ -630,9 +630,9 @@ test("closing the dialog while completion is in flight reloads Google AI account
       return respond(200, { status: "cancelled" });
     },
   );
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
     return respond(200, {
-      subscriptions: connected ? [antigravityAccount()] : [],
+      modelProviders: connected ? [antigravityAccount()] : [],
     });
   });
 
@@ -693,8 +693,8 @@ test("closing the dialog while session start is in flight cancels the newly crea
       return respond(200, { status: "cancelled" });
     },
   );
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
-    return respond(200, { subscriptions: [] });
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
+    return respond(200, { modelProviders: [] });
   });
 
   await openModels();
@@ -757,9 +757,9 @@ test("editing the address clears an unexpected submit error banner and re-arms e
       });
     },
   );
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
     return respond(200, {
-      subscriptions: connected ? [antigravityAccount()] : [],
+      modelProviders: connected ? [antigravityAccount()] : [],
     });
   });
 

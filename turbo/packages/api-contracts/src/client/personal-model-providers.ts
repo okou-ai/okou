@@ -12,6 +12,18 @@ import type { ClientDescriptor } from "./types";
 export const personalModelProviderAccountsByIdContract: ClientDescriptor<
   typeof OriginalPersonalModelProviderAccountsByIdContract
 > = {
+  select: {
+    method: "PUT",
+    path: "/api/me/model-provider-accounts/:id/active",
+    statuses: {
+      204: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+      500: true,
+    },
+  },
   activate: {
     method: "POST",
     path: "/api/me/model-provider-accounts/:id/activate",

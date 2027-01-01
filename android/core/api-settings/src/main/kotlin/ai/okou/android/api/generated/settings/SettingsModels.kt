@@ -733,68 +733,8 @@ data class RecoverySubscriptionsSubscriptionsItem(
 )
 
 @Serializable
-data class RecoverySubscriptionsGrokAccountsItemSubscriptionUsageWeekly(
-    val `usedPercent`: Double?,
-    val `remainingPercent`: Double?,
-    val `resetAt`: String?,
-    val `windowSeconds`: Double?,
-)
-
-@Serializable
-data class RecoverySubscriptionsGrokAccountsItemSubscriptionUsageMonthly(
-    val `usedPercent`: Double?,
-    val `remainingPercent`: Double?,
-    val `resetAt`: String?,
-    val `windowSeconds`: Double?,
-)
-
-@Serializable
-data class RecoverySubscriptionsGrokAccountsItemSubscriptionUsage(
-    val `weekly`: RecoverySubscriptionsGrokAccountsItemSubscriptionUsageWeekly? = null,
-    val `monthly`: RecoverySubscriptionsGrokAccountsItemSubscriptionUsageMonthly? = null,
-)
-
-@Serializable
-data class RecoverySubscriptionsGrokAccountsItemSubscriptionUsageBeforeResetWeekly(
-    val `usedPercent`: Double?,
-    val `remainingPercent`: Double?,
-    val `resetAt`: String?,
-    val `windowSeconds`: Double?,
-)
-
-@Serializable
-data class RecoverySubscriptionsGrokAccountsItemSubscriptionUsageBeforeResetMonthly(
-    val `usedPercent`: Double?,
-    val `remainingPercent`: Double?,
-    val `resetAt`: String?,
-    val `windowSeconds`: Double?,
-)
-
-@Serializable
-data class RecoverySubscriptionsGrokAccountsItemSubscriptionUsageBeforeReset(
-    val `weekly`: RecoverySubscriptionsGrokAccountsItemSubscriptionUsageBeforeResetWeekly? = null,
-    val `monthly`: RecoverySubscriptionsGrokAccountsItemSubscriptionUsageBeforeResetMonthly? = null,
-    val `observedAt`: String,
-)
-
-@Serializable
-data class RecoverySubscriptionsGrokAccountsItem(
-    val `id`: String,
-    val `label`: String,
-    val `isActive`: Boolean,
-    val `needsReconnect`: Boolean? = null,
-    val `planType`: String? = null,
-    val `subscriptionUsage`: RecoverySubscriptionsGrokAccountsItemSubscriptionUsage? = null,
-    val `subscriptionUsageCachedAt`: String? = null,
-    val `subscriptionUsageBeforeReset`:
-        RecoverySubscriptionsGrokAccountsItemSubscriptionUsageBeforeReset? =
-        null,
-)
-
-@Serializable
 data class RecoverySubscriptions(
     val `subscriptions`: List<RecoverySubscriptionsSubscriptionsItem>,
-    val `grokAccounts`: List<RecoverySubscriptionsGrokAccountsItem>? = null,
 )
 
 @Serializable

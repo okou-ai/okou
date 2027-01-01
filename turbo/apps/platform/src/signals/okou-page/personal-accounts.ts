@@ -2,20 +2,24 @@ import type {
   ModelProviderResponse,
   PersonalSubscriptionProviderType,
 } from "@okouai/api-contracts/contracts/model-providers";
-import type { GrokAccount } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { command, computed, state, type Command } from "ccstate";
 import { reloadThirdPartySubscriptions$ } from "../external/third-party-subscriptions.ts";
 import { subscriptionReload$ } from "../external/user-models.ts";
 import type { SubscriptionLinkingProvider } from "./subscription-linking.ts";
 
+export const accountAddSwitches: Readonly<
+  Partial<Record<PersonalSubscriptionProviderType, FeatureSwitchKey>>
+> = {
+  grok: FeatureSwitchKey.GrokSubscription,
+} as const;
+
 interface PersonalAccounts<T extends ModelProviderResponse> {
   readonly revision: number;
   readonly subscriptions: readonly T[];
-  readonly grokAccounts: readonly GrokAccount[];
 }
 
-export interface PersonalAccountGroup<T = ModelProviderResponse | GrokAccount> {
+export interface PersonalAccountGroup<T = ModelProviderResponse> {
   readonly provider: SubscriptionLinkingProvider;
   readonly revision: number;
   readonly accounts: readonly T[];
@@ -24,14 +28,16 @@ export interface PersonalAccountGroup<T = ModelProviderResponse | GrokAccount> {
 }
 
 export function personalAccountGroups<T extends ModelProviderResponse>(
-  { revision, subscriptions, grokAccounts }: PersonalAccounts<T>,
+  { revision, subscriptions }: PersonalAccounts<T>,
   features: Record<FeatureSwitchKey, boolean> | undefined,
 ) {
-  function group<A extends ModelProviderResponse | GrokAccount>(
-    provider: SubscriptionLinkingProvider,
-    accounts: readonly A[],
-    feature?: FeatureSwitchKey,
-  ): PersonalAccountGroup<A> | null {
+  function subscription(
+    provider: PersonalSubscriptionProviderType,
+  ): PersonalAccountGroup<T> | null {
+    const feature = accountAddSwitches[provider];
+    const accounts = subscriptions.filter((account) => {
+      return account.type === provider;
+    });
     const enabled = feature === undefined || features?.[feature] === true;
     if (!enabled && accounts.length === 0) {
       return null;
@@ -39,33 +45,16 @@ export function personalAccountGroups<T extends ModelProviderResponse>(
     const canAdd =
       enabled &&
       accounts.every((account) => {
-        return (
-          "hideAccountIdentity" in account &&
-          account.hideAccountIdentity === true
-        );
+        return account.hideAccountIdentity === true;
       });
     return { provider, revision, accounts, canAdd, feature };
-  }
-
-  function subscription(
-    type: PersonalSubscriptionProviderType,
-  ): PersonalAccountGroup<T> {
-    const accounts = subscriptions.filter((account) => {
-      return account.type === type;
-    });
-    const canAdd = accounts.every((account) => {
-      return (
-        "hideAccountIdentity" in account && account.hideAccountIdentity === true
-      );
-    });
-    return { provider: type, revision, accounts, canAdd };
   }
 
   return {
     "codex-oauth-token": subscription("codex-oauth-token"),
     "claude-code-oauth-token": subscription("claude-code-oauth-token"),
     antigravity: subscription("antigravity"),
-    grok: group("grok", grokAccounts, FeatureSwitchKey.GrokSubscription),
+    grok: subscription("grok"),
   };
 }
 

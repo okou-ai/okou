@@ -7,7 +7,7 @@ import {
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { codexDeviceAuthContract } from "@okouai/api-contracts/contracts/codex-device-auth";
-import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
+import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { mockOnboardingDraft } from "../../../__tests__/mock-onboarding-draft.ts";
@@ -95,7 +95,7 @@ test("retrying an unconfirmed Codex approval checks the account without starting
   click(connect);
   const dialog = await screen.findByRole("dialog");
   await within(dialog).findByText("PLAN-8261");
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
     return respond(500, {
       error: { code: "INTERNAL_SERVER_ERROR", message: "Accounts unavailable" },
     });
@@ -103,8 +103,8 @@ test("retrying an unconfirmed Codex approval checks the account without starting
   approval.resolve();
   await screen.findByText(/couldn’t check your Codex connection/u);
   expect(dialog).not.toBeInTheDocument();
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
-    return respond(200, { subscriptions: [account] });
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
+    return respond(200, { modelProviders: [account] });
   });
   click(await findAction("button", "Check again"));
   await expect(findAction("button", "Connected")).resolves.toBeDisabled();
@@ -131,13 +131,13 @@ test("developer onboarding enables a Codex retry only after cancellation and acc
   const dialog = await screen.findByRole("dialog");
   await within(dialog).findByText("PLAN-8261");
   context.mocks.api(
-    thirdPartySubscriptionsMainContract.list,
+    personalModelProvidersMainContract.list,
     async ({ respond }) => {
       if (cancel.settled()) {
         refreshing.resolve();
         await refresh.promise;
       }
-      return respond(200, { subscriptions: [] });
+      return respond(200, { modelProviders: [] });
     },
   );
   click(await findAction("button", "Close", dialog));

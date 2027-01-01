@@ -63,7 +63,9 @@ export function grokUsageAt(
   if (!window || !subscriptionUsageCachedAt) {
     return { subscriptionUsage: null, subscriptionUsageCachedAt };
   }
-  const current = usage?.weekly ? { weekly: window } : { monthly: window };
+  const current = usage?.weekly
+    ? { fiveHour: null, weekly: window }
+    : { fiveHour: null, weekly: null, monthly: window };
   return window.resetAt && Date.parse(window.resetAt) <= nowMs
     ? {
         subscriptionUsage: null,

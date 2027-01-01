@@ -46,30 +46,4 @@ export const grokDeviceAuthContract: ClientDescriptor<
       503: true,
     },
   },
-  activate: {
-    method: "POST",
-    path: "/api/me/grok/accounts/:id/activate",
-    statuses: {
-      204: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-      503: true,
-    },
-  },
-  disconnect: {
-    method: "DELETE",
-    path: "/api/me/grok/accounts/:id",
-    statuses: {
-      204: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-      503: true,
-    },
-  },
 };

@@ -17,7 +17,7 @@ import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/a
 import { codexDeviceAuthContract } from "@okouai/api-contracts/contracts/codex-device-auth";
 import { grokDeviceAuthContract } from "@okouai/api-contracts/contracts/grok-device-auth";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
-import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
+import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import {
   antigravityAccount,
   grokAccount,
@@ -183,13 +183,13 @@ test("a late Grok cancellation cannot re-enable Codex in Me while the approved a
     });
   });
   context.mocks.api(
-    thirdPartySubscriptionsMainContract.list,
+    personalModelProvidersMainContract.list,
     async ({ respond }) => {
       if (connected) {
         refreshes++;
         await refresh.promise;
       }
-      return respond(200, { subscriptions: connected ? [member] : [] });
+      return respond(200, { modelProviders: connected ? [member] : [] });
     },
   );
   await setupPage({
@@ -348,10 +348,9 @@ const grokSession = Object.freeze({
 test("connecting only Grok from the composer keeps the draft and removes unlinked shortcuts without adding a model", async () => {
   const approval = context.mocks.deferred<void>();
   let connected = false;
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
     return respond(200, {
-      subscriptions: [],
-      grokAccounts: connected ? [grokAccount] : [],
+      modelProviders: connected ? [grokAccount] : [],
     });
   });
   context.mocks.api(grokDeviceAuthContract.start, ({ respond }) => {
@@ -401,14 +400,14 @@ test("Grok in the model panel retries its own sign-in and leaves the current mod
     updatedAt: null,
   });
   let connected = false;
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
     return respond(200, {
       // Google AI is linked, but its models haven't reached the picker yet.
-      subscriptions: [
+      modelProviders: [
         codex,
         antigravityAccount({ id: "da000062-0000-4000-8000-000000000072" }),
+        ...(connected ? [grokAccount] : []),
       ],
-      grokAccounts: connected ? [grokAccount] : [],
     });
   });
   let unavailable = true;
@@ -497,7 +496,7 @@ test("the model panel keeps linked accounts out of Connect when a Grok cancellat
   const fail = context.mocks.deferred<void>();
   const refreshing = context.mocks.deferred<void>();
   context.mocks.api(
-    thirdPartySubscriptionsMainContract.list,
+    personalModelProvidersMainContract.list,
     async ({ respond }) => {
       refreshing.resolve();
       await fail.promise;
@@ -528,8 +527,8 @@ test("the model panel keeps linked accounts out of Connect when a Grok cancellat
   await screen.findByText("Accounts unavailable");
   expect(refreshingPanel.queryByLabelText("Google AI")).toBeNull();
 
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
-    return respond(200, { subscriptions: [codex, google] });
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
+    return respond(200, { modelProviders: [codex, google] });
   });
   context.mocks.ably.trigger("runModelsChanged");
   await expect(
@@ -552,12 +551,12 @@ async function cancelGrokAndHoldRefresh() {
   const refreshing = context.mocks.deferred<void>();
   const refreshed = context.mocks.deferred<ModelProviderResponse[]>();
   context.mocks.api(
-    thirdPartySubscriptionsMainContract.list,
+    personalModelProvidersMainContract.list,
     async ({ respond }) => {
       if (!refreshing.settled()) {
         refreshing.resolve();
       }
-      return respond(200, { subscriptions: await refreshed.promise });
+      return respond(200, { modelProviders: await refreshed.promise });
     },
   );
   click(getAction("button", "Close", dialog));
@@ -637,8 +636,8 @@ test.each(["account menu", "Me"])(
 );
 
 test("a Grok-only member stays linked in Me when additions are off", async () => {
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
-    return respond(200, { subscriptions: [], grokAccounts: [grokAccount] });
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
+    return respond(200, { modelProviders: [grokAccount] });
   });
   await setupPage({
     context,
@@ -650,7 +649,7 @@ test("a Grok-only member stays linked in Me when additions are off", async () =>
     },
   });
   const card = await screen.findByRole("region", { name: "Grok" });
-  expect(within(card).getByText(grokAccount.label)).toBeInTheDocument();
+  expect(within(card).getByText(grokAccount.accountEmail)).toBeInTheDocument();
   await userEvent.setup().keyboard("{Escape}");
   await waitFor(() => {
     expect(card).not.toBeInTheDocument();

@@ -3,6 +3,7 @@ import {
   modelProviderSubscriptionUsageSchema,
   type ModelProviderResponse,
 } from "@okouai/api-contracts/contracts/model-providers";
+import { grokUsageAt } from "@okouai/api-contracts/contracts/grok-usage";
 import { number, object, string } from "zod";
 
 import type { AccountRow, UsageRow } from "./subscription-usage-storage";
@@ -624,6 +625,16 @@ export function subscriptionResponse(
   }
 
   const usage = stored.snapshot?.subscriptionUsage;
+  if (account.type === "grok") {
+    // A single calendar period may only have a plan or reset time. Preserve
+    // its original capture time even when no percentage was reported.
+    return {
+      ...accountResponse(account),
+      ...usageResetFields(stored, nowMs),
+      planType: stored.snapshot?.planType ?? null,
+      ...grokUsageAt(usage, shared?.subscriptionUsageCachedAt, nowMs),
+    };
+  }
   const fiveHour = liveWindow(usage?.fiveHour, nowMs);
   const weekly = liveWindow(usage?.weekly, nowMs);
   const modelWindows = (usage?.modelWindows ?? [])

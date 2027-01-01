@@ -4,6 +4,7 @@ import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contr
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
+import { isPublishedAccount } from "../services/model-provider-account.service";
 import { readPersonalSubscriptions$ } from "../services/personal-subscription-read";
 import type { RouteEntry } from "../route-entry";
 
@@ -16,25 +17,25 @@ const listAccounts$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
 });
 
-const listInner$ = command(async ({ set }, signal: AbortSignal) => {
+const listInner$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const { modelProviders } = await set(listAccounts$, signal);
   return {
     status: 200 as const,
-    body: { modelProviders: (await set(listAccounts$, signal)).modelProviders },
+    body: {
+      modelProviders:
+        get(organizationAuthContext$).tokenType === "session"
+          ? modelProviders
+          : modelProviders.filter(isPublishedAccount),
+    },
   };
 });
 
 const listSubscriptionsInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const result = await set(listAccounts$, signal);
+  async ({ set }, signal: AbortSignal) => {
+    const { modelProviders } = await set(listAccounts$, signal);
     return {
       status: 200 as const,
-      body: {
-        subscriptions: result.modelProviders,
-        ...(get(organizationAuthContext$).tokenType === "session" &&
-        result.grokAccounts.length > 0
-          ? { grokAccounts: result.grokAccounts }
-          : {}),
-      },
+      body: { subscriptions: modelProviders.filter(isPublishedAccount) },
     };
   },
 );

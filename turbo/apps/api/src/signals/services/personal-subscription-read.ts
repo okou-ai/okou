@@ -1,7 +1,8 @@
-import { grokUsageAt } from "@okouai/api-contracts/contracts/grok-usage";
-import type { GrokAccount } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { command } from "ccstate";
-import type { ModelProviderListResponse } from "@okouai/api-contracts/contracts/model-providers";
+import {
+  isPersonalSubscriptionProviderType,
+  type ModelProviderListResponse,
+} from "@okouai/api-contracts/contracts/model-providers";
 import {
   modelProviderAccounts,
   modelProviderSubscriptionUsage as usage,
@@ -11,10 +12,10 @@ import { now } from "../../lib/time";
 import { usageColumns, visibleUsage } from "./subscription-usage-storage";
 import {
   connectedPersonalAccounts,
-  isRuntimeSubscriptionProviderType,
   personalModelProviderAccountOrder,
 } from "./model-provider-account.service";
 import { subscriptionResponse } from "./subscription-usage-snapshot";
+
 export const readPersonalSubscriptions$ = command(
   async (
     { get },
@@ -24,7 +25,7 @@ export const readPersonalSubscriptions$ = command(
       readonly accountId?: string;
     },
     signal: AbortSignal,
-  ): Promise<ModelProviderListResponse & { grokAccounts: GrokAccount[] }> => {
+  ): Promise<ModelProviderListResponse> => {
     const rows = await get(db$)
       .select({ account: modelProviderAccounts, shared: usageColumns() })
       .from(modelProviderAccounts)
@@ -34,28 +35,9 @@ export const readPersonalSubscriptions$ = command(
     signal.throwIfAborted();
     const nowMs = now();
     return {
-      grokAccounts: rows.flatMap(({ account, shared }) => {
-        if (account.type !== "grok" || !account.externalAccountId) {
-          return [];
-        }
-        return [
-          {
-            id: account.id,
-            label: account.accountEmail ?? account.externalAccountId,
-            isActive: account.isActive,
-            needsReconnect: account.needsReconnect,
-            planType: shared?.subscriptionUsageCache.planType ?? null,
-            ...grokUsageAt(
-              shared?.subscriptionUsageCache.subscriptionUsage,
-              shared?.subscriptionUsageCachedAt,
-              nowMs,
-            ),
-          },
-        ];
-      }),
       modelProviders: rows
         .filter(({ account }) => {
-          return isRuntimeSubscriptionProviderType(account.type);
+          return isPersonalSubscriptionProviderType(account.type);
         })
         .map(({ account, shared }) => {
           return subscriptionResponse(account, shared, nowMs);
