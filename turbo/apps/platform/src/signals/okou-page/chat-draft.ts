@@ -913,16 +913,6 @@ function createDraftInputSignals(
   const syncInput$ = command(({ get }, value: string) => {
     get(internalInputSyncTarget$)?.syncInput(value);
   });
-  const syncUserMessage$ = command(
-    ({ get }, value: UserMessageDocument | null) => {
-      const target = get(internalInputSyncTarget$);
-      if (!target) {
-        return false;
-      }
-      target.syncUserMessage(value);
-      return true;
-    },
-  );
   const setInputSyncTarget$ = command(
     ({ set }, target: DraftInputSyncTarget | null) => {
       set(internalInputSyncTarget$, target);
@@ -936,21 +926,38 @@ function createDraftInputSignals(
       set(internalDirection$, undefined);
     }
   });
+  const seedInput$ = command(
+    (
+      { get, set },
+      content: string,
+      userMessage: UserMessageDocument | null,
+      suggestionDirection: SuggestionDirection | undefined,
+    ) => {
+      set(internalInput$, content);
+      set(internalDirection$, suggestionDirection);
+      set(draftDocument.setRestoredUserMessage$, userMessage);
+      const target = get(internalInputSyncTarget$);
+      if (!target) {
+        return;
+      }
+      if (userMessage) {
+        target.syncUserMessage(userMessage);
+        set(draftDocument.takeRestoredUserMessage$);
+      } else {
+        target.syncInput(content);
+      }
+    },
+  );
   return {
     suggestionDirection$: computed((get) => {
       return get(internalDirection$);
     }),
-    setSuggestionDirection$: command(
-      ({ set }, direction: SuggestionDirection | undefined) => {
-        set(internalDirection$, direction);
-      },
-    ),
     hasLocalInput$,
     input$,
     hasInput$,
     setInput$,
+    seedInput$,
     setInputSyncTarget$,
-    syncUserMessage$,
   };
 }
 
@@ -1079,7 +1086,7 @@ function createDraftLifecycleSignals({
   });
 
   const seed$ = command(
-    ({ set }, seed: DraftSeed, signal: AbortSignal): Promise<boolean> => {
+    ({ get, set }, seed: DraftSeed, signal: AbortSignal): Promise<boolean> => {
       signal.throwIfAborted();
       // Media chips serialize as a leading Markdown feedback part. Keep it
       // out of the editor on restore, or a subsequent send quotes it twice.
@@ -1088,7 +1095,23 @@ function createDraftLifecycleSignals({
         first?.type === "feedback" && !first.note.length
           ? mediaQuotes(first)
           : undefined;
-      set(internalQuotedMedia$, quotes ?? []);
+      const nextQuotes = quotes ?? [];
+      const prevQuotes = get(internalQuotedMedia$);
+      if (
+        prevQuotes.length !== nextQuotes.length ||
+        prevQuotes.some((item, index) => {
+          const next = nextQuotes[index];
+          return (
+            !next ||
+            item.kind !== next.kind ||
+            item.label !== next.label ||
+            item.url !== next.url ||
+            item.thumbnail !== next.thumbnail
+          );
+        })
+      ) {
+        set(internalQuotedMedia$, nextQuotes);
+      }
       let value = seed;
       if (quotes && seed.userMessage) {
         const parts = seed.userMessage.parts.slice(1);
@@ -1102,20 +1125,39 @@ function createDraftLifecycleSignals({
         };
       }
       set(draftDocument.setEditorDocument$, null);
-      set(internalAttachments$, value.attachments);
-      set(
-        internalVoiceClipIds$,
-        value.userMessage ? userMessageVoiceClipIds(value.userMessage) : [],
-      );
-      set(draftInput.setInput$, value.content);
-      set(draftInput.setSuggestionDirection$, value.suggestionDirection);
-      set(draftDocument.setRestoredUserMessage$, value.userMessage);
-      if (
-        value.userMessage &&
-        set(draftInput.syncUserMessage$, value.userMessage)
-      ) {
-        set(draftDocument.takeRestoredUserMessage$);
+      const previousAttachments = get(internalAttachments$);
+      const nextAttachmentSet = new Set(value.attachments);
+      for (const attachment of previousAttachments) {
+        if (!nextAttachmentSet.has(attachment) && attachment.cancel$) {
+          set(attachment.cancel$);
+        }
       }
+      const attachmentsChanged =
+        previousAttachments.length !== value.attachments.length ||
+        previousAttachments.some((attachment, index) => {
+          return attachment !== value.attachments[index];
+        });
+      if (attachmentsChanged) {
+        set(internalAttachments$, value.attachments);
+      }
+      const nextVoiceClipIds = value.userMessage
+        ? userMessageVoiceClipIds(value.userMessage)
+        : [];
+      const prevVoiceClipIds = get(internalVoiceClipIds$);
+      if (
+        prevVoiceClipIds.length !== nextVoiceClipIds.length ||
+        prevVoiceClipIds.some((id, index) => {
+          return id !== nextVoiceClipIds[index];
+        })
+      ) {
+        set(internalVoiceClipIds$, nextVoiceClipIds);
+      }
+      set(
+        draftInput.seedInput$,
+        value.content,
+        value.userMessage,
+        value.suggestionDirection,
+      );
       return set(reconcileRestoredAttachments$, value.attachments, signal);
     },
   );
