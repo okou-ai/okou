@@ -131,6 +131,11 @@ internal class DisclosureBoundaries(private val source: String) {
         return unmatchedTick && tag.equals("</summary", ignoreCase = true)
     }
 
+    fun nextWrapper(start: Int) =
+        disclosureTag.findAll(source, start + 1).firstOrNull {
+            !source.isEscaped(it.range.first) && !inTitleCode(it.range.first)
+        }
+
     fun recordTitleCodeSpan(start: Int, first: SourceSpan, last: SourceSpan) {
         titleCodeSpans.set(start + first.inputIndex, start + last.inputIndex + last.length)
     }
@@ -411,10 +416,10 @@ internal class DisclosureBlockFactory(
     private inner class LiteralHeader(
         private val node: HtmlBlock,
         private val matched: MatchedBlockParser,
-        label: SummaryLabel?,
+        header: SummaryHeader?,
     ) : AbstractBlockParser() {
         private val lines = SourceLines.empty()
-        private var end = label?.end ?: -1
+        private var end = header?.end ?: -1
 
         override fun getBlock() = node
 
@@ -590,17 +595,18 @@ internal class DisclosureBlockFactory(
         val literal = line.content.subSequence(start, line.content.length).trimEnd().toString()
         val opening = openingTag.matchAt(literal, 0)
         val afterOpening = opening?.value?.length ?: 0
-        val label =
+        val header =
             source.readSummary(
                 span,
                 start + afterOpening,
                 boundaries,
                 matchedBlockParser.takeIf { state.index != 0 },
             )
-        if (label?.end == source.length || !boundaries.accepts(lineStart))
-            return BlockStart.of(LiteralHeader(HtmlBlock(), matchedBlockParser, label))
+        if (header?.end == source.length || !boundaries.accepts(lineStart))
+            return BlockStart.of(LiteralHeader(HtmlBlock(), matchedBlockParser, header))
                 .atIndex(start)
-        val bodyStart = label?.end ?: (lineStart + start + afterOpening)
+        val label = header?.label
+        val bodyStart = if (label != null) header.end else lineStart + start + afterOpening
         val multiline = bodyStart > lineStart + span.length
         val end =
             if (multiline)
@@ -615,7 +621,7 @@ internal class DisclosureBlockFactory(
         val hasTail = !closes && tail.isNotEmpty()
         if (state.index == 0) nextParagraph = lineStart.takeIf { label != null && !closes }
         if (state.index != 0 || (label == null && hasTail))
-            return BlockStart.of(LiteralHeader(node, matchedBlockParser, label)).atIndex(start)
+            return BlockStart.of(LiteralHeader(node, matchedBlockParser, header)).atIndex(start)
         if (hasTail || multiline) boundaries.consider(lineStart)
         return BlockStart.of(DisclosureParser(node, bodyStart, hasTail))
             .atIndex(if (hasTail) minOf(bodyStart - lineStart, span.length) else start)

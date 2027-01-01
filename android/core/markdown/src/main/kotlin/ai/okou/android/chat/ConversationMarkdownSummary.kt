@@ -19,12 +19,13 @@ internal class SummaryText(value: String) : Text(value)
 
 internal class SummaryCode : CustomNode()
 
-internal class SummaryLabel(val content: Node, val literal: String, val end: Int)
+internal class SummaryLabel(val content: Node, val literal: String)
+
+internal class SummaryHeader(val end: Int, val label: SummaryLabel? = null)
 
 private val summaryStart = Regex("""<summary[ \t]*>""", RegexOption.IGNORE_CASE)
 private val possibleBlockCode = Regex("""~~~|^ {4}|^ {0,3}\t""")
 private val summaryPart = Regex("""<(/?)([A-Za-z]+)[ \t]*>|[^<\r\n]+|\r\n?|\n""")
-private val partialTag = Regex("""</?[A-Za-z]*[ \t]*\z""")
 
 // A backtick in a key or code label cannot open a Markdown span. Let CommonMark
 // consume it normally when it closes a span that started outside the label.
@@ -51,6 +52,7 @@ private class LiteralBackticks : InlineContentParserFactory {
 // range for literal examples even if the title is rejected for another reason.
 private fun DisclosureBoundaries.inspectTitleCode(
     start: Int,
+    scanned: Int,
     end: Int,
     closed: Boolean,
     literals: LiteralBackticks?,
@@ -79,7 +81,9 @@ private fun DisclosureBoundaries.inspectTitleCode(
             if (last.inputIndex + last.length > summaryEnd) continuationLine = last.lineIndex
             if ('<' !in node.literal) return
         }
-        if (nested != null) return
+        // The lookahead can rule out a quoted wrapper after a bad style.
+        // Only code inside the parsed prefix can interrupt that prefix.
+        if (nested != null || start + first.inputIndex >= scanned) return
         if (node !is Code || closed) recordTitleCodeLine(start, first)
         invalid = true
     }
@@ -104,7 +108,7 @@ internal fun String.readSummary(
     column: Int,
     boundaries: DisclosureBoundaries,
     nested: MatchedBlockParser?,
-): SummaryLabel? {
+): SummaryHeader? {
     val start = summaryStart.matchAt(this, line.inputIndex + column) ?: return null
     val root = object : CustomNode() {}
     var parent: Node = root
@@ -181,14 +185,34 @@ internal fun String.readSummary(
             }
         }
     }
-    if (
-        mayContainCode &&
-            boundaries.inspectTitleCode(start.range.first, offset, closed, literals, nested)
-    )
-        return null
-    // Keep the extent of a streaming prefix, including a partly typed tag.
-    // A malformed tag followed by other content cannot claim those lines.
-    if (!closed && offset < length && !partialTag.matchesAt(this, offset)) return null
+    val from = start.range.first
+    // A rejected style can precede a quoted wrapper. Check through the
+    // first apparent boundary in the same CommonMark pass.
+    val limit =
+        if (closed || offset == length) offset
+        else maxOf(offset, boundaries.nextWrapper(from)?.range?.first ?: offset)
+    val inCode =
+        (mayContainCode || (limit > offset && '`' in subSequence(offset, limit))) &&
+            boundaries.inspectTitleCode(from, offset, limit, closed, literals, nested)
+    if (!closed || inCode) return literalSummary(from, offset, inCode, boundaries)
     space?.unlink()
-    return SummaryLabel(root, text.toString(), if (closed) offset else length)
+    return SummaryHeader(offset, SummaryLabel(root, text.toString()))
+}
+
+// Preserve invalid titles as literal text through their own end.
+// Without a closer, let CommonMark own any code that interrupted the title.
+private fun String.literalSummary(
+    start: Int,
+    scanned: Int,
+    inCode: Boolean,
+    boundaries: DisclosureBoundaries,
+): SummaryHeader? {
+    val tag =
+        boundaries.nextWrapper(start) ?: return SummaryHeader(boundaries.paragraphEnd(scanned))
+    if (!tag.value.equals("</summary", ignoreCase = true)) {
+        if (inCode) return null
+        return SummaryHeader(minOf(scanned, tag.range.first))
+    }
+    val end = summaryPart.matchAt(this, tag.range.first)?.range?.last ?: tag.range.last
+    return SummaryHeader(end + 1)
 }

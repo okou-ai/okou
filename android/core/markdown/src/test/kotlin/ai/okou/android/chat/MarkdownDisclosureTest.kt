@@ -96,6 +96,35 @@ class MarkdownDisclosureImageTest {
         }
     }
 
+    @Test
+    fun aRejectedStyleKeepsTheWholeTitleLiteral() {
+        val example = "![Example](example.png)[^a]"
+        val code = "<code>$example</code>"
+        for (title in
+            listOf(
+                "Report\n$code <b>Note</i>",
+                "<span>Report\n$code</span>",
+                "<i class='note'>Report\n`</summary>` here\n$code</i>",
+                "Report\n$code <small>Note</small> and `</summary>` or `</details>`",
+            )) {
+            val header = "<details><summary>$title</summary>"
+            assertLiteralExample("$header\nKeep\n</details>", example)
+            val quoted = header.prependIndent("> ")
+            assertLiteralExample(
+                "<details><summary>Outer</summary>\n$quoted\n</details>\n</details>",
+                example,
+            )
+            val body = "$header\n![Live](live.png)\n</details>"
+            val document = parseHistoryMarkdownDocument(body)
+            assertEquals(body, "live.png", document.markdownImages().single().destination)
+            assertTrue(body, example in conversationMarkdownForCopy(body, "Image"))
+            for (end in header.indexOf(example) + example.length..header.length) {
+                val partial = header.take(end)
+                assertTrue(partial, parseHistoryMarkdownDocument(partial).markdownImages().none())
+            }
+        }
+    }
+
     private fun assertLiteralExample(header: String, example: String) {
         val next = "<details><summary>Next</summary>![Real](real.png)[^b]</details>"
         val source = "$header\n$next\n\n[^a]: Example\n\n[^b]: Real"
