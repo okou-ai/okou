@@ -158,15 +158,17 @@ private fun ChatActionView.mailReview(): MailReviewLink? {
     }
 }
 
-private val ApprovalState.errorLabel
+private val ApprovalState.errorNote
     get() =
         when (error) {
-            ApprovalError.LoadFailed -> UiR.string.chat_list_first_load_failed
-            ApprovalError.RefreshFailed -> CardsR.string.conversation_action_check_failed
-            ApprovalError.Unavailable -> CardsR.string.conversation_action_unavailable_title
-            ApprovalError.StatusUnknown -> R.string.chat_approval_unavailable
-            ApprovalError.Changed -> R.string.chat_approval_changed
-            ApprovalError.Failed -> R.string.chat_approval_failed
+            ApprovalError.LoadFailed -> ActionStatusNote(UiR.string.chat_list_first_load_failed)
+            ApprovalError.RefreshFailed ->
+                ActionStatusNote(CardsR.string.conversation_action_check_failed)
+            ApprovalError.Unavailable ->
+                ActionStatusNote(CardsR.string.conversation_action_unavailable_title)
+            ApprovalError.StatusUnknown -> ActionStatusNote(R.string.chat_approval_unavailable)
+            ApprovalError.Changed -> ActionStatusNote(R.string.chat_approval_changed, error = true)
+            ApprovalError.Failed -> ActionStatusNote(R.string.chat_approval_failed, error = true)
             null -> null
         }
 
@@ -243,7 +245,7 @@ private fun ApprovalCardContent(
     val view = state.view
     val pending = state.pending
     val busy = state.busy
-    val error = state.errorLabel
+    val error = state.errorNote
     if (view != null && !allowNativeApproval(view.request.actionType)) {
         ConversationRequestFallback(modifier) { unavailable() }
         return
@@ -252,7 +254,7 @@ private fun ApprovalCardContent(
     val icon = state.statusIcon
     val description =
         when {
-            error != null -> stringResource(error)
+            error != null -> stringResource(error.labelRes)
             status == null -> view?.dialog?.description.orEmpty()
             view?.continued == true ->
                 stringResource(status) + " · " + stringResource(R.string.chat_approval_queued)
@@ -421,7 +423,7 @@ private fun ApprovalReviewSheet(
     val state = card.observe()
     val view = state.view
     val pending = state.pending
-    val error = state.errorLabel
+    val error = state.errorNote
     val status = state.statusLabel
     val icon = state.statusIcon
     if (!target.canReview(state)) return
@@ -471,11 +473,7 @@ private fun ApprovalReviewSheet(
             },
     ) {
         if (error != null) {
-            OkouApprovalStatusRow(
-                stringResource(error),
-                UiR.drawable.okou_ic_circle_alert,
-                tone = OkouApprovalTone.Destructive,
-            )
+            ConversationApprovalStatus(error)
         } else if (view == null) {
             Text(stringResource(R.string.chat_approval_loading))
         }

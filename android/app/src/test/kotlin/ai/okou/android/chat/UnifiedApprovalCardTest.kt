@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.connectors.ConnectorService
+import ai.okou.android.designsystem.foundations.okouColors
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -409,16 +410,25 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
         }
 
     @Test
-    fun missingRequestRetiresReviewAndItsDurationBeforeCheckingAgain() =
+    fun reviewAndDurationSurviveTemporaryFailuresButNotAMissingRequest() =
         withMockApiTransport { server, transport ->
             server.enqueueJson(grouped)
+            repeat(3) { server.enqueue("{}".toJsonResponse(503).setHeader("Retry-After", 0)) }
             server.enqueue("{}".toJsonResponse(404))
             server.enqueueJson(grouped)
             render(transport)
             compose.openApproval("chat-action-card")
             desc("Access duration").performClick()
             text("Allow for 24 hours").performClick()
+            compose.runOnIdle { check(changes.tryEmit(ChatChanges(resync = true))) }
+            val notice = "Couldn’t check this request."
+            compose.waitForCardText(notice)
+            compose.onApprovalText(notice).assert(politeLiveRegion)
+            compose
+                .onNode(hasText(notice) and inApprovalSheet, useUnmergedTree = true)
+                .assertTextColor(okouColors(dark = false).tokens.mutedForeground)
             compose.onApprovalText("Allow for 24 hours").assertIsEnabled()
+
             compose.runOnIdle { interactive.value = false }
             compose.runOnIdle { interactive.value = true }
             compose.waitForCardText("Action unavailable")
@@ -432,8 +442,8 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             tag(ConversationApprovalSheetTag).assertDoesNotExist()
             compose.openApproval("chat-action-card")
             compose.onApprovalText("Allow for 1 hour").assertIsEnabled()
-            repeat(3) { server.requireRequest("GET", "/api/chat/actions/$id?details=grouped") }
-            assertEquals(3, server.requestCount)
+            repeat(6) { server.requireRequest("GET", "/api/chat/actions/$id?details=grouped") }
+            assertEquals(6, server.requestCount)
 
             // Losing access at submission must close the review without waiting for another GET.
             server.enqueue(errorResponse("NOT_FOUND", "Approval not found", 404))
@@ -443,7 +453,7 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             waitGone(hasTestTag(ConversationApprovalSheetTag))
             text("Build Mac").assertDoesNotExist()
             server.requireRequest("POST", "/api/chat/actions/$id/decision")
-            assertEquals(4, server.requestCount)
+            assertEquals(7, server.requestCount)
         }
 
     @Test
