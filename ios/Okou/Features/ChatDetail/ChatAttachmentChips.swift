@@ -88,7 +88,9 @@ struct ChatAttachmentChips<Leading: View>: View {
           .disabled(isDisabled)
       }
       if case .failed(let message, let recovery) = item.state {
-        Text(message).foregroundStyle(OkouColor.destructive).lineLimit(2)
+        if let message, retry == nil || recovery != .upload {
+          Text(message).foregroundStyle(OkouColor.destructive).lineLimit(2)
+        }
         if let retry, recovery != .chooseAgain {
           Button {
             retry(item.id)

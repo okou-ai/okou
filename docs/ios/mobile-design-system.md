@@ -596,11 +596,6 @@ Reusable views live in `ios/Okou/DesignSystem` even when their names carry `Chat
 `ChatFeedbackSurface`); feature folders keep only views bound to a store, such as
 `ChatFeedbackBanner`.
 
-The Status & feedback page links to **Chat sync feedback** (`ChatSyncStatusGallery`),
-which previews the production retry surface for chat-read failures. In Debug builds,
-`--chat-sync-status` opens this page directly without initializing authentication or
-product services.
-
 In Debug and Staging builds, `--for-you-deck` opens the production For you page (`ForYouDeckGallery`)
 against an isolated `.invalid` HTTP fixture with suggestion and paused-automation cards, so
 the deck, the dock, dismissal and the caught-up panel can be checked without signing

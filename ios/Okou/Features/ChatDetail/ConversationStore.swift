@@ -182,7 +182,6 @@ final class ConversationStore {
   private let didSend: @MainActor () -> Void
   private let didFail: @MainActor (Error) -> Void
   private let didSettle: @MainActor () -> Void
-  let didRefreshHistory: @MainActor () -> Void
   private var sendTask: Task<Bool, Never>?
   private var stopTask: Task<Void, Never>?
   private var items: [ConversationItem] { projection.items }
@@ -196,7 +195,6 @@ final class ConversationStore {
     didSend: @escaping @MainActor () -> Void,
     didFail: @escaping @MainActor (Error) -> Void,
     didSettle: @escaping @MainActor () -> Void,
-    didRefreshHistory: @escaping @MainActor () -> Void = {},
     modelSelection: ChatModelSelectionStore? = nil,
     workflowSource: ComposerWorkflowSource? = nil,
     activitySleep: @escaping @Sendable (Duration) async throws -> Void = {
@@ -254,7 +252,6 @@ final class ConversationStore {
     self.didSend = didSend
     self.didFail = didFail
     self.didSettle = didSettle
-    self.didRefreshHistory = didRefreshHistory
     do {
       var restored =
         try draftStorage?.load(draftTarget.pendingKey, as: [PendingMessage].self) ?? []
@@ -524,7 +521,7 @@ final class ConversationStore {
 
   private func show(_ failure: Error) {
     guard !closed else { return }
-    let message = failure.localizedDescription
+    let message = ChatRequestFailure.message(for: failure)
     updateDelivery { $0.error = message }
     report(failure)
   }
@@ -563,6 +560,7 @@ extension ConversationStore {
   var isSending: Bool { currentDelivery.isSending }
   var stopIssue: String? { currentTranscript.stopIssue }
   var error: String? { currentDelivery.error }
+  func dismissError() { updateDelivery { $0.error = nil } }
   var needsUpgrade: Bool { currentDelivery.needsUpgrade }
   var deliveryFailures: [String: DeliveryFailure] { currentDelivery.failures }
 

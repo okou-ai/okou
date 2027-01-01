@@ -125,8 +125,15 @@ final class ComposerVoiceInputStore {
     } catch { preconditionFailure("Cannot update the voice input graph: \(error)") }
   }
 
+  func dismissError() {
+    if error != nil { error = nil }
+  }
+
   private func report(_ failure: Error) {
-    error = failure.localizedDescription
+    error =
+      failure is URLError
+      ? String(localized: "Couldn’t send recording. Try again.")
+      : ChatRequestFailure.message(for: failure)
     if (failure as? APIClientError)?.statusCode == 426 { didRequireUpgrade(failure) }
   }
 
@@ -280,7 +287,7 @@ final class ComposerVoiceInputStore {
           capture.stop()
           if generation == owner {
             phase = .saved
-            self.error = error.localizedDescription
+            report(error)
           }
         }
         throw error
@@ -381,7 +388,7 @@ extension ComposerVoiceInputStore {
     } catch {
       guard generation == owner else { return }
       phase = .saved
-      self.error = error.localizedDescription
+      report(error)
     }
   }
 

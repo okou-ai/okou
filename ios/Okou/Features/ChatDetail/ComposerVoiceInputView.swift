@@ -43,14 +43,17 @@ struct ComposerVoiceInputNotice: View {
   @ResolvedValue private var recording: ComposerVoiceInputStore.Content?
   @Environment(\.openURL) private var openURL
 
-  init(voice: ComposerVoiceInputStore) {
+  let dismiss: () -> Void
+
+  init(voice: ComposerVoiceInputStore, dismiss: @escaping () -> Void) {
     self.voice = voice
+    self.dismiss = dismiss
     _recording = ResolvedValue(voice.value)
   }
 
   var body: some View {
     if let error = recording?.error {
-      OkouBanner(Text(error), icon: "mic", tone: .problem) {
+      OkouBanner(Text(error), icon: "mic", tone: .problem, dismiss: dismiss) {
         if recording?.microphoneDenied == true {
           Button("Open Settings") {
             if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }

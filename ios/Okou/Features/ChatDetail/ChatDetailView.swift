@@ -240,6 +240,7 @@ struct ChatDetailView: View {
               await scrolling.send()
               await didSend?()
             }, refresh: { await conversation.refresh() },
+            dismissError: conversation.dismissError,
             stopRun: { await conversation.stop() },
             modelSelection: conversation.modelSelection,
             connectorSelection: conversation.modelSelection?.connectors,
@@ -259,7 +260,6 @@ struct ChatDetailView: View {
         composerHeight = $0
       }
       .chatFeedbackAnchor()
-      .chatInlineRecovery(transcript.history == nil && syncStatus.historyError != nil)
       .modifier(ChatWritingPane())
       .overlay(alignment: .top) {
         // The center of the lower navigation row stays clear of the last readable line.

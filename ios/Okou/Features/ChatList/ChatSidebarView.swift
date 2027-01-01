@@ -195,7 +195,6 @@ struct ChatSidebarView: View {
         .padding(.top, display.headerMargin)
     }
     .safeAreaBar(edge: .bottom, spacing: 0) { footer.chatFeedbackAnchor() }
-    .chatInlineRecovery(hasLoadedThreads ? needsProjectRetry : listError != nil)
     // VoiceOver's escape gesture returns to the chat.
     .accessibilityAction(.escape, close)
     .background { chatNumberShortcuts }

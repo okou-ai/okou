@@ -40,31 +40,22 @@ final class WorkspaceSyncFeedbackTests: XCTestCase {
     XCTAssertFalse(cached)
   }
 
-  func testListDismissalSurvivesAnotherFailureUntilTheListRecovers() async throws {
+  func testRepeatedListFailuresKeepCachedRowsWithoutAnActionNotice() async throws {
     let service = ThreadActionsFixture()
     let app = await service.open()
     defer { app.close() }
-    func refresh() async -> Set<WorkspaceSyncFeedback.Source>? {
+    for shouldFail in [true, true, false, true] {
+      if shouldFail { service.reject("events", status: 403) }
       let success = await app.list.refresh(includingIndicators: false)
-      return app.syncFeedback.current.notice(
-        listFailed: !success, indicatorsFailed: false, history: nil, hasInlineRecovery: false)
+      XCTAssertEqual(success, !shouldFail)
+      XCTAssertNil(app.threadFeedback)
+      await app.list.refreshIndicators()
+      XCTAssertNil(app.threadFeedback)
     }
-    service.reject("events", status: 403)
-    let first = await refresh()
-    app.syncFeedback.dismiss(try XCTUnwrap(first))
-    await app.list.refreshIndicators()
-    service.reject("events", status: 403)
-    let repeated = await refresh()
-    XCTAssertNil(repeated)
-    let recovered = await refresh()
-    XCTAssertNil(recovered)
-    service.reject("events", status: 403)
-    let next = await refresh()
-    XCTAssertNotNil(next)
     XCTAssertEqual(app.list.threads.first?.title, "Planning a useful week")
   }
 
-  func testChatDismissalSurvivesReselectionAndAnUnrelatedListSuccess() async throws {
+  func testHistoryFailuresStayQuietAcrossReselectionAndRecovery() async throws {
     let status = Mutex(200)
     let service = ConversationHistoryFixture(count: 4, eventRowsStatus: { status.withLock { $0 } })
     let app = service.http.workspace()
@@ -72,40 +63,30 @@ final class WorkspaceSyncFeedbackTests: XCTestCase {
     await app.list.refresh()
     app.selectedThreadID = ConversationHistoryFixture.threadID
     let chat = try XCTUnwrap(app.selectedConversation)
-    func notice(inline: Bool = false) -> Set<WorkspaceSyncFeedback.Source>? {
-      app.syncFeedback.current.notice(
-        listFailed: false, indicatorsFailed: false,
-        history: chat.currentSyncStatus, hasInlineRecovery: inline)
-    }
     await chat.refresh()
     status.withLock { $0 = 403 }
     await chat.refresh()
-    XCTAssertNotNil(notice())
-    XCTAssertNil(notice(inline: true))
-    app.dismissCoveredChatWarning(listFailed: false)
+    XCTAssertNotNil(chat.historySyncError)
+    XCTAssertNil(app.threadFeedback)
     app.selectedThreadID = nil
     await app.list.refresh()
     app.selectedThreadID = ConversationHistoryFixture.threadID
     await chat.refresh()
-    XCTAssertNil(notice())
+    XCTAssertNil(app.threadFeedback)
     XCTAssertEqual(chat.messages.count, 4)
     status.withLock { $0 = 200 }
     await chat.refresh()
     status.withLock { $0 = 403 }
     await chat.refresh()
-    XCTAssertNotNil(notice())
+    XCTAssertNotNil(chat.historySyncError)
+    XCTAssertNil(app.threadFeedback)
   }
 
-  func testClosingAWarningKeepsOtherCachedChatsQuietUntilSelectedHistoryRecovers() async throws {
+  func testEachCachedChatRetainsItsOwnHistoryAcrossFailures() async throws {
     let fixture = SearchUnreadFixture()
     let app = fixture.workspace()
     defer { app.close() }
     await app.list.refresh()
-    func notice() -> Set<WorkspaceSyncFeedback.Source>? {
-      app.syncFeedback.current.notice(
-        listFailed: false, indicatorsFailed: false,
-        history: app.selectedConversation?.currentSyncStatus, hasInlineRecovery: false)
-    }
     app.selectedThreadID = SearchUnreadFixture.id(1)
     let first = try XCTUnwrap(app.selectedConversation)
     await first.refresh()
@@ -114,18 +95,22 @@ final class WorkspaceSyncFeedbackTests: XCTestCase {
     await second.refresh()
     fixture.state.value.withLock { $0.historyOffline = true }
     await second.refresh()
-    app.syncFeedback.dismiss(try XCTUnwrap(notice()))
+    XCTAssertNotNil(second.historySyncError)
+    XCTAssertNil(app.threadFeedback)
     app.selectedThreadID = first.thread.id
     await first.refresh()
     XCTAssertNotNil(first.historySyncError)
     XCTAssertFalse(first.messages.isEmpty)
-    XCTAssertNil(notice())
+    XCTAssertNil(app.threadFeedback)
     fixture.state.value.withLock { $0.historyOffline = false }
     await second.refresh()
-    XCTAssertNil(notice(), "A hidden chat cannot rearm the general warning")
+    XCTAssertNil(second.historySyncError)
+    XCTAssertNotNil(first.historySyncError)
+    XCTAssertNil(app.threadFeedback)
     await first.refresh()
     fixture.state.value.withLock { $0.historyOffline = true }
     await first.refresh()
-    XCTAssertNotNil(notice())
+    XCTAssertNotNil(first.historySyncError)
+    XCTAssertNil(app.threadFeedback)
   }
 }
