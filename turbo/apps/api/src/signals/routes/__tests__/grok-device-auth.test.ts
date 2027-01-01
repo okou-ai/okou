@@ -493,6 +493,45 @@ test.each(["first", "second"])(
   },
 );
 
+test("only one concurrent sign-in can take the last account slot", async () => {
+  const fixture = setup();
+  await fixture.toggle(true);
+  for (let i = 0; i < 9; i++) {
+    await fixture.connect(`existing-${i}`);
+  }
+  // Each approval below represents a different upstream identity.
+  const sessions = await Promise.all(
+    Array.from({ length: 6 }, () => {
+      return fixture.start();
+    }),
+  );
+  server.use(
+    http.get(issuer + "/userinfo", () => {
+      const sub = randomUUID();
+      return HttpResponse.json({
+        sub,
+        email: sub + "@example.com",
+        email_verified: true,
+      });
+    }),
+  );
+  mockNow(now() + code.interval * 1000);
+  const results = await Promise.all(
+    sessions.map(({ sessionToken }) => {
+      return accept(
+        fixture.api.complete({ headers, body: { sessionToken } }),
+        [200, 400, 409],
+      );
+    }),
+  );
+  await expect(fixture.list()).resolves.toHaveLength(10);
+  expect(
+    results.filter((result) => {
+      return result.status === 200;
+    }),
+  ).toHaveLength(1);
+});
+
 test("adding an account while disconnecting the last one keeps every successful connection", async () => {
   const fixture = setup();
   await fixture.toggle(true);

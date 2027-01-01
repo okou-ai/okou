@@ -34,6 +34,7 @@ import {
   inArray,
   isNull,
   isNotNull,
+  lt,
   ne,
   notInArray,
   or,
@@ -728,6 +729,23 @@ type PlannedPersonalAccountMutation = Extract<
   { readonly selected: AccountRow | null }
 >;
 
+// The first read gives an early error when the provider is already full.
+// The write can start after another sign-in committed the last available slot.
+function hasAccountSlot() {
+  const used = new QueryBuilder()
+    .select({ value: count() })
+    .from(modelProviderAccounts)
+    .where(connectedToProvider(modelProviders.id));
+  return lt(used, MAX_PERSONAL_PROVIDER_ACCOUNTS);
+}
+
+function connectedToProvider(providerId: SQL | AnyPgColumn) {
+  return and(
+    eq(modelProviderAccounts.modelProviderId, providerId),
+    isNull(modelProviderAccounts.disconnectedAt),
+  );
+}
+
 // Credential refresh does not select an account. Only the first connection
 // or replacement of the current active identity can acquire the selection.
 function personalAccountActivation(
@@ -738,19 +756,13 @@ function personalAccountActivation(
   if (!retiring && selected?.disconnectedAt === null) {
     return undefined;
   }
-  const current = alias(modelProviderAccounts, "connected_account");
   const activate = retiring
     ? activeAtWrite(retiring.id)
     : notExists(
         new QueryBuilder()
-          .select({ id: current.id })
-          .from(current)
-          .where(
-            and(
-              eq(current.modelProviderId, providerId),
-              isNull(current.disconnectedAt),
-            ),
-          ),
+          .select({ id: modelProviderAccounts.id })
+          .from(modelProviderAccounts)
+          .where(connectedToProvider(providerId)),
       );
   return selected
     ? sql`${modelProviderAccounts.isActive} OR ${activate}`
@@ -879,17 +891,19 @@ function providerMembershipUnchanged() {
 function personalProviderPublicationPlan(
   args: PreparedPersonalAccountPublication,
 ) {
+  const adding =
+    !("status" in args.plan) &&
+    !args.plan.retiring &&
+    args.plan.selected?.disconnectedAt !== null;
   return {
-    adding:
-      !("status" in args.plan) &&
-      !args.plan.retiring &&
-      args.plan.selected?.disconnectedAt !== null,
+    adding,
     values: logicalProviderIdentityValues(args),
     where: and(
       logicalProviderIdentityCondition(args),
       args.providerId === null
         ? sql`false`
         : eq(modelProviders.id, args.providerId),
+      adding ? and(hasAccountSlot(), providerMembershipUnchanged()) : undefined,
     ),
   };
 }
@@ -929,7 +943,7 @@ const commitPersonalAccountPublication$ = command(
           ? db
               .update(modelProviders)
               .set({ updatedAt: sql`clock_timestamp()` })
-              .where(and(providerPlan.where, providerMembershipUnchanged()))
+              .where(providerPlan.where)
               .returning(providerColumns)
           : db
               .select(providerColumns)
