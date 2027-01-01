@@ -234,11 +234,16 @@ of permission.
   trimmed saved name. Show `Enter a name.`, `Name is too long.` or
   `Couldn’t save. Your changes are kept.` inline and retain newer edits. The
   iOS native alert uses `Rename device` and `Device name`.
-- `Delete computer` opens `Delete <name>?` with `This permanently deletes
-  the computer and all its connections.` and destructive `Delete`. The native
+- `Delete computer` opens `Delete <name>?` with
+  `This permanently deletes the computer and all its connections.` and
+  destructive `Delete`. The native
   iOS alert uses `This permanently deletes the device and all its connections.`
   and `Delete device`. Keep errors visible and retryable. On success return
   to the catalog or wide placeholder.
+- On Android, a confirmed rename updates the saved name. Deleting a computer
+  or unlinking this phone removes its saved name on confirmation. Keep other
+  saved names available when reopening while sync is pending or fails. A saved
+  name alone never enables a session or management action.
 
 ## Verification
 

@@ -1,8 +1,10 @@
 package ai.okou.android.remotedevices
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.SyncFrontierStore
 import ai.okou.android.api.expectFailure
 import ai.okou.android.api.generated.remotedevices.*
+import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemConnectionsItemKind.ANDROID
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemConnectionsItemKind.DESKTOP
 import ai.okou.android.api.httpError
 import ai.okou.android.cache.AuthorizedSnapshotFile
@@ -38,6 +40,7 @@ internal class SavedComputersTest {
         )
     private val initial =
         RemoteDeviceSyncPage("user", "org", true, 1, false, listOf(studio), emptyList())
+    private val second = studio.copy(id = "office", displayName = "Office")
     private val live =
         RemoteDeviceSyncPageLive(
             owned =
@@ -65,6 +68,7 @@ internal class SavedComputersTest {
     private val unchanged = initial.copy(reset = false, upserts = emptyList(), live = live)
     private val cursors = mutableListOf<Long?>()
     private val service = RemoteDeviceDirectoryFixture.FakeService()
+    private val frontier = SyncFrontierStore()
     private var sync: suspend (Long?) -> RemoteDeviceSyncPage? = { null }
     private var authorized = true
     private val snapshotLock = Mutex()
@@ -72,6 +76,26 @@ internal class SavedComputersTest {
     private lateinit var model: RemoteDeviceDirectoryModel
     private val ui
         get() = model.uiState.value
+
+    private fun newModel(workspace: String = "org", phone: ThisPhone? = null) =
+        RemoteDeviceDirectoryModel(
+            object : RemoteDeviceDirectoryService by service {
+                override suspend fun syncComputers(since: Long?): RemoteDeviceSyncPage? {
+                    cursors += since
+                    return sync(since)
+                }
+            },
+            authorized = { authorized },
+            phone = phone,
+            savedComputers = SavedComputers("user", workspace, cache, frontier),
+            onSessionFailure = { throw it },
+        )
+
+    private fun TestScope.reopen(workspace: String = "org", phone: ThisPhone? = null) {
+        model.viewModelScope.cancel()
+        model = newModel(workspace, phone)
+        runStep { model.setOpen(true) }
+    }
 
     private fun withDirectory(
         cacheDirectory: File = temporary.root,
@@ -84,22 +108,9 @@ internal class SavedComputersTest {
                 dispatcher,
                 snapshotLock,
             )
-        val directory =
-            object : RemoteDeviceDirectoryService by service {
-                override suspend fun syncComputers(since: Long?): RemoteDeviceSyncPage? {
-                    cursors += since
-                    return sync(since)
-                }
-            }
         Dispatchers.setMain(dispatcher)
         try {
-            model =
-                RemoteDeviceDirectoryModel(
-                    directory,
-                    authorized = { authorized },
-                    savedComputers = SavedComputers("user", "org", cache),
-                    onSessionFailure = { throw it },
-                )
+            model = newModel()
             try {
                 block()
             } finally {
@@ -107,6 +118,123 @@ internal class SavedComputersTest {
             }
         } finally {
             Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun pendingSyncFrontierDoesNotBlockAConfirmedTitleChange() = withDirectory {
+        sync = { initial.copy(live = live) }
+        runStep { model.setOpen(true) }
+        model.setOpen(false)
+        model.onExternalChange()
+        sync = { unchanged }
+        frontier.begin()
+        val picker = async { model.listForMentions() }
+        try {
+            runCurrent()
+            assertFalse(picker.isCompleted)
+            assertEquals(listOf(null), cursors)
+            runStep { model.renameDevice(studio.id, "Lab") }
+            assertEquals("Lab", ui.savedComputers.single().displayName)
+            assertEquals("Lab", cache.read(serializer)?.upserts?.single()?.displayName)
+        } finally {
+            frontier.release()
+        }
+        assertEquals("Lab", picker.await().single().displayName)
+    }
+
+    @Test
+    fun confirmedNameSurvivesLatePickerAndRecreationUntilTheNextDelta() = withDirectory {
+        val original = initial.copy(upserts = listOf(studio, second), live = live)
+        sync = { original }
+        runStep { model.setOpen(true) }
+        model.setOpen(false)
+        model.onExternalChange()
+        val old = CompletableDeferred<RemoteDeviceSyncPage>()
+        sync = { old.await() }
+        val picker = async { model.listForMentions() }
+        runCurrent()
+        assertEquals(listOf(null, 1L), cursors)
+        runStep { model.renameDevice(studio.id, "Requested") }
+        assertEquals("Requested", ui.savedComputers.first().displayName)
+        sync = { unchanged }
+        runStep { old.complete(original.copy(throughSeq = 2)) }
+        assertEquals("Requested", picker.await().single().displayName)
+        assertEquals(listOf(null, 1L, 1L), cursors)
+
+        val next = CompletableDeferred<RemoteDeviceSyncPage>()
+        sync = { next.await() }
+        reopen()
+        assertEquals(listOf("Requested", "Office"), ui.savedComputers.map { it.displayName })
+        assertNull(ui.devices)
+        val changed = second.copy(displayName = "Lab")
+        runStep { next.complete(unchanged.copy(throughSeq = 3, upserts = listOf(changed))) }
+        assertEquals(listOf("Requested", "Lab"), ui.savedComputers.map { it.displayName })
+        assertEquals("Requested", ui.myDevices.single().displayName)
+    }
+
+    @Test
+    fun rejectedAndCancelledRenamesPreserveTheServerNameAndWorkspaceBoundary() = withDirectory {
+        sync = { initial.copy(upserts = listOf(studio, second), live = live) }
+        runStep { model.setOpen(true) }
+        sync = { awaitCancellation() }
+        service.renameHandler = { _, _ -> "Server name" }
+        runStep { model.renameDevice(studio.id, "Client name") }
+        assertEquals("Server name", ui.myDevices.single().displayName)
+        service.renameHandler = { _, _ -> throw httpError(400) }
+        var outcome: RemoteDeviceMutationResult? = null
+        runStep { model.renameDevice(studio.id, "Rejected") { outcome = it } }
+        assertTrue(outcome is RemoteDeviceMutationResult.Failed)
+        runStep { model.renameDevice(studio.id, "  ") { outcome = it } }
+        assertEquals(RemoteDeviceMutationResult.Cancelled, outcome)
+
+        reopen("other")
+        assertTrue(ui.savedComputers.isEmpty())
+        sync = { throw httpError(400) }
+        reopen()
+        assertEquals(RemoteDeviceReadFailure.Transient, ui.directoryFailure)
+        assertEquals(listOf("Server name", "Office"), ui.savedComputers.map { it.displayName })
+        assertNull(ui.devices)
+    }
+
+    @Test
+    fun unlinkRemovesTheSavedPhoneTitleBeforeAnotherSync() = withDirectory {
+        val store = FileAndroidHostIdentityStore({ temporary.root }, "test-phone")
+        val id = "phone-1"
+        store.updateHostId(store.getOrCreateInstallationId().installationId, id)
+        val phone =
+            ThisPhone(
+                AndroidNodeHostController(
+                    AndroidNodeHostControllerTest.FakeHostApi(),
+                    AndroidNodeHostControllerTest.FakeHostEngine(),
+                    store,
+                    { AndroidHostDeviceInfo("Pixel", "1.0.0", "Android 15") },
+                    dispatcher = StandardTestDispatcher(testScheduler),
+                ),
+            )
+        try {
+            val pixel = studio.copy(id = id, displayName = "Pixel", hostKind = ANDROID)
+            val connection = live.owned.single().connections.single().copy(id = id, kind = ANDROID)
+            val owned = live.owned.single().copy(id = id, connections = listOf(connection))
+            sync = {
+                initial.copy(
+                    upserts = listOf(pixel, second),
+                    live = live.copy(owned = listOf(owned)),
+                )
+            }
+            reopen(phone = phone)
+            assertEquals(id, phone.link.value.linkedId)
+            assertEquals(listOf("Pixel", "Office"), ui.savedComputers.map { it.displayName })
+            model.setOpen(false)
+            runStep { model.unlinkPhone(phone.link.value) {} }
+            assertEquals(PhoneLink.Unlinked, phone.link.value)
+            assertEquals(listOf("Office"), ui.savedComputers.map { it.displayName })
+            sync = { awaitCancellation() }
+            reopen()
+            assertEquals(listOf("Office"), ui.savedComputers.map { it.displayName })
+            assertNull(ui.devices)
+        } finally {
+            runStep { phone.close() }
         }
     }
 

@@ -4,6 +4,8 @@ import ai.okou.android.StubDirectoryService as DirectoryStub
 import ai.okou.android.api.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.auth.*
+import ai.okou.android.cache.AuthorizedSnapshotFile
+import ai.okou.android.cache.WorkspaceSnapshot
 import ai.okou.android.chat.*
 import ai.okou.android.entry.*
 import ai.okou.android.remotedevices.*
@@ -16,13 +18,18 @@ import androidx.lifecycle.*
 import androidx.lifecycle.viewmodel.*
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.robolectric.annotation.*
 
-private fun buildModel(service: RemoteDeviceDirectoryService) =
+private fun buildModel(service: RemoteDeviceDirectoryService, saved: SavedComputers? = null) =
     RemoteDeviceDirectoryModel(
         service = service,
+        savedComputers = saved,
         authorized = {
             true
         }, // Compose drives the feedback delay. Host execution time must not consume it.
@@ -138,6 +145,55 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
     private fun attachDetail(model: RemoteDeviceDirectoryModel) {
         compose.activityRule.scenario.onActivity { activity ->
             activity.setContent { ComputersHub(model, selected = "dev-owned") }
+        }
+    }
+
+    @Test
+    fun confirmedDeleteKeepsOnlyOtherTitlesOnReopenBeforeSync() {
+        val cache =
+            WorkspaceSnapshot(
+                AuthorizedSnapshotFile(temporary.root, "computers.json", "computers", "member") {},
+                Dispatchers.IO,
+                Mutex(),
+            )
+        val snapshot =
+            Json.parseToJsonElement(
+                """{"userId":"user","orgId":"org","reset":true,"throughSeq":7,
+                   "more":false,"deletes":[],"upserts":[
+                   {"id":"dev-owned","displayName":"Mac Studio","hostKind":"desktop",
+                    "appVersion":"2","osVersion":"macOS","supportedCapabilities":[]},
+                   {"id":"other","displayName":"Office","hostKind":"desktop",
+                    "appVersion":"2","osVersion":"macOS","supportedCapabilities":[]}]}""",
+            )
+        runTest { cache.write(JsonElement.serializer(), snapshot) }
+        val model = buildModel(DirectoryStub(), SavedComputers("user", "org", cache))
+        val reopened =
+            buildModel(
+                DirectoryStub(listHandler = { awaitCancellation() }),
+                SavedComputers("user", "org", cache),
+            )
+        try {
+            attachDetail(model)
+            clickThrough(awaitTagNode("computer-manage"), text("Delete computer"))
+            text("Delete Mac Studio?").assertExists()
+            text("Delete").performClick()
+            waitIdle {
+                val state = model.uiState.value
+                state.devices?.isEmpty() == true && state.pendingDeleteDeviceIds.isEmpty()
+            }
+            assertEquals(
+                listOf("Office"),
+                model.uiState.value.savedComputers.map { it.displayName },
+            )
+            compose.runOnIdle { reopened.setOpen(true) }
+            waitIdle { reopened.uiState.value.savedComputers.isNotEmpty() }
+            assertEquals(
+                listOf("Office"),
+                reopened.uiState.value.savedComputers.map { it.displayName },
+            )
+        } finally {
+            model.viewModelScope.cancel()
+            reopened.viewModelScope.cancel()
         }
     }
 

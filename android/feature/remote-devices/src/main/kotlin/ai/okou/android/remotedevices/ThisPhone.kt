@@ -236,7 +236,7 @@ class ThisPhone(
         }
     }
 
-    internal fun unlink(onRemoved: (String?) -> Unit) {
+    internal fun unlink(onRemoved: suspend (String?) -> Unit) {
         if (state.value.status == AndroidNodeHostStatus.Stopping) return
         val target = link.value
         if (!target.canUnlink && !target.retryUnlink) return
