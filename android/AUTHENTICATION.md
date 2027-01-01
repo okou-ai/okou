@@ -170,6 +170,13 @@ authorization, the current API resource and its workspace presentation store.
 Identity includes API origin, user, Clerk session and workspace. An additional
 in-memory generation fences replaced work; it is not persisted as identity.
 
+`:feature:workspace-selection` resolves initial entry after `SessionModel` has
+handled any pending chat launch. It keeps a confirmed creation in memory for
+the same user and sign-in until a workspace is ready, so retrying activation
+can reuse the result while memberships catch up. Rechecking access clears a
+creation denial. Resetting the sign-in clears both. The app retains workspace
+activation, cache access and retirement.
+
 A locally restored active SDK session with known permissions for its selected
 workspace can display its matching Room chat checkpoint before Clerk refresh
 completes. The cache is scoped to the API origin, user, workspace, role and

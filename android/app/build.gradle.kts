@@ -810,6 +810,7 @@ dependencies {
     releaseImplementation(project(":feature:updates"))
     add("playImplementation", project(":feature:play-updates"))
     implementation(project(":feature:workflows"))
+    implementation(project(":feature:workspace-selection"))
     implementation(libs.datastore.preferences.core)
     testImplementation(project(":core:api-artifacts"))
     testImplementation(testFixtures(project(":core:chat")))
