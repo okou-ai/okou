@@ -88,6 +88,9 @@ class MarkdownDisclosureImageTest {
                 "<!--\n</details>\n-->",
                 "`</summary>` and <!--\n</details>\n-->",
                 "<i title=\"before\n</summary>\nafter\">Note</i>",
+                "<i title='</summary>\n</details>\nmore'>Note</i>",
+                "<?value </summary>\n</details>\n?>",
+                "<![CDATA[ </summary>\n</details>\n]]>",
             )) {
             val header = "<details><summary>Use $html\n<code>$example</code></summary>"
             assertLiteralExample("$header\nKeep\n</details>", example)
@@ -97,6 +100,16 @@ class MarkdownDisclosureImageTest {
                 assertTrue(partial, example in document.markdownForCopy(MarkdownCopyHooks("Image")))
             }
         }
+    }
+
+    @Test
+    fun comparisonsInLiteralTitlesLeaveTheNextSectionIndependent() {
+        val example = "![Example](example.png)[^a]"
+        val sections =
+            listOf("Latency < 5 ms", "p<0.05", "x<y").joinToString("\n") {
+                "<details><summary>$it\n<code>$example</code></summary>Body</details>"
+            }
+        assertLiteralExample(sections, example)
     }
 
     @Test

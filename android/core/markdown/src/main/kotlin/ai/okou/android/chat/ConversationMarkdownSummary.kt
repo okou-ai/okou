@@ -82,6 +82,10 @@ private val titleBlocks =
         IndentedCodeBlock::class.java,
     )
 
+// Only a special HTML token or a quoted attribute can contain the next '<'.
+// A comparison such as p<0.05 cannot change when a later section arrives.
+private val continuingHtml = Regex("""<(?:[!?]|[A-Za-z][^<"']*["'])""")
+
 private class SummaryMarkers(private val source: String, private val content: Int) :
     AbstractVisitor() {
     var wrapper: HtmlInline? = null
@@ -107,7 +111,9 @@ private class SummaryMarkers(private val source: String, private val content: In
         unfinishedInline =
             node.sourceSpans.any { span ->
                 span.inputRange.any {
-                    (source[it] == '<' || source[it] == '`') && !source.isEscaped(it)
+                    (source[it] == '`' ||
+                        (source[it] == '<' && continuingHtml.matchesAt(source, it))) &&
+                        !source.isEscaped(it)
                 }
             }
     }
