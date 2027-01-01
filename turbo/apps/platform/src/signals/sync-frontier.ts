@@ -5,7 +5,9 @@ import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
 import {
   applyArtifactFrontier$,
+  failArtifactInitialRead$,
   openArtifactDirectory$,
+  retireArtifactDirectory$,
 } from "./artifacts-page/owned-artifacts.ts";
 import { chatDatabaseReady$ } from "./chat-database/signals.ts";
 import { startChatEventWarming$ } from "./chat-database/realtime.ts";
@@ -25,7 +27,13 @@ import {
   initializeProjectEventSourceWithFrontier$,
   syncProjectsWithFrontier$,
 } from "./projects/projects.ts";
-import { detach, onDomEventFn, Reason, resetSignal } from "./utils.ts";
+import {
+  detach,
+  onDomEventFn,
+  Reason,
+  resetSignal,
+  throwIfAbort,
+} from "./utils.ts";
 
 interface FrontierCursors {
   readonly chatThreads?: number;
@@ -191,10 +199,19 @@ export const runSyncFrontier$ = command(
   async ({ set }, signal: AbortSignal): Promise<void> => {
     const { cursors, computersReady } = await set(readCursors$, signal);
     signal.throwIfAborted();
-    const frontier = await set(fetchFrontier$, cursors, signal);
+    let frontier: SyncFrontierResponse | null;
+    // eslint-disable-next-line no-restricted-syntax -- settle pending artifact initial read on frontier failure
+    try {
+      frontier = await set(fetchFrontier$, cursors, signal);
+    } catch (error) {
+      throwIfAbort(error);
+      set(failArtifactInitialRead$, error);
+      throw error;
+    }
     signal.throwIfAborted();
     if (!frontier) {
       set(retireConnectorDirectory$);
+      set(retireArtifactDirectory$);
       return;
     }
     await set(applyFrontier$, frontier, "initial", computersReady, signal);

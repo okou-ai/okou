@@ -251,7 +251,7 @@ export const hydrateChatThreadEventCache$ = command(
       return undefined;
     }
     // A realtime catch-up can finish before the older IndexedDB read.
-    if (!session.canonical.settled()) {
+    if (!session.canonical.settled() && !session.hydrated.settled()) {
       set(applyPersistedChatThreadEventResult$, cached, signal);
     }
     if (!session.hydrated.settled()) {
@@ -328,11 +328,13 @@ export const catchUpChatThreadEventSourceWithFrontier$ = command(
 
 export const initializeChatThreadEventSourceWithFrontier$ = command(
   async (
-    { set },
+    { get, set },
     frontier: SyncFrontierStream,
     signal: AbortSignal,
   ): Promise<void> => {
-    await set(hydrateChatThreadEventCache$, signal);
+    if (!get(threadEventSession$).hydrated.settled()) {
+      await set(hydrateChatThreadEventCache$, signal);
+    }
     await set(catchUpChatThreadsInternal$, frontier, signal);
   },
 );

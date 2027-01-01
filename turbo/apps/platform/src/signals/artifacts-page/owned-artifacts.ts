@@ -28,11 +28,14 @@ import {
 } from "../external/artifact-idb.ts";
 import { waitAblyInvalidationLoopUntil$ } from "../realtime.ts";
 import {
+  createDeferredPromise,
+  type DeferredPromise,
   onDomEventFn,
   resetSignal,
   detach,
   Reason,
   throttleCommand,
+  throwIfAbort,
 } from "../utils.ts";
 
 interface Owner {
@@ -43,6 +46,19 @@ interface Owner {
   signal: AbortSignal;
   directory?: ArtifactDirectory;
   favorites?: FavoriteCheckpoint;
+  pendingInitial?: DeferredPromise<void>;
+}
+
+function resolvePendingInitial(owner: Owner, read?: Promise<void>): void {
+  if (owner.pendingInitial && !owner.pendingInitial.settled()) {
+    owner.pendingInitial.resolve(read);
+  }
+}
+
+function rejectPendingInitial(owner: Owner, error: unknown): void {
+  if (owner.pendingInitial && !owner.pendingInitial.settled()) {
+    owner.pendingInitial.reject(error);
+  }
 }
 
 const r2ArtifactSnapshotSchema = object({
@@ -170,8 +186,16 @@ export const reconcileDirectory$ = command(({ get, set }) => {
   const read = set(syncDirectory$, owner.id, owner.signal);
   if (!owner.directory || owner.favorites === undefined) {
     set(initialRead$, read);
+    resolvePendingInitial(owner, read);
   }
   detach(read, Reason.Daemon, "refresh artifact directory");
+});
+
+export const failArtifactInitialRead$ = command(({ get }, error: unknown) => {
+  const owner = get(current$);
+  if (owner && owner.id === get(activeDirectoryId$)) {
+    rejectPendingInitial(owner, error);
+  }
 });
 
 export const retireArtifactDirectory$ = command(({ get, set }) => {
@@ -219,6 +243,10 @@ const openDirectory$ = command(async ({ get, set }, signal: AbortSignal) => {
     }),
     { once: true },
   );
+  const pendingInitial =
+    !stored || favorites === undefined
+      ? createDeferredPromise<void>({ rejection: "owner" }, signal)
+      : undefined;
   set(current$, {
     // A reopened directory must not join a trailing refresh from its previous lifetime.
     id: Symbol(),
@@ -228,7 +256,11 @@ const openDirectory$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
     directory: stored,
     favorites,
+    pendingInitial,
   });
+  if (pendingInitial) {
+    set(initialRead$, pendingInitial.promise);
+  }
 });
 
 export const openArtifactDirectory$ = command(
@@ -332,6 +364,7 @@ export const applyArtifactFrontier$ = command(
       owner.directory &&
       owner.favorites !== undefined
     ) {
+      resolvePendingInitial(owner);
       return;
     }
     if (artifacts.action === "snapshot" && artifacts.url) {
@@ -344,7 +377,14 @@ export const applyArtifactFrontier$ = command(
       if (!owner.directory) {
         set(initialRead$, read);
       }
-      await read;
+      // eslint-disable-next-line no-restricted-syntax -- settle pendingInitial before rethrowing
+      try {
+        await read;
+      } catch (error) {
+        throwIfAbort(error);
+        rejectPendingInitial(owner, error);
+        throw error;
+      }
       signal.throwIfAborted();
       const refreshed = get(current$);
       if (
@@ -352,6 +392,7 @@ export const applyArtifactFrontier$ = command(
         artifactFavorites.action === "upToDate" &&
         refreshed?.favorites !== undefined
       ) {
+        resolvePendingInitial(owner);
         return;
       }
     }
