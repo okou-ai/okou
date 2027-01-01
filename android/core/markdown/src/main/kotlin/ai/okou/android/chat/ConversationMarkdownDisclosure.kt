@@ -46,7 +46,7 @@ internal class MarkdownSummary(val label: SummaryLabel, val disclosure: Markdown
 }
 
 private val disclosureTag = Regex("""</?(?:details|summary)(?=[\s/>])""", RegexOption.IGNORE_CASE)
-private val HtmlInline.disclosureName: String?
+internal val HtmlInline.disclosureName: String?
     get() = disclosureTag.matchAt(literal, 0)?.value
 
 private val openingTag =
@@ -55,11 +55,14 @@ private val openingTag =
         RegexOption.IGNORE_CASE,
     )
 private val closingTag = Regex("""</details\s*>""", RegexOption.IGNORE_CASE)
+private val summaryStart = Regex("""<summary[ \t]*>""", RegexOption.IGNORE_CASE)
+
+private val blankLine = Regex("""^[ \t]*$""", RegexOption.MULTILINE)
 
 // A bare opening tag in a literal block cannot start a section without a summary.
 private val paragraphBreak =
     Regex(
-        """^[ \t]*$|^ {0,3}(?:${openingTag.pattern}(?=<summary[\s>])|${closingTag.pattern}[ \t]*$)""",
+        """${blankLine.pattern}|^ {0,3}(?:${openingTag.pattern}(?=<summary[\s>])|${closingTag.pattern}[ \t]*$)""",
         disclosureTag.options + RegexOption.MULTILINE,
     )
 
@@ -85,6 +88,7 @@ internal class DisclosureBoundaries(private val source: String) {
     private val pending = mutableSetOf<Int>()
     private val confirmed = mutableSetOf<Int>()
     private val splits = mutableListOf<Int>()
+    private val summaries = mutableMapOf<Int, SummaryHeader>()
     // A rejected opener can disappear on replay. Keep the exact lines where
     // CommonMark found code in the title, even if HTML now starts earlier.
     private val titleCodeLines = mutableSetOf<Int>()
@@ -94,16 +98,56 @@ internal class DisclosureBoundaries(private val source: String) {
 
     fun accepts(offset: Int) = !replay || offset in confirmed
 
-    // Check the original paragraph even when replay has split an inline closer.
-    fun titleParagraph(start: Int, end: Int, containers: List<Node>): String {
-        val text = source.substring(start, paragraphEnd(end))
-        val closer = compactEnd.findUnescaped(text, end - start)?.range?.first ?: return text
+    // A replay can split the body. Reuse the original title offsets, never its mutable nodes.
+    fun summaryAt(start: Int, nested: MatchedBlockParser?): SummaryHeader? {
+        val opening = summaryStart.matchAt(source, start) ?: return null
+        return summaries.getOrPut(start) {
+            readSummary(start, opening.range.last + 1, nested?.markdownContainers().orEmpty())
+        }
+    }
 
-        // A compact section must close its own summary before closing the section.
-        // A nested example such as `<details>Sample</details>` cannot do that.
-        val first = disclosureTag.findUnescaped(text, 1)
-        if (!first?.value.equals("</summary", ignoreCase = true)) return text
-        return if (text.continuesTitle(closer, containers)) text else text.substring(0, closer)
+    private fun readSummary(start: Int, content: Int, containers: List<Node>): SummaryHeader {
+        var hint = disclosureTag.findUnescaped(source, content)
+        if (hint != null)
+            source.simpleSummary(content, hint.range.first)?.let {
+                return it
+            }
+        val reader = SummaryReader(content, containers, this)
+        var offset = start
+        while (offset < source.length) {
+            // A possible wrapper only bounds lookahead. If the next section
+            // interrupts an inline token, let CommonMark finish its paragraph.
+            var end = if (hint == null) source.length else paragraphEnd(hint.range.last + 1)
+            if (end < source.length && !blankLine.matchesAt(source, end)) {
+                reader.read(offset, source.substring(offset, end), atSection = true)?.let {
+                    return it
+                }
+                end = blankLine.find(source, end)?.range?.first ?: source.length
+            }
+            reader.read(offset, source.substring(offset, end))?.let {
+                return it
+            }
+            offset = end
+            hint = disclosureTag.findUnescaped(source, offset)
+        }
+        return SummaryHeader(source.length)
+    }
+
+    fun startsSection(offset: Int) = paragraphBreak.matchesAt(source, offset)
+
+    // Only an inline code span crossing the end of a compact section can borrow
+    // a later backtick. Nested examples such as `<details>Sample</details>` cannot
+    // have closed a summary before the end of that section.
+    fun compactTitleEnd(text: String, code: List<SourceSpan>, containers: List<Node>): Int? {
+        if (code.size == 1) return null
+        val last = code.last().inputIndex
+        val first = disclosureTag.findUnescaped(text, code.first().inputIndex) ?: return null
+        if (first.range.first >= last || !first.value.equals("</summary", ignoreCase = true))
+            return null
+        val closer = compactEnd.findUnescaped(text, first.range.first) ?: return null
+        if (closer.range.first >= last || text.continuesTitle(closer.range.first, containers))
+            return null
+        return closer.range.last + 1
     }
 
     // After a complete section, code has its own delimiters. A continuation
@@ -129,11 +173,6 @@ internal class DisclosureBoundaries(private val source: String) {
         val tag = disclosureTag.matchAt(block.literal.trimStart(), 0)?.value
         return unmatchedTick && tag.equals("</summary", ignoreCase = true)
     }
-
-    fun nextWrapper(start: Int) =
-        disclosureTag.findAll(source, start + 1).firstOrNull {
-            !source.isEscaped(it.range.first) && !inTitleCode(it.range.first)
-        }
 
     fun recordTitleCodeSpan(start: Int, first: SourceSpan, last: SourceSpan) {
         titleCodeSpans.set(start + first.inputIndex, start + last.inputIndex + last.length)
@@ -365,7 +404,10 @@ private class HtmlBeforeCode(private val html: BlockParser, private val end: Int
 
 // Lookahead starts after the container markers on the first line. Consume them
 // on subsequent lines so they never count as indentation inside the paragraph.
-private class TitleContainer(private val containers: List<Node>) : AbstractBlockParser() {
+private class TitleContainer(
+    private val containers: List<Node>,
+    private val onEnd: (Int) -> Unit,
+) : AbstractBlockParser() {
     private val node = object : CustomBlock() {}
 
     override fun getBlock() = node
@@ -376,27 +418,20 @@ private class TitleContainer(private val containers: List<Node>) : AbstractBlock
 
     override fun tryContinue(state: ParserState): BlockContinue {
         val content = state.line.content.toString().containerContent(containers)
-        return if (content == null) BlockContinue.finished()
-        else BlockContinue.atColumn(content.column)
+        if (content != null) return BlockContinue.atColumn(content.column)
+        onEnd(checkNotNull(state.line.sourceSpan).inputIndex)
+        return BlockContinue.finished()
     }
 }
 
-// Start in the original paragraph. Keep standalone title styles inline even
-// after a blank line so CommonMark can recognize code in the candidate.
-internal fun disclosureParagraphStart(summaryEnd: Int, containers: List<Node>) =
-    BlockParserFactory { state, matched ->
+// Lookahead starts inside the paragraph that contains the wrapper.
+internal fun disclosureParagraphStart(containers: List<Node>, onEnd: (Int) -> Unit = {}) =
+    BlockParserFactory { state, _ ->
         val span = checkNotNull(state.line.sourceSpan)
+        if (span.lineIndex != 0) return@BlockParserFactory BlockStart.none()
         val start = state.nextNonSpaceIndex
-        if (span.lineIndex == 0 && containers.isNotEmpty())
-            return@BlockParserFactory BlockStart.of(TitleContainer(containers), ParagraphParser())
-                .atIndex(start)
-        val titleTag =
-            span.inputIndex + start < summaryEnd &&
-                state.indent < 4 &&
-                state.line.content.getOrNull(start) == '<' &&
-                matched.matchedBlockParser.block !is Paragraph
-        if (span.lineIndex == 0 || titleTag) BlockStart.of(ParagraphParser()).atIndex(start)
-        else BlockStart.none()
+        if (containers.isEmpty()) BlockStart.of(ParagraphParser()).atIndex(start)
+        else BlockStart.of(TitleContainer(containers, onEnd), ParagraphParser()).atIndex(start)
     }
 
 // Parser state is local to a pass. Only the boundary decisions survive a replay.
@@ -440,7 +475,7 @@ internal class DisclosureBlockFactory(
                 val start = Characters.skipSpaceTab(text, end - span.inputIndex, text.length)
                 val opening = openingTag.matchAt(text, start) ?: break
                 end =
-                    source.readSummary(span, opening.range.last + 1, boundaries, matched)?.end
+                    boundaries.summaryAt(span.inputIndex + opening.range.last + 1, matched)?.end
                         ?: break
             }
         }
@@ -593,16 +628,14 @@ internal class DisclosureBlockFactory(
         val opening = openingTag.matchAt(literal, 0)
         val afterOpening = opening?.value?.length ?: 0
         val header =
-            source.readSummary(
-                span,
-                start + afterOpening,
-                boundaries,
+            boundaries.summaryAt(
+                lineStart + start + afterOpening,
                 matchedBlockParser.takeIf { state.index != 0 },
             )
         if (header?.end == source.length || !boundaries.accepts(lineStart))
             return BlockStart.of(LiteralHeader(HtmlBlock(), matchedBlockParser, header))
                 .atIndex(start)
-        val label = header?.label
+        val label = header?.label(source, span)
         val bodyStart = if (label != null) header.end else lineStart + start + afterOpening
         val multiline = bodyStart > lineStart + span.length
         val end =

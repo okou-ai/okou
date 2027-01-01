@@ -31,6 +31,53 @@ class MarkdownDisclosureImageTest {
     }
 
     @Test
+    fun separateCodeSpansCannotEndATitleAcrossLineBreaks() {
+        val example = "![Example](example.png)[^a]"
+        for (gap in listOf(" ", "\n", "\r\n", "\n\n")) {
+            for (tag in listOf("</summary>", "</details>")) {
+                val title = "Use `</summary>`${gap}and `$tag`\n<code>$example</code>"
+                val header = "<details><summary>$title</summary>"
+                assertLiteralExample("$header\nKeep\n</details>", example)
+            }
+        }
+    }
+
+    @Test
+    fun aTagInsideAnHtmlCommentOrAttributeCannotEndATitle() {
+        val example = "![Example](example.png)[^a]"
+        for (html in
+            listOf(
+                "<!-- </summary> -->",
+                "<i title=\"</summary>\">Note</i>",
+                "<!--\n</details>\n-->",
+                "`</summary>` and <!--\n</details>\n-->",
+                "<i title=\"before\n</summary>\nafter\">Note</i>",
+            )) {
+            val header = "<details><summary>Use $html\n<code>$example</code></summary>"
+            assertLiteralExample("$header\nKeep\n</details>", example)
+            for (end in header.indexOf(example) + example.length..header.length) {
+                val partial = header.take(end)
+                val document = parseHistoryMarkdownDocument(partial)
+                assertTrue(partial, example in document.markdownForCopy(MarkdownCopyHooks("Image")))
+            }
+        }
+    }
+
+    @Test
+    fun indentedCodeInAQuoteOrListCannotSupplyTheClosingTag() {
+        val next = "<details><summary>Next</summary>Ready</details>"
+        for ((prefix, path) in listOf("> " to "1/0", "- " to "1/0/0")) {
+            val source = "<details><summary>Use\n$prefix    </summary>\nKeep\n</details>\n$next"
+            val blocks = markdownBlocks(source, foldSections = true, showCode = true)
+            assertEquals(source, "</summary>\n", conversationMarkdownCode(source, path)?.text)
+            val buttons =
+                blocks.filterIsInstance<MarkdownBlock.Paragraph>().filter { it.disclosure != null }
+            assertEquals(source, "Next", buttons.single().text.text)
+            assertTrue(source, blocks.markdownFindPassages().any { it.text == "Keep" })
+        }
+    }
+
+    @Test
     fun aCodeSpanAcrossAnApparentTitleEndKeepsItsExampleLiteral() {
         val image = "![Example](example.png)[^a]"
         val example = "<details><summary><b>Use</b> `</summary>\nand $image or <details>` here"
@@ -139,6 +186,7 @@ class MarkdownDisclosureImageTest {
             listOf("b"),
             document.footnoteReferences().map { it.label }.toList(),
         )
+        assertTrue(source, example in document.markdownForCopy(MarkdownCopyHooks("Image")))
         val blocks = markdownBlocks(source, foldSections = true)
         val buttons =
             blocks.filterIsInstance<MarkdownBlock.Paragraph>().filter { it.disclosure != null }

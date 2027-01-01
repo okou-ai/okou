@@ -201,12 +201,10 @@ fun parseCodeMarkdownDocument(source: String): Node = codeMarkdownParsers.parse(
 // Inspect the original paragraph without discovering disclosure boundaries recursively.
 internal fun parseDisclosureParagraph(
     source: String,
-    inlineParser: InlineContentParserFactory? = null,
-    summaryEnd: Int = 0,
     containers: List<Node> = emptyList(),
 ): Node {
-    val start = disclosureParagraphStart(summaryEnd, containers)
-    val document = workspaceSearchMarkdownParsers.parse(source, inlineParser, start)
+    val start = disclosureParagraphStart(containers)
+    val document = workspaceSearchMarkdownParsers.parse(source, paragraphContext = start)
     return if (containers.isEmpty()) document else document.firstChild
 }
 
