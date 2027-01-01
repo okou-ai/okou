@@ -13,6 +13,42 @@ import org.junit.Test
 
 class MarkdownDisclosureImageTest {
     @Test
+    fun endingASectionWithoutASummaryEndKeepsTitleExamplesLiteral() {
+        val example = "![Example](example.png)[^a]"
+        val code = "<code>$example</code>"
+        val quoted = "Use `</summary>` here"
+        for (title in listOf("$quoted\n$code", "\n$quoted\n$code", "Demo\n$code\n$quoted")) {
+            val header = "<details><summary>$title"
+            for (indent in listOf("", "  ")) {
+                val source = "$header\n$indent</details>"
+                assertLiteralExample(source, example)
+                for (end in header.length..source.length) {
+                    val partial = source.take(end)
+                    assertTrue(
+                        partial,
+                        parseHistoryMarkdownDocument(partial).markdownImages().none(),
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun anUnfinishedTitleKeepsItsParagraphAndReleasesTheNextOne() {
+        val example = "![Example](example.png)[^a]"
+        val live = "![Live](live.png)[^b]"
+        for (text in listOf("Use `</summary>` here", "Example")) {
+            val title = "<b>\nDemo\n</b>\n$text\n<code>$example</code>"
+            val source =
+                "<details><summary>$title\n\n$live\n</details>\n\n[^a]: Example\n\n[^b]: Real"
+            val document = parseSearchMarkdown(source)
+            assertEquals(source, "live.png", document.markdownImages().single().destination)
+            assertEquals(source, "b", document.footnoteReferences().single().label)
+            assertTrue(source, example in document.markdownForCopy(MarkdownCopyHooks("Image")))
+        }
+    }
+
+    @Test
     fun aBacktickInALiteralHeaderCannotReachIntoANestedListOrQuote() {
         val header = "<details><summary>Key `</summary>"
         val body = "See ![Actual](live.png)[^b] `end`"

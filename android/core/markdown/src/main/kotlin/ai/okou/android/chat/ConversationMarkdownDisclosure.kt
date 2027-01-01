@@ -133,7 +133,17 @@ internal class DisclosureBoundaries(private val source: String) {
         return SummaryHeader(source.length)
     }
 
-    fun startsSection(offset: Int) = paragraphBreak.matchesAt(source, offset)
+    // Only a real section boundary can interrupt the title. Keep its first
+    // paragraph literal, leaving subsequent paragraphs to the normal reader.
+    fun literalParagraphEnd(content: Int, wrapper: Int, column: Int): Int {
+        val line = wrapper - column
+        if (!paragraphBreak.matchesAt(source, line)) return wrapper
+        val gap =
+            blankLine.toPattern().matcher(source).region(content, line).useAnchoringBounds(false)
+        return if (gap.find()) gap.start() else line
+    }
+
+    fun endsAtBlank(offset: Int) = offset in source.indices && blankLine.matchesAt(source, offset)
 
     // Only an inline code span crossing the end of a compact section can borrow
     // a later backtick. Nested examples such as `<details>Sample</details>` cannot
@@ -460,6 +470,15 @@ internal class DisclosureBlockFactory(
             val offset = checkNotNull(state.line.sourceSpan).inputIndex
             // A quoted tag can end the candidate in the middle of an inline code span.
             if (offset >= end && !boundaries.inTitleCode(offset - 1)) return BlockContinue.none()
+            // A blank line already bounds a standalone HTML block. Let its parser
+            // preserve the raw lines and release any subsequent code example.
+            if (
+                state.index == 0 &&
+                    state.line.content.getOrNull(state.nextNonSpaceIndex) == '<' &&
+                    boundaries.endsAtBlank(end) &&
+                    htmlBlocks.tryStart(state, matched.withParser(DocumentBlockParser())) != null
+            )
+                return BlockContinue.none()
             // Only the remaining indentation inside the container can start code.
             if (!state.isBlank && state.indent >= 4 && lines.lines.last().content.isBlank())
                 return BlockContinue.none()

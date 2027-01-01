@@ -85,6 +85,7 @@ private val titleBlocks =
 private class SummaryMarkers(private val content: Int) : AbstractVisitor() {
     var wrapper: HtmlInline? = null
     var containerEnd: Int? = null
+    var lastHtmlLine = -1
     val codeSpans = mutableListOf<Code>()
     val blocks = mutableListOf<Int>()
     private var unfinishedHtml = false
@@ -93,8 +94,9 @@ private class SummaryMarkers(private val content: Int) : AbstractVisitor() {
         get() = containerEnd == null && blocks.isEmpty() && (wrapper == null || unfinishedHtml)
 
     override fun visit(node: HtmlInline) {
-        if (wrapper != null || node.disclosureName == null) return
-        if (node.sourceSpans.first().inputIndex >= content) wrapper = node
+        if (wrapper != null || node.sourceSpans.first().inputIndex < content) return
+        if (node.disclosureName != null) wrapper = node
+        else lastHtmlLine = node.sourceSpans.last().lineIndex
     }
 
     override fun visit(node: Text) {
@@ -134,7 +136,8 @@ internal class SummaryReader(
             boundaries.recordTitleCodeSpan(start, first, code.sourceSpans.last())
             if (containers.isNotEmpty() || '<' !in code.literal) continue
             quoted = true
-            if (summaryEnd.containsMatchIn(code.literal))
+            // Releasing a code line must not expose later title markup as Markdown.
+            if (first.lineIndex > markers.lastHtmlLine && summaryEnd.containsMatchIn(code.literal))
                 boundaries.recordTitleCodeLine(start + first.inputIndex - first.columnIndex)
         }
         if (containers.isEmpty()) {
@@ -147,12 +150,8 @@ internal class SummaryReader(
             markers.wrapper ?: return markers.containerEnd?.let { SummaryHeader(start + it) }
         val span = wrapper.sourceSpans.first()
         val offset = start + span.inputIndex
-        if (!summaryEnd.matches(wrapper.literal)) {
-            // Without a real end, leave quoted examples in their Markdown block.
-            return SummaryHeader(
-                if (quoted && boundaries.startsSection(offset)) content else offset,
-            )
-        }
+        if (!summaryEnd.matches(wrapper.literal))
+            return SummaryHeader(boundaries.literalParagraphEnd(content, offset, span.columnIndex))
         return SummaryHeader(offset + span.length, (content until offset).takeUnless { quoted })
     }
 
