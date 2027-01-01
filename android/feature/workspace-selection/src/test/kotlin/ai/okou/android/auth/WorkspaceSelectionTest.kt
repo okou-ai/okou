@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -14,6 +15,7 @@ class WorkspaceSelectionTest {
     private val first = WorkspaceMembership("a", "A", "org:admin")
     private val second = WorkspaceMembership("b", "B", "org:member")
     private val attempts = mutableListOf<Pair<String, Boolean>>()
+    private val accepted = mutableListOf<String>()
     private var reads = 0
     private var reread: suspend () -> List<WorkspaceMembership> = { emptyList() }
     private var create: suspend (Boolean) -> WorkspaceMembership = { first }
@@ -30,6 +32,14 @@ class WorkspaceSelectionTest {
             override suspend fun memberships(expected: NativeSession): List<WorkspaceMembership> {
                 reads++
                 return reread()
+            }
+
+            override suspend fun acceptInvitation(
+                expected: NativeSession,
+                invitationId: String,
+            ): String {
+                accepted += invitationId
+                return second.id
             }
 
             override suspend fun createWorkspace(
@@ -177,5 +187,91 @@ class WorkspaceSelectionTest {
         assertTrue(opening.isCancelled)
         assertEquals(target, resolveEmpty())
         assertEquals(2, attempts.size)
+    }
+
+    @Test
+    fun onlyAnEligibleSwitchCanStartAndOnlyFailureAllowsRetry() = runTest {
+        val choices = EntryWorkspaces(listOf(first, second), emptyList(), canCreateWorkspace = true)
+        assertNull(selection.chooseWorkspace(choices, "unknown", first.id))
+        assertNull(selection.chooseWorkspace(choices, first.id, first.id))
+        val action = requireNotNull(selection.chooseWorkspace(choices, second.id, first.id))
+        val pending = requireNotNull(action.startSwitch(null))
+        assertEquals(second.id, pending.selectingWorkspaceId)
+        assertNull(action.startSwitch(pending))
+        assertNull(requireNotNull(selection.manualCreation(choices)).startSwitch(pending))
+
+        val result = selection.prepare(session, action)
+        assertEquals(second.id, result.workspaceId)
+        assertEquals(choices, result.applyTo(choices))
+        val failed = action.failedSwitch(result)
+        assertTrue(failed.failed)
+        assertNull(failed.selectingWorkspaceId)
+        assertEquals(pending, action.startSwitch(failed))
+        assertTrue(attempts.isEmpty())
+        assertTrue(accepted.isEmpty())
+    }
+
+    @Test
+    fun confirmedJoinUsesReturnedIdAndKeepsNewerMembershipDetailsAfterActivationFailure() =
+        runTest {
+            val invite = WorkspaceInvitation("invite", "hint", "Team", "org:member", "image")
+            val other = invite.copy(id = "other")
+            val choices =
+                EntryWorkspaces(listOf(first), listOf(invite, other), canCreateWorkspace = true)
+            val join = requireNotNull(selection.join(choices, invite.id))
+            val pending = requireNotNull(join.startSwitch(null))
+            assertEquals(invitationTargetKey(invite.id), pending.target)
+            assertEquals(invite.workspaceId, pending.selectingWorkspaceId)
+            val failure = IllegalStateException("Activation failed")
+            val result = selection.prepare(session, join)
+            assertEquals(second.id, result.workspaceId)
+            assertEquals(second.id, join.failedSwitch(result).workspaceId)
+            val updated = selection.choicesAfterFailure(session, choices, result, failure)
+            val joined = WorkspaceMembership(second.id, "Team", "org:member", "image")
+            assertEquals(listOf(first, joined), updated.memberships)
+            assertEquals(listOf(other), updated.invitations)
+            assertNull(selection.join(updated, invite.id))
+
+            val current = choices.copy(memberships = listOf(second, first))
+            assertEquals(current.copy(invitations = listOf(other)), result.applyTo(current))
+            val retry = requireNotNull(selection.chooseWorkspace(updated, second.id, first.id))
+            assertEquals(second.id, selection.prepare(session, retry).workspaceId)
+            assertEquals(listOf(invite.id), accepted)
+        }
+
+    @Test
+    fun manualCreationSurvivesFailedActivationWithoutBecomingAutomaticSetup() = runTest {
+        val choices = EntryWorkspaces(emptyList(), emptyList(), canCreateWorkspace = true)
+        val action = requireNotNull(selection.manualCreation(choices))
+        assertEquals(CREATE_WORKSPACE_TARGET, action.startSwitch(null)?.target)
+        val result = selection.prepare(session, action)
+        val updated =
+            selection.choicesAfterFailure(session, choices, result, IllegalStateException())
+        assertEquals(listOf(first), updated.memberships)
+        assertEquals(updated, result.applyTo(updated))
+        val retry =
+            requireNotNull(selection.chooseWorkspace(updated, first.id, readyWorkspaceId = null))
+        assertEquals(first.id, selection.prepare(session, retry).workspaceId)
+        assertEquals(listOf("Mon espace" to false), attempts)
+
+        create = { second }
+        assertEquals(WorkspaceChoice.Activate(session, second, fromSetup = true), resolveEmpty())
+        assertEquals(listOf("Mon espace" to false, "Mon espace" to true), attempts)
+    }
+
+    @Test
+    fun creationDenialOnlyDisablesTheCurrentSignIn() {
+        val choices = EntryWorkspaces(listOf(first), emptyList(), canCreateWorkspace = true)
+        val updated =
+            selection.choicesAfterFailure(
+                session,
+                choices,
+                null,
+                WorkspaceCreationForbiddenException(),
+            )
+        assertEquals(choices.copy(canCreateWorkspace = false), updated)
+        assertNull(selection.manualCreation(updated))
+        assertFalse(selection.canCreateWorkspace(session.copy(workspaceId = first.id)))
+        assertTrue(selection.canCreateWorkspace(session.copy(sessionId = "new-sign-in")))
     }
 }

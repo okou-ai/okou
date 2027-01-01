@@ -37,6 +37,12 @@ final class VoiceCaptureFixture: VoiceAudioCapture {
     for _ in 0..<seconds { audio.append(pcm) }
     continuation?.yield(VoiceAudioChunk(pcm: audio, level: 0.3))
   }
+  func emit(levels: [Float]) {
+    let silence = Data(repeating: 0, count: 64)
+    for level in levels {
+      continuation?.yield(VoiceAudioChunk(pcm: silence, level: level))
+    }
+  }
   func stop() {
     continuation?.finish()
     continuation = nil

@@ -2,6 +2,7 @@ import {
   agentChannel,
   type AgentAction,
   type AgentCatalog,
+  type AgentUnavailableReason,
 } from "@okouai/core/node-tunnel/agent";
 import {
   command,
@@ -67,6 +68,19 @@ function createSelection(standalone: boolean) {
   return { session$, select$ };
 }
 
+export type FailedAgentLaunch = {
+  readonly agent: Agent;
+  readonly cwd: string;
+  readonly name: string;
+  readonly reason?: AgentUnavailableReason;
+};
+
+type PendingStart = {
+  readonly agent: Agent;
+  readonly cwd: string;
+  readonly name: string;
+};
+
 // A live attachment is the host's reply, not the session requested by the URL.
 type Attachment =
   | StreamPhase
@@ -97,32 +111,93 @@ function agentAttachment(
   return { phase$, inputId$ };
 }
 
-export function createAgentPanel(
-  location: "sidebar" | "standalone",
-  projectCwd$?: Computed<string | undefined>,
-  panelId?: string,
-) {
-  const catalog$ = state<Catalog>({ sessions: [], agents: [] });
-  const { session$, select$ } = createSelection(location === "standalone");
-  const attachment$ = state<Attachment>("connecting");
-  const { phase$, inputId$ } = agentAttachment(attachment$, session$);
-  const input = createTerminalIO<AgentAction>();
-  const catalog = createAgentCatalog(catalog$, phase$, input);
-  const ending$ = state<string | null>(null);
-
-  const resetView$ = command(({ set }, phase: StreamPhase) => {
-    set(ending$, null);
-    set(catalog.reset$);
-    set(attachment$, phase);
+function hasSessionName(sessions: AgentCatalog["sessions"], name: string) {
+  return sessions.some((session) => {
+    return session.name === name;
   });
+}
 
-  // The URL selects a session. Only its snapshot can arm the keyboard.
-  const attach$ = command(({ get, set }) => {
+function createLaunchRecovery(
+  catalog: ReturnType<typeof createAgentCatalog>,
+  phase$: Computed<AgentPhase>,
+) {
+  const pendingStart$ = state<PendingStart | null>(null);
+  const failedLaunch$ = state<FailedAgentLaunch | null>(null);
+  return {
+    failedLaunch$: computed((get) => {
+      return get(failedLaunch$);
+    }),
+    clear$: command(({ set }) => {
+      set(pendingStart$, null);
+      set(failedLaunch$, null);
+    }),
+    trackAction$: command(({ set }, action: SessionAction) => {
+      set(failedLaunch$, null);
+      set(
+        pendingStart$,
+        action.type === "start"
+          ? { agent: action.agent, cwd: action.cwd, name: action.name }
+          : null,
+      );
+    }),
+    finish$: command(
+      (
+        { get, set },
+        phase: "empty" | "unavailable",
+        reason?: AgentUnavailableReason,
+      ) => {
+        const pendingStart = get(pendingStart$);
+        set(pendingStart$, null);
+        if (phase !== "unavailable" || !pendingStart) {
+          set(failedLaunch$, null);
+          return;
+        }
+        const resolvedReason =
+          reason ??
+          (hasSessionName(get(catalog.view$).sessions, pendingStart.name)
+            ? "alreadyExists"
+            : undefined);
+        set(failedLaunch$, { ...pendingStart, reason: resolvedReason });
+      },
+    ),
+    reconcileCatalog$: command(
+      ({ get, set }, sessions: AgentCatalog["sessions"]) => {
+        const failed = get(failedLaunch$);
+        if (
+          get(phase$) === "unavailable" &&
+          failed &&
+          !failed.reason &&
+          hasSessionName(sessions, failed.name)
+        ) {
+          set(failedLaunch$, { ...failed, reason: "alreadyExists" });
+        }
+      },
+    ),
+  };
+}
+
+function createAgentAttach({
+  location,
+  catalog,
+  session$,
+  select$,
+  attachment$,
+  ending$,
+  launch,
+  input,
+}: {
+  readonly location: "sidebar" | "standalone";
+  readonly catalog: ReturnType<typeof createAgentCatalog>;
+  readonly session$: Computed<string | undefined>;
+  readonly select$: Command<void, [string | undefined]>;
+  readonly attachment$: State<Attachment>;
+  readonly ending$: State<string | null>;
+  readonly launch: ReturnType<typeof createLaunchRecovery>;
+  readonly input: ReturnType<typeof createTerminalIO<AgentAction>>;
+}) {
+  return command(({ get, set }) => {
     const { sessions } = get(catalog.view$);
     const requested = get(session$);
-    // A legacy standalone bookmark has no name and must not pick the
-    // first live terminal on this computer. Keep the guard until unnamed
-    // bookmarks are retired or migrated.
     if (
       location === "standalone" &&
       !requested &&
@@ -139,16 +214,104 @@ export function createAgentPanel(
       return s.state !== "ended" && (!requested || s.name === requested);
     });
     set(ending$, null);
+    set(launch.clear$);
     if (!session) {
       set(attachment$, requested ? "unavailable" : null);
       return;
     }
     set(attachment$, "pending");
     set(select$, session.name);
-    set(input.send$, {
-      type: "attach",
-      name: session.name,
+    set(input.send$, { type: "attach", name: session.name });
+  });
+}
+
+function createLauncherActions({
+  panelId,
+  projectCwd$,
+  catalog,
+  phase$,
+  action$,
+  retry$,
+  launch,
+}: {
+  readonly panelId: string | undefined;
+  readonly projectCwd$: Computed<string | undefined> | undefined;
+  readonly catalog: ReturnType<typeof createAgentCatalog>;
+  readonly phase$: Computed<AgentPhase>;
+  readonly action$: Command<void, [SessionAction]>;
+  readonly retry$: Command<void, []>;
+  readonly launch: ReturnType<typeof createLaunchRecovery>;
+}) {
+  const openLauncher$ = command(
+    (
+      { get, set },
+      options: { agent?: Agent; cwd: string; focusName?: boolean },
+    ) => {
+      const id = panelId ?? get(agentConnection$);
+      if (id) {
+        set(agentLauncher.show$, true, {
+          id,
+          view$: catalog.view$,
+          phase$,
+          action$,
+          requestInstall$: catalog.requestInstall$,
+          checkAgents$: catalog.checkAgents$,
+          retry$,
+          ...options,
+        });
+      }
+    },
+  );
+  const createSession$ = command(({ get, set }, agent?: Agent) => {
+    set(openLauncher$, {
+      agent: agent ?? get(catalog.view$).agents[0],
+      cwd: (projectCwd$ && get(projectCwd$)) ?? "~",
     });
+  });
+  const retryLaunch$ = command(({ get, set }) => {
+    const failed = get(launch.failedLaunch$);
+    if (failed) {
+      set(openLauncher$, {
+        agent: failed.agent,
+        cwd: failed.cwd,
+        focusName: true,
+      });
+    }
+  });
+  return { createSession$, retryLaunch$ };
+}
+
+export function createAgentPanel(
+  location: "sidebar" | "standalone",
+  projectCwd$?: Computed<string | undefined>,
+  panelId?: string,
+) {
+  const catalog$ = state<Catalog>({ sessions: [], agents: [] });
+  const { session$, select$ } = createSelection(location === "standalone");
+  const attachment$ = state<Attachment>("connecting");
+  const { phase$, inputId$ } = agentAttachment(attachment$, session$);
+  const input = createTerminalIO<AgentAction>();
+  const catalog = createAgentCatalog(catalog$, phase$, input);
+  const ending$ = state<string | null>(null);
+  const launch = createLaunchRecovery(catalog, phase$);
+
+  const resetView$ = command(({ set }, phase: StreamPhase) => {
+    set(ending$, null);
+    set(launch.clear$);
+    set(catalog.reset$);
+    set(attachment$, phase);
+  });
+
+  // The URL selects a session. Only its snapshot can arm the keyboard.
+  const attach$ = createAgentAttach({
+    location,
+    catalog,
+    session$,
+    select$,
+    attachment$,
+    ending$,
+    launch,
+    input,
   });
 
   const action$ = command(({ get, set }, action: SessionAction) => {
@@ -157,8 +320,7 @@ export function createAgentPanel(
       return;
     }
     set(ending$, null);
-    // A newly live session can already be named in an unavailable deep link.
-    // Issue the user's request even when there is no URL change to deliver.
+    set(launch.trackAction$, action);
     set(attachment$, "pending");
     if (action.type !== "stop") {
       set(select$, action.name);
@@ -166,30 +328,34 @@ export function createAgentPanel(
     set(input.send$, action);
   });
 
-  const clearSelection$ = command(({ set }, phase: "empty" | "unavailable") => {
-    set(attachment$, phase === "empty" ? null : phase);
-    set(select$, undefined);
-    set(ending$, null);
+  const clearSelection$ = command(
+    (
+      { set },
+      phase: "empty" | "unavailable",
+      reason?: AgentUnavailableReason,
+    ) => {
+      set(launch.finish$, phase, reason);
+      set(attachment$, phase === "empty" ? null : phase);
+      set(select$, undefined);
+      set(ending$, null);
+    },
+  );
+
+  const showSessions$ = command(({ set }) => {
+    set(clearSelection$, "empty");
   });
 
   const retry$ = command(({ set }) => {
     set(connection.retry$);
   });
-  const createSession$ = command(({ get, set }, agent?: Agent) => {
-    const id = panelId ?? get(agentConnection$);
-    if (id) {
-      set(agentLauncher.show$, true, {
-        id,
-        view$: catalog.view$,
-        phase$,
-        action$,
-        requestInstall$: catalog.requestInstall$,
-        checkAgents$: catalog.checkAgents$,
-        retry$,
-        agent: agent ?? get(catalog.view$).agents[0],
-        cwd: (projectCwd$ && get(projectCwd$)) ?? "~",
-      });
-    }
+  const { createSession$, retryLaunch$ } = createLauncherActions({
+    panelId,
+    projectCwd$,
+    catalog,
+    phase$,
+    action$,
+    retry$,
+    launch,
   });
   const run$ = createAgentReader({
     createSession$,
@@ -202,6 +368,7 @@ export function createAgentPanel(
     phase$,
     attach$,
     clearSelection$,
+    launch,
   });
   const connection = createTerminalStream("agent", location, run$, resetView$);
   return Object.freeze({
@@ -219,9 +386,13 @@ export function createAgentPanel(
         ...get(catalog.view$),
         phase,
         name: get(inputId$) ? get(session$) : undefined,
+        failedLaunch:
+          phase === "unavailable" ? get(launch.failedLaunch$) : null,
       };
     }),
     createSession$,
+    retryLaunch$,
+    showSessions$,
     ending$: computed((get) => {
       return get(ending$);
     }),
@@ -320,7 +491,11 @@ interface AgentReaderSignals {
   attachment$: State<Attachment>;
   phase$: Computed<AgentPhase>;
   attach$: Command<void, []>;
-  clearSelection$: Command<void, ["empty" | "unavailable"]>;
+  clearSelection$: Command<
+    void,
+    ["empty" | "unavailable", AgentUnavailableReason?]
+  >;
+  launch: ReturnType<typeof createLaunchRecovery>;
 }
 
 function createInstallCompletion({
@@ -369,18 +544,102 @@ function createCatalogRefresh({
   );
 }
 
-function createAgentReader(signals: AgentReaderSignals) {
+function createAgentFrameHandler({
+  signals,
+  requests,
+  screen,
+  controlledId,
+  latency,
+  finishInstall$,
+  refreshCatalog$,
+  snapshot,
+}: {
+  readonly signals: AgentReaderSignals;
+  readonly requests: ReturnType<typeof agentRequests>;
+  readonly screen: ReturnType<typeof createScreen>;
+  readonly controlledId: () => string | undefined;
+  readonly latency: number | undefined;
+  readonly finishInstall$: ReturnType<typeof createInstallCompletion>;
+  readonly refreshCatalog$: ReturnType<typeof createCatalogRefresh>;
+  readonly snapshot: (frame: Snapshot) => Promise<void>;
+}) {
   const {
-    action$,
     catalog,
     session$,
-    input,
-    inputId$,
     attachment$,
     phase$,
     attach$,
     clearSelection$,
+    launch,
   } = signals;
+  return command(
+    async (
+      { get, set },
+      frame: Awaited<ReturnType<ReturnType<typeof agentChannel>["receive"]>>,
+      signal: AbortSignal,
+    ) => {
+      switch (frame.type) {
+        case "installResult": {
+          set(finishInstall$, frame.success, frame.agents);
+          return;
+        }
+        case "agents": {
+          if (
+            !set(refreshCatalog$, frame, latency) &&
+            requests.ended(frame, get(phase$), get(session$))
+          ) {
+            set(launch.clear$);
+            set(attachment$, null);
+            return;
+          }
+          set(launch.reconcileCatalog$, frame.sessions);
+          return;
+        }
+        case "agentStatus": {
+          set(catalog.status$, frame.name, frame.state);
+          return;
+        }
+        case "snapshot": {
+          await snapshot(frame);
+          signal.throwIfAborted();
+          return;
+        }
+        case "output": {
+          if (controlledId()) {
+            screen.output(frame.data);
+          }
+          return;
+        }
+        case "size": {
+          if (controlledId()) {
+            screen.size(frame.cols, frame.rows);
+          }
+          return;
+        }
+        case "detached":
+        case "stopped":
+        case "unavailable": {
+          if (frame.type === "detached" && get(phase$) !== "ready") {
+            return;
+          }
+          if (requests.name !== get(session$) && get(session$)) {
+            set(attach$);
+            return;
+          }
+          set(
+            clearSelection$,
+            requests.finish(frame.type, get(catalog.view$)),
+            frame.type === "unavailable" ? frame.reason : undefined,
+          );
+        }
+      }
+    },
+  );
+}
+
+function createAgentReader(signals: AgentReaderSignals) {
+  const { action$, session$, input, inputId$, attachment$, attach$, launch } =
+    signals;
   const finishInstall$ = createInstallCompletion(signals);
   const refreshCatalog$ = createCatalogRefresh(signals);
   return command(
@@ -417,68 +676,26 @@ function createAgentReader(signals: AgentReaderSignals) {
           return;
         }
         screen.snapshot(runtime, frame);
+        set(launch.clear$);
         set(attachment$, { id: frame.id, name: frame.name });
         await screen.fit(true);
       }
+      const handleFrame$ = createAgentFrameHandler({
+        signals,
+        requests,
+        screen,
+        controlledId,
+        latency,
+        finishInstall$,
+        refreshCatalog$,
+        snapshot,
+      });
       async function receive() {
         set(input.send$, { type: "list" });
         while (!signal.aborted) {
           const frame = await channel.receive();
           signal.throwIfAborted();
-          switch (frame.type) {
-            case "installResult": {
-              set(finishInstall$, frame.success, frame.agents);
-              break;
-            }
-            case "agents": {
-              if (
-                !set(refreshCatalog$, frame, latency) &&
-                requests.ended(frame, get(phase$), get(session$))
-              ) {
-                set(attachment$, null);
-              }
-              break;
-            }
-            case "agentStatus": {
-              set(catalog.status$, frame.name, frame.state);
-              break;
-            }
-            case "snapshot": {
-              await snapshot(frame);
-              signal.throwIfAborted();
-              break;
-            }
-            case "output": {
-              if (controlledId()) {
-                screen.output(frame.data);
-              }
-              break;
-            }
-            case "size": {
-              if (controlledId()) {
-                screen.size(frame.cols, frame.rows);
-              }
-              break;
-            }
-            case "detached":
-            case "stopped":
-            case "unavailable": {
-              // A final catalog can disarm input before this viewer detaches.
-              // Ignore the previous viewer only once a switch is underway.
-              if (frame.type === "detached" && get(phase$) !== "ready") {
-                break;
-              }
-              if (requests.name !== get(session$) && get(session$)) {
-                set(attach$);
-                break;
-              }
-              set(
-                clearSelection$,
-                requests.finish(frame.type, get(catalog.view$)),
-              );
-              break;
-            }
-          }
+          await set(handleFrame$, frame, signal);
         }
       }
       await Promise.all([

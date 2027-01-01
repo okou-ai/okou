@@ -1559,7 +1559,10 @@ viewers can interleave. Core handles terminal resizing across attachments.
 Output and sizes use the terminal encoding. Disconnecting or detaching closes
 only that viewer's attachment. Only `stop` (name) requests termination.
 On `unavailable`, `detached`, or a lost reply, inspect the catalog before
-issuing any further mutation. Never replay keystrokes on reconnect.
+issuing any further mutation. Never replay keystrokes on reconnect. An
+`unavailable` frame may carry an optional `reason` (currently
+`"alreadyExists"` when `start` collides with an existing live or ended session
+name); clients ignore unknown or omitted reasons.
 
 ### `svc:exec`
 

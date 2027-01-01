@@ -175,8 +175,9 @@ out of the render window does not invalidate shared data.
 ### Reload scope
 
 A consumer's first read loads its data. Mounting a page or attaching an Ably
-subscription does not by itself make that data stale. Reload on attach only
-when a gap could have missed a change and the protocol requires a catch-up.
+subscription does not by itself make that data stale. Leave recovery to the SDK.
+See [Web connections and notification delivery](realtime.md) for refresh triggers
+and delivery limits.
 
 Trace each reload dependency to the event that changes the result. List
 membership, one item's details and its contents can change independently.

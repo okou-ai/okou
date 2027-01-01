@@ -262,18 +262,6 @@ async function showUntilAttach(runtime: TestContext) {
   return tab;
 }
 
-test("A visible workspace enters presence when Ably recovers a timed-out attach", async () => {
-  context.mocks.browser.visibilityState("visible");
-  shortTimeouts.mockReturnValueOnce(true);
-  attach.mockReturnValueOnce("timeout");
-  await setupPage({ context, path: "/workflows" });
-  await screen.findByRole("heading", { name: "Workflows" });
-  await waitFor(() => {
-    expect(presence.mock.calls).toStrictEqual([[presenceEnter, "visible"]]);
-  });
-  expect(attach).toHaveBeenCalledTimes(2);
-});
-
 test("An authorized channel recovers after session expiry and a foreground attach timeout", async () => {
   const expired = context.mocks.deferred<void>();
   let token: string | null = "initial";
@@ -288,21 +276,24 @@ test("An authorized channel recovers after session expiry and a foreground attac
     );
   });
 
-  await showUntilAttach(context);
+  const tab = await showUntilAttach(context);
   token = null;
   server({ action: action.auth });
   await expired.promise;
-  expect(attach).toHaveBeenCalledTimes(1);
-
   await waitFor(() => {
-    expect(presence.mock.calls).toStrictEqual([[presenceEnter, "visible"]]);
+    expect(attach).toHaveBeenCalledTimes(2);
   });
   token = "restored";
   server({ action: action.auth });
   await waitFor(() => {
     expect(authorized).toHaveBeenCalledWith("restored");
   });
-  expect(presence).toHaveBeenCalledTimes(1);
+  expect(presence).not.toHaveBeenCalled();
+  tab.changeTo("hidden");
+  tab.changeTo("visible");
+  await waitFor(() => {
+    expect(presence).toHaveBeenCalledWith(presenceEnter, "visible");
+  });
 });
 
 test("Hiding a workspace during attach defers entry until the next visible tab", async () => {

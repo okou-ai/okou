@@ -12,6 +12,8 @@ import ai.okou.android.api.generated.ChatActionDecisionVariant2
 import ai.okou.android.api.generated.ChatActionDecisionVariant2Choice
 import ai.okou.android.api.generated.ChatActionView
 import ai.okou.android.api.generated.ChatActionViewStatus
+import ai.okou.android.api.isAuthorizationLostOrNotFound
+import ai.okou.android.api.targetUnavailable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -33,11 +35,12 @@ class ApprovalService(private val transport: ApiTransport, private val verify: s
     internal suspend fun read(id: String): ChatActionView =
         transport.read(api) { getChatAction(it, id, "grouped") }
 
+    /** Returns null when the decision endpoint confirms the action is no longer accessible. */
     internal suspend fun decide(
         view: ChatActionView,
         allow: Boolean,
         duration: String?,
-    ): ChatActionView {
+    ): ChatActionView? {
         val decision: ChatActionDecision =
             if (allow) {
                 if (
@@ -58,13 +61,21 @@ class ApprovalService(private val transport: ApiTransport, private val verify: s
                         else null,
                 )
             } else ChatActionDecisionVariant2(ChatActionDecisionVariant2Choice.DENY)
-        return OkouJson.decodeFromJsonElement(
-            transport.write(api) { decideChatAction(it, view.actionId, decision) },
-        )
+        val response =
+            try {
+                transport.write(api) { decideChatAction(it, view.actionId, decision) }
+            } catch (failure: ApiFailure.Http) {
+                // A verification challenge can leave the underlying request readable.
+                if (failure.targetUnavailable() && failure.code != "REVERIFICATION_REQUIRED")
+                    return null
+                throw failure
+            }
+        return OkouJson.decodeFromJsonElement<ChatActionView>(response)
     }
 }
 
 enum class ApprovalError {
+    AccessLost,
     Unavailable,
     Changed,
     Failed,
@@ -96,6 +107,15 @@ class ApprovalModel(private val service: ApprovalService, private val scope: Cor
     private val reads = ConversationCardTracker<Key>(scope)
     private val states = MutableStateFlow<Map<Key, ApprovalState>>(emptyMap())
     private val loading = ApprovalState()
+
+    /** A departing chat can remain composed during navigation, even after a sheet closes. */
+    fun discardSelections() {
+        states.value =
+            states.value.mapValues { (_, state) ->
+                if (state.busy || state.selected == null) state
+                else ApprovalState(state.view, error = state.error)
+            }
+    }
 
     /** A row can stop accepting input while another copy still displays the same request. */
     inner class Card(actionId: String, threadId: String?) {
@@ -132,7 +152,7 @@ class ApprovalModel(private val service: ApprovalService, private val scope: Cor
             val prior = current
             if (!active || prior.busy || (prior.view != null && prior.pending == null)) return
             reads.launchExclusive(key) {
-                if (prior.view == null && prior.error != null)
+                if (prior.error == ApprovalError.Unavailable)
                     publish(key, ApprovalState(selected = prior.selected))
                 read(key)
             }
@@ -181,6 +201,11 @@ class ApprovalModel(private val service: ApprovalService, private val scope: Cor
     ): Boolean {
         try {
             val next = service.decide(pending, allow, duration)
+            if (next == null) {
+                currentCoroutineContext().ensureActive()
+                publish(key, ApprovalState(error = ApprovalError.AccessLost))
+                return false
+            }
             accept(key, next)
             return true
         } catch (cancel: CancellationException) {
@@ -201,9 +226,11 @@ class ApprovalModel(private val service: ApprovalService, private val scope: Cor
             accept(key, service.read(key.actionId), pendingError)
         } catch (cancel: CancellationException) {
             throw cancel
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
             currentCoroutineContext().ensureActive()
-            unavailable(key)
+            if (failure.isAuthorizationLostOrNotFound())
+                publish(key, ApprovalState(error = ApprovalError.AccessLost))
+            else if (states.value[key]?.error != ApprovalError.AccessLost) unavailable(key)
         }
     }
 

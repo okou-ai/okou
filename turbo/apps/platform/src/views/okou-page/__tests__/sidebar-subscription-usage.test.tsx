@@ -6,7 +6,11 @@ import { personalModelProvidersByTypeContract } from "@okouai/api-contracts/cont
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { mockedClerk } from "../../../__tests__/mock-auth.ts";
-import { click, setupPage } from "../../../__tests__/page-helper.ts";
+import {
+  click,
+  queryAllByRoleFast,
+  setupPage,
+} from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { mockNow } from "../../../lib/time.ts";
 import { action, billing, setBilling } from "./workspace-billing-fixtures.ts";
@@ -754,13 +758,22 @@ test("Exhausted overall Claude weekly quota clamps both 5-hour and model-scoped 
 });
 
 test("The single sidebar keeps the subscription ring beside the user and billing inside the account menu", async () => {
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
-    return respond(200, {
-      subscriptions: [
-        account("ChatGPT", { weekly: quota(82, 168), fiveHour: null }),
-      ],
-    });
-  });
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(
+    thirdPartySubscriptionsMainContract.list,
+    async ({ respond }) => {
+      if (!started.settled()) {
+        started.resolve();
+      }
+      await release.promise;
+      return respond(200, {
+        subscriptions: [
+          account("ChatGPT", { weekly: quota(82, 168), fiveHour: null }),
+        ],
+      });
+    },
+  );
   await setupPage({
     context,
     path: "/workflows?sb_type=devices",
@@ -771,7 +784,15 @@ test("The single sidebar keeps the subscription ring beside the user and billing
   });
   const user = await action("Robin");
   const footer = user.closest("footer");
-  expect(footer).toContainElement(await action(ordinary));
+  if (!footer) {
+    throw new Error("Expected sidebar footer");
+  }
+  await started.promise;
+  expect(queryAllByRoleFast("button", footer)).toStrictEqual([user]);
+
+  release.resolve();
+  const ring = await action(ordinary);
+  expect(queryAllByRoleFast("button", footer)).toStrictEqual([user, ring]);
   expect(footer).toHaveTextContent("Robin");
   expect(footer).not.toHaveTextContent(/pro|credit/iu);
   const { panel } = await preview(ordinary);

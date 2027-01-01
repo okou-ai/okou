@@ -56,15 +56,12 @@ if ! git merge-base --is-ancestor "$runner_tag_commit" "$TARGET_COMMIT"; then
   fail "Runner release ${runner_tag} is not reachable from ${TARGET_COMMIT}."
 fi
 
-# A rollback can replace either component first. Both must read live Runs.
-for policy in production api-runner; do
-  floor=$(git show "$policy_main:.github/rollback-floors/$policy") || fail "Cannot read the $policy rollback floor from main."
-  if [[ ! "$floor" =~ ^[0-9a-f]{40}$ ]] || [[ "$(git cat-file -t "$floor")" != commit ]]; then
-    fail "Invalid $policy rollback floor."
-  fi
-  git merge-base --is-ancestor "$floor" "$TARGET_COMMIT" || fail "API target predates the $policy rollback floor ($floor)."
-  git merge-base --is-ancestor "$floor" "$runner_tag_commit" || fail "Runner release ${runner_tag} predates the $policy rollback floor ($floor)."
-done
+floor=$(git show "$policy_main:.github/rollback-floors/production") || fail "Cannot read the production rollback floor from main."
+if [[ ! "$floor" =~ ^[0-9a-f]{40}$ ]] || [[ "$(git cat-file -t "$floor")" != commit ]]; then
+  fail "Invalid production rollback floor."
+fi
+git merge-base --is-ancestor "$floor" "$TARGET_COMMIT" || fail "API target predates the production rollback floor ($floor)."
+git merge-base --is-ancestor "$floor" "$runner_tag_commit" || fail "Runner release ${runner_tag} predates the production rollback floor ($floor)."
 
 runner_matrix=$("${script_dir}/../runner/runner-host-architecture-groups.sh" target-matrix)
 runner_group_count=$(jq -r 'length' <<<"$runner_matrix")

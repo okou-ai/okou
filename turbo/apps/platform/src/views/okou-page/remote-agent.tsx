@@ -28,6 +28,7 @@ import {
   ScrollArea,
   ScrollBar,
 } from "@okouai/ui";
+import type { Computed } from "ccstate";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import {
   Bot,
@@ -52,7 +53,11 @@ import {
 } from "../components/desktop-folder-picker.tsx";
 import { closeRemotePanel$ } from "../../signals/remote-desktop.ts";
 import { AgentStatus } from "./agent-status.tsx";
-import { agentConnectEverythingImg } from "./platform-assets.ts";
+import {
+  agentConnectEverythingImg,
+  agentSessionUnavailableImg,
+  deviceOfflineImg,
+} from "./platform-assets.ts";
 import { StandaloneSessionHeader } from "./standalone-session-header.tsx";
 
 type AgentSignals = typeof standaloneAgent;
@@ -645,9 +650,11 @@ function NewSessionFields({
   selected,
   deviceId,
   defaultName,
+  focusName = false,
 }: SetupProps & {
   readonly selected: Session["agent"] | null;
   readonly defaultName: string;
+  readonly focusName?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -661,6 +668,7 @@ function NewSessionFields({
         <Input
           name="name"
           placeholder={defaultName}
+          autoFocus={focusName}
           autoComplete="off"
           maxLength={32}
           pattern="(?!t[1-9][0-9bcdfghjkmnpqrstvwxyz]*$)[a-z][a-z0-9_\-]{0,31}"
@@ -730,7 +738,7 @@ export function SessionForm({
   const { t } = useTranslation();
   const draft = useGet(agentLauncher.draft$);
   const defaultName = useGet(agentLauncher.defaultName$);
-  const { agents, installation } = useGet(agentLauncher.view$);
+  const { agents, installation, failedStart } = useGet(agentLauncher.view$);
   const send = useSet(agentLauncher.action$);
   const installing = installation?.status === "pending";
   const selected =
@@ -762,13 +770,21 @@ export function SessionForm({
           selected={selected}
           deviceId={deviceId}
           defaultName={defaultName}
+          focusName={Boolean(draft?.focusName)}
         />
       </fieldset>
       {failed && (
         <p role="alert" className="text-sm text-destructive">
-          {t(($) => {
-            return $.localAgent.launchFailed;
-          })}
+          {failedStart?.reason === "alreadyExists" && failedStart.name
+            ? t(
+                ($) => {
+                  return $.localAgent.nameExists;
+                },
+                { name: failedStart.name },
+              )
+            : t(($) => {
+                return $.localAgent.launchFailed;
+              })}
         </p>
       )}
       <DialogFooter>
@@ -809,7 +825,14 @@ export function CheckAgents({
   panel,
   compact = false,
 }: {
-  readonly panel: Pick<AgentSignals, "checkAgents$" | "view$">;
+  readonly panel: Pick<AgentSignals, "checkAgents$"> & {
+    readonly view$: Computed<
+      Pick<
+        ReturnType<AgentSignals["view$"]["read"]>,
+        "checking" | "installation" | "canInstall"
+      >
+    >;
+  };
   readonly compact?: boolean;
 }) {
   const { t } = useTranslation();
@@ -977,37 +1000,190 @@ export function AgentChoices({ panel }: ChoicesProps) {
   );
 }
 
+function AgentUnavailableStatus({
+  panel,
+  showBack,
+}: {
+  readonly panel: AgentSignals;
+  readonly showBack: boolean;
+}) {
+  const { t } = useTranslation();
+  const { failedLaunch } = useGet(panel.view$);
+  const reconnect = useSet(panel.retry$);
+  const retryLaunch = useSet(panel.retryLaunch$);
+  const showSessions = useSet(panel.showSessions$);
+  const duplicate = failedLaunch?.reason === "alreadyExists";
+  return (
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 p-6 text-center text-sm">
+      <img
+        src={agentSessionUnavailableImg}
+        alt=""
+        role="presentation"
+        width={192}
+        height={128}
+        className="h-32 w-48 object-contain"
+      />
+      {duplicate ? (
+        <div className="grid max-w-sm gap-1.5">
+          <p role="status" className="font-medium text-foreground">
+            {t(
+              ($) => {
+                return $.localAgent.nameExists;
+              },
+              { name: failedLaunch.name },
+            )}
+          </p>
+          <p className="text-balance text-muted-foreground">
+            {t(($) => {
+              return $.localAgent.nameExistsHint;
+            })}
+          </p>
+        </div>
+      ) : (
+        <p
+          role="status"
+          className="max-w-sm text-balance text-muted-foreground"
+        >
+          {t(($) => {
+            return failedLaunch
+              ? $.localAgent.launchFailed
+              : $.localAgent.unavailable;
+          })}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        {failedLaunch ? (
+          <>
+            <Button
+              variant="neutral"
+              onClick={() => {
+                retryLaunch();
+              }}
+            >
+              {t(($) => {
+                return duplicate
+                  ? $.localAgent.chooseAnotherName
+                  : $.localAgent.editSession;
+              })}
+            </Button>
+            {showBack && (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  showSessions();
+                }}
+              >
+                {t(($) => {
+                  return $.localAgent.backToSessions;
+                })}
+              </Button>
+            )}
+          </>
+        ) : showBack ? (
+          <Button
+            variant="outline"
+            onClick={() => {
+              showSessions();
+            }}
+          >
+            {t(($) => {
+              return $.localAgent.backToSessions;
+            })}
+          </Button>
+        ) : (
+          <Button variant="outline" onClick={reconnect}>
+            {t(($) => {
+              return $.webTerminal.retry;
+            })}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function AgentPanelStatus({
+  panel,
+  showBack,
+}: {
+  readonly panel: AgentSignals;
+  readonly showBack: boolean;
+}) {
+  const { t } = useTranslation();
+  const { phase, agents } = useGet(panel.view$);
+  const create = useSet(panel.createSession$);
+  const reconnect = useSet(panel.retry$);
+  if (phase === "connecting" || phase === "pending") {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 p-6 text-center text-sm">
+        <p role="status" className="text-muted-foreground">
+          {t(($) => {
+            return $.webTerminal.connecting;
+          })}
+        </p>
+      </div>
+    );
+  }
+  if (phase === "empty") {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 p-6 text-center text-sm">
+        <p role="status" className="text-muted-foreground">
+          {t(($) => {
+            return agents.length ? $.localAgent.empty : $.localAgent.install;
+          })}
+        </p>
+        {agents.length ? (
+          <Button
+            variant="outline"
+            onClick={() => {
+              create();
+            }}
+          >
+            <Plus />
+            {t(($) => {
+              return $.localAgent.create;
+            })}
+          </Button>
+        ) : (
+          <CheckAgents panel={panel} />
+        )}
+      </div>
+    );
+  }
+  if (phase === "unavailable") {
+    return <AgentUnavailableStatus panel={panel} showBack={showBack} />;
+  }
+  return (
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 p-6 text-center text-sm">
+      <img
+        src={deviceOfflineImg}
+        alt=""
+        role="presentation"
+        width={192}
+        height={128}
+        className="h-32 w-48 object-contain"
+      />
+      <p role="status" className="max-w-sm text-balance text-muted-foreground">
+        {t(($) => {
+          return phase === "denied"
+            ? $.webTerminal.denied
+            : $.webTerminal.disconnected;
+        })}
+      </p>
+      <Button variant="outline" onClick={reconnect}>
+        {t(($) => {
+          return $.webTerminal.retry;
+        })}
+      </Button>
+    </div>
+  );
+}
+
 export function AgentPanel({ panel, deviceId }: AgentPanelProps) {
   const { t } = useTranslation();
   const { phase, agents, canInstall, sessions } = useGet(panel.view$);
   const mount = useSet(panel.mount$);
-  const create = useSet(panel.createSession$);
-  const reconnect = useSet(panel.retry$);
-  const connecting = phase === "connecting" || phase === "pending";
   const empty = phase === "empty";
-  const info = connecting
-    ? t(($) => {
-        return $.webTerminal.connecting;
-      })
-    : phase === "denied"
-      ? t(($) => {
-          return $.webTerminal.denied;
-        })
-      : phase === "disconnected"
-        ? t(($) => {
-            return $.webTerminal.disconnected;
-          })
-        : empty
-          ? agents.length
-            ? t(($) => {
-                return $.localAgent.empty;
-              })
-            : t(($) => {
-                return $.localAgent.install;
-              })
-          : t(($) => {
-              return $.localAgent.unavailable;
-            });
   return (
     <section className="flex min-h-0 flex-1 flex-col h-full">
       <div
@@ -1041,33 +1217,10 @@ export function AgentPanel({ panel, deviceId }: AgentPanelProps) {
         </ScrollArea.Root>
       ) : (
         phase !== "ready" && (
-          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 p-6 text-center text-sm">
-            <p role="status" className="text-muted-foreground">
-              {info}
-            </p>
-            {!connecting &&
-              (empty && agents.length ? (
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    create();
-                  }}
-                >
-                  <Plus />
-                  {t(($) => {
-                    return $.localAgent.create;
-                  })}
-                </Button>
-              ) : empty ? (
-                <CheckAgents panel={panel} />
-              ) : (
-                <Button variant="outline" onClick={reconnect}>
-                  {t(($) => {
-                    return $.webTerminal.retry;
-                  })}
-                </Button>
-              ))}
-          </div>
+          <AgentPanelStatus
+            panel={panel}
+            showBack={panel !== standaloneAgent}
+          />
         )
       )}
       <EndSessionDialog panel={panel} />

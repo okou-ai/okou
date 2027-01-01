@@ -30,6 +30,7 @@ const status = object({ name: string(), state: string() });
 const envelope = object({ type: string() });
 const named = object({ name: string() });
 export type AgentCatalog = Infer<typeof catalog>;
+export type AgentUnavailableReason = "alreadyExists";
 export type AgentAction =
   | { type: "install"; agent: Infer<typeof localAgent> }
   | { type: "list" }
@@ -59,13 +60,24 @@ function parseAgentEvent(data: unknown) {
   if (type === "stopped") {
     return { type } as const;
   }
+  if (type === "unavailable") {
+    const rawReason =
+      typeof data === "object" && data !== null && "reason" in data
+        ? data.reason
+        : undefined;
+    const reason: AgentUnavailableReason | undefined =
+      rawReason === "alreadyExists" ? rawReason : undefined;
+    return reason
+      ? ({ type: "unavailable", reason } as const)
+      : ({ type: "unavailable" } as const);
+  }
   const frame = parseTerminalEvent(data);
   switch (frame.type) {
     case "snapshot":
       return { ...frame, ...named.parse(data) };
     case "detached":
+      return { type: "detached" } as const;
     case "output":
-    case "unavailable":
     case "size":
       return frame;
     default:

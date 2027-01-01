@@ -1288,6 +1288,27 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
     }
 
     @Test
+    fun pickerKeepsConfirmedInvitationsWhenTheReadAfterRemovalFails() {
+        val invitation = WorkspaceInvitation("inv", "org-c", "Workspace C", "org:member")
+        val auth = memberAuth()
+        auth.pendingInvitationsList = listOf(invitation)
+        check(auth) { model, resources ->
+            runCurrent()
+            step { model.refreshWorkspaceChooser(model.state.generation) }
+            assertEquals(listOf(invitation), model.state.invitations)
+
+            auth.available = auth.available.filterNot { it.id == "org-a" }
+            auth.pendingInvitationsAction = { throw httpError(503) }
+            step { model.refreshWorkspaceChooser(model.state.generation) }
+
+            val picker = model.assertRetired(Stage.ChooseWorkspace)
+            assertTrue(resources.single().closed)
+            assertEquals(auth.available, picker.memberships)
+            assertEquals(listOf(invitation), picker.invitations)
+        }
+    }
+
+    @Test
     fun lateInvitationsAfterMembershipRemovalCannotReplaceAnotherAccount() {
         val invitations = gate()
         val auth = memberAuth()

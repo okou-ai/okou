@@ -368,11 +368,6 @@ export const deletedProjectIds$ = computed((get): ReadonlySet<string> => {
 export const syncProjects$ = command(({ get, set }, signal: AbortSignal) => {
   return set(get(projectState$).sync$, undefined, signal);
 });
-export const syncProjectsWithFrontier$ = command(
-  ({ get, set }, frontier: SyncFrontierStream, signal: AbortSignal) => {
-    return set(get(projectState$).sync$, frontier, signal);
-  },
-);
 export const hydrateProjectEventCache$ = command(
   ({ get, set }, signal: AbortSignal) => {
     return set(get(projectState$).hydrateCache$, signal);

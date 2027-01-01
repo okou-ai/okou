@@ -1,5 +1,4 @@
 import { useGet, useLastResolved, useSet } from "ccstate-react";
-import { Settings } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   Button,
@@ -20,9 +19,9 @@ import { detach, Reason } from "../../signals/utils.ts";
 import { AccountMenuSubscriptionsPanel } from "./sidebar-subscriptions.tsx";
 
 export function SidebarSubscriptionUsage({
-  onOpenSettings,
+  expanded = false,
 }: {
-  readonly onOpenSettings?: () => void;
+  readonly expanded?: boolean;
 }) {
   const { t } = useTranslation();
   const usage = useLastResolved(sidebarSubscriptionUsage$);
@@ -31,22 +30,7 @@ export function SidebarSubscriptionUsage({
   const openUsageDialog = useSet(openSidebarSubscriptionUsageDialog$);
   const viewSignal = useViewSignal();
   if (!usage || usage.rows.length === 0) {
-    return onOpenSettings ? (
-      <Button
-        className="shrink-0"
-        variant="quiet"
-        type="button"
-        size="icon-sm"
-        iconSize="md"
-        showTooltip
-        aria-label={t(($) => {
-          return $.settings.accountMenu.settings;
-        })}
-        onClick={onOpenSettings}
-      >
-        <Settings />
-      </Button>
-    ) : null;
+    return null;
   }
   const handleOpenUsage = () => {
     detach(openUsageDialog(viewSignal), Reason.DomCallback);
@@ -71,17 +55,21 @@ export function SidebarSubscriptionUsage({
             variant="quiet"
             size="icon"
             className={cn(
-              "relative size-11 shrink-0 p-1 text-muted-foreground",
+              "relative shrink-0 text-muted-foreground",
+              !expanded && "size-11 p-1",
               open && "bg-state-hover",
             )}
           />
         }
       >
-        <SubscriptionUsageRing rows={usage.rows} />
+        <SubscriptionUsageRing
+          rows={usage.rows}
+          size={expanded ? "sm" : "md"}
+        />
       </PopoverTrigger>
       <PopoverContent
         initialFocus={false}
-        side={onOpenSettings ? "top" : "right"}
+        side={expanded ? "top" : "right"}
         align="end"
         sideOffset={10}
         className="max-h-[var(--available-height)] w-[240px] overflow-y-auto p-1"

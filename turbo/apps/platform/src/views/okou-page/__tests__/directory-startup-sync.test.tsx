@@ -194,6 +194,7 @@ test("warm startup sends one sync frontier request with zero follow-up reads whe
     devices: 1,
   });
 
+  window.dispatchEvent(new Event("online"));
   context.mocks.ably.trigger("localAgentHostsChanged");
   context.mocks.ably.trigger(artifactChangedTopic);
   context.mocks.ably.trigger("connector:changed");

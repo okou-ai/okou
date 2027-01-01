@@ -703,9 +703,7 @@ export function AccountDropdown({
   };
 
   const subscriptionEntry = showSubscriptionEntry && (
-    <SidebarSubscriptionUsage
-      onOpenSettings={expanded ? handleOpenSettings : undefined}
-    />
+    <SidebarSubscriptionUsage expanded={expanded} />
   );
   return (
     <>

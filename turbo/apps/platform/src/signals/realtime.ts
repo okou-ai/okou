@@ -5,7 +5,7 @@ import {
   sessionOutputChannelName,
 } from "@okouai/api-contracts/validators/realtime";
 import { serviceStatusChannel } from "@okouai/api-contracts/validators/service-status";
-import type { ChannelStateChange, InboundMessage, RealtimeChannel } from "ably";
+import type { InboundMessage, RealtimeChannel } from "ably";
 import { command, computed, state, type Command } from "ccstate";
 import {
   createAblyAuthCallback,
@@ -46,10 +46,6 @@ interface RealtimeMessage {
   readonly name: string | null;
 }
 
-interface RealtimeSubscribeOptions {
-  readonly onSubscribed?: () => void;
-}
-
 export type RealtimeInvalidationCommands = readonly [
   Command<void, []>,
   ...Command<void, []>[],
@@ -59,14 +55,12 @@ interface SetAblyLoopArgs {
   readonly scope: RealtimeChannelScope;
   readonly topic: string;
   readonly loopCommand$: Command<Promise<boolean> | boolean, [AbortSignal]>;
-  readonly options?: RealtimeSubscribeOptions;
 }
 
 interface SetAblyInvalidationLoopArgs {
   readonly scope: RealtimeChannelScope;
   readonly topic: string;
   readonly invalidations: RealtimeInvalidationCommands;
-  readonly options?: RealtimeSubscribeOptions;
 }
 
 interface SetAblyPayloadLoopArgs {
@@ -120,27 +114,6 @@ function resolveScopeChannel(
   }
   return ably.channels.get(
     sessionOutputChannelName(identity.userId, identity.orgId, topic),
-  );
-}
-
-/** Reconcile after an Ably recovery gap (>2m disconnect where resumed=false). */
-function onChannelGap(
-  channel: RealtimeChannel,
-  onGap: () => void,
-  signal: AbortSignal,
-): void {
-  const onState = (change: ChannelStateChange) => {
-    if (change.current === "attached" && !change.resumed) {
-      onGap();
-    }
-  };
-  channel.on(onState);
-  signal.addEventListener(
-    "abort",
-    () => {
-      channel.off(onState);
-    },
-    { once: true },
   );
 }
 
@@ -248,22 +221,6 @@ function setupForegroundPresence(
   const onVisibility = () => {
     sync(document.visibilityState === "visible");
   };
-  const onAttached = (change: ChannelStateChange) => {
-    if (
-      change.current === "attached" &&
-      document.visibilityState === "visible"
-    ) {
-      sync(true);
-    }
-  };
-  channel.on(onAttached);
-  signal.addEventListener(
-    "abort",
-    () => {
-      channel.off(onAttached);
-    },
-    { once: true },
-  );
   document.addEventListener("visibilitychange", onVisibility, { signal });
   window.addEventListener("pageshow", onVisibility, { signal });
   window.addEventListener(
@@ -390,7 +347,7 @@ const realtimeSession$ = command(
 export const waitAblyInvalidationLoopUntil$ = command(
   async (
     { set },
-    { scope, topic, invalidations, options }: SetAblyInvalidationLoopArgs,
+    { scope, topic, invalidations }: SetAblyInvalidationLoopArgs,
     parent: AbortSignal,
   ): Promise<void> => {
     const session = await set(realtimeSession$, parent);
@@ -406,8 +363,6 @@ export const waitAblyInvalidationLoopUntil$ = command(
       }
     };
     await subscribeTopic(channel, topic, invalidate, signal);
-    onChannelGap(channel, invalidate, signal);
-    options?.onSubscribed?.();
     await createDeferredPromise<void>(signal).promise;
   },
 );
@@ -415,7 +370,7 @@ export const waitAblyInvalidationLoopUntil$ = command(
 const runAblyLoop$ = command(
   async (
     { set },
-    { scope, topic, loopCommand$, options }: SetAblyLoopArgs,
+    { scope, topic, loopCommand$ }: SetAblyLoopArgs,
     parent: AbortSignal,
   ): Promise<void> => {
     const session = await set(realtimeSession$, parent);
@@ -430,8 +385,6 @@ const runAblyLoop$ = command(
       }
     };
     const unsubscribe = await subscribeTopic(channel, topic, poke, signal);
-    onChannelGap(channel, poke, signal);
-    options?.onSubscribed?.();
 
     while (!signal.aborted) {
       await next.promise;
@@ -565,12 +518,10 @@ const subscribePresence$ = command(
       signal.throwIfAborted();
     }
     await read();
-    signal.throwIfAborted();
-    onChannelGap(channel, refresh, signal);
   },
 );
 
-/** Observe one client's initial membership, changes and recovery until abort. */
+/** Observe one client's initial membership and changes until abort. */
 export const setAblyPresenceLoop$ = command(
   ({ set }, args: SetAblyPresenceLoopArgs, signal: AbortSignal) => {
     detach(
