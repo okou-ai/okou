@@ -201,7 +201,6 @@ pub(super) async fn read_manifest(
 pub struct Requests {
     pub copy: Vec<usize>,
     pub compare: Vec<usize>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reuse: Vec<usize>,
 }
 
@@ -260,12 +259,8 @@ impl Requests {
         Ok(requests)
     }
 
-    pub fn after_comparison(
-        self,
-        previous: &[Plan],
-        reuse_enabled: bool,
-    ) -> files::Result<Vec<Plan>> {
-        let checked = self.decisions(previous.len(), reuse_enabled)?;
+    pub fn after_comparison(self, previous: &[Plan]) -> files::Result<Vec<Plan>> {
+        let checked = self.decisions(previous.len())?;
         if checked
             .iter()
             .zip(previous)
@@ -276,10 +271,7 @@ impl Requests {
         Ok(checked)
     }
 
-    pub fn decisions(self, count: usize, reuse_enabled: bool) -> files::Result<Vec<Plan>> {
-        if !reuse_enabled && !self.reuse.is_empty() {
-            return Err(Error::BadRequest("Unexpected reuse request"));
-        }
+    pub fn decisions(self, count: usize) -> files::Result<Vec<Plan>> {
         let mut decisions = vec![Plan::Skip; count];
         for (indices, plan) in [
             (self.copy, Plan::Copy),

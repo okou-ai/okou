@@ -26,8 +26,7 @@ use super::block;
 #[cfg(test)]
 use super::block::MAX_BYTES;
 use super::{
-    BLAKE3, Error, FileVersion, Native, Offer, REUSE, TransferError, delta, native, stream,
-    verify_version,
+    Error, FileVersion, Native, Offer, TransferError, delta, native, stream, verify_version,
 };
 use crate::activity_log::{PipeActivityRecord, append_activity_record, now_iso8601};
 use crate::node::{
@@ -565,17 +564,14 @@ impl Endpoint {
         self,
         io: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
         caches: Option<&Caches>,
-        reuse_enabled: bool,
     ) -> Result<Stats, TransferError> {
         // Count the actual upgraded stream, including digests and receipts in both directions.
         let (mut read, mut written) = (0_u64, 0_u64);
         let io = InspectReader::new(io, |data| read += data.len() as u64);
         let io = InspectWriter::new(io, |data| written += data.len() as u64);
         let mut stats = match self {
-            Self::Send(path) => send::tree(io, path, reuse_enabled).await,
-            Self::Receive(root) => {
-                receive::tree(io, *root, caches, PER_TRANSFER_DIRECTORIES, reuse_enabled).await
-            }
+            Self::Send(path) => send::tree(io, path).await,
+            Self::Receive(root) => receive::tree(io, *root, caches, PER_TRANSFER_DIRECTORIES).await,
         }?;
         stats.control_bytes = read + written - stats.payload_bytes;
         Ok(stats)
@@ -618,7 +614,6 @@ impl Drop for Activity {
 pub(super) async fn accept(
     host: Native<'_>,
     open: Open,
-    peer_reuse: bool,
     upgrade: UpgradeSlot,
     on_upgrade: hyper::upgrade::OnUpgrade,
 ) -> files::Result<Response> {
@@ -648,9 +643,8 @@ pub(super) async fn accept(
         Direction::Upload => Endpoint::receiver(path).await?,
         Direction::Download => Endpoint::Send(path),
     };
-    let reuse = peer_reuse;
     upgrade.arm(on_upgrade, move |io| async move {
-        let result = endpoint.transfer(io, activity.caches.as_ref(), reuse).await;
+        let result = endpoint.transfer(io, activity.caches.as_ref()).await;
         // The receiver already invalidated caches before returning its result.
         activity.caches = None;
         if let Ok(stats) = &result {
@@ -660,27 +654,20 @@ pub(super) async fn accept(
         drop(activity);
         result.map(|_| ()).map_err(io::Error::other)
     });
-    let headers: &[(hyper::header::HeaderName, hyper::header::HeaderValue)] =
-        if reuse { &[(REUSE, BLAKE3)] } else { &[] };
-    Ok(http::upgrade_response(PROTOCOL, headers))
+    Ok(http::upgrade_response(PROTOCOL))
 }
 
 fn request(
     direction: Direction,
     remote: &str,
-    offer_reuse: bool,
 ) -> Result<hyper::Request<Full<Bytes>>, TransferError> {
     let path = files::target_address(remote.to_owned())?;
     let body = serde_json::to_vec(&Open { direction, path }).map_err(io::Error::other)?;
-    let mut builder = hyper::Request::post(ROUTE)
+    Ok(hyper::Request::post(ROUTE)
         .header("Host", "node")
         .header("Connection", "Upgrade")
         .header("Upgrade", PROTOCOL)
-        .header("Content-Type", "application/json");
-    if offer_reuse {
-        builder = builder.header(REUSE, BLAKE3);
-    }
-    Ok(builder
+        .header("Content-Type", "application/json")
         .body(Full::new(Bytes::from(body)))
         .map_err(io::Error::other)?)
 }
@@ -688,7 +675,6 @@ fn request(
 async fn run(
     response: hyper::Response<hyper::body::Incoming>,
     local: Endpoint,
-    offer_reuse: bool,
 ) -> Result<Stats, TransferError> {
     let status = response.status();
     if status != StatusCode::SWITCHING_PROTOCOLS || !http::has_upgrade(response.headers(), PROTOCOL)
@@ -703,21 +689,12 @@ async fn run(
             String::from_utf8_lossy(&body)
         )));
     }
-    let reuse = match response.headers().get(REUSE) {
-        None => false,
-        Some(value) if value == BLAKE3 && offer_reuse => true,
-        _ => {
-            return Err(TransferError::Rejected(
-                "Invalid tree reuse negotiation".into(),
-            ));
-        }
-    };
     let io = TokioIo::new(
         hyper::upgrade::on(response)
             .await
             .map_err(io::Error::other)?,
     );
-    local.transfer(io, None, reuse).await
+    local.transfer(io, None).await
 }
 
 impl IrohSession {
@@ -730,9 +707,9 @@ impl IrohSession {
     ) -> Result<Stats, TransferError> {
         let local = Endpoint::local(direction, local).await?;
         let response = self
-            .request(SCOPE_FS, request(direction, remote, true)?)
+            .request(SCOPE_FS, request(direction, remote)?)
             .await
             .map_err(TransferError::Rejected)?;
-        run(response, local, true).await
+        run(response, local).await
     }
 }

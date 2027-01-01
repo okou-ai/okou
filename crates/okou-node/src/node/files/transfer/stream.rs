@@ -3,8 +3,6 @@ use std::io;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-#[cfg(not(target_os = "android"))]
-use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 #[cfg(not(target_os = "android"))]
@@ -91,15 +89,15 @@ pub(super) async fn digest(
     file: &mut tokio::fs::File,
     mut left: u64,
 ) -> Result<[u8; 32], TransferError> {
-    let mut hash = Sha256::new();
+    let mut hash = blake3::Hasher::new();
     let mut buf = vec![0; left.min(BUFFER as u64) as usize];
     while left != 0 {
         let (chunk, _) = buf.split_at_mut(left.min(BUFFER as u64) as usize);
         file.read_exact(chunk).await?;
-        hash.update(&*chunk);
+        hash.update(chunk);
         left -= chunk.len() as u64;
     }
-    Ok(hash.finalize().into())
+    Ok(*hash.finalize().as_bytes())
 }
 
 // Only the sender reveals a digest. Both endpoints can scan while the other

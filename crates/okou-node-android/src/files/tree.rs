@@ -7,7 +7,7 @@ use okou_node::node::{
     files::{
         self, Error,
         transfer::{
-            self, BLAKE3, REUSE, TransferError,
+            self, TransferError,
             wire::{self, Direction},
         },
     },
@@ -15,7 +15,6 @@ use okou_node::node::{
     http::{self, Request, Response, UpgradeSlot},
 };
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::io;
 
 fn changed() -> Error {
@@ -48,7 +47,6 @@ impl<T: Operation> Saf<T> {
     }
 
     pub(super) async fn tree(self, req: Request, slot: UpgradeSlot) -> Response {
-        let reuse = req.headers().get(REUSE) == Some(&BLAKE3);
         let (request, on_upgrade) = match transfer::open(req).await {
             Ok(value) => value,
             Err(response) => return *response,
@@ -60,30 +58,29 @@ impl<T: Operation> Saf<T> {
         }
         slot.arm(on_upgrade, move |mut io| async move {
             let result = if upload {
-                let result = self.receive(&mut io, reuse).await;
+                let result = self.receive(&mut io).await;
                 if let Err(error) = &result {
                     let failed = json!({"code":"transfer_failed","message":error.to_string(),"partial":true});
                     let _ = frame::write_json(&mut io, &wire::Receipt::Failure { failed }).await;
                 }
                 result
             } else {
-                self.send(&mut io, reuse).await
+                self.send(&mut io).await
             };
             result.map_err(io::Error::other)
         });
-        let headers: &[_] = if reuse { &[(REUSE, BLAKE3)] } else { &[] };
-        http::upgrade_response(wire::PROTOCOL, headers)
+        http::upgrade_response(wire::PROTOCOL)
     }
 
     async fn digest(&self, index: usize, size: u64) -> Result<[u8; 32], TransferError> {
         Ok(self
             .call(move |file| {
-                let mut hash = Sha256::new();
+                let mut hash = blake3::Hasher::new();
                 read_file(file, index, size, |bytes| {
                     hash.update(bytes);
                     Ok(())
                 })?;
-                Ok(hash.finalize().into())
+                Ok(*hash.finalize().as_bytes())
             })
             .await?)
     }

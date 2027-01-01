@@ -264,11 +264,7 @@ impl<T: Operation> Saf<T> {
         }
     }
 
-    async fn prepare(
-        &self,
-        frames: Vec<Vec<Entry>>,
-        reuse: bool,
-    ) -> Result<Vec<Target>, TransferError> {
+    async fn prepare(&self, frames: Vec<Vec<Entry>>) -> Result<Vec<Target>, TransferError> {
         let mut files = Vec::new();
         for entries in frames {
             for entry in &entries {
@@ -293,7 +289,7 @@ impl<T: Operation> Saf<T> {
                         index: files.len(),
                         size: offer.stamp.size,
                         existing,
-                        plan: Plan::for_file(offer.stamp, existing, reuse),
+                        plan: Plan::for_file(offer.stamp, existing),
                     });
                 }
             }
@@ -307,7 +303,6 @@ impl<T: Operation> Saf<T> {
     pub(super) async fn receive(
         &self,
         io: &mut (impl AsyncRead + AsyncWrite + Unpin),
-        reuse: bool,
     ) -> Result<(), TransferError> {
         let mut manifest = wire::ManifestDecoder::new()?;
         let mut decoder = wire::Decoder::default();
@@ -316,7 +311,7 @@ impl<T: Operation> Saf<T> {
         loop {
             let frames = manifest.window(io, &mut depth).await?;
             // The sender waits for decisions. Cancel a blocked SAF lookup if it leaves.
-            let mut files = wire::scan_while_connected(io, self.prepare(frames, reuse)).await?;
+            let mut files = wire::scan_while_connected(io, self.prepare(frames)).await?;
             let requests = decisions(&files)?;
             frame::write_json(io, &requests).await?;
             if !requests.compare.is_empty() {
@@ -330,7 +325,7 @@ impl<T: Operation> Saf<T> {
                     let item = files.get_mut(index).ok_or_else(unavailable)?;
                     let digest =
                         wire::scan_while_connected(io, self.digest(index, item.size)).await?;
-                    item.plan = Plan::after_comparison(item.size, Some(digest), expected, reuse);
+                    item.plan = Plan::after_comparison(item.size, Some(digest), expected);
                 }
                 frame::write_json(io, &decisions(&files)?).await?;
             }

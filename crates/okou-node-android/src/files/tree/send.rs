@@ -59,7 +59,6 @@ impl<T: Operation> Saf<T> {
     pub(super) async fn send(
         &self,
         io: &mut (impl AsyncRead + AsyncWrite + Unpin),
-        reuse: bool,
     ) -> Result<(), TransferError> {
         loop {
             // Each provider page is one short manifest frame. Waiting for the requests
@@ -93,7 +92,7 @@ impl<T: Operation> Saf<T> {
                     _ => None,
                 })
                 .collect();
-            let mut decisions = requests.decisions(stamps.len(), reuse)?;
+            let mut decisions = requests.decisions(stamps.len())?;
             let mut hashes = Vec::new();
             for (index, (stamp, plan)) in stamps.iter().zip(&decisions).enumerate() {
                 if plan.needs_digest(*stamp)? {
@@ -107,7 +106,7 @@ impl<T: Operation> Saf<T> {
                 io.flush().await?;
                 decisions = wire::read_requests(io)
                     .await?
-                    .after_comparison(&decisions, reuse)?;
+                    .after_comparison(&decisions)?;
             }
 
             // A provider window holds one bounded batch or one large stream.

@@ -810,15 +810,10 @@ impl Target {
         dest: Destination,
         parent: FileParent,
         offer: Offer,
-        allow_reuse: bool,
         batch: &mut Prepared,
     ) -> files::Result<()> {
         let dest = dest.regular_file()?;
-        let decision = Plan::for_file(
-            offer.stamp,
-            dest.existing.as_ref().map(ExistingFile::from),
-            allow_reuse,
-        );
+        let decision = Plan::for_file(offer.stamp, dest.existing.as_ref().map(ExistingFile::from));
         let index = batch.file_count;
         if decision == Plan::Skip {
             offer.validate()?;
@@ -1193,7 +1188,6 @@ impl Tree {
         batch: &mut Prepared,
         open_dirs: &AtomicUsize,
         directory_limit: usize,
-        allow_reuse: bool,
         cancelled: &CancellationToken,
     ) -> files::Result<()> {
         for entry in frame {
@@ -1371,7 +1365,7 @@ impl Tree {
                 Entry::File(name, offer) => {
                     if let Some(root) = self.take_root(&name)? {
                         let parent = FileParent::RootParent(root.entry.directory.clone());
-                        Target::root_file_in(root.entry, parent, offer, allow_reuse, batch)?;
+                        Target::root_file_in(root.entry, parent, offer, batch)?;
                         continue;
                     }
                     let entry_bytes = self.validate_child_name(&name)?;
@@ -1402,7 +1396,6 @@ impl Tree {
                                     let decision = Plan::for_file(
                                         offer.stamp,
                                         Some(ExistingFile::from(&meta)),
-                                        allow_reuse,
                                     );
                                     if decision == Plan::Skip {
                                         offer.validate()?;
@@ -1525,7 +1518,6 @@ struct ReceiveContext<'a> {
     caches: Option<&'a super::Caches>,
     directory_limit: usize,
     open_dirs: &'a Arc<AtomicUsize>,
-    allow_reuse: bool,
 }
 
 #[derive(Default)]
@@ -2252,7 +2244,7 @@ impl Prepared {
                 let local =
                     stream::scan_while_connected(io, stream::destination_digest(path, existing))
                         .await?;
-                *decision = Plan::after_comparison(size, local, hash, ctx.allow_reuse);
+                *decision = Plan::after_comparison(size, local, hash);
             }
             frame::write_json(io, &self.requests()?).await?;
         }
@@ -2945,7 +2937,6 @@ async fn receive(
     root: Target,
     caches: Option<&super::Caches>,
     directory_limit: usize,
-    allow_reuse: bool,
 ) -> Result<Stats, TransferError> {
     let mut tree = Tree {
         root: Some(root),
@@ -2958,7 +2949,6 @@ async fn receive(
         caches,
         directory_limit,
         open_dirs: &open_dirs,
-        allow_reuse,
     };
     let mut stats = Stats::default();
     let mut scratch = ReceiveScratch::default();
@@ -2981,14 +2971,7 @@ async fn receive(
         let prepare_limit = prepare_lease.dir_limit;
         (tree, prepared) = native::run_change(move |cancelled| {
             for frame in frames {
-                tree.prepare(
-                    frame,
-                    &mut prepared,
-                    &open,
-                    prepare_limit,
-                    allow_reuse,
-                    cancelled,
-                )?;
+                tree.prepare(frame, &mut prepared, &open, prepare_limit, cancelled)?;
             }
             tree.verify_open_locations()?;
             tree.release_scan_handles();
@@ -3015,9 +2998,8 @@ pub(super) async fn tree(
     root: Target,
     caches: Option<&super::Caches>,
     directory_limit: usize,
-    reuse_enabled: bool,
 ) -> Result<Stats, TransferError> {
-    let result = receive(&mut io, root, caches, directory_limit, reuse_enabled).await;
+    let result = receive(&mut io, root, caches, directory_limit).await;
     if let Err(error) = &result {
         if let Some(caches) = caches.cloned() {
             tokio::task::spawn_blocking(move || caches.invalidate())
@@ -3286,7 +3268,7 @@ mod tests {
             ..Stamp::from(&old)
         };
         assert_eq!(
-            Plan::for_file(source, Some(ExistingFile::from(&old)), true),
+            Plan::for_file(source, Some(ExistingFile::from(&old))),
             Plan::Reuse
         );
         let readable = fs::File::open(&first).is_ok();
