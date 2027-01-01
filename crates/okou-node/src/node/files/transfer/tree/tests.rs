@@ -3243,9 +3243,13 @@ async fn tree_reuse_sender_rejects_ineligible_signatures_and_propagates_failure_
             .await
             .unwrap();
             if let Some(raw) = sig_bytes {
-                delta::write_signature_frame(&mut peer, &raw, &mut None)
-                    .await
-                    .unwrap();
+                delta::write_signature_frame(
+                    &mut peer,
+                    raw,
+                    &mut delta::SignatureEncoder::default(),
+                )
+                .await
+                .unwrap();
             } else {
                 let failed = Error::PreconditionFailed(Conflict::VersionMismatch)
                     .details()
@@ -4690,9 +4694,13 @@ async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
                     | Case::RejectCommitAndChangeSource
                     | Case::CommittedBeforeSignature
             ) {
-                delta::write_signature_frame(&mut peer, &raw, &mut None)
-                    .await
-                    .unwrap();
+                delta::write_signature_frame(
+                    &mut peer,
+                    raw.clone(),
+                    &mut delta::SignatureEncoder::default(),
+                )
+                .await
+                .unwrap();
             }
             let err = match case {
                 Case::MalformedReceipt => {
@@ -4806,8 +4814,8 @@ async fn packed_reuse_rejection_interrupts_a_blocked_payload() {
         let mut raw_sig = Vec::new();
         delta::Signature::missing().encode_into(&mut raw_sig);
         delta::Signature::missing().encode_into(&mut raw_sig);
-        let mut comp = None;
-        delta::write_signature_frame(&mut peer, &raw_sig, &mut comp)
+        let mut encoder = delta::SignatureEncoder::default();
+        delta::write_signature_frame(&mut peer, raw_sig, &mut encoder)
             .await
             .unwrap();
         assert_eq!(peer.read_u32().await.unwrap() as usize, 2 * (SIZE + 1));

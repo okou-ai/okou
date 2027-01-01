@@ -824,7 +824,7 @@ pub(super) struct HostUpload {
 pub(crate) struct Upload {
     host: Option<HostUpload>,
     stage: StagedFile,
-    file: tokio::fs::File,
+    file: Option<tokio::fs::File>,
     mode: WriteMode,
     path: PathBuf,
     written: u64,
@@ -1052,7 +1052,6 @@ pub(super) fn probe_creation_mask(
     Ok(StagedFile::probe_creation_mask(directory, requested)?)
 }
 
-pub(super) type BufferedFile = (Destination, FileAttributes, Bytes);
 pub(super) type TouchFile = (Destination, std::time::SystemTime);
 
 pub(super) fn touch_group(
@@ -1066,19 +1065,21 @@ pub(super) fn touch_group(
 }
 
 pub(super) fn publish_buffered(
-    (dest, attrs, bytes): BufferedFile,
+    dest: Destination,
+    attrs: FileAttributes,
+    bytes: &[u8],
     creation_mask: Option<Mode>,
     cancelled: &CancellationToken,
 ) -> Result<()> {
     check_active(cancelled)?;
     #[cfg(target_os = "linux")]
     if dest.existing.is_none()
-        && let Some(file) = dest.stage_unnamed(&bytes, &attrs)?
+        && let Some(file) = dest.stage_unnamed(bytes, &attrs)?
         && dest.link_unnamed(file, cancelled)?
     {
         return Ok(());
     }
-    dest.publish_named(&bytes, attrs, creation_mask, cancelled)
+    dest.publish_named(bytes, attrs, creation_mask, cancelled)
 }
 
 impl Upload {
@@ -1092,7 +1093,7 @@ impl Upload {
         Ok(Self {
             host,
             stage,
-            file: tokio::fs::File::from_std(file),
+            file: Some(tokio::fs::File::from_std(file)),
             mode,
             path,
             written: 0,
@@ -1100,9 +1101,29 @@ impl Upload {
     }
 
     pub(super) async fn write(&mut self, chunk: &[u8]) -> Result<()> {
-        self.file.write_all(chunk).await?;
+        let file = self
+            .file
+            .as_mut()
+            .ok_or_else(|| Error::Internal("Upload file handle unavailable".into()))?;
+        file.write_all(chunk).await?;
         self.written += chunk.len() as u64;
         Ok(())
+    }
+
+    /// Temporarily hand out the underlying `std::fs::File` for double-buffered
+    /// blocking writes while `Upload` keeps ownership of `StagedFile` cleanup.
+    pub(super) async fn take_std_file(&mut self) -> Result<fs::File> {
+        let mut file = self
+            .file
+            .take()
+            .ok_or_else(|| Error::Internal("Upload file handle unavailable".into()))?;
+        file.flush().await?;
+        Ok(file.into_std().await)
+    }
+
+    pub(super) fn restore_std_file(&mut self, file: fs::File, written: u64) {
+        self.file = Some(tokio::fs::File::from_std(file));
+        self.written += written;
     }
 
     pub(super) async fn finish(
@@ -1110,9 +1131,13 @@ impl Upload {
         attributes: Option<FileAttributes>,
     ) -> Result<Option<String>> {
         let sync = attributes.is_none();
+        let mut file = self
+            .file
+            .take()
+            .ok_or_else(|| Error::Internal("Upload file handle unavailable".into()))?;
         // Tokio may defer the final write error until flush.
-        self.file.flush().await?;
-        let file = self.file.into_std().await;
+        file.flush().await?;
+        let file = file.into_std().await;
         run_change(move |cancelled| {
             let parent = (self.stage.directory.dev, self.stage.directory.ino);
             let version = self
@@ -1146,8 +1171,12 @@ impl Upload {
         target_dir: Arc<WriteDirectory>,
         attributes: FileAttributes,
     ) -> Result<()> {
-        self.file.flush().await?;
-        let file = self.file.into_std().await;
+        let mut file = self
+            .file
+            .take()
+            .ok_or_else(|| Error::Internal("Upload file handle unavailable".into()))?;
+        file.flush().await?;
+        let file = file.into_std().await;
         run_change(move |cancelled| {
             self.stage
                 .publish_into(&target_dir, &file, &self.path, attributes, cancelled)
@@ -1635,6 +1664,8 @@ mod tests {
         // Model a 0222 umask without changing the mask of concurrent tests.
         upload
             .file
+            .as_ref()
+            .unwrap()
             .set_permissions(fs::Permissions::from_mode(0o400))
             .await
             .unwrap();
@@ -1784,11 +1815,13 @@ mod tests {
             .stage(None)
             .await
             .unwrap();
-        stage.file = tokio::fs::OpenOptions::new()
-            .write(true)
-            .open("/dev/full")
-            .await
-            .unwrap();
+        stage.file = Some(
+            tokio::fs::OpenOptions::new()
+                .write(true)
+                .open("/dev/full")
+                .await
+                .unwrap(),
+        );
         let result = async {
             stage.write(b"data").await?;
             stage
@@ -1814,7 +1847,7 @@ mod tests {
             .await
             .unwrap();
         upload.append(Bytes::from_static(b"new")).await.unwrap();
-        upload.file.flush().await.unwrap();
+        upload.file.as_mut().unwrap().flush().await.unwrap();
 
         // The write succeeded. O_PATH still names the stage but fsync fails with EBADF.
         let stage = fs::OpenOptions::new()
@@ -1822,7 +1855,7 @@ mod tests {
             .custom_flags(libc::O_PATH)
             .open(dir.path().join(&upload.stage.name))
             .unwrap();
-        upload.file = tokio::fs::File::from_std(stage);
+        upload.file = Some(tokio::fs::File::from_std(stage));
         assert!(matches!(upload.commit().await, Err(Error::Internal(_))));
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
     }
@@ -1868,9 +1901,11 @@ mod tests {
             .await
             .unwrap();
         // A read-only handle makes the OS fail the last asynchronous write.
-        upload.file = tokio::fs::File::open(dir.path().join(&upload.stage.name))
-            .await
-            .unwrap();
+        upload.file = Some(
+            tokio::fs::File::open(dir.path().join(&upload.stage.name))
+                .await
+                .unwrap(),
+        );
         let save = async {
             upload.append(Bytes::from_static(b"new")).await?;
             upload.commit().await
@@ -2007,13 +2042,15 @@ mod tests {
         ));
     }
 
+    type TestBufferedFile = (Destination, FileAttributes, Bytes);
+
     fn publish_group(
-        files: impl IntoIterator<Item = BufferedFile>,
+        files: impl IntoIterator<Item = TestBufferedFile>,
         creation_mask: Option<Mode>,
         cancelled: &CancellationToken,
     ) -> Result<()> {
-        for item in files {
-            publish_buffered(item, creation_mask, cancelled)?;
+        for (dest, attrs, bytes) in files {
+            publish_buffered(dest, attrs, &bytes, creation_mask, cancelled)?;
         }
         Ok(())
     }
@@ -2186,13 +2223,13 @@ mod tests {
     #[test]
     fn publish_group_honors_cancellation_without_partial_writes_or_leaked_stages() {
         struct CancelAfterFirst {
-            items: std::vec::IntoIter<BufferedFile>,
+            items: std::vec::IntoIter<TestBufferedFile>,
             cancelled: CancellationToken,
             yielded: usize,
         }
 
         impl Iterator for CancelAfterFirst {
-            type Item = BufferedFile;
+            type Item = TestBufferedFile;
 
             fn next(&mut self) -> Option<Self::Item> {
                 if self.yielded == 1 {
@@ -2236,14 +2273,12 @@ mod tests {
         let precancelled = CancellationToken::new();
         precancelled.cancel();
         let err = publish_buffered(
-            (
-                Destination::inspect_in(existing.clone(), wd.clone()).unwrap(),
-                FileAttributes {
-                    modified,
-                    mode: Mode::from_raw_mode(0o644),
-                },
-                Bytes::from_static(b"never-published"),
-            ),
+            Destination::inspect_in(existing.clone(), wd.clone()).unwrap(),
+            FileAttributes {
+                modified,
+                mode: Mode::from_raw_mode(0o644),
+            },
+            b"never-published",
             None,
             &precancelled,
         )
@@ -2289,14 +2324,12 @@ mod tests {
         let d1 = Destination::inspect_in(target1.clone(), wd1).unwrap();
         fs::set_permissions(&target1, fs::Permissions::from_mode(0o444)).unwrap();
         let err = publish_buffered(
-            (
-                d1,
-                FileAttributes {
-                    modified,
-                    mode: Mode::from_raw_mode(0o644),
-                },
-                Bytes::from_static(b"overwrite"),
-            ),
+            d1,
+            FileAttributes {
+                modified,
+                mode: Mode::from_raw_mode(0o644),
+            },
+            b"overwrite",
             None,
             &cancelled,
         )
@@ -2319,14 +2352,12 @@ mod tests {
         let d2 = Destination::inspect_in(target2.clone(), wd2).unwrap();
         fs::remove_file(&target2).unwrap();
         let err = publish_buffered(
-            (
-                d2,
-                FileAttributes {
-                    modified,
-                    mode: Mode::from_raw_mode(0o644),
-                },
-                Bytes::from_static(b"overwrite"),
-            ),
+            d2,
+            FileAttributes {
+                modified,
+                mode: Mode::from_raw_mode(0o644),
+            },
+            b"overwrite",
             None,
             &cancelled,
         )
@@ -2348,14 +2379,12 @@ mod tests {
         let d3 = Destination::inspect_in(target3.clone(), wd3).unwrap();
         fs::rename(&sub3, &moved).unwrap();
         let err = publish_buffered(
-            (
-                d3,
-                FileAttributes {
-                    modified,
-                    mode: Mode::from_raw_mode(0o644),
-                },
-                Bytes::from_static(b"overwrite"),
-            ),
+            d3,
+            FileAttributes {
+                modified,
+                mode: Mode::from_raw_mode(0o644),
+            },
+            b"overwrite",
             None,
             &cancelled,
         )
@@ -2375,14 +2404,12 @@ mod tests {
         fs::rename(&sub4, &moved4).unwrap();
         fs::create_dir(&sub4).unwrap();
         let err = publish_buffered(
-            (
-                d4,
-                FileAttributes {
-                    modified,
-                    mode: Mode::from_raw_mode(0o644),
-                },
-                Bytes::from_static(b"overwrite"),
-            ),
+            d4,
+            FileAttributes {
+                modified,
+                mode: Mode::from_raw_mode(0o644),
+            },
+            b"overwrite",
             None,
             &cancelled,
         )

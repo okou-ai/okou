@@ -1131,13 +1131,15 @@ Zstandard frame. Send a tail below 4 KiB as raw bytes without a prefix.
 Count length prefixes as control bytes.
 
 Reject zero or oversized lengths. Bound decoding by the logical length
-and require that many output bytes. Write each chunk to the unpublished
-stage before reading the next. A bad or incomplete chunk aborts the stage.
-The sender verifies the source and commits once per tree batch.
+and require that many output bytes. Stage at most two chunks in flight so the
+receiver can overlap reading and decompressing chunk `i+1` with writing chunk
+`i` to the unpublished stage. A bad or incomplete chunk aborts and removes the
+stage before commit. The sender verifies the source and commits once per tree
+batch.
 
 #### Adaptive block reuse
 
-`okou-tree/1` negotiates block reuse with the `Okou-Reuse: sha256` HTTP upgrade
+`okou-tree/1` negotiates block reuse with the `Okou-Reuse: blake3` HTTP upgrade
 header. Only the receiver needs random access. For each readable, writable
 regular destination, use rolling block signatures if both files are at least
 4 KiB and the raw signature is strictly smaller than one quarter of the
@@ -1152,10 +1154,10 @@ starts with a one-byte tag. All integers are big-endian.
 
 - Tag 0 has no body. A missing basis after the reuse decision, such as a
   write-only or non-seekable handle, requests literal data.
-- Tag 1 carries `[basis_size: u16][SHA-256: 32 bytes]` for an equal-length
+- Tag 1 carries `[basis_size: u16][BLAKE3: 32 bytes]` for an equal-length
   file smaller than 4 KiB.
 - Tags 2 and 3 carry `[basis_size: u64][block_size: u32][block_count: u32]`.
-  For equal lengths, tag 3 adds the 32-byte whole-file SHA-256 immediately
+  For equal lengths, tag 3 adds the 32-byte whole-file BLAKE3 digest immediately
   after this header. Both forms then carry `block_count` entries of
   `[weak: u32][strong: 8 bytes]`. The weak checksum is Adler-like and the
   strong digest is XXH64 (seed 0). The final block can be shorter than
@@ -1180,7 +1182,7 @@ Delta instructions use two opcodes:
 For files larger than 8 MiB, the sender streams delta chunks framed as
 `[raw_len: u32][wire_len: u32][wire]` (each chunk up to 1 MiB + 64 KiB raw,
 Zstd-compressed when smaller), terminated by `raw_len == 0` and a 32-byte
-end-to-end SHA-256 digest of the complete target file. For packed batches up to
+end-to-end BLAKE3 digest of the complete target file. For packed batches up to
 8 MiB that include at least one reuse file, the receiver sends the concatenated
 signatures for all reuse files in batch order. On native filesystems, up to
 four workers each open one basis file at a time and share an 8 MiB cache for
@@ -1192,8 +1194,8 @@ tag 1 carries `[op_len: u32][ops][digest: 32]` and tag 2 carries the offered
 number of literal bytes.
 
 The receiver verifies every block reference against the basis signature, checks
-the exact reconstructed byte length and 32-byte end-to-end SHA-256 over the
-actual written bytes, rechecks the basis `FileVersion`, and publishes only
+the exact reconstructed byte length and 32-byte end-to-end BLAKE3 digest over
+the actual written bytes, rechecks the basis `FileVersion`, and publishes only
 after receiving `"commit"` with the usual destination `IfVersion` checks.
 
 #### Native tree transfer
@@ -1203,7 +1205,7 @@ for authorized file sessions. Android advertises it when the embedded
 file handler supports tree transfers.
 Open one authorized `svc:fs` stream and send HTTP/1.1 `POST /v1/fs/tree`
 with `Connection: Upgrade`, `Upgrade: okou-tree/1`, optional
-`Okou-Reuse: sha256`, and a JSON body of at most 64 KiB such as
+`Okou-Reuse: blake3`, and a JSON body of at most 64 KiB such as
 `{"direction":"upload","path":"~/project"}` (for a file, symbolic link, or
 directory). Use `download` for the reverse direction. Require the `tree`
 feature and a matching `101 Switching Protocols` response. No query options or
@@ -1343,11 +1345,11 @@ during publication can remain after a rejection.
 
 After the last array in a window the receiver replies with the zero-based
 indices of regular files it needs, for example
-`{"copy":[0,3],"compare":[2]}` or, when `Okou-Reuse: sha256` was negotiated,
+`{"copy":[0,3],"compare":[2]}` or, when `Okou-Reuse: blake3` was negotiated,
 `{"copy":[0],"compare":[2],"reuse":[3]}`.
 Number only regular files in traversal order, starting over at each window.
 All lists must be strictly increasing, disjoint and in range. Omit `reuse`
-when empty. Reject non-empty `reuse` unless `Okou-Reuse: sha256` was
+when empty. Reject non-empty `reuse` unless `Okou-Reuse: blake3` was
 negotiated. Omitted files are skips. The quick check
 skips only when size, whole seconds, and nonzero nanosecond fractions all
 match (assuming accurate timestamps; local version tokens guard against

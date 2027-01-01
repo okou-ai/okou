@@ -17,6 +17,46 @@ mod tests;
 #[cfg(not(target_os = "android"))]
 pub(super) const BUFFER: usize = 256 * 1024;
 pub const CHUNK: usize = 1024 * 1024;
+// Keep each AsyncWrite call below glibc/libmalloc's 128 KiB mmap threshold so
+// QUIC stream copy buffers stay in small-object caches instead of page-faulting.
+pub(super) const STREAM_WRITE_SLICE: usize = 64 * 1024;
+
+pub(super) async fn write_chunked(
+    writer: &mut (impl AsyncWrite + Unpin),
+    data: &[u8],
+) -> io::Result<()> {
+    for chunk in data.chunks(STREAM_WRITE_SLICE) {
+        writer.write_all(chunk).await?;
+    }
+    Ok(())
+}
+
+pub(super) async fn write_prefixed_chunked(
+    writer: &mut (impl AsyncWrite + Unpin),
+    prefix: &[u8],
+    payload: &[u8],
+    first_buf: &mut Vec<u8>,
+) -> io::Result<()> {
+    if prefix.is_empty() {
+        return write_chunked(writer, payload).await;
+    }
+    let head_len = payload
+        .len()
+        .min(STREAM_WRITE_SLICE.saturating_sub(prefix.len()));
+    first_buf.clear();
+    if first_buf.capacity() < prefix.len() + head_len {
+        first_buf.reserve_exact(STREAM_WRITE_SLICE.max(prefix.len() + head_len));
+    }
+    first_buf.extend_from_slice(prefix);
+    if let Some((head, tail)) = payload.split_at_checked(head_len) {
+        first_buf.extend_from_slice(head);
+        writer.write_all(first_buf).await?;
+        write_chunked(writer, tail).await
+    } else {
+        first_buf.extend_from_slice(payload);
+        writer.write_all(first_buf).await
+    }
+}
 
 // Serde also accepts {"commit": null} for a unit enum variant. Only the
 // literal JSON string authorizes publication in okou-tree/1.
@@ -115,6 +155,7 @@ pub async fn send_chunks(
     let mut outgoing = vec![0; CHUNK];
     let mut compressed = Vec::new();
     let mut probe = Vec::with_capacity(PROBE_SAMPLE);
+    let mut first_buf = Vec::new();
     let mut encoder = zstd::bulk::Compressor::new(1)?;
     let mut payload = 0u64;
     let mut outgoing_len = 0usize;
@@ -122,7 +163,13 @@ pub async fn send_chunks(
 
     loop {
         payload += outgoing_len as u64;
-        let write = write_chunk(writer, outgoing, outgoing_len, outgoing_logical);
+        let write = write_chunk(
+            writer,
+            outgoing,
+            outgoing_len,
+            outgoing_logical,
+            &mut first_buf,
+        );
         if left == 0 {
             write.await?;
             return Ok(payload);
@@ -164,17 +211,20 @@ async fn write_chunk(
     wire: Vec<u8>,
     len: usize,
     logical: u64,
+    first_buf: &mut Vec<u8>,
 ) -> io::Result<Vec<u8>> {
     if len == 0 {
         return Ok(wire);
     }
-    if block::packed(logical) {
-        writer.write_u32(len as u32).await?;
-    }
     let slice = wire
         .get(..len)
         .ok_or_else(|| io::Error::other("Transfer chunk slice out of bounds"))?;
-    writer.write_all(slice).await?;
+    if block::packed(logical) {
+        let prefix = (len as u32).to_be_bytes();
+        write_prefixed_chunked(writer, &prefix, slice, first_buf).await?;
+    } else {
+        write_chunked(writer, slice).await?;
+    }
     Ok(wire)
 }
 
@@ -337,16 +387,54 @@ pub(super) async fn read_data(
 ) -> crate::node::files::Result<u64> {
     let mut left = size;
     if size > block::MAX_BYTES {
+        // Overlap chunk i+1 network read/decompression with chunk i blocking
+        // write using two transfer-scoped 1 MiB buffers. Upload keeps StagedFile
+        // ownership so any error or cancellation unlinks the unpublished stage.
+        let mut file = Some(stage.take_std_file().await?);
         let mut decoder = block::Decoder::default();
-        let mut payload = 0;
-        while left > 0 {
-            let len = left.min(CHUNK as u64);
-            let (data, encoded) = decoder.read(io, len as usize).await?;
-            stage.write(&data).await?;
+        let mut read_buf = Vec::new();
+        let mut write_buf = Vec::new();
+        let mut write_len = 0usize;
+        let mut payload = 0u64;
+        let mut total_written = 0u64;
+
+        loop {
+            let write = async {
+                let mut f = file.take().ok_or_else(|| {
+                    crate::node::files::Error::Internal("Upload file handle unavailable".into())
+                })?;
+                let buf = std::mem::take(&mut write_buf);
+                if write_len == 0 {
+                    return Ok::<_, crate::node::files::Error>((f, buf));
+                }
+                let n = write_len;
+                let (f, buf) = tokio::task::spawn_blocking(move || {
+                    let slice = buf
+                        .get(..n)
+                        .ok_or_else(|| io::Error::other("Transfer write buffer unavailable"))?;
+                    std::io::Write::write_all(&mut f, slice)?;
+                    Ok::<_, io::Error>((f, buf))
+                })
+                .await
+                .map_err(io::Error::other)??;
+                Ok((f, buf))
+            };
+            if left == 0 {
+                let (returned_file, _) = write.await?;
+                stage.restore_std_file(returned_file, total_written);
+                return Ok(payload);
+            }
+            let len = left.min(CHUNK as u64) as usize;
+            left -= len as u64;
+            let ((returned_file, returned_buf), encoded) =
+                tokio::try_join!(write, decoder.read_into(io, len, &mut read_buf))?;
+            file = Some(returned_file);
+            write_buf = returned_buf;
+            std::mem::swap(&mut read_buf, &mut write_buf);
+            write_len = len;
+            total_written += len as u64;
             payload += encoded;
-            left -= len;
         }
-        return Ok(payload);
     }
     let mut buf = vec![0; left.min(BUFFER as u64) as usize];
     while left != 0 {

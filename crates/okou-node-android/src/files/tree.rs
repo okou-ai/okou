@@ -7,7 +7,7 @@ use okou_node::node::{
     files::{
         self, Error,
         transfer::{
-            self, REUSE, SHA256, TransferError,
+            self, BLAKE3, REUSE, TransferError,
             wire::{self, Direction},
         },
     },
@@ -48,7 +48,7 @@ impl<T: Operation> Saf<T> {
     }
 
     pub(super) async fn tree(self, req: Request, slot: UpgradeSlot) -> Response {
-        let reuse = req.headers().get(REUSE) == Some(&SHA256);
+        let reuse = req.headers().get(REUSE) == Some(&BLAKE3);
         let (request, on_upgrade) = match transfer::open(req).await {
             Ok(value) => value,
             Err(response) => return *response,
@@ -71,7 +71,7 @@ impl<T: Operation> Saf<T> {
             };
             result.map_err(io::Error::other)
         });
-        let headers: &[_] = if reuse { &[(REUSE, SHA256)] } else { &[] };
+        let headers: &[_] = if reuse { &[(REUSE, BLAKE3)] } else { &[] };
         http::upgrade_response(wire::PROTOCOL, headers)
     }
 

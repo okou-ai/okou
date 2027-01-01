@@ -15,6 +15,7 @@ vt100 = { workspace = true, features = ["std"] }
 sysinfo = { workspace = true, features = ["system", "network", "disk"] }
 aws-lc-rs = { workspace = true, features = ["aws-lc-sys"] }
 base64 = { workspace = true, features = ["alloc"] }
+blake3 = { workspace = true, features = ["std"] }
 bytes = { workspace = true, features = ["std"] }
 chrono = { workspace = true, features = ["clock", "std", "serde"] }
 clap = { workspace = true, features = ["derive", "std", "help", "usage", "error-context"] }

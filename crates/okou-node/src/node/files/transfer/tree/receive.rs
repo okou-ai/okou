@@ -10,7 +10,6 @@ use crate::node::files::transfer::{
     Destination, ExistingFile, FileAttributes, Offer, Plan, Stamp, Upload, open_basis_sync,
     verify_version,
 };
-use bytes::Bytes;
 use futures_util::future::join_all;
 use rustix::fs::{AtFlags, CWD, FileType, Mode, Stat, fstat, readlinkat, statat, symlinkat};
 use std::{
@@ -1533,8 +1532,25 @@ struct ReceiveContext<'a> {
 struct ReceiveScratch {
     budget: ReuseBudget,
     decoder: block::Decoder,
-    sig_compressor: Option<zstd::bulk::Compressor<'static>>,
+    sig_encoder: delta::SignatureEncoder,
     basis_cache: Vec<u8>,
+    slabs: Vec<Vec<u8>>,
+}
+
+fn take_slab(slabs: &mut Vec<Vec<u8>>) -> Vec<u8> {
+    slabs.pop().unwrap_or_default()
+}
+
+fn recycle_slab(slabs: &mut Vec<Vec<u8>>, slab: Option<Vec<u8>>) {
+    // Keep initialized length intact so ensure_scratch_len avoids zero-filling
+    // 8 MiB per batch; every consumer writes exact ranges before reading.
+    if let Some(buf) = slab
+        && buf.capacity() > 0
+        && buf.capacity() <= block::MAX_BYTES as usize
+        && slabs.len() < 2
+    {
+        slabs.push(buf);
+    }
 }
 
 struct PreparedReuseSigs {
@@ -1548,69 +1564,69 @@ impl PreparedReuseSigs {
     async fn send(
         mut self,
         writer: &mut (impl AsyncWrite + Unpin),
-        compressor: &mut Option<zstd::bulk::Compressor<'static>>,
+        sig_encoder: &mut delta::SignatureEncoder,
     ) -> files::Result<Self> {
         let raw = std::mem::take(&mut self.raw_sigs);
-        delta::write_signature_frame(writer, &raw, compressor).await?;
+        delta::write_signature_frame(writer, raw, sig_encoder).await?;
         Ok(self)
     }
 }
 
 // Send whichever reply is ready first. Only a signature sent while publication
 // is still in progress leaves a receipt to send alongside the next payload.
-async fn start_packed_reuse<P>(
+async fn start_packed_reuse<P, T>(
     writer: &mut (impl AsyncWrite + Unpin),
     mut publish: P,
     scan: impl Future<Output = Result<PreparedReuseSigs, TransferError>>,
-    compressor: &mut Option<zstd::bulk::Compressor<'static>>,
-) -> Result<(PreparedReuseSigs, Option<P>), TransferError>
+    sig_encoder: &mut delta::SignatureEncoder,
+) -> Result<(PreparedReuseSigs, Option<P>, Option<T>), TransferError>
 where
-    P: Future<Output = files::Result<()>> + Unpin,
+    P: Future<Output = files::Result<T>> + Unpin,
 {
     tokio::pin!(scan);
     let prepared = tokio::select! {
         biased;
         result = &mut publish => {
-            result?;
+            let published = result?;
             // Keep watching for disconnects during the write. A failed scan
             // must not interrupt the receipt for an authorized publication.
             let ((), prepared) = tokio::try_join!(
                 frame::write_json(writer, &stream::COMMITTED),
                 async { Ok(scan.await) }
             )?;
-            return Ok((prepared?.send(writer, compressor).await?, None));
+            return Ok((prepared?.send(writer, sig_encoder).await?, None, Some(published)));
         }
         result = &mut scan => result,
     };
 
     // Keep publishing if the peer stops reading. Finish a started signature
     // frame before reporting a publication failure on the same stream.
-    let prepared = match prepared {
+    let (prepared, published) = match prepared {
         Ok(sigs) => {
-            let send = sigs.send(writer, compressor);
+            let send = sigs.send(writer, sig_encoder);
             tokio::pin!(send);
             tokio::select! {
                 result = &mut publish => {
                     let sent = send.await;
-                    result?;
-                    Ok(sent?)
+                    let published = result?;
+                    (Ok(sent?), Some(published))
                 }
                 sent = &mut send => match sent {
-                    Ok(sigs) => return Ok((sigs, Some(publish))),
+                    Ok(sigs) => return Ok((sigs, Some(publish), None)),
                     Err(err) => {
-                        publish.await?;
+                        let _ = publish.await?;
                         return Err(err.into());
                     }
                 }
             }
         }
         Err(err) => {
-            publish.await?;
-            Err(err)
+            let _ = publish.await?;
+            (Err(err), None)
         }
     };
     frame::write_json(writer, &stream::COMMITTED).await?;
-    Ok((prepared?, None))
+    Ok((prepared?, None, published))
 }
 
 async fn scan_packed_reuse_sigs(
@@ -1772,21 +1788,28 @@ async fn prepare_packed_reuse_sigs(
 enum NextBatch {
     Pending(Vec<CopyFile>),
     Buffered {
-        ops: Vec<BufferedOp>,
+        batch: BufferedBatch,
         count: usize,
         size: u64,
         wire_len: u64,
     },
 }
 
-fn copy_ops(batch: Vec<CopyFile>, mut data: Bytes) -> Vec<BufferedOp> {
-    batch
+fn copy_batch(batch: Vec<CopyFile>, slab: Vec<u8>) -> BufferedBatch {
+    let mut offset = 0usize;
+    let ops = batch
         .into_iter()
         .map(|file| {
-            let bytes = data.split_to(file.size as usize);
-            BufferedOp::Write(file, bytes)
+            let end = offset + file.size as usize;
+            let range = offset..end;
+            offset = end;
+            BufferedOp::Write(file, range)
         })
-        .collect()
+        .collect();
+    BufferedBatch {
+        slab: Arc::new(slab),
+        ops,
+    }
 }
 
 async fn apply_packed_reuse(
@@ -1795,8 +1818,9 @@ async fn apply_packed_reuse(
     raw_len: usize,
     wire_len: usize,
     decoder: &mut block::Decoder,
+    mut out_slab: Vec<u8>,
     budget: ReuseBudget,
-) -> Result<(Vec<BufferedOp>, Vec<u8>), TransferError> {
+) -> Result<(BufferedBatch, Vec<u8>), TransferError> {
     let PreparedReuseSigs {
         sigs,
         raw_sigs: _,
@@ -1805,7 +1829,7 @@ async fn apply_packed_reuse(
     } = prepared;
 
     let mut scratch = std::mem::take(decoder);
-    let (ops, scratch, basis_cache) = native::run_change(move |cancelled| {
+    let (buffered, scratch, basis_cache) = native::run_change(move |cancelled| {
         enum ParsedEntry<'a> {
             Touch,
             HardlinkUnchanged {
@@ -1829,41 +1853,39 @@ async fn apply_packed_reuse(
 
         fn apply_shard(
             items: Vec<(CopyFile, ParsedEntry<'_>)>,
+            mut out: &mut [u8],
+            mut base_offset: usize,
             cancelled: &CancellationToken,
         ) -> files::Result<Vec<BufferedOp>> {
-            let planned_bytes = items.iter().map(write_bytes).sum();
-            let mut buf = Vec::with_capacity(planned_bytes);
-            let mut writes = Vec::with_capacity(items.len());
-            let mut files_out = Vec::with_capacity(items.len());
+            let mut ops = Vec::with_capacity(items.len());
             for (file, entry) in items {
                 native::check_active(cancelled)?;
-                match entry {
-                    ParsedEntry::Touch => writes.push(false),
+                let op = match entry {
+                    ParsedEntry::Touch => BufferedOp::Touch(file),
                     ParsedEntry::HardlinkUnchanged { cached } => {
                         let old = file
                             .existing
                             .ok_or(Error::BadRequest("Missing reuse basis"))?;
                         let len = usize::try_from(file.size)
                             .map_err(|_| Error::BadRequest("Invalid target file size"))?;
+                        let (dst, rest) = out.split_at_mut(len);
+                        out = rest;
                         if let Some(cached) = cached {
                             if cached.len() != len {
                                 return Err(Error::Internal(
                                     "Cached reuse basis length mismatch".into(),
                                 ));
                             }
-                            buf.extend_from_slice(cached);
+                            dst.copy_from_slice(cached);
                         } else {
                             let mut basis = open_basis_sync(&file.path, &old)?
                                 .ok_or(Error::PreconditionFailed(Conflict::VersionMismatch))?;
-                            let start = buf.len();
-                            buf.resize(start + len, 0);
-                            let dst = buf.get_mut(start..).ok_or_else(|| {
-                                Error::Internal("Packed reuse output buffer unavailable".into())
-                            })?;
                             std::io::Read::read_exact(&mut basis, dst)?;
                             verify_version(&old, &basis.metadata()?)?;
                         }
-                        writes.push(true);
+                        let range = base_offset..base_offset + len;
+                        base_offset += len;
+                        BufferedOp::Write(file, range)
                     }
                     ParsedEntry::Delta {
                         sig,
@@ -1871,17 +1893,20 @@ async fn apply_packed_reuse(
                         ops: delta_ops,
                         digest: expected_digest,
                     } => {
+                        let len = usize::try_from(file.size)
+                            .map_err(|_| Error::BadRequest("Invalid target file size"))?;
+                        let (dst, rest) = out.split_at_mut(len);
+                        out = rest;
                         if let Some(cached) = cached {
-                            delta::apply_buffered_from_slice_into(
+                            delta::apply_buffered_from_slice_into_slice(
                                 delta_ops,
                                 &sig,
                                 cached,
-                                file.size,
+                                dst,
                                 &expected_digest,
-                                &mut buf,
                             )?;
                         } else {
-                            let basis = delta::apply_buffered_into(
+                            let basis = delta::apply_buffered_into_slice(
                                 delta_ops,
                                 &sig,
                                 || {
@@ -1892,49 +1917,38 @@ async fn apply_packed_reuse(
                                     open_basis_sync(&file.path, old)?
                                         .ok_or(Error::PreconditionFailed(Conflict::VersionMismatch))
                                 },
-                                file.size,
+                                dst,
                                 &expected_digest,
-                                &mut buf,
                             )?;
                             if let (Some(basis), Some(old)) = (basis, file.existing.as_ref()) {
                                 verify_version(old, &basis.metadata()?)?;
                             }
                         }
-                        writes.push(true);
+                        let range = base_offset..base_offset + len;
+                        base_offset += len;
+                        BufferedOp::Write(file, range)
                     }
                     ParsedEntry::Literal(raw) => {
-                        buf.extend_from_slice(raw);
-                        writes.push(true);
+                        let len = raw.len();
+                        let (dst, rest) = out.split_at_mut(len);
+                        out = rest;
+                        dst.copy_from_slice(raw);
+                        let range = base_offset..base_offset + len;
+                        base_offset += len;
+                        BufferedOp::Write(file, range)
                     }
-                }
-                files_out.push(file);
+                };
+                ops.push(op);
             }
-            let mut data = Bytes::from(buf);
-            Ok(files_out
-                .into_iter()
-                .zip(writes)
-                .map(|(file, write)| {
-                    if write {
-                        let bytes = data.split_to(file.size as usize);
-                        BufferedOp::Write(file, bytes)
-                    } else {
-                        BufferedOp::Touch(file)
-                    }
-                })
-                .collect())
+            Ok(ops)
         }
 
-        let decoded_buf;
         let mut cursor = if wire_len == raw_len {
             scratch
                 .wire_slice(wire_len)
                 .ok_or_else(|| io::Error::other("Wire transfer block buffer unavailable"))?
         } else {
-            decoded_buf = scratch.decompress_wire(wire_len, raw_len)?;
-            if decoded_buf.len() != raw_len {
-                return Err(Error::BadRequest("Incorrect packed reuse batch length"));
-            }
-            decoded_buf.as_slice()
+            scratch.decompress_wire_slice(wire_len, raw_len)?
         };
         let mut sigs_iter = sigs.into_iter().zip(basis_ranges);
         let mut parsed = Vec::with_capacity(batch.len());
@@ -1982,29 +1996,53 @@ async fn apply_packed_reuse(
             return Err(Error::BadRequest("Trailing bytes in packed reuse batch"));
         }
 
+        let total_write_bytes: usize = parsed.iter().map(write_bytes).sum();
+        if total_write_bytes as u64 > block::MAX_BYTES {
+            return Err(Error::BadRequest("Packed reuse output exceeds batch limit"));
+        }
+        block::ensure_scratch_len(&mut out_slab, total_write_bytes);
+        let out_slice = out_slab
+            .get_mut(..total_write_bytes)
+            .ok_or_else(|| Error::Internal("Packed reuse output buffer unavailable".into()))?;
+
         let requested = budget.payload_workers(parsed.iter().map(write_bytes));
         let (workers, _lease) = FD_POOL.reuse_workers(requested);
         let ops = if workers == 1 {
-            apply_shard(parsed, cancelled)?
+            apply_shard(parsed, out_slice, 0, cancelled)?
         } else {
             let ranges =
                 partition_by_weight(&parsed, workers, |item| payload_weight(write_bytes(item)));
             let mut iter = parsed.into_iter();
-            let chunks = ranges
-                .into_iter()
-                .map(|range| iter.by_ref().take(range.len()).collect());
+            let mut remaining_out = out_slice;
+            let mut offset = 0usize;
+            let mut jobs = Vec::with_capacity(ranges.len());
+            for range in ranges {
+                let chunk: Vec<_> = iter.by_ref().take(range.len()).collect();
+                let bytes: usize = chunk.iter().map(write_bytes).sum();
+                let (dst, tail) = remaining_out.split_at_mut(bytes);
+                remaining_out = tail;
+                jobs.push((chunk, dst, offset));
+                offset += bytes;
+            }
             run_shards(
-                chunks,
+                jobs,
                 Some(cancelled),
-                |chunk| apply_shard(chunk, cancelled),
+                |(chunk, dst, base_offset)| apply_shard(chunk, dst, base_offset, cancelled),
                 Vec::extend,
             )?
         };
-        Ok((ops, scratch, basis_cache))
+        Ok((
+            BufferedBatch {
+                slab: Arc::new(out_slab),
+                ops,
+            },
+            scratch,
+            basis_cache,
+        ))
     })
     .await?;
     *decoder = scratch;
-    Ok((ops, basis_cache))
+    Ok((buffered, basis_cache))
 }
 
 impl Prepared {
@@ -2184,8 +2222,9 @@ impl Prepared {
         let ReceiveScratch {
             budget,
             decoder,
-            sig_compressor,
+            sig_encoder,
             basis_cache,
+            slabs,
         } = scratch;
         let budget = *budget;
         let caches = ctx.caches;
@@ -2224,13 +2263,13 @@ impl Prepared {
         while let Some(step) = current.take() {
             let (pending, count, size) = match step {
                 NextBatch::Buffered {
-                    ops,
+                    batch,
                     count,
                     size,
                     wire_len,
                 } => {
                     stats.payload_bytes += wire_len;
-                    (Pending::Buffered(ops), count, size)
+                    (Pending::Buffered(batch), count, size)
                 }
                 NextBatch::Pending(batch) => {
                     let size: u64 = batch.iter().map(|file| file.size).sum();
@@ -2285,7 +2324,7 @@ impl Prepared {
                             .map_err(TransferError::from)
                         })
                         .await?;
-                        delta::write_signature_frame(io, &raw_sig, sig_compressor).await?;
+                        delta::write_signature_frame(io, raw_sig, sig_encoder).await?;
                         let allow_in_place = old.st_nlink == 1;
                         let file_ref = &file;
                         let (payload, basis, outcome) = delta::apply_stream(
@@ -2321,16 +2360,18 @@ impl Prepared {
                     } else if has_reuse {
                         let prepared = scan_packed_reuse_sigs(io, &batch, budget, basis_cache)
                             .await?
-                            .send(io, sig_compressor)
+                            .send(io, sig_encoder)
                             .await?;
                         let (raw_len, wire_len) =
                             delta::read_packed_reuse_wire(io, decoder).await?;
                         stats.payload_bytes += wire_len as u64;
-                        let (ops, used_cache) =
-                            apply_packed_reuse(batch, prepared, raw_len, wire_len, decoder, budget)
-                                .await?;
+                        let out_slab = take_slab(slabs);
+                        let (buffered, used_cache) = apply_packed_reuse(
+                            batch, prepared, raw_len, wire_len, decoder, out_slab, budget,
+                        )
+                        .await?;
                         *basis_cache = used_cache;
-                        Pending::Buffered(ops)
+                        Pending::Buffered(buffered)
                     } else if count == 1
                         && !block::packed(size)
                         && (fits_single || size > super::MAX_BYTES)
@@ -2349,9 +2390,11 @@ impl Prepared {
                             deferred_target,
                         )
                     } else {
-                        let (data, encoded_len) = decoder.read(io, size as usize).await?;
+                        let mut out_slab = take_slab(slabs);
+                        let encoded_len =
+                            decoder.read_into(io, size as usize, &mut out_slab).await?;
                         stats.payload_bytes += encoded_len;
-                        Pending::Buffered(copy_ops(batch, data))
+                        Pending::Buffered(copy_batch(batch, out_slab))
                     };
                     (pending, count, size)
                 }
@@ -2403,13 +2446,14 @@ impl Prepared {
                     let writing = AtomicBool::new(commit.pending.has_writes());
                     let reuse_budget = || budget.during_publish(writing.load(Ordering::Relaxed));
                     let publish = async {
-                        commit.publish(caches, stats).await?;
+                        let reclaimed = commit.publish(caches, stats).await?;
                         writing.store(false, Ordering::Relaxed);
-                        Ok(())
+                        Ok(reclaimed)
                     };
                     tokio::pin!(publish);
+                    let next_slab = take_slab(slabs);
                     let (mut reader, mut writer) = tokio::io::split(&mut *io);
-                    let (prepared, pending) = start_packed_reuse(
+                    let (prepared, pending, early_reclaimed) = start_packed_reuse(
                         &mut writer,
                         publish,
                         scan_packed_reuse_sigs(
@@ -2418,7 +2462,7 @@ impl Prepared {
                             reuse_budget(),
                             basis_cache,
                         ),
-                        sig_compressor,
+                        sig_encoder,
                     )
                     .await?;
 
@@ -2426,56 +2470,68 @@ impl Prepared {
                     let receive = async {
                         let (raw_len, wire_len) =
                             delta::read_packed_reuse_wire(&mut reader, decoder).await?;
-                        let (ops, used_cache) = apply_packed_reuse(
+                        let (buffered, used_cache) = apply_packed_reuse(
                             next_batch,
                             prepared,
                             raw_len,
                             wire_len,
                             decoder,
+                            next_slab,
                             reuse_budget(),
                         )
                         .await?;
-                        Ok::<_, TransferError>((ops, wire_len as u64, used_cache))
+                        Ok::<_, TransferError>((buffered, wire_len as u64, used_cache))
                     };
-                    let ((), received) = tokio::try_join!(
+                    let (late_reclaimed, received) = tokio::try_join!(
                         async {
                             if let Some(publish) = pending {
-                                publish.await?;
+                                let reclaimed = publish.await?;
                                 frame::write_json(&mut writer, &stream::COMMITTED).await?;
+                                Ok::<_, TransferError>(reclaimed)
+                            } else {
+                                Ok(None)
                             }
-                            Ok::<_, TransferError>(())
                         },
                         async { Ok::<_, TransferError>(receive.await) }
                     )?;
-                    let (ops, wire_len, used_cache) = received?;
+                    recycle_slab(slabs, early_reclaimed.flatten().or(late_reclaimed));
+                    let (batch, wire_len, used_cache) = received?;
                     *basis_cache = used_cache;
                     current = Some(NextBatch::Buffered {
-                        ops,
+                        batch,
                         count: next_count,
                         size: next_size,
                         wire_len,
                     });
                 } else {
+                    let mut next_slab =
+                        (!next_has_reuse && block::packed(next_size)).then(|| take_slab(slabs));
                     let (mut reader, mut writer) = tokio::io::split(&mut *io);
                     // Receiving a block never authorizes its publication. Finish
                     // and acknowledge this commit even if reading ahead fails.
-                    let ((), received) = tokio::try_join!(
+                    let (reclaimed, received) = tokio::try_join!(
                         async {
-                            commit.publish(caches, stats).await?;
+                            let reclaimed = commit.publish(caches, stats).await?;
                             frame::write_json(&mut writer, &stream::COMMITTED).await?;
-                            Ok::<_, TransferError>(())
+                            Ok::<_, TransferError>(reclaimed)
                         },
                         async {
-                            Ok::<_, TransferError>(if !next_has_reuse && block::packed(next_size) {
-                                Some(decoder.read(&mut reader, next_size as usize).await)
+                            Ok::<_, TransferError>(if let Some(mut slab) = next_slab.take() {
+                                Some(
+                                    decoder
+                                        .read_into(&mut reader, next_size as usize, &mut slab)
+                                        .await
+                                        .map(|wire_len| (slab, wire_len)),
+                                )
                             } else {
                                 None
                             })
                         }
                     )?;
+                    recycle_slab(slabs, reclaimed);
                     current = Some(match received.transpose()? {
-                        Some((data, wire_len)) => NextBatch::Buffered {
-                            ops: copy_ops(next_batch, data),
+                        Some((slab, wire_len)) => NextBatch::Buffered {
+                            batch: copy_batch(next_batch, slab),
                             count: next_count,
                             size: next_size,
                             wire_len,
@@ -2484,7 +2540,8 @@ impl Prepared {
                     });
                 }
             } else {
-                commit.publish(caches, stats).await?;
+                let reclaimed = commit.publish(caches, stats).await?;
+                recycle_slab(slabs, reclaimed);
             }
         }
         Ok(())
@@ -2492,7 +2549,7 @@ impl Prepared {
 }
 
 enum BufferedOp {
-    Write(CopyFile, Bytes),
+    Write(CopyFile, Range<usize>),
     Touch(CopyFile),
 }
 
@@ -2504,10 +2561,15 @@ impl BufferedOp {
     }
 }
 
+struct BufferedBatch {
+    slab: Arc<Vec<u8>>,
+    ops: Vec<BufferedOp>,
+}
+
 enum Pending {
     Single(Box<Upload>, FileAttributes, Option<Arc<DeferredDir>>, bool),
     TouchSingle(Box<CopyFile>, bool),
-    Buffered(Vec<BufferedOp>),
+    Buffered(BufferedBatch),
 }
 
 impl Pending {
@@ -2515,12 +2577,22 @@ impl Pending {
         match self {
             Self::Single(..) => true,
             Self::TouchSingle(..) => false,
-            Self::Buffered(ops) => ops.iter().any(|op| matches!(op, BufferedOp::Write(..))),
+            Self::Buffered(batch) => batch
+                .ops
+                .iter()
+                .any(|op| matches!(op, BufferedOp::Write(..))),
         }
     }
 
     fn is_empty(&self) -> bool {
-        matches!(self, Self::Buffered(files) if files.is_empty())
+        matches!(self, Self::Buffered(batch) if batch.ops.is_empty())
+    }
+
+    fn take_slab(self) -> Option<Vec<u8>> {
+        match self {
+            Self::Buffered(batch) => Arc::into_inner(batch.slab),
+            Self::Single(..) | Self::TouchSingle(..) => None,
+        }
     }
 
     async fn publish(
@@ -2528,8 +2600,8 @@ impl Pending {
         budget: ReuseBudget,
         directory_limit: usize,
         open_dirs: &Arc<AtomicUsize>,
-    ) -> files::Result<()> {
-        let mut remaining = match self {
+    ) -> files::Result<Option<Vec<u8>>> {
+        let (slab, mut remaining) = match self {
             Self::Single(stage, attrs, deferred_parent, deferred_target) => {
                 let _lease = if deferred_target {
                     Some(
@@ -2559,7 +2631,7 @@ impl Pending {
                         .await?;
                 }
                 drop(_lease);
-                return Ok(());
+                return Ok(None);
             }
             Self::TouchSingle(file, fits_single) => {
                 let open = open_dirs.clone();
@@ -2588,12 +2660,12 @@ impl Pending {
                     Ok(())
                 })
                 .await?;
-                return Ok(());
+                return Ok(None);
             }
-            Self::Buffered(files) => VecDeque::from(files),
+            Self::Buffered(BufferedBatch { slab, ops }) => (slab, VecDeque::from(ops)),
         };
         if remaining.is_empty() {
-            return Ok(());
+            return Ok(Arc::into_inner(slab));
         }
         let lease = FD_POOL
             .acquire_publish(
@@ -2636,7 +2708,7 @@ impl Pending {
             };
 
             struct PreparedWave {
-                writes: Vec<native::BufferedFile>,
+                writes: Vec<(Destination, FileAttributes, Range<usize>)>,
                 touches: Vec<native::TouchFile>,
                 completed_parents: Vec<Arc<DeferredDir>>,
                 creation_mask: Option<Mode>,
@@ -2657,8 +2729,8 @@ impl Pending {
                 #[cfg(target_os = "macos")]
                 let mut probe_dir: Option<Arc<WriteDirectory>> = None;
                 for op in wave {
-                    let (file, bytes) = match op {
-                        BufferedOp::Write(file, bytes) => (file, Some(bytes)),
+                    let (file, range) = match op {
+                        BufferedOp::Write(file, range) => (file, Some(range)),
                         BufferedOp::Touch(file) => (file, None),
                     };
                     let directory = match file.parent {
@@ -2674,7 +2746,7 @@ impl Pending {
                         existing: file.existing,
                         directory,
                     };
-                    if let Some(bytes) = bytes {
+                    if let Some(range) = range {
                         #[cfg(target_os = "macos")]
                         if dest.existing.is_none() {
                             new_mode_union |= file.attrs.mode;
@@ -2682,7 +2754,7 @@ impl Pending {
                                 probe_dir = Some(dest.directory.clone());
                             }
                         }
-                        writes.push((dest, file.attrs, bytes));
+                        writes.push((dest, file.attrs, range));
                     } else {
                         touches.push((dest, file.attrs.modified));
                     }
@@ -2709,18 +2781,26 @@ impl Pending {
                 let queue = Arc::new(Mutex::new(VecDeque::from(writes)));
                 let jobs = (0..workers).map(|_| {
                     let queue = queue.clone();
+                    let slab = slab.clone();
                     native::run_change(move |cancelled| {
                         loop {
                             let next = queue
                                 .lock()
                                 .unwrap_or_else(|err| err.into_inner())
                                 .pop_front();
-                            let Some(item) = next else {
+                            let Some((dest, attrs, range)) = next else {
                                 return Ok(());
                             };
-                            if let Err(error) =
-                                native::publish_buffered(item, creation_mask, cancelled)
-                            {
+                            let data = slab.get(range).ok_or_else(|| {
+                                Error::Internal("Buffered transfer slice out of bounds".into())
+                            })?;
+                            if let Err(error) = native::publish_buffered(
+                                dest,
+                                attrs,
+                                data,
+                                creation_mask,
+                                cancelled,
+                            ) {
                                 queue.lock().unwrap_or_else(|err| err.into_inner()).clear();
                                 return Err(error);
                             }
@@ -2752,7 +2832,7 @@ impl Pending {
             }
         }
         drop(lease);
-        Ok(())
+        Ok(Arc::into_inner(slab))
     }
 }
 
@@ -2770,11 +2850,16 @@ struct Commit {
 }
 
 impl Commit {
-    async fn publish(self, caches: Option<&super::Caches>, stats: &mut Stats) -> files::Result<()> {
+    async fn publish(
+        self,
+        caches: Option<&super::Caches>,
+        stats: &mut Stats,
+    ) -> files::Result<Option<Vec<u8>>> {
         let skipped_count = self.skipped.len() as u64;
         stats.skipped += skipped_count;
         stats.files += skipped_count;
         if self.early_finish_dirs.is_empty() && self.pending.is_empty() {
+            let reclaimed = self.pending.take_slab();
             let caches = caches.cloned();
             let open_dirs = self.open_dirs;
             native::run_change(move |cancelled| {
@@ -2803,7 +2888,7 @@ impl Commit {
             })
             .await?;
             stats.batches += 1;
-            return Ok(());
+            return Ok(reclaimed);
         }
         if !self.skipped.is_empty() {
             let skipped = self.skipped;
@@ -2821,7 +2906,8 @@ impl Commit {
             })
             .await?;
         }
-        self.pending
+        let reclaimed = self
+            .pending
             .publish(self.budget, self.directory_limit, &self.open_dirs)
             .await?;
         let caches = caches.cloned();
@@ -2850,7 +2936,7 @@ impl Commit {
         })
         .await?;
         stats.batches += 1;
-        Ok(())
+        Ok(reclaimed)
     }
 }
 
@@ -2980,12 +3066,12 @@ mod tests {
                 .await
                 .unwrap();
             let sig = delta::Signature::decode_from(&mut raw.as_slice()).unwrap();
-            assert!(sig.matches_whole(data.len() as u64, &delta::sha256_bytes(data)));
+            assert!(sig.matches_whole(data.len() as u64, &delta::digest_bytes(data)));
         };
         let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(3), async {
-            let mut compressor = None;
+            let mut encoder = delta::SignatureEncoder::default();
             tokio::join!(
-                start_packed_reuse(&mut writer, publish, scan, &mut compressor),
+                start_packed_reuse(&mut writer, publish, scan, &mut encoder),
                 sender
             )
         })
@@ -3260,7 +3346,84 @@ mod tests {
         for (i, range) in reused.basis_ranges.into_iter().enumerate() {
             let bytes = &reused.basis_cache[range.unwrap()];
             assert_eq!(bytes, vec![(i + 4) as u8; file_size]);
-            assert!(reused.sigs[i].matches_whole(file_size as u64, &delta::sha256_bytes(bytes)));
+            assert!(reused.sigs[i].matches_whole(file_size as u64, &delta::digest_bytes(bytes)));
         }
+    }
+
+    #[tokio::test]
+    async fn reused_output_slab_publishes_exact_ranges_without_stale_tail_leakage() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root_wd = WriteDirectory::pin(&tmp.path().join("placeholder")).unwrap();
+        let mut slabs = Vec::new();
+        // Seed a reused slab filled with 0xAA sentinel bytes (simulating a larger prior batch).
+        recycle_slab(&mut slabs, Some(vec![0xAA; 64 * 1024]));
+        assert_eq!(slabs.len(), 1);
+        let orig_ptr = slabs[0].as_ptr();
+        let orig_cap = slabs[0].capacity();
+
+        // Publish a much smaller mixed batch (literal + 0-byte file) into the reused slab.
+        let file_a = tmp.path().join("a.bin");
+        let file_empty = tmp.path().join("empty.bin");
+        let file_b = tmp.path().join("b.bin");
+        let payload_a = b"alpha-content";
+        let payload_b = b"beta-12345";
+        let combined = [payload_a.as_slice(), payload_b.as_slice()].concat();
+
+        let (mut sender, mut receiver) = tokio::io::duplex(4096);
+        let write = async {
+            use tokio::io::AsyncWriteExt;
+            sender.write_all(&combined).await.unwrap();
+        };
+        let mut decoder = block::Decoder::default();
+        let mut out_slab = take_slab(&mut slabs);
+        let ((), _) = tokio::join!(write, async {
+            decoder
+                .read_into(&mut receiver, combined.len(), &mut out_slab)
+                .await
+                .unwrap()
+        });
+        assert_eq!(out_slab.as_ptr(), orig_ptr);
+        assert_eq!(out_slab.capacity(), orig_cap);
+
+        let batch = copy_batch(
+            vec![
+                CopyFile {
+                    path: file_a.clone(),
+                    parent: FileParent::RootParent(root_wd.clone()),
+                    existing: None,
+                    attrs: attrs(),
+                    size: payload_a.len() as u64,
+                    reuse: false,
+                },
+                CopyFile {
+                    path: file_empty.clone(),
+                    parent: FileParent::RootParent(root_wd.clone()),
+                    existing: None,
+                    attrs: attrs(),
+                    size: 0,
+                    reuse: false,
+                },
+                CopyFile {
+                    path: file_b.clone(),
+                    parent: FileParent::RootParent(root_wd),
+                    existing: None,
+                    attrs: attrs(),
+                    size: payload_b.len() as u64,
+                    reuse: false,
+                },
+            ],
+            out_slab,
+        );
+        let open_dirs = Arc::new(AtomicUsize::new(0));
+        let reclaimed = Pending::Buffered(batch)
+            .publish(ReuseBudget(2), 16, &open_dirs)
+            .await
+            .unwrap()
+            .expect("slab must be reclaimed after all publish workers join");
+        assert_eq!(reclaimed.as_ptr(), orig_ptr);
+        assert_eq!(reclaimed.capacity(), orig_cap);
+        assert_eq!(fs::read(&file_a).unwrap(), payload_a);
+        assert_eq!(fs::read(&file_empty).unwrap(), b"");
+        assert_eq!(fs::read(&file_b).unwrap(), payload_b);
     }
 }

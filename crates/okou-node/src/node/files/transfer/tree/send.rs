@@ -6,7 +6,6 @@ use super::{
     read_requests, run_shards, stream,
 };
 use crate::node::files::transfer::{LocalFile, Plan, Stamp, verify_version};
-use bytes::{Buf, Bytes};
 use rustix::fs::{AtFlags, CWD, FileType, Mode, OFlags, Stat, fstat, openat, readlinkat, statat};
 use std::{
     collections::VecDeque,
@@ -14,7 +13,7 @@ use std::{
     fs, io,
     os::fd::{AsFd, BorrowedFd},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex},
 };
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 
@@ -796,6 +795,69 @@ async fn compare(
         .after_comparison(&decisions, reuse_enabled)?)
 }
 
+#[derive(Clone, Default)]
+struct WirePool(Arc<Mutex<Vec<Vec<u8>>>>);
+
+impl WirePool {
+    fn take(&self) -> Vec<u8> {
+        self.0
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .pop()
+            .unwrap_or_default()
+    }
+
+    fn put(&self, mut buf: Vec<u8>) {
+        if buf.capacity() == 0 {
+            return;
+        }
+        buf.clear();
+        let mut pool = self.0.lock().unwrap_or_else(|err| err.into_inner());
+        if pool.len() < 2 {
+            pool.push(buf);
+        }
+    }
+}
+
+struct PackedWire {
+    buf: Vec<u8>,
+    sent: usize,
+    pool: WirePool,
+}
+
+impl PackedWire {
+    fn new(buf: Vec<u8>, pool: WirePool) -> Self {
+        Self { buf, sent: 0, pool }
+    }
+
+    // Write bounded <= 64 KiB slices while advancing `sent` after each single
+    // poll_write so write-ahead cancellation resumes at the exact next byte.
+    async fn write_to(&mut self, writer: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+        while self.sent < self.buf.len() {
+            let end = (self.sent + stream::STREAM_WRITE_SLICE).min(self.buf.len());
+            let chunk = self
+                .buf
+                .get(self.sent..end)
+                .ok_or_else(|| io::Error::other("Packed wire buffer out of bounds"))?;
+            let n = writer.write(chunk).await?;
+            if n == 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::WriteZero,
+                    "Failed to write packed transfer frame",
+                ));
+            }
+            self.sent += n;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for PackedWire {
+    fn drop(&mut self) {
+        self.pool.put(std::mem::take(&mut self.buf));
+    }
+}
+
 #[derive(Default)]
 struct ReuseWorkerScratch {
     delta: delta::DeltaScratch,
@@ -807,10 +869,10 @@ struct BlockScratch {
     budget: ReuseBudget,
     raw: Vec<u8>,
     primary: ReuseWorkerScratch,
-    // The first helper's output doubles as compression scratch after assembly.
     helpers: [ReuseWorkerScratch; super::MAX_REUSE_WORKERS - 1],
     compressor: Option<zstd::bulk::Compressor<'static>>,
     decompressor: Option<zstd::bulk::Decompressor<'static>>,
+    wire_pool: WirePool,
 }
 
 struct BatchFile {
@@ -842,7 +904,7 @@ impl PackedInput {
                     let (src, rest) = buf.split_at_mut(item.version.size as usize);
                     std::io::Read::read_exact(&mut file, src)?;
                     if entry.reuse {
-                        digests.push(delta::sha256_bytes(src));
+                        digests.push(delta::digest_bytes(src));
                     }
                     buf = rest;
                 }
@@ -916,7 +978,7 @@ fn encoding_ranges(
 }
 
 enum BlockData {
-    Packed(bytes::buf::Chain<Bytes, Bytes>),
+    Packed(PackedWire),
     RawCopy,
     StreamDelta(delta::Signature),
 }
@@ -1004,7 +1066,7 @@ impl Block {
                 scratch,
             ));
         }
-        let (items, data, scratch) = tokio::task::spawn_blocking(move || {
+        let (items, wire_buf, payload_len, scratch) = tokio::task::spawn_blocking(move || {
             let size_usize = size as usize;
             block::ensure_scratch_len(&mut scratch.raw, size_usize);
             let Some(mut remaining) = scratch.raw.get_mut(..size_usize) else {
@@ -1023,33 +1085,36 @@ impl Block {
                     "Raw transfer block buffer unavailable",
                 )));
             };
+            let mut wire = scratch.wire_pool.take();
             let compressor = match &mut scratch.compressor {
                 Some(compressor) => compressor,
                 None => scratch.compressor.insert(zstd::bulk::Compressor::new(-1)?),
             };
-            let payload = if let Some(encoded) =
-                block::compress_into(compressor, data, &mut scratch.helpers[0].out)?
+            let payload_len = if let Some(written) =
+                block::compress_with_prefix(compressor, data, 4, &mut wire)?
             {
-                encoded
+                written
             } else {
-                let mut raw = std::mem::take(&mut scratch.raw);
-                raw.truncate(size_usize);
-                raw
+                wire.clear();
+                wire.extend_from_slice(&[0u8; 4]);
+                wire.extend_from_slice(data);
+                size_usize
             };
-            Ok::<_, TransferError>((batch, payload, scratch))
+            if let Some(slot) = wire.get_mut(0..4) {
+                slot.copy_from_slice(&(payload_len as u32).to_be_bytes());
+            }
+            Ok::<_, TransferError>((batch, wire, payload_len, scratch))
         })
         .await
         .map_err(io::Error::other)??;
 
+        let pool = scratch.wire_pool.clone();
         Ok((
             Self {
                 items,
                 size,
-                encoded_len: data.len() as u64,
-                data: BlockData::Packed(
-                    Bytes::copy_from_slice(&(data.len() as u32).to_be_bytes())
-                        .chain(Bytes::from(data)),
-                ),
+                encoded_len: payload_len as u64,
+                data: BlockData::Packed(PackedWire::new(wire_buf, pool)),
             },
             scratch,
         ))
@@ -1086,7 +1151,7 @@ impl Block {
             Ok(out)
         }
 
-        let (items, raw_len, wire, scratch) = tokio::task::spawn_blocking(move || {
+        let (items, wire_buf, wire_len, scratch) = tokio::task::spawn_blocking(move || {
             scratch.raw = input.raw;
             let mut remaining = scratch.raw.as_slice();
             let mut sigs_iter = sigs.into_iter().zip(input.digests);
@@ -1118,8 +1183,8 @@ impl Block {
                         .sum();
                     shards.push((entries, limit));
                 }
-                // Assign the largest helper shard to the compression buffer.
-                // Only scratch references move, never the files or wire order.
+                // Keep the largest helper shard on helper[0] so helper[1..]
+                // stay bounded when file sizes shift across batches.
                 let mut helpers = scratch.helpers.each_mut();
                 if let Some((largest, _)) = shards
                     .iter()
@@ -1146,41 +1211,46 @@ impl Block {
                     delta::MAX_PACKED_REUSE_RAW,
                 )?;
             }
-            let raw = &mut scratch.primary.out;
+            let raw = &scratch.primary.out;
             let raw_len = raw.len();
-            let wire = if raw_len >= 128 {
+            let mut wire = scratch.wire_pool.take();
+            let wire_len = if raw_len >= 128 {
                 let compressor = match &mut scratch.compressor {
                     Some(compressor) => compressor,
                     None => scratch.compressor.insert(zstd::bulk::Compressor::new(-1)?),
                 };
-                if let Some(encoded) =
-                    block::compress_into(compressor, raw, &mut scratch.helpers[0].out)?
-                {
-                    encoded
+                if let Some(written) = block::compress_with_prefix(compressor, raw, 8, &mut wire)? {
+                    written
                 } else {
-                    std::mem::take(raw)
+                    wire.clear();
+                    wire.extend_from_slice(&[0u8; 8]);
+                    wire.extend_from_slice(raw);
+                    raw_len
                 }
             } else {
-                raw.clone()
+                wire.clear();
+                wire.extend_from_slice(&[0u8; 8]);
+                wire.extend_from_slice(raw);
+                raw_len
             };
-            Ok::<_, TransferError>((items, raw_len as u32, wire, scratch))
+            if let Some(slot) = wire.get_mut(0..4) {
+                slot.copy_from_slice(&(raw_len as u32).to_be_bytes());
+            }
+            if let Some(slot) = wire.get_mut(4..8) {
+                slot.copy_from_slice(&(wire_len as u32).to_be_bytes());
+            }
+            Ok::<_, TransferError>((items, wire, wire_len, scratch))
         })
         .await
         .map_err(io::Error::other)??;
 
-        let mut header = [0u8; 8];
-        if let Some(slot) = header.get_mut(0..4) {
-            slot.copy_from_slice(&raw_len.to_be_bytes());
-        }
-        if let Some(slot) = header.get_mut(4..8) {
-            slot.copy_from_slice(&(wire.len() as u32).to_be_bytes());
-        }
+        let pool = scratch.wire_pool.clone();
         Ok((
             Self {
                 items,
                 size,
-                encoded_len: wire.len() as u64,
-                data: BlockData::Packed(Bytes::copy_from_slice(&header).chain(Bytes::from(wire))),
+                encoded_len: wire_len as u64,
+                data: BlockData::Packed(PackedWire::new(wire_buf, pool)),
             },
             scratch,
         ))
@@ -1193,9 +1263,9 @@ impl Block {
     ) -> Result<Vec<CopyItem>, TransferError> {
         stats.bytes += self.size;
         match self.data {
-            BlockData::Packed(mut data) => {
+            BlockData::Packed(mut wire) => {
                 stats.payload_bytes += self.encoded_len;
-                writer.write_all_buf(&mut data).await?;
+                wire.write_to(writer).await?;
             }
             BlockData::RawCopy => {
                 for item in &self.items {
@@ -1482,11 +1552,11 @@ async fn commit_then_reuse<W: AsyncWrite + Unpin>(
     let stop = acknowledged.notified();
     let write = async {
         let (mut ready, scratch) = prepare(input.await?, raw_sigs, scratch).await?;
-        if let BlockData::Packed(data) = &mut ready.data {
+        if let BlockData::Packed(wire) = &mut ready.data {
             tokio::select! {
                 biased;
                 _ = stop => {}
-                result = writer.write_all_buf(data) => result?,
+                result = wire.write_to(&mut writer) => result?,
             }
         }
         Ok::<_, TransferError>((ready, scratch))
@@ -1691,11 +1761,11 @@ async fn send_window(
                     payload,
                     |mut writer| async move {
                         let (mut ready, scratch) = Block::prepare_copy(next_files, scratch).await?;
-                        if let BlockData::Packed(data) = &mut ready.data {
+                        if let BlockData::Packed(wire) = &mut ready.data {
                             tokio::select! {
                                 biased;
                                 _ = stop => {}
-                                result = writer.write_all_buf(data) => result?,
+                                result = wire.write_to(&mut writer) => result?,
                             }
                         }
                         Ok((ready, scratch))
@@ -1755,13 +1825,14 @@ pub(super) async fn tree(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bytes::Buf;
 
     #[test]
     fn packed_encoding_balances_edits_and_skips_parallel_work_for_matches() {
         let src = vec![3; 1152 * 1024];
         let cancelled = tokio_util::sync::CancellationToken::new();
         let signature = delta::Signature::from_slice(&src, true, &cancelled).unwrap();
-        let digest = delta::sha256_bytes(&src);
+        let digest = delta::digest_bytes(&src);
         let mut edited = digest;
         edited[0] ^= 1;
         let batch = |edits: &[usize]| {
@@ -1855,7 +1926,7 @@ mod tests {
             let mut digests = input.digests.iter();
             for (index, &(len, reuse)) in batch.iter().enumerate() {
                 if reuse {
-                    let expected = delta::sha256_bytes(&vec![index as u8; len]);
+                    let expected = delta::digest_bytes(&vec![index as u8; len]);
                     assert_eq!(digests.next(), Some(&expected));
                 }
             }
@@ -1865,12 +1936,13 @@ mod tests {
                 .unwrap();
             scratch = next;
             assert!(scratch.raw.capacity() <= cap);
-            let BlockData::Packed(mut data) = block.data else {
+            let BlockData::Packed(wire) = block.data else {
                 panic!("expected a packed frame");
             };
+            let mut data = wire.buf.as_slice();
             let raw_len = data.get_u32() as usize;
             let wire_len = data.get_u32() as usize;
-            let raw = zstd::bulk::decompress(&data.copy_to_bytes(wire_len), raw_len).unwrap();
+            let raw = zstd::bulk::decompress(&data[..wire_len], raw_len).unwrap();
             let mut entries = raw.as_slice();
             for (index, &(size, reuse)) in batch.iter().enumerate() {
                 if reuse {
