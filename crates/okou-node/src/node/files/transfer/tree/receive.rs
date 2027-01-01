@@ -2718,11 +2718,9 @@ impl Pending {
                             let Some(item) = next else {
                                 return Ok(());
                             };
-                            if let Err(error) = native::publish_group(
-                                std::iter::once(item),
-                                creation_mask,
-                                cancelled,
-                            ) {
+                            if let Err(error) =
+                                native::publish_buffered(item, creation_mask, cancelled)
+                            {
                                 queue.lock().unwrap_or_else(|err| err.into_inner()).clear();
                                 return Err(error);
                             }

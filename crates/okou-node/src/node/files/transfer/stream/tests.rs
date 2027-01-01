@@ -82,17 +82,22 @@ fn an_expanding_frame_keeps_the_slot_bounded_and_the_encoder_reusable() {
     assert_eq!(zstd::bulk::decompress(&wire, CHUNK).unwrap(), data);
 }
 
-#[test]
-fn incompressible_prepare_chunk_keeps_compressed_scratch_unallocated_and_reads_full_chunk() {
+#[tokio::test]
+async fn incompressible_stream_reads_full_chunks_and_keeps_compressed_scratch_unallocated() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
     struct CountingReader {
         data: Vec<u8>,
         pos: usize,
-        reads: usize,
+        reads: Arc<AtomicUsize>,
     }
 
     impl std::io::Read for CountingReader {
         fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-            self.reads += 1;
+            self.reads.fetch_add(1, Ordering::Relaxed);
             let n = buf.len().min(self.data.len() - self.pos);
             buf[..n].copy_from_slice(&self.data[self.pos..self.pos + n]);
             self.pos += n;
@@ -102,10 +107,38 @@ fn incompressible_prepare_chunk_keeps_compressed_scratch_unallocated_and_reads_f
 
     let mut data = vec![0u8; 4 * CHUNK + 5000];
     aws_lc_rs::rand::fill(&mut data).unwrap();
+
+    // Public send_chunks entry point: one full read per chunk and exact raw framing.
+    let send_reads = Arc::new(AtomicUsize::new(0));
+    let reader = CountingReader {
+        data: data.clone(),
+        pos: 0,
+        reads: send_reads.clone(),
+    };
+    let (mut writer, mut peer) = duplex(64 * 1024);
+    let total_len = data.len() as u64;
+    let expected = data.clone();
+    let (sent, ()) = tokio::join!(
+        async move { send_chunks(reader, total_len, &mut writer).await.unwrap() },
+        async move {
+            let mut decoder = block::Decoder::default();
+            for chunk in expected.chunks(CHUNK) {
+                let (decoded, encoded) = decoder.read(&mut peer, chunk.len()).await.unwrap();
+                assert_eq!(&decoded[..], chunk);
+                assert_eq!(encoded, chunk.len() as u64);
+            }
+            assert_eq!(peer.read(&mut [0]).await.unwrap(), 0);
+        }
+    );
+    assert_eq!(sent, data.len() as u64);
+    assert_eq!(send_reads.load(Ordering::Relaxed), 5);
+
+    // Direct prepare_chunk invariant: compressed scratch stays unallocated on incompressible chunks.
+    let prep_reads = Arc::new(AtomicUsize::new(0));
     let mut reader = CountingReader {
         data: data.clone(),
         pos: 0,
-        reads: 0,
+        reads: prep_reads.clone(),
     };
     let mut encoder = zstd::bulk::Compressor::new(1).unwrap();
     let mut raw = vec![0u8; CHUNK];
@@ -131,7 +164,7 @@ fn incompressible_prepare_chunk_keeps_compressed_scratch_unallocated_and_reads_f
         left -= len;
     }
 
-    assert_eq!(reader.reads, 5);
+    assert_eq!(prep_reads.load(Ordering::Relaxed), 5);
     assert_eq!(reconstructed, data);
 }
 

@@ -1065,23 +1065,20 @@ pub(super) fn touch_group(
     Ok(())
 }
 
-pub(super) fn publish_group(
-    files: impl ExactSizeIterator<Item = BufferedFile>,
+pub(super) fn publish_buffered(
+    (dest, attrs, bytes): BufferedFile,
     creation_mask: Option<Mode>,
     cancelled: &CancellationToken,
 ) -> Result<()> {
-    for (dest, attrs, bytes) in files {
-        check_active(cancelled)?;
-        #[cfg(target_os = "linux")]
-        if dest.existing.is_none()
-            && let Some(file) = dest.stage_unnamed(&bytes, &attrs)?
-            && dest.link_unnamed(file, cancelled)?
-        {
-            continue;
-        }
-        dest.publish_named(&bytes, attrs, creation_mask, cancelled)?;
+    check_active(cancelled)?;
+    #[cfg(target_os = "linux")]
+    if dest.existing.is_none()
+        && let Some(file) = dest.stage_unnamed(&bytes, &attrs)?
+        && dest.link_unnamed(file, cancelled)?
+    {
+        return Ok(());
     }
-    Ok(())
+    dest.publish_named(&bytes, attrs, creation_mask, cancelled)
 }
 
 impl Upload {
@@ -1108,16 +1105,11 @@ impl Upload {
         Ok(())
     }
 
-    pub(super) async fn finish(self, attributes: Option<FileAttributes>) -> Result<Option<String>> {
-        let sync = attributes.is_none();
-        self.finish_with(attributes, sync).await
-    }
-
-    async fn finish_with(
+    pub(super) async fn finish(
         mut self,
         attributes: Option<FileAttributes>,
-        sync: bool,
     ) -> Result<Option<String>> {
+        let sync = attributes.is_none();
         // Tokio may defer the final write error until flush.
         self.file.flush().await?;
         let file = self.file.into_std().await;
@@ -2015,6 +2007,17 @@ mod tests {
         ));
     }
 
+    fn publish_group(
+        files: impl IntoIterator<Item = BufferedFile>,
+        creation_mask: Option<Mode>,
+        cancelled: &CancellationToken,
+    ) -> Result<()> {
+        for item in files {
+            publish_buffered(item, creation_mask, cancelled)?;
+        }
+        Ok(())
+    }
+
     #[test]
     fn publish_group_handles_mixed_new_and_existing_files() {
         let dir = tempfile::tempdir().unwrap();
@@ -2065,7 +2068,7 @@ mod tests {
                 Bytes::from_static(b"created-b"),
             ),
         ];
-        publish_group(batch.into_iter(), None, &cancelled).unwrap();
+        publish_group(batch, None, &cancelled).unwrap();
 
         assert_eq!(io::read_to_string(old_reader).unwrap(), "old-a");
         assert_eq!(fs::read(&existing_a).unwrap(), b"updated-a");
@@ -2101,7 +2104,7 @@ mod tests {
         let d_stale = Destination::inspect_in(stale.clone(), wd.clone()).unwrap();
         let d_trailing = Destination::inspect_in(trailing.clone(), wd.clone()).unwrap();
 
-        // Mutate `stale` after inspection so Phase 3 rejects it with VersionMismatch.
+        // Mutate `stale` after inspection so publication rejects it with VersionMismatch.
         fs::write(&stale, b"competing-writer").unwrap();
         let err = publish_group(
             vec![
@@ -2129,8 +2132,7 @@ mod tests {
                     },
                     Bytes::from_static(b"v2-trailing"),
                 ),
-            ]
-            .into_iter(),
+            ],
             None,
             &cancelled,
         )
@@ -2165,8 +2167,7 @@ mod tests {
                     },
                     Bytes::from_static(b"v3-trailing"),
                 ),
-            ]
-            .into_iter(),
+            ],
             None,
             &cancelled,
         )
@@ -2200,13 +2201,7 @@ mod tests {
                 self.yielded += 1;
                 self.items.next()
             }
-
-            fn size_hint(&self) -> (usize, Option<usize>) {
-                self.items.size_hint()
-            }
         }
-
-        impl ExactSizeIterator for CancelAfterFirst {}
 
         let dir = tempfile::tempdir().unwrap();
         let sub = dir.path().join("cancel");
@@ -2240,16 +2235,15 @@ mod tests {
         // Pre-cancellation stops before touching any target or creating stages.
         let precancelled = CancellationToken::new();
         precancelled.cancel();
-        let err = publish_group(
-            vec![(
+        let err = publish_buffered(
+            (
                 Destination::inspect_in(existing.clone(), wd.clone()).unwrap(),
                 FileAttributes {
                     modified,
                     mode: Mode::from_raw_mode(0o644),
                 },
                 Bytes::from_static(b"never-published"),
-            )]
-            .into_iter(),
+            ),
             None,
             &precancelled,
         )
@@ -2294,16 +2288,15 @@ mod tests {
         let wd1 = WriteDirectory::pin(&target1).unwrap();
         let d1 = Destination::inspect_in(target1.clone(), wd1).unwrap();
         fs::set_permissions(&target1, fs::Permissions::from_mode(0o444)).unwrap();
-        let err = publish_group(
-            vec![(
+        let err = publish_buffered(
+            (
                 d1,
                 FileAttributes {
                     modified,
                     mode: Mode::from_raw_mode(0o644),
                 },
                 Bytes::from_static(b"overwrite"),
-            )]
-            .into_iter(),
+            ),
             None,
             &cancelled,
         )
@@ -2325,16 +2318,15 @@ mod tests {
         let wd2 = WriteDirectory::pin(&target2).unwrap();
         let d2 = Destination::inspect_in(target2.clone(), wd2).unwrap();
         fs::remove_file(&target2).unwrap();
-        let err = publish_group(
-            vec![(
+        let err = publish_buffered(
+            (
                 d2,
                 FileAttributes {
                     modified,
                     mode: Mode::from_raw_mode(0o644),
                 },
                 Bytes::from_static(b"overwrite"),
-            )]
-            .into_iter(),
+            ),
             None,
             &cancelled,
         )
@@ -2355,16 +2347,15 @@ mod tests {
         let wd3 = WriteDirectory::pin(&target3).unwrap();
         let d3 = Destination::inspect_in(target3.clone(), wd3).unwrap();
         fs::rename(&sub3, &moved).unwrap();
-        let err = publish_group(
-            vec![(
+        let err = publish_buffered(
+            (
                 d3,
                 FileAttributes {
                     modified,
                     mode: Mode::from_raw_mode(0o644),
                 },
                 Bytes::from_static(b"overwrite"),
-            )]
-            .into_iter(),
+            ),
             None,
             &cancelled,
         )
@@ -2383,16 +2374,15 @@ mod tests {
         let d4 = Destination::inspect_in(target4.clone(), wd4).unwrap();
         fs::rename(&sub4, &moved4).unwrap();
         fs::create_dir(&sub4).unwrap();
-        let err = publish_group(
-            vec![(
+        let err = publish_buffered(
+            (
                 d4,
                 FileAttributes {
                     modified,
                     mode: Mode::from_raw_mode(0o644),
                 },
                 Bytes::from_static(b"overwrite"),
-            )]
-            .into_iter(),
+            ),
             None,
             &cancelled,
         )
