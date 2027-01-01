@@ -124,7 +124,9 @@ the thumbnail with a scrim and spinner. Show `Waiting to upload…`,
 Block Send during upload. Recover temporary failures quietly. Never
 automatically restart a cancelled, inaccessible or refused upload, or one
 awaiting confirmation after transfer. Preserve other files and text. Show
-the failure in `Error` below the file.
+the failure in `Error` below the file on Android. On iOS use the shared
+composer notice for upload errors and keep Retry on each affected file,
+including after dismissal. Keep local file recovery instructions on the file.
 
 ### Android files
 

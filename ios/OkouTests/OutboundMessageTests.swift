@@ -82,6 +82,13 @@ final class OutboundMessageTests: XCTestCase {
     }
     XCTAssertFalse(files.isReady)
     let item = try XCTUnwrap(files.items.first)
+    let message = try XCTUnwrap(files.snapshot.uploadError)
+    XCTAssertEqual(
+      chat.composer.currentPresentation.notice(deliveryError: nil), .attachment(message))
+    chat.composer.dismissWriteNotice()
+    XCTAssertNil(chat.composer.currentPresentation.notice(deliveryError: nil))
+    XCTAssertFalse(files.isReady)
+    XCTAssertEqual(files.items.map(\.id), [item.id])
     files.retry(item.id)
     try await waitForBusinessResult(watching: chat.composer) { files.uploaded.count == 1 }
     XCTAssertEqual(files.items.map(\.id), [item.id])

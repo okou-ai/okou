@@ -671,7 +671,7 @@ private struct WorkspaceNewChatComposer: View {
           await notifications.requestAfterSend()
         },
         refresh: nil,
-        dismissError: { store.error = nil },
+        dismissError: store.dismissComposerError,
         modelSelection: store.newModelSelection,
         connectorSelection: store.newModelSelection.connectors,
         mentionSource: ComposerMentionSource(
