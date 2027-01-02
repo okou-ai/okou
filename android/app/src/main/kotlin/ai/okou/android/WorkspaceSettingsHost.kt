@@ -446,10 +446,11 @@ internal fun WorkspaceOverlayHost(
             chats,
             checkNotNull(models.history),
             inputs.listState,
+            session.chatList,
             inputs.snackbar,
             session.conversationSnackbar,
             state.showChatList,
-            listNavigationError = state.listNavigationError.takeIf { state.showChatList },
+            listNavigationError = state.listNavigationError,
             dismissListNavigationError = { receipt ->
                 chrome.listNavigationErrors.removeAll { it.receipt == receipt }
             },

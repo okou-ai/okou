@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.chat.ChatListFeedbackEffects
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListPaneFeedback
+import ai.okou.android.chat.ChatListPresentation
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ProjectDeleteDialogHost
@@ -78,6 +79,7 @@ internal fun WorkspaceChatFeedback(
     chats: ChatListModel,
     history: ConversationHistoryModel,
     listState: State<ChatListUiState>,
+    chatList: State<ChatListPresentation>,
     listSnackbar: SnackbarHostState,
     conversationSnackbar: SnackbarHostState,
     showChatList: Boolean,
@@ -226,18 +228,17 @@ internal fun WorkspaceChatFeedback(
             }
         },
     )
-    ChatListPaneFeedback(
-        chats = chats,
-        list = list,
-        listSnackbar = listSnackbar,
-        showChatList = showChatList,
-        visibleConversationId = visibleConversationId,
-        visibleWorkflowId = visibleWorkflowId,
-        openRenameId = openRenameId,
-        listNavigationError = listNavigationError,
-        dismissListNavigationError = dismissListNavigationError,
-        onFocusedListUndo = onFocusedListUndo,
-    )
+    if (showChatList) {
+        ChatListPaneFeedback(
+            chats = chats,
+            presentation = chatList.value,
+            listSnackbar = listSnackbar,
+            openRenameId = openRenameId,
+            listNavigationError = listNavigationError,
+            dismissListNavigationError = dismissListNavigationError,
+            onFocusedListUndo = onFocusedListUndo,
+        )
+    }
 }
 
 @Composable

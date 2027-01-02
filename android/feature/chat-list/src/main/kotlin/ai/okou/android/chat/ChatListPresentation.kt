@@ -1,6 +1,47 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.generated.IndicatorsThreadsValue
+import kotlin.time.TimeMark
+
+/** The list and its feedback share the rows left after hiding pending project children. */
+data class ChatListPresentation(
+    val state: ChatListUiState,
+    val expandProjects: Set<String> = emptySet(),
+    val startupFailed: Boolean = false,
+) {
+    internal val load = state.listLoad(startupFailed)
+}
+
+internal sealed interface ChatListLoad {
+    data class Ready(val projectRetryOrder: Long?) : ChatListLoad
+
+    data class Loading(val startedAt: TimeMark?) : ChatListLoad
+
+    data class InlineRetry(val resource: ChatListResource) : ChatListLoad
+}
+
+private fun ChatListUiState.listLoad(startupFailed: Boolean): ChatListLoad =
+    when {
+        confirmedAt == null ->
+            if (startupFailed || listReadFailure == ChatListReadFailure.NeedsRetry)
+                ChatListLoad.InlineRetry(ChatListResource.Chats)
+            else ChatListLoad.Loading(listSkeletonStartedAt)
+        waitingForUnreadIndicators ->
+            if (startupFailed || indicatorsPhase == ChatReadPhase.Failed)
+                ChatListLoad.InlineRetry(ChatListResource.Unread)
+            else ChatListLoad.Loading(indicatorsSkeletonStartedAt)
+        filter == ChatListFilter.Inbox &&
+            projectsSource == null &&
+            projects.isEmpty() &&
+            threads.none { !it.archived && it.hidden != true } &&
+            acceptedNewChats.none { provisional ->
+                threads.none { it.id == provisional.threadId }
+            } ->
+            if (startupFailed || projectsPhase == ChatReadPhase.Failed)
+                ChatListLoad.InlineRetry(ChatListResource.Projects)
+            else ChatListLoad.Loading(projectList.skeletonStartedAt)
+        else -> ChatListLoad.Ready(projectList.refreshFailureOrder)
+    }
 
 data class ChatListGroup(
     val project: ConfirmedProject?,

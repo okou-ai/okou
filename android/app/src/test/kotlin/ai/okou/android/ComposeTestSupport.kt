@@ -961,10 +961,9 @@ internal fun TestChatListScreen(
         )
     }
     ChatListScreen(
-        state = state,
+        presentation = ChatListPresentation(state, expandProjects),
         draftIds = rememberChatDraftIds(state.threads, composerState, state.draftListReadOrder),
         open = open,
-        provisionalChats = state.acceptedNewChats,
         openProvisional = {},
         performRowAction = performRowAction,
         moveFocus = null,
@@ -990,7 +989,6 @@ internal fun TestChatListScreen(
         startupPending = false,
         ground = { Color.White },
         forYou = forYou,
-        expandProjects = expandProjects,
         barLeading = barLeading,
         feedback = {},
     )

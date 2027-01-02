@@ -468,7 +468,10 @@ internal class ChatListUnreadModelTest : ChatListTestFixture() {
             advanceAndRun(6_000)
 
             val state = model.state
-            assertNull(state.missingFirstLoadResource())
+            assertEquals(
+                ChatListLoad.Ready(projectRetryOrder = null),
+                ChatListPresentation(state).load,
+            )
             assertTrue(state.threads.isEmpty())
             assertTrue(state.listRetryProgressVisible)
             assertEquals(Phase.Loading, state.indicatorsPhase)

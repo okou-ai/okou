@@ -325,22 +325,6 @@ val ChatListUiState.waitingForUnreadIndicators: Boolean
         return chatListGroups(this).none { it.threads.isNotEmpty() }
     }
 
-internal fun ChatListUiState.missingFirstLoadResource(
-    provisionalChats: List<ProvisionalChat> = acceptedNewChats,
-): ChatListResource? =
-    when {
-        confirmedAt == null -> ChatListResource.Chats
-        waitingForUnreadIndicators -> ChatListResource.Unread
-        filter == ChatListFilter.Inbox &&
-            projectsSource == null &&
-            projects.isEmpty() &&
-            threads.none { !it.archived && it.hidden != true } &&
-            provisionalChats.none { provisional ->
-                threads.none { it.id == provisional.threadId }
-            } -> ChatListResource.Projects
-        else -> null
-    }
-
 private fun ChatListUiState.clearRefreshFailures() =
     copy(
         markAllRead = markAllRead.takeIf { markingAllRead },
