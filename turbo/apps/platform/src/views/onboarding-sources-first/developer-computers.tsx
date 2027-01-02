@@ -301,7 +301,7 @@ function ComputerList({
   const select = useSet(selectDeveloperComputer$);
   const add = useSet(addDeveloperComputer$);
   return (
-    <div className="grid gap-3 sm:grid-cols-2">
+    <div className="grid gap-3 sm:auto-rows-fr sm:grid-cols-2">
       <RadioGroup
         value={selected?.id ?? ""}
         aria-label={t(($) => {
