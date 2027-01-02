@@ -100,7 +100,7 @@ internal class ArtifactActions(
         val resolved = link?.let { owner.service.resolveFavorite(it) }
         val id = resolved?.artifactId ?: item.id
         val status =
-            resolved?.favorited ?: favorite(item) ?: owner.service.localFavorites?.containsKey(id)
+            resolved?.favorited ?: favorite(item) ?: owner.service.localFavorites?.contains(id)
         currentCoroutineContext().ensureActive()
         if (!current(ticket)) throw CancellationException()
         if (status == null) throw ApiFailure.IncompatibleResponse()

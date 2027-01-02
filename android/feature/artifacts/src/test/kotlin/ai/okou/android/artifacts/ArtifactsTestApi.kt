@@ -3,7 +3,6 @@ package ai.okou.android.artifacts
 import ai.okou.android.*
 import ai.okou.android.api.OkouJson
 import ai.okou.android.api.SignedTransferClient
-import ai.okou.android.api.generated.artifacts.ArtifactSyncPage
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPageFavorites
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPageFavoritesUpsertsItem
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPageUpsertsItem
@@ -69,7 +68,7 @@ internal suspend fun ArtifactsTestApi.installDirectory(
             emptyList(),
         )
     artifacts.installDirectory(
-        ArtifactSyncPage("me", "org", true, 1, false, upserts, emptyList(), favorites),
+        ArtifactCheckpoint("me", "org", 1, upserts, favorites),
     ) {
         true
     }

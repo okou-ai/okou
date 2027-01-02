@@ -51,7 +51,9 @@ saving. On failure restore the last confirmed choice with
 `Couldn’t update favorites.` in the originating pane.
 
 In `Filter artifacts`, `Favorites` replaces the type filter. Keep the keyword
-and group newest first by local time added. Show `No favorites yet` for an
+and group newest first by local time added. On Android, show newly confirmed
+favorites first without a date or time until sync supplies the time added.
+Then move them into the correct day group. Show `No favorites yet` for an
 empty collection. Match saved IDs to personal artifacts in the active
 workspace before filtering or paging. Saving a shared file leaves its
 title, preview and permissions out of this directory. Open the original

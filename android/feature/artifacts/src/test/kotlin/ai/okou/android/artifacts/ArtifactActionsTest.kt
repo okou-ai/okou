@@ -404,6 +404,9 @@ class ArtifactActionsTest {
             assertEquals(item, directory.value.page?.items?.single())
             directory.first { it.page?.items?.isEmpty() == true }
             assertTrue(checkNotNull(savedPage.value.page).items.isEmpty())
+            model.query(ArtifactQuery(keyword = "Notes"))
+            val fresh = model.observeCatalog(ArtifactQuery(keyword = "Notes"))
+            assertTrue(checkNotNull(fresh.first { it.page != null }.page).items.isEmpty())
             assertEquals(other.id, visit.entries[visit.selectedIndex].source)
             assertEquals(ArtifactPreviewEdge.Idle, visit.edge)
         }

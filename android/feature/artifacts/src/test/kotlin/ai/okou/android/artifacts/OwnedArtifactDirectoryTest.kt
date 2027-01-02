@@ -28,15 +28,14 @@ class OwnedArtifactDirectoryTest {
         )
 
     private val first =
-        ArtifactSyncPage(
+        ArtifactCheckpoint(
             "me",
             "org",
-            true,
             3,
-            false,
             listOf(row("a", "thread"), row("b", "thread"), row("c", "other")),
-            emptyList(),
         )
+
+    private val deltaPage = ArtifactSyncPage("me", "org", false, 3, false, emptyList(), emptyList())
 
     @Test
     fun mentionsUseVisibleThreadsAndPrioritizePrefixesBeforeLimiting() {
@@ -147,8 +146,10 @@ class OwnedArtifactDirectoryTest {
         fun favorite(id: String, micros: String) =
             ArtifactSyncPageFavoritesUpsertsItem(id, "2026-10-01T12:00:00.$micros" + "Z")
         val saved =
-            first
+            deltaPage
                 .copy(
+                    reset = true,
+                    upserts = first.upserts,
                     favorites =
                         ArtifactSyncPageFavorites(
                             true,
@@ -165,8 +166,8 @@ class OwnedArtifactDirectoryTest {
                         ),
                 )
                 .applyTo(null, "me", "org")
-        val encoded = Json.encodeToString(ArtifactSyncPage.serializer(), saved)
-        val restored = Json.decodeFromString(ArtifactSyncPage.serializer(), encoded)
+        val encoded = Json.encodeToString(ArtifactCheckpoint.serializer(), saved)
+        val restored = Json.decodeFromString(ArtifactCheckpoint.serializer(), encoded)
         val local = OwnedArtifactDirectory(restored)
         val query = ArtifactQuery(ArtifactFilter.Favorites, "PHOTO")
         val page = local.page(query, null, 2)
@@ -175,9 +176,7 @@ class OwnedArtifactDirectoryTest {
         assertEquals("b", local.page(query.copy(keyword = "photo b"), null, 2).items.single().id)
         assertEquals(3, local.page(ArtifactQuery(), null, 9).items.size)
         val delta =
-            first.copy(
-                reset = false,
-                upserts = emptyList(),
+            deltaPage.copy(
                 favorites = ArtifactSyncPageFavorites(false, 6, false, emptyList(), listOf("a")),
             )
         val changed = delta.applyTo(restored, "me", "org")
@@ -223,6 +222,57 @@ class OwnedArtifactDirectoryTest {
     }
 
     @Test
+    fun aLateAddReceiptKeepsTheSyncedTimeAndSharedIdsNeverGrantAccess() {
+        val time = "2026-10-01T12:00:00.000001Z"
+        val saved =
+            first.copy(
+                favorites =
+                    ArtifactSyncPageFavorites(
+                        true,
+                        1,
+                        false,
+                        listOf(ArtifactSyncPageFavoritesUpsertsItem("b", time)),
+                        emptyList(),
+                    ),
+            )
+        val confirmed = saved.setFavorite("b", true).setFavorite("shared", true)
+        val query = ArtifactQuery(ArtifactFilter.Favorites)
+        val item = OwnedArtifactDirectory(confirmed).page(query, null, 3).items.single()
+        assertEquals("b", item.id)
+        assertEquals(parseArtifactTimestamp(time), item.favoritedAt)
+        val removed = confirmed.setFavorite("shared", false).setFavorite("b", false)
+        assertEquals(
+            emptyList<ArtifactItem>(),
+            OwnedArtifactDirectory(removed).page(query, null, 3).items,
+        )
+    }
+
+    @Test
+    fun removingALoadedItemDoesNotSkipTheNextRowInAnOpenListOrPreview() {
+        val query = ArtifactQuery(ArtifactFilter.Favorites, "photo")
+        val saved =
+            first
+                .copy(
+                    favorites =
+                        ArtifactSyncPageFavorites(
+                            true,
+                            1,
+                            false,
+                            emptyList(),
+                            emptyList(),
+                        ),
+                )
+                .setFavorite("a", true)
+                .setFavorite("b", true)
+        val head = OwnedArtifactDirectory(saved).page(query, null, 1)
+        assertEquals("b", head.items.single().id)
+        for (changed in listOf(saved.delete("b"), saved.setFavorite("b", false))) {
+            val tail = OwnedArtifactDirectory(changed).page(query, head.nextCursor, 1)
+            assertEquals(listOf("a"), tail.items.map { it.id })
+        }
+    }
+
+    @Test
     fun pageAndReplayOwnedRows() {
         val query = ArtifactQuery(ArtifactFilter.Images, "photo", "thread")
         val local = OwnedArtifactDirectory(first)
@@ -230,8 +280,7 @@ class OwnedArtifactDirectoryTest {
         assertEquals("b", head.items.single().id)
         assertEquals("a", local.page(query, head.nextCursor, 1).items.single().id)
         val delta =
-            first.copy(
-                reset = false,
+            deltaPage.copy(
                 throughSeq = 5,
                 upserts = listOf(row("a", "other")),
                 deletes = listOf("b"),

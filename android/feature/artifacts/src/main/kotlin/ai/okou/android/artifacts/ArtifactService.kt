@@ -22,7 +22,6 @@ import ai.okou.android.api.generated.artifacts.ArtifactDownloadVariant1
 import ai.okou.android.api.generated.artifacts.ArtifactFavoriteRequestVariant1
 import ai.okou.android.api.generated.artifacts.ArtifactReference
 import ai.okou.android.api.generated.artifacts.ArtifactReferenceTargetKind
-import ai.okou.android.api.generated.artifacts.ArtifactSyncPage
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPageUpsertsItem
 import ai.okou.android.api.generated.artifacts.ArtifactsApi
 import ai.okou.android.api.generated.artifacts.FavoriteArtifactDetail
@@ -396,11 +395,8 @@ class ArtifactService(
         localOnly: Boolean = false,
         context: () -> ArtifactMentionContext,
     ): List<ArtifactMentionItem> {
-        val directory = if (localOnly) directorySource.current else directorySource.read()
-        if (directory == null) return emptyList()
-        return withContext(Dispatchers.Default) {
-            directory.mentions(keyword, context())
-        }
+        if (localOnly && directorySource.current == null) return emptyList()
+        return directorySource.read { it.mentions(keyword, context()) }
     }
 
     private val directorySource = ArtifactDirectorySource()
@@ -409,11 +405,11 @@ class ArtifactService(
     val mentionInvalidations = directorySource.mentionInvalidations
 
     fun isCurrentMention(item: ArtifactMentionItem) =
-        directorySource.current?.snapshot?.throughSeq == item.throughSeq
+        directorySource.current?.isCurrentMention(item) == true
 
     private val directoryWrites = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     internal val localFavorites
-        get() = directorySource.current?.favoriteTimes
+        get() = directorySource.current?.favoriteIds
 
     fun closeDirectory() = directorySource.close()
 
@@ -423,7 +419,7 @@ class ArtifactService(
         cache: WorkspaceSnapshot,
     ): Pair<Long, Long?>? =
         cache
-            .read(ArtifactSyncPage.serializer())
+            .read(ArtifactCheckpoint.serializer())
             ?.takeIf { it.canRestore(userId, workspaceId) }
             ?.let { it.throughSeq to it.favorites?.throughSeq }
 
@@ -438,18 +434,15 @@ class ArtifactService(
         onFailure: (Exception) -> Unit,
         invalidate: () -> Unit,
     ) {
-        val serializer = ArtifactSyncPage.serializer()
-        val saved = cache.read(serializer)?.takeIf { it.canRestore(userId, workspaceId) }
-        if (saved != null && installDirectory(saved, authorized)) invalidate()
+        if (directorySource.restore(cache, userId, workspaceId, authorized)) invalidate()
         merge(foreground.filter { it }.map { Unit }, directoryWrites, invalidations)
             .conflate()
             .collect {
                 if (!foreground.value || !authorized()) return@collect
                 try {
                     if (refreshDirectory(userId, workspaceId, authorized)) {
-                        val snapshot = directorySource.current?.snapshot ?: return@collect
                         invalidate()
-                        cache.write(serializer, snapshot)
+                        directorySource.persist()
                     }
                 } catch (error: CancellationException) {
                     throw error
@@ -460,13 +453,8 @@ class ArtifactService(
             }
     }
 
-    internal suspend fun installDirectory(
-        snapshot: ArtifactSyncPage,
-        authorized: () -> Boolean,
-    ): Boolean {
-        val directory = withContext(Dispatchers.Default) { OwnedArtifactDirectory(snapshot) }
-        return authorized() && directorySource.install(directory)
-    }
+    internal suspend fun installDirectory(snapshot: ArtifactCheckpoint, authorized: () -> Boolean) =
+        directorySource.publish(snapshot, authorized)
 
     @OptIn(ExperimentalSerializationApi::class)
     suspend fun refreshDirectory(
@@ -474,7 +462,10 @@ class ArtifactService(
         workspace: String,
         authorized: () -> Boolean,
     ): Boolean {
-        val decision = workspaceResources.takeSyncDecision()
+        val receipt = directorySource.pendingWrite
+        fun canInstall() = authorized() && receipt === directorySource.pendingWrite
+        // A frontier decision (including a signed archive) can predate the write.
+        val decision = workspaceResources.takeSyncDecision().takeIf { receipt == null }
         val previous = directorySource.current?.snapshot
         val favoritesCurrent = decision?.favoritesCurrent == true && previous?.favorites != null
         if (decision?.artifactsCurrent == true && favoritesCurrent) return false
@@ -489,18 +480,16 @@ class ArtifactService(
                 throw ApiFailure.IncompatibleResponse()
             }
             next =
-                ArtifactSyncPage(
+                ArtifactCheckpoint(
                     userId = archive.userId,
                     orgId = archive.orgId,
-                    reset = true,
                     throughSeq = archive.throughSeq,
-                    more = false,
                     upserts = archive.rows,
-                    deletes = emptyList(),
                     favorites = previous?.favorites,
+                    addedFavorites = previous?.addedFavorites.orEmpty(),
                 )
             if (decision.snapshotHasTail == false && favoritesCurrent) {
-                return installDirectory(next, authorized)
+                return installDirectory(next, ::canInstall)
             }
         }
         do {
@@ -510,17 +499,14 @@ class ArtifactService(
                 }
             next = withContext(Dispatchers.Default) { page.applyTo(next, owner, workspace) }
         } while (page.more || page.favorites?.more == true)
-        return next !== previous && installDirectory(next, authorized)
+        return (receipt != null || next !== previous) && installDirectory(next, ::canInstall)
     }
 
     suspend fun page(
         query: ArtifactQuery,
         cursor: String?,
         limit: Int = 40,
-    ): ArtifactPage {
-        val directory = directorySource.read()
-        return withContext(Dispatchers.Default) { directory.page(query, cursor, limit) }
-    }
+    ): ArtifactPage = directorySource.read { it.page(query, cursor, limit) }
 
     internal suspend fun resolveFavorite(url: String) =
         transport.read(service) { resolveArtifactFavorite(it, url) }
@@ -535,11 +521,13 @@ class ArtifactService(
                 transport.write(service) { unfavoriteArtifact(it, id) }.artifactId
             }
         if (confirmed != id) throw ApiFailure.IncompatibleResponse()
+        directorySource.confirm { it.setFavorite(id, favorite) }
         directoryWrites.tryEmit(Unit)
     }
 
     internal suspend fun delete(id: String) {
         transport.write(service) { deleteArtifact(it, id) }
+        directorySource.confirm { it.delete(id) }
         directoryWrites.tryEmit(Unit)
     }
 
