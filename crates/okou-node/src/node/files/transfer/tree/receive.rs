@@ -1914,6 +1914,93 @@ async fn apply_packed_reuse(
             }
         }
 
+        fn apply_to_out(
+            file: CopyFile,
+            entry: ParsedEntry<'_>,
+            cached: Option<&[u8]>,
+            out: &mut &mut [u8],
+            pos: &mut usize,
+        ) -> files::Result<BufferedOp> {
+            match entry {
+                ParsedEntry::Touch => Ok(BufferedOp::Touch(file)),
+                ParsedEntry::HardlinkUnchanged => {
+                    let old = file
+                        .existing
+                        .ok_or(Error::BadRequest("Missing reuse basis"))?;
+                    let len = usize::try_from(file.size)
+                        .map_err(|_| Error::BadRequest("Invalid target file size"))?;
+                    let (dst, rest) = std::mem::take(out).split_at_mut(len);
+                    *out = rest;
+                    if let Some(cached) = cached {
+                        if cached.len() != len {
+                            return Err(Error::Internal(
+                                "Cached reuse basis length mismatch".into(),
+                            ));
+                        }
+                        dst.copy_from_slice(cached);
+                    } else {
+                        let mut basis = open_basis_sync(&file.path, &old)?
+                            .ok_or(Error::PreconditionFailed(Conflict::VersionMismatch))?;
+                        std::io::Read::read_exact(&mut basis, dst)?;
+                        verify_version(&old, &basis.metadata()?)?;
+                    }
+                    let range = *pos..*pos + len;
+                    *pos += len;
+                    Ok(BufferedOp::Write(file, range))
+                }
+                ParsedEntry::Delta {
+                    sig,
+                    ops: delta_ops,
+                    digest: expected_digest,
+                    ..
+                } => {
+                    let len = usize::try_from(file.size)
+                        .map_err(|_| Error::BadRequest("Invalid target file size"))?;
+                    let (dst, rest) = std::mem::take(out).split_at_mut(len);
+                    *out = rest;
+                    if let Some(cached) = cached {
+                        delta::apply_buffered_from_slice_into_slice(
+                            delta_ops,
+                            &sig,
+                            cached,
+                            dst,
+                            &expected_digest,
+                        )?;
+                    } else {
+                        let basis = delta::apply_buffered_into_slice(
+                            delta_ops,
+                            &sig,
+                            || {
+                                let old = file
+                                    .existing
+                                    .as_ref()
+                                    .ok_or(Error::BadRequest("Missing reuse basis"))?;
+                                open_basis_sync(&file.path, old)?
+                                    .ok_or(Error::PreconditionFailed(Conflict::VersionMismatch))
+                            },
+                            dst,
+                            &expected_digest,
+                        )?;
+                        if let (Some(basis), Some(old)) = (basis, file.existing.as_ref()) {
+                            verify_version(old, &basis.metadata()?)?;
+                        }
+                    }
+                    let range = *pos..*pos + len;
+                    *pos += len;
+                    Ok(BufferedOp::Write(file, range))
+                }
+                ParsedEntry::Literal(raw) => {
+                    let len = raw.len();
+                    let (dst, rest) = std::mem::take(out).split_at_mut(len);
+                    *out = rest;
+                    dst.copy_from_slice(raw);
+                    let range = *pos..*pos + len;
+                    *pos += len;
+                    Ok(BufferedOp::Write(file, range))
+                }
+            }
+        }
+
         fn apply_out_shard(
             items: Vec<ParsedItem<'_>>,
             basis_cache: &[u8],
@@ -1932,86 +2019,13 @@ async fn apply_packed_reuse(
                         })
                     })
                     .transpose()?;
-                let file = item.file;
-                let op = match item.entry {
-                    ParsedEntry::Touch => BufferedOp::Touch(file),
-                    ParsedEntry::HardlinkUnchanged => {
-                        let old = file
-                            .existing
-                            .ok_or(Error::BadRequest("Missing reuse basis"))?;
-                        let len = usize::try_from(file.size)
-                            .map_err(|_| Error::BadRequest("Invalid target file size"))?;
-                        let (dst, rest) = out.split_at_mut(len);
-                        out = rest;
-                        if let Some(cached) = cached {
-                            if cached.len() != len {
-                                return Err(Error::Internal(
-                                    "Cached reuse basis length mismatch".into(),
-                                ));
-                            }
-                            dst.copy_from_slice(cached);
-                        } else {
-                            let mut basis = open_basis_sync(&file.path, &old)?
-                                .ok_or(Error::PreconditionFailed(Conflict::VersionMismatch))?;
-                            std::io::Read::read_exact(&mut basis, dst)?;
-                            verify_version(&old, &basis.metadata()?)?;
-                        }
-                        let range = base_offset..base_offset + len;
-                        base_offset += len;
-                        BufferedOp::Write(file, range)
-                    }
-                    ParsedEntry::Delta {
-                        sig,
-                        ops: delta_ops,
-                        digest: expected_digest,
-                        ..
-                    } => {
-                        let len = usize::try_from(file.size)
-                            .map_err(|_| Error::BadRequest("Invalid target file size"))?;
-                        let (dst, rest) = out.split_at_mut(len);
-                        out = rest;
-                        if let Some(cached) = cached {
-                            delta::apply_buffered_from_slice_into_slice(
-                                delta_ops,
-                                &sig,
-                                cached,
-                                dst,
-                                &expected_digest,
-                            )?;
-                        } else {
-                            let basis = delta::apply_buffered_into_slice(
-                                delta_ops,
-                                &sig,
-                                || {
-                                    let old = file
-                                        .existing
-                                        .as_ref()
-                                        .ok_or(Error::BadRequest("Missing reuse basis"))?;
-                                    open_basis_sync(&file.path, old)?
-                                        .ok_or(Error::PreconditionFailed(Conflict::VersionMismatch))
-                                },
-                                dst,
-                                &expected_digest,
-                            )?;
-                            if let (Some(basis), Some(old)) = (basis, file.existing.as_ref()) {
-                                verify_version(old, &basis.metadata()?)?;
-                            }
-                        }
-                        let range = base_offset..base_offset + len;
-                        base_offset += len;
-                        BufferedOp::Write(file, range)
-                    }
-                    ParsedEntry::Literal(raw) => {
-                        let len = raw.len();
-                        let (dst, rest) = out.split_at_mut(len);
-                        out = rest;
-                        dst.copy_from_slice(raw);
-                        let range = base_offset..base_offset + len;
-                        base_offset += len;
-                        BufferedOp::Write(file, range)
-                    }
-                };
-                ops.push(op);
+                ops.push(apply_to_out(
+                    item.file,
+                    item.entry,
+                    cached,
+                    &mut out,
+                    &mut base_offset,
+                )?);
             }
             Ok(ops)
         }
@@ -2045,102 +2059,36 @@ async fn apply_packed_reuse(
                 } else {
                     None
                 };
-                let file = item.file;
-                let op = match item.entry {
-                    ParsedEntry::Touch => BufferedOp::Touch(file),
-                    ParsedEntry::HardlinkUnchanged => {
-                        let len = usize::try_from(file.size)
+                let op = match (item.entry, basis_slice) {
+                    (ParsedEntry::HardlinkUnchanged, Some((range, _))) => {
+                        let len = usize::try_from(item.file.size)
                             .map_err(|_| Error::BadRequest("Invalid target file size"))?;
-                        if let Some((range, _)) = basis_slice {
-                            if range.len() != len {
-                                return Err(Error::Internal(
-                                    "Cached reuse basis length mismatch".into(),
-                                ));
-                            }
-                            BufferedOp::Write(file, range)
-                        } else {
-                            let old = file
-                                .existing
-                                .ok_or(Error::BadRequest("Missing reuse basis"))?;
-                            let (dst, rest) = tail_buf.split_at_mut(len);
-                            tail_buf = rest;
-                            let mut basis = open_basis_sync(&file.path, &old)?
-                                .ok_or(Error::PreconditionFailed(Conflict::VersionMismatch))?;
-                            std::io::Read::read_exact(&mut basis, dst)?;
-                            verify_version(&old, &basis.metadata()?)?;
-                            let range = tail_pos..tail_pos + len;
-                            tail_pos += len;
-                            BufferedOp::Write(file, range)
+                        if range.len() != len {
+                            return Err(Error::Internal(
+                                "Cached reuse basis length mismatch".into(),
+                            ));
                         }
+                        BufferedOp::Write(item.file, range)
                     }
-                    ParsedEntry::Delta {
-                        sig,
-                        ops: delta_ops,
-                        digest: expected_digest,
-                        in_place,
-                    } => {
-                        let len = usize::try_from(file.size)
-                            .map_err(|_| Error::BadRequest("Invalid target file size"))?;
-                        match (in_place, basis_slice) {
-                            (true, Some((range, dst))) => {
-                                delta::apply_in_place_slice(
-                                    delta_ops,
-                                    &sig,
-                                    dst,
-                                    &expected_digest,
-                                )?;
-                                BufferedOp::Write(file, range)
-                            }
-                            (_, Some((_, cached))) => {
-                                let (dst, rest) = tail_buf.split_at_mut(len);
-                                tail_buf = rest;
-                                delta::apply_buffered_from_slice_into_slice(
-                                    delta_ops,
-                                    &sig,
-                                    cached,
-                                    dst,
-                                    &expected_digest,
-                                )?;
-                                let range = tail_pos..tail_pos + len;
-                                tail_pos += len;
-                                BufferedOp::Write(file, range)
-                            }
-                            (_, None) => {
-                                let (dst, rest) = tail_buf.split_at_mut(len);
-                                tail_buf = rest;
-                                let basis = delta::apply_buffered_into_slice(
-                                    delta_ops,
-                                    &sig,
-                                    || {
-                                        let old = file
-                                            .existing
-                                            .as_ref()
-                                            .ok_or(Error::BadRequest("Missing reuse basis"))?;
-                                        open_basis_sync(&file.path, old)?.ok_or(
-                                            Error::PreconditionFailed(Conflict::VersionMismatch),
-                                        )
-                                    },
-                                    dst,
-                                    &expected_digest,
-                                )?;
-                                if let (Some(basis), Some(old)) = (basis, file.existing.as_ref()) {
-                                    verify_version(old, &basis.metadata()?)?;
-                                }
-                                let range = tail_pos..tail_pos + len;
-                                tail_pos += len;
-                                BufferedOp::Write(file, range)
-                            }
-                        }
+                    (
+                        ParsedEntry::Delta {
+                            sig,
+                            ops: delta_ops,
+                            digest: expected_digest,
+                            in_place: true,
+                        },
+                        Some((range, dst)),
+                    ) => {
+                        delta::apply_in_place_slice(delta_ops, &sig, dst, &expected_digest)?;
+                        BufferedOp::Write(item.file, range)
                     }
-                    ParsedEntry::Literal(raw) => {
-                        let len = raw.len();
-                        let (dst, rest) = tail_buf.split_at_mut(len);
-                        tail_buf = rest;
-                        dst.copy_from_slice(raw);
-                        let range = tail_pos..tail_pos + len;
-                        tail_pos += len;
-                        BufferedOp::Write(file, range)
-                    }
+                    (entry, basis_slice) => apply_to_out(
+                        item.file,
+                        entry,
+                        basis_slice.map(|(_, s)| &*s),
+                        &mut tail_buf,
+                        &mut tail_pos,
+                    )?,
                 };
                 ops.push(op);
             }
