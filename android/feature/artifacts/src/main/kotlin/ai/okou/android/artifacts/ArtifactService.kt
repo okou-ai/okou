@@ -78,6 +78,7 @@ data class ArtifactQuery(
     val filter: ArtifactFilter = ArtifactFilter.All,
     val keyword: String = "",
     val chatThreadId: String? = null,
+    val excludedIds: Set<String> = emptySet(),
 )
 
 data class ArtifactItem(
@@ -512,6 +513,12 @@ class ArtifactService(
         } while (page.more || page.favorites?.more == true)
         return next !== previous && installDirectory(next, authorized)
     }
+
+    /**
+     * Check a retained All result against the installed directory before the next page is ready.
+     */
+    fun matchesSearch(id: String, keyword: String): Boolean =
+        directorySource.current?.matchesSearch(id, keyword) == true
 
     suspend fun page(
         query: ArtifactQuery,

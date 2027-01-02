@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.api.*
 import ai.okou.android.api.generated.ConversationShareVisibilityAudience
 import ai.okou.android.artifacts.ArtifactKind
+import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.RunControlIntent
 import ai.okou.android.chat.RunControlKind
@@ -191,12 +192,14 @@ class CanonicalWorkspaceSessionTest {
         assertEquals(CHAT_PERSONAL, hit.threadId)
         assertEquals(23L, hit.seqId)
         session.artifacts.refreshDirectory("user-a", "org-a") { true }
-        val page = search.searchArtifacts("launch")
+        val query = ArtifactQuery(keyword = "launch")
+        val page = search.searchArtifacts(query)
         assertEquals(
             SearchArtifactHit("cover", "launch cover", ArtifactKind.Image, thumbnail),
             page.hits.single(),
         )
         assertNull(page.nextCursor)
+        assertTrue(search.searchArtifacts(query.copy(excludedIds = setOf("cover"))).hits.isEmpty())
 
         val messages = server.requireRequest("GET", "/api/chat/search?keyword=launch")
         val catalog = server.requireRequest()
@@ -216,13 +219,14 @@ class CanonicalWorkspaceSessionTest {
                 """{"userId":"user-a","orgId":"org-b","reset":true,"throughSeq":0,"more":false,"deletes":[],"upserts":[],"favorites":{"reset":true,"more":false,"throughSeq":0,"upserts":[],"deletes":[]}}""",
             )
             expectFailure<IllegalStateException> { search.searchMessages("launch") }
-            expectFailure<IllegalStateException> { search.searchArtifacts("launch") }
+            val query = ArtifactQuery(keyword = "launch")
+            expectFailure<IllegalStateException> { search.searchArtifacts(query) }
             val active = replacement.search
             val updates = replacement.realtime
             assertNotSame(realtime, updates)
             assertTrue(active.searchMessages("launch").isEmpty())
             replacement.artifacts.refreshDirectory("user-a", "org-b") { true }
-            assertTrue(active.searchArtifacts("launch").hits.isEmpty())
+            assertTrue(active.searchArtifacts(query).hits.isEmpty())
             assertSame(active, replacement.search)
             assertSame(updates, replacement.realtime)
             assertEquals(2, server.requestCount)

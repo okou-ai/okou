@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.api.generated.*
+import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.chat.*
 import ai.okou.android.settings.*
 import java.util.concurrent.atomic.AtomicInteger
@@ -118,7 +119,8 @@ open class TestChatService : TestChatBackend {
 internal object EmptyWorkspaceSearchService : WorkspaceSearchService {
     override suspend fun searchMessages(keyword: String) = emptyList<SearchMessageHit>()
 
-    override suspend fun searchArtifacts(keyword: String) = SearchArtifactPage(emptyList(), null)
+    override suspend fun searchArtifacts(query: ArtifactQuery) =
+        SearchArtifactPage(emptyList(), null)
 }
 
 class TestAssistantRecoveryService(

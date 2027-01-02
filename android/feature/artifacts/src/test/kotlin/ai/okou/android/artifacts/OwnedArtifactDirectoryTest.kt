@@ -4,13 +4,18 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2Category
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2Kind
+import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2Thumbnail
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPage
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPageFavorites
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPageFavoritesUpsertsItem
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPageUpsertsItem
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OwnedArtifactDirectoryTest {
@@ -37,6 +42,41 @@ class OwnedArtifactDirectoryTest {
             listOf(row("a", "thread"), row("b", "thread"), row("c", "other")),
             emptyList(),
         )
+
+    @Test
+    fun retainedSearchHitsAndCoversUseTheCurrentItem() {
+        val url = "https://example.org/cover.png"
+        val row = row("a", "thread")
+        val image =
+            (row.artifact as ArtifactCatalogArtifactsItemVariant2).copy(
+                thumbnail = ArtifactCatalogArtifactsItemVariant2Thumbnail(url),
+            )
+        val directory =
+            OwnedArtifactDirectory(first.copy(upserts = listOf(row.copy(artifact = image))))
+        val item = directory.page(ArtifactQuery(), null, 1).items.single()
+        assertTrue(directory.matchesSearch(item.id, "pHoTo"))
+        assertFalse(directory.matchesSearch("b", "Photo"))
+        assertFalse(directory.matchesSearch(item.id, "notes"))
+        assertNotNull(directory.coverKey(item, url))
+        assertNull(directory.coverKey(item.copy(updatedAt = "2026-09-01T00:00:00Z"), url))
+        assertNull(directory.coverKey(item.copy(isOwner = false), url))
+        assertNull(directory.coverKey(item, "https://example.org/other.png"))
+    }
+
+    @Test
+    fun withdrawalsAreExcludedBeforeFillingThePageAndCheckingForMore() {
+        val directory = OwnedArtifactDirectory(first)
+        val query = ArtifactQuery(keyword = "photo")
+        assertNotNull(directory.page(query, null, 2).nextCursor)
+
+        val removedFirst = directory.page(query.copy(excludedIds = setOf("c")), null, 2)
+        assertEquals(listOf("b", "a"), removedFirst.items.map { it.id })
+        assertNull(removedFirst.nextCursor)
+
+        val removedLast = directory.page(query.copy(excludedIds = setOf("a")), null, 2)
+        assertEquals(listOf("c", "b"), removedLast.items.map { it.id })
+        assertNull(removedLast.nextCursor)
+    }
 
     @Test
     fun mentionsUseVisibleThreadsAndPrioritizePrefixesBeforeLimiting() {
