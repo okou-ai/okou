@@ -40,11 +40,6 @@ export type WorkspacePanelWidth =
   | { readonly kind: "px"; readonly value: number }
   | { readonly kind: "percent"; readonly value: number };
 
-const HALF_SPLIT_WIDTH: WorkspacePanelWidth = {
-  kind: "percent",
-  value: CHAT_THREAD_PANEL_SNAP_PERCENT,
-};
-
 function isHalfPercentWidth(width: WorkspacePanelWidth | null): boolean {
   return (
     width !== null &&
@@ -68,9 +63,7 @@ function isSamePanelWidth(
   );
 }
 
-function parseStoredPanelWidth(
-  raw: string | null,
-): WorkspacePanelWidth | null {
+function parseStoredPanelWidth(raw: string | null): WorkspacePanelWidth | null {
   if (raw === null) {
     return null;
   }
@@ -178,7 +171,7 @@ function sidebarDragLayout(
     const snapThreshold = wasSnapped ? SNAP_EXIT_DISTANCE : SNAP_ENTER_DISTANCE;
     if (Math.abs(desired - halfWidth) <= snapThreshold) {
       return result(
-        HALF_SPLIT_WIDTH,
+        { kind: "percent", value: CHAT_THREAD_PANEL_SNAP_PERCENT },
         geometry.listWidth,
         geometry.listWidth === 0,
         true,
@@ -257,11 +250,7 @@ const finishWorkspacePanelResize$ = command(
 );
 
 const changeSidebarWidth$ = command(
-  async (
-    { set },
-    width: WorkspacePanelWidth | null,
-    signal: AbortSignal,
-  ) => {
+  async ({ set }, width: WorkspacePanelWidth | null, signal: AbortSignal) => {
     set(writeSidebarWidth$, width);
     await set(refreshWorkspaceLayout$, signal);
   },
@@ -395,10 +384,7 @@ export const workspacePanelResizeHandle = createWorkspaceResizeHandle(
       : CHAT_THREAD_PANEL_DEFAULT_SHARE;
     const currentPx =
       current === null
-        ? Math.max(
-            CHAT_THREAD_PANEL_MIN_WIDTH,
-            containerWidth * defaultShare,
-          )
+        ? Math.max(CHAT_THREAD_PANEL_MIN_WIDTH, containerWidth * defaultShare)
         : current.kind === "percent"
           ? containerWidth * (current.value / 100)
           : current.value;
