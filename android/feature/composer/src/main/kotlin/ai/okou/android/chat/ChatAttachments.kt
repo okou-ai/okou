@@ -284,7 +284,7 @@ internal suspend fun ContentResolver.resolveAttachmentMetadata(
         context.ensureActive()
         rawType =
             try {
-                getType(uri)
+                source.clip?.previousType ?: IntakeProbe.type(this, uri)
             } catch (error: IllegalArgumentException) {
                 if (source.clip != null) return null
                 throw error
@@ -299,7 +299,17 @@ internal suspend fun ContentResolver.resolveAttachmentMetadata(
             resolvedType = streams?.firstNotNullOfOrNull { it.toSpecificMimeType() }
         }
         context.ensureActive()
-        query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
+        IntakeProbe.span("query") {
+                IntakeProbe.queries.incrementAndGet()
+                if (IntakeProbe.mode == "fail") throw SecurityException("fixture permission loss")
+                query(
+                    uri,
+                    arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                    null,
+                    null,
+                    null,
+                )
+            }
             ?.use { cursor ->
                 context.ensureActive()
                 if (cursor.moveToFirst()) {
