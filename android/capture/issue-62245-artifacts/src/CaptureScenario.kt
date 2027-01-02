@@ -47,7 +47,6 @@ class CaptureScenario {
             a.setContent {
                 OkouTheme {
                     val stamp = tick
-                    val windowView = a.window.decorView
                     Surface(
                         modifier = Modifier.fillMaxSize().drawWithContent {
                             drawContent()
@@ -62,7 +61,7 @@ class CaptureScenario {
                                 val cpu = Debug.threadCpuTimeNanos()
                                 val alloc = Debug.getRuntimeStat("art.gc.bytes-allocated")
                                 data.add("draw $label $now $cpu $alloc $index $offset $key ${info.totalItemsCount}")
-                                windowView.viewTreeObserver.registerFrameCommitCallback { waiter.countDown() }
+                                Choreographer.getInstance().postFrameCallback { waiter.countDown() }
                             }
                         }
                     ) {
@@ -93,7 +92,7 @@ class CaptureScenario {
                 }
             }
         }
-        check(ready.await(10, TimeUnit.SECONDS)) { "No catalog commit" }
+        check(ready.await(10, TimeUnit.SECONDS)) { "No catalog draw" }
 
         val config = """
             buffers { size_kb: 32768 fill_policy: RING_BUFFER }
