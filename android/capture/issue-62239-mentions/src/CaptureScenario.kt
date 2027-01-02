@@ -15,6 +15,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,7 +93,7 @@ class CaptureScenario {
             val pid =
                 shell(
                         """
-            perfetto --background-wait --txt -o $trace -c - <<'CONFIG'
+            printf '%s' '
             buffers { size_kb: 24576 fill_policy: RING_BUFFER }
             data_sources { config { name: "android.surfaceflinger.frametimeline" } }
             data_sources { config { name: "linux.ftrace" ftrace_config {
@@ -101,7 +102,7 @@ class CaptureScenario {
               atrace_apps: "${app.packageName}"
             } } }
             duration_ms: 120000
-            CONFIG
+            ' | perfetto --background-wait --txt -o $trace -c -
         """
                             .trimIndent(),
                     )
@@ -200,18 +201,17 @@ class CaptureScenario {
                         OkouTheme(dark = false) {
                             Surface {
                                 Box(
-                                    Modifier.fillMaxSize(),
+                                    Modifier.fillMaxSize().navigationBarsPadding(),
                                     contentAlignment = Alignment.BottomCenter,
                                 ) {
-                                    ChatComposerField(model, target)
+                                    ChatComposerField(model, target, focusOnOpen = true)
                                 }
                             }
                         }
                     }
                 }
                 device.assertEventually { model.uiState.value.journal != null }
-                editor(enabled = true).click()
-                editor(requireFocus = true)
+                editor(enabled = true, requireFocus = true)
                 lateinit var input: InputConnection
                 scenario.onActivity {
                     input = focusedInputConnection(it)
