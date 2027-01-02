@@ -178,9 +178,39 @@ pub(super) fn failure(message: &str, reason: Option<FailureReason>) -> CliFailur
     }
 }
 
+// Grok flattens provider codes and private text into the same message. Only
+// translate a known final WKE marker to a static hint. It cannot drive recovery.
+fn forbidden_message(method: &str, error: &JsonRpcError) -> &'static str {
+    const FORBIDDEN: &str = "Grok rejected the request (HTTP 403)";
+    if method != "session/prompt" || error.code != -32603 {
+        return FORBIDDEN;
+    }
+    let marker = error
+        .data
+        .as_ref()
+        .and_then(|data| data.get("message"))
+        .and_then(Value::as_str)
+        .and_then(|message| message.strip_prefix("API error (status 403 Forbidden): "))
+        .and_then(|detail| detail.split_once("[WKE="))
+        .filter(|(prefix, _)| prefix.is_empty() || prefix.ends_with(' '))
+        .and_then(|(_, marker)| marker.strip_suffix(']'));
+    match marker {
+        Some("unauthorized:oauth2-auth-required") => {
+            "Grok rejected the request (HTTP 403, OAuth2 required)"
+        }
+        Some("permissions:team-member-missing-acl") => {
+            "Grok rejected the request (HTTP 403, missing team permission)"
+        }
+        Some("subscription:free-usage-exhausted") => {
+            "Grok rejected the request (HTTP 403, free usage exhausted)"
+        }
+        _ => FORBIDDEN,
+    }
+}
+
 // The CLI can return -32603 with an upstream status even on process exit 0.
 // Never expose its message or data, which can contain user and account details.
-pub(super) fn rpc_failure(error: &JsonRpcError) -> CliFailureDiagnostic {
+pub(super) fn rpc_failure(method: &str, error: &JsonRpcError) -> CliFailureDiagnostic {
     let data = error.data.as_ref();
     let status = data
         .and_then(|d| d.get("http_status"))
@@ -207,8 +237,8 @@ pub(super) fn rpc_failure(error: &JsonRpcError) -> CliFailureDiagnostic {
             FailureReason::ProviderInsufficientCredits,
         ),
         Some(403) => (
-            "Grok denied model access",
-            FailureReason::ProviderModelRestricted,
+            forbidden_message(method, error),
+            FailureReason::ProviderBadRequest,
         ),
         Some(429) => (
             "Grok rate limited the request",

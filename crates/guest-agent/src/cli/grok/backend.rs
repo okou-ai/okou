@@ -259,7 +259,9 @@ impl Session<'_> {
         let diagnostic = match outcome {
             Ok(failure) => failure,
             Err(TurnError::Guest(error)) => return Err(error),
-            Err(TurnError::Acp(AcpError::Rpc { error, .. })) => Some(rpc_failure(&error)),
+            Err(TurnError::Acp(AcpError::Rpc { method, error })) => {
+                Some(rpc_failure(&method, &error))
+            }
             Err(TurnError::Acp(AcpError::ChildExited { status, .. })) => {
                 observed = cli_exit_summary_from_status(&status).1;
                 Some(failure("Grok exited without a terminal result", None))

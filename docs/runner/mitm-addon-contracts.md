@@ -1000,6 +1000,14 @@ edit with automatic approval enabled. The PreToolUse hook must reject the
 edit before the file changes. Check the terminal prompt reply on failures
 because the CLI can exit successfully after an upstream error.
 
+Test a prompt 403 separately from a background refusal. Grok 1.0.122
+reports numeric `data.http_status` on the `session/prompt` error but can
+drop a nested error code or mix it with private text in `data.message`.
+Verify that a recognized terminal `[WKE=…]` marker yields only a fixed
+diagnostic hint. An unexplained 403 must retain the status without implying
+a model restriction. Neither case should trigger credential recovery or
+copy provider text into Run events.
+
 Interrupt a text stream and confirm that text chunks and retry notices still
 carry `_meta.eventId` in the form `<sessionId>-<sequence>`. The sequence must
 increase across prompts. A retry notice can arrive before the last chunk of
