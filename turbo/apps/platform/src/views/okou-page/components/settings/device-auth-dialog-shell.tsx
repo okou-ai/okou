@@ -134,61 +134,67 @@ export function DeviceAuthTerminal({
   readonly loading: boolean;
   readonly fallback: ReactNode;
   readonly input?: ReactNode;
-  readonly children: ReactNode;
+  readonly children?: ReactNode;
 }) {
   const mount = useSet(signInTerminals[cli]);
   const runtimeState = useLoadableState(terminalRuntime$);
   const starting = loading || runtimeState === "loading";
   return (
     <div className="min-w-0 space-y-3">
-      <div
-        dir="ltr"
-        data-theme="dark"
-        className="flex h-[26rem] min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-brand-charcoal font-mono text-foreground sm:h-80"
-      >
-        <div className="flex items-center gap-2 border-b border-border bg-card px-4 py-2 text-xs">
-          <Terminal size={14} aria-hidden="true" />
-          <code>{signInCommands[cli]}</code>
+      {/* The terminal gives up the room the form needs, so the dialog keeps its
+          size when the form appears. */}
+      <div className="flex h-[26rem] min-w-0 flex-col gap-3 sm:h-80">
+        <div
+          dir="ltr"
+          data-theme="dark"
+          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-brand-charcoal font-mono text-foreground"
+        >
+          <div className="flex items-center gap-2 border-b border-border bg-card px-4 py-2 text-xs">
+            <Terminal size={14} aria-hidden="true" />
+            <code>{signInCommands[cli]}</code>
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col gap-2 px-4 py-3">
+            {starting ? (
+              <StartingSandbox />
+            ) : (
+              <>
+                <ScrollArea.Root className="group/transcript -mr-3 min-h-0 flex-1">
+                  <ScrollArea.Viewport
+                    focusable="native"
+                    className="h-full pr-3"
+                    onWheelCapture={(event) => {
+                      // Let the browser scroll the transcript before Ghostty consumes the wheel.
+                      event.stopPropagation();
+                    }}
+                  >
+                    {/* Keep the previous canvas width from sizing the host during a resize. */}
+                    <ScrollArea.Content className="@container">
+                      {runtimeState === "hasData" && (
+                        <div
+                          ref={mount}
+                          aria-hidden="true"
+                          className="relative min-w-0 overflow-hidden"
+                        />
+                      )}
+                      <div className="space-y-2 text-sm text-on-filled group-has-[canvas]/transcript:sr-only">
+                        {fallback}
+                      </div>
+                    </ScrollArea.Content>
+                  </ScrollArea.Viewport>
+                  <ScrollBar />
+                </ScrollArea.Root>
+              </>
+            )}
+          </div>
         </div>
-        <div className="flex min-h-0 flex-1 flex-col gap-2 px-4 py-3">
-          {starting ? (
-            <StartingSandbox />
-          ) : (
-            <>
-              <ScrollArea.Root className="group/transcript -mr-3 min-h-0 flex-1">
-                <ScrollArea.Viewport
-                  focusable="native"
-                  className="h-full pr-3"
-                  onWheelCapture={(event) => {
-                    // Let the browser scroll the transcript before Ghostty consumes the wheel.
-                    event.stopPropagation();
-                  }}
-                >
-                  {/* Keep the previous canvas width from sizing the host during a resize. */}
-                  <ScrollArea.Content className="@container">
-                    {runtimeState === "hasData" && (
-                      <div
-                        ref={mount}
-                        aria-hidden="true"
-                        className="relative min-w-0 overflow-hidden"
-                      />
-                    )}
-                    <div className="space-y-2 text-sm text-on-filled group-has-[canvas]/transcript:sr-only">
-                      {fallback}
-                    </div>
-                  </ScrollArea.Content>
-                </ScrollArea.Viewport>
-                <ScrollBar />
-              </ScrollArea.Root>
-              {input}
-            </>
-          )}
-        </div>
+        {!starting && input}
       </div>
       {/* Reserve the real footer's height, including wrapped labels in narrow dialogs. */}
-      <div className={starting ? "invisible" : undefined} inert={starting}>
-        {children}
-      </div>
+      {children && (
+        <div className={starting ? "invisible" : undefined} inert={starting}>
+          {children}
+        </div>
+      )}
     </div>
   );
 }

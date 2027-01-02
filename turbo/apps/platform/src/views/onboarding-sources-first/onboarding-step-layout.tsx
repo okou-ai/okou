@@ -304,6 +304,33 @@ function OnboardingStepActions({
 }
 
 /**
+ * Centred while it fits, scrolled from the top when it does not. Guide steps
+ * start level with the title instead, so the answers hold their place from one
+ * step to the next.
+ */
+function OnboardingStepBody({
+  guide,
+  footer,
+  children,
+}: {
+  readonly guide: boolean;
+  readonly footer: ReactNode;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex min-h-full flex-col justify-center max-sm:justify-start",
+        guide && "lg:justify-start lg:pt-[125px]",
+      )}
+    >
+      {children}
+      {footer ? <div className="mt-5">{footer}</div> : null}
+    </div>
+  );
+}
+
+/**
  * Every sources-first step reads the same way: the app's rail on the left, and
  * the step centred on the canvas -- the question and its one action beside the
  * cards that answer it.
@@ -440,14 +467,9 @@ export function OnboardingStepLayout({
             page, so the answers are never squeezed under the question. */}
         <div className="m-2 mt-0 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-background max-sm:m-0 max-sm:flex-[1_0_auto] max-sm:overflow-visible max-sm:rounded-none max-sm:border-0 lg:ml-0 lg:mt-2">
           <div className="min-h-0 flex-1 overflow-y-auto p-6 max-sm:flex-[1_0_auto] max-sm:overflow-visible max-sm:px-5 max-sm:pt-5 lg:p-8">
-            {/* Centred while it fits, scrolled from the top when it does
-                not. */}
-            <div className="flex min-h-full flex-col justify-center max-sm:justify-start">
+            <OnboardingStepBody guide={guide} footer={mobile && mobileFooter}>
               {children}
-              {mobile && mobileFooter ? (
-                <div className="mt-5">{mobileFooter}</div>
-              ) : null}
-            </div>
+            </OnboardingStepBody>
           </div>
           <OnboardingStepActions
             primaryAction={primaryAction}
