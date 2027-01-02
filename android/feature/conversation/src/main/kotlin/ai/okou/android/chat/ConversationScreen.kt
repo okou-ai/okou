@@ -592,14 +592,15 @@ fun ConversationRoute(
                             pendingFind != null && foundIndex < 0 ||
                                 restoredAnchor != null && restoredIndex < 0
                     }
+                // A message link can open the transcript before the saved position arrives.
+                val openingTranscript = hasContent && !missing && !transcriptShown && !positioned
+                val waitingForPosition =
+                    openingTranscript && pendingFind == null && restored == null
+                val jumpIndex = if (pendingFind == null) -1 else foundIndex
                 val openingRow =
                     when {
-                        transcriptShown ||
-                            positioned ||
-                            missing ||
-                            shareVisit != null ||
-                            restored == null -> null
-                        pendingFind != null && foundIndex >= 0 -> timeline[foundIndex]
+                        !openingTranscript || waitingForPosition || shareVisit != null -> null
+                        jumpIndex >= 0 -> timeline[jumpIndex]
                         restoredIndex >= 0 -> timeline[restoredIndex]
                         else -> timeline.firstOrNull { it is ConversationMessage }
                     }
@@ -612,14 +613,7 @@ fun ConversationRoute(
                         !waitingForAnchor &&
                         !opening.waitingForTarget &&
                         (hasContent || missing)
-                val showTimeline =
-                    !preparingReply &&
-                        (!hasContent ||
-                            missing ||
-                            pendingFind != null ||
-                            transcriptShown ||
-                            positioned ||
-                            restored != null)
+                val showTimeline = !waitingForPosition && !preparingReply
                 val visibleTimeline = if (showTimeline) timeline else emptyList()
                 val ratingModel =
                     model.responseFeedback?.takeIf {
@@ -762,7 +756,6 @@ fun ConversationRoute(
                         }
                     }
                 val waitingForTimeline = waitingForHistory || (historyAvailable && !showTimeline)
-                val jumpIndex = if (pendingFind == null) -1 else foundIndex
                 if (showTimeline && hasContent && !missing && !transcriptShown) {
                     SideEffect { transcriptShown = true }
                 }

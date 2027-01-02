@@ -14,6 +14,7 @@ import ai.okou.android.feature.conversation.R
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -163,6 +164,48 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
         }
         awaitLabel("Question 8").assertIsDisplayed()
         text("Question 32").assertDoesNotExist()
+    }
+
+    @Test
+    fun aLinkedLongReplyPreparesBeforeTheSavedPositionArrives() {
+        val position = CompletableDeferred<ConversationAnchor?>()
+        val cache =
+            object : ConversationHistoryCache by FakeConversationHistoryCache() {
+                override suspend fun loadReadingAnchor(threadId: String) = position.await()
+            }
+        val body = ("Earlier work. ".repeat(20) + "\\n\\n").repeat(60) + "Linked reply"
+        val reply = testHistoryEvent(eventId(1), 1, payload = """{"content":"$body"}""")
+        val model = createIsolatedModel(IsolatedConversationService(listOf(reply)), cache = cache)
+        val target = ConversationFindTarget(reply.id, null)
+        val link = ConversationLinkPosition(destination = target)
+        try {
+            compose.runOnUiThread { model.open(testConfirmedChat()) }
+            compose.waitUntil("history to arrive before the reading position", 5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                model.uiState.value.phase == HistoryPhase.Ready
+            }
+            compose.runWithManualClock {
+                compose.setOkouContent {
+                    CompositionLocalProvider(
+                        LocalReplyMarkdownCache provides rememberReplyMarkdownCache(model),
+                    ) {
+                        ConversationRoute(
+                            model,
+                            CHAT_PERSONAL,
+                            EmptyConversationThreadState,
+                            linkPosition = link,
+                        )
+                    }
+                }
+                desc(str(R.string.history_loading)).assertIsDisplayed()
+                text("Linked reply").assertDoesNotExist()
+            }
+            awaitLabel("Linked reply").assertIsDisplayed()
+            onIdle { assertFalse(target.positioned) }
+        } finally {
+            position.complete(null)
+        }
+        waitIdle { target.positioned }
     }
 
     @Test
