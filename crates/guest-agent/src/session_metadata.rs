@@ -57,8 +57,9 @@ impl SessionMetadataStore {
                     Framework::ClaudeCode => Some(SessionSource::ClaudeCode(id.clone())),
                     Framework::Codex => Some(SessionSource::Codex(id.clone())),
                     Framework::Antigravity => Some(SessionSource::Antigravity(id.clone())),
+                    Framework::Grok => Some(SessionSource::Grok(id.clone())),
                     // The public init event carries the correlation ID only.
-                    Framework::Pi | Framework::Grok => None,
+                    Framework::Pi => None,
                 };
                 CapturedSessionMetadata { id, source }
             });

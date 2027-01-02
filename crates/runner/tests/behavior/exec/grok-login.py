@@ -72,7 +72,7 @@ class SubscriptionProxy(BaseHTTPRequestHandler):
         ):
             self.server.models.append(request["model"])
             if self.server.chat is not None:
-                request_tools = not self.server.chat
+                request_tools = self.server.tool_turn and not self.server.chat
                 self.server.chat.append(request)
         if self.path == "/v1/responses":
             response = {
@@ -134,7 +134,11 @@ class SubscriptionProxy(BaseHTTPRequestHandler):
             "choices": [
                 {
                     "index": 0,
-                    "delta": {"role": "assistant", "content": self.server.account},
+                    "delta": {
+                        "role": "assistant",
+                        "content": self.server.answer
+                        if self.server.chat is not None else self.server.account,
+                    },
                     "finish_reason": None,
                 }
             ],
@@ -153,7 +157,7 @@ class SubscriptionProxy(BaseHTTPRequestHandler):
                 "role": "assistant",
                 "tool_calls": [{
                     "index": 0,
-                    "id": "edit",
+                    "id": f"edit-{self.server.tool_turn}",
                     "type": "function",
                     "function": {
                         "name": "search_replace",
@@ -161,7 +165,7 @@ class SubscriptionProxy(BaseHTTPRequestHandler):
                     },
                 }, {
                     "index": 1,
-                    "id": "terminal",
+                    "id": f"terminal-{self.server.tool_turn}",
                     "type": "function",
                     "function": {
                         "name": "run_terminal_command",
@@ -305,58 +309,120 @@ def exercise(root, server, account, model):
 
 
 def exercise_primary(root, server):
-    server.chat = []
     server.account = "primary"
     server.model = "grok-4.7"
-    server.models.clear()
-    server.requests.clear()
     server.target = root / "example.txt"
     server.target.write_text("original")
     proxy = f"http://127.0.0.1:{server.server_port}"
-    env = guest_env(
-        root,
-        "primary",
-        {
-            "prompt": "Check the edit",
-            "appendSystemPrompt": "Current primary Run rule",
-            "disallowedTools": "Edit",
-        },
-        {
-            "OKOU_GROK_MODEL": server.model,
-            "OKOU_GROK_VERSION": subprocess.check_output(
-                ["grok", "--version"], text=True
-            ).split()[1],
-            "SSL_CERT_FILE": str(root / "cert.pem"),
-            "HTTPS_PROXY": proxy,
-            "HTTP_PROXY": proxy,
-        },
-    )
-    # runner exec has no placement broker. Install the hook in this fixture
-    # so the real CLI must apply its rewrite and fail before the command runs.
-    hooks = Path(env["OKOU_GUEST_RUNTIME_DIR"]) / "grok" / "hooks"
-    hooks.mkdir(parents=True)
-    (hooks / "placement.json").write_text(json.dumps({
-        "hooks": {"PreToolUse": [{
-            "matcher": "^run_terminal_command$",
-            "hooks": [{"type": "command", "command": "guest-tool-exec hook", "failClosed": True}],
-        }]}
-    }))
-    output = subprocess.check_output(
-        ["guest-agent"], env={**env, "CLI_AGENT_TYPE": "grok"}, text=True, timeout=15
-    )
-    assert server.models == [server.model, server.model]
-    assert "Current primary Run rule" in json.dumps(server.chat[0]["messages"])
-    results = {
-        message["tool_call_id"]: message["content"]
-        for message in server.chat[1]["messages"]
-        if message["role"] == "tool"
+    version = subprocess.check_output(["grok", "--version"], text=True).split()[1]
+    transcript = Path(".grok/okou-session.jsonl")
+    workspace_rules = Path("/home/user/workspace/AGENTS.md")
+
+    def check_tool_results(messages, name):
+        results = {
+            message["tool_call_id"]: message["content"]
+            for message in messages if message["role"] == "tool"
+        }
+        assert "Hook denied" in results[f"edit-{name}"]
+        terminal = results[f"terminal-{name}"]
+        assert "exit: 125" in terminal.splitlines()
+        assert "tool-output" not in terminal
+
+    def turn(home, name, previous, *, deny_edit=False):
+        server.chat = []
+        server.models.clear()
+        server.requests.clear()
+        server.answer = f"reply-{name}"
+        server.tool_turn = name if deny_edit else None
+        (home / ".grok").mkdir(exist_ok=True)
+        (home / ".grok/AGENTS.md").write_text(f"managed-{name}")
+        env = guest_env(
+            home,
+            name,
+            {
+                "prompt": f"question-{name}",
+                "appendSystemPrompt": f"rule-{name}",
+                "disallowedTools": "Edit" if deny_edit else "",
+                "continueSession": bool(previous),
+            },
+            {
+                "OKOU_GROK_MODEL": server.model,
+                "OKOU_GROK_VERSION": version,
+                "SSL_CERT_FILE": str(root / "cert.pem"),
+                "HTTPS_PROXY": proxy,
+                "HTTP_PROXY": proxy,
+            },
+        )
+        if deny_edit:
+            # runner exec has no placement broker. Install the hook in this fixture
+            # so the real CLI must apply its rewrite and fail before the command runs.
+            hooks = Path(env["OKOU_GUEST_RUNTIME_DIR"]) / "grok" / "hooks"
+            hooks.mkdir(parents=True)
+            (hooks / "placement.json").write_text(json.dumps({
+                "hooks": {"PreToolUse": [{
+                    "matcher": "^run_terminal_command$",
+                    "hooks": [{"type": "command", "command": "guest-tool-exec hook", "failClosed": True}],
+                }]}
+            }))
+        # The behavior sandbox owns an empty workspace. Never replace a user's file.
+        with workspace_rules.open("x") as rules:
+            rules.write(f"workspace-{name}")
+        try:
+            output = subprocess.check_output(
+                ["guest-agent"], env={**env, "CLI_AGENT_TYPE": "grok"},
+                text=True, timeout=15,
+            )
+        finally:
+            workspace_rules.unlink()
+        assert server.models == [server.model] * (2 if deny_edit else 1)
+        assert output.splitlines().count(server.answer) == 1
+        assert all(value == MARKER for _, value in server.requests)
+        first = server.chat[0]["messages"]
+        content = json.dumps(first)
+        for prefix in ("rule-", "workspace-", "managed-"):
+            assert prefix + name in content
+            assert all(prefix + old not in content for old in previous)
+        assert "okou chat messages --output-dir" not in content
+        expected = [
+            marker for old in previous
+            for marker in (f"question-{old}", f"reply-{old}")
+        ] + [f"question-{name}"]
+        assert all(content.count(marker) == 1 for marker in expected)
+        assert sorted(expected, key=content.index) == expected
+        if deny_edit:
+            check_tool_results(server.chat[1]["messages"], name)
+            assert server.target.read_text() == "original"
+        saved = (home / transcript).read_text()
+        assert not any(part in saved for part in (
+            "rule-", "managed-", "workspace-", "auth_mode", MARKER[7:]
+        ))
+        session_id = json.loads(saved.splitlines()[0])["sessionId"]
+        native = home / "runs" / name / "grok/sessions/%2Fhome%2Fuser%2Fworkspace"
+        assert (native / session_id / "chat_history.jsonl").is_file()
+        return session_id
+
+    original = turn(root, "initial", [])
+    assert turn(root, "warm", ["initial"], deny_edit=True) == original
+
+    # Reproduce the single-file layout installed by the ext4 archive round trip.
+    cold = root / "cold"
+    (cold / transcript.parent).mkdir(parents=True)
+    (cold / transcript).write_bytes((root / transcript).read_bytes())
+    assert turn(cold, "cold", ["initial", "warm"], deny_edit=True) == original
+    messages = server.chat[0]["messages"]
+    assert [message["role"] for message in messages[-6:]] == [
+        "user", "assistant", "tool", "tool", "assistant", "user"
+    ]
+    assert {call["id"] for call in messages[-5]["tool_calls"]} == {
+        "edit-warm", "terminal-warm"
     }
-    assert "Hook denied" in results["edit"]
-    assert "exit: 125" in results["terminal"].splitlines()
-    assert "tool-output" not in results["terminal"]
-    assert server.target.read_text() == "original"
-    assert server.account in output.splitlines()
-    assert all(value == MARKER for _, value in server.requests)
+    check_tool_results(messages[-4:-2], "warm")
+
+    # An account or framework change arrives as a non-continuation on a reused Home.
+    server.account = "switched"
+    assert turn(root, "switched", [], deny_edit=True) != original
+    assert "question-warm" not in json.dumps(server.chat[0]["messages"])
+    assert "question-warm" not in (root / transcript).read_text()
 
 
 with (

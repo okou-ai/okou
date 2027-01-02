@@ -3,7 +3,7 @@
 use super::invalid;
 use crate::codex_thread_id::canonical_codex_thread_id;
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, BufRead, Read};
 use struson::reader::{JsonReader, JsonStreamReader, ReaderSettings, ValueType};
 
@@ -48,6 +48,7 @@ pub(super) enum Field {
     Number(u64),
     Kind(ValueType),
     Payload(Record),
+    ToolCalls(BTreeSet<String>),
 }
 
 type Record = BTreeMap<&'static str, Field>;
@@ -115,6 +116,30 @@ fn read_id(reader: &mut impl JsonReader) -> io::Result<Field> {
     ))
 }
 
+// One Grok assistant record can issue several tools. Retain only their IDs
+// until the matching results, bounding the whole batch like other metadata.
+fn tool_calls(reader: &mut impl JsonReader, allowance: &Cell<usize>) -> io::Result<Field> {
+    let mut ids = BTreeSet::new();
+    let mut remaining = METADATA_READ_AHEAD;
+    reader.begin_array().map_err(|_| invalid())?;
+    while reader.has_next().map_err(|_| invalid())? {
+        let mut call = project(reader, allowance, &["id", "name", "arguments"])?;
+        let Some(Field::Text(id)) = call.remove("id") else {
+            return Err(invalid());
+        };
+        remaining = remaining.checked_sub(id.len()).ok_or_else(invalid)?;
+        if id.is_empty()
+            || !ids.insert(id)
+            || !matches!(call.get("name"), Some(Field::Kind(ValueType::String)))
+            || !matches!(call.get("arguments"), Some(Field::Kind(ValueType::String)))
+        {
+            return Err(invalid());
+        }
+    }
+    reader.end_array().map_err(|_| invalid())?;
+    Ok(Field::ToolCalls(ids))
+}
+
 fn project(
     reader: &mut impl JsonReader,
     allowance: &Cell<usize>,
@@ -136,13 +161,14 @@ fn project(
             ("payload", ValueType::Object) => {
                 Field::Payload(project(reader, allowance, CODEX_HEADER)?)
             }
-            ("ordinal" | "version", ValueType::Number) => {
+            ("tool_calls", ValueType::Array) => tool_calls(reader, allowance)?,
+            ("ordinal" | "version" | "prompt_index", ValueType::Number) => {
                 Field::Number(reader.next_number_int().map_err(|_| invalid())?)
             }
             ("id" | "session_id" | "forked_from_id" | "history_mode", ValueType::String) => {
                 read_id(reader)?
             }
-            ("type" | "sessionId" | "parentId", ValueType::String) => {
+            ("type" | "sessionId" | "parentId" | "tool_call_id", ValueType::String) => {
                 allowance.set(METADATA_READ_AHEAD);
                 Field::Text(reader.next_string().map_err(|_| invalid())?)
             }

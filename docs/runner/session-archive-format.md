@@ -35,12 +35,14 @@ tar stream (emitting a PAX `path` extension automatically when the path exceeds
 ustar limits) containing **exactly one regular file**:
 
 - **Single regular file entry (`0o600`, preserved `mtime`):** path matches one
-  of the four canonical Home-relative CLI Session layouts defined in
+  of the canonical Home-relative CLI Session layouts defined in
   `guest_contracts::session_files`:
   - Claude Code: `.claude/projects/-home-user-workspace/<session-id>.jsonl`
   - Codex:
     `.codex/sessions/<YYYY>/<MM>/<DD>/rollout-<timestamp>-<thread>[_<rollout>].jsonl[.zst]`
   - Pi: `.pi/agent/sessions/--home-user-workspace--/<file>.jsonl`
+  - Grok: `.grok/okou-session.jsonl` (one `sessionId` header and native
+    conversation records, without the previous Run's system prefix or login)
   - Antigravity: `.gemini/antigravity-cli/conversations/<uuid>.db` (SQLite WAL
     consolidated into a standalone rollback-free database)
 
@@ -113,6 +115,8 @@ emitting archive bytes.
 - Codex retains the canonical header, the entire turn containing the latest
   native replacement history and all subsequent records. Native zstd rollouts
   are decoded and re-encoded as streams.
+- Grok has no validated standalone cut point. An oversized transcript skips
+  export and the next cold start can recover from the Thread.
 - Pi v3 retains the active branch from the latest compaction's first kept
   entry, carrying forward model, thinking and name state. A cut that loses
   extension data, labels or required targets is ineligible.

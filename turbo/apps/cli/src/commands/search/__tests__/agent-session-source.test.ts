@@ -27,6 +27,7 @@ describe("okou search --source agent-session", () => {
       "/home/user/.claude/projects/-home-user-workspace/",
     );
     expect(output).toContain("/home/user/.codex/sessions/");
+    expect(output).toContain("/home/user/.grok/okou-session.jsonl");
     expect(output).toContain(
       "/home/user/.gemini/antigravity-cli/conversations/<session-id>.db",
     );
@@ -36,7 +37,7 @@ describe("okou search --source agent-session", () => {
     expect(output).toContain("Persisted SQLite conversation DB");
     expect(output).toContain("Same-sandbox readable JSONL transcript");
     expect(output).toContain(
-      "A single thread may use Claude Code, Codex, and Antigravity across turns.",
+      "A single thread may use Claude Code, Codex, Antigravity, and Grok across turns.",
     );
     expect(output).toContain("not searched automatically");
     expect(output).toContain("remote history is not fetched here");

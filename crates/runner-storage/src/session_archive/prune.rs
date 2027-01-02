@@ -65,6 +65,7 @@ fn prune_staged(session: &SessionSource, path: &Path, limit: u64) -> Result<()> 
         SessionSource::Codex(id) => rewrite(path, |out| codex::select(path, id, out, limit))?,
         SessionSource::Pi { .. } => rewrite(path, |out| pi::select(path, out, limit))?,
         SessionSource::Antigravity(_) => antigravity::prune(path, limit)?,
+        SessionSource::Grok(_) => return Err(skip("no_compaction_boundary")),
     }
     let file = File::open(path)?;
     if file.metadata()?.len() > limit {

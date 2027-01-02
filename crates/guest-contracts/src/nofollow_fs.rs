@@ -199,6 +199,20 @@ impl Dir {
         .map_err(Into::into)
     }
 
+    /// Stream into a private sibling, then replace the leaf under the same pinned parent.
+    pub(crate) fn replace_child_file(
+        &self,
+        name: &OsStr,
+        write: impl FnOnce(&mut File) -> io::Result<()>,
+    ) -> io::Result<()> {
+        child_name_c_string(name)?;
+        let parent = proc_fd_path(&self.0);
+        let mut staged = tempfile::NamedTempFile::new_in(&parent)?;
+        write(staged.as_file_mut())?;
+        staged.persist(parent.join(name)).map_err(|e| e.error)?;
+        Ok(())
+    }
+
     /// Create or verify a direct child symlink relative to this pinned directory.
     pub fn ensure_symlink(&self, name: &OsStr, target: &Path) -> io::Result<()> {
         let path = proc_fd_path(&self.0).join(name);

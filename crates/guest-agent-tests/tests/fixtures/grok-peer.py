@@ -10,6 +10,8 @@ from pathlib import Path
 home = Path(os.environ["GROK_HOME"])
 mode = os.environ["GROK_TEST_MODE"]
 session = "01a2d534-a687-7371-b877-0c26c709fb84"
+sessions = home / "sessions" / "%2Fhome%2Fuser%2Fworkspace"
+previous = "01a2d5e2-5188-7ba0-be83-bb1f082a9c27"
 
 
 def send(**message):
@@ -32,6 +34,8 @@ def text(index, value):
 
 
 def complete(request):
+    with (sessions / session / "chat_history.jsonl").open("a") as history:
+        print(json.dumps({"type": "assistant", "content": "finished"}), file=history)
     send(id=request, result={"stopReason": "end_turn", "_meta": {"modelId": "grok-4.7"}})
 
 
@@ -72,8 +76,30 @@ for line in sys.stdin:
         assert params["cwd"] == os.getcwd()
         assert "managed rule" in params["_meta"]["rules"]
         assert "current run" in params["_meta"]["rules"]
+        recovery = "okou chat messages --output-dir" in params["_meta"]["rules"]
+        assert recovery == (mode in ("missing", "corrupt"))
+        native = sessions / session
+        native.mkdir(parents=True)
+        (native / "summary.json").write_text(json.dumps(
+            {"info": {"id": session, "cwd": os.getcwd()}}
+        ))
+        (native / "chat_history.jsonl").write_text(json.dumps(
+            {"type": "system", "content": params["_meta"]["rules"]}
+        ) + "\n")
         model = "other" if mode == "model" else "grok-4.7"
         send(id=msg["id"], result={"sessionId": session, "models": {"currentModelId": model}})
+    elif method == "session/resume":
+        assert params["sessionId"] == previous
+        session = previous
+        native = sessions / session
+        assert json.loads((native / "summary.json").read_text())["info"]["id"] == session
+        lines = (native / "chat_history.jsonl").read_text().splitlines()
+        assert len(lines) == 3 and "current run" in lines[0] and "old reply" in lines[2]
+        text(1, "old reply")
+        send(id=msg["id"], result={
+            "models": {"currentModelId": "grok-4.7"},
+            "_meta": {"sessionId": "other" if mode == "wrong-id" else session},
+        })
     elif method == "session/close":
         assert params["sessionId"] == session
         send(id=msg["id"], result={})
@@ -82,7 +108,10 @@ for line in sys.stdin:
         (home / "cancelled").touch()
         send(id=first, result={"stopReason": "cancelled", "_meta": {"cancellationCategory": "MidTurnAbort"}})
     elif method == "session/prompt":
+        (home / "prompted").touch()
         assert params["sessionId"] == session
+        with (sessions / session / "chat_history.jsonl").open("a") as history:
+            print(json.dumps({"type": "user", "prompt_index": 0, "content": params["prompt"]}), file=history)
         if first is not None:
             assert params["prompt"][0]["text"] == "Follow up"
             if mode == "cancel-steer":
@@ -97,7 +126,10 @@ for line in sys.stdin:
             continue
         first = msg["id"]
         assert params["prompt"] == [{"type": "text", "text": "Hello"}]
-        if mode in ("steer", "cancel", "cancel-steer"):
+        if mode in ("missing", "corrupt", "explicit"):
+            text(2, "new reply")
+            complete(first)
+        elif mode in ("steer", "cancel", "cancel-steer"):
             (home / "ready").touch()
         elif mode == "eof":
             sys.exit(0)

@@ -41,8 +41,10 @@ pub(super) fn clear_framework_session_state(
         Framework::Antigravity => {
             clear_antigravity_sessions(&paths::antigravity_config_dir(runtime.home_dir.as_ref()))
         }
-        // The Grok home is already private to this Run.
-        Framework::Grok => return Ok(()),
+        Framework::Grok => {
+            guest_contracts::session_files::grok::clear(Path::new(runtime.home_dir.as_ref()))
+                .map(u64::from)
+        }
         Framework::Pi => clear_pi_sessions(&Path::new(runtime.home_dir.as_ref()).join(".pi/agent")),
     }
     .map_err(|error| {

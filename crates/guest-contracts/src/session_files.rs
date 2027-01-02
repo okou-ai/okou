@@ -14,6 +14,7 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
+pub mod grok;
 mod jsonl;
 mod pi;
 mod restore;
@@ -97,6 +98,7 @@ impl SessionSource {
         };
         match self {
             Self::ClaudeCode(id) => jsonl::validate_claude(BufReader::new(&mut input), id)?,
+            Self::Grok(id) => grok::validate(BufReader::new(&mut input), Some(id))?,
             Self::Codex(id) if path.extension() == Some(OsStr::new("zst")) => {
                 let decoded = zstd::stream::read::Decoder::new(&mut input)?;
                 jsonl::validate_codex(BufReader::new(decoded), id)?;
@@ -125,6 +127,7 @@ impl SessionSource {
         let id = match self {
             Self::ClaudeCode(id)
             | Self::Codex(id)
+            | Self::Grok(id)
             | Self::Pi { id, .. }
             | Self::Antigravity(id) => id,
         };

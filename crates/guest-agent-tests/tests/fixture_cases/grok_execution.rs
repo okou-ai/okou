@@ -13,6 +13,7 @@ use guest_agent::cli::{
 use guest_agent::env::{GuestConfig, GuestConfigRaw};
 use guest_agent::http::HttpClient;
 use guest_agent::paths::GuestPaths;
+use guest_agent::session_metadata::{SessionMetadataStore, SessionSource};
 use guest_agent_tests as common;
 use guest_contracts::diagnostics::{CliTerminationReason, FailureReason};
 use tokio_util::sync::CancellationToken;
@@ -20,11 +21,20 @@ use tokio_util::sync::CancellationToken;
 const RUN: &str = "cc8ec675-4a68-4bf1-af0d-a3be79807935";
 const THREAD: &str = "61795dd2-782c-420a-9a17-7fe8773aa34d";
 const FOLLOW_UP: &str = "6bd71939-58df-48f2-81d4-468da3c788a5";
+const PREVIOUS: &str = "01a2d5e2-5188-7ba0-be83-bb1f082a9c27";
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[tokio::test]
 async fn grok_projects_native_events_once_and_reconciles_previews() -> TestResult {
     for mode in ["success", "retry"] {
+        exercise(mode).await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn grok_recovers_automatic_misses_and_requires_the_selected_identity() -> TestResult {
+    for mode in ["missing", "corrupt", "explicit", "mismatch", "wrong-id"] {
         exercise(mode).await?;
     }
     Ok(())
@@ -58,6 +68,17 @@ async fn exercise(mode: &str) -> TestResult {
     let grok = dir.join("grok");
     fs::create_dir_all(home.join(".grok"))?;
     fs::write(home.join(".grok/AGENTS.md"), "managed rule")?;
+    let transcript = home.join(".grok/okou-session.jsonl");
+    let previous = format!(
+        "{{\"sessionId\":\"{PREVIOUS}\"}}\n{}\n{}\n",
+        r#"{"type":"user","content":[{"type":"text","text":"old prompt"}],"prompt_index":0}"#,
+        r#"{"type":"assistant","content":"old reply"}"#,
+    );
+    if mode == "corrupt" {
+        fs::write(&transcript, format!("{previous}{{"))?;
+    } else if mode != "missing" {
+        fs::write(&transcript, &previous)?;
+    }
     let peer = dir.join("grok-peer");
     fs::write(&peer, include_str!("../fixtures/grok-peer.py"))?;
     fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
@@ -66,6 +87,10 @@ async fn exercise(mode: &str) -> TestResult {
         dir,
         &guest_contracts::env::RunPayload {
             prompt: "Hello".into(),
+            continue_session: matches!(
+                mode,
+                "missing" | "corrupt" | "wrong-id" | "retry" | "cancel" | "cancel-steer"
+            ),
             append_system_prompt: "current run".into(),
             disallowed_tools: if mode == "denied" {
                 "Edit,CronCreate,AskUserQuestion,MCPTool"
@@ -78,6 +103,11 @@ async fn exercise(mode: &str) -> TestResult {
     )?;
     let mut config = GuestConfig::from_raw(GuestConfigRaw {
         run_id: RUN.into(),
+        resume_session_id: match mode {
+            "explicit" => PREVIOUS.into(),
+            "mismatch" => FOLLOW_UP.into(),
+            _ => String::new(),
+        },
         cli_agent_type: "grok".into(),
         debug_run: true,
         api_url: server.base_url.clone(),
@@ -101,10 +131,12 @@ async fn exercise(mode: &str) -> TestResult {
     let input = ActiveInputRuntime::new(RUN, &config.prompt, http.clone());
     let controller = input.controller();
     let token = CancellationToken::new();
+    let metadata = SessionMetadataStore::default();
     let execute = execute_cli_with_controls_for_config_started_at(
         common::spawn_dummy_heartbeat(),
         http,
-        CliExecutionControls::new(input.into_writer(), token.clone(), None),
+        CliExecutionControls::new(input.into_writer(), token.clone(), None)
+            .with_session_metadata_store(metadata.clone()),
         &config,
         &paths,
         Instant::now(),
@@ -144,12 +176,18 @@ async fn exercise(mode: &str) -> TestResult {
         "old" => Some("Unsupported Grok ACP version"),
         "model" => Some("requested model"),
         "event-id" => Some("Invalid Grok text event ID"),
+        "mismatch" => Some("Requested Grok session does not match"),
+        "wrong-id" => Some("Grok resumed a different session"),
         _ => None,
     };
     if let Some(expected) = protocol_error {
         let message = result.unwrap_err().to_string();
         assert!(message.contains(expected), "{message}");
         assert!(previews.is_empty());
+        if matches!(mode, "mismatch" | "wrong-id") {
+            assert!(!grok.join("prompted").exists());
+            assert_eq!(fs::read_to_string(&transcript)?, previous);
+        }
         return Ok(());
     }
     let result = result?;
@@ -158,6 +196,7 @@ async fn exercise(mode: &str) -> TestResult {
     assert!(result.stderr_lines.is_empty());
     assert!(!events.iter().any(|e| e.to_string().contains("private")));
     if matches!(mode, "cancel" | "cancel-steer") {
+        assert_eq!(fs::read_to_string(&transcript)?, previous);
         assert_eq!(
             result.cli_termination.unwrap().reason,
             CliTerminationReason::UserCancellation
@@ -168,7 +207,21 @@ async fn exercise(mode: &str) -> TestResult {
     }
     assert_eq!(events.iter().filter(|e| e["type"] == "result").count(), 1);
     let content = |i: usize| &events[i]["message"]["content"][0];
-    if matches!(mode, "success" | "retry" | "steer") {
+    if matches!(
+        mode,
+        "success" | "retry" | "steer" | "missing" | "corrupt" | "explicit"
+    ) {
+        let observed = metadata
+            .captured()
+            .ok_or("missing Grok session observation")?;
+        let id = observed.cli_agent_session_id();
+        assert_eq!(observed.source(), Some(&SessionSource::Grok(id.into())));
+        assert_eq!(events[0]["session_id"], id);
+        let resumed = matches!(mode, "retry" | "explicit");
+        assert_eq!(id == PREVIOUS, resumed);
+        let saved = fs::read_to_string(&transcript)?;
+        assert_eq!(saved.contains("old reply"), resumed);
+        assert!(saved.contains("Hello"));
         assert_eq!(result.exit_code, 0);
         assert_eq!(
             result.jsonl_result.unwrap().status,
@@ -176,6 +229,11 @@ async fn exercise(mode: &str) -> TestResult {
         );
         assert!(grok.join("closed").is_file());
         match mode {
+            "missing" | "corrupt" | "explicit" => {
+                assert_eq!(events.len(), 3);
+                assert_eq!(content(1)["text"], "new reply");
+                assert_eq!(events[2]["result"], "new reply");
+            }
             "success" => {
                 assert_eq!(common::webhook_event_sequences(&requests)?, [0, 5, 6]);
                 assert_eq!(content(1)["name"], "run_terminal_command");
