@@ -134,6 +134,23 @@ describe("Personal remote device directory", () => {
       ...directory,
       notice,
     ]);
+    // Pure tunnel route updates (directAddrs / relayUrls) must not wake directory
+    // or Agent discovery readers.
+    await api.syncComputerUseHostState(connection, {
+      ...transport,
+      hostName: "Renamed",
+      irohTransport: {
+        ...transport.irohTransport,
+        directAddrs: ["198.51.100.20:41234"],
+      },
+      hasLocalAgentSession: true,
+    });
+    expect(notices("computerUseHostsChanged")).toStrictEqual([
+      ...directory,
+      notice,
+    ]);
+    expect(notices("localAgentHostsChanged")).toStrictEqual([notice, notice]);
+    // A route update paired with a session flip still only wakes Agent discovery.
     await api.syncComputerUseHostState(connection, {
       ...transport,
       hostName: "Renamed",
@@ -143,9 +160,12 @@ describe("Personal remote device directory", () => {
     expect(notices("computerUseHostsChanged")).toStrictEqual([
       ...directory,
       notice,
+    ]);
+    expect(notices("localAgentHostsChanged")).toStrictEqual([
+      notice,
+      notice,
       notice,
     ]);
-    expect(notices("localAgentHostsChanged")).toStrictEqual([notice, notice]);
   });
 
   it("discovers only personal computers with live sessions and replays the first and last transitions", async () => {

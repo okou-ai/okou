@@ -1023,6 +1023,33 @@ export const resolveBrowserNodeAccess$ = command(
   },
 );
 
+function hasHostProfileChanged(
+  host: Pick<
+    ComputerUseHostRow,
+    | "nameCustomized"
+    | "displayName"
+    | "appVersion"
+    | "osVersion"
+    | "supportedCapabilities"
+    | "permissions"
+  >,
+  next: {
+    readonly displayName: string;
+    readonly appVersion: string;
+    readonly osVersion: string;
+    readonly supportedCapabilities: readonly string[];
+    readonly permissions: ComputerUseHostRow["permissions"];
+  },
+): boolean {
+  return (
+    (!host.nameCustomized && host.displayName !== next.displayName) ||
+    host.appVersion !== next.appVersion ||
+    host.osVersion !== next.osVersion ||
+    !sameStringArray(host.supportedCapabilities, next.supportedCapabilities) ||
+    !samePermissions(host.permissions, next.permissions)
+  );
+}
+
 export const syncComputerUseHostState$ = command(
   async (
     { set },
@@ -1059,14 +1086,15 @@ export const syncComputerUseHostState$ = command(
     const sessionsChanged =
       params.hasLocalAgentSession !== undefined &&
       host.hasLocalAgentSession !== params.hasLocalAgentSession;
-    const profileChanged =
-      (!host.nameCustomized && host.displayName !== displayName) ||
-      host.appVersion !== appVersion ||
-      host.osVersion !== osVersion ||
-      !sameStringArray(host.supportedCapabilities, supportedCapabilities) ||
-      !samePermissions(host.permissions, params.permissions) ||
-      irohChanged;
-    if (!profileChanged && !sessionsChanged) {
+    const profileChanged = hasHostProfileChanged(host, {
+      displayName,
+      appVersion,
+      osVersion,
+      supportedCapabilities,
+      permissions: params.permissions,
+    });
+    const writeFullProfile = profileChanged || irohChanged;
+    if (!writeFullProfile && !sessionsChanged) {
       return { status: "ok", deviceId: host.id };
     }
 
@@ -1078,14 +1106,14 @@ export const syncComputerUseHostState$ = command(
         // A concurrent rename or access change must not swallow the only
         // first/last-session event. Guard an isolated bit flip by its old
         // value while keeping the full profile's row-version guard.
-        profileChanged
+        writeFullProfile
           ? sql`${computerUseHosts}.xmin = ${host.rowVersion}::xid`
           : eq(
               computerUseHosts.hasLocalAgentSession,
               host.hasLocalAgentSession,
             ),
       ),
-      profileChanged
+      writeFullProfile
         ? {
             hasLocalAgentSession: params.hasLocalAgentSession,
             displayName: host.nameCustomized ? host.displayName : displayName,
@@ -1102,7 +1130,9 @@ export const syncComputerUseHostState$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (updated) {
+    // Tunnel route hints (directAddrs / relayUrls) are only read on v3/connect;
+    // do not wake directory or Agent discovery readers on route-only updates.
+    if (updated && (profileChanged || sessionsChanged)) {
       await set(publishComputerUseHostsChanged$, host, profileChanged);
       signal.throwIfAborted();
     }
