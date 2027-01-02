@@ -2,10 +2,12 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.DirectorySyncRetry
 import ai.okou.android.api.FALLBACK_BINARY_MIME_TYPE
 import ai.okou.android.api.OkouJson
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.SignedTransferHttpException
+import ai.okou.android.api.forDirectoryReader
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItem
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant1
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2
@@ -55,8 +57,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -441,12 +441,17 @@ class ArtifactService(
         val serializer = ArtifactSyncPage.serializer()
         val saved = cache.read(serializer)?.takeIf { it.canRestore(userId, workspaceId) }
         if (saved != null && installDirectory(saved, authorized)) invalidate()
-        merge(foreground.filter { it }.map { Unit }, directoryWrites, invalidations)
+        val retry = DirectorySyncRetry(foreground)
+        merge(
+                retry.foregroundRefreshes(workspaceResources::takeSyncDecision),
+                directoryWrites,
+                invalidations,
+            )
             .conflate()
             .collect {
                 if (!foreground.value || !authorized()) return@collect
                 try {
-                    if (refreshDirectory(userId, workspaceId, authorized)) {
+                    if (refreshDirectory(userId, workspaceId, retry, authorized)) {
                         val snapshot = directorySource.current?.snapshot ?: return@collect
                         invalidate()
                         cache.write(serializer, snapshot)
@@ -454,7 +459,7 @@ class ArtifactService(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
-                    directorySource.failed(error)
+                    directorySource.failed(error.forDirectoryReader())
                     onFailure(error)
                 }
             }
@@ -472,6 +477,7 @@ class ArtifactService(
     suspend fun refreshDirectory(
         owner: String,
         workspace: String,
+        retry: DirectorySyncRetry = DirectorySyncRetry(),
         authorized: () -> Boolean,
     ): Boolean {
         val decision = workspaceResources.takeSyncDecision()
@@ -505,9 +511,11 @@ class ArtifactService(
         }
         do {
             val page =
-                transport.read(service) {
-                    syncArtifacts(it, next?.throughSeq, next?.favorites?.throughSeq ?: -1L)
-                }
+                retry.read(authorized) {
+                    transport.read(service) {
+                        syncArtifacts(it, next?.throughSeq, next?.favorites?.throughSeq ?: -1L)
+                    }
+                } ?: return false
             next = withContext(Dispatchers.Default) { page.applyTo(next, owner, workspace) }
         } while (page.more || page.favorites?.more == true)
         return next !== previous && installDirectory(next, authorized)

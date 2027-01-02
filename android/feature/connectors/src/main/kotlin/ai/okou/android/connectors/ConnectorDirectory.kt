@@ -1,6 +1,8 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.DirectorySyncRetry
+import ai.okou.android.api.forDirectoryReader
 import ai.okou.android.api.generated.connectors.ConnectorSyncPage
 import ai.okou.android.api.generated.connectors.ConnectorSyncPagePermissionsUpsertsItemAction
 import ai.okou.android.cache.WorkspaceSnapshot
@@ -51,7 +53,8 @@ internal class ConnectorDirectory(
         accountRejection.value = Any()
     }
 
-    private var pending: CompletableDeferred<Unit>? = null
+    // Readers that joined a denied sync must not each start a direct GET after eviction.
+    private var pending: CompletableDeferred<ApiFailure.Http?>? = null
 
     fun startSync(
         scope: CoroutineScope,
@@ -66,7 +69,7 @@ internal class ConnectorDirectory(
     ) {
         // A reader can run before the launch. It must wait for restore or the first response.
         beginRead()
-        scope.launch {
+        val observer = scope.launch {
             val serializer = ConnectorSyncPage.serializer()
             // Order refresh and eviction before switching to the disk dispatcher.
             val writes = Mutex()
@@ -94,8 +97,9 @@ internal class ConnectorDirectory(
                 install(restored)
                 onChanged()
             }
+            val retry = DirectorySyncRetry(foreground)
             merge(
-                    foreground.filter { it }.map { Unit },
+                    retry.foregroundRefreshes(takeSyncDecision),
                     changes
                         .filter {
                             it.resync ||
@@ -115,7 +119,7 @@ internal class ConnectorDirectory(
                     val snapshot: ConnectorSyncPage
                     try {
                         snapshot =
-                            refresh(userId, workspaceId) { authorized() && isCurrentRead() }
+                            refresh(userId, workspaceId, retry) { authorized() && isCurrentRead() }
                                 ?: return@collect
                     } catch (error: CancellationException) {
                         throw error
@@ -125,12 +129,12 @@ internal class ConnectorDirectory(
                         // Access loss applies even if a write superseded this read.
                         if (error is ApiFailure.Http && error.status in setOf(401, 403, 404)) {
                             // A direct account read can populate the UI without a checkpoint.
-                            install(null)
+                            install(null, denial = error)
                             onChanged()
                             persist(null)
                             if (error.status == 404 || !authorized()) return@collect
                         } else if (isCurrentRead()) {
-                            pending?.completeExceptionally(error)
+                            pending?.completeExceptionally(error.forDirectoryReader())
                         }
                         onFailure(error)
                         return@collect
@@ -139,25 +143,26 @@ internal class ConnectorDirectory(
                     if (accountRejection.value == null) persist(snapshot)
                 }
         }
+        // A consumer in another scope may still be waiting for a parked cold read.
+        observer.invokeOnCompletion { pending?.cancel() }
     }
 
     fun beginRead() {
         if (pending?.isActive != true) pending = CompletableDeferred()
     }
 
-    suspend fun snapshot(): ConnectorSyncPage? {
-        pending?.await()
-        return current
+    suspend fun snapshot(): ConnectorSyncPage? = if (pending?.await() == null) current else null
+
+    suspend fun requireSnapshot(): ConnectorSyncPage {
+        pending?.await()?.let { throw it }
+        return current ?: read(null, null).applyingTo(null)
     }
 
-    suspend fun requireSnapshot(): ConnectorSyncPage =
-        snapshot() ?: read(null, null).applyingTo(null)
-
-    fun install(snapshot: ConnectorSyncPage?): Boolean {
+    fun install(snapshot: ConnectorSyncPage?, denial: ApiFailure.Http? = null): Boolean {
         val changed = saved != snapshot
         saved = snapshot
         loadedRevision = revision.value
-        pending?.complete(Unit)
+        pending?.complete(denial)
         pending = null
         return changed
     }
@@ -170,6 +175,7 @@ internal class ConnectorDirectory(
     suspend fun refresh(
         userId: String,
         orgId: String,
+        retry: DirectorySyncRetry = DirectorySyncRetry(),
         canInstall: () -> Boolean,
     ): ConnectorSyncPage? {
         val decision = takeSyncDecision()
@@ -186,7 +192,10 @@ internal class ConnectorDirectory(
             if (canInstall()) install(base)
             return null
         }
-        val result = read(base?.accounts?.throughSeq, base?.permissions?.throughSeq)
+        val result =
+            retry.read(canInstall) {
+                read(base?.accounts?.throughSeq, base?.permissions?.throughSeq)
+            } ?: return null
         currentCoroutineContext().ensureActive()
         if (!canInstall()) return null
         require(result.userId == userId && result.orgId == orgId)

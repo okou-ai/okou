@@ -1,7 +1,6 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.expectFailure
 import ai.okou.android.api.generated.connectors.ConnectorSyncPage
 import ai.okou.android.api.generated.connectors.ConnectorSyncPageAccounts
 import ai.okou.android.api.generated.connectors.ConnectorSyncPagePermissions
@@ -20,9 +19,12 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -429,24 +431,65 @@ internal class ConnectorDirectorySyncTest {
     }
 
     @Test
-    fun transientFailureReleasesWaitingReadersAndResyncRecovers() = runTest {
+    fun resumingARetryDoesNotLeaveTheForegroundDecisionForALaterChange() = runTest {
         val cache = cache()
+        cache.write(serializer, initial)
+        // The workspace's foreground observer need not be the first subscriber to resume.
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { foreground.first { !it } }
+        val updated = initial.copy(permissions = initial.permissions.copy(throughSeq = 8))
+        var decision: ConnectorSyncDecision? = null
+        val directory =
+            start(cache, { decision.also { decision = null } }) {
+                when (reads.size) {
+                    1,
+                    2 -> throw httpError(429, retryAfter = 9)
+                    3 -> initial
+                    else -> updated
+                }
+            }
+        runCurrent()
+        advanceTimeBy(1_000)
+        foreground.value = false
+        advanceTimeBy(1_000)
+        decision = current
+        foreground.value = true
+        advanceTimeBy(8_000)
+        foreground.value = false
+        advanceTimeBy(10_000)
+        foreground.value = true
+        runCurrent()
+        assertEquals(3, reads.size)
+        assertEquals(initial, directory.snapshot())
+
+        changes.emit(ChatChanges(connectorPermissions = true))
+        runCurrent()
+        assertEquals(updated, directory.snapshot())
+        assertEquals(updated, cache.read(serializer))
+    }
+
+    @Test
+    fun writeDuringBackoffRetiresTheOldReadAndKeepsTheNewReadersWaiting() = runTest {
+        val cache = cache()
+        cache.write(serializer, initial)
+        val next = initial.copy(permissions = initial.permissions.copy(throughSeq = 8))
         val directory =
             start(cache) {
-                if (reads.size == 1) throw httpError(500)
-                initial
+                if (reads.size == 1) throw httpError(429, retryAfter = 9)
+                next
             }
-        val waiting =
-            async(start = CoroutineStart.UNDISPATCHED) {
-                expectFailure<ApiFailure.Http> { directory.snapshot() }
-            }
-        runCurrent()
-        assertEquals(500, waiting.await().status)
-        assertEquals(500, (failures.single() as ApiFailure.Http).status)
-        changes.emit(ChatChanges(resync = true))
         runCurrent()
         assertEquals(initial, directory.snapshot())
-        assertEquals(initial, cache.read(serializer))
+        directory.invalidate()
+        val waiting = async(start = CoroutineStart.UNDISPATCHED) { directory.snapshot() }
+        advanceTimeBy(8_999)
+        assertFalse(waiting.isCompleted)
+        assertEquals(listOf(2L to 7L), reads)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(next, waiting.await())
+        assertEquals(listOf(2L to 7L, 2L to 7L), reads)
+        assertEquals(next, cache.read(serializer))
+        assertTrue(failures.isEmpty())
     }
 
     @Test
