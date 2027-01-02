@@ -146,47 +146,10 @@ data class ComputersCatalogSections(
 }
 
 private val computerNames by lazy {
-    android.os.Trace.beginSection("pc:icu")
     (Collator.getInstance() as RuleBasedCollator).apply {
         numericCollation = true
         freeze()
-        android.os.Trace.endSection()
     }
-}
-
-var captureBaseline = false
-
-fun computersCatalogSections(
-    state: RemoteDeviceDirectoryUiState,
-    scope: ComputersDirectoryScope,
-    query: String,
-): ComputersCatalogSections? {
-    if (state.directoryFailure == RemoteDeviceReadFailure.Unavailable) return null
-    android.os.Trace.beginSection("pc:scan")
-    val devices = state.devices
-    val order =
-        compareByDescending<ComputerCatalogItem> { state.recentAccess[it.id] }
-            .thenByDescending { (it as? RemoteDeviceItem)?.lastAccessedAt }
-            .thenComparator { a, b -> computerNames.compare(a.displayName, b.displayName) }
-            .thenBy { it.id }
-    val mine =
-        if (scope == ComputersDirectoryScope.SharedWithMe) emptyList()
-        else
-            (devices ?: state.savedComputers).filter { !it.sharedWithMe && it.matchesSearch(query) }
-    // Personal titles alone cannot confirm an empty search or a shared directory.
-    if (devices == null && mine.isEmpty()) {
-        android.os.Trace.endSection()
-        return null
-    }
-    val shared =
-        if (scope == ComputersDirectoryScope.Mine) emptyList()
-        else devices.orEmpty().filter { it.sharedWithMe && it.matchesSearch(query) }
-    android.os.Trace.endSection()
-    android.os.Trace.beginSection("pc:sort")
-    return ComputersCatalogSections(
-        mine = mine.sortedWith(order),
-        shared = shared.sortedWith(order),
-    ).also { android.os.Trace.endSection() }
 }
 
 private val computerOrder =
@@ -194,28 +157,23 @@ private val computerOrder =
         .thenComparator { a, b -> computerNames.compare(a.displayName, b.displayName) }
         .thenBy { it.id }
 
-private inline fun <T> measuredCatalog(part: String, block: () -> T): T {
-    android.os.Trace.beginSection("pc:$part")
-    return try { block() } finally { android.os.Trace.endSection() }
-}
-
 private class ComputerRows<T : ComputerCatalogItem>(private val rows: List<T>) {
-    private val ordered = lazy { measuredCatalog("sort") { rows.sortedWith(computerOrder) } }
+    private val ordered = lazy { rows.sortedWith(computerOrder) }
 
     fun matches(query: String, recentAccess: Map<String, Int>): List<T> {
         // A first search can match just one connection. Only order the whole section when used.
         val matches =
             when {
                 query.isEmpty() -> ordered.value
-                ordered.isInitialized() -> measuredCatalog("scan") { ordered.value.filter { it.matchesSearch(query) } }
+                ordered.isInitialized() -> ordered.value.filter { it.matchesSearch(query) }
                 else -> {
-                    val hits = measuredCatalog("scan") { rows.filter { it.matchesSearch(query) } }
-                    if (hits.size == rows.size) ordered.value else measuredCatalog("sort") { hits.sortedWith(computerOrder) }
+                    val hits = rows.filter { it.matchesSearch(query) }
+                    if (hits.size == rows.size) ordered.value else hits.sortedWith(computerOrder)
                 }
             }
         // Stable sort promotes local visits without comparing names again.
         return if (recentAccess.isEmpty()) matches
-        else measuredCatalog("sort") { matches.sortedByDescending { recentAccess[it.id] } }
+        else matches.sortedByDescending { recentAccess[it.id] }
     }
 }
 
@@ -266,9 +224,10 @@ fun rememberComputersCatalogSections(
     query: String,
 ): ComputersCatalogSections? {
     if (state.directoryFailure == RemoteDeviceReadFailure.Unavailable) return null
-    val catalog = remember(state.devices, state.savedComputers.takeIf { state.devices == null }) {
-        measuredCatalog("scan") { ComputersCatalog(state) }
-    }
+    val catalog =
+        remember(state.devices, state.savedComputers.takeIf { state.devices == null }) {
+            ComputersCatalog(state)
+        }
     return remember(catalog, scope, query, state.recentAccess) {
         catalog.sections(scope, query, state.recentAccess)
     }
@@ -403,18 +362,7 @@ fun ComputersCatalogBody(
     }
     var browserUnavailable by remember(scope, query) { mutableStateOf<FeedbackReceipt<Int>?>(null) }
     val directory = rememberComputersCatalogState(state, scope, query, hasPendingInput)
-    val sections = if (captureBaseline) {
-        remember(
-            directory.devices,
-            directory.savedComputers,
-            directory.directoryFailure,
-            directory.recentAccess,
-            scope,
-            query,
-        ) {
-            computersCatalogSections(directory, scope, query)
-        }
-    } else rememberComputersCatalogSections(directory, scope, query)
+    val sections = rememberComputersCatalogSections(directory, scope, query)
     val showCloudCard = scope == ComputersDirectoryScope.All && query.isEmpty()
     val input = LocalInputModeManager.current
     val showConnect =
