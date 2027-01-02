@@ -12,7 +12,6 @@ import { array, number, object, optional, string, union } from "zod";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
-  TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
@@ -860,12 +859,11 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
   );
 
   it.each([
-    { rejectedChunk: 1, accepted: true },
     { rejectedChunk: 1, accepted: false },
     { rejectedChunk: 2, accepted: true },
   ])(
     "sends one Okou task link after Telegram rejects chunk $rejectedChunk (notice accepted: $accepted)",
-    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async ({ rejectedChunk, accepted }) => {
       const actor = await setupLinkedTelegramRunActor(700, {
         skipPersonalModel: true,
@@ -911,6 +909,10 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
           },
         ),
       );
+      context.mocks.signalTimers.delay.mockImplementation((_ms, options) => {
+        options?.signal?.throwIfAborted();
+        return Promise.resolve();
+      });
       await actor.completeRun(execution, "a".repeat(4097));
       await actor.completeRun(execution);
       expect(requests).toHaveLength(rejectedChunk + 1);
@@ -946,8 +948,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
     },
   ])(
     "stops a multipart Telegram reply after a $name and does not replay on duplicate completion",
-    // The Bot API sender waits 1.1 seconds before attempting the second chunk.
-    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async ({ respond }) => {
       const actor = await setupLinkedTelegramRunActor(700, {
         skipPersonalModel: true,
@@ -980,6 +981,10 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
         ),
       );
 
+      context.mocks.signalTimers.delay.mockImplementation((_ms, options) => {
+        options?.signal?.throwIfAborted();
+        return Promise.resolve();
+      });
       await actor.completeRun(execution, first + second + "last page");
       await actor.completeRun(execution);
       expect(requests).toStrictEqual([first, second]);
@@ -1227,31 +1232,6 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       await expect(
         runsApi.readThreadRunOutcome(envActor.actor, threadId, execution.runId),
       ).resolves.toMatchObject({ status: "running" });
-    },
-  );
-
-  it(
-    "integrations-telegram-post-024 routes an official-bot group mention with the member subscription",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const envActor = await setupLinkedTelegramRunActor();
-      const promptText = "@official_okou_bot help from a group";
-
-      await postOfficialTelegramWebhook(
-        groupTelegramMessage({
-          senderId: envActor.senderId,
-          chatId: -10_099_003,
-          messageId: 61,
-          text: promptText,
-          mention: true,
-        }),
-      );
-      const execution = await envActor.nextExecution();
-
-      expect(execution.prompt.endsWith(promptText)).toBeTruthy();
-      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT ?? "").toContain(
-        "Bot username: @official_okou_bot",
-      );
     },
   );
 

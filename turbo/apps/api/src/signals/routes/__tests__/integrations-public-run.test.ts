@@ -631,7 +631,6 @@ describe("Slack and Telegram conversations through provider entry points", () =>
     await expect(
       slackInputFiles(inbox.owner.actor, second),
     ).resolves.toStrictEqual(stored);
-    await reply(second, "I still have the notes.");
   });
 
   it("makes only complete Slack downloads available alongside a large streamed file", async () => {
@@ -712,7 +711,6 @@ describe("Slack and Telegram conversations through provider entry points", () =>
     );
     expect(attachment.publicUrl).toBeNull();
     expect(storage.download(attachment.url).equals(large)).toBeTruthy();
-    await reply(execution, "I read the complete attachment.");
   });
 
   it("keeps repeated Slack file references private when a sibling download fails", async () => {
@@ -762,7 +760,6 @@ describe("Slack and Telegram conversations through provider entry points", () =>
     expect(url.publicUrl).toBeNull();
     const response = await fetch(url.url);
     await expect(response.text()).resolves.toBe("shared");
-    await reply(execution, "I read the available file.");
   });
 
   it(
@@ -893,7 +890,7 @@ describe("Slack and Telegram conversations through provider entry points", () =>
   );
 
   it(
-    "integrations.bdd-032 (1/2) starts a Slack DM thread without inheriting the main native session",
+    "integrations.bdd-032 starts a separate Slack DM branch and resumes its own session",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const inbox = await slackInbox();
@@ -906,32 +903,12 @@ describe("Slack and Telegram conversations through provider entry points", () =>
       );
       expect(fork.continueSession).toBeFalsy();
       expect(threadOf(fork)).not.toBe(threadOf(first));
-    },
-  );
-
-  it(
-    "integrations.bdd-032 (2/2) resumes the native session of an existing Slack DM branch",
-    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const inbox = await slackInbox();
-      const threadTs = inbox.ts(1);
-      const first = await inbox.receive(
-        inbox.dm("Start this DM branch", 2, threadTs),
-      );
-      await callbacks.requestAgentComplete(
-        {
-          runId: first.runId,
-          exitCode: 0,
-          completion: {},
-        },
-        { authorization: `Bearer ${first.sandboxToken}` },
-        [200],
-      );
+      await reply(fork, "Ready for the separate topic");
       const next = await inbox.receive(
-        inbox.dm("Continue the separate topic", 3, threadTs),
+        inbox.dm("Continue the separate topic", 3, main.ts),
       );
       expect(next.continueSession).toBeTruthy();
-      expect(threadOf(next)).toBe(threadOf(first));
+      expect(threadOf(next)).toBe(threadOf(fork));
     },
   );
 
@@ -1198,7 +1175,7 @@ describe("Slack and Telegram conversations through provider entry points", () =>
   );
 
   it(
-    "integrations.bdd-042 launches a Slack thread on its connected model and resumes the same chat",
+    "integrations.bdd-042 posts one markdown block and resumes the same Slack chat on its connected model",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const inbox = await slackInbox();
@@ -1212,14 +1189,27 @@ describe("Slack and Telegram conversations through provider entry points", () =>
       expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
         "Slack User",
       );
-      await reply(execution, "Here is the original Slack summary");
+      expect(execution.appendSystemPrompt).not.toContain("html-preview");
+      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).not.toContain(
+        "html-preview",
+      );
+      const text = "Here is the original Slack summary";
+      await reply(execution, text);
       expect(outboundSlack()).toContainEqual(
         expect.objectContaining({
           channel: root.channel,
           thread_ts: root.ts,
-          text: "Here is the original Slack summary",
+          text,
+          blocks: [{ type: "markdown", text }],
         }),
       );
+      await expect(
+        runs.readThreadRunOutcome(
+          inbox.owner.actor,
+          threadOf(execution),
+          execution.runId,
+        ),
+      ).resolves.toMatchObject({ status: "completed" });
       const followup = await inbox.receive(
         inbox.mention("Add a rollout detail", 2, root.channel, root.ts),
       );
@@ -1420,40 +1410,7 @@ describe("Slack and Telegram conversations through provider entry points", () =>
   );
 
   it(
-    "integrations.bdd-054 (1/2) posts a completed Runner reply to Slack with a single matching markdown block",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const inbox = await slackInbox();
-      const root = inbox.mention("Write a plain text status update");
-      const execution = await inbox.receive(root);
-      expect(execution.appendSystemPrompt).not.toContain("html-preview");
-      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).not.toContain(
-        "html-preview",
-      );
-      const text = "The checklist is ready to review";
-      await reply(execution, text);
-      expect(outboundSlack()).toContainEqual(
-        expect.objectContaining({
-          channel: root.channel,
-          thread_ts: root.ts,
-          text,
-          blocks: [{ type: "markdown", text }],
-        }),
-      );
-      expect(
-        (
-          await runs.readThreadRunOutcome(
-            inbox.owner.actor,
-            threadOf(execution),
-            execution.runId,
-          )
-        ).status,
-      ).toBe("completed");
-    },
-  );
-
-  it(
-    "integrations.bdd-054 (2/2) keeps a Slack Run completed when the provider rejects its final reply",
+    "integrations.bdd-054 keeps a Slack Run completed when the provider rejects its final reply",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const inbox = await slackInbox();

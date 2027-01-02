@@ -326,8 +326,19 @@ describe("canonical Discord ingress", () => {
     return { authOrg, workspaces, first, provider };
   }
 
-  it("discord-ingress-053 (1/2) ignores both DMs and asks once to choose a workspace with /connect", async () => {
-    const { first, provider } = await multiWorkspaceDmSender();
+  it("discord-ingress-053 asks once for a workspace and creates no chat in either workspace for ambiguous DMs", async () => {
+    const { authOrg, workspaces, first, provider } =
+      await multiWorkspaceDmSender();
+    const owners = [];
+    for (const workspace of workspaces) {
+      owners.push({
+        ...workspace,
+        sinceSetupSeqId: await threadEventCursor(
+          context,
+          authOrg.user(workspace),
+        ),
+      });
+    }
 
     const responses = [];
     for (const content of ["first question", "second question"]) {
@@ -345,31 +356,6 @@ describe("canonical Discord ingress", () => {
     expect(provider.sentMessages).toHaveLength(1);
     expect(provider.sentMessages[0]?.channel_id).toBe(provider.dmChannelId);
     expect(provider.sentMessages[0]?.content).toContain("/connect");
-  });
-
-  it("discord-ingress-053 (2/2) creates no chat in either eligible workspace after ambiguous DMs", async () => {
-    const { authOrg, workspaces, first, provider } =
-      await multiWorkspaceDmSender();
-    const owners = [];
-    for (const workspace of workspaces) {
-      owners.push({
-        ...workspace,
-        sinceSetupSeqId: await threadEventCursor(
-          context,
-          authOrg.user(workspace),
-        ),
-      });
-    }
-
-    for (const content of ["first question", "second question"]) {
-      const dm = discordMessageForTest(first, {
-        channelId: provider.dmChannelId,
-        content,
-        guild: false,
-      });
-      await postDiscordMessage(context, dm);
-    }
-
     for (const owner of owners) {
       await expect(discordChatThreads(context, owner)).resolves.toHaveLength(0);
     }
@@ -1566,41 +1552,7 @@ describe("internal Discord run callbacks", () => {
   );
 
   it(
-    "internal-callbacks-discord-050 replies with the last streamed message even when a newer result differs",
-    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const { actor, provider, thread, execution } = await startThreadRun({
-        content: "Check the deploy and report",
-      });
-
-      await submitRunOutputCompletion({
-        runId: execution.runId,
-        sandboxToken: execution.sandboxToken,
-        events: [
-          {
-            type: "assistant",
-            sequenceNumber: 0,
-            message: {
-              content: [{ type: "text", text: "Reading the deploy logs." }],
-            },
-          },
-          { type: "result", sequenceNumber: 1, result: "Deploy is healthy." },
-        ],
-      });
-
-      expect(provider.sentMessages).toHaveLength(1);
-      expect(provider.sentMessages[0]).toMatchObject({
-        channel_id: thread.id,
-        content: "Reading the deploy logs.",
-      });
-      await expect(
-        threadRunOutputs(actor, execution.runId),
-      ).resolves.toStrictEqual(["Reading the deploy logs."]);
-    },
-  );
-
-  it(
-    "internal-callbacks-discord-051 keeps one reply when the Runner resends its output and completion",
+    "internal-callbacks-discord-051 delivers the streamed answer once despite a newer result and replay",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, provider, thread, execution } = await startThreadRun({
@@ -1612,7 +1564,11 @@ describe("internal Discord run callbacks", () => {
           sequenceNumber: 0,
           message: { content: [{ type: "text", text: "Survives resends." }] },
         },
-        { type: "result", sequenceNumber: 1, result: "Survives resends." },
+        {
+          type: "result",
+          sequenceNumber: 1,
+          result: "Different terminal result.",
+        },
       ];
 
       // Lost responses make the Runner resend the batch and the completion.
@@ -1862,10 +1818,7 @@ describe("internal Discord run callbacks", () => {
       const { provider, thread, execution } = await startThreadRun({
         content: "Produce a long multi-part summary",
       });
-      const longAnswer = Array.from({ length: 60 }, (_unused, index) => {
-        return `Line ${String(index + 1).padStart(2, "0")}: ${"abcdefghij".repeat(6)}`;
-      }).join("\n");
-      expect(longAnswer.length).toBeGreaterThan(2000);
+      const longAnswer = "a".repeat(2000) + "b";
 
       await submitAssistantCompletion({
         runId: execution.runId,

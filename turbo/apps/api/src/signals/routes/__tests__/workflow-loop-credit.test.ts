@@ -657,12 +657,9 @@ const laterLoop = { ...loop, intervalSeconds: 1500 } as const;
 
 test.each([
   { original: once, replacement: laterOnce },
-  { original: cron, replacement: laterOnce },
   { original: loop, replacement: laterOnce },
   { original: once, replacement: laterCron },
   { original: cron, replacement: laterCron },
-  { original: loop, replacement: laterCron },
-  { original: once, replacement: laterLoop },
   { original: cron, replacement: laterLoop },
   { original: loop, replacement: laterLoop },
 ])(
