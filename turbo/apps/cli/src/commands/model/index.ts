@@ -11,6 +11,7 @@ import {
 import chalk from "chalk";
 import { Command } from "commander";
 import { listV2Models, selectRunModel } from "../../lib/api/domains/run-models";
+import { decodeSandboxTokenPayload } from "../../lib/api/sandbox-token";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import {
   formatModelSelectionArgument,
@@ -21,6 +22,16 @@ import {
   formatModelProviderRoute,
   formatRunModelStatus,
 } from "../../lib/domain/run-model-display";
+
+const chatModelHint =
+  "Use okou chat model <model> for the current chat. Add --thread <id> if there is no current chat. Pass auto for Okou.";
+const runModelHint = `Runs cannot change the default for new chats. The user can set it in Settings > Chat > Default model.\n${chatModelHint}`;
+
+function modelSelectionHint(): string {
+  return decodeSandboxTokenPayload()
+    ? runModelHint
+    : `Use okou model select <model> to set the default for new chats.\n${chatModelHint}`;
+}
 
 const listCommand = new Command()
   .name("list")
@@ -42,11 +53,7 @@ const listCommand = new Command()
         const status = formatRunModelStatus(model);
         if (status) console.log(chalk.yellow(`    status: ${status}`));
       }
-      console.log(
-        chalk.dim(
-          "Select your default: okou model select <model>, or okou model select auto for Okou. For one chat: okou chat model <model>.",
-        ),
-      );
+      console.log(chalk.dim(modelSelectionHint()));
     }),
   );
 
@@ -91,7 +98,7 @@ const selectCommand = new Command()
     "<model>",
     "auto for Okou, or a connected personal subscription model id",
   )
-  .description("Select your default model for new chats")
+  .description("Set the default model for new chats with a personal CLI token")
   .option("--priority", "Enable priority (Fast) for new chats on this model")
   .option(
     "--no-priority",
@@ -99,6 +106,9 @@ const selectCommand = new Command()
   )
   .action(
     withErrorHandler(async (argument: string, options: SelectOptions) => {
+      if (decodeSandboxTokenPayload()) {
+        throw new Error(runModelHint);
+      }
       const model = parseModelSelectionArgument(argument);
       const { models, preference } = await listV2Models();
       const selected = models.find((candidate) => {
@@ -127,9 +137,7 @@ export const switchCommand = new Command()
   .name("switch")
   .description("Show how to switch models in the current environment")
   .action(() => {
-    console.log(
-      "Use okou model select <model> for new chats, or okou chat model <model> for the current chat; pass auto for Okou. You can also use the model selector next to the input box at https://app.okou.ai.",
-    );
+    console.log(modelSelectionHint());
   });
 
 export const modelCommand = new Command()

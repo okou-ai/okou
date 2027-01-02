@@ -3,6 +3,7 @@ import chalk from "chalk";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { server } from "../../../mocks/server";
+import { capturedRunToken } from "../../../test/fixtures/captured-run-token";
 import { modelCommand } from "../index";
 
 const baseModels: V2ModelsResponse["models"] = [
@@ -91,6 +92,19 @@ describe("okou model command", () => {
     expect(output).toContain("okou model select <model>");
   });
 
+  it.each(["list", "switch"])(
+    "guides a Run to the chat command and the user's default setting on %s",
+    async (command) => {
+      vi.stubEnv("OKOU_TOKEN", capturedRunToken());
+      await modelCommand.parseAsync(["node", "cli", command]);
+      const output = log.mock.calls.flat().join("\n");
+      expect(output).toContain("okou chat model <model>");
+      expect(output).toContain("--thread <id>");
+      expect(output).toContain("Settings > Chat > Default model");
+      expect(output).not.toContain("okou model select");
+    },
+  );
+
   function serveSelection(stored: {
     readonly selectedModel: string | null;
     readonly serviceTier: "priority" | "ultrafast" | null;
@@ -135,6 +149,21 @@ describe("okou model command", () => {
     await modelCommand.parseAsync(["node", "cli", "select", ...args]);
     return log.mock.calls.flat().join("\n");
   }
+
+  it("explains how to set a new-chat default when a Run tries to select one", async () => {
+    vi.stubEnv("OKOU_TOKEN", capturedRunToken());
+    const request = serveSelection({ selectedModel: null, serviceTier: null });
+    using exit = vi.spyOn(process, "exit").mockImplementation(() => {
+      throw new Error("process-exit");
+    });
+    using error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(select("gpt-6-sol")).rejects.toThrow("process-exit");
+    expect(exit).toHaveBeenCalledWith(1);
+    const output = error.mock.calls.flat().join("\n");
+    expect(output).toContain("Settings > Chat > Default model");
+    expect(output).toContain("okou chat model <model>");
+    expect(request.saved).toBeUndefined();
+  });
 
   it("selects Auto with predecessor-compatible null intent", async () => {
     const request = serveSelection({
