@@ -411,7 +411,7 @@ class MarkdownLayoutTest {
                                 MarkdownArtifactMatch(
                                     url,
                                     "Chart",
-                                    url,
+                                    card = { it },
                                     isImage = true,
                                     mayRenderInlineMedia = false,
                                 )
@@ -421,7 +421,7 @@ class MarkdownLayoutTest {
             )
         val embeds =
             MarkdownEmbedSlots(
-                renderCard = { card, _ -> Text(card.title, Modifier.height(52.dp)) },
+                renderCard = { card, _ -> Text(card.payload as String, Modifier.height(52.dp)) },
                 renderImage = { image, _ -> Text(image.description, Modifier.height(76.dp)) },
             )
         var scale by mutableFloatStateOf(1f)
