@@ -77,7 +77,8 @@ export function OnboardingRolePage() {
     <OnboardingStepLayout
       guide
       currentStep={1}
-      totalSteps={6}
+      // The longest Builder path, so choosing one never adds a step.
+      totalSteps={8}
       title={title}
       description={t(($) => {
         return $.onboarding.developer.roleHint;

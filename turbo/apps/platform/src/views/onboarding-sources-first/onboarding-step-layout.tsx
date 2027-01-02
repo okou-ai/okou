@@ -21,19 +21,25 @@ import {
 import { detach, Reason } from "../../signals/utils.ts";
 import { useMobileOnboarding } from "../onboarding/use-mobile-onboarding.ts";
 
-/** One track that fills with the flow, rather than a segment per step. */
+/** One track that fills with the flow, or one segment per step in the guide. */
 function OnboardingStepProgress({
   current,
   total,
+  segmented,
 }: {
   readonly current: number;
   readonly total: number;
+  readonly segmented: boolean;
 }) {
   const { t } = useTranslation();
 
   return (
     <div
-      className="h-1.5 w-full overflow-hidden rounded-full bg-foreground/10"
+      className={
+        segmented
+          ? "flex h-1.5 w-full gap-1.5"
+          : "h-1.5 w-full overflow-hidden rounded-full bg-foreground/10"
+      }
       role="progressbar"
       aria-valuenow={current}
       aria-valuemin={1}
@@ -45,11 +51,25 @@ function OnboardingStepProgress({
         { current, total },
       )}
     >
-      <span
-        data-testid="onboarding-progress-fill"
-        className="block h-full rounded-full bg-foreground transition-[width] duration-300"
-        style={{ width: `${String((current / total) * 100)}%` }}
-      />
+      {segmented ? (
+        Array.from({ length: total }, (_, index) => {
+          return (
+            <span
+              key={index}
+              className={cn(
+                "h-full min-w-0 flex-1 rounded-full transition-colors duration-300",
+                index < current ? "bg-foreground" : "bg-foreground/10",
+              )}
+            />
+          );
+        })
+      ) : (
+        <span
+          data-testid="onboarding-progress-fill"
+          className="block h-full rounded-full bg-foreground transition-[width] duration-300"
+          style={{ width: `${String((current / total) * 100)}%` }}
+        />
+      )}
     </div>
   );
 }
@@ -399,7 +419,11 @@ export function OnboardingStepLayout({
   const { t } = useTranslation();
   const mobile = useMobileOnboarding();
   const progress = showProgress ? (
-    <OnboardingStepProgress current={currentStep} total={totalSteps} />
+    <OnboardingStepProgress
+      current={currentStep}
+      total={totalSteps}
+      segmented={Boolean(guide)}
+    />
   ) : null;
   const canSkipPreview = useGet(canSkipPreviewOnboarding$);
   const paletteColorTheme = useGet(paletteColorTheme$);

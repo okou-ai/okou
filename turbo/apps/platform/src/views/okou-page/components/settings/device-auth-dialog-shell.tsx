@@ -147,9 +147,9 @@ export function DeviceAuthTerminal({
         <div
           dir="ltr"
           data-theme="dark"
-          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-brand-charcoal font-mono text-foreground"
+          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl bg-brand-charcoal font-mono text-on-filled"
         >
-          <div className="flex items-center gap-2 border-b border-border bg-card px-4 py-2 text-xs">
+          <div className="flex items-center gap-2 bg-on-filled/10 px-4 py-2 text-xs">
             <Terminal size={14} aria-hidden="true" />
             <code>{signInCommands[cli]}</code>
           </div>

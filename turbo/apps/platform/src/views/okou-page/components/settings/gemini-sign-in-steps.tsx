@@ -12,6 +12,7 @@ import {
   RotateCw,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { cn } from "@okouai/ui";
 import { Button, buttonVariants } from "@okouai/ui/components/ui/button";
 import { Input } from "@okouai/ui/components/ui/input";
 import { DeviceAuthTerminal } from "./device-auth-dialog-shell.tsx";
@@ -63,7 +64,7 @@ function AddressExample() {
 function CopyHelp() {
   const { t } = useTranslation();
   return (
-    <details className="group mt-1.5 text-xs leading-5 text-muted-foreground">
+    <details className="group mt-2">
       <summary className="flex w-fit list-none items-center gap-1 rounded py-0.5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden mac-window:select-none">
         <CircleHelp className="size-3.5" />
         {t(($) => {
@@ -101,58 +102,102 @@ interface AddressProps {
   readonly busy: boolean;
   readonly onPaste: () => void;
 }
-function AddressActions({
+/** The pasted address, its action and what the field needs to say. */
+function AddressField({
+  browserUrl,
   address,
+  onAddressChange,
   message,
   manual,
   busy,
   onPaste,
-}: Pick<AddressProps, "address" | "message" | "manual" | "busy" | "onPaste">) {
+}: AddressProps & { readonly browserUrl: string | undefined }) {
   const { t } = useTranslation();
   const filled = Boolean(address.trim());
   const paste = !manual && !filled;
   return (
-    <>
-      {message ? (
-        <p
-          id="gemini-address-hint"
-          className="text-xs leading-5 text-destructive"
-          role="alert"
-        >
-          {message}
-        </p>
-      ) : (
-        <p
-          id="gemini-address-hint"
-          className="flex items-start gap-1.5 text-xs leading-5 text-muted-foreground"
-        >
-          <LockKeyhole className="mt-0.5 size-3 shrink-0" />
+    <div className="grid shrink-0 grid-cols-1 gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <label htmlFor="gemini-address" className="text-sm font-medium">
           {t(($) => {
-            return $.settings.models.deviceAuth.antigravity.privacy;
+            return $.settings.models.deviceAuth.antigravity.address;
           })}
-        </p>
-      )}
-      <Button
-        type={paste ? "button" : "submit"}
-        className="h-auto min-h-9 whitespace-normal py-2"
-        disabled={busy || (!paste && !filled)}
-        pending={busy}
-        onClick={paste ? onPaste : undefined}
-      >
-        {paste ? (
-          <>
-            <ClipboardPaste />
-            {t(($) => {
-              return $.settings.models.deviceAuth.antigravity.pasteSubmit;
-            })}
-          </>
+        </label>
+        <a
+          href={browserUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={cn(
+            buttonVariants({ variant: "link", size: "sm" }),
+            "h-auto px-0 py-1 has-[>svg]:px-0",
+          )}
+        >
+          {t(($) => {
+            return $.settings.models.deviceAuth.antigravity.reopen;
+          })}
+          <ArrowUpRight />
+        </a>
+      </div>
+      {/* The message follows the field it is about, also when stacked. */}
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+        <Input
+          id="gemini-address"
+          aria-describedby="gemini-address-hint"
+          aria-invalid={Boolean(message)}
+          value={address}
+          placeholder={t(($) => {
+            return $.settings.models.deviceAuth.antigravity.addressPlaceholder;
+          })}
+          readOnly={busy}
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          className={cn("min-w-0 select-text", message && "border-destructive")}
+          onChange={(event) => {
+            onAddressChange(event.target.value);
+          }}
+        />
+        <Button
+          type={paste ? "button" : "submit"}
+          className="h-auto min-h-9 whitespace-normal py-2 max-sm:order-last"
+          disabled={busy || (!paste && !filled)}
+          pending={busy}
+          onClick={paste ? onPaste : undefined}
+        >
+          {paste ? (
+            <>
+              <ClipboardPaste />
+              {t(($) => {
+                return $.settings.models.deviceAuth.antigravity.pasteSubmit;
+              })}
+            </>
+          ) : (
+            t(($) => {
+              return $.settings.models.deviceAuth.antigravity.submit;
+            })
+          )}
+        </Button>
+        {message ? (
+          <p
+            id="gemini-address-hint"
+            className="text-sm text-destructive sm:col-span-full"
+            role="alert"
+          >
+            {message}
+          </p>
         ) : (
-          t(($) => {
-            return $.settings.models.deviceAuth.antigravity.submit;
-          })
+          <p
+            id="gemini-address-hint"
+            className="flex items-start gap-1.5 text-sm text-muted-foreground sm:col-span-full"
+          >
+            <LockKeyhole className="mt-1 size-3 shrink-0" />
+            {t(($) => {
+              return $.settings.models.deviceAuth.antigravity.privacy;
+            })}
+          </p>
         )}
-      </Button>
-    </>
+      </div>
+    </div>
   );
 }
 
@@ -161,7 +206,6 @@ export function GeminiSignInSteps({
   accountHint,
   started,
   onStart,
-  onAddressChange,
   ...field
 }: AddressProps & {
   readonly browserUrl: string | undefined;
@@ -170,7 +214,6 @@ export function GeminiSignInSteps({
   readonly onStart: () => void;
 }) {
   const { t } = useTranslation();
-  const { address, busy } = field;
   return (
     <DeviceAuthTerminal
       cli="agy"
@@ -183,88 +226,47 @@ export function GeminiSignInSteps({
         </p>
       }
       input={
-        started && (
-          <Input
-            aria-label={t(($) => {
-              return $.settings.models.deviceAuth.antigravity.address;
-            })}
-            aria-describedby="gemini-address-hint"
-            value={address}
-            placeholder={t(($) => {
-              return $.settings.models.deviceAuth.antigravity
-                .addressPlaceholder;
-            })}
-            readOnly={busy}
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            className="min-w-0 shrink-0 select-text hover:border-ring"
-            onChange={(event) => {
-              onAddressChange(event.target.value);
-            }}
-          />
-        )
-      }
-    >
-      <div className="space-y-3 text-xs leading-5 text-muted-foreground mac-window:select-text">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between max-sm:[&>p]:min-h-10">
-          {started ? (
-            <AddressActions {...field} />
-          ) : (
-            <>
-              <p>{accountHint}</p>
-              <a
-                href={browserUrl}
-                target="_blank"
-                rel="noopener noreferrer"
+        started ? (
+          <AddressField browserUrl={browserUrl} {...field} />
+        ) : (
+          <div className="grid shrink-0 grid-cols-1 items-center gap-x-4 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+            <div className="grid justify-items-start gap-1">
+              <p className="text-sm font-medium">{accountHint}</p>
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="h-auto px-0 py-0 text-left whitespace-normal"
                 onClick={onStart}
-                className={buttonVariants()}
               >
                 {t(($) => {
-                  return $.settings.models.deviceAuth.antigravity.openApproval;
+                  return $.settings.models.deviceAuth.antigravity.jumpToPaste;
                 })}
-                <ArrowUpRight />
-              </a>
-            </>
-          )}
-        </div>
-        <p>
-          {t(($) => {
-            return $.settings.models.deviceAuth.antigravity.copyHint;
-          })}
-        </p>
-        <div className="flex flex-col items-start justify-between gap-2 sm:flex-row">
-          <CopyHelp />
-          {started ? (
+              </Button>
+            </div>
             <a
               href={browserUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className={buttonVariants({
-                variant: "link",
-                size: "sm",
-                className: "h-auto px-0 py-1",
-              })}
+              onClick={onStart}
+              className={buttonVariants()}
             >
               {t(($) => {
-                return $.settings.models.deviceAuth.antigravity.reopen;
+                return $.settings.models.deviceAuth.antigravity.openApproval;
               })}
               <ArrowUpRight />
             </a>
-          ) : (
-            <Button
-              type="button"
-              variant="link"
-              size="sm"
-              className="h-auto whitespace-normal px-0 py-1"
-              onClick={onStart}
-            >
-              {t(($) => {
-                return $.settings.models.deviceAuth.antigravity.jumpToPaste;
-              })}
-            </Button>
-          )}
-        </div>
+          </div>
+        )
+      }
+    >
+      <div className="text-sm text-muted-foreground mac-window:select-text">
+        <p className="text-balance">
+          {t(($) => {
+            return $.settings.models.deviceAuth.antigravity.copyHint;
+          })}
+        </p>
+        <CopyHelp />
       </div>
     </DeviceAuthTerminal>
   );
