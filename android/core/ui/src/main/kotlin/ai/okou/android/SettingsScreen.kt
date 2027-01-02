@@ -29,11 +29,7 @@ fun SettingsPage(
     progress: @Composable () -> Unit = {},
     content: @Composable ColumnScope.(viewportHeight: Dp) -> Unit,
 ) {
-    SettingsPageFrame(progress) { sideInset, topPadding, bottomInset ->
-        val viewportHeight =
-            (maxHeight - topPadding - SettingsBottomPadding - bottomInset.height).coerceAtLeast(
-                0.dp,
-            )
+    SettingsPageFrame(progress) { sideInset, topPadding, bottomInset, viewportHeight ->
         SettingsPageColumn(
             Modifier.topScrollEdge(LocalOkouColors.current.groupedBackground) { scroll.value }
                 .verticalScroll(scroll)
@@ -56,9 +52,9 @@ fun LazySettingsPage(
     state: LazyListState,
     modifier: Modifier = Modifier,
     progress: @Composable () -> Unit = {},
-    content: LazyListScope.() -> Unit,
+    content: LazyListScope.(viewportHeight: Dp) -> Unit,
 ) {
-    SettingsPageFrame(progress) { sideInset, topPadding, bottomInset ->
+    SettingsPageFrame(progress) { sideInset, topPadding, bottomInset, viewportHeight ->
         val cardWidth = (maxWidth - sideInset * 2).coerceIn(0.dp, SettingsMaxWidth)
         ProvideDetailsCardWidth(cardWidth) {
             LazyColumn(
@@ -74,8 +70,9 @@ fun LazySettingsPage(
                         bottom = SettingsBottomPadding,
                         horizontal = sideInset,
                     ),
-                content = content,
-            )
+            ) {
+                content(viewportHeight)
+            }
         }
     }
 }
@@ -86,7 +83,7 @@ private val SettingsMaxWidth = 720.dp
 @Composable
 private fun SettingsPageFrame(
     progress: @Composable () -> Unit,
-    content: @Composable BoxWithConstraintsScope.(Dp, Dp, PageBottomInset) -> Unit,
+    content: @Composable BoxWithConstraintsScope.(Dp, Dp, PageBottomInset, Dp) -> Unit,
 ) {
     val window = currentWindowSizeDp()
     val wide = supportsWorkspacePanes(window.width, window.height)
@@ -96,7 +93,11 @@ private fun SettingsPageFrame(
             val topPadding = if (wide) 24.dp else 12.dp
             // iOS inset-grouped cards sit 16 dp from a phone's edges; wider windows keep 24 dp.
             val sideInset = if (wide) OkouControl.pageInsetWide else OkouControl.pageInset
-            content(sideInset, topPadding, bottomInset)
+            val viewportHeight =
+                (maxHeight - topPadding - SettingsBottomPadding - bottomInset.height).coerceAtLeast(
+                    0.dp,
+                )
+            content(sideInset, topPadding, bottomInset, viewportHeight)
             progress()
         }
     }

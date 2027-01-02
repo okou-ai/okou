@@ -10,7 +10,6 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import java.util.Locale
 import kotlin.time.TestTimeSource
 import org.junit.Assert.*
@@ -325,7 +324,6 @@ internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
                     FeatureSwitchPage(
                         model = null,
                         actionsEnabled = false,
-                        viewportHeight = 700.dp,
                         startupReadFailed = failed.value,
                     )
                 }
@@ -357,7 +355,7 @@ internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
         compose.setContent {
             OkouTheme {
                 Column {
-                    FeatureSwitchContent(state.value, true, 700.dp) { key, enabled ->
+                    FeatureSwitchContent(state.value, actionsEnabled = true) { key, enabled ->
                         state.value =
                             state.value.copy(pending = FeatureSwitchChange.Toggle(key, enabled))
                     }

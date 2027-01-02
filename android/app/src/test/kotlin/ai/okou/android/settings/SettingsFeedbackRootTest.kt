@@ -324,14 +324,14 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
     fun debugDisableRequiresConfirmationThenLeavesBothDeveloperDestinations() {
         app.settings.enabledFeatureSwitches = listOf("_debug", "remoteDevices")
         openFeatureSwitches()
-        text("_debug").scrollAndClick()
+        compose.settingsRow("_debug").performClick()
         assertDisplayed("Turn off Developer options?")
         assertDisplayed(
             "Developer options will disappear from Settings. You can’t turn them back on in the app.",
         )
         text("Cancel").performClick()
         assertEquals(emptyList<Map<String, Boolean>>(), app.settings.featureWrites.toList())
-        text("_debug").scrollAndClick()
+        compose.settingsRow("_debug").performClick()
         text("Turn off").clickAndExpect { await("Settings") }
         compose.settingsRow("On this device")
         assertMissing("Developer options")

@@ -5,6 +5,8 @@ import ai.okou.android.settings.*
 import android.os.Debug
 import android.os.ParcelFileDescriptor
 import android.os.Trace
+import android.view.MotionEvent
+import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -28,64 +30,112 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class CaptureScenario {
-    private fun data(size: Int) = LabFeatureSwitchCatalog(
-        (size - 1 downTo 0).map { n ->
-            LabFeatureSwitch(
-                "sample_" + n.toString().padStart(3, '0'),
-                false,
-                "team" + (n % 5),
-                (if (n % 3 == 0) "Local" else "Remote") +
-                    " preview of an updated workspace setting when opening a conversation.",
-                FeatureSwitchRolloutStage.entries[n % 4],
-            )
-        }
-    )
+    private fun data(size: Int) =
+        LabFeatureSwitchCatalog(
+            (size - 1 downTo 0).map { n ->
+                LabFeatureSwitch(
+                    "sample_" + n.toString().padStart(3, '0'),
+                    false,
+                    "team" + (n % 5),
+                    (if (n % 3 == 0) "Local" else "Remote") +
+                        " preview of an updated workspace setting when opening a conversation.",
+                    FeatureSwitchRolloutStage.entries[n % 4],
+                )
+            },
+        )
 
     @Test
-    fun measure() = runNativeCase("error.png", "hierarchy.xml") {
-        preserveAppState()
-        val scenario = ActivityScenario.launch(ComponentActivity::class.java)
-        onCleanup { scenario.close() }
-        val nav = CaptureNavigation(instrumentation)
-        var page by mutableStateOf("idle")
-        var state by mutableStateOf(FeatureSwitchState())
-        val catalogs = listOf(51, 300).associateWith(::data)
-        val toggle: (String, Boolean) -> Unit = { key, enabled ->
-            Trace.beginSection("accept-toggle")
-            state = state.copy(pending = FeatureSwitchChange.Toggle(key, enabled))
-            Trace.endSection()
-        }
-        scenario.onActivity { host ->
-            host.setContent {
-                OkouTheme {
-                    val route = page
-                    val density = LocalDensity.current
-                    val narrow = route.startsWith("narrow")
-                    val width = if (narrow) Modifier.width(320.dp) else Modifier.fillMaxWidth()
-                    CompositionLocalProvider(
-                        LocalDensity provides if (narrow) Density(density.density, 2f) else density
-                    ) {
-                        key(route) {
-                            Box(
-                                width.fillMaxHeight()
-                                    .background(ai.okou.android.designsystem.foundations.LocalOkouColors.current.groupedBackground)
-                                    .systemBarsPadding()
-                                    .drawWithContent {
-                                        drawContent()
-                                        if (!route.startsWith("catalog")) SwitchProbe.mark(route)
-                                    }
-                            ) {
-                                if (route.startsWith("catalog")) {
-                                    SettingsPage(rememberScrollState()) { height ->
-                                        FeatureSwitchContent(state, true, height, toggle = toggle)
-                                    }
-                                } else if (route != "idle") {
-                                    SettingsPage(rememberScrollState()) {
-                                        if (route == "narrow-loading") DeveloperOptionsPlaceholder(true)
-                                        else DeveloperOptionsPage(remember { SnackbarHostState() },
-                                            featureSwitches = {
-                                                SettingsGroup { SettingsRow("Feature switches", leading = null, onClick = {}) }
-                                            })
+    fun measure() =
+        runNativeCase("error.png", "hierarchy.xml") {
+            preserveAppState()
+            val scenario = ActivityScenario.launch(ComponentActivity::class.java)
+            onCleanup { scenario.close() }
+            val nav = CaptureNavigation(instrumentation)
+            var page by mutableStateOf("idle")
+            var state by mutableStateOf(FeatureSwitchState())
+            val catalogs = listOf(51, 300).associateWith(::data)
+            val toggle: (String, Boolean) -> Unit = { key, enabled ->
+                Trace.beginSection("accept-toggle")
+                state = state.copy(pending = FeatureSwitchChange.Toggle(key, enabled))
+                Trace.endSection()
+            }
+            var current = true
+            scenario.onActivity { host ->
+                val callback = checkNotNull(host.window.callback)
+                host.window.callback =
+                    object : Window.Callback by callback {
+                        override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                            Trace.beginSection("touch:" + event.actionMasked)
+                            return try {
+                                callback.dispatchTouchEvent(event)
+                            } finally {
+                                Trace.endSection()
+                            }
+                        }
+                    }
+                host.window.decorView.viewTreeObserver.addOnDrawListener {
+                    Trace.beginSection("offset:" + SwitchProbe.position())
+                    Trace.endSection()
+                }
+                host.setContent {
+                    OkouTheme {
+                        val route = page
+                        val density = LocalDensity.current
+                        val narrow = route.startsWith("narrow")
+                        val width = if (narrow) Modifier.width(320.dp) else Modifier.fillMaxWidth()
+                        CompositionLocalProvider(
+                            LocalDensity provides
+                                if (narrow) Density(density.density, 2f) else density,
+                        ) {
+                            key(route) {
+                                Box(
+                                    width
+                                        .fillMaxHeight()
+                                        .background(
+                                            ai.okou.android.designsystem.foundations.LocalOkouColors
+                                                .current
+                                                .groupedBackground,
+                                        )
+                                        .systemBarsPadding()
+                                        .drawWithContent {
+                                            drawContent()
+                                            if (!route.startsWith("catalog"))
+                                                SwitchProbe.mark(route)
+                                        },
+                                ) {
+                                    if (route.startsWith("catalog")) {
+                                        if (current) {
+                                            FeatureSwitchContent(state, true, toggle = toggle)
+                                        } else {
+                                            val scroll = rememberScrollState()
+                                            SwitchProbe.position = { scroll.value.toString() }
+                                            SettingsPage(scroll) { height ->
+                                                EagerFeatureSwitchContent(
+                                                    state,
+                                                    true,
+                                                    height,
+                                                    toggle = toggle,
+                                                )
+                                            }
+                                        }
+                                    } else if (route != "idle") {
+                                        SettingsPage(rememberScrollState()) {
+                                            if (route == "narrow-loading")
+                                                DeveloperOptionsPlaceholder(true)
+                                            else
+                                                DeveloperOptionsPage(
+                                                    remember { SnackbarHostState() },
+                                                    featureSwitches = {
+                                                        SettingsGroup {
+                                                            SettingsRow(
+                                                                "Feature switches",
+                                                                leading = null,
+                                                                onClick = {},
+                                                            )
+                                                        }
+                                                    },
+                                                )
+                                        }
                                     }
                                 }
                             }
@@ -93,93 +143,117 @@ class CaptureScenario {
                     }
                 }
             }
-        }
 
-        fun operation(name: String, result: String, action: () -> Unit) {
-            Trace.beginSection("test:$name")
-            try {
-                val bytes = checkNotNull(Debug.getRuntimeStat("art.gc.bytes-allocated")).toLong()
-                val gc = checkNotNull(Debug.getRuntimeStat("art.gc.gc-time")).toLong()
-                instrumentation.runOnMainSync {
-                    SwitchProbe.drawn = ""
-                    Trace.beginSection("event:$name")
-                    try { action() } finally { Trace.endSection() }
+            fun operation(name: String, result: String, action: () -> Unit) {
+                Trace.beginSection("test:$name")
+                try {
+                    val bytes =
+                        checkNotNull(Debug.getRuntimeStat("art.gc.bytes-allocated")).toLong()
+                    val gc = checkNotNull(Debug.getRuntimeStat("art.gc.gc-time")).toLong()
+                    instrumentation.runOnMainSync {
+                        SwitchProbe.drawn = ""
+                        Trace.beginSection("event:$name")
+                        try {
+                            action()
+                        } finally {
+                            Trace.endSection()
+                        }
+                    }
+                    check(device.waitCondition(25000) { SwitchProbe.drawn == result }) {
+                        "$name failed: expected $result got ${SwitchProbe.drawn}"
+                    }
+                    val allocated =
+                        checkNotNull(Debug.getRuntimeStat("art.gc.bytes-allocated")).toLong() -
+                            bytes
+                    val pauses = checkNotNull(Debug.getRuntimeStat("art.gc.gc-time")).toLong() - gc
+                    Trace.beginSection("alloc:$allocated/$pauses")
+                    Trace.endSection()
+                    instrumentation.waitForIdleSync()
+                } finally {
+                    Trace.endSection()
                 }
-                check(device.waitCondition(25000) { SwitchProbe.drawn == result }) {
-                    "$name failed: expected $result got ${SwitchProbe.drawn}"
-                }
-                val allocated = checkNotNull(Debug.getRuntimeStat("art.gc.bytes-allocated")).toLong() - bytes
-                val pauses = checkNotNull(Debug.getRuntimeStat("art.gc.gc-time")).toLong() - gc
-                Trace.beginSection("alloc:$allocated/$pauses")
-                Trace.endSection()
-                instrumentation.waitForIdleSync()
-            } finally {
-                Trace.endSection()
             }
-        }
-        fun ready(route: String) = operation(route, route) { page = route }
-        check(device.waitCondition { SwitchProbe.drawn == "idle" })
-        captureTrace(0) {
-            ready("developer-first")
-            nav.await(app.pkgText("Feature switches"))
-            ScreenCapture.takeScreenshot("developer.png")
-            ready("idle")
-            ready("developer-repeat")
-            ready("narrow-loading")
-            ScreenCapture.takeScreenshot("loading.png")
-            ready("narrow-ready")
-            nav.await(app.pkgText("Feature switches"))
-            ScreenCapture.takeScreenshot("wrapped.png")
-            ready("idle")
-        }
-        for (round in 1..3) captureTrace(round) {
-            for (size in if (round == 2) listOf(300, 51) else listOf(51, 300)) {
-                val catalog = catalogs.getValue(size)
-                val original = FeatureSwitchState(SettingsRead(catalog))
-                val all = "/any/false"
-                val name = "$round-$size"
-                instrumentation.runOnMainSync {
-                    page = "catalog-load-$name"
-                    state = FeatureSwitchState()
-                }
-                nav.await(editText()) { !it.isEnabled }
-                operation("delivery-$name", all) { state = original }
-                nav.await(editText(true))
-                if (round == 1 && size == 51) ScreenCapture.takeScreenshot("all.png")
-                operation("search-$name", "local/any/false") {
-                    SwitchProbe.input.setTextAndPlaceCursorAtEnd("local")
-                }
-                operation("filter-$name", "local/team0/false") { SwitchProbe.choose("team0") }
-                operation("unfilter-$name", "local/any/false") { SwitchProbe.choose(null) }
-                operation("clear-$name", all) { SwitchProbe.input.setTextAndPlaceCursorAtEnd("") }
-                val chip = nav.await(app.pkgSelector().textContains("Maintainer")).visibleBounds
-                val first = nav.await(app.pkgSelector().checkable(true).enabled(true)) {
-                    it.visibleBounds.top > chip.bottom
-                }
-                Trace.beginSection("test:pending-$name")
-                try {
-                    first.click()
-                    check(device.waitCondition { SwitchProbe.drawn == "/any/true" })
-                } finally { Trace.endSection() }
-                operation("pending-search-$name", "local/any/true") {
-                    SwitchProbe.input.setTextAndPlaceCursorAtEnd("local")
-                }
-                nav.await(editText(true))
-                if (round == 1 && size == 51) ScreenCapture.takeScreenshot("saving.png")
-                operation("rollback-$name", "local/any/false") { state = original }
+            fun ready(route: String) = operation(route, route) { page = route }
+            check(device.waitCondition { SwitchProbe.drawn == "idle" })
+            captureTrace(0) {
+                ready("developer-first")
+                nav.await(app.pkgText("Feature switches"))
+                ScreenCapture.takeScreenshot("developer.png")
                 ready("idle")
-                operation("repeat-$name", all) { page = "catalog-repeat-$name" }
-                val list = nav.await(app.pkgSelector().scrollable(true).hasDescendant(editText()))
-                Trace.beginSection("test:scroll-$name")
-                try {
-                    list.scroll(Direction.DOWN, 0.8f)
-                    device.waitForStableInActiveWindow(stableTimeoutMs = 600).screenshot?.recycle()
-                } finally { Trace.endSection() }
-                if (round == 1 && size == 51) ScreenCapture.takeScreenshot("scroll.png")
+                ready("developer-repeat")
+                ready("narrow-loading")
+                ScreenCapture.takeScreenshot("loading.png")
+                ready("narrow-ready")
+                nav.await(app.pkgText("Feature switches"))
+                ScreenCapture.takeScreenshot("wrapped.png")
                 ready("idle")
             }
+            val orders = listOf(false, true, true, false, false, true, true, false)
+            for ((index, variant) in orders.withIndex()) captureTrace(index + 1) {
+                val round = index / 2 + 1
+                instrumentation.runOnMainSync { current = variant }
+                for (size in if (round == 2) listOf(300, 51) else listOf(51, 300)) {
+                    val catalog = catalogs.getValue(size)
+                    val original = FeatureSwitchState(SettingsRead(catalog))
+                    val all = "/any/false"
+                    val name = "$round-$size"
+                    Trace.beginSection(if (current) "variant:lazy" else "variant:eager")
+                    Trace.endSection()
+                    instrumentation.runOnMainSync {
+                        page = "catalog-load-$name"
+                        state = FeatureSwitchState()
+                    }
+                    nav.await(editText()) { !it.isEnabled }
+                    operation("delivery-$name", all) { state = original }
+                    nav.await(editText(true))
+                    if (current && round == 1 && size == 51) ScreenCapture.takeScreenshot("all.png")
+                    operation("search-$name", "local/any/false") {
+                        SwitchProbe.input.setTextAndPlaceCursorAtEnd("local")
+                    }
+                    operation("filter-$name", "local/team0/false") { SwitchProbe.choose("team0") }
+                    operation("unfilter-$name", "local/any/false") { SwitchProbe.choose(null) }
+                    operation("clear-$name", all) {
+                        SwitchProbe.input.setTextAndPlaceCursorAtEnd("")
+                    }
+                    val chip = nav.await(app.pkgSelector().textContains("Maintainer")).visibleBounds
+                    val first =
+                        nav.await(app.pkgSelector().checkable(true).enabled(true)) {
+                            it.visibleBounds.top > chip.bottom
+                        }
+                    Trace.beginSection("test:pending-$name")
+                    try {
+                        first.click()
+                        check(device.waitCondition { SwitchProbe.drawn == "/any/true" })
+                    } finally {
+                        Trace.endSection()
+                    }
+                    operation("pending-search-$name", "local/any/true") {
+                        SwitchProbe.input.setTextAndPlaceCursorAtEnd("local")
+                    }
+                    nav.await(editText(true))
+                    if (current && round == 1 && size == 51)
+                        ScreenCapture.takeScreenshot("saving.png")
+                    operation("rollback-$name", "local/any/false") { state = original }
+                    ready("idle")
+                    operation("repeat-$name", all) { page = "catalog-repeat-$name" }
+                    val list =
+                        nav.await(app.pkgSelector().scrollable(true).hasDescendant(editText()))
+                    Trace.beginSection("test:scroll-$name")
+                    try {
+                        list.scroll(Direction.DOWN, 0.8f)
+                        device
+                            .waitForStableInActiveWindow(stableTimeoutMs = 600)
+                            .screenshot
+                            ?.recycle()
+                    } finally {
+                        Trace.endSection()
+                    }
+                    if (current && round == 1 && size == 51)
+                        ScreenCapture.takeScreenshot("scroll.png")
+                    ready("idle")
+                }
+            }
         }
-    }
 
     private fun NativeCaseScope.captureTrace(round: Int, block: () -> Unit) {
         val file = "/data/misc/perfetto-traces/switches-${UUID.randomUUID()}.perfetto-trace"
@@ -200,6 +274,7 @@ class CaptureScenario {
                     data_sources { config { name: "linux.ftrace" ftrace_config {
                       atrace_apps: "${app.packageName}"
                       ftrace_events: "sched/sched_switch"
+                      atrace_categories: "input"
                       atrace_categories: "view"
                       atrace_categories: "gfx"
                     } } }
