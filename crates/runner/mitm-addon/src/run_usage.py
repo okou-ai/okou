@@ -61,7 +61,6 @@ class _Run:
     longest_ms: int = 0
     connectors: dict[str, None] = field(default_factory=dict)
     responses: dict[tuple[str, str], dict[str, int]] = field(default_factory=dict)
-    subscription_reports: set[tuple[str, str]] = field(default_factory=set)
     totals: dict[str, int] = field(default_factory=lambda: dict.fromkeys(MODEL_USAGE_CATEGORIES, 0))
     pending: set[str] = field(default_factory=set)
     reasons: set[Reason] = field(default_factory=set)
@@ -134,7 +133,6 @@ class _Run:
         """Invalidate flow custody and release details while the caller holds _lock."""
         self.retained = False
         self.responses.clear()
-        self.subscription_reports.clear()
         self.measured.clear()
         self.pending.clear()
 
@@ -498,21 +496,6 @@ def observe_terminal_http(flow: http.HTTPFlow, *, interrupted: bool = False) -> 
     """Record the final HTTP usage before finishing its observation."""
     observe(flow, flow.metadata.get(metadata_keys.MODEL_PROVIDER_USAGE))
     finish(flow, interrupted=interrupted)
-
-
-def claim_subscription_response(flow: http.HTTPFlow) -> bool:
-    """Suppress only known replays. Run history is optional for attribution."""
-    with _lock:
-        state = _state(flow, include_finished=True)
-        if state is None or state.response_key is None:
-            return True
-        key = state.response_key
-        if key not in state.run.responses:
-            return True
-        if key in state.run.subscription_reports:
-            return False
-        state.run.subscription_reports.add(key)
-        return True
 
 
 def observe_traffic(

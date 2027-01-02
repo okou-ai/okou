@@ -157,7 +157,7 @@ async def test_first_request_after_reuse_and_refresh_are_bound_to_the_current_ru
         assert not any(token in log for token in tokens)
 
 
-async def test_grok_run_and_subscription_totals_count_each_response_once(
+async def test_grok_usage_excludes_billing_and_keeps_interrupted_usage_with_its_run(
     tmp_path, real_flow, headers, mitm_ctx, control, rows
 ):
     registry, catalog = _registration(tmp_path)
@@ -203,7 +203,7 @@ async def test_grok_run_and_subscription_totals_count_each_response_once(
         # A total alone cannot establish an input/output partition.
         json_response(
             await request("/v1/responses"),
-            {"id": "unknown", "model": "grok-4.6", "usage": {"total_tokens": 100}},
+            {"id": "resp-1", "model": "grok-4.6", "usage": {"total_tokens": 100}},
         )
         [unknown] = rows
         assert all(
@@ -226,8 +226,8 @@ async def test_grok_run_and_subscription_totals_count_each_response_once(
                 "output_tokens": 7,
             },
         }
-        for _ in range(2):
-            json_response(await request("/v1/responses"), body)
+        # A retry supplies measured counters for the same response.
+        json_response(await request("/v1/responses"), body)
         chat = await request("/v1/chat/completions")
         chat.response = http.Response.make(200, b"", {"content-type": "text/event-stream"})
         mitm_addon.responseheaders(chat)

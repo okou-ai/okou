@@ -96,7 +96,7 @@ def _attribute(flow, provider, resolved):
         ),
     ],
 )
-def test_http_usage_survives_missing_run_history_and_skips_retained_replays(
+def test_http_usage_reports_once_per_authenticated_flow(
     provider, secrets, host, path, body, real_flow, tmp_path, records
 ):
     def report():
@@ -111,6 +111,7 @@ def test_http_usage_survives_missing_run_history_and_skips_retained_replays(
         _attribute(flow, provider, secrets)
         run_usage.admit(flow)
         json_response(flow, body)
+        subscription_usage.report_http(flow, latency_ms=0, interrupted=True)
 
     report()
     assert len(records) == 1
@@ -118,10 +119,10 @@ def test_http_usage_survives_missing_run_history_and_skips_retained_replays(
     run_usage.reconcile({"sandbox": _sandbox(provider)}, object())
     report()
     report()
-    assert [(row["response_id"], row["input_tokens"], row["output_tokens"]) for row in records] == [
-        ("r", 12, 3),
-        ("r", 12, 3),
-    ]
+    assert len(records) == 3
+    assert len({row["event_id"] for row in records}) == 3
+    for row in records:
+        assert (row["response_id"], row["input_tokens"], row["output_tokens"]) == ("r", 12, 3)
 
 
 def test_claude_http_uses_final_usage_and_selectively_reads_compressed_effort(

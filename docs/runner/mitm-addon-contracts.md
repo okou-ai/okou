@@ -1099,11 +1099,11 @@ Match the exact quota request, including its query string, against both the
 original and forwarded URL. A profile lookup can supply a routing ID but
 cannot establish account ownership. Neither read contributes inference tokens.
 
-HTTP subscription records use the same retained response identity as the
-Run totals. Count a measured provider response ID once per Run while its
-history is available. Without retained history, still report authenticated
-requests once per flow. Keep usage observed before a stream interruption and
-leave unsupported counters absent.
+Grok uses the same HTTP subscription reporting as Claude Code, Codex and
+Antigravity. Report each authenticated inference flow once, independently
+of Run history. Keep usage observed before a stream interruption and leave
+unsupported counters absent. Run totals separately combine observations
+of the same response ID.
 
 ## Model usage provider and long-context tier
 

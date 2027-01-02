@@ -14,7 +14,6 @@ import content_encoding
 import flow_metadata
 import flow_metadata_keys as metadata_keys
 import model_usage_request
-import run_usage
 from usage.json_limits import MODEL_JSON_MAX_WORK_UNITS
 from usage.json_selective import JsonSelectiveExtractor, ScalarField
 from utc_timestamp import utc_millisecond_timestamp
@@ -192,12 +191,6 @@ def report_http(flow: http.HTTPFlow, *, latency_ms: int, interrupted: bool = Fal
         return
     flow.metadata[_HTTP_REPORTED] = True
     values = flow.metadata.get(metadata_keys.MODEL_PROVIDER_USAGE) or {}
-    if (
-        values.get("message_id")
-        and _identifier(values.get("model"))
-        and not run_usage.claim_subscription_response(flow)
-    ):
-        return
     effort = flow.metadata.get(_REQUEST_EFFORT)
     if effort is None and not flow.request.stream and flow.request.raw_content:
         observe = request_observer(flow)
