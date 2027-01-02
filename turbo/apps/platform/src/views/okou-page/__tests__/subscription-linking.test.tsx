@@ -120,7 +120,7 @@ test("subscription-linking-010 Google AI opens the Antigravity sign-in for a new
     name: "Connect your Gemini plan",
   });
   await expect(
-    findAction("link", "Continue with Google", dialog),
+    findAction("link", "Open Google approval page", dialog),
   ).resolves.toHaveAttribute("href", browserUrl);
   expect(within(dialog).getByText(subscriptionScopeNotice)).toBeInTheDocument();
 });

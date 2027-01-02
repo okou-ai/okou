@@ -8,17 +8,16 @@ import {
   antigravitySignInError$,
   antigravitySignInSession$,
   antigravitySignInStart$,
-  antigravitySignInStep$,
-  showAntigravitySignInAddress$,
   closeAntigravitySignIn$,
   restartAntigravitySignIn$,
   setAntigravitySignInAddress$,
   submitAntigravitySignIn$,
 } from "../../../../signals/okou-page/settings/antigravity-device-auth.ts";
+import { GEMINI_CALLBACK } from "../../../../lib/gemini-callback.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
-import { GeminiSignInSteps } from "./gemini-sign-in-steps.tsx";
 import {
+  DeviceAuthCodeForm,
   DeviceAuthDialogShell,
   DeviceAuthStartContent,
 } from "./device-auth-dialog-shell.tsx";
@@ -97,64 +96,50 @@ function AntigravitySignInForm({
   readonly reconnect: boolean;
 }) {
   const { t } = useTranslation();
-  const step = useGet(antigravitySignInStep$);
-  const showAddress = useSet(showAntigravitySignInAddress$);
   const address = useGet(antigravitySignInAddress$);
   const submission = useLoadable(antigravitySignInSubmission$);
   const error = useGet(antigravitySignInError$);
   const setAddress = useSet(setAntigravitySignInAddress$);
   const submit = useSet(submitAntigravitySignIn$);
   const pageSignal = useGet(pageSignal$);
-  const submitting = submission.state === "loading";
-  const failed = submission.state === "hasError";
-  const clipboardBlocked = failed && !address.trim();
-  const message =
-    error ??
-    (clipboardBlocked
-      ? t(($) => {
-          return $.settings.models.deviceAuth.antigravity.clipboardBlocked;
-        })
-      : failed
-        ? t(($) => {
-            return $.settings.models.deviceAuth.antigravity.failed;
-          })
-        : null);
+  const hint = reconnect
+    ? t(($) => {
+        return $.settings.models.deviceAuth.antigravity.reconnectHint;
+      })
+    : t(($) => {
+        return $.settings.models.deviceAuth.antigravity.accountHint;
+      });
   return (
-    <form
-      className="min-w-0"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!submitting && address.trim()) {
-          submit("manual", pageSignal);
-        }
+    <DeviceAuthCodeForm
+      cli="agy"
+      id="antigravity-sign-in"
+      browserUrl={browserUrl}
+      label={t(($) => {
+        return $.settings.models.deviceAuth.antigravity.address;
+      })}
+      openLabel={t(($) => {
+        return $.settings.models.deviceAuth.antigravity.openApproval;
+      })}
+      placeholder={`${GEMINI_CALLBACK}?…`}
+      submitLabel={t(($) => {
+        return $.settings.models.deviceAuth.antigravity.submit;
+      })}
+      fallback={hint}
+      hint={hint}
+      error={
+        error ??
+        (submission.state === "hasError"
+          ? t(($) => {
+              return $.settings.models.deviceAuth.antigravity.failed;
+            })
+          : null)
+      }
+      value={address}
+      submitting={submission.state === "loading"}
+      onChange={setAddress}
+      onSubmit={() => {
+        submit(pageSignal);
       }}
-    >
-      <GeminiSignInSteps
-        browserUrl={browserUrl}
-        accountHint={
-          reconnect
-            ? t(($) => {
-                return $.settings.models.deviceAuth.antigravity.reconnectHint;
-              })
-            : t(($) => {
-                return $.settings.models.deviceAuth.antigravity.accountHint;
-              })
-        }
-        started={step !== "start"}
-        onStart={() => {
-          showAddress();
-        }}
-        address={address}
-        onAddressChange={setAddress}
-        message={message}
-        manual={step === "manual" || clipboardBlocked}
-        busy={submitting}
-        onPaste={() => {
-          if (!submitting) {
-            submit("paste", pageSignal);
-          }
-        }}
-      />
-    </form>
+    />
   );
 }

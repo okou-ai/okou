@@ -5,16 +5,13 @@ import {
 } from "../../../lib/device-auth-terminal.ts";
 import { terminalRuntime$ } from "../../terminal-stream.ts";
 import { onRef } from "../../utils.ts";
-import {
-  antigravitySignInSession$,
-  showAntigravitySignInAddress$,
-} from "./antigravity-device-auth.ts";
+import { antigravitySignInSession$ } from "./antigravity-device-auth.ts";
 import { claudeCodeDeviceAuthFlowStatePersonal$ } from "./claude-code-device-auth.ts";
 import { codexDeviceAuthFlowStatePersonal$ } from "./codex-device-auth.ts";
 
 function signInTerminal(prompt$: Computed<SignInPrompt | null>) {
   return onRef(
-    command(async ({ get, set }, host: HTMLDivElement, signal: AbortSignal) => {
+    command(async ({ get }, host: HTMLDivElement, signal: AbortSignal) => {
       const prompt = get(prompt$);
       if (!prompt || !host.clientWidth) {
         return;
@@ -26,9 +23,6 @@ function signInTerminal(prompt$: Computed<SignInPrompt | null>) {
         host,
         prompt,
         () => {
-          if (prompt.cli === "agy") {
-            set(showAntigravitySignInAddress$);
-          }
           window.open(prompt.browserUrl, "_blank", "noopener,noreferrer");
         },
         signal,
