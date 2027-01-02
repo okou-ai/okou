@@ -12,7 +12,10 @@ import { chatActionRequests as actions } from "@okouai/db/schema/chat-action-req
 import { setAuthContext$ } from "../auth/auth-context";
 import { writeDb$ } from "../external/db";
 import { hasChatLaunchTail, publishDriveUpload } from "../external/chat-launch";
-import { publishChatThreadDetailChangedSafely$ } from "../external/realtime";
+import {
+  publishChatActionResolvedSafely$,
+  publishChatThreadDetailChangedSafely$,
+} from "../external/realtime";
 import { settle } from "../utils";
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
 import {
@@ -270,6 +273,11 @@ const finishBatch$ = command(
       return false;
     }
     await set(notifyDriveUpload$, row, row.id);
+    signal.throwIfAborted();
+    await set(publishChatActionResolvedSafely$, row, {
+      actionId: row.id,
+      status: "approved",
+    });
     signal.throwIfAborted();
     await set(publishChatThreadDetailChangedSafely$, row, row.chatThreadId);
     signal.throwIfAborted();

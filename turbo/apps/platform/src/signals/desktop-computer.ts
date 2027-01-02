@@ -5,6 +5,7 @@ import type {
   MacSetting,
 } from "../lib/desktop-chat.ts";
 import { detach, onRef, Reason } from "./utils.ts";
+import { openMainTab$ } from "./chat-page/main-tabs.ts";
 import { navigateToChat$ } from "./okou-page/nav.ts";
 import { invalidateRemoteDeviceDirectory$ } from "./remote-device-directory.ts";
 
@@ -78,7 +79,9 @@ export const setupDesktopComputer$ = command(
       },
       (threadId) => {
         if (!signal.aborted) {
-          set(navigateToChat$, threadId);
+          if (!set(openMainTab$, { type: "chat", threadId })) {
+            set(navigateToChat$, threadId);
+          }
         }
       },
       () => {

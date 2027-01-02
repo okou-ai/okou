@@ -6,6 +6,7 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { mailDrafts, mailDraftBatches } from "@okouai/db/schema/mail-draft";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { writeDb$ } from "../external/db";
+import { publishChatActionResolvedSafely$ } from "../external/realtime";
 import { decisionWrite$ } from "./chat-action-continuation";
 import { dispatchChatAction$ } from "./dispatch-chat-action";
 
@@ -26,7 +27,7 @@ export const mailSendReceipt$ = command(
       eq(actions.schemaVersion, 1),
       receipt,
     );
-    await db
+    const completed = await db
       .update(actions)
       .set({
         outcome: "completed",
@@ -44,8 +45,19 @@ export const mailSendReceipt$ = command(
         SELECT 1 FROM ${mailDrafts} member WHERE member.id=item AND member.chat_thread_id=b.chat_thread_id AND member.status='sent'
       ))) )`,
         ),
-      );
+      )
+      .returning({
+        id: actions.id,
+        orgId: actions.orgId,
+        userId: actions.userId,
+      });
     signal.throwIfAborted();
+    for (const item of completed) {
+      await set(publishChatActionResolvedSafely$, item, {
+        actionId: item.id,
+        status: "completed",
+      });
+    }
     const [row] = await db
       .select()
       .from(actions)
@@ -76,6 +88,11 @@ export const mailSendReceipt$ = command(
     );
     signal.throwIfAborted();
     if (saved) {
+      await set(publishChatActionResolvedSafely$, row, {
+        actionId: row.id,
+        status: "approved",
+      });
+      signal.throwIfAborted();
       await set(dispatchChatAction$, row.orgId, draft.chatThreadId, signal);
     }
   },

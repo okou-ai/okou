@@ -430,7 +430,7 @@ function useApprovalView(signals: ChatActionSignals) {
   return load;
 }
 
-function useApprovalDescription(view: ChatActionView | null) {
+function useApprovalDescription(view: ChatActionView | null, expired: boolean) {
   const { t } = useTranslation();
   const labels = {
     approved: t(($) => {
@@ -449,8 +449,11 @@ function useApprovalDescription(view: ChatActionView | null) {
       return $.chat.approval.cancelled;
     }),
   };
-  const decision =
-    view && view.status !== "pending" ? labels[view.status] : null;
+  const decision = expired
+    ? labels.expired
+    : view && view.status !== "pending"
+      ? labels[view.status]
+      : null;
   const queued =
     decision && view?.continued
       ? t(($) => {
@@ -477,7 +480,7 @@ function useApprovalDescription(view: ChatActionView | null) {
     decision,
     queued,
     description,
-    icon: icons[view?.status ?? "pending"],
+    icon: icons[expired ? "expired" : (view?.status ?? "pending")],
     positive: view?.status === "approved" || view?.status === "completed",
   };
 }
@@ -508,8 +511,9 @@ function useApproval(signals: ChatActionSignals, surface: object) {
   const durations = approve?.id === "approve" ? approve.durations : [];
   const duration =
     selected && durations.includes(selected) ? selected : durations[0];
+  const expired = load.state === "hasData" && !view;
   const error = useApprovalError(
-    load.state === "hasError" || (load.state === "hasData" && !view),
+    load.state === "hasError",
     view?.status === "pending",
     operation === "hasError",
     changed,
@@ -519,7 +523,7 @@ function useApproval(signals: ChatActionSignals, surface: object) {
     t(($) => {
       return $.chat.approval.title;
     });
-  const status = useApprovalDescription(view);
+  const status = useApprovalDescription(view, expired);
   function decide(choice: ChatActionDecision) {
     if (!pending) {
       detach(submit(choice, surface, signal), Reason.DomCallback);

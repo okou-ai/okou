@@ -103,6 +103,8 @@ final class DesktopModel: ObservableObject {
   @Published var showDiagnostics = false
   let computers = ComputersModel()
   @Published private(set) var computersAvailable = false
+  @Published private(set) var approvalPopupAvailable = false
+  var pendingApprovalCount: Int { approvalPopup?.pending.count ?? 0 }
   @Published private(set) var windowMode: WindowMode = .status
   @Published var logsSidebarWidth: CGFloat = CGFloat(LogsLayout.defaultSidebarWidth)
   @Published var logsDetailHeight: CGFloat = CGFloat(LogsLayout.defaultDetailHeight)
@@ -122,6 +124,9 @@ final class DesktopModel: ObservableObject {
   let deviceName = Host.current().localizedName ?? ProcessInfo.processInfo.hostName
   private var host: HostRuntime!
   let chat: DesktopChat
+  private(set) var approvalPopup: DesktopApprovalPopup!
+  private var approvalUpdates: ApprovalUpdates?
+  private var approvalUpdatesOwner: DesktopSessionIdentity?
   enum ChatPane { case opening, failure, permissions, chrome }
   @Published var chatPane: ChatPane = .opening {
     didSet { if oldValue != chatPane { didChange?() } }
@@ -309,6 +314,7 @@ final class DesktopModel: ObservableObject {
         if identityChanged || state.webChatIdentity == nil { self.chat.stop() }
         let lostComputers = self.computersAvailable && !state.computersAvailable
         self.computersAvailable = state.computersAvailable
+        self.approvalPopupAvailable = state.approvalPopupAvailable
         if identityChanged || lostComputers || !state.canAuthenticateHost {
           self.computers.reset()
           if self.windowMode == .computers { self.windowMode = .status }
@@ -320,6 +326,7 @@ final class DesktopModel: ObservableObject {
         self.organizationID = state.identity?.organizationId
         self.organization = state.organizationName
         self.configureChrome(available: state.chromeAvailable && state.signedIn)
+        self.syncApprovalUpdates(for: state, identityChanged: identityChanged)
         self.error = state.error
         if state.updateRequired {
           self.compatibilityRevision += 1
@@ -336,6 +343,22 @@ final class DesktopModel: ObservableObject {
           }
         }
       })
+    approvalPopup = DesktopApprovalPopup(
+      api: api,
+      platformUrl: configuration.platformUrl,
+      tokenProvider: { [weak self] forceRefresh in
+        guard let self else { throw CancellationError() }
+        return try await self.sessionToken(forceRefresh: forceRefresh)
+      },
+      reverify: { identity in
+        try await ClerkSessionSource.reverifyAccess(for: identity)
+      })
+    approvalPopup.onChange = { [weak self] in
+      self?.didChange?()
+    }
+    approvalPopup.onOpenThread = { [weak self] threadId in
+      self?.openThread(id: threadId)
+    }
   }
   // Outside Contents/MacOS, so bundled CLI helpers do not adopt this app's Dock identity.
   static var helpersDirectoryURL: URL {
@@ -419,6 +442,7 @@ final class DesktopModel: ObservableObject {
   private func beginRequiredUpgrade() {
     guard compatibility.required else { return }
     chat.stop()
+    stopApprovalUpdates()
     computers.reset()
     if drainTask == nil { drainTask = Task { await host.stop() } }
     upgradePhase = .checking
@@ -583,6 +607,7 @@ final class DesktopModel: ObservableObject {
   }
   func signOut() {
     chat.stop()
+    stopApprovalUpdates()
     try? preferences.setChatSession(nil)
     computers.reset()
     perform {
@@ -599,6 +624,7 @@ final class DesktopModel: ObservableObject {
   func switchWorkspace() {
     guard !busy else { return }
     chat.stop()
+    stopApprovalUpdates()
     computers.reset()
     error = nil
     loadWorkspaces()
@@ -620,6 +646,7 @@ final class DesktopModel: ObservableObject {
         self.isMember(of: id)
       else { throw DesktopFailure("workspace_unavailable", "This workspace is no longer available.") }
       self.chat.stop()
+      self.stopApprovalUpdates()
       self.computers.reset()
       try await self.activateWorkspace(id, from: owner)
     }
@@ -781,11 +808,61 @@ final class DesktopModel: ObservableObject {
   func clearLogEntries() {
     logsClearedBefore = Date()
   }
+  private func syncApprovalUpdates(for state: DesktopSessionState, identityChanged: Bool) {
+    let enabled = state.canAuthenticateHost && state.approvalPopupAvailable && !compatibility.required
+    guard enabled, let identity = state.identity, let orgId = identity.organizationId else {
+      stopApprovalUpdates()
+      return
+    }
+    if identityChanged || approvalUpdatesOwner != identity {
+      stopApprovalUpdates()
+    }
+    guard approvalUpdates == nil else { return }
+    approvalUpdatesOwner = identity
+    approvalUpdates = ApprovalUpdates(
+      user: identity.userId,
+      org: orgId,
+      api: api,
+      tokenProvider: { [weak self] forceRefresh in
+        guard let self else { throw CancellationError() }
+        return try await self.sessionToken(forceRefresh: forceRefresh)
+      },
+      onCreated: { [weak self] approval in
+        guard let self, self.lastSessionIdentity == identity, self.approvalPopupAvailable else {
+          return
+        }
+        self.approvalPopup.enqueue(
+          approval,
+          identity: identity,
+          session: self.sessionCoordinator)
+      },
+      onResolved: { [weak self] actionId in
+        self?.approvalPopup.resolve(actionId: actionId)
+      })
+  }
+
+  private func stopApprovalUpdates() {
+    approvalUpdates?.stop()
+    approvalUpdates = nil
+    approvalUpdatesOwner = nil
+    approvalPopup.stop()
+  }
+
+  func reopenPendingApproval() {
+    guard approvalPopupAvailable, let identity = lastSessionIdentity else { return }
+    approvalPopup.reopenPending(identity: identity, session: sessionCoordinator)
+  }
+
   func openThread(id: String) {
     let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return }
     if chatIdentity != nil {
-      chat.showThread(trimmed)
+      if chat.ready {
+        chat.showThread(trimmed)
+      } else {
+        showChat?()
+        chat.showThread(trimmed)
+      }
       return
     }
     let url = configuration.platformUrl
@@ -819,6 +896,7 @@ final class DesktopModel: ObservableObject {
   }
   func shutdown() async {
     chat.stop()
+    stopApprovalUpdates()
     computers.reset()
     compatibilityTask?.cancel()
     authTask?.cancel()

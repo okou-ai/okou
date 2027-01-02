@@ -42,6 +42,24 @@ export function chatActionChangedEvent(actionId: string): string {
   return "chatActionChanged:" + actionId;
 }
 
+/** A member approval action was newly created and is ready for review. */
+export const chatActionCreatedTopic = "chatActionCreated";
+
+export const chatActionCreatedPayloadSchema = object({
+  actionId: uuid(),
+  actionType: string().min(1),
+  threadId: uuid().nullable(),
+  expiresAt: iso.datetime(),
+}).strict();
+
+/** A member approval action reached a terminal outcome. */
+export const chatActionResolvedTopic = "chatActionResolved";
+
+export const chatActionResolvedPayloadSchema = object({
+  actionId: uuid(),
+  status: string().min(1),
+}).strict();
+
 export function mailDraftChangedEvent(mailDraftId: string): string {
   return `mailDraftChanged:${mailDraftId}`;
 }
