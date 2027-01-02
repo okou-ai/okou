@@ -567,6 +567,8 @@ fun rememberConnectorCatalog(
     hasPendingInput: Boolean,
     includePartial: Boolean,
 ): ConnectorCatalog {
+    val probeStart = android.os.Debug.getRuntimeStat("art.gc.bytes-allocated")!!.toLong()
+    val probeCpu = android.os.Debug.threadCpuTimeNanos()
     val current =
         remember(
             scope,
@@ -580,6 +582,10 @@ fun rememberConnectorCatalog(
         ) {
             state.connectorCatalog(scope, filter, query, includePartial)
         }
+    val probeCost = android.os.Debug.threadCpuTimeNanos() - probeCpu
+    val probeBytes = android.os.Debug.getRuntimeStat("art.gc.bytes-allocated")!!.toLong() - probeStart
+    android.os.Trace.beginSection("dir-cost:$probeCost:$probeBytes")
+    android.os.Trace.endSection()
     val displayed =
         key(scope, filter, query, includePartial) {
             retainSearchResultsWhileComposing(current, hasPendingInput)
@@ -1120,6 +1126,8 @@ private fun connectorDirectorySections(
     query: String,
     customList: List<CustomConnectorDefinition>?,
 ): ConnectorCatalogSections? {
+    android.os.Trace.beginSection("dir-build")
+    android.os.Trace.endSection()
     val connected = state.connected.data
     if (scope == ConnectorDirectoryScope.Custom) {
         if (customList == null || (customList.isNotEmpty() && state.awaitingOverview)) return null
