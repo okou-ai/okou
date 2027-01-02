@@ -1,11 +1,10 @@
-import {
-  personalModelProviderAccountsByIdContract,
-  personalSubscriptionsContract,
-} from "@okouai/api-contracts/contracts/personal-model-providers";
+import { modelControlsContract } from "@okouai/api-contracts/contracts/model-controls";
+import { personalModelProviderAccountsByIdContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { command } from "ccstate";
 import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 
 import { isNotFoundResponse, notFound } from "../../lib/error";
+import { now } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
@@ -14,13 +13,16 @@ import { publishPersonalModelProvidersChangedSafely$ } from "../external/realtim
 import type { RouteEntry } from "../route-entry";
 import {
   activateAccountRow$,
-  activatePersonalModelProviderAccount$,
   isPublishedAccount,
   disconnectPersonalModelProviderAccounts$,
   connectedPersonalAccounts,
 } from "../services/model-provider-account.service";
 import { consumePersonalCodexRateLimitResetCredit$ } from "../services/model-provider-subscription-usage.service";
-import { readPersonalSubscriptions$ } from "../services/personal-subscription-read";
+import {
+  readPersonalSubscriptions$,
+  supportsFullProviderSet,
+} from "../services/personal-subscription-read";
+import { subscriptionResponse } from "../services/subscription-usage-snapshot";
 import { resetDisconnectedMemberModelSelection } from "../services/member-subscription-models.service";
 
 const resetMemberModelSelection$ = resetDisconnectedMemberModelSelection(
@@ -30,7 +32,7 @@ const resetMemberModelSelection$ = resetDisconnectedMemberModelSelection(
 const getSubscriptionInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
-    const params = get(pathParamsOf(personalSubscriptionsContract.get));
+    const params = get(pathParamsOf(modelControlsContract.get));
     const result = await set(
       readPersonalSubscriptions$,
       {
@@ -41,7 +43,11 @@ const getSubscriptionInner$ = command(
       signal,
     );
     const response = result.modelProviders[0];
-    if (!response || !isPublishedAccount(response)) {
+    if (
+      !response ||
+      (!supportsFullProviderSet(auth.tokenType) &&
+        !isPublishedAccount(response))
+    ) {
       return notFound("Resource not found");
     }
     return { status: 200 as const, body: response };
@@ -56,7 +62,7 @@ const selectInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const result = await set(
     activateAccountRow$,
     { orgId, userId, id },
-    "session",
+    "settings",
     signal,
   );
   return "status" in result
@@ -66,20 +72,25 @@ const selectInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 
 const activateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  const params = get(
-    pathParamsOf(personalModelProviderAccountsByIdContract.activate),
-  );
+  const params = get(pathParamsOf(modelControlsContract.activate));
   const result = await set(
-    activatePersonalModelProviderAccount$,
+    activateAccountRow$,
     {
       orgId: auth.orgId,
       userId: auth.userId,
       id: params.id,
     },
+    supportsFullProviderSet(auth.tokenType) ? "cli" : "installed",
     signal,
   );
   signal.throwIfAborted();
-  return "status" in result ? result : { status: 200 as const, body: result };
+  if ("status" in result) {
+    return result;
+  }
+  return {
+    status: 200 as const,
+    body: subscriptionResponse(result.account, result.shared, now()),
+  };
 });
 
 const deleteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -153,7 +164,7 @@ const auth = {
 
 export const meModelProviderAccountRoutes: readonly RouteEntry[] = [
   {
-    route: personalSubscriptionsContract.get,
+    route: modelControlsContract.get,
     handler: authRoute({ ...auth, agentAccess: true }, getSubscriptionInner$),
   },
   {
@@ -161,7 +172,7 @@ export const meModelProviderAccountRoutes: readonly RouteEntry[] = [
     handler: authRoute({ ...auth, accept: ["session"] }, selectInner$),
   },
   {
-    route: personalModelProviderAccountsByIdContract.activate,
+    route: modelControlsContract.activate,
     handler: authRoute({ ...auth, agentAccess: true }, activateInner$),
   },
   {

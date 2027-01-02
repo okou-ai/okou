@@ -34,6 +34,13 @@ const baseModels: V2ModelsResponse["models"] = [
     shortName: "Claude Sonnet 5",
     provider: "claude",
   },
+  {
+    id: "grok-4.7",
+    name: "Grok 4.7",
+    shortName: "4.7",
+    provider: "grok",
+    efforts: ["low", "high"],
+  },
 ];
 
 const available: V2ModelsResponse = {
@@ -69,6 +76,10 @@ describe("okou model command", () => {
     expect(output).toContain("Okou (auto) (default)");
     expect(output).toContain("GPT 6 Sol (gpt-6-sol)");
     expect(output).toContain("Claude Sonnet 5 (claude-sonnet-5)");
+    expect(output).toContain(
+      "Grok 4.7 (grok-4.7)\n    provider: subscription (Grok; grok)\n    efforts: low, high",
+    );
+    expect(output).toContain("tiers: priority");
     expect(output).toContain("provider: subscription");
     expect(output).toContain("okou model select <model>");
   });
@@ -163,17 +174,57 @@ describe("okou model command", () => {
     });
   });
 
-  it("drops the saved Fast preference for a model that does not offer it", async () => {
+  it.each(["claude-sonnet-5", "grok-4.7"])(
+    "drops the saved Fast preference when selecting %s",
+    async (model) => {
+      const request = serveSelection({
+        selectedModel: "gpt-6-sol",
+        serviceTier: "priority",
+      });
+      const output = await select(model);
+      expect(request.saved).toEqual({
+        selectedModel: model,
+        serviceTier: null,
+      });
+      expect(output).not.toContain("Service tier");
+    },
+  );
+
+  it("keeps the default when the Grok route or requested tier is unavailable", async () => {
     const request = serveSelection({
       selectedModel: "gpt-6-sol",
       serviceTier: "priority",
     });
-    const output = await select("claude-sonnet-5");
-    expect(request.saved).toEqual({
-      selectedModel: "claude-sonnet-5",
-      serviceTier: null,
+    const exit = vi.spyOn(process, "exit").mockImplementation(() => {
+      throw new Error("process-exit");
     });
-    expect(output).not.toContain("Service tier");
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(select("grok-4.7", "--priority")).rejects.toThrow(
+        "process-exit",
+      );
+      expect(error.mock.calls.flat().join("\n")).toContain(
+        "Fast mode is unavailable for Grok 4.7",
+      );
+      server.use(
+        http.get("http://localhost:3000/api/v2/models", () => {
+          return HttpResponse.json({
+            ...available,
+            models: baseModels.filter((entry) => {
+              return entry.provider !== "grok";
+            }),
+          });
+        }),
+      );
+      await expect(select("grok-4.7")).rejects.toThrow("process-exit");
+      expect(error.mock.calls.flat().join("\n")).toContain(
+        "Model is unavailable: grok-4.7",
+      );
+      expect(request.saved).toBeUndefined();
+    } finally {
+      exit.mockRestore();
+      error.mockRestore();
+    }
   });
 
   it("writes the tier requested by --priority and --no-priority", async () => {
