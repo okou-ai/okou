@@ -2043,7 +2043,9 @@ class ChatListModel(
 
     private fun hasPendingIndicatorVerification(): Boolean {
         pendingIndicatorWriteReads.removeAll { !it.done.isActive }
-        return pendingIndicatorWriteReads.isNotEmpty() || readMutations.needsUnreadRetry
+        // A Snackbar action can arrive after onPause. Only write readbacks run while paused.
+        return pendingIndicatorWriteReads.isNotEmpty() ||
+            (needsListRead && readMutations.needsUnreadRetry)
     }
 
     private fun armPendingIndicatorRetry(verifyReadCursors: Boolean): Boolean {

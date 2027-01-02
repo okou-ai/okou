@@ -1134,6 +1134,33 @@ internal class ChatListMarkAllReadConfirmationTest : ChatListTestFixture() {
 
 internal class ChatListReadMutationModelTest : ChatListTestFixture() {
     @Test
+    fun unreadRetryDeliveredAfterPauseWaitsForTheListToResume() =
+        refreshedModelTest(
+            setup = {
+                statusRead = { unreadOnly() }
+                markAllReadWrite = {}
+            },
+        ) { service, model ->
+            service.statusRead = { throw httpError(400) }
+            runStep { model.markAllRead() }
+            val offer = model.state.markAllReadFeedback as MarkAllRead.Retry
+            model.activityForegroundChanged(false)
+            var reads = 0
+            service.statusRead = {
+                if (++reads == 1) throw httpError(503)
+                EmptyIndicators
+            }
+            runStep { model.retryUnreadConfirmation(offer) }
+            assertEquals(0, reads)
+            runStep { model.activityForegroundChanged(true) }
+            assertEquals(1, reads)
+            assertTrue(model.state.markAllReadFeedback is MarkAllRead.Retry)
+            assertAtBoundary(3_000, before = 1, after = 2) { reads }
+            assertFalse(model.isUnread())
+            assertNull(model.state.markAllReadFeedback)
+        }
+
+    @Test
     fun aBulkWriteFailureWhilePausedStaysWithTheSameListPane() {
         val write = gate()
         refreshedModelTest(
