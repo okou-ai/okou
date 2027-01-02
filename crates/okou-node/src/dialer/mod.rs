@@ -117,17 +117,71 @@ enum Request {
     Run(Command),
 }
 
-fn directory() -> Result<PathBuf> {
-    let dir = home_dir()?.join(".okou-dialers");
-    fs::DirBuilder::new()
-        .mode(0o700)
-        .recursive(true)
-        .create(&dir)?;
-    let meta = fs::symlink_metadata(&dir)?;
+fn sandbox_access_error(kind: &str, path: &Path, err: &std::io::Error) -> String {
+    format!(
+        "Cannot access dialer {kind} {} ({err}). If running inside a restricted agent sandbox, run okou-node outside the sandbox with access to ~/.okou-dialers and outbound network.",
+        path.display()
+    )
+}
+
+fn validate_directory(meta: &fs::Metadata) -> Result<()> {
     if !meta.is_dir() || meta.uid() != nix::unistd::geteuid().as_raw() || meta.mode() & 0o077 != 0 {
         return Err("Dialer directory must be private to this user".into());
     }
-    Ok(dir)
+    Ok(())
+}
+
+fn ensure_directory(dir: &Path) -> Result<PathBuf> {
+    let meta = match fs::symlink_metadata(dir) {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            match fs::DirBuilder::new()
+                .mode(0o700)
+                .recursive(true)
+                .create(dir)
+            {
+                Ok(()) => {}
+                Err(create_err) if create_err.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(create_err) if create_err.kind() == std::io::ErrorKind::PermissionDenied => {
+                    return Err(sandbox_access_error("directory", dir, &create_err).into());
+                }
+                Err(create_err) => {
+                    return Err(format!(
+                        "Failed to create dialer directory {}: {create_err}",
+                        dir.display()
+                    )
+                    .into());
+                }
+            }
+            fs::symlink_metadata(dir).map_err(
+                |meta_err| -> Box<dyn std::error::Error + Send + Sync> {
+                    if meta_err.kind() == std::io::ErrorKind::PermissionDenied {
+                        sandbox_access_error("directory", dir, &meta_err).into()
+                    } else {
+                        format!(
+                            "Failed to access dialer directory {}: {meta_err}",
+                            dir.display()
+                        )
+                        .into()
+                    }
+                },
+            )?
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
+            return Err(sandbox_access_error("directory", dir, &err).into());
+        }
+        Err(err) => {
+            return Err(
+                format!("Failed to access dialer directory {}: {err}", dir.display()).into(),
+            );
+        }
+    };
+    validate_directory(&meta)?;
+    Ok(dir.to_path_buf())
+}
+
+fn directory() -> Result<PathBuf> {
+    ensure_directory(&home_dir()?.join(".okou-dialers"))
 }
 
 fn socket(name: &str) -> Result<PathBuf> {
@@ -143,7 +197,15 @@ fn socket(name: &str) -> Result<PathBuf> {
 }
 
 async fn call(path: &Path, request: Request) -> Result<Value> {
-    let mut stream = UnixStream::connect(path).await?;
+    let mut stream = UnixStream::connect(path).await.map_err(
+        |err| -> Box<dyn std::error::Error + Send + Sync> {
+            if err.kind() == std::io::ErrorKind::PermissionDenied {
+                sandbox_access_error("socket", path, &err).into()
+            } else {
+                err.into()
+            }
+        },
+    )?;
     let bytes = serde_json::to_vec(&request)?;
     if bytes.len() > 2 * 1024 * 1024 {
         return Err("Request exceeds 2 MiB".into());
@@ -403,7 +465,14 @@ async fn serve(name: &str, path: &Path, api: &str) -> Result<()> {
     {
         fs::remove_file(path)?;
     }
-    let listener = UnixListener::bind(path)?;
+    let listener =
+        UnixListener::bind(path).map_err(|err| -> Box<dyn std::error::Error + Send + Sync> {
+            if err.kind() == std::io::ErrorKind::PermissionDenied {
+                sandbox_access_error("socket", path, &err).into()
+            } else {
+                err.into()
+            }
+        })?;
     let worker = Arc::new(Worker {
         name: name.to_owned(),
         api: url.join("/api/mcp/remote/ticket")?.to_string(),
@@ -431,4 +500,75 @@ async fn serve(name: &str, path: &Path, api: &str) -> Result<()> {
     }
     fs::remove_file(path)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn ensure_directory_creates_missing_private_directory() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join(".okou-dialers");
+
+        let resolved = ensure_directory(&dir).unwrap();
+        assert_eq!(resolved, dir);
+
+        let meta = fs::symlink_metadata(&dir).unwrap();
+        assert!(meta.is_dir());
+        assert_eq!(meta.mode() & 0o077, 0);
+    }
+
+    #[test]
+    fn ensure_directory_reuses_existing_directory_under_readonly_parent() {
+        let temp = tempfile::tempdir().unwrap();
+        let parent = temp.path().join("home");
+        let dir = parent.join(".okou-dialers");
+        fs::create_dir_all(&parent).unwrap();
+        fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+        fs::set_permissions(&parent, fs::Permissions::from_mode(0o500)).unwrap();
+
+        let result = ensure_directory(&dir);
+        fs::set_permissions(&parent, fs::Permissions::from_mode(0o700)).unwrap();
+
+        assert_eq!(result.unwrap(), dir);
+    }
+
+    #[test]
+    fn ensure_directory_rejects_non_directory_and_loose_permissions() {
+        let temp = tempfile::tempdir().unwrap();
+
+        let file = temp.path().join("as-file");
+        fs::write(&file, b"not-a-dir").unwrap();
+        let file_err = ensure_directory(&file).unwrap_err().to_string();
+        assert_eq!(file_err, "Dialer directory must be private to this user");
+
+        let loose = temp.path().join("loose-dir");
+        fs::create_dir(&loose).unwrap();
+        fs::set_permissions(&loose, fs::Permissions::from_mode(0o755)).unwrap();
+        let loose_err = ensure_directory(&loose).unwrap_err().to_string();
+        assert_eq!(loose_err, "Dialer directory must be private to this user");
+    }
+
+    #[test]
+    fn ensure_directory_reports_sandbox_hint_on_permission_denied() {
+        if nix::unistd::geteuid().as_raw() == 0 {
+            return;
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let parent = temp.path().join("locked");
+        let dir = parent.join(".okou-dialers");
+        fs::create_dir(&parent).unwrap();
+        fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+        fs::set_permissions(&parent, fs::Permissions::from_mode(0o000)).unwrap();
+
+        let err = ensure_directory(&dir).unwrap_err().to_string();
+        fs::set_permissions(&parent, fs::Permissions::from_mode(0o700)).unwrap();
+
+        assert!(err.contains("Cannot access dialer directory"), "{err}");
+        assert!(err.contains("~/.okou-dialers"), "{err}");
+        assert!(err.contains("sandbox"), "{err}");
+        assert!(!err.contains("File exists"), "{err}");
+    }
 }

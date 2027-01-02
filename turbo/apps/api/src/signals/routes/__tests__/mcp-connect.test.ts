@@ -109,7 +109,14 @@ test("exposes only the matching connect tools and keeps legacy grants isolated",
     ).resolves.toHaveProperty("error");
   }
   await expect(mcp.call(token, "remote_setup")).resolves.toMatchObject({
-    structuredContent: { install: expect.stringContaining("--install-only") },
+    structuredContent: {
+      install: expect.stringContaining("--install-only"),
+      steps: expect.arrayContaining([
+        expect.stringContaining("~/.okou-dialers"),
+        expect.stringContaining("okou-node connect NAME --authorize"),
+        expect.stringContaining("okou-node exec NAME"),
+      ]),
+    },
   });
   await expect(
     mcp.rpc(token, "tools/call", {
