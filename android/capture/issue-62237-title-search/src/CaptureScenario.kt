@@ -137,7 +137,7 @@ class CaptureScenario {
             val ctrl = ParcelFileDescriptor.AutoCloseOutputStream(input)
             val script =
                 """
-                perfetto --txt -c - -o $name <<'CFG' >&2 &
+                cat <<'CFG' | perfetto --txt -c - -o $name >&2 &
                 buffers { size_kb: 65536 fill_policy: RING_BUFFER }
                 duration_ms: 120000
                 data_sources { config { name: "android.surfaceflinger.frametimeline" } }
