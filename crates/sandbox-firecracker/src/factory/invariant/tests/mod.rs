@@ -26,6 +26,10 @@ fn prewarm_script_warms_all_frameworks() {
         PREWARM_SCRIPT.contains("agy acp"),
         "PREWARM_SCRIPT must warm the Antigravity ACP path"
     );
+    assert!(
+        PREWARM_SCRIPT.contains("grok agent --no-leader stdio"),
+        "PREWARM_SCRIPT must warm Grok ACP without a shared leader"
+    );
 }
 
 #[test]
