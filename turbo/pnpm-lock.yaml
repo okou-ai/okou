@@ -1487,7 +1487,7 @@ importers:
         version: 7.0.1(eslint@9.39.4(jiti@2.7.0))
       eslint-plugin-turbo:
         specifier: ^2.8.14
-        version: 2.8.21(eslint@9.39.4(jiti@2.7.0))(turbo@2.11.18)
+        version: 2.8.21(eslint@9.39.4(jiti@2.7.0))(turbo@2.11.16)
       globals:
         specifier: ^17.14.0
         version: 17.14.0
@@ -1661,9 +1661,6 @@ importers:
       react-dom:
         specifier: ^19.2.6
         version: 19.2.6(react@19.2.6)
-      react-zoom-pan-pinch:
-        specifier: 4.0.3
-        version: 4.0.3(patch_hash=4966c0444b8c652ac4488870f1b1a9387d3261d084f7d9c37247158314bff8ac)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
       sonner:
         specifier: ^2.0.7
         version: 2.0.7(patch_hash=aa0af7efb8bed35e1c6f94548c2fdbea0fcb8d6cd56235b37b1ee6bcc8e46de7)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
@@ -5144,18 +5141,8 @@ packages:
     cpu: [x64]
     os: [darwin]
 
-  '@turbo/darwin-64@2.11.18':
-    resolution: {integrity: sha512-BiZA5zR5CTvaRsRb0KsIVNKrAyGffCv6x041VPmv3daolZ0sSfndlm6L2Mcp/nvsmum+JxXjog7C77w+6n18Gw==}
-    cpu: [x64]
-    os: [darwin]
-
   '@turbo/darwin-arm64@2.11.16':
     resolution: {integrity: sha512-tLBvoJGvPmO+nTzmJJo+UENn1n376IngVZYHekygs8cgeVr9cKlDeGAwY+Q8vUbs7LRamO/BETa/VwWe7BWO6Q==}
-    cpu: [arm64]
-    os: [darwin]
-
-  '@turbo/darwin-arm64@2.11.18':
-    resolution: {integrity: sha512-Q/SFpoQmTu2RCuGUZPcmm/5iH58U/0yypf6/vHfKsDsuremwI4PaQCBxjZVqZ7rLt+U3mEg5PG1HkYuxWDBT7A==}
     cpu: [arm64]
     os: [darwin]
 
@@ -5164,18 +5151,8 @@ packages:
     cpu: [x64]
     os: [android, linux]
 
-  '@turbo/linux-64@2.11.18':
-    resolution: {integrity: sha512-/YdwQgGjJSLXFGxVPfk74sf1U/lClmDv3xuNIZHDkXFhcZqkYLjTgxvr8zKERRw/cPInoCm5w5Dx7Ec4ap+5lA==}
-    cpu: [x64]
-    os: [android, linux]
-
   '@turbo/linux-arm64@2.11.16':
     resolution: {integrity: sha512-1dvIrhaHQXxqF4+b7kJ6F+3vul9VlzpveZVvZS/1SA5b6iDsSa1kbpgCdDw3KoYLK0x6MssxzevpEMIvnmsNlQ==}
-    cpu: [arm64]
-    os: [android, linux]
-
-  '@turbo/linux-arm64@2.11.18':
-    resolution: {integrity: sha512-c55CKNoKiQ++gsQvO6Dh2MjJ9mCR5DK2bI3QLlkfoiygndlbFYQn0Q6w3cQ8zpqCxcMFPDXKFdYOSHHA4D1ZHg==}
     cpu: [arm64]
     os: [android, linux]
 
@@ -5184,18 +5161,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@turbo/windows-64@2.11.18':
-    resolution: {integrity: sha512-S+hbYjCEpziPeUnavfa7qejpa9FUBErrk1KIPhH1oTN8v72aCJlPToHGXNpiJhD3zcaPpeGjxIQGBR27R/wcDw==}
-    cpu: [x64]
-    os: [win32]
-
   '@turbo/windows-arm64@2.11.16':
     resolution: {integrity: sha512-YVaD0/pmFWUXy/CrgI35vASCRpyIAJmvyY7oZ/nXJYtYSFmfrZWErofckpnMaTgJMSAgV1oJr+Pv6/0izMKpeA==}
-    cpu: [arm64]
-    os: [win32]
-
-  '@turbo/windows-arm64@2.11.18':
-    resolution: {integrity: sha512-p5/EvTfwxpdcD3ot0/cAK7DFFiopUFoUH6QcZm8JqsFuJ6oB1xNTSM84apljK0A2LrdimvjS3SCb7AHGy1R4IA==}
     cpu: [arm64]
     os: [win32]
 
@@ -9389,10 +9356,6 @@ packages:
     resolution: {integrity: sha512-Ut0tuEUux6VniivDtLdxKN/qWNZGck/kVId1niAco5XXt4xJjeUMJ1OubOEf5ueBOGenTy4l/yBB1QBvZZpBsQ==}
     hasBin: true
 
-  turbo@2.11.18:
-    resolution: {integrity: sha512-5TQbihhOQGZQDBHqXR082w27+IwgoNSnC2Xg0+FMIS7vIoMVbLSbw1idmBh4jyquCXh1c027yBfUNwNsEocBVA==}
-    hasBin: true
-
   type-check@0.4.0:
     resolution: {integrity: sha512-XleUoc9uwGXqjWwXaUTZAmzMcFZ5858QA2vvx1Ur5xIcixXIP+8LnFDgRplU30us6teqdlskFfu+ae4K79Ooew==}
     engines: {node: '>= 0.8.0'}
@@ -12816,37 +12779,19 @@ snapshots:
   '@turbo/darwin-64@2.11.16':
     optional: true
 
-  '@turbo/darwin-64@2.11.18':
-    optional: true
-
   '@turbo/darwin-arm64@2.11.16':
-    optional: true
-
-  '@turbo/darwin-arm64@2.11.18':
     optional: true
 
   '@turbo/linux-64@2.11.16':
     optional: true
 
-  '@turbo/linux-64@2.11.18':
-    optional: true
-
   '@turbo/linux-arm64@2.11.16':
-    optional: true
-
-  '@turbo/linux-arm64@2.11.18':
     optional: true
 
   '@turbo/windows-64@2.11.16':
     optional: true
 
-  '@turbo/windows-64@2.11.18':
-    optional: true
-
   '@turbo/windows-arm64@2.11.16':
-    optional: true
-
-  '@turbo/windows-arm64@2.11.18':
     optional: true
 
   '@tybys/wasm-util@0.10.4':
@@ -14386,11 +14331,11 @@ snapshots:
       string.prototype.matchall: 4.0.12
       string.prototype.repeat: 1.0.0
 
-  eslint-plugin-turbo@2.8.21(eslint@9.39.4(jiti@2.7.0))(turbo@2.11.18):
+  eslint-plugin-turbo@2.8.21(eslint@9.39.4(jiti@2.7.0))(turbo@2.11.16):
     dependencies:
       dotenv: 16.0.3
       eslint: 9.39.4(jiti@2.7.0)
-      turbo: 2.11.18
+      turbo: 2.11.16
 
   eslint-scope@8.4.0:
     dependencies:
@@ -17607,15 +17552,6 @@ snapshots:
       '@turbo/linux-arm64': 2.11.16
       '@turbo/windows-64': 2.11.16
       '@turbo/windows-arm64': 2.11.16
-
-  turbo@2.11.18:
-    optionalDependencies:
-      '@turbo/darwin-64': 2.11.18
-      '@turbo/darwin-arm64': 2.11.18
-      '@turbo/linux-64': 2.11.18
-      '@turbo/linux-arm64': 2.11.18
-      '@turbo/windows-64': 2.11.18
-      '@turbo/windows-arm64': 2.11.18
 
   type-check@0.4.0:
     dependencies:

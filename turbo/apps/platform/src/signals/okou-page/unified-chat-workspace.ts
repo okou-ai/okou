@@ -86,7 +86,7 @@ export const readChatListWidth$ = command(({ get }, element: HTMLElement) => {
       .closest('[data-slot="workspace-sheet"]')
       ?.querySelector('[data-sidebar-layout-owner="chat-list"]');
     const measured = list?.getBoundingClientRect().width;
-    if (measured !== undefined) {
+    if (measured !== undefined && measured > 0) {
       return measured;
     }
   }

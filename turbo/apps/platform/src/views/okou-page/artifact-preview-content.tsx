@@ -540,7 +540,6 @@ function ImageBody({
               src={src}
               alt={filename}
               signals={imageCanvasSignals}
-              expanded={fullscreen}
               imageTestId={
                 dialog
                   ? "attachment-lightbox-image"

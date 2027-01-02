@@ -280,7 +280,15 @@ function listenForResize(
   function onPanelTransition(event: TransitionEvent) {
     if (
       (event.propertyName === "flex-basis" || event.propertyName === "width") &&
-      event.target === element.closest('[data-sidebar-layout-owner="panel"]')
+      event.target instanceof HTMLElement &&
+      event.target.matches("[data-sidebar-layout-owner]") &&
+      (event.target ===
+        element.closest('[data-sidebar-layout-owner="panel"]') ||
+        Boolean(
+          element
+            .closest('[data-slot="workspace-sheet"]')
+            ?.contains(event.target),
+        ))
     ) {
       resize();
     }

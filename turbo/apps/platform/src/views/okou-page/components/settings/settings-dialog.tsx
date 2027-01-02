@@ -87,7 +87,6 @@ import { SkillsSection } from "../../../workflows-page/workflow-directory-page.t
 import { FeishuSettingsPage, FeishuSetupPage } from "../../feishu-card.tsx";
 import {
   channelDetail$,
-  feishuGuideCanvas,
   reviewingChannelBot$,
 } from "../../../../signals/okou-page/feishu.ts";
 import { ChannelsSection } from "../../works-page.tsx";
@@ -807,7 +806,6 @@ function SettingsDialog({
     useSettingsNavigation();
   const setActiveSection = useSet(setSettingsActiveSection$);
   const signal = useGet(pageSignal$);
-  const syncGuide = useSet(feishuGuideCanvas.syncLayout$);
   const system = shortcutSystemName(useGet(editableShortcutPlatform$));
   const meta = sectionMetaFor(t, resolvedSection, showUsageDashboard, system);
   const groups = buildSidebarGroups(t, hiddenSections, isAdmin);
@@ -839,15 +837,6 @@ function SettingsDialog({
         })}
         maxWidth={expanded ? 1440 : 1200}
         animateWidth
-        onTransitionEnd={(event) => {
-          if (
-            expanded &&
-            event.currentTarget === event.target &&
-            event.propertyName === "max-width"
-          ) {
-            syncGuide();
-          }
-        }}
         height="fill"
         // Open on the dialog itself: focusing the first section would paint it
         // like a second selection next to the open one.
