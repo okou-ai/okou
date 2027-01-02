@@ -18,6 +18,7 @@ import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
+import androidClientCompatibility from "../../../lib/android-client-compatibility.json";
 import { mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
@@ -242,7 +243,7 @@ test("mobile pickers follow the member catalog when additions close and the last
     return response.body;
   };
   const android = () => {
-    return list("Android", "0.251.0");
+    return list("Android", androidClientCompatibility.minimumSupportedVersion);
   };
   const ios = () => {
     return list("iOS", "0.159.0");

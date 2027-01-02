@@ -12,7 +12,7 @@ export const modelListIosTransforms: readonly ClientResponseTransform[] = [
     path: modelsV2Contract.list.path,
     status: 200,
     maxVersion: "0.158.1",
-    since: "#62314",
+    since: "#62321",
     transform: (body) => {
       const parsed = modelsV2Contract.list.responses[200].parse(body);
       return {
