@@ -319,9 +319,9 @@ bottom actions. Keep overflow inside that area, including stacked actions.
 Preserve the separate confirmation before using a reset credit.
 
 On Android, when recovery disappears, keep the same height and center
-the remaining content vertically. Keep the compact header for a single reserved row and
-preserve any original error body. With more space, center the reason and
-description under a decorative [empty-state mark](../shared/state-and-feedback.md#empty-and-failure-presentation).
+the remaining content vertically. Keep the compact header for a single
+reserved row and preserve any original error body. With more space, center
+the reason and description under a decorative [empty-state mark](../shared/state-and-feedback.md#empty-and-failure-presentation).
 For a provider usage limit, use the product usage meter pointing to the
 high end. Keep historical account details and controls out of the card.
 

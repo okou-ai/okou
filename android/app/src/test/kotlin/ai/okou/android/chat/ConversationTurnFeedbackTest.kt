@@ -27,46 +27,46 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
             CompositionLocalProvider(LocalDensity provides density) { OkouTheme(content = content) }
         }
 
+    private val message =
+        HistoryMessage(
+            "failed",
+            "run",
+            HistoryRole.Assistant,
+            emptyList(),
+            failureReason = "usage_limit",
+        )
+    // Keep the pair short enough to fit inline at the threshold.
+    private val account = "a@b.test"
+    private val data =
+        FailureRecoveryData(
+            RecoverySelection(CHAT_PERSONAL, "failed", "gpt-recovery", false),
+            AssistantFailure.Run("failed", "usage_limit"),
+            FailureClassification(FailureKind.Usage, RecoveryFramework.Codex),
+            usage =
+                RecoveryUsage(
+                    account =
+                        ModelAccountSubscription(
+                            id = "account",
+                            type = ModelAccountType.CODEX_OAUTH_TOKEN,
+                            framework = ModelAccountFramework.CODEX,
+                            createdAt = CHAT_DATE,
+                            updatedAt = CHAT_DATE,
+                            accountEmail = account,
+                            subscriptionResetCredits = 2,
+                            needsReconnect = false,
+                            lastRefreshErrorCode = null,
+                        ),
+                ),
+        )
+
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun recoveryDetailsStackBelow312DpOrAboveFontScale13() {
-        // Keep the pair short enough to fit inline at the threshold.
-        val account = "a@b.test"
-        val data =
-            FailureRecoveryData(
-                RecoverySelection(CHAT_PERSONAL, "failed", "gpt-recovery", false),
-                AssistantFailure.Run("failed", "usage_limit"),
-                FailureClassification(FailureKind.Usage, RecoveryFramework.Codex),
-                usage =
-                    RecoveryUsage(
-                        account =
-                            ModelAccountSubscription(
-                                id = "account",
-                                type = ModelAccountType.CODEX_OAUTH_TOKEN,
-                                framework = ModelAccountFramework.CODEX,
-                                createdAt = CHAT_DATE,
-                                updatedAt = CHAT_DATE,
-                                accountEmail = account,
-                                subscriptionResetCredits = 2,
-                                needsReconnect = false,
-                                lastRefreshErrorCode = null,
-                            ),
-                    ),
-            )
         val width = mutableStateOf(312.dp)
         val fontScale = mutableStateOf(1.3f)
         setScaledContent({ fontScale.value }) {
             Box(Modifier.width(width.value)) {
-                ConversationFailureCard(
-                    HistoryMessage(
-                        "failed",
-                        "run",
-                        HistoryRole.Assistant,
-                        emptyList(),
-                        failureReason = "usage_limit",
-                    ),
-                    information = { RecoveryInformation(data) },
-                )
+                ConversationFailureCard(message, information = { RecoveryInformation(data) })
             }
         }
         val label = unmergedText("Model account")
@@ -98,22 +98,17 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h700dp")
     fun theUsageSummaryTakesThePlaceOfRecoveryWithoutMovingTheNextMessage() {
-        val message =
-            HistoryMessage(
-                "failed",
-                "run",
-                HistoryRole.Assistant,
-                emptyList(),
-                failureReason = "usage_limit",
-            )
         var historical by mutableStateOf(false)
         var large by mutableStateOf(false)
         setScaledContent({ if (large) 2f else 1f }) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (historical) ConversationFailureCard(message)
                 else {
-                    ConversationFailureCard(message, information = { Text("Model account") }) {
-                        ConversationActionButtons { OkouActionButton("Try again", onClick = {}) }
+                    ConversationFailureCard(message, information = { RecoveryInformation(data) }) {
+                        ConversationActionButtons {
+                            OkouActionButton("Switch model", onClick = {})
+                            OkouActionButton("Try again", onClick = {})
+                        }
                     }
                 }
                 Spacer(Modifier.size(8.dp).testTag("after"))
@@ -131,12 +126,21 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
             val frame = card.bounds()
             val position = next.bounds().top
             val heading = title.bounds().top
-            text("Try again").assertIsDisplayed()
+            val retry = text("Try again").displayedBounds()
+            val facts = unmergedText("Model account").bounds()
+            if (largeType) {
+                assertTrue(retry.bottom <= facts.top)
+                unmergedText("2").performScrollTo().assertIsDisplayed()
+                assertEquals(heading, title.bounds().top)
+                assertEquals(position, next.bounds().top)
+            } else {
+                assertTrue(facts.bottom <= retry.top)
+            }
             onIdle { historical = true }
             assertEquals(frame, card.bounds())
             assertEquals(position, next.bounds().top)
             assertTrue(title.bounds().top > heading)
-            assertMissing("Try again", "Model account")
+            assertMissing("Switch model", "Try again", "Model account", account)
         }
     }
 

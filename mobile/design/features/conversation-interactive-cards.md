@@ -182,6 +182,5 @@ and active camera or picker sessions.
   original choices.
 - Verify the Gmail attachment picker stays disabled during sharing, read-only,
   and active picker states and uses the composer multi-file picker.
-- Check both themes, keyboard focus and reachable actions in a short window.
-  Compare the next message through loading, a failed submit and a receipt
-  at 200% text size.
+- Check both themes, keyboard focus, and reachable pinned actions in a short
+  window.
