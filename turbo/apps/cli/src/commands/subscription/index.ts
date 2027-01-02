@@ -43,6 +43,15 @@ function supportsReset(account: ModelProviderResponse) {
   );
 }
 
+function canRequestReset(account: ModelProviderResponse) {
+  return (
+    supportsReset(account) &&
+    !account.needsReconnect &&
+    account.subscriptionResetCredits != null &&
+    account.subscriptionResetCredits > 0
+  );
+}
+
 function summary(account: ModelProviderResponse) {
   return {
     id: account.id,
@@ -182,7 +191,7 @@ const listCommand = new Command("list")
           ? "Use `okou subscription show <id>` or `okou subscription switch <id>`."
           : "Connect a subscription in Settings > Models.",
       );
-      if (subscriptions.some(supportsReset)) {
+      if (subscriptions.some(canRequestReset)) {
         console.log(
           "For eligible Codex accounts, use `okou subscription reset-link <id>`.",
         );
@@ -222,9 +231,9 @@ const resetLinkCommand = new Command("reset-link")
         },
       ) => {
         const account = await getSubscription(id);
-        if (!supportsReset(account)) {
+        if (!canRequestReset(account)) {
           throw new Error(
-            "Manual reset is unavailable for this subscription. Use `okou subscription show` to check its natural reset time.",
+            `Manual reset is unavailable for this subscription. Use \`okou subscription show ${id}\` to check its status and natural reset time.`,
           );
         }
         const url = await requestChatAction(
