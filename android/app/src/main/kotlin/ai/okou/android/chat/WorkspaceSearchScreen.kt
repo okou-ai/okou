@@ -36,6 +36,7 @@ import ai.okou.android.designsystem.components.navigationandsearch.OkouSearchSec
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.connectors.R as ConnectorsR
+import ai.okou.android.markContentReadStart
 import ai.okou.android.observeReturnFocus
 import ai.okou.android.pageBottomInset
 import ai.okou.android.rememberContentReadFeedbackAfter
@@ -676,8 +677,13 @@ private fun SearchResults(
     val status = SearchStatus(projection, list, missingMessageChats, unresolvedChats, groups)
     val showFailure = status.outcome == SearchOutcome.Failed
     val currentRemote = projection.currentRemote
+    // A later remote read must not restart the delay while titles are still being matched.
+    val titleReadStartedAt =
+        if (projection.chatRead.isReading) remember(search, keyword) { markContentReadStart() }
+        else null
     val activeReadStart =
         listOfNotNull(
+                titleReadStartedAt,
                 currentRemote?.messagesReadStartedAt.takeIf { projection.messageRead.isReading },
                 currentRemote?.artifactsReadStartedAt.takeIf { projection.artifactRead.isReading },
                 workflowReadStartedAt.takeIf { projection.workflowRead.isReading },

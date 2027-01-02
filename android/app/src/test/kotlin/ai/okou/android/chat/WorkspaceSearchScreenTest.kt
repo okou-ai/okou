@@ -272,6 +272,42 @@ internal class WorkspaceTitleSearchTest : WorkspaceSearchScreenTestFixture() {
     }
 
     @Test
+    fun aLaterMessageReadKeepsThePendingTitleSearchDeadline() {
+        val search = ChatSearchState("Launch")
+        val list = chatState(inbox + confirmedChat() + confirmedChat("notes", "Notes"))
+        var remote by mutableStateOf(remoteResults("Launch"))
+        compose.setOkouContent {
+            WorkspaceSearchScreen(
+                list,
+                search,
+                titleDispatcher = worker,
+                remote = remote,
+                onOpen = {},
+            )
+        }
+        val messages = text("Searching messages…")
+        val titles = text("Searching…")
+        advanceAndExpect(160) { assertMissing(messages, titles) }
+        onIdle {
+            remote =
+                remoteResults(
+                    "Launch",
+                    SearchRead.Loading,
+                    messagesReadStartedAt = TestTimeSource().markNow(),
+                )
+        }
+        advanceAndExpect(160) { assertDisplayedWithout(messages, titles) }
+        onIdle {
+            remote = remoteResults("Launch", ready(listOf(messageHit("notes", 7, "Launch notes"))))
+        }
+        assertDisplayedWithout(titles, messages)
+        text("Notes").assertIsDisplayed()
+        finishLatest()
+        assertDisplayed("Launch plan", "Notes")
+        assertMissing(messages, titles)
+    }
+
+    @Test
     fun backspaceDuringAScanRestoresTheLastCompleteCountOnTheSameList() {
         val search = ChatSearchState("Other")
         val list = chatState(inbox.take(400))
