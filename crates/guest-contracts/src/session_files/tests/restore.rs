@@ -42,7 +42,8 @@ fn grok_restore_requires_a_bound_conversation_at_the_managed_path() {
         (path, valid.clone(), "claude-code"),
         (path, valid.replace(ID, "../other"), "grok"),
         (path, format!("{header}\n{reply}\n"), "grok"),
-        (path, format!("{header}\n{prompt}\n"), "grok"),
+        (path, format!("{header}\n"), "grok"),
+        (path, format!("{header}\n{prompt}\n{call}\n"), "grok"),
         (
             path,
             valid.replace(
@@ -82,12 +83,19 @@ fn grok_restore_requires_a_bound_conversation_at_the_managed_path() {
         assert_miss(home.path(), &bytes, bytes.len() as u64, framework);
     }
     assert!(!home.path().join(".grok").exists());
-    let file = write(&home, path, valid.as_bytes());
     let source = SessionSource::Grok(ID.into());
-    check_copy(&home, &source, path, valid.as_bytes());
+    for transcript in [
+        format!("{header}\n{prompt}\n"),
+        format!("{header}\n{prompt}\n{call}\n{denied}\n"),
+        valid,
+    ] {
+        write(&home, path, transcript.as_bytes());
+        assert_eq!(grok::open(home.path()).unwrap().id, ID);
+        check_copy(&home, &source, path, transcript.as_bytes());
+    }
     let unrelated = SessionSource::Grok(uuid::Uuid::new_v4().to_string());
     assert!(unrelated.copy_to(home.path(), home.path()).is_err());
-    fs::hard_link(file, home.path().join("alias")).unwrap();
+    fs::hard_link(home.path().join(path), home.path().join("alias")).unwrap();
     assert!(grok::open(home.path()).is_err());
 }
 

@@ -153,10 +153,11 @@ fn populate_cli_sessions(root: &Path) -> (Vec<SessionSource>, Connection) {
     write_file(root, &pi_rel, pi_jsonl.as_bytes());
 
     let grok = format!(
-        "{}\n{}\n{}\n",
+        "{}\n{}\n{}\n{}\n",
         json!({"sessionId": GROK_ID}),
         json!({"type":"user","prompt_index":0,"content":[{"type":"text","text":"hello"}]}),
         json!({"type":"assistant","content":"hello grok"}),
+        json!({"type":"user","prompt_index":1,"content":[{"type":"text","text":"follow up"}]}),
     );
     write_file(root, ".grok/okou-session.jsonl", grok.as_bytes());
     write_file(root, ".grok/auth.json", b"unrelated login");
@@ -346,10 +347,10 @@ fn session_archive_round_trips_all_clis_from_ext4_into_fresh_homes() {
             SessionSource::Grok(id) => {
                 let mut history = guest_contracts::session_files::grok::open(home.path()).unwrap();
                 assert_eq!(&history.id, id);
-                assert_eq!(history.prompts, 1);
                 let mut text = String::new();
                 history.file.read_to_string(&mut text).unwrap();
                 assert!(text.contains("hello grok"));
+                assert!(text.contains("follow up"));
                 assert!(!home.path().join(".grok/auth.json").exists());
             }
             SessionSource::Antigravity(_) => {

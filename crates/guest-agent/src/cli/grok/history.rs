@@ -83,8 +83,8 @@ pub(super) async fn load(runtime: &CliRuntimeConfig<'_>) -> Result<Option<Previo
 }
 
 impl Previous {
-    pub(super) async fn stage(self, fresh: &str) -> io::Result<(String, usize)> {
-        let grok::History { id, file, prompts } = self.history;
+    pub(super) async fn stage(self, fresh: &str) -> io::Result<String> {
+        let grok::History { id, file } = self.history;
         let sessions = Dir::open_absolute(&self.sessions)?;
         let template = sessions.open_child_dir(fresh.as_ref())?;
         let mut summary = summary(&template, fresh)?;
@@ -98,27 +98,18 @@ impl Previous {
         tokio::io::copy(&mut history, &mut output).await?;
         tokio::io::AsyncWriteExt::flush(&mut output).await?;
         serde_json::to_writer(selected.create_child_file(SUMMARY.as_ref())?, &summary)?;
-        Ok((id, prompts))
+        Ok(id)
     }
 }
 
-pub(super) async fn save(
-    runtime: &CliRuntimeConfig<'_>,
-    id: String,
-    expected_prompts: usize,
-) -> Result<(), AgentError> {
+pub(super) async fn save(runtime: &CliRuntimeConfig<'_>, id: String) -> Result<(), AgentError> {
     let home = PathBuf::from(runtime.home_dir.as_ref());
     let path = sessions(runtime).join(&id);
     tokio::task::spawn_blocking(move || {
         let publish = || {
             let session = Dir::open_absolute(&path)?;
             summary(&session, &id)?;
-            grok::publish(
-                &home,
-                &id,
-                native_file(&session, HISTORY)?,
-                expected_prompts,
-            )
+            grok::publish(&home, &id, native_file(&session, HISTORY)?)
         };
         if let Err(error) = publish() {
             // The reply has already been delivered. Never leave an older

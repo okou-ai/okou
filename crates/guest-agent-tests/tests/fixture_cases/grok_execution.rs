@@ -44,7 +44,7 @@ async fn grok_recovers_automatic_misses_and_requires_the_selected_identity() -> 
 
 #[tokio::test]
 async fn grok_queues_follow_ups_and_delivers_cancellation() -> TestResult {
-    for mode in ["steer", "unsaved-steer", "cancel", "cancel-steer"] {
+    for mode in ["steer", "cancel", "cancel-steer"] {
         exercise(mode).await?;
     }
     Ok(())
@@ -151,7 +151,7 @@ async fn exercise(mode: &str) -> TestResult {
         Instant::now(),
     );
     let control = async {
-        if matches!(mode, "steer" | "unsaved-steer" | "cancel" | "cancel-steer") {
+        if matches!(mode, "steer" | "cancel" | "cancel-steer") {
             common::wait_for_path(&grok.join("ready"), Duration::from_secs(5)).await?;
             if mode == "cancel" {
                 token.cancel();
@@ -215,22 +215,10 @@ async fn exercise(mode: &str) -> TestResult {
         return Ok(());
     }
     assert_eq!(events.iter().filter(|e| e["type"] == "result").count(), 1);
-    if matches!(mode, "unsaved" | "unsaved-steer") {
-        assert_eq!(result.exit_code, 0);
-        assert_eq!(events[0]["session_id"] == PREVIOUS, mode == "unsaved");
-        let reply = if mode == "unsaved" {
-            "new reply"
-        } else {
-            "Second"
-        };
-        assert_eq!(events.last().unwrap()["result"], reply);
-        assert!(!transcript.try_exists()?);
-        return Ok(());
-    }
     let content = |i: usize| &events[i]["message"]["content"][0];
     if matches!(
         mode,
-        "success" | "retry" | "steer" | "missing" | "corrupt" | "explicit"
+        "success" | "retry" | "steer" | "missing" | "corrupt" | "explicit" | "unsaved"
     ) {
         let observed = metadata
             .captured()
@@ -238,11 +226,15 @@ async fn exercise(mode: &str) -> TestResult {
         let id = observed.cli_agent_session_id();
         assert_eq!(observed.source(), Some(&SessionSource::Grok(id.into())));
         assert_eq!(events[0]["session_id"], id);
-        let resumed = matches!(mode, "retry" | "explicit");
+        let resumed = matches!(mode, "retry" | "explicit" | "unsaved");
         assert_eq!(id == PREVIOUS, resumed);
         let saved = fs::read_to_string(&transcript)?;
         assert_eq!(saved.contains("old reply"), resumed);
-        assert!(saved.contains("Hello"));
+        if mode == "unsaved" {
+            assert_eq!(saved, previous);
+        } else {
+            assert!(saved.contains("Hello"));
+        }
         assert_eq!(result.exit_code, 0);
         assert_eq!(
             result.jsonl_result.unwrap().status,
@@ -250,7 +242,7 @@ async fn exercise(mode: &str) -> TestResult {
         );
         assert!(grok.join("closed").is_file());
         match mode {
-            "missing" | "corrupt" | "explicit" => {
+            "missing" | "corrupt" | "explicit" | "unsaved" => {
                 assert_eq!(events.len(), 3);
                 assert_eq!(content(1)["text"], "new reply");
                 assert_eq!(events[2]["result"], "new reply");

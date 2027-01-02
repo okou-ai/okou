@@ -100,7 +100,6 @@ pub(in crate::cli) async fn execute(
         messages: Messages::new(model, &runtime.run_id, output),
         #[cfg(target_os = "linux")]
         previous,
-        expected_prompts: 0,
         pending: HashMap::new(),
     };
     let mut input = controls.active_input;
@@ -161,7 +160,7 @@ pub(in crate::cli) async fn execute(
     })?;
     #[cfg(target_os = "linux")]
     if result.exit_code == 0 {
-        super::history::save(runtime, session.messages.session, session.expected_prompts).await?;
+        super::history::save(runtime, session.messages.session).await?;
     }
     Ok(result)
 }
@@ -172,7 +171,6 @@ struct Session<'a> {
     messages: Messages<'a>,
     #[cfg(target_os = "linux")]
     previous: Option<super::history::Previous>,
-    expected_prompts: usize,
     pending: HashMap<i64, ActiveInputFrame>,
 }
 
@@ -220,8 +218,7 @@ impl Session<'_> {
             // session/resume ignores _meta.rules. Use the current, prompt-free
             // native context and summary, never the previous Run's prefix.
             self.client.close_session(&id).await?;
-            let (selected, prompts) = previous.stage(&id).await?;
-            self.expected_prompts = prompts;
+            let selected = previous.stage(&id).await?;
             let resumed = self
                 .client
                 .request_value(
@@ -319,7 +316,6 @@ impl Session<'_> {
                                 if let Some(error) = prompt_failure(&result, model) {
                                     return Ok(Some(error));
                                 }
-                                self.expected_prompts += 1;
                                 if let Some(frame) = self.pending.remove(&id) {
                                     input.mark_backend_accepted_without_replay(&frame)?;
                                 }

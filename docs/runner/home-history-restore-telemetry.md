@@ -16,17 +16,18 @@ requires a client-side cwd filter and comparison of updatedAt across pages.
 Claude uses --continue and Pi uses SessionManager.continueRecent.
 
 Grok retains one primary transcript per Home. After a successful Run, the Guest
-checks the native ID, workspace and conversation before atomic publication.
-The transcript must end in a final reply. Its indexed prompt count must equal
-the previous count plus the prompts completed in this Run, including follow-ups.
-An intermediate reply can be missing even when both checks pass. If publication
-fails, the Guest clears the stale transcript so the next automatic continuation
-uses thread recovery. The Run-local login, hooks, summary and
-system context stay in the disposable CLI home. On continuation the Guest uses
-the current Run's prompt-free session to supply the new prefix and summary,
-resumes the saved UUID and verifies the model and ID before sending the prompt.
+checks the native ID, workspace and record format before atomic publication.
+The saved conversation may end with a user prompt or a tool result. If the CLI
+omits a reply or an entire turn, the next Run can resume the history on disk
+without recovering the missing messages. If publication fails, the Guest clears
+the stale transcript so the next automatic continuation uses thread recovery.
+
+The login, hooks, summary and system context stay in the disposable CLI home.
+On continuation the Guest uses the current Run's prompt-free session to supply
+the new prefix and summary, resumes the saved UUID and verifies the model and
+ID before sending the prompt.
 An explicit local request must match the retained UUID. Failed or cancelled
-turns leave the last completed conversation available for a retry.
+turns leave the last saved transcript available for a retry.
 
 When a requested continuation starts fresh, the Guest supplies the same thread
 recovery instructions before the first model request. Codex injects a developer
@@ -98,7 +99,7 @@ blocks while copying, so run it outside the async executor.
 | Codex       | One matching `.jsonl` or `.jsonl.zst` rollout under `.codex/sessions/YYYY/MM/DD/`      | Normalize the thread UUID and match `session_meta.payload.id`. Reject duplicate candidates, invalid compressed streams and searches exceeding 16,384 directory entries. Preserve the original encoding.  |
 | Pi          | The exact file reported by the SDK under `.pi/agent/sessions/--home-user-workspace--/` | The session header must match the SDK ID. The init event keeps its separate correlation ID.                                                                                                              |
 | Antigravity | `.gemini/antigravity-cli/conversations/<uuid>.db` and its WAL when present             | Rebuild the transient shared memory index on the private copy. Check the database and checkpoint committed frames into one standalone file. Reject nonempty rollback journals and unverifiable WAL data. |
-| Grok        | `.grok/okou-session.jsonl`                                                             | Match the canonical ACP UUID in the identity header and validate native conversation records from a user prompt through a completed assistant reply.                                                     |
+| Grok        | `.grok/okou-session.jsonl`                                                             | Match the canonical ACP UUID in the identity header. Validate the native record format, first indexed prompt and tool call/result pairs.                                                                 |
 
 Codex identifies a thread by the first UUID in
 `rollout-<timestamp>-<thread>[_<rollout>].jsonl[.zst]`. A separate rollout
