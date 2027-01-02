@@ -8,12 +8,16 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -21,8 +25,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.paint
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -33,7 +39,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -46,6 +54,18 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.collectLatest
 
 val ReplyAvatarSize = OkouAvatarSize.message
+
+// Same-sized reply rows can reuse the texture and the idle vector's raster for this list.
+internal class ReplyAvatarPainters(val texture: Painter, val idle: Painter)
+
+internal val LocalReplyAvatarPainters = compositionLocalOf<ReplyAvatarPainters?> { null }
+
+@Composable
+internal fun rememberReplyAvatarPainters(): ReplyAvatarPainters {
+    val texture = painterResource(R.drawable.okou_avatar_texture)
+    val idle = painterResource(R.drawable.okou_ic_idle_avatar)
+    return remember(texture, idle) { ReplyAvatarPainters(texture, idle) }
+}
 
 internal const val AvatarIdleCycleNanos = 8_000_000_000L
 
@@ -178,31 +198,39 @@ fun OkouAvatar(
                 playback.visibility(host, visible)
             }
         }
-    val texture = painterResource(R.drawable.okou_avatar_texture)
-    val expression =
-        if (playback == null && still != R.drawable.okou_ic_idle_avatar) painterResource(still)
-        else null
-    val pose = remember { AvatarIdlePose() }
-    Canvas(
+    val shared = LocalReplyAvatarPainters.current
+    val texture = shared?.texture ?: painterResource(R.drawable.okou_avatar_texture)
+    val tile =
         modifier
             .size(size)
             .then(visibility)
             .clip(RoundedCornerShape(size * AvatarCornerRatio))
+            .paint(texture, sizeToIntrinsics = false, contentScale = ContentScale.FillBounds)
             .then(
                 if (contentDescription == null) Modifier
                 else Modifier.semantics { this.contentDescription = contentDescription },
-            ),
-    ) {
-        with(texture) { draw(this@Canvas.size) }
-        val artwork = this.size * AvatarArtworkScale
-        translate(
-            left = this.size.width * AvatarArtworkLeft,
-            top = this.size.height * AvatarArtworkTop,
-        ) {
-            // Older replies share the moving avatar's paths at rest, without a frame subscription.
-            if (expression == null) drawOkouIdleAvatar(playback?.progress ?: 0f, pose, artwork)
-            else with(expression) { draw(artwork) }
+            )
+    if (playback != null) {
+        val pose = remember { AvatarIdlePose() }
+        Canvas(tile) {
+            val artwork = this.size * AvatarArtworkScale
+            translate(
+                left = this.size.width * AvatarArtworkLeft,
+                top = this.size.height * AvatarArtworkTop,
+            ) {
+                drawOkouIdleAvatar(playback.progress, pose, artwork)
+            }
         }
+    } else {
+        val expression =
+            if (shared != null && still == R.drawable.okou_ic_idle_avatar) shared.idle
+            else painterResource(still)
+        val artwork =
+            tile
+                .wrapContentSize(Alignment.TopStart, unbounded = true)
+                .offset(size * AvatarArtworkLeft, size * AvatarArtworkTop)
+                .size(size * AvatarArtworkScale)
+        Image(expression, null, artwork)
     }
 }
 

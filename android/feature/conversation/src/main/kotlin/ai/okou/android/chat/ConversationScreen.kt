@@ -1289,6 +1289,10 @@ fun ConversationRoute(
                             LocalConversationBrowserUnavailable provides browserUnavailable,
                             LocalConversationOverlayEpoch provides overlayDismissEpoch,
                             LocalShowReplyAvatars provides showReplyAvatars,
+                            LocalReplyAvatarPainters provides
+                                if (showReplyAvatars && visibleTimeline.isNotEmpty())
+                                    rememberReplyAvatarPainters()
+                                else null,
                             LocalHtmlViewport provides htmlViewport,
                             LocalMarkdownScrollAhead provides scrollAhead,
                             LocalMarkdownTableWidthCache provides tableWidthCache,
