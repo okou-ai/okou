@@ -14,6 +14,9 @@ use crate::guest_binary::TOOL_EXEC_PATH;
 /// Prefix of the executor argument carrying one managed command envelope.
 pub const COMMAND_ENVELOPE_ARGUMENT_PREFIX: &str = "--command-envelope=";
 
+/// Grok's native name for the shell tool mapped to the Run's Bash policy.
+pub const GROK_TERMINAL_TOOL: &str = "run_terminal_command";
+
 const COMMAND_ENVELOPE_PREFIX: &str = "vm0.command.";
 const COMMAND_ENVELOPE_VERSION: &str = "v1";
 const MANAGED_SHELL_SEPARATOR: &str = " --shell ";
@@ -124,9 +127,22 @@ pub fn decode_command_envelope(envelope: &str) -> Result<String, ManagedCommandE
 ///
 /// Returns [`ManagedCommandError::ContainsNul`] when `command` contains NUL.
 pub fn render_managed_shell_command(command: &str) -> Result<String, ManagedCommandError> {
+    render_command(command, "\"$0\"")
+}
+
+/// Grok's terminal wrapper sets `$0` to `--`, so select Bash explicitly.
+///
+/// # Errors
+///
+/// Returns [`ManagedCommandError::ContainsNul`] when `command` contains NUL.
+pub fn render_managed_grok_command(command: &str) -> Result<String, ManagedCommandError> {
+    render_command(command, "/bin/bash")
+}
+
+fn render_command(command: &str, shell: &str) -> Result<String, ManagedCommandError> {
     let envelope = encode_command_envelope(command)?;
     Ok(format!(
-        "exec {TOOL_EXEC_PATH} {COMMAND_ENVELOPE_ARGUMENT_PREFIX}{envelope} --shell \"$0\""
+        "exec {TOOL_EXEC_PATH} {COMMAND_ENVELOPE_ARGUMENT_PREFIX}{envelope} --shell {shell}"
     ))
 }
 

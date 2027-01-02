@@ -12,7 +12,8 @@ use std::time::Duration;
 
 use guest_contracts::guest_binary::TOOL_EXEC_SHIM_DIR;
 use guest_contracts::managed_command::{
-    COMMAND_ENVELOPE_ARGUMENT_PREFIX, decode_command_envelope, render_managed_shell_command,
+    COMMAND_ENVELOPE_ARGUMENT_PREFIX, GROK_TERMINAL_TOOL, decode_command_envelope,
+    render_managed_grok_command, render_managed_shell_command,
 };
 use guest_contracts::process_containment::{
     CANONICAL_TOOL_CGROUP_PROCS_ENV, EXEC_CGROUP_NAME_PREFIX, RUNTIME_CGROUP_NAME,
@@ -42,6 +43,8 @@ struct PreToolUseInput {
     hook_event_name: String,
     tool_name: String,
     tool_input: Map<String, Value>,
+    #[serde(rename = "toolInputTruncated", default)]
+    tool_input_truncated: bool,
 }
 
 /// Rewrite managed runtime shell tools or execute one in its assigned cgroup.
@@ -169,12 +172,24 @@ fn rewrite_pre_tool_use_hook(input: &mut impl Read, output: &mut impl Write) -> 
     let mut payload = String::new();
     input.read_to_string(&mut payload)?;
     let mut input: PreToolUseInput = serde_json::from_str(&payload).map_err(io::Error::other)?;
-    if input.hook_event_name != "PreToolUse" || input.tool_name != "Bash" {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "expected a PreToolUse Bash hook payload",
-        ));
-    }
+    let render = match (input.hook_event_name.as_str(), input.tool_name.as_str()) {
+        ("PreToolUse", "Bash") => render_managed_shell_command,
+        ("PreToolUse", GROK_TERMINAL_TOOL) => {
+            if input.tool_input_truncated {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "Grok terminal input is truncated",
+                ));
+            }
+            render_managed_grok_command
+        }
+        _ => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "expected a PreToolUse Bash hook payload",
+            ));
+        }
+    };
     let command = input
         .tool_input
         .get("command")
@@ -186,8 +201,8 @@ fn rewrite_pre_tool_use_hook(input: &mut impl Read, output: &mut impl Write) -> 
             "Bash command contains a null byte",
         ));
     }
-    let wrapped = render_managed_shell_command(command)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
+    let wrapped =
+        render(command).map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
     input
         .tool_input
         .insert("command".to_string(), Value::String(wrapped));

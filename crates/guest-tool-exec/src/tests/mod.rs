@@ -414,6 +414,34 @@ fn hook_wraps_commands_losslessly_and_preserves_other_bash_fields() {
 }
 
 #[test]
+fn grok_hook_preserves_command_and_background_policy_with_explicit_bash() {
+    let command = "printf '%s\\n' \"$PWD\"\nexit 23";
+    let mut payload = json!({
+        "hook_event_name": "PreToolUse",
+        "tool_name": "run_terminal_command",
+        "tool_input": {"command": command, "description": "probe", "block_until_ms": 0},
+        "toolInputTruncated": false,
+    });
+    let mut output = Vec::new();
+    rewrite_pre_tool_use_hook(&mut payload.to_string().as_bytes(), &mut output).unwrap();
+    let output: Value = serde_json::from_slice(&output).unwrap();
+    let updated = &output["hookSpecificOutput"]["updatedInput"];
+    let wrapped = updated["command"].as_str().unwrap();
+    assert!(wrapped.ends_with(" --shell /bin/bash"));
+    assert_eq!(
+        guest_contracts::managed_command::decode_managed_shell_command(wrapped).unwrap(),
+        Some(command.to_string())
+    );
+    assert_eq!(updated["description"], "probe");
+    assert_eq!(updated["block_until_ms"], 0);
+
+    payload["toolInputTruncated"] = json!(true);
+    assert!(
+        rewrite_pre_tool_use_hook(&mut payload.to_string().as_bytes(), &mut Vec::new()).is_err()
+    );
+}
+
+#[test]
 fn managed_invocation_restores_shell_argv_without_changing_legacy_execution() {
     let command = "  printf '%s\\n' \"$HOME\"; echo `date` | cat\n你好  ";
     let envelope = guest_contracts::managed_command::encode_command_envelope(command).unwrap();
