@@ -139,13 +139,18 @@ export async function validatePermanentModelCatalogConstraints(
           constraint: "chk_model_routes_concrete_provider_type",
         });
       }
-      for (const tier of ["priority", "ultrafast"]) {
+      const invalidTiers =
+        provider === "grok" ? ["ultrafast"] : ["priority", "ultrafast"];
+      for (const tier of invalidTiers) {
         await rejects(insertRoute, personalRoute(provider, { 5: [tier] }), {
           code: "23514",
           constraint: "chk_model_routes_service_tiers",
         });
       }
-      await client.query(insertRoute, personalRoute(provider));
+      await client.query(
+        insertRoute,
+        personalRoute(provider, { 5: provider === "grok" ? ["priority"] : [] }),
+      );
     }
     await rejects(
       insertRoute,

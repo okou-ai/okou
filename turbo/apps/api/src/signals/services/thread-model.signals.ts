@@ -564,6 +564,7 @@ function createModelEnvironment(
         await get(bootstrap.modelCatalog$),
         pin.selectedModel,
         type,
+        selection.codexServiceTier,
       );
       if (!upstreamModel) {
         return null;

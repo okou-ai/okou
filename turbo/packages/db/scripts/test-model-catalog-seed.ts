@@ -114,7 +114,9 @@ function assertRoute(route: RouteRow): void {
   assert.ok(
     route.service_tiers.every((tier) => {
       return (
-        (tier === "priority" && route.subscription_type === null) ||
+        (tier === "priority" &&
+          (route.subscription_type === null ||
+            route.subscription_type === "grok")) ||
         (route.subscription_type === "codex-oauth-token" &&
           (tier === "priority" || tier === "ultrafast"))
       );
@@ -153,20 +155,24 @@ function assertRoute(route: RouteRow): void {
 function assertStagedGrokRoutes(routes: readonly RouteRow[]): void {
   const standard = ["low", "medium", "high"];
   const extended = [...standard, "xhigh"];
-  for (const [model, efforts] of [
-    ["grok-4.7", extended],
-    ["grok-4.7-build-fast", extended],
-    ["grok-4.6", extended],
-    ["grok-4.5", standard],
-  ] as const) {
-    const matches = routes.filter((route) => {
-      return route.model === model;
+  const expected = [
+    ["grok-4.7", extended, ["priority"]],
+    ["grok-4.6", extended, []],
+    ["grok-4.5", standard, []],
+  ] as const;
+  const grok = routes.filter((route) => {
+    return route.subscription_type === "grok";
+  });
+  assert.equal(grok.length, expected.length, "One Grok route per model");
+  for (const [model, efforts, tiers] of expected) {
+    const route = grok.find((candidate) => {
+      return candidate.model === model;
     });
-    const [route] = matches;
-    assert.ok(route && matches.length === 1, `${model}: expected one route`);
-    assert.equal(route.subscription_type, "grok", model);
+    assert.ok(route, `${model}: missing Grok route`);
     assert.equal(route.upstream_model, model);
     assert.equal(route.enabled, false, model);
+    assert.deepEqual(route.service_tiers, tiers, model);
+    assert.equal(route.default_service_tier, null, model);
     assert.deepEqual(route.efforts, efforts, model);
     assert.equal(route.default_effort, "high", model);
   }

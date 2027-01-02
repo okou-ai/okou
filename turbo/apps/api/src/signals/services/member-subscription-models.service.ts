@@ -118,15 +118,11 @@ export function memberSubscriptionModels(
       const serviceTier = row.serviceTiers.includes("priority")
         ? "priority"
         : null;
-      // The route row is the product authority for efforts and tiers; only
-      // protocol facts are checked: the effort vocabulary, and Fast
-      // (`priority`) exists only on the Codex protocol.
+      // model_routes constrains the service tiers for each provider.
       if (
         row.efforts.some((effort) => {
           return !reasoningEffortSchema.safeParse(effort).success;
-        }) ||
-        (serviceTier === "priority" &&
-          subscription.type !== "codex-oauth-token")
+        })
       ) {
         throw new Error(
           `Invalid subscription model catalog row ${row.subscriptionType}/${row.model}`,
@@ -141,9 +137,7 @@ export function memberSubscriptionModels(
             return reasoningEffortSchema.parse(effort);
           }),
           serviceTier,
-          ultrafastAvailable:
-            subscription.type === "codex-oauth-token" &&
-            row.serviceTiers.includes("ultrafast"),
+          ultrafastAvailable: row.serviceTiers.includes("ultrafast"),
           providerType: subscription.type,
           providerId: subscription.providerId,
           needsReconnect: subscription.needsReconnect,

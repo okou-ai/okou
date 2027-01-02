@@ -22496,7 +22496,7 @@
         },
         "chk_model_routes_service_tiers": {
           "name": "chk_model_routes_service_tiers",
-          "value": "\"model_routes\".\"service_tiers\" <@ CASE WHEN \"model_routes\".\"subscription_type\" IS NULL THEN ARRAY['priority']::text[] WHEN \"model_routes\".\"subscription_type\" = 'codex-oauth-token' THEN ARRAY['priority', 'ultrafast']::text[] ELSE ARRAY[]::text[] END AND (\"model_routes\".\"default_service_tier\" IS NULL OR \"model_routes\".\"default_service_tier\" = ANY(\"model_routes\".\"service_tiers\"))"
+          "value": "\"model_routes\".\"service_tiers\" <@ CASE WHEN \"model_routes\".\"subscription_type\" IS NULL OR \"model_routes\".\"subscription_type\" = 'grok' THEN ARRAY['priority']::text[] WHEN \"model_routes\".\"subscription_type\" = 'codex-oauth-token' THEN ARRAY['priority', 'ultrafast']::text[] ELSE ARRAY[]::text[] END AND (\"model_routes\".\"default_service_tier\" IS NULL OR \"model_routes\".\"default_service_tier\" = ANY(\"model_routes\".\"service_tiers\"))"
         },
         "chk_model_routes_efforts": {
           "name": "chk_model_routes_efforts",

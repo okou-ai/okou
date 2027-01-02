@@ -6,9 +6,9 @@ import { getModelRunOptions } from "@okouai/api-contracts/contracts/model-run-op
 import {
   publishedV2ModelProviderSchema,
   subscriptionTypeToV2ModelProvider,
+  v2ModelTierSchema,
   type V2ModelItem,
   type V2ModelsResponse,
-  type V2ModelTier,
 } from "@okouai/api-contracts/contracts/models";
 import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
 import { isPiExecutionRoute, piCatalogModel } from "@okouai/core/pi-execution";
@@ -35,23 +35,6 @@ interface SubscriptionProjectionOptions {
   readonly personalPlanRestricted: boolean;
 }
 
-function resolveSubscriptionTiers(
-  subscriptionType: MemberSubscription["type"],
-  serviceTiers: readonly string[],
-): V2ModelTier[] {
-  if (subscriptionType !== "codex-oauth-token") {
-    return [];
-  }
-  const tiers: V2ModelTier[] = [];
-  if (serviceTiers.includes("priority")) {
-    tiers.push("priority");
-  }
-  if (serviceTiers.includes("ultrafast")) {
-    tiers.push("ultrafast");
-  }
-  return tiers;
-}
-
 function buildSubscriptionV2Model(
   row: OrderedModelCatalog["models"][number],
   route: OrderedModelCatalog["routes"][number],
@@ -67,14 +50,6 @@ function buildSubscriptionV2Model(
     }
     return parsed.data;
   });
-  if (
-    route.serviceTiers.includes("priority") &&
-    subscription.type !== "codex-oauth-token"
-  ) {
-    throw new Error(
-      `Invalid subscription model catalog row ${subscription.type}/${row.model}`,
-    );
-  }
 
   const piExecution = isPiExecutionRoute({
     catalogModel: piCatalogModel(options.catalog, row.model),
@@ -98,10 +73,13 @@ function buildSubscriptionV2Model(
       ? parsedDefaultEffort.data
       : undefined;
 
-  const tiers = resolveSubscriptionTiers(subscription.type, route.serviceTiers);
-  const fastMultiplier = tiers.includes("priority")
-    ? getModelRunOptions(row.model).fast?.chatGptUsageMultiplier
-    : undefined;
+  const tiers = v2ModelTierSchema.options.filter((tier) => {
+    return route.serviceTiers.includes(tier);
+  });
+  const fastMultiplier =
+    subscription.type === "codex-oauth-token" && tiers.includes("priority")
+      ? getModelRunOptions(row.model).fast?.chatGptUsageMultiplier
+      : undefined;
   const availability = options.personalPlanRestricted
     ? ("plan_restricted" as const)
     : subscription.needsReconnect
