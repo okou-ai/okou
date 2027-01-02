@@ -11,7 +11,7 @@ import { apiClient$ } from "../api-client.ts";
 
 const connectedVersion$ = state(0);
 
-// One custom-only overview supplies both badge membership and sidebar labels.
+// Only custom connectors: builtin accounts come from the synced directory.
 const directoryOverview$ = computed(async (get) => {
   get(connectedVersion$);
   get(customConnectorAccountProjectionVersion$);
@@ -23,13 +23,6 @@ const directoryOverview$ = computed(async (get) => {
     { showErrorToast: false },
   );
   return result.body;
-});
-
-export const customOverview$ = computed(async (get) => {
-  const entries = await get(directoryOverview$);
-  return entries.filter(({ target }) => {
-    return target.kind === "custom";
-  });
 });
 
 export const savedCustomIds$ = computed(async (get) => {
