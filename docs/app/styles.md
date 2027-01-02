@@ -36,6 +36,7 @@ Building something:
 | Drawing a border, a rule or a separator                   | The hairline tokens in [Sources of truth](#sources-of-truth), then [Horizontal hairline rules](#horizontal-hairline-rules) or [The all-round hairline](#the-all-round-hairline) |
 | Building a card, panel or page surface                    | [Page surfaces](#page-surfaces)                                                                                                                                                 |
 | Building a badge, tag or chip                             | [Inline badges](#inline-badges)                                                                                                                                                 |
+| Showing what a message carries before it is sent          | [Composer attachments](#composer-attachments)                                                                                                                                   |
 | Building a dropdown, menu or select row                   | [Menu and select rows](#menu-and-select-rows)                                                                                                                                   |
 | Putting an icon tile or fill inside a hoverable row       | [Fills inside interactive rows](#fills-inside-interactive-rows)                                                                                                                 |
 | Building a button or a select                             | [Neutral button and select variants](#neutral-button-and-select-variants)                                                                                                       |
@@ -484,6 +485,38 @@ including `@container/composer` on the group around the card. The shell owns
 the composer's order relative to the transcript and app-wide layers; the card's
 internal paint layers follow the local-isolation rule below. An existing
 call-site `z-10` is not part of the surface contract or a pattern to copy.
+
+### Composer attachments
+
+The attachment components in `@okouai/ui` draw everything a message carries
+before it is sent. Callers supply names, images, icons and translated labels;
+they add no size, radius, inset or color.
+
+| Showing                                 | Component                                            |
+| --------------------------------------- | ---------------------------------------------------- |
+| The row along the top of the composer   | `AttachmentRow`                                      |
+| A picture or a video                    | `AttachmentTile` holding `AttachmentMedia`           |
+| Any other file                          | `AttachmentTile` holding `AttachmentFile`            |
+| An upload that failed and can run again | `AttachmentTile` holding `AttachmentRetry`           |
+| A file that can no longer be read       | `AttachmentTile` holding `AttachmentError`           |
+| A voice draft, or a quote from the chat | `AttachmentPill`                                     |
+| Taking any of them off the message      | `AttachmentRemove`, with `on` naming what it sits on |
+
+- **Inset and radius are one decision.** The row sits 8px from the card on the
+  top and sides, with 8px between items, so a tile's radius is the card's 24px
+  less 8. In a surface with `rounded-surface-compact`, pass `compact` to the row
+  and every tile inside follows. Change the inset and the radius together.
+- **The text keeps its own inset.** `--composer-content-inset` positions the
+  message only; attachments do not read it.
+- **The row never wraps.** More items scroll sideways under the shared
+  `ScrollBar`, and an item added to a full row scrolls into view, so the
+  composer has one height for any count. The host needs its own stacking
+  context, because the bar sits above what follows the row.
+- **Size follows what identifies the item.** A picture is recognized by its
+  content and takes an 80px square. A file is recognized by its name and keeps
+  that name through upload and failure. A quote refers to something already in
+  the chat, so it stays a 32px pill and never looks like an upload.
+- **Remove is always visible.** Touch has no hover to reveal it.
 
 ### The composer's width
 

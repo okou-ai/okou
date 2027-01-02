@@ -18,8 +18,8 @@ const playerStyles = Object.freeze({
   // The chip keeps its fill; its bare play icon carries the feedback.
   compact:
     "group/player h-8 w-26 gap-1.5 rounded-lg border border-border bg-background ps-1 pe-2",
-  // Embedded inside the shared 32px composer chip beside its remove button.
-  composer: "group/player h-full w-24 gap-1.5 rounded-md ps-0.5 pe-1",
+  // Inside an `AttachmentPill`, beside its remove button.
+  composer: "group/player h-full w-24 gap-1.5 rounded-full pe-1",
 });
 
 const knobStyles = Object.freeze({
