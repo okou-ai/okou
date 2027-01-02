@@ -11,6 +11,7 @@ import {
   developerGuide$,
   developerTasksEnabled$,
   enterDeveloperGuide$,
+  isBuilderFlowParam,
 } from "./developer-guide.ts";
 import { OnboardingComputerPage } from "../../views/onboarding-sources-first/onboarding-computer-page.tsx";
 import { OnboardingReadyPage } from "../../views/onboarding-sources-first/onboarding-ready-page.tsx";
@@ -84,7 +85,7 @@ interface SourcesFirstPageConfig {
 const redirectTo$ = command(
   ({ get, set }, path: RoutePath, developer = false) => {
     const searchParams = new URLSearchParams(get(searchParams$));
-    if (developer) {
+    if (developer && searchParams.get("flow") !== "builder") {
       searchParams.set("flow", "developer");
     }
     set(detachedNavigateTo$, path, {
@@ -98,7 +99,7 @@ const redirectTo$ = command(
 // over the member's saved plan.
 const developerOnboarding$ = computed((get) => {
   const flow = get(searchParams$).get("flow") ?? get(sourcesFirstDraft$).flow;
-  return flow === "developer";
+  return isBuilderFlowParam(flow);
 });
 
 /** Work starts from the role question, so its steps count on from there. */

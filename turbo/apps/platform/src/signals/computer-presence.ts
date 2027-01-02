@@ -3,9 +3,10 @@ import type {
   RemotePresenceTarget,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { command, computed, state, type Command } from "ccstate";
+import { delay } from "signal-timers";
 import { setAblyPresenceLoop$ } from "./realtime.ts";
 import { registerOwnedComputersListener$ } from "./owned-computers.ts";
-import { onDomEventFn, resetSignal } from "./utils.ts";
+import { detach, onDomEventFn, Reason, resetSignal } from "./utils.ts";
 
 function sameTarget(
   a: RemotePresenceTarget | null,
@@ -93,12 +94,24 @@ function findDevicePresenceTarget(
  * Device sidebar, Computers page, or Computers panel). Subscribes only while
  * that surface is active and releases every channel immediately on exit.
  */
-export function createDevicePresenceScope() {
+export function createDevicePresenceScope(options?: {
+  readonly settleTimeoutMs?: number;
+}) {
   const watchers$ = state<ReadonlyMap<string, PresenceWatcher>>(new Map());
   const snapshot$ = state<ReadonlyMap<string, RemotePresenceTarget | null>>(
     new Map(),
   );
   const suspended$ = state(false);
+  const overdue$ = state(false);
+
+  const waitForSettle$ = command(
+    async ({ set }, waitMs: number, signal: AbortSignal): Promise<void> => {
+      set(overdue$, false);
+      await delay(waitMs, { signal });
+      signal.throwIfAborted();
+      set(overdue$, true);
+    },
+  );
 
   const syncWatchers$ = command(
     (
@@ -176,6 +189,7 @@ export function createDevicePresenceScope() {
 
   const clear$ = command(({ get, set }) => {
     set(suspended$, false);
+    set(overdue$, false);
     set(snapshot$, new Map());
     for (const watcher of get(watchers$).values()) {
       set(watcher.cleanup$);
@@ -188,6 +202,13 @@ export function createDevicePresenceScope() {
       return;
     }
     set(suspended$, document.hidden);
+    if (options?.settleTimeoutMs !== undefined) {
+      detach(
+        set(waitForSettle$, options.settleTimeoutMs, signal),
+        Reason.Daemon,
+        "presence settle wait",
+      );
+    }
     signal.addEventListener(
       "abort",
       () => {
@@ -215,6 +236,9 @@ export function createDevicePresenceScope() {
 
   /** Every listed device has a first answer, so a row does not change state on arrival. */
   const settled$ = computed((get) => {
+    if (get(overdue$)) {
+      return true;
+    }
     const watchers = get(watchers$);
     return [...get(snapshot$).keys()].every((id) => {
       const watcher = watchers.get(id);

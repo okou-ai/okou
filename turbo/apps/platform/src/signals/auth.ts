@@ -250,7 +250,8 @@ export function readActiveSessionContinuation(entry: URL): URL | null {
   if (
     url.pathname === ROUTES.onboarding &&
     (url.searchParams.has("prefill") ||
-      (url.search === "?flow=developer" && !url.hash))
+      ((url.search === "?flow=developer" || url.search === "?flow=builder") &&
+        !url.hash))
   ) {
     return url;
   }

@@ -47,7 +47,7 @@ function AppMiniature({
   );
 }
 
-function ThemeMiniature({ mode }: { readonly mode: ThemePreference }) {
+export function ThemeMiniature({ mode }: { readonly mode: ThemePreference }) {
   const colorTheme = useGet(colorTheme$);
   const { light, dark } = terminalThemes[colorTheme];
   return (

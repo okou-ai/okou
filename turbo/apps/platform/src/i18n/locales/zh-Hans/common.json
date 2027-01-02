@@ -4564,7 +4564,6 @@
       },
       "agentHints": {
         "apps": "在你使用 {{client}} 的地方设置 Okou MCP，{{client}} 就能使用你的应用。",
-        "phone": "在你使用 {{client}} 的地方设置 Okou MCP，{{client}} 就能查看另一个 Agent 的会话。",
         "remote": "在你使用 {{client}} 的地方设置 Okou MCP，{{client}} 就能操作另一台电脑。"
       },
       "agentQuestion": "你用哪个编程助手？",
@@ -4578,8 +4577,7 @@
         "disk": "{{name}} 共 512 GB，还有 186 GB 可用。",
         "mentions": "Alex 在 #engineering 请你确认发布日期，团队的目标是周四。",
         "previewBuild": "fix/login 的预览已就绪，三项检查全部通过。",
-        "reviews": "有两个拉取请求需要你审查。#142 的检查已全部通过，#145 的测试仍在运行。",
-        "session": "{{agent}} 已完成最近的更改，正在等待运行测试的许可。（{{name}} · {{session}}）"
+        "reviews": "有两个拉取请求需要你审查。#142 的检查已全部通过，#145 的测试仍在运行。"
       },
       "app": {
         "connect": "将 {{app}} 连接到 Okou？",
@@ -4597,12 +4595,12 @@
         "t3": "T3 Code"
       },
       "cloud": {
+        "antigravityName": "Antigravity",
         "claude": "Claude Pro 或 Max",
         "codex": "ChatGPT Plus、Pro 或 Business",
         "cpu": "4 个 vCPU",
         "credits": "首次赠送 1,000 积分！",
         "gemini": "Google AI Pro 或 Ultra",
-        "geminiName": "Gemini",
         "hint": "合上笔记本，Agent 也能在云端继续工作。",
         "limits": "任务会计入所用订阅的额度。",
         "memory": "8 GB 内存",
@@ -4610,8 +4608,8 @@
         "or": "或",
         "plans": "使用你的 AI 订阅",
         "sandboxes": "可分成 2 个沙盒",
-        "signedIn": "已登录",
         "signIn": "登录",
+        "signedIn": "已登录",
         "title": "领取你的免费云电脑"
       },
       "computer": {
@@ -4619,12 +4617,8 @@
         "choose": "你想控制哪台电脑？",
         "chooseAgentHint": "选择你想让 {{client}} 使用的电脑。",
         "chooseHint": "选择一台电脑，在 Okou 中打开。",
-        "choosePhone": "你的 Agent 在哪里运行？",
-        "choosePhoneHint": "选择一台电脑，查看它的会话。",
         "connect": "连接另一台电脑",
         "connectHint": "在你想访问的电脑上设置 Okou。设置时可以一直开着这个页面。",
-        "connectPhone": "连接运行 Agent 的电脑",
-        "connectPhoneHint": "在那台电脑上安装 Okou，就能跟进它的会话。",
         "encrypted": "设备之间的所有流量均已加密。",
         "installLinux": "在那台电脑的终端运行，然后登录这个工作区。",
         "installMac": "在那台 Mac 上安装 Okou Desktop，然后登录这个工作区。",
@@ -4633,13 +4627,9 @@
         "ready": "{{name}} 已就绪",
         "readyAgentHint": "获取给 {{client}} 的提示词，或添加另一台电脑。",
         "readyHint": "在 Okou 中打开，或添加另一台电脑。",
-        "readyPhoneHint": "查看它的会话，或添加另一台电脑。",
-        "sessions": "查看会话",
         "started": "已开始下载",
         "system": "你想控制哪种电脑？",
-        "systemPhone": "你的 Agent 在哪里运行？",
         "unknown": "状态未知",
-        "update": "请更新这台电脑上的 Okou 以查看 Agent。",
         "waitingLinux": "正在等待你的电脑上线，请打开终端里的登录链接。",
         "waitingMac": "正在等待你的 Mac 上线，请保持应用打开。"
       },
@@ -4648,7 +4638,7 @@
       "copyUrl": "复制服务器 URL",
       "cursorLabel": "复制配置",
       "developer": "Builder",
-      "developerHint": "用编程助手访问其他电脑和常用应用。",
+      "developerHint": "日常 AI 工作包含让 AI 写代码。",
       "getPrompt": "获取提示词",
       "instructions": {
         "claude": "在终端运行这条命令，然后在 Claude Code 中打开 /mcp，登录 Okou。",
@@ -4670,8 +4660,6 @@
       },
       "mcp": "Okou MCP",
       "next": "下一步",
-      "phone": "查看我的 Agent",
-      "phoneHint": "用手机跟进会话，或让另一个 Agent 告诉你进展。",
       "prompt": {
         "app": "在 {{client}} 中试用 {{name}}",
         "appHint": "把提示词复制到 {{client}}。切换任务可以试试其他问题。",
@@ -4680,11 +4668,8 @@
         "computerHint": "把提示词复制到 {{client}}。这些示例只会读取电脑上的信息。",
         "for": "{{client}} 提示词",
         "openOkou": "打开 Okou",
-        "openSession": "在 Okou 中查看这个 Agent",
         "paste": "准备好后，把提示词粘贴到 {{client}}。",
-        "reply": "{{client}} 的示例回复",
-        "session": "查看“{{name}}”",
-        "sessionHint": "把提示词复制到 {{client}}。它会查看会话，但不会打断它。"
+        "reply": "{{client}} 的示例回复"
       },
       "questions": {
         "actions": "用 Okou MCP 查找我在 Slack #engineering 中未完成的待办事项。不要做任何更改，也不要发送消息。",
@@ -4695,49 +4680,32 @@
         "disk": "用 Okou MCP 查看 {{name}} 还有多少可用磁盘空间。不要做任何更改，也不要发送消息。",
         "mentions": "用 Okou MCP 总结今天 Slack 上提及我的消息，标出需要回复的内容。不要做任何更改，也不要发送消息。",
         "previewBuild": "用 Okou MCP 查看 fix/login 分支的 Vercel 预览。不要做任何更改，也不要发送消息。",
-        "reviews": "用 Okou MCP 列出等待我审查的 GitHub 拉取请求，并附上检查状态。不要做任何更改，也不要发送消息。",
-        "session": "用 Okou MCP 查看 {{name}} 上 {{folder}} 中的 {{agent}} 会话“{{session}}”。总结进展，并告诉我是否需要我处理。不要做任何更改，也不要发送消息。"
+        "reviews": "用 Okou MCP 列出等待我审查的 GitHub 拉取请求，并附上检查状态。不要做任何更改，也不要发送消息。"
       },
       "remote": "控制另一台电脑",
       "remoteHint": "自己打开它的桌面或终端，也可以让编程助手来操作。",
       "roleHint": "先选一种，之后随时可以体验另一种。",
       "roleTitle": "你想怎么用 Okou？",
       "serverUrl": "服务器 URL",
-      "session": {
-        "agentHint": "选择让 {{client}} 在 {{name}} 上查看的会话。",
-        "empty": "还没有会话",
-        "emptyHint": "这里只显示通过 Okou 启动的会话，在其他地方启动的会话不会出现。",
-        "failed": "无法加载这台电脑上的会话。",
-        "first": "开始你的第一个会话",
-        "firstHint": "在 {{name}} 上选择编程助手和项目文件夹。之后在哪里都能跟进会话。",
-        "format": "请以小写字母开头，只使用小写字母、数字、- 或 _。",
-        "hint": "选择一个会话，在 Okou 中打开。",
-        "install": "先在 {{name}} 上安装一个编程助手。",
-        "open": "打开这个会话",
-        "optional": "请先选择文件夹",
-        "start": "启动 Agent 会话",
-        "taken": "这个会话名称已被使用。",
-        "title": "你想查看哪个会话？"
-      },
       "skip": "跳过",
       "tasks": {
         "github": "查找需要你审查的拉取请求。",
         "slack": "快速了解提及你的消息和团队决定。",
         "vercel": "查看预览部署或生产部署。"
       },
+      "theme": {
+        "hint": "为 Okou 和网页终端选择浅色或深色模式以及配色方案，之后随时可在设置中更改。",
+        "title": "选择你的工作区主题"
+      },
       "title": "你想先做什么？",
       "who": {
-        "phone": "谁来查看你的 Agent？",
-        "phoneAgent": "让编程助手查看",
-        "phoneHint": "自己跟进会话，或在编程助手里了解进展。",
-        "phoneSelf": "我用手机查看",
         "remote": "谁来控制这台电脑？",
         "remoteAgent": "让编程助手控制",
         "remoteHint": "直接在 Okou 里操作，或通过编程助手下达指令。",
         "remoteSelf": "我自己控制"
       },
       "work": "日常工作",
-      "workHint": "连接常用应用，查资料、写文档、整理工作信息。"
+      "workHint": "日常 AI 工作基本不涉及写代码。"
     },
     "documentTitles": {
       "make": "欢迎使用 {{brandName}}"

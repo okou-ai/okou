@@ -379,7 +379,7 @@ interface AgentPanelProps {
   readonly deviceId: string;
 }
 
-export function WorkingFolder({ deviceId }: SetupProps) {
+function WorkingFolder({ deviceId }: SetupProps) {
   const { t } = useTranslation();
   const signal = useViewSignal();
   const cwd = useGet(agentLauncher.draft$)?.cwd ?? "";

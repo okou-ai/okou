@@ -10,7 +10,6 @@ import {
 import { OkouLogomark } from "../components/okou-logomark.tsx";
 import { ProviderIcon } from "../okou-page/components/settings/provider-icons.tsx";
 import {
-  channelIosAppIllustrationImg,
   computerUseInstallIllustrationImg,
   connectAgentImg,
   emptyWorkflowImg,
@@ -64,7 +63,6 @@ export function GuideScene({ src }: { readonly src: string }) {
 const scenes = {
   computer: computerUseInstallIllustrationImg,
   goals: emptyWorkflowImg,
-  phone: channelIosAppIllustrationImg,
   apps: connectAgentImg,
 } as const;
 
@@ -75,13 +73,11 @@ export function TaskScene() {
     <GuideScene
       src={
         scenes[
-          stage === "goals"
+          stage === "goals" || stage === "theme"
             ? "goals"
             : stage === "mcp" || goal === "apps"
               ? "apps"
-              : goal === "phone"
-                ? "phone"
-                : "computer"
+              : "computer"
         ]
       }
     />
@@ -252,15 +248,14 @@ export function GuidePreview({
   kind,
   className,
 }: {
-  readonly kind: "terminal" | "desktop" | "agent";
+  readonly kind: "terminal" | "desktop";
   readonly className?: string;
 }) {
   return (
     <span
       aria-hidden
       className={cn(
-        "flex aspect-[8/5] flex-col overflow-hidden rounded-lg border border-border text-foreground",
-        kind === "agent" ? "bg-card" : "bg-muted",
+        "flex aspect-[8/5] flex-col overflow-hidden rounded-lg border border-border bg-muted text-foreground",
         className,
       )}
     >
@@ -288,15 +283,6 @@ export function GuidePreview({
             <Line className="w-[85%]" />
           </span>
           <span className="absolute top-[30%] left-[48%] h-[42%] w-[36%] rounded-sm border border-border bg-card" />
-        </span>
-      )}
-      {kind === "agent" && (
-        <span className="grid min-h-0 flex-1 content-evenly px-[8%]">
-          <span className="ml-auto grid w-[52%] rounded-sm bg-nested-fill p-1">
-            <Line className="w-4/5" />
-          </span>
-          <Line className="w-[88%]" />
-          <Line className="w-3/5" />
         </span>
       )}
     </span>

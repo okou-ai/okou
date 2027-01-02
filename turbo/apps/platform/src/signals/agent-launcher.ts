@@ -49,12 +49,7 @@ function sessionNameFromFolder(cwd: string) {
     : `session-${name}`.slice(0, maxSessionNameLength);
 }
 
-interface Target {
-  id: string;
-  name: string;
-  /** Receives the started session instead of opening its panel. */
-  opened$?: Command<void, [string]>;
-}
+type Target = { id: string; name: string };
 
 // The directory needs a verified stream after a computer is chosen.
 // A device panel can supply its already verified catalog and start command.
@@ -283,10 +278,6 @@ const opened$ = command(({ get, set }, name: string) => {
     return;
   }
   set(show$, false);
-  if ("opened$" in target && target.opened$) {
-    set(target.opened$, name);
-    return;
-  }
   set(searchAgents$, "");
   set(openCatalogSession$, { deviceId: target.id, name });
 });

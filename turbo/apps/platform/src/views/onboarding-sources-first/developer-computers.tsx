@@ -130,15 +130,12 @@ function EncryptionNote() {
 
 function ComputerSetup() {
   const { t } = useTranslation();
-  const phone = useGet(developerGuide$).goal === "phone";
   const system = useGet(developerSystem$);
   const select = useSet(selectDeveloperSystem$);
   const started = useGet(developerInstallStarted$);
   const start = useSet(startDeveloperInstall$);
   const question = t(($) => {
-    return phone
-      ? $.onboarding.developer.computer.systemPhone
-      : $.onboarding.developer.computer.system;
+    return $.onboarding.developer.computer.system;
   });
   const mac = system === "mac";
   return (
@@ -226,22 +223,16 @@ function ComputerSetup() {
 function ComputerCard({
   row,
   selected,
-  phone,
 }: {
   readonly row: DeveloperComputer;
   readonly selected: boolean;
-  readonly phone: boolean;
 }) {
   const { t } = useTranslation();
   const host = useLastLoadable(row.host$);
-  const { supportsAgent, supportsTerminal, kind } = row.connection;
-  const unsupported = phone && !(supportsAgent && supportsTerminal);
-  const available = row.online === true && !unsupported;
-  const note = unsupported
-    ? t(($) => {
-        return $.onboarding.developer.computer.update;
-      })
-    : row.online === false
+  const { kind } = row.connection;
+  const available = row.online === true;
+  const note =
+    row.online === false
       ? t(($) => {
           return $.onboarding.developer.computer.offline;
         })
@@ -297,7 +288,6 @@ function ComputerList({
   readonly selected: DeveloperComputer | undefined;
 }) {
   const { t } = useTranslation();
-  const phone = useGet(developerGuide$).goal === "phone";
   const select = useSet(selectDeveloperComputer$);
   const add = useSet(addDeveloperComputer$);
   return (
@@ -322,7 +312,6 @@ function ComputerList({
             <ComputerCard
               key={row.id}
               row={row}
-              phone={phone}
               selected={row.id === selected?.id}
             />
           );
@@ -354,13 +343,12 @@ function ComputerList({
 
 export function DeveloperComputerStep() {
   const { t } = useTranslation();
-  const { goal, client, self } = useGet(developerGuide$);
+  const { client, self } = useGet(developerGuide$);
   const computers = useLastLoadable(developerComputers$);
   const setup = useLastLoadable(addingDeveloperComputer$);
   const chosen = useLastLoadable(selectedDeveloperComputer$);
   const proceed = useSet(continueWithDeveloperComputer$);
   const reload = useSet(invalidateRemoteDeviceDirectory$);
-  const phone = goal === "phone";
   const failed = computers.state === "hasError";
   const rows = computers.state === "hasData" ? computers.data : [];
   const selected = chosen.state === "hasData" ? chosen.data : undefined;
@@ -375,34 +363,24 @@ export function DeveloperComputerStep() {
   const title = t(
     ($) => {
       return adding
-        ? phone
-          ? $.onboarding.developer.computer.connectPhone
-          : $.onboarding.developer.computer.connect
+        ? $.onboarding.developer.computer.connect
         : only
           ? $.onboarding.developer.computer.ready
-          : phone
-            ? $.onboarding.developer.computer.choosePhone
-            : $.onboarding.developer.computer.choose;
+          : $.onboarding.developer.computer.choose;
     },
     { name: only?.name },
   );
   const hint = t(
     ($) => {
       return adding
-        ? phone
-          ? $.onboarding.developer.computer.connectPhoneHint
-          : $.onboarding.developer.computer.connectHint
-        : phone
+        ? $.onboarding.developer.computer.connectHint
+        : self
           ? only
-            ? $.onboarding.developer.computer.readyPhoneHint
-            : $.onboarding.developer.computer.choosePhoneHint
-          : self
-            ? only
-              ? $.onboarding.developer.computer.readyHint
-              : $.onboarding.developer.computer.chooseHint
-            : only
-              ? $.onboarding.developer.computer.readyAgentHint
-              : $.onboarding.developer.computer.chooseAgentHint;
+            ? $.onboarding.developer.computer.readyHint
+            : $.onboarding.developer.computer.chooseHint
+          : only
+            ? $.onboarding.developer.computer.readyAgentHint
+            : $.onboarding.developer.computer.chooseAgentHint;
     },
     {
       client: t(($) => {
@@ -411,11 +389,9 @@ export function DeveloperComputerStep() {
     },
   );
   const label = t(($) => {
-    return phone
-      ? $.onboarding.developer.computer.sessions
-      : self
-        ? $.onboarding.developer.computer.open
-        : $.onboarding.developer.getPrompt;
+    return self
+      ? $.onboarding.developer.computer.open
+      : $.onboarding.developer.getPrompt;
   });
   return (
     <GuideLayout
@@ -428,7 +404,7 @@ export function DeveloperComputerStep() {
           : {
               label,
               disabled: !selected,
-              finish: self && !phone ? "panel" : undefined,
+              finish: self ? "panel" : undefined,
               onClick: () => {
                 if (selected) {
                   proceed(selected);

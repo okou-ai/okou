@@ -4625,7 +4625,6 @@
       },
       "agentHints": {
         "apps": "Configure o Okou MCP onde você usa o {{client}}. Assim, o {{client}} pode trabalhar com seus apps.",
-        "phone": "Configure o Okou MCP onde você usa o {{client}}. Assim, o {{client}} pode acompanhar a sessão de outro agente.",
         "remote": "Configure o Okou MCP onde você usa o {{client}}. Assim, o {{client}} pode trabalhar no outro computador."
       },
       "agentQuestion": "Qual agente de programação você usa?",
@@ -4639,8 +4638,7 @@
         "disk": "{{name}} tem 186 GB livres de 512 GB.",
         "mentions": "Alex pediu em #engineering que você confirme a data de lançamento. A equipe planeja quinta-feira.",
         "previewBuild": "A prévia de fix/login está pronta. As três verificações passaram.",
-        "reviews": "Dois pull requests precisam da sua revisão. #142 passou em todas as verificações. Os testes de #145 ainda estão em execução.",
-        "session": "{{agent}} terminou a última alteração e aguarda permissão para executar os testes. ({{name}} · {{session}})"
+        "reviews": "Dois pull requests precisam da sua revisão. #142 passou em todas as verificações. Os testes de #145 ainda estão em execução."
       },
       "app": {
         "connect": "Conectar {{app}} ao Okou?",
@@ -4658,12 +4656,12 @@
         "t3": "T3 Code"
       },
       "cloud": {
+        "antigravityName": "Antigravity",
         "claude": "Claude Pro ou Max",
         "codex": "ChatGPT Plus, Pro ou Business",
         "cpu": "4 vCPUs",
         "credits": "Seus primeiros 1.000 créditos são por nossa conta!",
         "gemini": "Google AI Pro ou Ultra",
-        "geminiName": "Gemini",
         "hint": "Seus agentes continuam trabalhando na nuvem mesmo com o notebook fechado.",
         "limits": "As tarefas contam para os limites do plano usado.",
         "memory": "8 GB de RAM",
@@ -4671,8 +4669,8 @@
         "or": "ou",
         "plans": "Use suas assinaturas de IA",
         "sandboxes": "Divisível em 2 sandboxes",
-        "signedIn": "Conectado",
         "signIn": "Entrar",
+        "signedIn": "Conectado",
         "title": "Garanta seu computador na nuvem grátis"
       },
       "computer": {
@@ -4680,12 +4678,8 @@
         "choose": "Qual computador você quer controlar?",
         "chooseAgentHint": "Escolha o computador que o {{client}} deve usar.",
         "chooseHint": "Selecione um computador para abri-lo no Okou.",
-        "choosePhone": "Onde seu agente roda?",
-        "choosePhoneHint": "Escolha um computador para ver as sessões.",
         "connect": "Conecte outro computador",
         "connectHint": "Configure o Okou no computador que você quer acessar. Você pode deixar esta página aberta enquanto isso.",
-        "connectPhone": "Conecte o computador onde seus agentes rodam",
-        "connectPhoneHint": "Instale o Okou nesse computador para acompanhar as sessões.",
         "encrypted": "Todo o tráfego entre seus dispositivos é criptografado.",
         "installLinux": "Execute isto no Terminal desse computador e entre neste workspace.",
         "installMac": "Instale o Okou Desktop nesse Mac e entre neste workspace.",
@@ -4694,13 +4688,9 @@
         "ready": "{{name}} está pronto",
         "readyAgentHint": "Obtenha um prompt para o {{client}} ou adicione outro computador.",
         "readyHint": "Abra-o no Okou ou adicione outro computador.",
-        "readyPhoneHint": "Veja as sessões ou adicione outro computador.",
-        "sessions": "Ver sessões",
         "started": "Download iniciado",
         "system": "Que tipo de computador você quer controlar?",
-        "systemPhone": "Onde seus agentes rodam?",
         "unknown": "Status desconhecido",
-        "update": "Atualize o Okou neste computador para ver os agentes.",
         "waitingLinux": "Aguardando seu computador ficar on-line. Abra o link de login no Terminal.",
         "waitingMac": "Aguardando seu Mac ficar on-line. Mantenha o app aberto."
       },
@@ -4709,7 +4699,7 @@
       "copyUrl": "Copiar URL do servidor",
       "cursorLabel": "Copiar configuração",
       "developer": "Builder",
-      "developerHint": "Use seu agente de programação com outros computadores e apps.",
+      "developerHint": "Meu trabalho diário com IA inclui pedir para a IA escrever código.",
       "getPrompt": "Obter prompt",
       "instructions": {
         "claude": "Execute no terminal, abra /mcp no Claude Code e entre no Okou.",
@@ -4731,8 +4721,6 @@
       },
       "mcp": "Okou MCP",
       "next": "Avançar",
-      "phone": "Acompanhar meus agentes",
-      "phoneHint": "Acompanhe uma sessão pelo celular ou peça uma atualização a outro agente.",
       "prompt": {
         "app": "Teste {{name}} no {{client}}",
         "appHint": "Copie este prompt para o {{client}}. Troque de tarefa para testar outra pergunta.",
@@ -4741,11 +4729,8 @@
         "computerHint": "Copie este prompt para o {{client}}. Estes exemplos só leem informações do computador.",
         "for": "Prompt para {{client}}",
         "openOkou": "Abrir Okou",
-        "openSession": "Ver este agente no Okou",
         "paste": "Cole o prompt no {{client}} quando quiser.",
-        "reply": "Exemplo de resposta do {{client}}",
-        "session": "Acompanhe “{{name}}”",
-        "sessionHint": "Copie este prompt para o {{client}}. Ele verifica a sessão sem interrompê-la."
+        "reply": "Exemplo de resposta do {{client}}"
       },
       "questions": {
         "actions": "Use o Okou MCP para encontrar minhas pendências em #engineering no Slack. Não altere nada nem envie mensagens.",
@@ -4756,49 +4741,32 @@
         "disk": "Use o Okou MCP para verificar quanto espaço em disco está livre em {{name}}. Não altere nada nem envie mensagens.",
         "mentions": "Use o Okou MCP para resumir minhas menções de hoje no Slack e destacar as que precisam de resposta. Não altere nada nem envie mensagens.",
         "previewBuild": "Use o Okou MCP para verificar a prévia da Vercel da branch fix/login. Não altere nada nem envie mensagens.",
-        "reviews": "Use o Okou MCP para listar os pull requests do GitHub que aguardam minha revisão, com o status das verificações. Não altere nada nem envie mensagens.",
-        "session": "Use o Okou MCP para verificar a sessão do {{agent}} “{{session}}” em {{folder}} em {{name}}. Resuma o progresso e me diga se precisa da minha resposta. Não altere nada nem envie mensagens."
+        "reviews": "Use o Okou MCP para listar os pull requests do GitHub que aguardam minha revisão, com o status das verificações. Não altere nada nem envie mensagens."
       },
       "remote": "Controlar outro computador",
       "remoteHint": "Abra a área de trabalho ou o terminal, ou peça a um agente de programação para trabalhar nele.",
       "roleHint": "Escolha por onde começar. Você pode explorar as duas opções depois.",
       "roleTitle": "Como você vai usar o Okou?",
       "serverUrl": "URL do servidor",
-      "session": {
-        "agentHint": "Escolha a sessão que o {{client}} deve verificar em {{name}}.",
-        "empty": "Nenhuma sessão ainda",
-        "emptyHint": "Só as sessões iniciadas pelo Okou aparecem aqui. As iniciadas em outros lugares ficam separadas.",
-        "failed": "Não foi possível carregar as sessões deste computador.",
-        "first": "Inicie sua primeira sessão",
-        "firstHint": "Escolha um agente de programação e uma pasta de projeto em {{name}}. Você pode acompanhar a sessão de qualquer lugar.",
-        "format": "Comece com uma letra minúscula. Use letras minúsculas, números, - ou _.",
-        "hint": "Escolha uma sessão para abri-la no Okou.",
-        "install": "Instale um agente de programação em {{name}} para começar.",
-        "open": "Abrir esta sessão",
-        "optional": "Escolha uma pasta primeiro",
-        "start": "Iniciar uma sessão de agente",
-        "taken": "Este nome de sessão já está em uso.",
-        "title": "Qual sessão você quer acompanhar?"
-      },
       "skip": "Pular",
       "tasks": {
         "github": "Encontre pull requests que precisam da sua revisão.",
         "slack": "Veja menções e decisões da equipe.",
         "vercel": "Confira uma implantação de prévia ou de produção."
       },
+      "theme": {
+        "hint": "Escolha o modo claro ou escuro e uma paleta de cores para o Okou e seu terminal web. Você pode alterar isso a qualquer momento nas Configurações.",
+        "title": "Escolha o tema do seu espaço de trabalho"
+      },
       "title": "O que você quer fazer primeiro?",
       "who": {
-        "phone": "Quem vai acompanhar seus agentes?",
-        "phoneAgent": "Meu agente de programação vai acompanhar",
-        "phoneHint": "Acompanhe a sessão você mesmo ou receba atualizações no seu agente de programação.",
-        "phoneSelf": "Vou acompanhar pelo celular",
         "remote": "Quem vai controlar o computador?",
         "remoteAgent": "Meu agente de programação vai controlar",
         "remoteHint": "Trabalhe direto no Okou ou envie instruções pelo seu agente de programação.",
         "remoteSelf": "Eu mesmo vou controlar"
       },
       "work": "Trabalho",
-      "workHint": "Pesquise, escreva e organize seu trabalho com seus apps."
+      "workHint": "A maior parte do meu trabalho com IA não envolve escrever código."
     },
     "documentTitles": {
       "make": "Bem-vindo ao {{brandName}}"

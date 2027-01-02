@@ -4564,7 +4564,6 @@
       },
       "agentHints": {
         "apps": "在你使用 {{client}} 的地方設定 Okou MCP，{{client}} 就能使用你的應用程式。",
-        "phone": "在你使用 {{client}} 的地方設定 Okou MCP，{{client}} 就能查看另一個 Agent 的工作階段。",
         "remote": "在你使用 {{client}} 的地方設定 Okou MCP，{{client}} 就能操作另一台電腦。"
       },
       "agentQuestion": "你使用哪個程式設計助理？",
@@ -4578,8 +4577,7 @@
         "disk": "{{name}} 共 512 GB，還有 186 GB 可用。",
         "mentions": "Alex 在 #engineering 請你確認發布日期，團隊的目標是星期四。",
         "previewBuild": "fix/login 的預覽已就緒，三項檢查全部通過。",
-        "reviews": "有兩個提取要求需要你審查。#142 的檢查已全部通過，#145 的測試仍在執行。",
-        "session": "{{agent}} 已完成最近的變更，正在等待執行測試的許可。（{{name}} · {{session}}）"
+        "reviews": "有兩個提取要求需要你審查。#142 的檢查已全部通過，#145 的測試仍在執行。"
       },
       "app": {
         "connect": "要將 {{app}} 連接到 Okou 嗎？",
@@ -4597,12 +4595,12 @@
         "t3": "T3 Code"
       },
       "cloud": {
+        "antigravityName": "Antigravity",
         "claude": "Claude Pro 或 Max",
         "codex": "ChatGPT Plus、Pro 或 Business",
         "cpu": "4 個 vCPU",
         "credits": "首次贈送 1,000 點數！",
         "gemini": "Google AI Pro 或 Ultra",
-        "geminiName": "Gemini",
         "hint": "闔上筆電，Agent 也能在雲端繼續工作。",
         "limits": "任務會計入所用訂閱的額度。",
         "memory": "8 GB 記憶體",
@@ -4610,8 +4608,8 @@
         "or": "或",
         "plans": "使用你的 AI 訂閱",
         "sandboxes": "可分成 2 個沙盒",
-        "signedIn": "已登入",
         "signIn": "登入",
+        "signedIn": "已登入",
         "title": "領取你的免費雲端電腦"
       },
       "computer": {
@@ -4619,12 +4617,8 @@
         "choose": "你想控制哪台電腦？",
         "chooseAgentHint": "選擇你想讓 {{client}} 使用的電腦。",
         "chooseHint": "選擇一台電腦，在 Okou 中開啟。",
-        "choosePhone": "你的 Agent 在哪裡執行？",
-        "choosePhoneHint": "選擇一台電腦，查看它的工作階段。",
         "connect": "連接另一台電腦",
         "connectHint": "在你想存取的電腦上設定 Okou。設定時可以一直開著這個頁面。",
-        "connectPhone": "連接執行 Agent 的電腦",
-        "connectPhoneHint": "在那台電腦上安裝 Okou，就能追蹤它的工作階段。",
         "encrypted": "裝置之間的所有流量均已加密。",
         "installLinux": "在那台電腦的終端機執行，然後登入這個工作區。",
         "installMac": "在那台 Mac 上安裝 Okou Desktop，然後登入這個工作區。",
@@ -4633,13 +4627,9 @@
         "ready": "{{name}} 已就緒",
         "readyAgentHint": "取得給 {{client}} 的提示詞，或新增另一台電腦。",
         "readyHint": "在 Okou 中開啟，或新增另一台電腦。",
-        "readyPhoneHint": "查看它的工作階段，或新增另一台電腦。",
-        "sessions": "查看工作階段",
         "started": "已開始下載",
         "system": "你想控制哪種電腦？",
-        "systemPhone": "你的 Agent 在哪裡執行？",
         "unknown": "狀態不明",
-        "update": "請更新這台電腦上的 Okou 以查看 Agent。",
         "waitingLinux": "正在等待你的電腦上線，請開啟終端機中的登入連結。",
         "waitingMac": "正在等待你的 Mac 上線，請保持應用程式開啟。"
       },
@@ -4648,7 +4638,7 @@
       "copyUrl": "複製伺服器 URL",
       "cursorLabel": "複製設定",
       "developer": "Builder",
-      "developerHint": "用程式設計助理存取其他電腦和常用應用程式。",
+      "developerHint": "日常 AI 工作包含讓 AI 寫程式碼。",
       "getPrompt": "取得提示詞",
       "instructions": {
         "claude": "在終端機執行這個指令，然後在 Claude Code 中開啟 /mcp，登入 Okou。",
@@ -4670,8 +4660,6 @@
       },
       "mcp": "Okou MCP",
       "next": "下一步",
-      "phone": "查看我的 Agent",
-      "phoneHint": "用手機追蹤工作階段，或請另一個 Agent 告訴你進度。",
       "prompt": {
         "app": "在 {{client}} 中試用 {{name}}",
         "appHint": "將提示詞複製到 {{client}}。切換任務可以試試其他問題。",
@@ -4680,11 +4668,8 @@
         "computerHint": "將提示詞複製到 {{client}}。這些範例只會讀取電腦上的資訊。",
         "for": "{{client}} 提示詞",
         "openOkou": "開啟 Okou",
-        "openSession": "在 Okou 中查看這個 Agent",
         "paste": "準備好後，將提示詞貼到 {{client}}。",
-        "reply": "{{client}} 的範例回覆",
-        "session": "查看「{{name}}」",
-        "sessionHint": "將提示詞複製到 {{client}}。它會查看工作階段，但不會打斷它。"
+        "reply": "{{client}} 的範例回覆"
       },
       "questions": {
         "actions": "使用 Okou MCP 尋找我在 Slack #engineering 中未完成的待辦事項。請勿進行任何變更，也不要傳送訊息。",
@@ -4695,49 +4680,32 @@
         "disk": "使用 Okou MCP 查看 {{name}} 還有多少可用磁碟空間。請勿進行任何變更，也不要傳送訊息。",
         "mentions": "使用 Okou MCP 總結今天 Slack 上提及我的訊息，標出需要回覆的內容。請勿進行任何變更，也不要傳送訊息。",
         "previewBuild": "使用 Okou MCP 查看 fix/login 分支的 Vercel 預覽。請勿進行任何變更，也不要傳送訊息。",
-        "reviews": "使用 Okou MCP 列出等待我審查的 GitHub 提取要求，並附上檢查狀態。請勿進行任何變更，也不要傳送訊息。",
-        "session": "使用 Okou MCP 查看 {{name}} 上 {{folder}} 中的 {{agent}} 工作階段「{{session}}」。總結進度，並告訴我是否需要我處理。請勿進行任何變更，也不要傳送訊息。"
+        "reviews": "使用 Okou MCP 列出等待我審查的 GitHub 提取要求，並附上檢查狀態。請勿進行任何變更，也不要傳送訊息。"
       },
       "remote": "控制另一台電腦",
       "remoteHint": "自己開啟它的桌面或終端機，也可以請程式設計助理操作。",
       "roleHint": "先選一種，之後隨時可以體驗另一種。",
       "roleTitle": "你想怎麼使用 Okou？",
       "serverUrl": "伺服器 URL",
-      "session": {
-        "agentHint": "選擇讓 {{client}} 在 {{name}} 上查看的工作階段。",
-        "empty": "尚無工作階段",
-        "emptyHint": "這裡只顯示透過 Okou 啟動的工作階段，在其他地方啟動的不會出現。",
-        "failed": "無法載入這台電腦上的工作階段。",
-        "first": "開始你的第一個工作階段",
-        "firstHint": "在 {{name}} 上選擇程式設計助理和專案資料夾。之後在哪裡都能追蹤工作階段。",
-        "format": "請以小寫字母開頭，只使用小寫字母、數字、- 或 _。",
-        "hint": "選擇一個工作階段，在 Okou 中開啟。",
-        "install": "請先在 {{name}} 上安裝一個程式設計助理。",
-        "open": "開啟這個工作階段",
-        "optional": "請先選擇資料夾",
-        "start": "啟動 Agent 工作階段",
-        "taken": "這個工作階段名稱已被使用。",
-        "title": "你想查看哪個工作階段？"
-      },
       "skip": "略過",
       "tasks": {
         "github": "尋找需要你審查的提取要求。",
         "slack": "快速了解提及你的訊息和團隊決定。",
         "vercel": "查看預覽部署或正式環境部署。"
       },
+      "theme": {
+        "hint": "為 Okou 和網頁終端機選擇淺色或深色模式以及配色方案，之後隨時可在設定中更改。",
+        "title": "選擇你的工作區主題"
+      },
       "title": "你想先做什麼？",
       "who": {
-        "phone": "誰來查看你的 Agent？",
-        "phoneAgent": "請程式設計助理查看",
-        "phoneHint": "自己追蹤工作階段，或在程式設計助理中了解進度。",
-        "phoneSelf": "我用手機查看",
         "remote": "誰來控制這台電腦？",
         "remoteAgent": "讓程式設計助理控制",
         "remoteHint": "直接在 Okou 操作，或透過程式設計助理下達指令。",
         "remoteSelf": "我自己控制"
       },
       "work": "日常工作",
-      "workHint": "連結常用應用程式，查資料、寫文件、整理工作資訊。"
+      "workHint": "日常 AI 工作基本不涉及寫程式碼。"
     },
     "documentTitles": {
       "make": "歡迎使用 {{brandName}}"

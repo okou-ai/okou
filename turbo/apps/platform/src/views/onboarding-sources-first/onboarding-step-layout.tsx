@@ -14,6 +14,10 @@ import {
   skipPreviewOnboarding$,
 } from "../../signals/onboarding/onboarding-actions.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import {
+  paletteColorTheme$,
+  shellDocumentAttributesRef$,
+} from "../../signals/theme.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { useMobileOnboarding } from "../onboarding/use-mobile-onboarding.ts";
 
@@ -366,6 +370,8 @@ export function OnboardingStepLayout({
     <OnboardingStepProgress current={currentStep} total={totalSteps} />
   ) : null;
   const canSkipPreview = useGet(canSkipPreviewOnboarding$);
+  const paletteColorTheme = useGet(paletteColorTheme$);
+  const shellDocumentAttributesRef = useSet(shellDocumentAttributesRef$);
   const pageSignal = useGet(pageSignal$);
   const [skipLoadable, skipPreview] = useLoadableSet(skipPreviewOnboarding$);
   const skipping = canSkipPreview && skipLoadable.state === "loading";
@@ -381,7 +387,14 @@ export function OnboardingStepLayout({
     : onSecondary;
 
   return (
-    <div className="relative box-border flex h-full max-h-full min-h-full w-full overflow-hidden bg-sidebar pb-safe text-foreground max-sm:bg-background">
+    <div
+      ref={shellDocumentAttributesRef}
+      data-gradient-color-themes={
+        paletteColorTheme === undefined ? undefined : true
+      }
+      data-color-theme={paletteColorTheme}
+      className="relative box-border flex h-full max-h-full min-h-full w-full overflow-hidden bg-sidebar pb-safe text-foreground max-sm:bg-background"
+    >
       <SettingsDialogMount />
       <PersonalSubscriptionDialogs />
       {/* The app's own rail: the workspace at the top, the account at the

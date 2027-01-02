@@ -18,7 +18,6 @@ import {
   Layers2,
   MemoryStick,
   Monitor,
-  Smartphone,
   UserRound,
 } from "lucide-react";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -55,7 +54,7 @@ import {
   TaskScene,
 } from "./developer-guide-visual.tsx";
 import { DeveloperAppStep, DeveloperPromptStep } from "./developer-prompt.tsx";
-import { DeveloperSessionStep } from "./developer-sessions.tsx";
+import { DeveloperThemeStep } from "./developer-theme.tsx";
 import { OnboardingPosterCard, stepSurface } from "./onboarding-step-parts.tsx";
 import { OnboardingStepLayout } from "./onboarding-step-layout.tsx";
 
@@ -91,7 +90,7 @@ export function OnboardingRolePage() {
         aria-label={title}
         value={role ?? ""}
         onValueChange={(value) => {
-          if (value === "developer" || value === "source_first") {
+          if (value === "builder" || value === "source_first") {
             pick(value);
           }
         }}
@@ -112,8 +111,8 @@ export function OnboardingRolePage() {
         />
         <OnboardingPosterCard
           className="border-border hover:bg-gray-50 dark:hover:bg-card-hover"
-          value="developer"
-          selected={role === "developer"}
+          value="builder"
+          selected={role === "builder"}
           mark={<CodeXml aria-hidden className="size-6" />}
           preview={<RolePreview kind="builder" />}
           title={t(($) => {
@@ -178,7 +177,7 @@ function CloudStep() {
   const go = useSet(navigateDeveloperGuide$);
   const rows = loaded.state === "hasData" ? loaded.data : [];
   const next = () => {
-    go({ stage: "goals" });
+    go({ stage: "theme" });
   };
   return (
     <GuideLayout
@@ -222,7 +221,7 @@ function CloudStep() {
               icon={<ProviderIcon type={type} size={28} />}
               title={t(($) => {
                 return type === "antigravity"
-                  ? $.onboarding.developer.cloud.geminiName
+                  ? $.onboarding.developer.cloud.antigravityName
                   : type === "codex-oauth-token"
                     ? $.onboarding.developer.clients.codex
                     : $.onboarding.developer.clients.claude;
@@ -311,18 +310,6 @@ function GoalStep() {
           }}
         />
         <GuideRow
-          icon={<Smartphone size={22} />}
-          title={t(($) => {
-            return $.onboarding.developer.phone;
-          })}
-          hint={t(($) => {
-            return $.onboarding.developer.phoneHint;
-          })}
-          onClick={() => {
-            go({ goal: "phone", stage: "who" });
-          }}
-        />
-        <GuideRow
           icon={<Blocks size={22} />}
           title={t(($) => {
             return $.onboarding.developer.apps;
@@ -341,30 +328,21 @@ function GoalStep() {
 
 function WhoStep() {
   const { t } = useTranslation();
-  const phone = useGet(developerGuide$).goal === "phone";
   const go = useSet(navigateDeveloperGuide$);
   const computer = <Laptop className="size-7" />;
   const choices = [
     {
       self: true,
       label: t(($) => {
-        return phone
-          ? $.onboarding.developer.who.phoneSelf
-          : $.onboarding.developer.who.remoteSelf;
+        return $.onboarding.developer.who.remoteSelf;
       }),
-      origin: phone ? (
-        <Smartphone className="size-7" />
-      ) : (
-        <UserRound className="size-7" />
-      ),
+      origin: <UserRound className="size-7" />,
       via: undefined,
     },
     {
       self: false,
       label: t(($) => {
-        return phone
-          ? $.onboarding.developer.who.phoneAgent
-          : $.onboarding.developer.who.remoteAgent;
+        return $.onboarding.developer.who.remoteAgent;
       }),
       origin: <ClientMark client="codex" className="size-7" />,
       via: <OkouLogomark className="size-7 text-primary-300" />,
@@ -373,14 +351,10 @@ function WhoStep() {
   return (
     <GuideLayout
       title={t(($) => {
-        return phone
-          ? $.onboarding.developer.who.phone
-          : $.onboarding.developer.who.remote;
+        return $.onboarding.developer.who.remote;
       })}
       hint={t(($) => {
-        return phone
-          ? $.onboarding.developer.who.phoneHint
-          : $.onboarding.developer.who.remoteHint;
+        return $.onboarding.developer.who.remoteHint;
       })}
       illustration={<TaskScene />}
     >
@@ -531,6 +505,9 @@ export function DeveloperGuidePage() {
     case "cloud": {
       return <CloudStep />;
     }
+    case "theme": {
+      return <DeveloperThemeStep />;
+    }
     case "goals": {
       return <GoalStep />;
     }
@@ -542,9 +519,6 @@ export function DeveloperGuidePage() {
     }
     case "device": {
       return <DeveloperComputerStep />;
-    }
-    case "sessions": {
-      return <DeveloperSessionStep />;
     }
     case "prompt": {
       return <DeveloperPromptStep />;

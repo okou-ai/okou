@@ -14,7 +14,6 @@ import {
 } from "@okouai/ui";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { Check, Copy } from "lucide-react";
-import { agentNames } from "../../signals/agent-catalog.ts";
 import { reloadBuiltinConnectors$ } from "../../signals/external/connectors.ts";
 import {
   chooseDeveloperApp$,
@@ -24,6 +23,7 @@ import {
   developerGuide$,
   developerTarget$,
   promptCopied$,
+  promptDeveloperComputer$,
   selectedTask$,
   selectTask$,
   type DeveloperApp,
@@ -38,7 +38,6 @@ import { stepSurface } from "./onboarding-step-parts.tsx";
 
 const taskExamples = {
   computer: ["disk", "build", "activity"],
-  session: ["session"],
   github: ["reviews", "checks"],
   slack: ["mentions", "actions"],
   vercel: ["deploy", "previewBuild"],
@@ -166,7 +165,6 @@ function PromptStep({
 }) {
   const { t } = useTranslation();
   const client = useClientName();
-  const { session } = useGet(developerTarget$);
   const task = useGet(selectedTask$);
   const select = useSet(selectTask$);
   const copied = useGet(promptCopied$);
@@ -176,71 +174,57 @@ function PromptStep({
     options.find((option) => {
       return option === task;
     }) ?? options[0]!;
-  const values = {
-    name,
-    session: session?.name ?? "",
-    folder: session?.folder ?? "",
-    agent: session ? agentNames[session.agent] : "",
-  };
-  const group =
-    kind === "session" || kind === "computer" ? kind : ("app" as const);
+  const values = { name };
+  const group = kind === "computer" ? "computer" : ("app" as const);
   return (
     <GuideLayout
       title={t(
         ($) => {
           return $.onboarding.developer.prompt[group];
         },
-        { name: kind === "session" ? values.session : name, client },
+        { name, client },
       )}
       hint={t(
         ($) => {
-          return group === "session"
-            ? $.onboarding.developer.prompt.sessionHint
-            : group === "computer"
-              ? $.onboarding.developer.prompt.computerHint
-              : $.onboarding.developer.prompt.appHint;
+          return group === "computer"
+            ? $.onboarding.developer.prompt.computerHint
+            : $.onboarding.developer.prompt.appHint;
         },
         { client },
       )}
       illustration={<TaskScene />}
       primary={{
         label: t(($) => {
-          return group === "session"
-            ? $.onboarding.developer.prompt.openSession
-            : group === "computer"
-              ? $.onboarding.developer.computer.open
-              : $.onboarding.developer.prompt.openOkou;
+          return group === "computer"
+            ? $.onboarding.developer.computer.open
+            : $.onboarding.developer.prompt.openOkou;
         }),
         disabled: !copied,
         finish: group === "app" ? "home" : "panel",
       }}
     >
-      {kind !== "session" && (
-        <Tabs value={active} onValueChange={select} className="mb-4 min-w-0">
-          <TabsList
-            className="h-auto w-full flex-wrap"
-            aria-label={t(($) => {
-              return $.onboarding.developer.prompt.choose;
-            })}
-          >
-            {options.map((key) => {
-              return (
-                key !== "session" && (
-                  <TabsTrigger
-                    key={key}
-                    value={key}
-                    className="h-auto min-h-8 grow px-2 sm:px-3"
-                  >
-                    {t(($) => {
-                      return $.onboarding.developer.labels[key];
-                    })}
-                  </TabsTrigger>
-                )
-              );
-            })}
-          </TabsList>
-        </Tabs>
-      )}
+      <Tabs value={active} onValueChange={select} className="mb-4 min-w-0">
+        <TabsList
+          className="h-auto w-full flex-wrap"
+          aria-label={t(($) => {
+            return $.onboarding.developer.prompt.choose;
+          })}
+        >
+          {options.map((key) => {
+            return (
+              <TabsTrigger
+                key={key}
+                value={key}
+                className="h-auto min-h-8 grow px-2 sm:px-3"
+              >
+                {t(($) => {
+                  return $.onboarding.developer.labels[key];
+                })}
+              </TabsTrigger>
+            );
+          })}
+        </TabsList>
+      </Tabs>
       <PromptCard
         prompt={t(($) => {
           return $.onboarding.developer.questions[active];
@@ -254,13 +238,9 @@ function PromptStep({
 }
 
 export function DeveloperPromptStep() {
-  const { computer, session } = useGet(developerTarget$);
-  return (
-    <PromptStep
-      kind={session ? "session" : "computer"}
-      name={computer?.name ?? ""}
-    />
-  );
+  const computer = useLastLoadable(promptDeveloperComputer$);
+  const name = computer.state === "hasData" ? (computer.data?.name ?? "") : "";
+  return <PromptStep kind="computer" name={name} />;
 }
 
 function ConnectApp({

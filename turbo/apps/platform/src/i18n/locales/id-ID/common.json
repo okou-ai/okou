@@ -4564,7 +4564,6 @@
       },
       "agentHints": {
         "apps": "Siapkan Okou MCP di tempat Anda menggunakan {{client}}. Lalu {{client}} dapat bekerja dengan aplikasi Anda.",
-        "phone": "Siapkan Okou MCP di tempat Anda menggunakan {{client}}. Lalu {{client}} dapat memeriksa sesi agen lain.",
         "remote": "Siapkan Okou MCP di tempat Anda menggunakan {{client}}. Lalu {{client}} dapat bekerja di komputer lain."
       },
       "agentQuestion": "Agen coding mana yang Anda gunakan?",
@@ -4578,8 +4577,7 @@
         "disk": "{{name}} memiliki 186 GB kosong dari 512 GB.",
         "mentions": "Alex meminta Anda mengonfirmasi tanggal rilis di #engineering. Tim menargetkan hari Kamis.",
         "previewBuild": "Pratinjau fix/login sudah siap. Ketiga pemeriksaan lulus.",
-        "reviews": "Dua pull request perlu Anda tinjau. Semua pemeriksaan #142 lulus. Tes #145 masih berjalan.",
-        "session": "{{agent}} menyelesaikan perubahan terakhir dan menunggu izin untuk menjalankan tes. ({{name}} · {{session}})"
+        "reviews": "Dua pull request perlu Anda tinjau. Semua pemeriksaan #142 lulus. Tes #145 masih berjalan."
       },
       "app": {
         "connect": "Hubungkan {{app}} ke Okou?",
@@ -4597,12 +4595,12 @@
         "t3": "T3 Code"
       },
       "cloud": {
+        "antigravityName": "Antigravity",
         "claude": "Claude Pro atau Max",
         "codex": "ChatGPT Plus, Pro, atau Business",
         "cpu": "4 vCPU",
         "credits": "1.000 kredit pertama gratis dari kami!",
         "gemini": "Google AI Pro atau Ultra",
-        "geminiName": "Gemini",
         "hint": "Agen Anda tetap bekerja di cloud meski laptop ditutup.",
         "limits": "Tugas dihitung dalam batas paket yang Anda gunakan.",
         "memory": "RAM 8 GB",
@@ -4610,8 +4608,8 @@
         "or": "atau",
         "plans": "Gunakan langganan AI Anda",
         "sandboxes": "Dapat dibagi menjadi 2 sandbox",
-        "signedIn": "Sudah masuk",
         "signIn": "Masuk",
+        "signedIn": "Sudah masuk",
         "title": "Dapatkan komputer cloud gratis"
       },
       "computer": {
@@ -4619,12 +4617,8 @@
         "choose": "Komputer mana yang ingin Anda kontrol?",
         "chooseAgentHint": "Pilih komputer yang ingin digunakan {{client}}.",
         "chooseHint": "Pilih komputer untuk dibuka di Okou.",
-        "choosePhone": "Di mana agen Anda berjalan?",
-        "choosePhoneHint": "Pilih komputer untuk melihat sesinya.",
         "connect": "Hubungkan komputer lain",
         "connectHint": "Siapkan Okou di komputer yang ingin Anda akses. Halaman ini boleh tetap terbuka.",
-        "connectPhone": "Hubungkan komputer tempat agen Anda berjalan",
-        "connectPhoneHint": "Instal Okou di komputer itu agar Anda dapat memantau sesinya.",
         "encrypted": "Semua lalu lintas antarperangkat Anda dienkripsi.",
         "installLinux": "Jalankan di Terminal komputer itu, lalu masuk ke workspace ini.",
         "installMac": "Instal Okou Desktop di Mac itu, lalu masuk ke workspace ini.",
@@ -4633,13 +4627,9 @@
         "ready": "{{name}} siap",
         "readyAgentHint": "Dapatkan prompt untuk {{client}} atau tambahkan komputer lain.",
         "readyHint": "Buka di Okou atau tambahkan komputer lain.",
-        "readyPhoneHint": "Lihat sesinya atau tambahkan komputer lain.",
-        "sessions": "Lihat sesi",
         "started": "Unduhan dimulai",
         "system": "Jenis komputer apa yang ingin Anda kontrol?",
-        "systemPhone": "Di mana agen Anda berjalan?",
         "unknown": "Status tidak diketahui",
-        "update": "Perbarui Okou di komputer ini untuk melihat agen.",
         "waitingLinux": "Menunggu komputer Anda online. Buka tautan masuk di Terminal.",
         "waitingMac": "Menunggu Mac Anda online. Biarkan aplikasi tetap terbuka."
       },
@@ -4648,7 +4638,7 @@
       "copyUrl": "Salin URL server",
       "cursorLabel": "Salin konfigurasi",
       "developer": "Builder",
-      "developerHint": "Gunakan agen pemrograman dengan komputer dan aplikasi lain.",
+      "developerHint": "Pekerjaan AI saya sehari-hari mencakup meminta AI menulis kode.",
       "getPrompt": "Dapatkan prompt",
       "instructions": {
         "claude": "Jalankan di terminal, lalu buka /mcp di Claude Code dan masuk ke Okou.",
@@ -4670,8 +4660,6 @@
       },
       "mcp": "Okou MCP",
       "next": "Berikutnya",
-      "phone": "Periksa agen saya",
-      "phoneHint": "Pantau sesi dari ponsel atau tanyakan kabar terbaru ke agen lain.",
       "prompt": {
         "app": "Coba {{name}} di {{client}}",
         "appHint": "Salin prompt ini ke {{client}}. Ganti tugas untuk mencoba pertanyaan lain.",
@@ -4680,11 +4668,8 @@
         "computerHint": "Salin prompt ini ke {{client}}. Contoh ini hanya membaca informasi dari komputer.",
         "for": "Prompt untuk {{client}}",
         "openOkou": "Buka Okou",
-        "openSession": "Periksa agen ini di Okou",
         "paste": "Tempelkan prompt ke {{client}} saat Anda siap.",
-        "reply": "Contoh jawaban dari {{client}}",
-        "session": "Periksa “{{name}}”",
-        "sessionHint": "Salin prompt ini ke {{client}}. Sesi akan diperiksa tanpa terganggu."
+        "reply": "Contoh jawaban dari {{client}}"
       },
       "questions": {
         "actions": "Gunakan Okou MCP untuk menemukan tugas saya yang belum selesai di #engineering di Slack. Jangan ubah apa pun atau kirim pesan.",
@@ -4695,49 +4680,32 @@
         "disk": "Gunakan Okou MCP untuk memeriksa sisa ruang disk di {{name}}. Jangan ubah apa pun atau kirim pesan.",
         "mentions": "Gunakan Okou MCP untuk merangkum sebutan saya di Slack hari ini dan menandai yang perlu dibalas. Jangan ubah apa pun atau kirim pesan.",
         "previewBuild": "Gunakan Okou MCP untuk memeriksa pratinjau Vercel untuk branch fix/login. Jangan ubah apa pun atau kirim pesan.",
-        "reviews": "Gunakan Okou MCP untuk mencantumkan pull request GitHub yang menunggu tinjauan saya beserta status pemeriksaannya. Jangan ubah apa pun atau kirim pesan.",
-        "session": "Gunakan Okou MCP untuk memeriksa sesi {{agent}} “{{session}}” di {{folder}} pada {{name}}. Ringkas progresnya dan beri tahu jika perlu masukan saya. Jangan ubah apa pun atau kirim pesan."
+        "reviews": "Gunakan Okou MCP untuk mencantumkan pull request GitHub yang menunggu tinjauan saya beserta status pemeriksaannya. Jangan ubah apa pun atau kirim pesan."
       },
       "remote": "Mengontrol komputer lain",
       "remoteHint": "Buka desktop atau terminalnya sendiri, atau minta agen coding mengerjakannya.",
       "roleHint": "Pilih langkah awal. Nanti Anda bisa mencoba keduanya.",
       "roleTitle": "Bagaimana Anda akan memakai Okou?",
       "serverUrl": "URL server",
-      "session": {
-        "agentHint": "Pilih sesi di {{name}} untuk diperiksa {{client}}.",
-        "empty": "Belum ada sesi",
-        "emptyHint": "Hanya sesi yang dimulai lewat Okou yang muncul di sini. Sesi dari tempat lain tetap terpisah.",
-        "failed": "Sesi di komputer ini tidak dapat dimuat.",
-        "first": "Mulai sesi pertama Anda",
-        "firstHint": "Pilih agen coding dan folder proyek di {{name}}. Anda dapat memantau sesi dari mana saja.",
-        "format": "Awali dengan huruf kecil. Gunakan huruf kecil, angka, - atau _.",
-        "hint": "Pilih sesi untuk dibuka di Okou.",
-        "install": "Instal agen coding di {{name}} untuk memulai.",
-        "open": "Buka sesi ini",
-        "optional": "Pilih folder terlebih dahulu",
-        "start": "Mulai sesi agen",
-        "taken": "Nama sesi ini sudah digunakan.",
-        "title": "Sesi mana yang ingin Anda periksa?"
-      },
       "skip": "Lewati",
       "tasks": {
         "github": "Temukan pull request yang perlu Anda tinjau.",
         "slack": "Ikuti sebutan dan keputusan tim terbaru.",
         "vercel": "Periksa deployment pratinjau atau produksi."
       },
+      "theme": {
+        "hint": "Pilih mode terang atau gelap serta palet warna untuk Okou dan terminal webnya. Anda dapat mengubahnya kapan saja di Pengaturan.",
+        "title": "Pilih tema ruang kerja Anda"
+      },
       "title": "Apa yang ingin Anda lakukan lebih dulu?",
       "who": {
-        "phone": "Siapa yang akan memeriksa agen Anda?",
-        "phoneAgent": "Minta agen coding saya memeriksa",
-        "phoneHint": "Pantau sesi sendiri atau dapatkan kabar terbaru di agen coding Anda.",
-        "phoneSelf": "Saya akan memeriksa dari ponsel",
         "remote": "Siapa yang akan mengontrol komputer?",
         "remoteAgent": "Biarkan agen coding saya mengontrolnya",
         "remoteHint": "Bekerja langsung di Okou atau kirim instruksi dari agen coding Anda.",
         "remoteSelf": "Saya akan mengontrolnya sendiri"
       },
       "work": "Pekerjaan",
-      "workHint": "Lakukan riset, tulis dokumen, dan kelola pekerjaan dengan aplikasi Anda."
+      "workHint": "Sebagian besar pekerjaan AI saya tidak melibatkan penulisan kode."
     },
     "documentTitles": {
       "make": "Selamat datang di {{brandName}}"

@@ -1,6 +1,4 @@
-import { command, computed, state } from "ccstate";
-import { delay } from "signal-timers";
-import { detach, Reason } from "../utils.ts";
+import { command, computed } from "ccstate";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import {
@@ -13,13 +11,6 @@ import { createDevicePresenceScope } from "../computer-presence.ts";
 import { ownedLiveDevices$ } from "../remote-device-directory.ts";
 import { createRemoteHostDetail } from "../remote-devices.ts";
 import { computers$ } from "../computer-signals.ts";
-import {
-  catalogComputers$,
-  catalogRows,
-  refreshLocalAgents$,
-  verifyCatalog$,
-} from "../agent-catalog.ts";
-import { agentLauncher } from "../agent-launcher.ts";
 import { panelParams } from "../chat-page/panel-location.ts";
 import { isFreeBillingPlan$ } from "../okou-page/billing.ts";
 import { personalAccountGroups } from "../okou-page/personal-accounts.ts";
@@ -30,6 +21,10 @@ import {
   connectorCatalogItemsForSlugs,
   withBuiltinConnectorDefaults,
 } from "../external/connectors.ts";
+
+export function isBuilderFlowParam(flow: string | null | undefined): boolean {
+  return flow === "builder" || flow === "developer";
+}
 
 export const developerTasksEnabled$ = computed(async (get) => {
   if (window.okouDesktop) {
@@ -88,21 +83,9 @@ export const connectDeveloperPlan$ = command(
   },
 );
 
-const guidePresence = createDevicePresenceScope();
 // An unreachable presence service must not hold the list back for good.
-const presenceWaitMs = 5000;
-const presenceOverdue$ = state(false);
-const limitPresenceWait$ = command(
-  async ({ set }, signal: AbortSignal): Promise<void> => {
-    set(presenceOverdue$, false);
-    await delay(presenceWaitMs, { signal });
-    signal.throwIfAborted();
-    set(presenceOverdue$, true);
-  },
-);
-export const developerPresenceSettled$ = computed((get) => {
-  return get(guidePresence.settled$) || get(presenceOverdue$);
-});
+const guidePresence = createDevicePresenceScope({ settleTimeoutMs: 5000 });
+export const developerPresenceSettled$ = guidePresence.settled$;
 
 const readable$ = computed(() => {
   return Promise.resolve(true);
@@ -160,32 +143,31 @@ export const clientCommands = {
 } as const;
 export const developerClients = ["codex", "claude", "cursor", "t3"] as const;
 export type DeveloperClient = (typeof developerClients)[number];
-type DeveloperGoal = "remote" | "phone" | "apps";
+type DeveloperGoal = "remote" | "apps";
 export type DeveloperStage =
-  "cloud" | "goals" | "who" | "mcp" | "device" | "sessions" | "prompt" | "apps";
+  | "cloud"
+  | "theme"
+  | "goals"
+  | "who"
+  | "mcp"
+  | "device"
+  | "prompt"
+  | "apps";
 
-// Free members see the cloud computer first. Everyone else starts with a task.
-const start$ = state<"cloud" | "goals">("goals");
-
-interface DeveloperTarget {
-  readonly computer: { readonly id: string; readonly name: string } | null;
-  readonly session: {
-    readonly name: string;
-    readonly folder: string;
-    readonly agent: AgentSession["agent"];
-  } | null;
-  readonly app: DeveloperApp | null;
-}
-type AgentSession = ReturnType<typeof catalogRows>[number];
-const noTarget: DeveloperTarget = Object.freeze({
-  computer: null,
-  session: null,
-  app: null,
-});
-const target$ = state<DeveloperTarget>(noTarget);
-export const developerTarget$ = computed((get) => {
-  return get(target$);
-});
+const GUIDE_PARAMS = [
+  "devCloud",
+  "devGoal",
+  "devMode",
+  "devStage",
+  "devTool",
+  "devComputer",
+  "devApp",
+  "devTask",
+  "devCopied",
+  "devOs",
+  "devWait",
+  "devAdd",
+] as const;
 
 function pick<T extends string>(value: string | null, options: readonly T[]) {
   return options.find((option) => {
@@ -193,13 +175,27 @@ function pick<T extends string>(value: string | null, options: readonly T[]) {
   });
 }
 
-/** A later step needs the choice made before it, which a reload forgets. */
+// Free members see the cloud computer first; paid members start on theme.
+const developerStart$ = computed((get): "cloud" | "theme" => {
+  return get(searchParams$).get("devCloud") === "1" ? "cloud" : "theme";
+});
+
+// All Builder onboarding selections live in URL searchParams so reloads and
+// OAuth round-trips keep the user's place with zero in-memory state().
+export const developerTarget$ = computed((get) => {
+  const params = get(searchParams$);
+  const computerId = params.get("devComputer") || null;
+  const app = pick(params.get("devApp"), developerApps) ?? null;
+  return { computerId, app } as const;
+});
+
+/** A later step requires the URL choice made before it. */
 function reachableStage(
   requested: DeveloperStage,
   goal: DeveloperGoal | null,
-  target: DeveloperTarget,
+  computerId: string | null,
 ): DeveloperStage {
-  if (requested === "cloud" || requested === "goals") {
+  if (requested === "cloud" || requested === "theme" || requested === "goals") {
     return requested;
   }
   if (!goal) {
@@ -211,37 +207,33 @@ function reachableStage(
   if (requested === "apps") {
     return "who";
   }
-  const late = requested === "sessions" || requested === "prompt";
-  if (late && !target.computer) {
+  if (requested === "prompt" && !computerId) {
     return "device";
   }
-  if (requested === "sessions" && goal === "remote") {
-    return "device";
-  }
-  return requested === "prompt" && goal === "phone" && !target.session
-    ? "sessions"
-    : requested;
+  return requested;
 }
 
-// Only navigation choices go in the URL. Computers, sessions and accounts are
-// read again on entry, and no copy action proves a successful connection.
 export const developerGuide$ = computed((get) => {
   const params = get(searchParams$);
-  const goal = pick(params.get("devGoal"), ["remote", "phone", "apps"]) ?? null;
+  const goal = pick(params.get("devGoal"), ["remote", "apps"]) ?? null;
   const client = pick(params.get("devTool"), developerClients) ?? "codex";
   const self = goal !== "apps" && params.get("devMode") === "self";
   const requested =
     pick<DeveloperStage>(params.get("devStage"), [
       "cloud",
+      "theme",
       "goals",
       "who",
       "mcp",
       "device",
-      "sessions",
       "prompt",
       "apps",
-    ]) ?? get(start$);
-  const stage = reachableStage(requested, goal, get(target$));
+    ]) ?? get(developerStart$);
+  const stage = reachableStage(
+    requested,
+    goal,
+    get(developerTarget$).computerId,
+  );
   return { goal, client, self, stage } as const;
 });
 
@@ -259,42 +251,50 @@ export const selectDeveloperClient$ = command(
  */
 export const developerProgress$ = computed((get) => {
   const { stage, goal, self } = get(developerGuide$);
-  // Opening an agent yourself needs no MCP connection and no prompt.
+  // Opening a computer yourself needs no MCP connection and no prompt.
   const path: Readonly<Record<DeveloperGoal, readonly DeveloperStage[]>> = {
     remote: self ? ["who", "device"] : ["who", "mcp", "device", "prompt"],
-    phone: self
-      ? ["who", "device", "sessions"]
-      : ["who", "mcp", "device", "sessions", "prompt"],
     apps: ["mcp", "apps", "prompt"],
   };
   const steps: readonly DeveloperStage[] = [
-    ...(get(start$) === "cloud" || stage === "cloud"
+    ...(get(developerStart$) === "cloud" || stage === "cloud"
       ? (["cloud"] as const)
       : []),
+    "theme",
     "goals",
-    ...path[goal ?? "phone"],
+    ...path[goal ?? "remote"],
   ];
-  // An app's prompt stays on the app stage, so the URL never names it.
-  const current = stage === "apps" && get(target$).app ? "prompt" : stage;
+  // An app's prompt stays on the app stage, keyed by devApp in the URL.
+  const current =
+    stage === "apps" && get(developerTarget$).app ? "prompt" : stage;
   return { current: steps.indexOf(current) + 2, total: steps.length + 1 };
 });
 
-type Role = "source_first" | "developer";
-const pendingRole$ = state<Role | null>(null);
+type Role = "source_first" | "builder";
 
-export const onboardingRole$ = computed((get) => {
-  return get(pendingRole$);
+export const onboardingRole$ = computed((get): Role | null => {
+  const role = get(searchParams$).get("devRole");
+  if (role === "source_first") {
+    return "source_first";
+  }
+  if (isBuilderFlowParam(role)) {
+    return "builder";
+  }
+  return null;
 });
 
-export const pickOnboardingRole$ = command(({ set }, role: Role) => {
-  set(pendingRole$, role);
+export const pickOnboardingRole$ = command(({ get, set }, role: Role) => {
+  const params = new URLSearchParams(get(searchParams$));
+  params.set("devRole", role);
+  set(replaceSearchParams$, params);
 });
 
 export const selectOnboardingRole$ = command(
   ({ get, set }, role: Role | "choose") => {
     const params = new URLSearchParams(get(searchParams$));
     params.set("flow", role);
-    for (const key of ["devGoal", "devMode", "devStage", "devTool"]) {
+    params.delete("devRole");
+    for (const key of GUIDE_PARAMS) {
       params.delete(key);
     }
     set(detachedNavigateTo$, ROUTES.onboarding, { searchParams: params });
@@ -310,16 +310,24 @@ interface GuideStep {
 export const navigateDeveloperGuide$ = command(
   ({ get, set }, { stage, goal, self }: GuideStep) => {
     const params = new URLSearchParams(get(searchParams$));
-    params.set("flow", "developer");
+    params.set("flow", "builder");
     params.set("devStage", stage);
-    if (stage === "cloud" || stage === "goals") {
+    params.delete("devRole");
+    params.delete("devTask");
+    params.delete("devCopied");
+    params.delete("devAdd");
+    params.delete("devWait");
+    if (stage === "cloud" || stage === "theme" || stage === "goals") {
       params.delete("devGoal");
       params.delete("devMode");
+      params.delete("devComputer");
+      params.delete("devApp");
     }
     if (goal) {
       params.set("devGoal", goal);
       params.delete("devMode");
-      set(target$, noTarget);
+      params.delete("devComputer");
+      params.delete("devApp");
     }
     if (self !== undefined) {
       params.set("devMode", self ? "self" : "agent");
@@ -336,8 +344,11 @@ const previousStage$ = computed((get): DeveloperStage | null => {
     case "cloud": {
       return null;
     }
+    case "theme": {
+      return get(developerStart$) === "cloud" ? "cloud" : null;
+    }
     case "goals": {
-      return get(start$) === "cloud" ? "cloud" : null;
+      return "theme";
     }
     case "who": {
       return "goals";
@@ -348,55 +359,18 @@ const previousStage$ = computed((get): DeveloperStage | null => {
     case "device": {
       return self ? "who" : "mcp";
     }
-    case "sessions": {
-      return "device";
-    }
     case "prompt": {
-      return goal === "phone" ? "sessions" : "device";
+      return "device";
     }
     case "apps": {
       return "mcp";
     }
   }
 });
-export const developerBack$ = computed((get) => {
-  return get(developerGuide$).stage !== "cloud";
-});
-export const goBackInDeveloperGuide$ = command(({ get, set }) => {
-  if (get(target$).app) {
-    set(chooseDeveloperApp$, null);
-    return;
-  }
-  if (get(knownComputers$)) {
-    set(addDeveloperComputer$, null);
-    return;
-  }
-  const stage = get(previousStage$);
-  if (stage) {
-    set(navigateDeveloperGuide$, { stage });
-  } else {
-    set(selectOnboardingRole$, "choose");
-  }
-});
 
-/** Waiting only makes sense once the installer or command was picked up. */
-const installStarted$ = state(false);
-export const developerInstallStarted$ = computed((get) => {
-  return get(installStarted$);
+export const developerBack$ = computed(() => {
+  return true;
 });
-export const startDeveloperInstall$ = command(({ set }) => {
-  set(installStarted$, true);
-});
-const system$ = state<"mac" | "linux">("mac");
-export const developerSystem$ = computed((get) => {
-  return get(system$);
-});
-export const selectDeveloperSystem$ = command(
-  ({ set }, system: "mac" | "linux") => {
-    set(system$, system);
-    set(installStarted$, false);
-  },
-);
 
 function onlineIds(rows: readonly DeveloperComputer[]) {
   return rows
@@ -409,13 +383,28 @@ function onlineIds(rows: readonly DeveloperComputer[]) {
 }
 
 // The computers that were already online when the member chose to add one.
-const knownComputers$ = state<readonly string[] | null>(null);
+const knownComputers$ = computed((get): readonly string[] | null => {
+  const params = get(searchParams$);
+  if (!params.has("devAdd")) {
+    return null;
+  }
+  const raw = params.get("devAdd");
+  return raw ? raw.split(",").filter(Boolean) : [];
+});
+
 export const addDeveloperComputer$ = command(
-  ({ set }, rows: readonly DeveloperComputer[] | null) => {
-    set(installStarted$, false);
-    set(knownComputers$, rows && onlineIds(rows));
+  ({ get, set }, rows: readonly DeveloperComputer[] | null) => {
+    const params = new URLSearchParams(get(searchParams$));
+    params.delete("devWait");
+    if (rows) {
+      params.set("devAdd", onlineIds(rows).join(","));
+    } else {
+      params.delete("devAdd");
+    }
+    set(replaceSearchParams$, params);
   },
 );
+
 /** Setup shows for a first computer, or for another until it comes online. */
 export const addingDeveloperComputer$ = computed(async (get) => {
   const known = get(knownComputers$);
@@ -429,23 +418,59 @@ export const addingDeveloperComputer$ = computed(async (get) => {
   );
 });
 
+export const goBackInDeveloperGuide$ = command(({ get, set }) => {
+  if (get(developerTarget$).app) {
+    set(chooseDeveloperApp$, null);
+    return;
+  }
+  if (get(knownComputers$) !== null) {
+    set(addDeveloperComputer$, null);
+    return;
+  }
+  const stage = get(previousStage$);
+  if (stage) {
+    set(navigateDeveloperGuide$, { stage });
+  } else {
+    set(selectOnboardingRole$, "choose");
+  }
+});
+
+/** Waiting only makes sense once the installer or command was picked up. */
+export const developerInstallStarted$ = computed((get) => {
+  return get(searchParams$).get("devWait") === "1";
+});
+export const startDeveloperInstall$ = command(({ get, set }) => {
+  const params = new URLSearchParams(get(searchParams$));
+  params.set("devWait", "1");
+  set(replaceSearchParams$, params);
+});
+export const developerSystem$ = computed((get): "mac" | "linux" => {
+  return get(searchParams$).get("devOs") === "linux" ? "linux" : "mac";
+});
+export const selectDeveloperSystem$ = command(
+  ({ get, set }, system: "mac" | "linux") => {
+    const params = new URLSearchParams(get(searchParams$));
+    params.set("devOs", system);
+    params.delete("devWait");
+    set(replaceSearchParams$, params);
+  },
+);
+
 export const selectDeveloperComputer$ = command(
-  ({ set }, computer: Pick<DeveloperComputer, "id" | "name">) => {
-    set(knownComputers$, null);
-    set(target$, {
-      ...noTarget,
-      computer: { id: computer.id, name: computer.name },
-    });
+  ({ get, set }, computer: Pick<DeveloperComputer, "id">) => {
+    const params = new URLSearchParams(get(searchParams$));
+    params.delete("devAdd");
+    params.delete("devWait");
+    params.set("devComputer", computer.id);
+    set(replaceSearchParams$, params);
   },
 );
 
 export const continueWithDeveloperComputer$ = command(
   ({ get, set }, computer: DeveloperComputer) => {
-    const { goal, self } = get(developerGuide$);
+    const { self } = get(developerGuide$);
     set(selectDeveloperComputer$, computer);
-    if (goal === "phone") {
-      set(navigateDeveloperGuide$, { stage: "sessions" });
-    } else if (!self) {
+    if (!self) {
       set(navigateDeveloperGuide$, { stage: "prompt" });
     }
   },
@@ -453,157 +478,70 @@ export const continueWithDeveloperComputer$ = command(
 
 /** The chosen computer, or the only one that can be opened right now. */
 export const selectedDeveloperComputer$ = computed(async (get) => {
-  const { computer } = get(target$);
-  const phone = get(developerGuide$).goal === "phone";
+  const { computerId } = get(developerTarget$);
   const ready = (await get(developerComputers$)).filter((row) => {
-    return (
-      row.online === true &&
-      (!phone ||
-        (row.connection.supportsAgent && row.connection.supportsTerminal))
-    );
+    return row.online === true;
   });
   return (
     ready.find((row) => {
-      return row.id === computer?.id;
+      return row.id === computerId;
     }) ?? (ready.length === 1 ? ready[0] : undefined)
   );
 });
 
-/** Live sessions on the chosen computer, from the App's own agent catalog. */
-export const developerSessions$ = computed((get) => {
-  const { computer } = get(target$);
-  const host = get(catalogComputers$).find((item) => {
-    return item.id === computer?.id;
-  });
-  if (!host) {
-    return { status: "subscribing" as const, rows: [] };
+/** Resolves the selected computer's display name from live devices (URL keeps only its UUID). */
+export const promptDeveloperComputer$ = computed(async (get) => {
+  const { computerId } = get(developerTarget$);
+  if (!computerId) {
+    return undefined;
   }
-  return typeof host.reading === "string"
-    ? { status: host.reading, rows: [] }
-    : { status: "ready" as const, rows: catalogRows(host) };
-});
-
-export const retryDeveloperSessions$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const { computer } = get(target$);
-    if (computer && get(developerSessions$).status === "verify") {
-      await set(verifyCatalog$, computer.id, signal);
-    } else {
-      set(refreshLocalAgents$);
-    }
-  },
-);
-
-const startedSession$ = state<string | null>(null);
-const startedInGuide$ = command(({ set }, name: string) => {
-  set(startedSession$, name);
-});
-
-const typedName$ = state("");
-export const typedSessionName$ = computed((get) => {
-  return get(typedName$);
-});
-export const typeSessionName$ = command(({ set }, name: string) => {
-  set(typedName$, name);
-});
-/** The folder names the session unless the member types another name. */
-export const newSessionName$ = computed((get) => {
-  const typed = get(typedName$).trim();
-  const taken = get(agentLauncher.view$).sessions.some((session) => {
-    return session.name === typed;
-  });
-  const valid =
-    /^(?!t[1-9][0-9bcdfghjkmnpqrstvwxyz]*$)[a-z][a-z0-9_-]{0,31}$/u.test(typed);
-  return {
-    name: typed || get(agentLauncher.defaultName$),
-    error: !typed || (valid && !taken) ? null : taken ? "taken" : "format",
-  } as const;
-});
-
-/** A session started here is chosen as soon as the computer lists it. */
-export const selectedDeveloperSession$ = computed((get) => {
-  const name = get(startedSession$) ?? get(target$).session?.name;
-  return get(developerSessions$).rows.find((row) => {
-    return row.name === name;
+  const owned = await get(ownedComputers$);
+  return owned.find((row) => {
+    return row.id === computerId;
   });
 });
-
-export const selectDeveloperSession$ = command(
-  ({ get, set }, row: AgentSession) => {
-    set(startedSession$, null);
-    set(target$, {
-      ...get(target$),
-      session: {
-        name: row.name,
-        folder: row.folderLabel,
-        agent: row.agent,
-      },
-    });
-  },
-);
-
-export const continueWithDeveloperSession$ = command(
-  ({ get, set }, row: AgentSession) => {
-    set(selectDeveloperSession$, row);
-    if (!get(developerGuide$).self) {
-      set(navigateDeveloperGuide$, { stage: "prompt" });
-    }
-  },
-);
-
-export const createDeveloperSession$ = command(
-  ({ get, set }, signal: AbortSignal) => {
-    const { computer } = get(target$);
-    if (computer) {
-      set(typedName$, "");
-      set(agentLauncher.show$, true);
-      set(
-        agentLauncher.pick$,
-        { ...computer, opened$: startedInGuide$ },
-        signal,
-      );
-    }
-  },
-);
 
 export const chooseDeveloperApp$ = command(
-  ({ set }, app: DeveloperApp | null) => {
-    set(task$, null);
-    set(copied$, false);
-    set(target$, { ...noTarget, app });
+  ({ get, set }, app: DeveloperApp | null) => {
+    const params = new URLSearchParams(get(searchParams$));
+    params.delete("devTask");
+    params.delete("devCopied");
+    if (app) {
+      params.set("devApp", app);
+    } else {
+      params.delete("devApp");
+    }
+    set(replaceSearchParams$, params);
   },
 );
 
-const task$ = state<string | null>(null);
 export const selectedTask$ = computed((get) => {
-  return get(task$);
+  return get(searchParams$).get("devTask");
 });
 // Continue waits for the prompt on screen, so a new task starts over.
-const copied$ = state(false);
 export const promptCopied$ = computed((get) => {
-  return get(copied$);
+  return get(searchParams$).get("devCopied") === "1";
 });
-export const selectTask$ = command(({ set }, value: string) => {
-  set(task$, value);
-  set(copied$, false);
+export const selectTask$ = command(({ get, set }, value: string) => {
+  const params = new URLSearchParams(get(searchParams$));
+  params.set("devTask", value);
+  params.delete("devCopied");
+  set(replaceSearchParams$, params);
 });
-export const markPromptCopied$ = command(({ set }) => {
-  set(copied$, true);
+export const markPromptCopied$ = command(({ get, set }) => {
+  const params = new URLSearchParams(get(searchParams$));
+  params.set("devCopied", "1");
+  set(replaceSearchParams$, params);
 });
 
 /** The panel Home opens beside the new chat, or none for an app task. */
 export const developerPanel$ = computed((get) => {
   const { goal } = get(developerGuide$);
-  const { computer, session } = get(target$);
-  if (goal === "apps" || !computer) {
+  const { computerId } = get(developerTarget$);
+  if (goal === "apps" || !computerId) {
     return null;
   }
-  const device = { type: "node", deviceId: computer.id } as const;
-  return panelParams(
-    goal === "phone" && session
-      ? { ...device, tool: "agent", agentSession: session.name }
-      : device,
-  );
+  return panelParams({ type: "node", deviceId: computerId });
 });
 
 export const enterDeveloperGuide$ = command(
@@ -612,20 +550,23 @@ export const enterDeveloperGuide$ = command(
     signal.throwIfAborted();
     const free = !hasOrg || (await get(isFreeBillingPlan$));
     signal.throwIfAborted();
-    set(start$, free ? "cloud" : "goals");
-    set(task$, null);
-    set(copied$, false);
-    set(addDeveloperComputer$, null);
-    set(startedSession$, null);
-    // Home shows the same dialog, so it must not stay open after this page.
-    set(agentLauncher.show$, false);
-    signal.addEventListener("abort", () => {
-      set(agentLauncher.show$, false);
-    });
+    const current = get(searchParams$);
+    const next = new URLSearchParams(current);
+    let changed = false;
+    if (free && next.get("devCloud") !== "1") {
+      next.set("devCloud", "1");
+      changed = true;
+    }
+    if (!next.has("devStage")) {
+      next.set("devStage", free ? "cloud" : "theme");
+      changed = true;
+    }
+    if (changed) {
+      set(replaceSearchParams$, next);
+    }
     const { stage } = get(developerGuide$);
-    if (stage === "device" || stage === "sessions") {
+    if (stage === "device") {
       set(guidePresence.start$, signal);
-      detach(set(limitPresenceWait$, signal), Reason.Daemon, "presence wait");
     }
   },
 );

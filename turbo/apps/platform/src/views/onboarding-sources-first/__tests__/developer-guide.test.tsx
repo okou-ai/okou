@@ -4,25 +4,20 @@ import {
   computerUseHostsContract,
   computerUseHostSchema,
 } from "@okouai/api-contracts/contracts/computer-use";
-import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
-import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import {
-  TestNode,
-  type TestStream,
-} from "@okouai/core/node-tunnel/__tests__/test-node";
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import { mockOnboardingDraft } from "../../../__tests__/mock-onboarding-draft.ts";
-import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
-import { now } from "../../../lib/time.ts";
+import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import {
   billingPlanCapabilities,
   defaultBillingStatus,
 } from "../../../mocks/handlers/api-billing.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { setPureBrowserIrohDialer$ } from "../../../signals/node-tunnel-transport.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
 import {
   findAction,
   queryAction,
@@ -36,14 +31,15 @@ import {
 const context = testContext();
 
 async function start(
-  path = "/onboarding?flow=developer",
+  path = "/onboarding?flow=builder",
   tier: "limited-free-1" | "pro" = "pro",
+  runtime = context,
 ) {
-  context.mocks.data.onboardingStatus({
+  runtime.mocks.data.onboardingStatus({
     needsOnboarding: true,
     onboardingComplete: false,
   });
-  context.mocks.api(billingStatusContract.get, ({ respond }) => {
+  runtime.mocks.api(billingStatusContract.get, ({ respond }) => {
     return respond(200, {
       ...defaultBillingStatus(),
       tier,
@@ -51,7 +47,7 @@ async function start(
     });
   });
   await setupPage({
-    context,
+    context: runtime,
     path,
     host: "app.okou.ai",
     featureSwitches: { [FeatureSwitchKey.DeveloperTaskOnboarding]: true },
@@ -60,17 +56,21 @@ async function start(
 
 const clientId = "test-user-123";
 
-function mockComputers(names: Readonly<Record<string, "online" | "offline">>) {
+function mockComputers(
+  names: Readonly<Record<string, "online" | "offline">>,
+  runtime = context,
+  presetIds?: Readonly<Record<string, string>>,
+) {
   const rows = Object.entries(names).map(([displayName, status]) => {
-    const id = crypto.randomUUID();
+    const id = presetIds?.[displayName] ?? crypto.randomUUID();
     const channelName = `computer-use-host:${clientId}:org:${id}:first`;
-    context.mocks.ably.setPresenceMembers(
+    runtime.mocks.ably.setPresenceMembers(
       channelName,
       status === "online" ? [clientId] : [],
     );
     return { id, displayName, status, presence: { channelName, clientId } };
   });
-  mockDeviceDirectory(context, () => {
+  mockDeviceDirectory(runtime, () => {
     return {
       devices: rows.map(({ id, displayName, presence }) => {
         return {
@@ -93,7 +93,7 @@ function mockComputers(names: Readonly<Record<string, "online" | "offline">>) {
       }),
     };
   });
-  context.mocks.api(computerUseHostsContract.get, ({ params, respond }) => {
+  runtime.mocks.api(computerUseHostsContract.get, ({ params, respond }) => {
     const row = rows.find((item) => {
       return item.id === params.hostId;
     });
@@ -116,180 +116,75 @@ function mockComputers(names: Readonly<Record<string, "online" | "offline">>) {
   return rows;
 }
 
-interface AgentSession {
-  readonly name: string;
-  readonly agent: string;
-  readonly cwd: string;
-  readonly state: string;
-  readonly resumable: boolean;
-}
-
-/** One computer that lists, installs and starts agent sessions. */
-function mockAgentHost(initial: {
-  readonly agents: readonly string[];
-  readonly sessions: readonly AgentSession[];
-}) {
-  const row = mockComputers({ "Studio Mac": "online" })[0]!;
-  const endpointId = "f".repeat(64);
-  const sessionId = crypto.randomUUID();
-  const ticketExp = Math.floor(now() / 1000) + 300;
-  const publishers = new Set<(event: unknown) => Promise<void>>();
-  let { agents, sessions } = initial;
-  const catalog = () => {
-    return { type: "agents", agents, sessions, canInstall: true };
-  };
-  context.mocks.browser.visibilityState("visible");
-  context.mocks.api(remoteDevicesContract.agentHosts, ({ query, respond }) => {
-    const reset = query.since === undefined;
-    return respond(200, {
-      reset,
-      throughSeq: 1,
-      more: false,
-      upserts: reset
-        ? [{ id: row.id, displayName: row.displayName, presence: row.presence }]
-        : [],
-      deletes: [],
-    });
-  });
-  context.mocks.api(nodeTunnelContract.connectV3, ({ body, respond }) => {
-    return respond(200, {
-      service: "control",
-      ticket: "ticket",
-      ticketExp,
-      target: {
-        nodeId: body.deviceId,
-        endpointId,
-        relayUrls: ["https://wnam.relay.okou.site"],
-        directAddrs: [],
-      },
-    });
-  });
-  context.mocks.api(nodeTunnelContract.authorizeStream, ({ respond }) => {
-    const id = crypto.randomUUID();
-    return respond(200, { id, ticket: `grant-${id}` });
-  });
-  async function serve(stream: TestStream) {
-    await stream.accept();
-    const body = stream.body();
-    const reader = body.readable.getReader();
-    const writer = body.writable.getWriter();
-    const publish = (event: unknown) => {
-      const payload = Buffer.from(JSON.stringify(event));
-      const size = Buffer.alloc(4);
-      size.writeUInt32BE(payload.length);
-      return writer.write(Buffer.concat([size, payload]));
-    };
-    publishers.add(publish);
-    for (;;) {
-      const { value } = await reader.read();
-      if (!value) {
-        publishers.delete(publish);
-        return;
-      }
-      const request = JSON.parse(Buffer.from(value).subarray(4).toString());
-      if (request.type === "list") {
-        await publish(catalog());
-      }
-      if (request.type === "install") {
-        agents = [...agents, request.agent];
-        await publish({ type: "installResult", success: true, agents });
-      }
-      if (request.type === "start") {
-        const { name, agent, cwd } = request;
-        sessions = [
-          ...sessions,
-          {
-            name,
-            agent,
-            cwd,
-            state: "idle",
-            resumable: true,
-          },
-        ];
-        await publish({
-          type: "snapshot",
-          id: crypto.randomUUID(),
-          name,
-          cols: 80,
-          rows: 24,
-        });
-        for (const send of publishers) {
-          await send(catalog());
-        }
-      }
-    }
-  }
-  context.store.set(setPureBrowserIrohDialer$, ({ target }) => {
-    const node = new TestNode({
-      control() {
-        return {
-          type: "welcome",
-          version: 3,
-          endpointId,
-          nodeId: target.nodeId,
-          kind: "desktop",
-          nodeVersion: "1.18.0",
-          streamGrants: true,
-          services: ["svc:control"],
-          limits: { maxStreams: 4 },
-          sessionId,
-          ticketExp,
-        };
-      },
-      open: serve,
-    });
-    return Promise.resolve({ link: node });
-  });
-  return row;
-}
-
-function session(name: string, state: string): AgentSession {
-  return {
-    name,
-    agent: "claude",
-    cwd: `~/Projects/${name}`,
-    state,
-    resumable: true,
-  };
-}
-
-test("the web role choice keeps Work on standard onboarding", async () => {
+test("the web role choice distinguishes coding vs non-coding and keeps Work on standard onboarding", async () => {
   await start("/onboarding");
   await expect(findAction("button", "Continue")).resolves.toBeDisabled();
+  expect(
+    screen.getByText("Most of my AI work doesn’t involve writing code."),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText("My everyday AI work includes having AI write code."),
+  ).toBeInTheDocument();
   click(await screen.findByText("Work"));
+  expect(new URLSearchParams(location.search).get("devRole")).toBe(
+    "source_first",
+  );
   click(await findAction("button", "Continue"));
   await expect(
     screen.findByRole("heading", { name: "What kind of work do you do?" }),
   ).resolves.toBeInTheDocument();
 });
 
-test("Builder replaces Developer and Back returns to the role choice", async () => {
+test("Builder opens the theme step first for paid workspaces and Back returns to the role choice", async () => {
   await start("/onboarding");
   click(await screen.findByText("Builder"));
+  expect(new URLSearchParams(location.search).get("devRole")).toBe("builder");
   click(await findAction("button", "Continue"));
-  await screen.findByText("What would you like to do first?");
+  await screen.findByRole("heading", { name: "Choose your workspace theme" });
+  expect(new URLSearchParams(location.search).get("flow")).toBe("builder");
   click(await findAction("button", "Back"));
   await expect(screen.findByText("Work")).resolves.toBeInTheDocument();
 });
 
-test("a free member sees the cloud computer first and can use the Okou model", async () => {
-  await start(undefined, "limited-free-1");
+test("a free member claims the cloud computer with Antigravity, customizes theme live, and sees two goals", async () => {
+  await start("/onboarding?flow=developer", "limited-free-1");
   await screen.findByRole("heading", {
     name: "Claim your free cloud computer",
   });
+  await screen.findByText("Antigravity");
+  expect(screen.queryByText("Gemini")).not.toBeInTheDocument();
   expect(queryAction("button", "Next")).not.toBeInTheDocument();
   expect(queryAction("button", "Skip")).not.toBeInTheDocument();
   click(await screen.findByText("Use Okou’s model on your cloud computer"));
-  await screen.findByText("What would you like to do first?");
+  await screen.findByRole("heading", { name: "Choose your workspace theme" });
+  click(await findAction("button", "Dark"));
+  await waitFor(() => {
+    expect(document.documentElement.dataset.theme).toBe("dark");
+  });
+  click(await findAction("button", "Golden hour"));
+  await waitFor(() => {
+    expect(document.documentElement.dataset.colorTheme).toBe("golden-hour");
+  });
+  click(await findAction("button", "Continue"));
+  await screen.findByRole("heading", {
+    name: "What would you like to do first?",
+  });
+  expect(screen.getByText("Control another computer")).toBeInTheDocument();
+  expect(
+    screen.getByText("Use my apps in a coding agent"),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("Check on my agents")).not.toBeInTheDocument();
   click(await findAction("button", "Skip"));
   await screen.findByRole("textbox", { name: "Message" });
   expect(location.pathname + location.search).toBe("/");
 });
 
-test("a coding agent gets a prompt for the only computer that is online", async () => {
-  mockComputers({ "Studio Mac": "online", "Old laptop": "offline" });
+test("a coding agent gets a prompt for the only online computer and survives a full reload via URL params", async () => {
+  const rows = mockComputers({ "Studio Mac": "online", "Old laptop": "offline" });
   const clipboard = context.mocks.browser.clipboardWriteText();
   await start();
+  await screen.findByRole("heading", { name: "Choose your workspace theme" });
+  click(await findAction("button", "Continue"));
   click(await screen.findByText("Control another computer"));
   click(await screen.findByText("Let my coding agent control it"));
   click(await findAction("tab", "Claude Code"));
@@ -321,6 +216,20 @@ test("a coding agent gets a prompt for the only computer that is online", async 
   expect(clipboard.writes.at(-1)).toContain("Studio Mac");
   expect(location.search).not.toContain("Studio");
   await expect(findAction("button", "Open this device")).resolves.toBeEnabled();
+
+  // Reloading preserves the selected computer, prompt step, and copied state.
+  const reloadedUrl = location.pathname + location.search;
+  cleanup();
+  const nextRuntime = createTestRuntime(context);
+  mockComputers(
+    { "Studio Mac": "online", "Old laptop": "offline" },
+    nextRuntime,
+    { "Studio Mac": rows[0]!.id, "Old laptop": rows[1]!.id },
+  );
+  await start(reloadedUrl, "pro", nextRuntime);
+  await screen.findByRole("heading", { name: "Try a task on “Studio Mac”" });
+  await expect(findAction("button", "Open this device")).resolves.toBeEnabled();
+
   click(await findAction("tab", "Latest build"));
   await screen.findByText(/passed in 38 seconds/);
   await expect(
@@ -328,11 +237,11 @@ test("a coding agent gets a prompt for the only computer that is online", async 
   ).resolves.toBeDisabled();
 });
 
-test("setup waits only after the command is copied, and Back returns to the computers", async () => {
-  mockComputers({ "Studio Mac": "offline" });
+test("setup waits only after the command is copied, survives reload, and Back returns to the computers", async () => {
+  const rows = mockComputers({ "Studio Mac": "offline" });
   context.mocks.browser.clipboardWriteText();
   await start(
-    "/onboarding/experience?flow=developer&devGoal=remote&devMode=self&devStage=device",
+    "/onboarding/experience?flow=builder&devGoal=remote&devMode=self&devStage=device",
   );
   await screen.findByText("Offline. Wake the computer and reopen Okou.");
   await expect(
@@ -345,6 +254,16 @@ test("setup waits only after the command is copied, and Back returns to the comp
   expect(screen.queryByText(/Waiting for your computer/)).toBeNull();
   click(await findAction("button", "Copy command"));
   await screen.findByText(/Waiting for your computer/);
+
+  const reloadedUrl = location.pathname + location.search;
+  cleanup();
+  const nextRuntime = createTestRuntime(context);
+  mockComputers({ "Studio Mac": "offline" }, nextRuntime, {
+    "Studio Mac": rows[0]!.id,
+  });
+  await start(reloadedUrl, "pro", nextRuntime);
+  await screen.findByText(/Waiting for your computer/);
+
   click(await findAction("button", "Back"));
   await expect(screen.findByText("Studio Mac")).resolves.toBeInTheDocument();
 });
@@ -352,16 +271,16 @@ test("setup waits only after the command is copied, and Back returns to the comp
 test("opening a computer finishes setup with that computer beside the chat", async () => {
   const id = mockComputers({ "Studio Mac": "online" })[0]!.id;
   await start(
-    "/onboarding/experience?flow=developer&devGoal=remote&devMode=self&devStage=device",
+    "/onboarding/experience?flow=builder&devGoal=remote&devMode=self&devStage=device",
   );
   await waitFor(() => {
     expect(screen.getByRole("radio", { name: /Studio Mac/ })).toBeChecked();
   });
   await screen.findByRole("heading", { name: "Studio Mac is ready" });
-  // Opening it yourself ends here: role, task, who and computer.
+  // Opening it yourself ends here: role, theme, task, who and computer.
   for (const bar of screen.getAllByRole("progressbar")) {
-    expect(bar).toHaveAttribute("aria-valuenow", "4");
-    expect(bar).toHaveAttribute("aria-valuemax", "4");
+    expect(bar).toHaveAttribute("aria-valuenow", "5");
+    expect(bar).toHaveAttribute("aria-valuemax", "5");
   }
   await expect(
     findAction("button", "Add another computer"),
@@ -373,77 +292,6 @@ test("opening a computer finishes setup with that computer beside the chat", asy
   const params = new URLSearchParams(location.search);
   expect(params.get("pnl_type")).toBe("node");
   expect(params.get("pnl_deviceId")).toBe(id);
-});
-
-test("a coding agent checks a running session without its name reaching the URL", async () => {
-  mockAgentHost({
-    agents: ["claude"],
-    sessions: [session("checkout", "blocked"), session("dashboard", "working")],
-  });
-  await start(
-    "/onboarding/experience?flow=developer&devGoal=phone&devMode=agent&devTool=codex&devStage=device",
-  );
-  await waitFor(() => {
-    expect(screen.getByRole("radio", { name: /Studio Mac/ })).toBeChecked();
-  });
-  click(await findAction("button", "View sessions"));
-  await screen.findByText("Needs input");
-  await expect(findAction("button", "Get prompt")).resolves.toBeDisabled();
-  click(await screen.findByRole("radio", { name: /checkout/ }));
-  await waitFor(() => {
-    expect(queryAction("button", "Get prompt")).toBeEnabled();
-  });
-  click(await findAction("button", "Get prompt"));
-  await screen.findByRole("heading", { name: "Check on “checkout”" });
-  await screen.findByText(
-    /Claude Code session “checkout” in checkout on Studio Mac/,
-  );
-  expect(location.search).not.toContain("checkout");
-});
-
-test("a first session starts from a folder and is ready to open", async () => {
-  const row = mockAgentHost({ agents: [], sessions: [] });
-  await start(
-    "/onboarding/experience?flow=developer&devGoal=phone&devMode=self&devStage=device",
-  );
-  await waitFor(() => {
-    expect(screen.getByRole("radio", { name: /Studio Mac/ })).toBeChecked();
-  });
-  click(await findAction("button", "View sessions"));
-  await screen.findByText("No sessions yet");
-  click(await findAction("button", "Start an agent session"));
-  const dialog = await screen.findByRole("dialog", {
-    name: "Start an agent session",
-  });
-  click(await findAction("button", "Install Codex"));
-  const folder = await within(dialog).findByLabelText("Working folder");
-  const submit = await findAction("button", "Start session");
-  expect(submit).toBeDisabled();
-  await fill(folder, "~/Projects/website");
-  const name = within(dialog).getByLabelText("Session name");
-  expect(name).toHaveAttribute("placeholder", "website");
-  await fill(name, "Website");
-  await within(dialog).findByText(/Start with a lowercase letter/);
-  expect(submit).toBeDisabled();
-  await fill(name, "");
-  await waitFor(() => {
-    expect(submit).toBeEnabled();
-  });
-  click(submit);
-  await waitFor(() => {
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  });
-  await waitFor(() => {
-    expect(screen.getByRole("radio", { name: /website/ })).toBeChecked();
-  });
-  click(await findAction("button", "Open this session"));
-  await waitFor(() => {
-    expect(location.pathname).toBe("/");
-  });
-  const params = new URLSearchParams(location.search);
-  expect(params.get("pnl_deviceId")).toBe(row.id);
-  expect(params.get("pnl_tool")).toBe("agent");
-  expect(params.get("pnl_agentSession")).toBe("website");
 });
 
 test("a connected app goes straight to a prompt", async () => {
@@ -463,6 +311,7 @@ test("a connected app goes straight to a prompt", async () => {
   ]);
   context.mocks.browser.clipboardWriteText();
   await start();
+  click(await findAction("button", "Continue"));
   click(await screen.findByText("Use my apps in a coding agent"));
   click(await findAction("tab", "Cursor"));
   await screen.findByText(/mcpServers/);
@@ -487,7 +336,7 @@ test("a connected app goes straight to a prompt", async () => {
 test("an app opens its prompt once authorization completes", async () => {
   const auth = onboardingOAuth(context, "github", "GitHub");
   await start(
-    "/onboarding/experience?flow=developer&devGoal=apps&devTool=claude&devStage=apps",
+    "/onboarding/experience?flow=builder&devGoal=apps&devTool=claude&devStage=apps",
   );
   click(await screen.findByLabelText("Connect GitHub"));
   await screen.findByRole("dialog", { name: "Connect GitHub to Okou?" });
@@ -503,7 +352,7 @@ test("an app opens its prompt once authorization completes", async () => {
 test("a reload without the earlier choice returns to the step that asks for it", async () => {
   mockComputers({ "Studio Mac": "online" });
   await start(
-    "/onboarding/experience?flow=developer&devGoal=remote&devStage=prompt",
+    "/onboarding/experience?flow=builder&devGoal=remote&devStage=prompt",
   );
   await expect(
     screen.findByRole("heading", { name: "Studio Mac is ready" }),
