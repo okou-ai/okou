@@ -2,6 +2,7 @@ import type { ChatThreadMetadata } from "@okouai/api-contracts/contracts/chat-th
 import {
   isV2ModelAvailable,
   type V2ModelItem,
+  type V2ModelsResponse,
 } from "@okouai/api-contracts/contracts/models";
 import {
   isAutoSelectedModel,
@@ -22,8 +23,7 @@ import {
   parseModelSelectionArgument,
 } from "../../lib/domain/model-catalog-display";
 import {
-  formatModelEfforts,
-  formatModelProviderRoute,
+  formatModelChoice,
   formatRunModelStatus,
 } from "../../lib/domain/run-model-display";
 import { getOkouChatThreadId } from "../../lib/okou-env";
@@ -46,32 +46,15 @@ function printUsageError(message: string, hint: string): never {
   process.exit(1);
 }
 
-/** Pickers only offer active models the member can currently use. */
-function switchableModels(models: readonly V2ModelItem[]): V2ModelItem[] {
-  return models.filter((runModel) => {
-    return isV2ModelAvailable(runModel);
-  });
-}
-
-/** The display name with the argument that selects it, such as `Auto (auto)`. */
-function formatModelName(runModel: V2ModelItem): string {
-  return `${runModel.name} ${chalk.dim(`(${formatModelSelectionArgument(runModel.id)})`)}`;
-}
-
-function printSwitchableModels(models: readonly V2ModelItem[]): void {
-  const switchable = switchableModels(models);
+function printSwitchableModels({ models, preference }: V2ModelsResponse): void {
+  const switchable = models.filter(isV2ModelAvailable);
   if (switchable.length === 0) {
     console.log(chalk.dim("No switchable models are available for this user"));
     return;
   }
 
-  for (const runModel of switchable) {
-    const defaultMarker = isAutoSelectedModel(runModel.id)
-      ? chalk.dim(" (default)")
-      : "";
-    console.log(`  - ${formatModelName(runModel)}${defaultMarker}`);
-    console.log(`    provider: ${formatModelProviderRoute(runModel)}`);
-    console.log(`    efforts: ${formatModelEfforts(runModel)}`);
+  for (const model of switchable) {
+    console.log(formatModelChoice(model, preference.selectedModel));
   }
 }
 
@@ -90,14 +73,14 @@ function printCurrentModel(
 }
 
 async function printModelHelp(command: Command): Promise<void> {
-  const { models } = await listV2Models();
+  const catalog = await listV2Models();
   console.log(command.helpInformation().trimEnd());
   console.log();
   console.log(
     "This sets a thread preference. A changed preference does not confirm that an in-flight run switched models. For provider defaults see okou subscription --help.",
   );
   console.log(chalk.bold("Switchable models:"));
-  printSwitchableModels(models);
+  printSwitchableModels(catalog);
   console.log();
   console.log(
     "Effort levels depend on the model; Claude uses extra where Codex uses xhigh.",
@@ -114,15 +97,15 @@ async function printModelHelp(command: Command): Promise<void> {
 }
 
 async function printCurrentModelAndChoices(threadId: string): Promise<void> {
-  const [thread, { models }] = await Promise.all([
+  const [thread, catalog] = await Promise.all([
     getChatThread({ threadId }),
     listV2Models(),
   ]);
 
-  printCurrentModel(thread, models);
+  printCurrentModel(thread, catalog.models);
   console.log();
   console.log(chalk.bold("Switchable models:"));
-  printSwitchableModels(models);
+  printSwitchableModels(catalog);
   console.log();
   console.log("Switch models:");
   console.log(chalk.cyan(`  okou chat model --thread ${threadId} <model>`));

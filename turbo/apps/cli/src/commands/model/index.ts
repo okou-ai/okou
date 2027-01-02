@@ -12,13 +12,9 @@ import chalk from "chalk";
 import { Command } from "commander";
 import { listV2Models, selectRunModel } from "../../lib/api/domains/run-models";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
+import { parseModelSelectionArgument } from "../../lib/domain/model-catalog-display";
 import {
-  formatModelSelectionArgument,
-  parseModelSelectionArgument,
-} from "../../lib/domain/model-catalog-display";
-import {
-  formatModelEfforts,
-  formatModelProviderRoute,
+  formatModelChoice,
   formatRunModelStatus,
 } from "../../lib/domain/run-model-display";
 
@@ -28,14 +24,10 @@ const listCommand = new Command()
   .description("List Okou and your connected personal subscription models")
   .action(
     withErrorHandler(async () => {
-      const { models } = await listV2Models();
+      const { models, preference } = await listV2Models();
       console.log(chalk.bold("Available Models:"));
       for (const model of models) {
-        console.log(
-          `  - ${model.name} (${formatModelSelectionArgument(model.id)})${isAutoSelectedModel(model.id) ? " (default)" : ""}`,
-        );
-        console.log(`    provider: ${formatModelProviderRoute(model)}`);
-        console.log(`    efforts: ${formatModelEfforts(model)}`);
+        console.log(formatModelChoice(model, preference.selectedModel));
         if (model.tiers?.length) {
           console.log(`    tiers: ${model.tiers.join(", ")}`);
         }
