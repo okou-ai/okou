@@ -138,13 +138,10 @@ export function DeveloperThemeStep() {
         },
       }}
     >
-      {/* The previews are framed already, so they sit on the sheet itself. */}
-      <div className="mx-auto grid w-full max-w-[640px] gap-7">
-        <LiveTerminalPreview />
+      {/* Choices first, then what they look like. */}
+      <div className="mx-auto grid w-full max-w-[640px] gap-8">
         <div className="grid gap-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-medium">{themeLabels.title}</h2>
-          </div>
+          <h2 className="text-sm font-medium">{themeLabels.title}</h2>
           <div
             role="group"
             aria-label={themeLabels.title}
@@ -172,7 +169,7 @@ export function DeveloperThemeStep() {
           </div>
         </div>
         <div className="grid gap-2.5">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex items-baseline gap-2">
             <h2 className="text-sm font-medium">{colorThemeTitle}</h2>
             <span className="text-xs text-muted-foreground">
               {activeColorLabel}
@@ -209,6 +206,14 @@ export function DeveloperThemeStep() {
               );
             })}
           </div>
+        </div>
+        <div className="grid gap-2.5">
+          <h2 className="text-sm font-medium">
+            {t(($) => {
+              return $.webTerminal.title;
+            })}
+          </h2>
+          <LiveTerminalPreview />
         </div>
       </div>
     </GuideLayout>

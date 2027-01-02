@@ -52,7 +52,7 @@ export function GuideLayout({
   };
   return (
     <OnboardingStepLayout
-      guide
+      guide={stage === "mcp" ? "media" : true}
       currentStep={current}
       totalSteps={total}
       title={title}
@@ -180,6 +180,79 @@ export function GuideRow({
         aria-hidden
         className="shrink-0 text-muted-foreground"
       />
+    </button>
+  );
+}
+
+/** Two choices side by side, each led by a picture, like the role cards. */
+export function GuideTiles({ children }: { readonly children: ReactNode }) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-2 sm:grid-rows-[1fr_auto] sm:gap-x-4 sm:gap-y-0">
+      {children}
+    </div>
+  );
+}
+
+export function GuideTile({
+  icon,
+  preview,
+  title,
+  hint,
+  onClick,
+}: {
+  /** Takes the place of the picture on phones. */
+  readonly icon?: ReactNode;
+  readonly preview: ReactNode;
+  readonly title: string;
+  readonly hint?: string;
+  readonly onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={stepSurface({
+        interactive: true,
+        className: cn(
+          "min-w-0 text-center focus-visible:ring-2 focus-visible:ring-ring sm:row-span-2 sm:grid sm:grid-cols-1 sm:grid-rows-subgrid",
+          icon &&
+            "max-sm:flex max-sm:items-center max-sm:gap-3 max-sm:p-4 max-sm:text-left",
+        ),
+      })}
+    >
+      {icon && (
+        <span
+          aria-hidden
+          className="grid size-8 shrink-0 place-items-center sm:hidden"
+        >
+          {icon}
+        </span>
+      )}
+      <span className={cn("block p-2 pb-5", icon && "max-sm:hidden")}>
+        {preview}
+      </span>
+      <span
+        className={cn(
+          "block px-4 pb-5 sm:pb-9 xl:px-8",
+          icon && "max-sm:min-w-0 max-sm:flex-1 max-sm:p-0",
+        )}
+      >
+        <span className="block text-sm font-medium max-sm:text-base max-sm:leading-5">
+          {title}
+        </span>
+        {hint && (
+          <span className="mt-1 block text-sm leading-5 text-pretty text-muted-foreground">
+            {hint}
+          </span>
+        )}
+      </span>
+      {icon && (
+        <ChevronRight
+          size={18}
+          aria-hidden
+          className="shrink-0 text-muted-foreground sm:hidden"
+        />
+      )}
     </button>
   );
 }

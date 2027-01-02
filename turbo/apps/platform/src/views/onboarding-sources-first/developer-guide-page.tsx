@@ -11,7 +11,6 @@ import {
   Blocks,
   BriefcaseBusiness,
   Check,
-  ChevronRight,
   CodeXml,
   Cpu,
   Laptop,
@@ -46,6 +45,8 @@ import {
   GuideCommand,
   GuideLayout,
   GuideRow,
+  GuideTile,
+  GuideTiles,
   guideInset,
 } from "./developer-guide-parts.tsx";
 import {
@@ -55,11 +56,13 @@ import {
   McpDemoVideo,
   RolePreview,
   GuideScene,
+  GoalPreview,
+  PreviewStage,
   TaskScene,
 } from "./developer-guide-visual.tsx";
 import { DeveloperAppStep, DeveloperPromptStep } from "./developer-prompt.tsx";
 import { DeveloperThemeStep } from "./developer-theme.tsx";
-import { OnboardingPosterCard, stepSurface } from "./onboarding-step-parts.tsx";
+import { OnboardingPosterCard } from "./onboarding-step-parts.tsx";
 import { OnboardingStepLayout } from "./onboarding-step-layout.tsx";
 
 export function OnboardingRolePage() {
@@ -80,7 +83,11 @@ export function OnboardingRolePage() {
         return $.onboarding.developer.roleHint;
       })}
       illustration={
-        <GuideScene light={builderRoleLightImg} dark={builderRoleDarkImg} />
+        <GuideScene
+          light={builderRoleLightImg}
+          dark={builderRoleDarkImg}
+          inset="-translate-x-[20.1%] rtl:translate-x-[18.3%]"
+        />
       }
       primaryLabel={t(($) => {
         return $.onboarding.sourcesFirst.common.continue;
@@ -162,7 +169,7 @@ function CloudSpecs() {
     },
   ];
   return (
-    <ul className="mt-8 flex flex-wrap justify-between gap-x-4 gap-y-2 text-sm text-muted-foreground">
+    <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
       {specs.map(({ Icon, label }) => {
         return (
           <li key={label} className="flex items-center gap-1.5">
@@ -302,9 +309,10 @@ function GoalStep() {
       })}
       illustration={<TaskScene />}
     >
-      <div className="grid gap-3">
-        <GuideRow
+      <GuideTiles>
+        <GuideTile
           icon={<Monitor size={22} />}
+          preview={<GoalPreview kind="remote" />}
           title={t(($) => {
             return $.onboarding.developer.remote;
           })}
@@ -315,8 +323,9 @@ function GoalStep() {
             go({ goal: "remote", stage: "who" });
           }}
         />
-        <GuideRow
+        <GuideTile
           icon={<Blocks size={22} />}
+          preview={<GoalPreview kind="apps" />}
           title={t(($) => {
             return $.onboarding.developer.apps;
           })}
@@ -327,7 +336,7 @@ function GoalStep() {
             go({ goal: "apps", stage: "mcp" });
           }}
         />
-      </div>
+      </GuideTiles>
     </GuideLayout>
   );
 }
@@ -364,38 +373,24 @@ function WhoStep() {
       })}
       illustration={<TaskScene />}
     >
-      <div className="grid gap-3 sm:grid-cols-2">
+      <GuideTiles>
         {choices.map(({ self, label, origin, via }) => {
           return (
-            <button
+            <GuideTile
               key={label}
-              type="button"
+              preview={
+                <PreviewStage>
+                  <GuideRoute ends={[origin, computer]} via={via} />
+                </PreviewStage>
+              }
+              title={label}
               onClick={() => {
                 go({ stage: self ? "device" : "mcp", self });
               }}
-              className={stepSurface({
-                interactive: true,
-                className:
-                  "flex min-w-0 flex-col p-2 text-left focus-visible:ring-2 focus-visible:ring-ring",
-              })}
-            >
-              <span className="flex h-28 w-full items-center rounded-surface-compact bg-muted px-4 dark:bg-nested-fill sm:h-40">
-                <GuideRoute ends={[origin, computer]} via={via} />
-              </span>
-              <span className="flex w-full items-start gap-3 p-3 sm:p-4">
-                <span className="min-w-0 flex-1 text-base leading-5 font-medium">
-                  {label}
-                </span>
-                <ChevronRight
-                  size={18}
-                  aria-hidden
-                  className="shrink-0 text-muted-foreground"
-                />
-              </span>
-            </button>
+            />
           );
         })}
-      </div>
+      </GuideTiles>
     </GuideLayout>
   );
 }

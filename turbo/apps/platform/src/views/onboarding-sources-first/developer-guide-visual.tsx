@@ -2,7 +2,13 @@ import type { ReactNode } from "react";
 import { useGet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@okouai/ui";
-import { Blocks, Laptop, SquareTerminal } from "lucide-react";
+import {
+  Blocks,
+  Laptop,
+  MousePointer2,
+  SquareTerminal,
+  Triangle,
+} from "lucide-react";
 import {
   developerGuide$,
   type DeveloperClient,
@@ -28,7 +34,7 @@ import {
   mcpHeroDemoPosterImg,
   mcpHeroDemoVideoUrl,
 } from "../okou-page/platform-assets.ts";
-import { stepSurface } from "./onboarding-step-parts.tsx";
+import { ProductMark, stepSurface } from "./onboarding-step-parts.tsx";
 
 export function ClientMark({
   client,
@@ -63,32 +69,69 @@ export function ClientMark({
   );
 }
 
-/** Illustrations share one height, so the picture stays put between steps. */
+/**
+ * Illustrations share one height, so the picture stays put between steps.
+ * `inset` shifts out the file's blank side, so the drawing starts where the
+ * title does.
+ */
 export function GuideScene({
   light,
   dark,
+  inset,
 }: {
   readonly light: string;
   readonly dark: string;
+  readonly inset: string;
 }) {
   const mode = useGet(theme$);
   return (
     <img
       alt=""
       src={mode === "dark" ? dark : light}
-      className="mx-auto mt-4 hidden max-h-[26dvh] w-auto max-w-full object-contain lg:block lg:h-60"
+      className={cn(
+        "mt-4 hidden max-h-[26dvh] w-auto max-w-full object-contain lg:block lg:h-60",
+        inset,
+      )}
     />
   );
 }
 
 const scenes = {
-  cloud: { light: builderCloudLightImg, dark: builderCloudDarkImg },
-  theme: { light: builderThemeLightImg, dark: builderThemeDarkImg },
-  goals: { light: builderGoalsLightImg, dark: builderGoalsDarkImg },
-  who: { light: builderWhoLightImg, dark: builderWhoDarkImg },
-  device: { light: builderDeviceLightImg, dark: builderDeviceDarkImg },
-  apps: { light: builderAppsLightImg, dark: builderAppsDarkImg },
-  prompt: { light: builderPromptLightImg, dark: builderPromptDarkImg },
+  cloud: {
+    light: builderCloudLightImg,
+    dark: builderCloudDarkImg,
+    inset: "-translate-x-[8.6%] rtl:translate-x-[14.3%]",
+  },
+  theme: {
+    light: builderThemeLightImg,
+    dark: builderThemeDarkImg,
+    inset: "-translate-x-[1.9%] rtl:translate-x-[5.3%]",
+  },
+  goals: {
+    light: builderGoalsLightImg,
+    dark: builderGoalsDarkImg,
+    inset: "-translate-x-[7.4%] rtl:translate-x-[5.8%]",
+  },
+  who: {
+    light: builderWhoLightImg,
+    dark: builderWhoDarkImg,
+    inset: "-translate-x-[5.6%] rtl:translate-x-[6.5%]",
+  },
+  device: {
+    light: builderDeviceLightImg,
+    dark: builderDeviceDarkImg,
+    inset: "-translate-x-[4%] rtl:translate-x-[3.5%]",
+  },
+  apps: {
+    light: builderAppsLightImg,
+    dark: builderAppsDarkImg,
+    inset: "-translate-x-[10.3%] rtl:translate-x-[15.7%]",
+  },
+  prompt: {
+    light: builderPromptLightImg,
+    dark: builderPromptDarkImg,
+    inset: "-translate-x-[16.3%] rtl:translate-x-[13.2%]",
+  },
 } as const;
 
 type SceneKey = keyof typeof scenes;
@@ -97,15 +140,14 @@ type SceneKey = keyof typeof scenes;
 export function TaskScene({ scene }: { readonly scene?: SceneKey } = {}) {
   const { stage } = useGet(developerGuide$);
   const key: SceneKey = scene ?? (stage === "mcp" ? "apps" : stage);
-  const { light, dark } = scenes[key];
-  return <GuideScene light={light} dark={dark} />;
+  return <GuideScene {...scenes[key]} />;
 }
 
 /** Silent Connect MCP demo. Desktop only, like the pictures it stands in for. */
 export function McpDemoVideo() {
   const { t } = useTranslation();
   return (
-    <div className="mt-4 hidden overflow-hidden rounded-xl border border-border bg-card shadow-xs lg:block">
+    <div className="mt-8 hidden overflow-hidden rounded-xl border border-border bg-card shadow-xs lg:block">
       <video
         className="block aspect-video w-full object-cover"
         src={mcpHeroDemoVideoUrl}
@@ -179,7 +221,7 @@ export function GuidePath() {
   const { goal, client } = useGet(developerGuide$);
   const apps = goal === "apps";
   const tile = stepSurface({
-    className: "relative z-10 grid size-14 place-items-center",
+    className: "grid size-14 place-items-center",
   });
   const nodes = [
     {
@@ -210,21 +252,28 @@ export function GuidePath() {
   return (
     <div
       aria-hidden
-      className="mx-auto mt-6 hidden max-w-sm grid-cols-3 justify-items-center gap-y-2.5 text-center text-sm font-medium lg:grid"
+      className="mt-8 hidden items-start text-sm font-medium lg:flex"
     >
       {nodes.map((node, index) => {
         return (
-          <span
-            key={node.label}
-            className="relative grid w-full justify-items-center gap-2.5"
-          >
+          <span key={node.label} className="contents">
             {index > 0 && (
-              <span className="absolute top-[18px] right-[calc(50%+2.25rem)] left-[calc(-50%+2.25rem)] flex">
+              <span className="flex h-14 min-w-0 flex-1 items-center px-3">
                 <Arc />
               </span>
             )}
-            <span className={tile}>{node.mark}</span>
-            {node.label}
+            {/* The outer marks end where the video does, labels included. */}
+            <span
+              className={cn(
+                "grid w-14 shrink-0 grid-cols-1 gap-2.5 whitespace-nowrap",
+                index === 0 && "justify-items-start",
+                index === 1 && "justify-items-center",
+                index === 2 && "justify-items-end",
+              )}
+            >
+              <span className={tile}>{node.mark}</span>
+              {node.label}
+            </span>
           </span>
         );
       })}
@@ -232,13 +281,85 @@ export function GuidePath() {
   );
 }
 
-/** What each choice opens, drawn small: finished work, or a linked computer. */
-export function RolePreview({ kind }: { readonly kind: "work" | "builder" }) {
+/** The tinted stage a choice's picture stands on. */
+export function PreviewStage({ children }: { readonly children: ReactNode }) {
   return (
     <span
       aria-hidden
-      className="flex h-44 items-center justify-center rounded-xl bg-muted text-foreground dark:bg-nested-fill"
+      className="flex h-28 items-center justify-center rounded-xl bg-muted px-4 text-foreground dark:bg-nested-fill sm:h-44"
     >
+      {children}
+    </span>
+  );
+}
+
+/** A reachable desktop with its terminal, or an agent holding your apps. */
+export function GoalPreview({ kind }: { readonly kind: "remote" | "apps" }) {
+  const panel = "absolute rounded-lg border border-border bg-card";
+  return (
+    <PreviewStage>
+      <span className="relative block h-28 w-44">
+        {kind === "remote" ? (
+          <>
+            <span className={cn(panel, "top-0 left-0 h-24 w-36")}>
+              <span className="flex h-5 items-center gap-1 border-b border-border px-2">
+                <i className="size-1.5 rounded-full bg-primary" />
+                <i className="size-1.5 rounded-full bg-current opacity-20" />
+                <i className="size-1.5 rounded-full bg-current opacity-20" />
+              </span>
+              <span className="grid w-3/5 gap-2 p-3">
+                <Line className="w-4/5 opacity-60" />
+                <Line className="w-full" />
+                <Line className="w-3/5" />
+              </span>
+            </span>
+            <span className="absolute right-0 bottom-0 grid h-16 w-24 content-start gap-2 rounded-lg bg-brand-charcoal p-3 text-on-filled">
+              <SquareTerminal className="size-4" />
+              <Line className="w-4/5 opacity-60" />
+              <Line className="w-2/5" />
+            </span>
+            <MousePointer2 className="absolute top-12 left-16 size-5 fill-primary text-foreground" />
+          </>
+        ) : (
+          <>
+            <span
+              className={cn(
+                panel,
+                "top-0 left-2 grid h-20 w-40 content-start gap-2 p-3",
+              )}
+            >
+              <ClientMark client="codex" className="size-4" />
+              <Line className="w-3/5 opacity-60" />
+              <Line className="w-4/5" />
+            </span>
+            <span className="absolute inset-x-0 bottom-0 flex justify-center gap-2">
+              {[
+                <ProductMark key="github" name="github" />,
+                <ProductMark key="slack" name="slack" />,
+                // Vercel's mark is this triangle.
+                <Triangle key="vercel" className="size-6 fill-current" />,
+              ].map((mark) => {
+                return (
+                  <span
+                    key={mark.key}
+                    className="grid size-12 place-items-center rounded-lg border border-border bg-card"
+                  >
+                    {mark}
+                  </span>
+                );
+              })}
+            </span>
+          </>
+        )}
+      </span>
+    </PreviewStage>
+  );
+}
+
+/** What each choice opens, drawn small: finished work, or a linked computer. */
+export function RolePreview({ kind }: { readonly kind: "work" | "builder" }) {
+  return (
+    <PreviewStage>
       <span className="relative block h-28 w-44">
         {kind === "work" ? (
           <>
@@ -270,7 +391,7 @@ export function RolePreview({ kind }: { readonly kind: "work" | "builder" }) {
           </>
         )}
       </span>
-    </span>
+    </PreviewStage>
   );
 }
 

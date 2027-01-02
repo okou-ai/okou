@@ -84,6 +84,9 @@ function OnboardingTrustPoints({
   );
 }
 
+/** Off, held at one height for a picture, or followed closely by a video. */
+type GuideIntro = boolean | "media";
+
 /** The step's left column: what it asks, and why it is worth answering. */
 function OnboardingStepExplanation({
   guide,
@@ -96,7 +99,7 @@ function OnboardingStepExplanation({
   supplement,
   illustration,
 }: {
-  readonly guide: boolean;
+  readonly guide: GuideIntro;
   readonly title: ReactNode;
   readonly description: ReactNode;
   readonly mobileTitle?: string;
@@ -115,6 +118,8 @@ function OnboardingStepExplanation({
         className={cn(
           guide &&
             "flex min-h-36 flex-col max-[360px]:min-h-44 lg:min-h-58 xl:min-h-52",
+          // A framed video has no air of its own, so it follows the text.
+          guide === "media" && "lg:min-h-40 xl:min-h-40",
         )}
       >
         <h1
@@ -337,7 +342,7 @@ function OnboardingStepBody({
  */
 interface OnboardingStepLayoutProps {
   /** Reserve the introduction so the picture stays put between guide steps. */
-  readonly guide?: boolean;
+  readonly guide?: GuideIntro;
   readonly currentStep: number;
   readonly totalSteps: number;
   readonly showProgress?: boolean;
@@ -467,7 +472,10 @@ export function OnboardingStepLayout({
             page, so the answers are never squeezed under the question. */}
         <div className="m-2 mt-0 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-background max-sm:m-0 max-sm:flex-[1_0_auto] max-sm:overflow-visible max-sm:rounded-none max-sm:border-0 lg:ml-0 lg:mt-2">
           <div className="min-h-0 flex-1 overflow-y-auto p-6 max-sm:flex-[1_0_auto] max-sm:overflow-visible max-sm:px-5 max-sm:pt-5 lg:p-8">
-            <OnboardingStepBody guide={guide} footer={mobile && mobileFooter}>
+            <OnboardingStepBody
+              guide={guide !== false}
+              footer={mobile && mobileFooter}
+            >
               {children}
             </OnboardingStepBody>
           </div>
