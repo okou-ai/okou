@@ -8,6 +8,7 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -45,7 +46,7 @@ class AuthorizedSnapshotFile(
     name: String,
     private val description: String,
     private val authorization: String,
-    private val checkCurrent: () -> Unit,
+    internal val checkCurrent: () -> Unit,
 ) {
     private val file = AtomicFile(directory.resolve(name))
 
@@ -107,4 +108,13 @@ class WorkspaceSnapshot(
 
     suspend fun <T> write(serializer: KSerializer<T>, data: T?) =
         withContext(dispatcher) { lock.withLock { file.write(serializer, data) } }
+
+    /** Admit a confirmed withdrawal before dispatch so a replacement cannot restore ahead of it. */
+    suspend fun withdraw() {
+        file.checkCurrent()
+        withContext(NonCancellable) {
+            lock.withLock { withContext(dispatcher) { file.evict() } }
+        }
+        currentCoroutineContext().ensureActive()
+    }
 }

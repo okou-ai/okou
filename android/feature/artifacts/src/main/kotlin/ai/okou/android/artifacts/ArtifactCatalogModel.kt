@@ -102,6 +102,7 @@ enum class ArtifactCatalogFailure {
     Refresh,
     More,
     Denied,
+    DirectoryDenied,
     Missing,
     ChatUnavailable,
 }
@@ -142,6 +143,8 @@ data class ArtifactCatalogState(
 
 /** Notifications for search results that keep their own first page and cursor. */
 interface ArtifactCatalogSearch {
+    fun directoryChanged()
+
     fun catalogRefreshed(query: ArtifactQuery)
 
     fun artifactsUnavailable(ids: Set<String>)
@@ -227,9 +230,25 @@ private constructor(
             if (catalog === owner) clear()
         }
 
+        fun directoryChanged() {
+            if (owner.service.directoryDenied) return denyAccess()
+            actions.directoryChanged()
+            catalogs.forEach {
+                it.catalogObservers.syncAll()
+                it.readCatalog()
+                it.search?.directoryChanged()
+            }
+        }
+
         fun denyAccess() {
-            clear()
-            catalogs.forEach { it.evictDeniedCatalog() }
+            val directoryOnly = owner.service.directoryDenied
+            if (directoryOnly) {
+                actions.clear()
+                val ids = catalogs.flatMapTo(mutableSetOf()) { it.directoryArtifactIds() }
+                linkEditors.evictArtifacts(ids)
+                catalogs.forEach { it.previewStore.evictArtifacts(ids) }
+            } else clear()
+            catalogs.forEach { it.evictDeniedCatalog(directoryOnly) }
         }
 
         private fun clear() {
@@ -505,8 +524,12 @@ private constructor(
 
     private fun resolveCatalog(query: ArtifactQuery): ArtifactCatalogState {
         if (cleared) return ArtifactCatalogState(query = query)
-        val state =
+        val current =
             if (activeCatalogState.query == query) activeCatalogState else inactiveCatalog(query)
+        val state =
+            if (service.directoryDenied && current.failedRead == null)
+                current.copy(failedRead = ArtifactCatalogFailure.DirectoryDenied)
+            else current
         val threadId = query.chatThreadId ?: return state
         // The transcript can supply an origin even when there are no cached related rows.
         if (threadId in deniedRelatedChats) {
@@ -760,15 +783,21 @@ private constructor(
         }
     }
 
-    internal fun retainedArtifactIds(): Sequence<String> = sequence {
+    private fun catalogArtifactIds(): Sequence<String> = sequence {
         for (cached in catalogs.values) {
             for (item in cached.catalog.page.items) yield(item.id)
         }
+    }
+
+    internal fun retainedArtifactIds(): Sequence<String> = sequence {
+        yieldAll(catalogArtifactIds())
         for (entry in previewVisit?.entries.orEmpty()) {
             entry.item?.let { yield(it.id) }
         }
         yieldAll(previewStore.retainedArtifactIds())
     }
+
+    private fun directoryArtifactIds() = catalogArtifactIds() + previewStore.directoryArtifactIds()
 
     internal fun favoriteChanged(id: String, added: Boolean) {
         if (added) {
@@ -1242,14 +1271,11 @@ private constructor(
             null
         }
 
-    fun directoryChanged() {
-        actions.directoryChanged()
-        readCatalog()
-    }
+    fun directoryChanged() = resources.directoryChanged()
 
     private fun readCatalog(append: Boolean = false) {
         val current = activeCatalogState
-        if (!isAuthorized() || !catalogVisible || !foreground) return
+        if (!isAuthorized() || !catalogVisible || !foreground || service.directoryDenied) return
         val query = current.query
         val cursor = if (append) current.page?.nextCursor ?: return else null
         val threadId = query.chatThreadId
@@ -1422,20 +1448,36 @@ private constructor(
 
     fun evictDeniedCatalogs() = resources.denyAccess()
 
-    private fun evictDeniedCatalog() {
-        workspaceCatalogDenied = true
+    private fun evictDeniedCatalog(directoryOnly: Boolean) {
         cancelCatalogRead()
+        catalogs.clear()
+        thumbnails.evictAll()
+        thumbnailRevision++
+        search?.evictDeniedArtifacts()
+        if (directoryOnly) {
+            // Chat relations and workflows have their own reads and access decisions.
+            activeCatalogState =
+                activeCatalogState.copy(
+                    catalog = null,
+                    reading = null,
+                    initialReadRound = null,
+                    refreshFailure = null,
+                    failedRead =
+                        if (workspaceCatalogDenied) ArtifactCatalogFailure.Denied
+                        else chatFailure(activeCatalogState.query.chatThreadId),
+                )
+            syncAll()
+            return
+        }
+        workspaceCatalogDenied = true
         relatedRefresh.cancel()
         workflowRefresh.cancel()
         previewStore.evictDenied()
-        catalogs.clear()
         relatedChatsCache.clear()
         workspaceWorkflows = null
         workspaceWorkflowsConfirmedOrder = -1L
         workspaceWorkflowsDenied = true
         workflowRevision++
-        thumbnails.evictAll()
-        thumbnailRevision++
         deleteCachedResources(null)
         cache?.let { store -> workflowWrites.withdraw { store.saveWorkflowResources(null) } }
         activeCatalogState =
@@ -1444,7 +1486,6 @@ private constructor(
                 failedRead = ArtifactCatalogFailure.Denied,
             )
         syncAll()
-        search?.evictDeniedArtifacts()
     }
 
     private fun deleteCachedResources(threadId: String?) {

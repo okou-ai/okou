@@ -177,6 +177,7 @@ fun ArtifactCatalogBody(
     val displayedPage =
         when (failure) {
             ArtifactCatalogFailure.Denied,
+            ArtifactCatalogFailure.DirectoryDenied,
             ArtifactCatalogFailure.Missing,
             ArtifactCatalogFailure.ChatUnavailable -> latest
             else ->
@@ -622,6 +623,7 @@ fun ArtifactCatalogFailure.label(chatResources: Boolean = false): Int =
             else R.string.artifact_catalog_load_failed
         ArtifactCatalogFailure.Refresh -> R.string.artifact_catalog_refresh_failed
         ArtifactCatalogFailure.More -> UiR.string.okou_load_more_failed
+        ArtifactCatalogFailure.DirectoryDenied,
         ArtifactCatalogFailure.Denied -> R.string.artifact_catalog_access_denied
         ArtifactCatalogFailure.Missing -> R.string.artifact_catalog_missing
         ArtifactCatalogFailure.ChatUnavailable -> UiR.string.history_missing

@@ -407,6 +407,19 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
 
     internal fun retainedArtifactIds() = records.mapNotNull { it.artifactId }
 
+    internal fun directoryArtifactIds(): Sequence<String> = sequence {
+        for (visit in listOfNotNull(previewVisit, sourceReturnVisit)) {
+            for (entry in visit.entries) {
+                if (
+                    entry.item != null &&
+                        parsePreviewTarget(entry.source, service::parseArtifact) is
+                            PreviewTarget.Artifact
+                )
+                    yield(entry.source)
+            }
+        }
+    }
+
     internal fun identitiesFor(link: String) =
         records.map { it.identity }.filter { it.canonicalLink == link }
 
@@ -424,6 +437,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         listOfNotNull(previewVisit, overlayPreviewVisit, sourceReturnVisit).forEach {
             it.retire(ids)
         }
+        if (previewVisit?.edge == ArtifactPreviewEdge.Denied) previewPageJob?.cancel()
         val removed = linkedMapOf<String, PreviewRecord>()
         evictMatching(activePreviews, removed) { key, _ -> key in ids }
         evictMatching(previews, removed) { key, _ -> key in ids }

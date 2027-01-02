@@ -328,7 +328,7 @@ internal constructor(
         visibleType.value = null
     }
 
-    fun directoryChanged() {
+    override fun directoryChanged() {
         catalogRefreshed(ArtifactQuery(keyword = mutable.value.keyword))
     }
 
@@ -342,7 +342,10 @@ internal constructor(
     }
 
     override fun evictDeniedArtifacts() {
-        clearArtifacts(SearchRead.AccessLost)
+        // Keep the search registration so a new directory can refill an open All search.
+        searches[WorkspaceSearchType.Artifacts]?.cancel()
+        mutable.value =
+            mutable.value.copy(artifacts = SearchRead.AccessLost, artifactsReadStartedAt = null)
     }
 
     override fun artifactsUnavailable(ids: Set<String>) {

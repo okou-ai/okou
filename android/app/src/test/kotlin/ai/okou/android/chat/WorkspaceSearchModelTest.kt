@@ -100,6 +100,46 @@ class WorkspaceSearchModelTest {
     }
 
     @Test
+    fun openAllSearchDropsTheDeniedPageAndReadsAgainOnDirectoryRecovery() = runTest {
+        val message = messageHit()
+        val old = SearchArtifactHit("old", "Launch plan", ArtifactKind.File)
+        val fresh = SearchArtifactHit("new", "Launch notes", ArtifactKind.File)
+        var page = SearchArtifactPage(listOf(old), "more")
+        withModel(messages = { listOf(message) }, artifacts = { page }) { model ->
+            fun artifactCount() =
+                WorkspaceSearchProjection(
+                        "launch",
+                        WorkspaceSearchType.All,
+                        remote = model.results.value,
+                        artifactsAvailable = true,
+                    )
+                    .groups(
+                        ChatListUiState(),
+                        SearchMessageGroups(emptyList(), emptySet()),
+                        emptyList(),
+                    )
+                    .filterIsInstance<SearchItem.Group>()
+                    .singleOrNull { it.type == WorkspaceSearchType.Artifacts }
+                    ?.count
+
+            model.update("launch", WorkspaceSearchType.All, artifactsAvailable = true)
+            advanceAndRun(300)
+            assertEquals(SearchRead.Ready(listOf(old), "more"), model.artifacts)
+            assertEquals(SearchCount(1, hasMore = true), artifactCount())
+            model.evictDeniedArtifacts()
+            assertEquals(SearchRead.AccessLost, model.artifacts)
+            assertNull(artifactCount())
+            assertEquals(SearchRead.Ready(listOf(message)), model.messages)
+
+            page = SearchArtifactPage(listOf(fresh), null)
+            model.directoryChanged()
+            advanceAndRun(300)
+            assertEquals(SearchRead.Ready(listOf(fresh)), model.artifacts)
+            assertEquals(SearchCount(1), artifactCount())
+        }
+    }
+
+    @Test
     fun sessionFailureAndArtifactDenialStopBoundedRetryWithoutExtraAttempts() = runTest {
         val reported = mutableListOf<Exception>()
         var catalogDenied = 0

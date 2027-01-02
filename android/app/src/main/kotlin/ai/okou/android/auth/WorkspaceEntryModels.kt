@@ -175,11 +175,8 @@ internal fun ViewModelStore.workspaceEntries(
             foreground,
             authorized,
             onFailure,
-        ) {
-            artifacts.directoryChanged()
-            chatArtifacts.directoryChanged()
-            search.directoryChanged()
-        }
+            artifacts::directoryChanged,
+        )
     }
     val settings = workspaceModel {
         WorkspaceSettingsModel(
