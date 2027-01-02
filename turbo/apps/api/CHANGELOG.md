@@ -12,6 +12,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [4.10.0](https://github.com/okou-ai/okou/compare/api-v4.9.1...api-v4.10.0) (2027-01-02)
+
+
+### Features
+
+* report grok run quota and personal subscription token usage ([#62251](https://github.com/okou-ai/okou/issues/62251)) ([eabe54a](https://github.com/okou-ai/okou/commit/eabe54ad3f9eb557623b1075fd35a26f35efef43))
+
+
+### Bug Fixes
+
+* **api:** mark mcp connector_request destructive and clarify connector_search ([#62283](https://github.com/okou-ai/okou/issues/62283)) ([720190d](https://github.com/okou-ai/okou/commit/720190d5efe952acd33e571ce00ae627430fdfc5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.9.0
+    * @okouai/core bumped to 8.1085.1
+    * @okouai/db bumped to 3.68.2
+    * @okouai/pi-agent-runtime bumped to 1.59.145
+
 ## [4.9.1](https://github.com/okou-ai/okou/compare/api-v4.9.0...api-v4.9.1) (2027-01-02)
 
 

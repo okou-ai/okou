@@ -15,6 +15,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.30.1](https://github.com/okou-ai/okou/compare/app-v1.30.0...app-v1.30.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **app:** center image preview with CSS and replace collapsible sidebar panel ([#62279](https://github.com/okou-ai/okou/issues/62279)) ([9f7d5d7](https://github.com/okou-ai/okou/commit/9f7d5d797d690e65ed81e136aaf40be9e330b8e1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.9.0
+    * @okouai/core bumped to 8.1085.1
+    * @okouai/ui bumped to 1.44.3
+
 ## [1.30.0](https://github.com/okou-ai/okou/compare/app-v1.29.0...app-v1.30.0) (2027-01-02)
 
 

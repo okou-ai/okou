@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.252.2](https://github.com/okou-ai/okou/compare/android-v0.252.1...android-v0.252.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* **android:** separate approval verification from decision submission ([#62249](https://github.com/okou-ai/okou/issues/62249)) ([e1d9a0c](https://github.com/okou-ai/okou/commit/e1d9a0c4879e19c6df8b24c2efc94bfbc9e56233))
+* **android:** stop queued default model saves when the choice becomes unavailable ([#62225](https://github.com/okou-ai/okou/issues/62225)) ([171ce4b](https://github.com/okou-ai/okou/commit/171ce4bade6f097f61434139c22b3cc65fd55027))
+
+
+### Performance Improvements
+
+* **android:** trace crash reporting and authentication at process startup ([#62273](https://github.com/okou-ai/okou/issues/62273)) ([d804601](https://github.com/okou-ai/okou/commit/d8046019b9494acd3e99efa4df1434a343bf0ae5))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.252.1](https://github.com/okou-ai/okou/compare/android-v0.252.0...android-v0.252.1) (2027-01-02)
 
 

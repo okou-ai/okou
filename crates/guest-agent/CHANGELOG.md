@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.150.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.149.0...guest-agent-v0.150.0) (2027-01-02)
+
+
+### Features
+
+* report grok run quota and personal subscription token usage ([#62251](https://github.com/okou-ai/okou/issues/62251)) ([eabe54a](https://github.com/okou-ai/okou/commit/eabe54ad3f9eb557623b1075fd35a26f35efef43))
+
 ## [0.149.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.148.0...guest-agent-v0.149.0) (2027-01-02)
 
 

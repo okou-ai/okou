@@ -1,6 +1,6 @@
 [package]
 name = "okou-node"
-version = "1.61.3"
+version = "1.61.4"
 edition.workspace = true
 
 [[bin]]

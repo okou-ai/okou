@@ -18,6 +18,22 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [11.84.2](https://github.com/okou-ai/okou/compare/cli-v11.84.1...cli-v11.84.2) (2027-01-02)
+
+
+### Performance Improvements
+
+* **okou-node:** bypass node.js data plane and trim overwrite syscalls in svc:fs ([#62271](https://github.com/okou-ai/okou/issues/62271)) ([5afd797](https://github.com/okou-ai/okou/commit/5afd797d995b7870b3da1d75edc33fa7419d0854))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 4.9.0
+    * @okouai/core bumped to 8.1085.1
+    * @okouai/pi-agent-runtime bumped to 1.59.145
+
 ## [11.84.1](https://github.com/okou-ai/okou/compare/cli-v11.84.0...cli-v11.84.1) (2027-01-02)
 
 

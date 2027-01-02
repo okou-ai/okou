@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.61.4](https://github.com/okou-ai/okou/compare/okou-node-v1.61.3...okou-node-v1.61.4) (2027-01-02)
+
+
+### Performance Improvements
+
+* **okou-node:** bypass node.js data plane and trim overwrite syscalls in svc:fs ([#62271](https://github.com/okou-ai/okou/issues/62271)) ([5afd797](https://github.com/okou-ai/okou/commit/5afd797d995b7870b3da1d75edc33fa7419d0854))
+
 ## [1.61.3](https://github.com/okou-ai/okou/compare/okou-node-v1.61.2...okou-node-v1.61.3) (2027-01-02)
 
 
