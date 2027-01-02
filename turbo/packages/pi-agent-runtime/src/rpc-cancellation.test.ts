@@ -1,13 +1,13 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
+import { createInterface, type Interface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { beforeAll, describe, expect, it, type TestContext } from "vitest";
 
 import { MemoryPiSession } from "./session-memory";
 
@@ -183,8 +183,62 @@ beforeAll(async () => {
   };
 });
 
-async function rpcFixture(boundary: string) {
+// Bound concurrent child RPC hosts to the available cores (at most 4) so
+// independent cases run in parallel without oversubscribing CI runners.
+const maxConcurrentRpc = Math.max(1, Math.min(availableParallelism(), 4));
+const concurrentDescribe =
+  maxConcurrentRpc > 1 ? describe.concurrent : describe;
+let activeRpc = 0;
+const waitingRpc: Array<() => void> = [];
+
+async function acquireRpcSlot(): Promise<void> {
+  if (activeRpc < maxConcurrentRpc) {
+    activeRpc += 1;
+    return;
+  }
+  await new Promise<void>((resolve) => {
+    waitingRpc.push(resolve);
+  });
+}
+
+function releaseRpcSlot(): void {
+  const next = waitingRpc.shift();
+  if (next) {
+    next();
+    return;
+  }
+  activeRpc -= 1;
+}
+
+async function rpcFixture(
+  boundary: string,
+  registerCleanup: TestContext["onTestFinished"],
+) {
+  await acquireRpcSlot();
+  const resources: {
+    root?: string;
+    child?: ChildProcess;
+    exit?: Promise<unknown[]>;
+    lines?: Interface;
+  } = {};
+  registerCleanup(async () => {
+    try {
+      if (
+        resources.child &&
+        resources.child.exitCode === null &&
+        resources.child.signalCode === null
+      )
+        resources.child.kill("SIGKILL");
+      if (resources.exit) await resources.exit;
+      resources.lines?.close();
+      if (resources.root)
+        await rm(resources.root, { recursive: true, force: true });
+    } finally {
+      releaseRpcSlot();
+    }
+  });
   const root = await mkdtemp(join(tmpdir(), "pi-pending-rpc-"));
+  resources.root = root;
   const effect = join(root, "effect.txt");
   const extensions = join(root, "agent", "extensions");
   await mkdir(extensions, { recursive: true });
@@ -204,11 +258,14 @@ async function rpcFixture(boundary: string) {
       killSignal: "SIGKILL",
     },
   );
+  resources.child = child;
   const { stdin, stdout, stderr: errorStream } = child;
   if (!stdin || !stdout || !errorStream)
     throw new Error("RPC fixture requires piped stdio");
   const exit = once(child, "exit");
+  resources.exit = exit;
   const lines = createInterface({ input: stdout, crlfDelay: Infinity });
+  resources.lines = lines;
   const iterator = lines[Symbol.asyncIterator]();
   const records: Array<Record<string, unknown>> = [];
   const notifications: unknown[] = [];
@@ -231,13 +288,6 @@ async function rpcFixture(boundary: string) {
       if (record.type === "response" && record.id === id) return record;
     }
   };
-  onTestFinished(async () => {
-    if (child.exitCode === null && child.signalCode === null)
-      child.kill("SIGKILL");
-    await exit;
-    lines.close();
-    await rm(root, { recursive: true, force: true });
-  });
   const notification = async (type: string) => {
     for (;;) {
       const found = notifications.find((message) => {
@@ -288,8 +338,11 @@ async function rpcFixture(boundary: string) {
   };
 }
 
-async function heldSettlement(boundary = "tool") {
-  const rpc = await rpcFixture(boundary);
+async function heldSettlement(
+  registerCleanup: TestContext["onTestFinished"],
+  boundary = "tool",
+) {
+  const rpc = await rpcFixture(boundary, registerCleanup);
   rpc.send({
     id: "startup",
     type: "prompt",
@@ -308,8 +361,10 @@ async function heldSettlement(boundary = "tool") {
 }
 
 describe("Pi RPC duplicate boundary payloads", () => {
-  it("keeps large tool results and native turn events while emitting bounded wire boundaries", async () => {
-    const rpc = await rpcFixture("wire-boundaries");
+  it("keeps large tool results and native turn events while emitting bounded wire boundaries", async ({
+    onTestFinished,
+  }) => {
+    const rpc = await rpcFixture("wire-boundaries", onTestFinished);
     rpc.send({ id: "large-turn", type: "prompt", message: "run the tools" });
     expect(await rpc.response("large-turn")).toMatchObject({ success: true });
     await rpc.settled();
@@ -374,12 +429,14 @@ describe("Pi RPC duplicate boundary payloads", () => {
   }, 30_000);
 });
 
-describe("Pi RPC tool result metadata", () => {
-  it.each([false, true])(
+concurrentDescribe("Pi RPC tool result metadata", () => {
+  it.for([false, true])(
     "completes with large native details and bounded RPC records (isError=%s)",
-    async (isError) => {
+    { timeout: 30_000 },
+    async (isError, { onTestFinished }) => {
       const rpc = await rpcFixture(
         isError ? "wire-tool-details-error" : "wire-tool-details",
+        onTestFinished,
       );
       rpc.send({
         id: "large-details",
@@ -465,11 +522,12 @@ describe("Pi RPC tool result metadata", () => {
         jsonDigest({ data: "d".repeat(17 * 1024 * 1024) }),
       );
     },
-    30_000,
   );
 
-  it("retains required tool content even when it exceeds the Guest line limit", async () => {
-    const rpc = await rpcFixture("wire-tool-content");
+  it("retains required tool content even when it exceeds the Guest line limit", async ({
+    onTestFinished,
+  }) => {
+    const rpc = await rpcFixture("wire-tool-content", onTestFinished);
     rpc.send({ id: "large-content", type: "prompt", message: "run the tool" });
     expect(await rpc.response("large-content")).toMatchObject({
       success: true,
@@ -538,9 +596,11 @@ function assertSettlement(
   }
 }
 
-describe("official sandbox RPC cancellation", () => {
-  it("rejects new RPC queue commands after settlement instead of orphaning them before the next prompt", async () => {
-    const rpc = await rpcFixture("wire-input-idle");
+concurrentDescribe("official sandbox RPC cancellation", () => {
+  it("rejects new RPC queue commands after settlement instead of orphaning them before the next prompt", async ({
+    onTestFinished,
+  }) => {
+    const rpc = await rpcFixture("wire-input-idle", onTestFinished);
     rpc.send({ id: "startup", type: "prompt", message: "initial prompt" });
     expect(await rpc.response("startup")).toMatchObject({ success: true });
     await rpc.notification("tool-start");
@@ -569,8 +629,10 @@ describe("official sandbox RPC cancellation", () => {
     ]);
   }, 30_000);
 
-  it("cancels input preflight before native startup and accepts a fresh prompt afterward", async () => {
-    const rpc = await rpcFixture("wire-input-preflight");
+  it("cancels input preflight before native startup and accepts a fresh prompt afterward", async ({
+    onTestFinished,
+  }) => {
+    const rpc = await rpcFixture("wire-input-preflight", onTestFinished);
     rpc.send({
       id: "startup",
       type: "prompt",
@@ -603,8 +665,10 @@ describe("official sandbox RPC cancellation", () => {
     });
   }, 30_000);
 
-  it("accepts an asynchronous input across preparation into the same native run", async () => {
-    const rpc = await rpcFixture("wire-input-starting");
+  it("accepts an asynchronous input across preparation into the same native run", async ({
+    onTestFinished,
+  }) => {
+    const rpc = await rpcFixture("wire-input-starting", onTestFinished);
     rpc.send({ id: "startup", type: "prompt", message: "initial prompt" });
     await rpc.notification("starting");
     rpc.send({
@@ -642,8 +706,10 @@ describe("official sandbox RPC cancellation", () => {
     });
   }, 30_000);
 
-  it("rejects input still awaiting an extension when the session is replaced", async () => {
-    const rpc = await rpcFixture("wire-input-replacement");
+  it("rejects input still awaiting an extension when the session is replaced", async ({
+    onTestFinished,
+  }) => {
+    const rpc = await rpcFixture("wire-input-replacement", onTestFinished);
     rpc.send({ id: "startup", type: "prompt", message: "initial prompt" });
     expect(await rpc.response("startup")).toMatchObject({ success: true });
     await rpc.notification("tool-start");
@@ -689,18 +755,22 @@ describe("official sandbox RPC cancellation", () => {
     ).toEqual([[{ type: "text", text: "fresh prompt" }]]);
   }, 30_000);
 
-  describe.each(["idle", "preparing", "running"])(
+  concurrentDescribe.each(["idle", "preparing", "running"])(
     "input ownership after completion (%s)",
     (nextState) => {
-      it.each([
+      it.for([
         { type: "steer", streamingBehavior: undefined },
         { type: "follow_up", streamingBehavior: undefined },
         { type: "prompt", streamingBehavior: "steer" },
         { type: "prompt", streamingBehavior: "followUp" },
       ])(
         "rejects delayed $type / $streamingBehavior without transferring it to another run",
-        async (command) => {
-          const rpc = await rpcFixture(`wire-input-${nextState}`);
+        { timeout: 30_000 },
+        async (command, { onTestFinished }) => {
+          const rpc = await rpcFixture(
+            `wire-input-${nextState}`,
+            onTestFinished,
+          );
           rpc.send({
             id: "startup",
             type: "prompt",
@@ -768,13 +838,14 @@ describe("official sandbox RPC cancellation", () => {
             },
           });
         },
-        30_000,
       );
     },
   );
 
-  it("preserves idle notifications and defers requested prompts until notification dispatch finishes", async () => {
-    const rpc = await rpcFixture("wire-notification");
+  it("preserves idle notifications and defers requested prompts until notification dispatch finishes", async ({
+    onTestFinished,
+  }) => {
+    const rpc = await rpcFixture("wire-notification", onTestFinished);
     rpc.send({ id: "startup", type: "prompt", message: "run the tool" });
     expect(await rpc.response("startup")).toMatchObject({ success: true });
     await rpc.notification("tool-start");
@@ -845,8 +916,10 @@ describe("official sandbox RPC cancellation", () => {
     expect(firstSettled).toBeLessThan(followUpStart);
   }, 30_000);
 
-  it("retains before-settle boundary continuation within the prompt owner", async () => {
-    const rpc = await rpcFixture("wire-before-settle");
+  it("retains before-settle boundary continuation within the prompt owner", async ({
+    onTestFinished,
+  }) => {
+    const rpc = await rpcFixture("wire-before-settle", onTestFinished);
     rpc.send({ id: "startup", type: "prompt", message: "run the tool" });
     expect(await rpc.response("startup")).toMatchObject({ success: true });
     await rpc.notification("tool-start");
@@ -881,8 +954,10 @@ describe("official sandbox RPC cancellation", () => {
     ).toEqual([{ type: "agent_settled", aborted: false }]);
   }, 30_000);
 
-  it("retains cancellation during prompt preparation and resets it for the next prompt", async () => {
-    const rpc = await rpcFixture("wire-starting");
+  it("retains cancellation during prompt preparation and resets it for the next prompt", async ({
+    onTestFinished,
+  }) => {
+    const rpc = await rpcFixture("wire-starting", onTestFinished);
     rpc.send({
       id: "startup",
       type: "prompt",
@@ -945,8 +1020,10 @@ describe("official sandbox RPC cancellation", () => {
     ]);
   }, 30_000);
 
-  it("reconciles the first abort and duplicate abort inside successful settlement", async () => {
-    const rpc = await heldSettlement();
+  it("reconciles the first abort and duplicate abort inside successful settlement", async ({
+    onTestFinished,
+  }) => {
+    const rpc = await heldSettlement(onTestFinished);
     rpc.send({ id: "abort", type: "abort" });
     rpc.send({ id: "duplicate-abort", type: "abort" });
     rpc.send({ id: "aborting", type: "get_state" });
@@ -1016,15 +1093,16 @@ describe("official sandbox RPC cancellation", () => {
     ).toHaveLength(1);
   }, 30_000);
 
-  it.each([
+  it.for([
     { type: "steer" },
     { type: "follow_up" },
     { type: "prompt", streamingBehavior: "steer" },
     { type: "prompt", streamingBehavior: "followUp" },
   ])(
     "persists first $type/$streamingBehavior accepted during settlement before EOF",
-    async (command) => {
-      const rpc = await heldSettlement();
+    { timeout: 30_000 },
+    async (command, { onTestFinished }) => {
+      const rpc = await heldSettlement(onTestFinished);
       rpc.send({ ...command, id: "input", message: "accepted while settling" });
       expect(await rpc.response("input")).toMatchObject({ success: true });
       rpc.send({ id: "queued", type: "get_state" });
@@ -1053,13 +1131,13 @@ describe("official sandbox RPC cancellation", () => {
       });
       expect(assistantEnds(rpc.records)).toHaveLength(3);
     },
-    30_000,
   );
 
-  it.each(["rpc", "extension"])(
+  it.for(["rpc", "extension"])(
     "persists accepted input when %s cancellation wins and explicitly rejects closed admission",
-    async (cancellation) => {
-      const rpc = await heldSettlement("cancelled-input");
+    { timeout: 30_000 },
+    async (cancellation, { onTestFinished }) => {
+      const rpc = await heldSettlement(onTestFinished, "cancelled-input");
       rpc.send({
         id: "input",
         type: "steer",
@@ -1138,11 +1216,12 @@ describe("official sandbox RPC cancellation", () => {
         }),
       ).toHaveLength(1);
     },
-    30_000,
   );
 
-  it("drains late steering before follow-ups in native order before final notification", async () => {
-    const rpc = await heldSettlement();
+  it("drains late steering before follow-ups in native order before final notification", async ({
+    onTestFinished,
+  }) => {
+    const rpc = await heldSettlement(onTestFinished);
     for (const [type, message] of [
       ["follow_up", "follow-up one"],
       ["steer", "steering one"],
@@ -1180,9 +1259,10 @@ describe("official sandbox RPC cancellation", () => {
     });
   }, 30_000);
 
-  it.each(["tool", "http"])(
+  it.for(["tool", "http"])(
     "acknowledges abort only after the owned %s boundary settles",
-    async (boundary) => {
+    { timeout: 30_000 },
+    async (boundary, { onTestFinished }) => {
       const {
         root,
         effect,
@@ -1193,7 +1273,7 @@ describe("official sandbox RPC cancellation", () => {
         notifications,
         send,
         response,
-      } = await rpcFixture(boundary);
+      } = await rpcFixture(boundary, onTestFinished);
       send({ id: "state", type: "get_state" });
       expect(await response("state")).toMatchObject({
         success: true,
@@ -1332,6 +1412,5 @@ describe("official sandbox RPC cancellation", () => {
         stopReason: "aborted",
       });
     },
-    30_000,
   );
 });
