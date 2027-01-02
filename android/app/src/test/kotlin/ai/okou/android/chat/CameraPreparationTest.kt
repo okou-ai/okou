@@ -260,14 +260,19 @@ internal class CameraPreparationTest : ActivityFileFixture() {
         clickThrough(add, camera)
         waitMainIdle { registry.launches.size == 2 }
         val (current, uri) = registry.launches.last()
+        assertNotEquals(old, current)
+        val filename = checkNotNull(uri.lastPathSegment)
         checkNotNull(draftContext.contentResolver.openOutputStream(uri)).use {
             it.write(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte()))
         }
+        assertTrue(captures.single().resolve(filename).length() > 0)
         onIdle {
             registry.dispatchResult(old, Activity.RESULT_CANCELED, null)
             assertTrue(registry.dispatchResult(current, Activity.RESULT_OK, null))
         }
-        waitMainIdle { captures.isEmpty() && model.uiState.value.attachments(target).isNotEmpty() }
-        assertEquals(1, model.uiState.value.attachments(target).size)
+        waitMainNode(hasContentDescription(filename))
+        desc(filename).assertIsDisplayed()
+        waitMainIdle("Clean the accepted photo after staging") { captures.isEmpty() }
+        assertEquals(filename, model.uiState.value.attachments(target).single().filename)
     }
 }
