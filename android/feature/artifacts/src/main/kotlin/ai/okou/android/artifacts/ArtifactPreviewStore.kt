@@ -408,17 +408,15 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
     internal fun retainedArtifactIds() = records.mapNotNull { it.artifactId }
 
     internal fun directoryArtifactIds(): Sequence<String> = sequence {
+        // All search can leave a cached preview without a catalog page or an open visit.
+        yieldAll(records.map { it.state.id })
         for (visit in listOfNotNull(previewVisit, sourceReturnVisit)) {
             for (entry in visit.entries) {
-                if (
-                    entry.item != null &&
-                        parsePreviewTarget(entry.source, service::parseArtifact) is
-                            PreviewTarget.Artifact
-                )
-                    yield(entry.source)
+                if (entry.item != null) yield(entry.source)
             }
         }
     }
+        .filter { parsePreviewTarget(it, service::parseArtifact) is PreviewTarget.Artifact }
 
     internal fun identitiesFor(link: String) =
         records.map { it.identity }.filter { it.canonicalLink == link }

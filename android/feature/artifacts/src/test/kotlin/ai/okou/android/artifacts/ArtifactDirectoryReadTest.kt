@@ -633,6 +633,37 @@ class ArtifactDirectoryReadTest {
         }
 
     @Test
+    fun denialEvictsTheCachedPreviewOfADismissedSearchResult() =
+        withArtifactCatalogModel { api, model, _ ->
+            val disk = snapshotCache(StandardTestDispatcher(testScheduler))
+            disk.write(serializer, photo.copy(favorites = favorites))
+            foreground.value = false
+            api.onPath(path) { MockResponse().setResponseCode(403) }
+            api.onPath("/api/artifacts/catalog/$id") {
+                api.server.fileDetailResponse(id, "Photo", TEST_CHAT_PERSONAL)
+            }
+            api.onPath("/artifact-bytes/$id") { MockResponse().setBody("# Photo") }
+            val failures = Channel<Exception>(Channel.UNLIMITED)
+            withObserver(api.artifacts, { failures.trySend(it) }, disk, model::directoryChanged) {
+                published.receive()
+                model.setActive(true, showCatalog = false)
+                val hits = api.artifacts.page(ArtifactQuery(keyword = "Ph"), null).items
+                val visit = checkNotNull(hits.artifactVisit(id))
+                model.showArtifactVisit(visit)
+                model.previewStore.selectForVisit(visit, id, hits.single())
+                model.awaitContent<ArtifactContent.Text>(id)
+                model.showArtifactVisit(null)
+                val preview = model.observePreview(id)
+                assertEquals("Photo", preview.value?.item?.title)
+                assertTrue(preview.value?.content is ArtifactContent.Text)
+
+                foreground.value = true
+                assertEquals(403, (failures.receive() as ApiFailure.Http).status)
+                assertNull(preview.value)
+            }
+        }
+
+    @Test
     fun failedCheckpointWriteKeepsTheConfirmedResultAndObserver() =
         runTest(dispatcher) {
             val broken = snapshotCache(dispatcher, temporary.newFile())
