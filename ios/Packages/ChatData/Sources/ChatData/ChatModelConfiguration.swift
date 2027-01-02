@@ -70,8 +70,7 @@ public struct UserModelsResponse: Decodable, Sendable {
       isConfigurable || effectiveAvailability == "plan_restricted"
     }
     public func supportsServiceTier(_ tier: String) -> Bool {
-      subscriptionType == .codex && selectedModel != nil && tier == "priority"
-        && tiers?.contains(tier) == true
+      subscriptionType != nil && selectedModel != nil && tiers?.contains(tier) == true
     }
   }
 }
@@ -127,17 +126,17 @@ public struct ChatModelConfiguration: Sendable {
     let model = raw.flatMap { id in
       models.contains { $0.selectedModel == id } ? id : nil
     }
-    let selection = ChatModelSelection(model: model, modelSettings: preference.modelSettings ?? [:])
-    return ChatModelSelection(
-      model: model,
-      serviceTier: preference.serviceTier == "priority"
-        && row(for: selection)?.supportsServiceTier("priority") == true ? "priority" : nil,
-      modelSettings: selection.modelSettings)
+    return resolved(
+      ChatModelSelection(
+        model: model, serviceTier: preference.serviceTier,
+        modelSettings: preference.modelSettings ?? [:]))
   }
 
   public func resolved(_ selection: ChatModelSelection) -> ChatModelSelection {
     var result = selection
-    if row(for: result)?.supportsServiceTier("priority") != true { result.serviceTier = nil }
+    if let tier = selection.serviceTier, row(for: selection)?.supportsServiceTier(tier) != true {
+      result.serviceTier = nil
+    }
     return result
   }
 

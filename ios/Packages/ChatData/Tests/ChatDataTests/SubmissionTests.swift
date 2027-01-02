@@ -22,6 +22,33 @@ final class SubmissionTests: XCTestCase {
     XCTAssertEqual(thread.projectId, fixtureThread)
   }
 
+  func testFirstInputUsesGrokFastAndFollowUpInheritsTheThreadSelection() async throws {
+    let trace = RequestEvidence()
+    let api = trace.server { request in
+      if matchesChatRequest(request, method: "GET", path: "/api/v2/models") {
+        return .init(body: ModelHTTPFixtures.grokModels)
+      }
+      try request.require("POST", "/api/chat/events")
+      let fields = try request.fields()
+      let id = try XCTUnwrap(fields["clientThreadId"]?.string ?? fields["threadId"]?.string)
+      return try .init(json: ["threadId": id, "createdAt": fixtureDate])
+    }
+    let input = try await api.commands.prepareFirstInput(
+      text: "Hello", clientEventID: eventIdentity(1))
+    let thread = try await api.commands.sendFirstInput(input)
+    let first = try XCTUnwrap(trace.all.last).fields()
+    XCTAssertEqual(first["model"]?.string, "grok-4.7")
+    XCTAssertEqual(first["runOptions"]?["codexServiceTier"]?.string, "fast")
+    XCTAssertEqual(first["runOptions"]?["reasoningEffort"]?.string, "xhigh")
+    XCTAssertEqual(thread.serviceTier, "priority")
+
+    _ = try await api.commands.send(thread: thread, text: "Continue")
+    let next = try XCTUnwrap(trace.all.last).fields()
+    XCTAssertEqual(next["threadId"]?.string, input.threadID)
+    XCTAssertNil(next["model"])
+    XCTAssertNil(next["runOptions"])
+  }
+
   func testFirstMessageRetriesTheSameOperationAfterRelaunch() async throws {
     let trace = RequestEvidence()
     let api = trace.server { req in
