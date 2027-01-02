@@ -74,12 +74,20 @@ class FixedRestoreReportTests(unittest.TestCase):
         result=subprocess.run(command,capture_output=True,text=True)
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertFalse(json.loads(result.stdout)["required_saving_complete"])
-        for changes in ({"success":True},{"driver_exit_code":0},{"driver_exit_code":True},
-                        {"headroom_stop":True},{"native_vm_exit_confirmed":True},{"errors":["teardown failed"]}):
+        # Fixed restore, final exec and quiesce share the collector checks in
+        # guest_preparation_report.validate. Exercise the full matrix here.
+        for changes in (
+            {"success": True},
+            {"driver_exit_code": 0},
+            {"driver_exit_code": True},
+            {"headroom_stop": True},
+            {"native_vm_exit_confirmed": True},
+            {"cleanup_confirmed": False},
+            {"errors": ["teardown failed"]},
+        ):
             with self.subTest(changes=changes):
-                original=copy.deepcopy(self.collector);self.collector.update(changes);self.write()
-                self.assertNotEqual(subprocess.run(command,capture_output=True).returncode,0)
-                self.collector=original
+                (self.root / "report.json").write_text(json.dumps(self.collector | changes))
+                self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
         self.values[6]["response"]["raw_hex"]="00";self.write()
         self.assertNotEqual(subprocess.run(command,capture_output=True).returncode,0)
 

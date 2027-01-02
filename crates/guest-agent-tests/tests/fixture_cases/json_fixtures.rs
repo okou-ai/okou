@@ -49,20 +49,26 @@ fn varying_json_field_requires_an_existing_object_member() {
 #[test]
 fn counted_singleton_event_envelope_preserves_serialized_byte_lengths()
 -> Result<(), serde_json::Error> {
-    for run_id in ["", "batch-run", "你好\"\\\n\0"] {
-        let empty = serialized_len(&json!({"runId":run_id,"events":[]}))?;
-        for event in [
-            Value::Null,
-            json!({}),
+    // The run ID contributes only to the empty envelope. Cover each event
+    // shape once, including the full 2 MiB payload with an escaped ID.
+    for (run_id, event) in [
+        ("", Value::Null),
+        ("batch-run", json!({})),
+        (
+            "batch-run",
             json!({"z-field":"你好\"\\\n\0","a-field":[null,true,19]}),
+        ),
+        (
+            "你好\"\\\n\0",
             json!({"sequenceNumber":19,"content":"x".repeat(2 * 1024 * 1024)}),
-        ] {
-            let original = json!({"runId":run_id,"events":[&event]});
-            assert_eq!(
-                empty + serialized_len(&event)?,
-                serde_json::to_vec(&original)?.len()
-            );
-        }
+        ),
+    ] {
+        let empty = serialized_len(&json!({"runId":run_id,"events":[]}))?;
+        let original = json!({"runId":run_id,"events":[&event]});
+        assert_eq!(
+            empty + serialized_len(&event)?,
+            serde_json::to_vec(&original)?.len()
+        );
     }
     Ok(())
 }
