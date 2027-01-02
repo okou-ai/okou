@@ -2,8 +2,6 @@ import {
   Button,
   buttonVariants,
   cn,
-  Dialog,
-  DialogTrigger,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -14,6 +12,7 @@ import {
 import { useGet, useSet } from "ccstate-react";
 import { ChevronDown, Edit, FolderPlus, Monitor, Plug } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { openDeviceSetup$ } from "../../signals/device-setup.ts";
 import { shortcuts$ } from "../../signals/okou-page/settings/user-preferences.ts";
 import { workspaceNewChatOptions$ } from "../../signals/okou-page/nav.ts";
 import { changeConnectorPickerOpen$ } from "../../signals/okou-page/workspace-connector-picker.ts";
@@ -21,12 +20,12 @@ import { openProjectEditor$ } from "../../signals/projects/project-ui.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { Link } from "../router/link.tsx";
 import { ChatThreadMenuShortcut } from "./chat-thread-menu-shortcut.tsx";
-import { AddNodeDialogContent } from "./computer-use-download-dialog.tsx";
 
 export function WorkspaceCreateMenu() {
   const { t } = useTranslation();
   const options = useGet(workspaceNewChatOptions$);
   const openProject = useSet(openProjectEditor$);
+  const connectDevice = useSet(openDeviceSetup$);
   const changePickerOpen = useSet(changeConnectorPickerOpen$);
   const { newChat, newProject } = useGet(shortcuts$);
   const chatLabel = t(($) => {
@@ -60,72 +59,70 @@ export function WorkspaceCreateMenu() {
           },
         ]}
       />
-      <Dialog>
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                variant="quiet"
-                size="icon-sm"
-                className="w-6"
-                highlightWhenOpen
-                aria-label={t(($) => {
-                  return $.appShell.sidebar.workspace.createMenu;
-                })}
-                showTooltip
-                tooltipSide="bottom"
-              />
-            }
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              variant="quiet"
+              size="icon-sm"
+              className="w-6"
+              highlightWhenOpen
+              aria-label={t(($) => {
+                return $.appShell.sidebar.workspace.createMenu;
+              })}
+              showTooltip
+              tooltipSide="bottom"
+            />
+          }
+        >
+          <ChevronDown aria-hidden />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-52">
+          <DropdownMenuItem
+            render={<Link pathname={ROUTES.home} options={options} />}
+            aria-keyshortcuts={newChat.ariaKeyShortcuts}
           >
-            <ChevronDown aria-hidden />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-52">
-            <DropdownMenuItem
-              render={<Link pathname={ROUTES.home} options={options} />}
-              aria-keyshortcuts={newChat.ariaKeyShortcuts}
-            >
-              <Edit aria-hidden />
-              {chatLabel}
-              <ChatThreadMenuShortcut shortcut={newChat.binding} />
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              aria-keyshortcuts={newProject.ariaKeyShortcuts}
-              onClick={() => {
-                openProject();
-              }}
-            >
-              <FolderPlus aria-hidden />
-              {t(($) => {
-                return $.appShell.sidebar.workspace.newProject;
-              })}
-              <ChatThreadMenuShortcut shortcut={newProject.binding} />
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DialogTrigger
-              nativeButton={false}
-              role="menuitem"
-              render={<DropdownMenuItem />}
-            >
-              <Monitor aria-hidden />
-              {t(($) => {
-                return $.appShell.sidebar.workspace.newDevice;
-              })}
-            </DialogTrigger>
-            <DropdownMenuItem
-              aria-haspopup="dialog"
-              onClick={() => {
-                changePickerOpen(true);
-              }}
-            >
-              <Plug aria-hidden />
-              {t(($) => {
-                return $.appShell.sidebar.workspace.newConnector;
-              })}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <AddNodeDialogContent />
-      </Dialog>
+            <Edit aria-hidden />
+            {chatLabel}
+            <ChatThreadMenuShortcut shortcut={newChat.binding} />
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            aria-keyshortcuts={newProject.ariaKeyShortcuts}
+            onClick={() => {
+              openProject();
+            }}
+          >
+            <FolderPlus aria-hidden />
+            {t(($) => {
+              return $.appShell.sidebar.workspace.newProject;
+            })}
+            <ChatThreadMenuShortcut shortcut={newProject.binding} />
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            aria-haspopup="dialog"
+            onClick={() => {
+              connectDevice("page");
+            }}
+          >
+            <Monitor aria-hidden />
+            {t(($) => {
+              return $.appShell.sidebar.workspace.newDevice;
+            })}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            aria-haspopup="dialog"
+            onClick={() => {
+              changePickerOpen(true);
+            }}
+          >
+            <Plug aria-hidden />
+            {t(($) => {
+              return $.appShell.sidebar.workspace.newConnector;
+            })}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
 }

@@ -3429,6 +3429,8 @@
     "buy": "Aumenta limite · {{price}}/mese",
     "capacityDescription": "I computer Okou possono navigare sul web ed eseguire codice nel cloud. Solo le attività in corso occupano un computer. Al termine dell’attività, il computer si libera automaticamente.",
     "connect": "Collega dispositivo",
+    "connectAnother": "Aggiungi un altro computer",
+    "connectDescription": "Installa Okou sul computer, poi accedi con questo account.",
     "deviceDescription": "Collega un dispositivo per usarne le app e i file in chat.",
     "devices": "Dispositivi",
     "empty": "Nessuna chat attiva. Avvia una chat per affidare un’attività a Okou.",
@@ -3454,6 +3456,17 @@
     "rule": "Ogni attività usa un computer cloud fino al completamento.",
     "scopeHint": "Qui appaiono solo le chat attive recenti. Altre attività potrebbero ancora usare un computer.",
     "settings": "Computer",
+    "setup": {
+      "install": "Installa Okou",
+      "later": "Puoi chiudere questa finestra e ritrovarlo più tardi in Dispositivi",
+      "online": "Il dispositivo va online",
+      "signIn": "Apri Okou e accedi",
+      "signInHint": "Usa questo account e questo spazio di lavoro, poi concedi entrambi i permessi di macOS",
+      "system": "Computer",
+      "terminal": "Accedi dal terminale",
+      "terminalHint": "Segui le istruzioni e lascia Okou in esecuzione",
+      "waiting": "In attesa del dispositivo…"
+    },
     "sharedPrivacy": "I computer cloud sono condivisi. Le tue chat e i tuoi file restano privati.",
     "unlimited": "{{active}} in uso · Nessun limite",
     "waitHint": "Tutti i computer cloud sono occupati. Le nuove attività iniziano automaticamente quando se ne libera uno.",
@@ -7473,20 +7486,25 @@
     },
     "apps": {
       "description": "Usa le app {{displayName}} o i tuoi canali preferiti",
-      "desktop": {
-        "description": "Esegui comandi e gestisci i file locali",
-        "macos": "macOS",
-        "title": "{{brandName}} per computer"
-      },
       "ios": {
         "beta": "TestFlight",
         "description": "Porta le tue conversazioni con te",
-        "download": "Scarica per iOS",
         "instructions": "Installa TestFlight, poi partecipa alla beta",
+        "open": "Apri TestFlight",
         "qrLabel": "Codice QR per il download da TestFlight",
         "qrTitle": "Scarica {{brandName}} per iOS",
         "scan": "Scansiona con il tuo iPhone per partecipare a TestFlight",
+        "showQr": "Mostra codice QR",
         "title": "{{brandName}} · iOS"
+      },
+      "linux": {
+        "description": "Installazione dal terminale, anche sui server",
+        "title": "{{brandName}} per Linux"
+      },
+      "mac": {
+        "copyLink": "Copia link di download per Mac",
+        "requirement": "Apple Silicon, macOS 14 o versioni successive",
+        "title": "{{brandName}} per Mac"
       },
       "otherChannels": "Altri canali",
       "title": "App {{brandName}}"

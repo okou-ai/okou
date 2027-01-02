@@ -30,7 +30,10 @@ import {
   useDeviceOnline,
   RemoteDeviceLoadError,
 } from "./remote-device-directory.tsx";
-import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
+import {
+  ConnectDeviceButton,
+  DeviceSetupMount,
+} from "./device-setup-dialog.tsx";
 import { ComputerPresenceBadge } from "./computer-identity.tsx";
 import {
   agentConnectEverythingImg,
@@ -214,7 +217,7 @@ function NoComputersEmpty() {
           </div>
         </div>
       </Card>
-      <AddNodeDialog trigger={<Button className="w-full" />} />
+      <ConnectDeviceButton surface="launcher" className="w-full" />
     </DialogBody>
   );
 }
@@ -302,7 +305,7 @@ function ComputerSelector({ disabled }: { readonly disabled: boolean }) {
               })}
             </p>
           </div>
-          <AddNodeDialog trigger={<Button variant="outline" size="sm" />} />
+          <ConnectDeviceButton surface="launcher" variant="outline" size="sm" />
         </div>
       )}
     </div>
@@ -417,6 +420,7 @@ export function AgentLauncher() {
         </DialogHeader>
         {open && !locked && <ComputerSelector disabled={busy} />}
         {open && <Preparation />}
+        <DeviceSetupMount surface="launcher" />
       </DialogContent>
     </Dialog>
   );

@@ -752,26 +752,109 @@ test.each(["desktop", "android"])(
   },
 );
 
-test("Connect device provides a direct Mac download and copies the Linux installer verbatim", async () => {
-  const clipboard = context.mocks.browser.clipboardWriteText();
-  await setupPage({
-    context,
-    path: "/connectors?scope=remote-control",
+function ownedComputer(
+  id: string,
+  displayName: string,
+  kind: "desktop" | "standalone" = "desktop",
+): RemoteDeviceWireItem {
+  return {
+    id,
+    displayName,
+    accessAllowed: false,
+    accessExpiresAt: null,
+    connections: [
+      {
+        id,
+        displayName,
+        kind,
+        lastSeenAt: null,
+        presence: { channelName: `presence:${id}`, clientId: id },
+      },
+    ],
+  };
+}
+
+test("Connecting the first computer keeps the dialog open until that computer is connected", async () => {
+  context.mocks.browser.userAgent(
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+  );
+  const devices: RemoteDeviceWireItem[] = [];
+  mockDeviceDirectory(context, () => {
+    return { devices };
   });
+  await setupPage({ context, path: "/computers" });
+  await screen.findByRole("heading", { name: "Connect your first device" });
   click(await findFastControl("button", "Connect device"));
   const dialog = await screen.findByRole("dialog", { name: "Connect device" });
-  await expect(
-    findFastControl("link", "Download for macOS", dialog),
-  ).resolves.toHaveAttribute(
+  const download = await findFastControl("link", "Download for macOS", dialog);
+  expect(download).toHaveAttribute(
     "href",
     expect.stringContaining("/api/desktop/updates/stable/darwin/arm64/dmg"),
   );
+  expect(
+    within(dialog).getByText("Your device comes online"),
+  ).toBeInTheDocument();
+  click(download);
+  await expect(
+    within(dialog).findByText("Waiting for your device…"),
+  ).resolves.toBeInTheDocument();
+
+  devices.push(ownedComputer(crypto.randomUUID(), "MacBook Pro"));
+  context.mocks.ably.trigger("computerUseHostsChanged");
+  await within(dialog).findByText("MacBook Pro");
+  await expect(
+    within(dialog).findByText("Online"),
+  ).resolves.toBeInTheDocument();
+  expect(
+    within(dialog).queryByText("Waiting for your device…"),
+  ).not.toBeInTheDocument();
+  click(await findFastControl("button", "Done", dialog));
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  expect(
+    screen.queryByRole("heading", { name: "Connect your first device" }),
+  ).not.toBeInTheDocument();
+});
+
+test("Connecting another computer ignores the ones already linked and starts over when reopened", async () => {
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  const devices = [ownedComputer(crypto.randomUUID(), "Studio Mac")];
+  mockDeviceDirectory(context, () => {
+    return { devices };
+  });
+  await setupPage({ context, path: "/computers" });
+  await screen.findByText("Studio Mac");
+  click(await findFastControl("button", "Connect device"));
+  const dialog = await screen.findByRole("dialog", { name: "Connect device" });
+  click(await findFastControl("radio", "Linux", dialog));
   const command = "curl -fsSL https://node.okou.ai | sh";
   expect(within(dialog).getByText(command)).toBeInTheDocument();
   click(await findFastControl("button", "Copy command", dialog));
   await waitFor(() => {
     expect(clipboard.writes).toStrictEqual([command]);
   });
+  await within(dialog).findByText("Waiting for your device…");
+  expect(within(dialog).queryByText("Studio Mac")).not.toBeInTheDocument();
+
+  devices.push(
+    ownedComputer(crypto.randomUUID(), "build-server", "standalone"),
+  );
+  context.mocks.ably.trigger("computerUseHostsChanged");
+  await within(dialog).findByText("build-server");
+  click(await findFastControl("button", "Done", dialog));
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+
+  click(await findFastControl("button", "Connect device"));
+  const reopened = await screen.findByRole("dialog", {
+    name: "Connect device",
+  });
+  expect(
+    within(reopened).getByText("Your device comes online"),
+  ).toBeInTheDocument();
+  expect(within(reopened).queryByText("build-server")).not.toBeInTheDocument();
 });
 
 test("an offline node opens last seen information and its history stays scoped to that device", async () => {

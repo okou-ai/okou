@@ -55,6 +55,7 @@ export type SettingId =
   | "concurrency"
   | "ios-app"
   | "desktop-app"
+  | "linux-app"
   | `source:${"whatsNew" | "offers" | "systemUpdates"}`
   | `shortcut:${ShortcutAction | "sendMessage"}`
   | `channel:${ChannelId}`

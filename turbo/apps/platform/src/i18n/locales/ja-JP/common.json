@@ -3381,6 +3381,8 @@
     "buy": "同時使用の上限を増やす · {{price}}/月",
     "capacityDescription": "Okou コンピューターはクラウドでウェブの閲覧やコードの実行ができます。コンピューターを使うのは実行中のタスクだけです。タスクが完了すると、コンピューターは自動的に解放されます。",
     "connect": "デバイスを接続",
+    "connectAnother": "別のパソコンを追加",
+    "connectDescription": "パソコンに Okou をインストールし、このアカウントでログインしてください。",
     "deviceDescription": "デバイスを接続すると、チャットでそのアプリやファイルを使えます。",
     "devices": "デバイス",
     "empty": "実行中のチャットはありません。新しいチャットで Okou に仕事を依頼しましょう。",
@@ -3404,6 +3406,17 @@
     "rule": "各タスクは完了までクラウドコンピュータを 1 台使います。",
     "scopeHint": "最近の実行中のチャットのみ表示されます。他のタスクがコンピュータを使用している場合もあります。",
     "settings": "コンピュータ",
+    "setup": {
+      "install": "Okou をインストール",
+      "later": "閉じても、後で「デバイス」から確認できます",
+      "online": "デバイスがオンラインになります",
+      "signIn": "Okou を開いてログイン",
+      "signInHint": "このアカウントとワークスペースを使い、macOS の権限を 2 つとも許可します",
+      "system": "パソコン",
+      "terminal": "ターミナルからログイン",
+      "terminalHint": "画面の案内に従い、Okou を起動したままにします",
+      "waiting": "デバイスの接続を待っています…"
+    },
     "sharedPrivacy": "クラウドコンピュータは共有されますが、チャットとファイルは非公開です。",
     "unlimited": "{{active}} 台を使用中 · 上限なし",
     "waitHint": "すべて使用中です。空きができると新しいタスクが自動的に始まります。",
@@ -7393,20 +7406,25 @@
     },
     "apps": {
       "description": "{{displayName}} アプリや使い慣れたチャンネルでつながる",
-      "desktop": {
-        "description": "コマンドを実行し、ローカルファイルを操作",
-        "macos": "macOS",
-        "title": "パソコン版 {{brandName}}"
-      },
       "ios": {
         "beta": "TestFlight",
         "description": "どこでもチャットを続ける",
-        "download": "iOS 版を入手",
         "instructions": "TestFlight をインストールしてからベータ版に参加",
+        "open": "TestFlight を開く",
         "qrLabel": "TestFlight ダウンロード用 QR コード",
         "qrTitle": "{{brandName}} iOS 版を入手",
         "scan": "iPhone でスキャンして TestFlight に参加",
+        "showQr": "QR コードを表示",
         "title": "{{brandName}} iOS 版"
+      },
+      "linux": {
+        "description": "ターミナルからインストール（サーバーにも対応）",
+        "title": "Linux 版 {{brandName}}"
+      },
+      "mac": {
+        "copyLink": "Mac 版のダウンロードリンクをコピー",
+        "requirement": "Apple シリコン、macOS 14 以降",
+        "title": "Mac 版 {{brandName}}"
       },
       "otherChannels": "その他のチャンネル",
       "title": "{{brandName}} アプリ"

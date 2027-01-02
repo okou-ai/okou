@@ -25,6 +25,7 @@ import { createDeferredPromise } from "../../../signals/utils.ts";
 import { externalProtocolHandler } from "../../../test/mocks/external-protocol-handler.ts";
 import { createChatLifecycleHelpers } from "./chat-lifecycle-test-helpers.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import { macComputer } from "./desktop-chat-test-helpers.ts";
 import {
   findAction,
   getAction,
@@ -337,31 +338,52 @@ test("agentphone-connect-page-015 Keyboard connection opens the verified WhatsAp
 
 const channelBrowser = createChatLifecycleHelpers(context);
 
+const MAC_BROWSER =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36";
+const IPHONE_BROWSER =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+const MAC_INSTALLER =
+  "http://localhost:3000/api/desktop/updates/stable/darwin/arm64/dmg";
+
 async function openChannels() {
   await setupPage({ context, path: "/works" });
 }
 
-test("A user opens the iOS download QR code only when they need it", async () => {
+function appNames(apps: HTMLElement) {
+  return within(apps)
+    .getAllByRole("heading", { level: 3 })
+    .map((heading) => {
+      return heading.textContent;
+    })
+    .filter((name) => {
+      return name !== "Okou apps";
+    });
+}
+
+test("A Mac user sees the Mac app first and opens the iOS QR code only when they need it", async () => {
+  context.mocks.browser.userAgent(MAC_BROWSER);
   await openChannels();
   await screen.findByText(
     "Use the Okou apps or connect through your favorite channels",
   );
   const apps = await screen.findByRole("region", { name: "Okou apps" });
   expect(
-    within(apps).getByText("Run commands and work with local files"),
+    within(apps).getByText("Apple silicon, macOS 14 or later"),
   ).toBeInTheDocument();
-  const download = await findAction("link", "macOS", apps);
-  expect(download).toHaveAttribute(
-    "href",
-    "http://localhost:3000/api/desktop/updates/stable/darwin/arm64/dmg",
-  );
+  expect(appNames(apps)).toStrictEqual([
+    "Okou for Mac",
+    "Okou for iOS",
+    "Okou for Linux",
+  ]);
+  const download = await findAction("link", "Download for macOS", apps);
+  expect(download).toHaveAttribute("href", MAC_INSTALLER);
   expect(download).toHaveAttribute("target", "_blank");
   expect(screen.getByText("Other channels")).toBeInTheDocument();
   expect(
     screen.queryByRole("img", { name: "TestFlight download QR code" }),
   ).toBeNull();
 
-  click(getAction("button", "Get for iOS", apps));
+  click(getAction("button", "Show QR code", apps));
   const dialog = await screen.findByRole("dialog", {
     name: "Get Okou for iOS",
   });
@@ -384,7 +406,7 @@ test("A user opens the iOS download QR code only when they need it", async () =>
       screen.queryByRole("dialog", { name: "Get Okou for iOS" }),
     ).toBeNull();
   });
-  expect(getAction("button", "Get for iOS", apps)).toHaveFocus();
+  expect(getAction("button", "Show QR code", apps)).toHaveFocus();
 });
 
 test("An Intel Mac user sees the compatibility requirement instead of an incompatible installer", async () => {
@@ -397,27 +419,55 @@ test("An Intel Mac user sees the compatibility requirement instead of an incompa
     apps,
   );
   expect(requirement).toBeDisabled();
-  expect(queryAction("link", "macOS", apps)).toBeNull();
-  expect(getAction("button", "Get for iOS", apps)).toBeEnabled();
+  expect(queryAction("link", "Download for macOS", apps)).toBeNull();
+  expect(getAction("button", "Show QR code", apps)).toBeEnabled();
 });
 
-test("A user can open and copy the Linux install command from the computer card", async () => {
+test("A Linux user sees the Linux app first and copies its install command", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (X11; Linux x86_64)");
   const clipboard = context.mocks.browser.clipboardWriteText();
   await openChannels();
   const apps = await screen.findByRole("region", { name: "Okou apps" });
-  expect(
-    within(apps).getByRole("heading", { name: "Okou for computer" }),
-  ).toBeInTheDocument();
-  expect(within(apps).queryByText(/Apple silicon/)).toBeNull();
-  const command = "curl -fsSL https://node.okou.ai | sh";
-  expect(screen.queryByText(command)).toBeNull();
-  click(getAction("button", "Linux", apps));
-  const dialog = await screen.findByRole("dialog", { name: "Linux" });
-  expect(within(dialog).getByText(command)).toBeInTheDocument();
-  click(getAction("button", "Copy command", dialog));
+  expect(appNames(apps)[0]).toBe("Okou for Linux");
+  click(getAction("button", "Copy command", apps));
   await waitFor(() => {
-    expect(clipboard.writes).toStrictEqual([command]);
+    expect(clipboard.writes).toStrictEqual([
+      "curl -fsSL https://node.okou.ai | sh",
+    ]);
   });
+  await expect(screen.findByText("Copied")).resolves.toBeInTheDocument();
+});
+
+test("An iPhone user opens TestFlight directly and copies the Mac link for later", async () => {
+  context.mocks.browser.userAgent(IPHONE_BROWSER);
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  await openChannels();
+  const apps = await screen.findByRole("region", { name: "Okou apps" });
+  expect(appNames(apps)[0]).toBe("Okou for iOS");
+  expect(getAction("link", "Open TestFlight", apps)).toHaveAttribute(
+    "href",
+    "https://testflight.apple.com/join/3PE6Vyrz",
+  );
+  expect(queryAction("button", "Show QR code", apps)).toBeNull();
+  expect(queryAction("link", "Download for macOS", apps)).toBeNull();
+  click(getAction("button", "Copy Mac download link", apps));
+  await waitFor(() => {
+    expect(clipboard.writes).toStrictEqual([MAC_INSTALLER]);
+  });
+});
+
+test("The Mac app manages this Mac instead of offering its own download", async () => {
+  macComputer({ status: "online", permissionsReady: true });
+  await openChannels();
+  const apps = await screen.findByRole("region", { name: "Okou apps" });
+  expect(appNames(apps)[0]).toBe("This Mac");
+  expect(within(apps).getByText("Online")).toBeInTheDocument();
+  expect(queryAction("link", "Download for macOS", apps)).toBeNull();
+  click(getAction("button", "Manage", apps));
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  await expect(
+    within(settings).findByText("Local Mac"),
+  ).resolves.toBeInTheDocument();
 });
 
 const OKOU_ADDRESS = "okou@okou.io";

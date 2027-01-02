@@ -612,6 +612,20 @@ const channels: PageSettings = (t: TFunction<"common">, _locale, facts) => {
   const names = channelNames(t);
   return [
     {
+      id: "desktop-app",
+      title: t(
+        ($) => {
+          return $.works.apps.mac.title;
+        },
+        { brandName },
+      ),
+      terms: [
+        t(($) => {
+          return $.works.apps.mac.requirement;
+        }),
+      ],
+    },
+    {
       id: "ios-app",
       title: t(
         ($) => {
@@ -621,18 +635,13 @@ const channels: PageSettings = (t: TFunction<"common">, _locale, facts) => {
       ),
     },
     {
-      id: "desktop-app",
+      id: "linux-app",
       title: t(
         ($) => {
-          return $.works.apps.desktop.title;
+          return $.works.apps.linux.title;
         },
         { brandName },
       ),
-      terms: [
-        t(($) => {
-          return $.works.apps.desktop.macos;
-        }),
-      ],
     },
     ...CHANNELS.filter((channel) => {
       return !facts.hiddenChannels.has(channel);

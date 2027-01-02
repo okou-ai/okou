@@ -13,13 +13,22 @@ import {
   getShortcutLabel,
 } from "@okouai/ui";
 import { useGet, useSet, useLastResolved } from "ccstate-react";
-import { Check, ListFilter, Monitor, Package, Plug, X } from "lucide-react";
+import {
+  Check,
+  ListFilter,
+  Monitor,
+  Package,
+  Plug,
+  Plus,
+  X,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { IN_VITEST } from "../../env.ts";
 import {
   numberedShortcutBinding,
   sidebarSectionShortcuts,
 } from "../../lib/global-keyboard-shortcuts.ts";
+import { openDeviceSetup$ } from "../../signals/device-setup.ts";
 import { shortcuts$ } from "../../signals/okou-page/settings/user-preferences.ts";
 import { ASSISTANT_NAME } from "../../signals/branding.ts";
 import { showChatThreadInbox$ } from "../../signals/okou-page/chat-thread-filter-selection.ts";
@@ -74,7 +83,6 @@ import { PwaBackToParent, usePwaLabels } from "./pwa-navigation.tsx";
 import { useCategoryOptions } from "../artifacts-page/artifact-categories.ts";
 import { connectorCategoryLabels } from "./components/settings/connector-category-labels.ts";
 import { WorkflowSidebar } from "../workflows-page/workflow-directory-page.tsx";
-import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
 import { WorkspaceConnectorPicker } from "./workspace-connector-picker.tsx";
 import { WorkspaceDirectory } from "./workspace-directory.tsx";
 import {
@@ -748,6 +756,7 @@ function SectionContent({ section }: { readonly section: WorkspaceSection }) {
 
 function SectionActions({ section }: { readonly section: SidebarSection }) {
   const { t } = useTranslation();
+  const connectDevice = useSet(openDeviceSetup$);
   return (
     <div className="flex shrink-0 items-center">
       {section === "chats" ? (
@@ -756,22 +765,23 @@ function SectionActions({ section }: { readonly section: SidebarSection }) {
         <>
           {section === "connectors" && <WorkspaceConnectorPicker />}
           {section === "devices" && (
-            <AddNodeDialog
-              iconOnly
-              trigger={
-                <Button
-                  className={SIDEBAR_ADD_CLASS}
-                  variant="quiet"
-                  size="icon-sm"
-                  iconSize="md"
-                  showTooltip
-                  tooltipSide="bottom"
-                  aria-label={t(($) => {
-                    return $.computers.connect;
-                  })}
-                />
-              }
-            />
+            <Button
+              aria-haspopup="dialog"
+              className={SIDEBAR_ADD_CLASS}
+              variant="quiet"
+              size="icon-sm"
+              iconSize="md"
+              showTooltip
+              tooltipSide="bottom"
+              aria-label={t(($) => {
+                return $.computers.connect;
+              })}
+              onClick={() => {
+                connectDevice("page");
+              }}
+            >
+              <Plus aria-hidden />
+            </Button>
           )}
           <DirectoryFilters section={section} />
         </>

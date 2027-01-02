@@ -3429,6 +3429,8 @@
     "buy": "Augmenter la limite · {{price}}/mois",
     "capacityDescription": "Les ordinateurs Okou peuvent naviguer sur le Web et exécuter du code dans le cloud. Seules les tâches en cours occupent un ordinateur. Une fois la tâche terminée, l’ordinateur est automatiquement libéré.",
     "connect": "Connecter un appareil",
+    "connectAnother": "Ajouter un autre ordinateur",
+    "connectDescription": "Installez Okou sur votre ordinateur, puis connectez-vous avec ce compte.",
     "deviceDescription": "Connectez un appareil pour utiliser ses applications et ses fichiers dans un chat.",
     "devices": "Appareils",
     "empty": "Aucune discussion active. Démarrez une discussion pour confier une tâche à Okou.",
@@ -3454,6 +3456,17 @@
     "rule": "Chaque tâche utilise un ordinateur cloud jusqu’à sa fin.",
     "scopeHint": "Seules les discussions actives récentes sont affichées. D’autres tâches peuvent encore utiliser un ordinateur.",
     "settings": "Ordinateurs",
+    "setup": {
+      "install": "Installer Okou",
+      "later": "Vous pouvez fermer cette fenêtre et retrouver l’appareil plus tard dans Appareils",
+      "online": "Votre appareil passe en ligne",
+      "signIn": "Ouvrir Okou et se connecter",
+      "signInHint": "Utilisez ce compte et cet espace de travail, puis accordez les deux autorisations macOS",
+      "system": "Ordinateur",
+      "terminal": "Se connecter depuis le terminal",
+      "terminalHint": "Suivez les instructions et laissez Okou ouvert",
+      "waiting": "En attente de votre appareil…"
+    },
     "sharedPrivacy": "Les ordinateurs cloud sont partagés. Vos chats et fichiers restent privés.",
     "unlimited": "{{active}} en cours d’utilisation · Sans limite",
     "waitHint": "Tous les ordinateurs cloud sont occupés. Les nouvelles tâches démarrent automatiquement dès qu’un ordinateur se libère.",
@@ -7473,20 +7486,25 @@
     },
     "apps": {
       "description": "Utilisez les applications {{displayName}} ou vos canaux préférés",
-      "desktop": {
-        "description": "Exécutez des commandes et gérez vos fichiers locaux",
-        "macos": "macOS",
-        "title": "{{brandName}} pour ordinateur"
-      },
       "ios": {
         "beta": "TestFlight",
         "description": "Emportez vos conversations partout",
-        "download": "Obtenir pour iOS",
         "instructions": "Installez TestFlight, puis rejoignez la bêta",
+        "open": "Ouvrir TestFlight",
         "qrLabel": "Code QR de téléchargement TestFlight",
         "qrTitle": "Obtenir {{brandName}} pour iOS",
         "scan": "Scannez avec votre iPhone pour rejoindre TestFlight",
+        "showQr": "Afficher le code QR",
         "title": "{{brandName}} · iOS"
+      },
+      "linux": {
+        "description": "Installation depuis le terminal, serveurs compris",
+        "title": "{{brandName}} pour Linux"
+      },
+      "mac": {
+        "copyLink": "Copier le lien de téléchargement Mac",
+        "requirement": "Apple silicon, macOS 14 ou version ultérieure",
+        "title": "{{brandName}} pour Mac"
       },
       "otherChannels": "Autres canaux",
       "title": "Applications {{brandName}}"

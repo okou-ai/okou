@@ -13,7 +13,7 @@ import {
 } from "./computer-section.tsx";
 import { openAuditHistory$ } from "../../signals/okou-page/settings/settings-dialog.ts";
 import { openDeviceChat$ } from "../../signals/okou-page/device-chat.ts";
-import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
+import { ConnectDeviceButton } from "./device-setup-dialog.tsx";
 import { ComputerVersion } from "./computer-version.tsx";
 import { thisMac$ } from "../../signals/desktop-computer.ts";
 import { NodeActions, getNodeCapabilities } from "./remote-node-actions.tsx";
@@ -23,6 +23,7 @@ import {
 } from "../../signals/remote-node.ts";
 import {
   ComputerPresenceBadge,
+  DevicePresence,
   useComputerTitle,
 } from "./computer-identity.tsx";
 import {
@@ -1209,43 +1210,6 @@ export function OfflineNode({
   );
 }
 
-function DevicePresence({
-  online,
-  sharedWithMe,
-}: {
-  readonly online: boolean | null;
-  readonly sharedWithMe: boolean;
-}) {
-  const { t } = useTranslation();
-  if (online === null) {
-    return sharedWithMe ? (
-      <span className="inline-flex items-center gap-1">
-        <UsersRound size={13} aria-hidden />
-        {t(($) => {
-          return $.remoteDevices.sharedWithMe;
-        })}
-      </span>
-    ) : null;
-  }
-  return (
-    <span
-      key={online ? "online" : "offline"}
-      className="inline-flex items-center gap-1.5 motion-safe:animate-thinking-in"
-    >
-      <span
-        aria-hidden
-        className={cn(
-          "size-1.5 rounded-full",
-          online ? "bg-emerald-500" : "bg-muted-foreground/60",
-        )}
-      />
-      {t(($) => {
-        return online ? $.remoteDevices.online : $.remoteDevices.offline;
-      })}
-    </span>
-  );
-}
-
 function DeviceAccessSummary({ row }: { readonly row: DeviceRow }) {
   const { t } = useTranslation();
   const Lock = row.allowed ? LockKeyholeOpen : LockKeyhole;
@@ -1619,7 +1583,11 @@ function DeviceActions() {
   return (
     <div className="flex shrink-0 items-center gap-2">
       <RemoteGuideButton />
-      <AddNodeDialog />
+      <ConnectDeviceButton
+        id="remote-directory-add"
+        variant="neutral"
+        className="ml-auto max-[360px]:gap-1 max-[360px]:px-2 max-[360px]:text-xs"
+      />
     </div>
   );
 }

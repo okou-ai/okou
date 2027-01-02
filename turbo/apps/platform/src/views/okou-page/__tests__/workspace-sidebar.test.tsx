@@ -2075,6 +2075,9 @@ test("The header creation menu opens the connector picker with the filtered dire
 });
 
 test("The device toolbar opens the installer without replacing the active chat", async () => {
+  context.mocks.browser.userAgent(
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+  );
   await openWorkspace(threadPath + "?sb_type=devices");
   click(await button("Connect device"));
   const dialog = await screen.findByRole("dialog", { name: "Connect device" });

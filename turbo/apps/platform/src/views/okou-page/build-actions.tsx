@@ -5,11 +5,11 @@ import { useTranslation } from "react-i18next";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { activateBuildAction$ } from "../../signals/onboarding/onboarding-computer.ts";
 import { hasPersonalComputer$ } from "../../signals/remote-device-directory.ts";
-import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
+import { ConnectDeviceButton } from "./device-setup-dialog.tsx";
 import { MacSetupButton } from "./mac-setup-button.tsx";
 
-// Stretch the primary button over the card so the install dialog has one
-// native trigger for both pointer and keyboard users.
+// Stretch the primary button over the card so the connect dialog has one
+// native button for both pointer and keyboard users.
 const BUILD_ACTION = "after:absolute after:inset-0 after:z-[3]";
 
 export function BuildActions({
@@ -59,17 +59,13 @@ export function BuildActions({
           }}
         />
       ) : (
-        <AddNodeDialog
-          trigger={
-            <Button
-              size="sm"
-              variant="neutral"
-              className={BUILD_ACTION}
-              onClick={() => {
-                activate(signals, "connect_device");
-              }}
-            />
-          }
+        <ConnectDeviceButton
+          size="sm"
+          variant="neutral"
+          className={BUILD_ACTION}
+          onClick={() => {
+            activate(signals, "connect_device");
+          }}
         />
       )}
     </div>

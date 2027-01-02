@@ -179,8 +179,12 @@ const active$ = computed((get) => {
   const owner = get(current$);
   return owner?.key === get(authenticatedSessionKey$) ? owner : null;
 });
+/** The member's computers, or undefined until they have been read once. */
+export const computerRows$ = computed((get) => {
+  return get(active$)?.snapshot?.rows;
+});
 export const savedComputers$ = computed((get) => {
-  return get(active$)?.snapshot?.rows ?? [];
+  return get(computerRows$) ?? [];
 });
 const reset$ = resetSignal();
 const supersede$ = resetSignal();

@@ -3381,6 +3381,8 @@
     "buy": "Naikkan batas aktif · {{price}}/bulan",
     "capacityDescription": "Komputer Okou dapat menjelajahi web dan menjalankan kode di cloud. Hanya tugas yang sedang berjalan yang memakai komputer. Saat tugas selesai, komputer otomatis tersedia kembali.",
     "connect": "Hubungkan perangkat",
+    "connectAnother": "Tambahkan komputer lain",
+    "connectDescription": "Instal Okou di komputer Anda, lalu masuk dengan akun ini.",
     "deviceDescription": "Hubungkan perangkat untuk menggunakan aplikasi dan filenya dalam obrolan.",
     "devices": "Perangkat",
     "empty": "Tidak ada obrolan aktif. Mulai obrolan untuk memberi Okou tugas.",
@@ -3404,6 +3406,17 @@
     "rule": "Setiap tugas menggunakan satu komputer cloud hingga selesai.",
     "scopeHint": "Hanya obrolan aktif terbaru yang ditampilkan. Tugas lain mungkin masih menggunakan komputer.",
     "settings": "Komputer",
+    "setup": {
+      "install": "Instal Okou",
+      "later": "Anda bisa menutup ini dan menemukannya nanti di Perangkat",
+      "online": "Perangkat Anda online",
+      "signIn": "Buka Okou dan masuk",
+      "signInHint": "Gunakan akun dan ruang kerja ini, lalu izinkan kedua izin macOS",
+      "system": "Komputer",
+      "terminal": "Masuk dari terminal",
+      "terminalHint": "Ikuti petunjuk dan biarkan Okou tetap berjalan",
+      "waiting": "Menunggu perangkat Anda…"
+    },
     "sharedPrivacy": "Komputer cloud digunakan bersama. Obrolan dan file Anda tetap pribadi.",
     "unlimited": "{{active}} digunakan · Tanpa batas",
     "waitHint": "Semua komputer cloud sedang sibuk. Tugas baru dimulai otomatis saat ada komputer yang tersedia.",
@@ -7393,20 +7406,25 @@
     },
     "apps": {
       "description": "Gunakan aplikasi {{displayName}} atau hubungkan melalui saluran favorit Anda",
-      "desktop": {
-        "description": "Jalankan perintah dan kelola file lokal",
-        "macos": "macOS",
-        "title": "{{brandName}} untuk komputer"
-      },
       "ios": {
         "beta": "TestFlight",
         "description": "Bawa percakapan Anda ke mana saja",
-        "download": "Dapatkan untuk iOS",
         "instructions": "Instal TestFlight, lalu bergabung dalam versi beta",
+        "open": "Buka TestFlight",
         "qrLabel": "Kode QR unduhan TestFlight",
         "qrTitle": "Dapatkan {{brandName}} untuk iOS",
         "scan": "Pindai dengan iPhone untuk bergabung di TestFlight",
+        "showQr": "Tampilkan kode QR",
         "title": "{{brandName}} · iOS"
+      },
+      "linux": {
+        "description": "Instal dari terminal, termasuk di server",
+        "title": "{{brandName}} untuk Linux"
+      },
+      "mac": {
+        "copyLink": "Salin tautan unduhan Mac",
+        "requirement": "Apple silicon, macOS 14 atau lebih baru",
+        "title": "{{brandName}} untuk Mac"
       },
       "otherChannels": "Saluran lainnya",
       "title": "Aplikasi {{brandName}}"
