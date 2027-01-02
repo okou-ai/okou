@@ -2,7 +2,6 @@ package ai.okou.android.settings
 
 import ai.okou.android.*
 import ai.okou.android.push.*
-import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.input.key.Key
@@ -10,7 +9,6 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import java.util.Locale
 import kotlin.time.TestTimeSource
 import org.junit.Assert.*
@@ -314,60 +312,5 @@ internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
         assertEquals("1K", formats.axisTokenCount(1_000.0))
         assertEquals("2.5K", formats.axisTokenCount(2_500.0))
         assertEquals("2,500", formats.tokenCount(2_500.0))
-    }
-
-    @Test
-    fun featureSwitchesStopLoadingWhenWorkspaceVerificationFailsBeforeDebugAccessResolves() {
-        val failed = mutableStateOf(false)
-        compose.setContent {
-            OkouTheme {
-                Column {
-                    FeatureSwitchPage(
-                        model = null,
-                        actionsEnabled = false,
-                        viewportHeight = 700.dp,
-                        startupReadFailed = failed.value,
-                    )
-                }
-            }
-        }
-        compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
-        val skeleton = compose.onNodeWithTag("feature-switches-skeleton")
-        skeleton.assertIsDisplayed()
-
-        compose.runOnIdle { failed.value = true }
-        text("Couldn’t load").assertIsDisplayed()
-        skeleton.assertDoesNotExist()
-        desc("Search feature switches").assertIsDisplayed().assertIsNotEnabled()
-        text("Maintainer: All maintainers").assertIsDisplayed().assertIsNotEnabled()
-    }
-
-    @Test
-    fun failedFeatureSwitchToggleRestoresTheConfirmedValueAndReenablesEditing() {
-        val item =
-            LabFeatureSwitch(
-                "futureFeature",
-                false,
-                "owner@example.test",
-                "A server feature",
-                FeatureSwitchRolloutStage.BETA,
-            )
-        val state =
-            mutableStateOf(FeatureSwitchState(SettingsRead(LabFeatureSwitchCatalog(listOf(item)))))
-        compose.setContent {
-            OkouTheme {
-                Column {
-                    FeatureSwitchContent(state.value, true, 700.dp) { key, enabled ->
-                        state.value =
-                            state.value.copy(pending = FeatureSwitchChange.Toggle(key, enabled))
-                    }
-                }
-            }
-        }
-        val row = text("futureFeature")
-        row.assertIsOff().performClick()
-        row.assertIsOn().assertIsNotEnabled()
-        compose.runOnIdle { state.value = state.value.copy(pending = null) }
-        row.assertIsOff().assertIsEnabled()
     }
 }

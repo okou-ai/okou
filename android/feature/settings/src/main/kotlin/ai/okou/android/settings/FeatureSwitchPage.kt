@@ -1,11 +1,11 @@
 package ai.okou.android.settings
 
 import ai.okou.android.ContentEmpty
+import ai.okou.android.ContentIllustrationLayout
+import ai.okou.android.LazySettingsPage
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFilterChip
-import ai.okou.android.SettingsDivider
-import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSwitchRow
@@ -13,7 +13,9 @@ import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouGroupedItem
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.components.listsandrows.OkouSectionHeader
 import ai.okou.android.feature.settings.R
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationActivated
@@ -22,6 +24,10 @@ import ai.okou.android.searchClearAction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.Icon
@@ -29,6 +35,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -40,7 +47,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -108,7 +114,7 @@ fun FeatureSwitchToolbar(
 fun FeatureSwitchPage(
     model: FeatureSwitchSettings?,
     actionsEnabled: Boolean,
-    viewportHeight: Dp,
+    progress: @Composable () -> Unit = {},
     startupReadFailed: Boolean = false,
 ) {
     val activated = rememberDestinationActivated(model)
@@ -125,7 +131,7 @@ fun FeatureSwitchPage(
     }
     val state =
         model?.state?.collectAsStateWithLifecycle()?.value ?: remember { FeatureSwitchState() }
-    FeatureSwitchContent(state, actionsEnabled, viewportHeight, startupReadFailed) { key, enabled ->
+    FeatureSwitchContent(state, actionsEnabled, progress, startupReadFailed) { key, enabled ->
         model?.toggle(key, enabled)
     }
 }
@@ -134,19 +140,154 @@ fun FeatureSwitchPage(
 fun FeatureSwitchContent(
     state: FeatureSwitchState,
     actionsEnabled: Boolean,
-    viewportHeight: Dp,
+    progress: @Composable () -> Unit = {},
     startupReadFailed: Boolean = false,
     toggle: (String, Boolean) -> Unit,
 ) {
     val input = remember { TextFieldState() }
-    val inputFocus = remember { FocusRequester() }
     var query by remember { mutableStateOf("") }
     var maintainer by remember { mutableStateOf<String?>(null) }
     var confirmDebugOff by remember { mutableStateOf(false) }
     ObserveCommittedSearchInput(input) { query = it }
     val catalog = state.catalog.value
-    val maintainers = catalog?.items.orEmpty().map { it.maintainer }.distinct().sorted()
+    val maintainers =
+        remember(catalog) {
+            catalog?.items.orEmpty().map { it.maintainer }.distinct().sorted()
+        }
     val selectedMaintainer = maintainer.takeIf { it in maintainers }
+    val needle = query.trim()
+    val sections =
+        remember(catalog, needle, selectedMaintainer) {
+            catalog
+                ?.items
+                .orEmpty()
+                .filter { item ->
+                    (selectedMaintainer == null || item.maintainer == selectedMaintainer) &&
+                        (item.key.contains(needle, ignoreCase = true) ||
+                            item.description.contains(needle, ignoreCase = true) ||
+                            item.maintainer.contains(needle, ignoreCase = true))
+                }
+                .groupBy { it.rolloutStage }
+                .mapValues { (_, rows) -> rows.sortedBy { it.key.lowercase() } }
+                .toSortedMap()
+        }
+    val failed = startupReadFailed || state.catalog.initialFailure
+    val skeleton =
+        catalog == null &&
+            !failed &&
+            rememberContentPresentationSkeleton(
+                state.catalog.initialReadStartedAt,
+                preparing = true,
+                readScope = Unit,
+            )
+    val canChange = actionsEnabled && state.pending == null
+    val pending = state.pending as? FeatureSwitchChange.Toggle
+    val list = rememberLazyListState()
+    SideEffect(catalog) { list.keepVisibleSwitch(sections) }
+    LazySettingsPage(list, progress = progress) { viewportHeight ->
+        item {
+            FeatureSwitchFilters(input, catalog != null, maintainers, selectedMaintainer) {
+                maintainer = it
+            }
+        }
+        if (sections.isEmpty()) {
+            item {
+                Box(Modifier.padding(top = 24.dp)) {
+                    when {
+                        catalog != null ->
+                            ContentEmpty(
+                                R.string.settings_feature_switches_empty,
+                                viewportHeight(),
+                                illustrationLayout = ContentIllustrationLayout.Section,
+                            )
+                        failed -> SettingsReadError()
+                        skeleton ->
+                            Box(Modifier.testTag("feature-switches-skeleton")) {
+                                SettingsSection(title = null) {
+                                    SettingsSwitchGroupPlaceholder(leading = false)
+                                }
+                            }
+                    }
+                }
+            }
+        }
+        for ((stage, rows) in sections) {
+            item(key = stage, contentType = "stage") {
+                OkouSectionHeader(
+                    stringResource(stage.label()),
+                    Modifier.padding(top = 24.dp, bottom = OkouListDefaults.HeaderSpacing),
+                )
+            }
+            itemsIndexed(
+                rows,
+                key = { _, item -> item.key },
+                contentType = { _, _ -> "switch" },
+            ) { index, item ->
+                OkouGroupedItem(index, rows.size) {
+                    SettingsSwitchRow(
+                        item.key,
+                        leading = null,
+                        checked = if (pending?.key == item.key) pending.enabled else item.enabled,
+                        onCheckedChange =
+                            if (canChange)
+                                { enabled ->
+                                    if (item.key == "_debug" && !enabled) confirmDebugOff = true
+                                    else toggle(item.key, enabled)
+                                }
+                            else null,
+                        supportingText = item.description,
+                    )
+                }
+            }
+        }
+    }
+    if (confirmDebugOff && catalog != null) {
+        OkouConfirmationDialog(
+            stringResource(R.string.settings_feature_switches_debug_off_title),
+            stringResource(R.string.settings_feature_switches_debug_off),
+            destructive = true,
+            onDismiss = { confirmDebugOff = false },
+            onConfirm = {
+                confirmDebugOff = false
+                toggle("_debug", false)
+            },
+            confirmEnabled = canChange,
+        ) {
+            Text(stringResource(R.string.settings_feature_switches_debug_off_body))
+        }
+    }
+}
+
+// A lazy list anchors the first item, which may be the stage heading. An insertion just
+// below that heading should keep the first switch at its old offset.
+private fun LazyListState.keepVisibleSwitch(
+    sections: Map<FeatureSwitchRolloutStage, List<LabFeatureSwitch>>,
+) {
+    val first = firstVisibleItemIndex
+    if (first == 0 || isScrollInProgress) return
+    val anchor =
+        layoutInfo.visibleItemsInfo.firstOrNull { it.index >= first && it.contentType == "switch" }
+            ?: return
+    var start = 2 // Controls and the first heading.
+    for (rows in sections.values) {
+        val row = rows.indexOfFirst { it.key == anchor.key }
+        if (row >= 0) {
+            if (start + row != anchor.index) requestScrollToItem(start + row, -anchor.offset)
+            return
+        }
+        start += rows.size + 1
+    }
+}
+
+@Composable
+private fun FeatureSwitchFilters(
+    input: TextFieldState,
+    enabled: Boolean,
+    maintainers: List<String>,
+    selectedMaintainer: String?,
+    onSelect: (String?) -> Unit,
+) {
+    val inputFocus = remember { FocusRequester() }
     val all = stringResource(R.string.settings_feature_switches_all_maintainers)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         WorkspaceSearchInput(
@@ -154,36 +295,38 @@ fun FeatureSwitchContent(
             stringResource(R.string.settings_feature_switches_search),
             onClear = searchClearAction(inputFocus) { input.clearText() },
             modifier = Modifier.focusRequester(inputFocus),
-            enabled = catalog != null,
+            enabled = enabled,
         )
         // A filter chip opening a themed menu of maintainers, the selected one checked.
         Box {
             SettingsMenuTrigger(
-                enabled = catalog != null,
+                enabled = enabled,
                 menu = { expanded, dismiss ->
                     WorkspaceMenu(
                         expanded = expanded,
                         items =
-                            listOf(
-                                WorkspaceMenuItem(
-                                    all,
-                                    selected = selectedMaintainer == null,
-                                    key = "",
-                                ) {
-                                    maintainer = null
-                                    dismiss()
-                                },
-                            ) +
-                                maintainers.map { owner ->
+                            if (!expanded) emptyList()
+                            else
+                                listOf(
                                     WorkspaceMenuItem(
-                                        owner,
-                                        selected = selectedMaintainer == owner,
-                                        key = owner,
+                                        all,
+                                        selected = selectedMaintainer == null,
+                                        key = "",
                                     ) {
-                                        maintainer = owner
+                                        onSelect(null)
                                         dismiss()
-                                    }
-                                },
+                                    },
+                                ) +
+                                    maintainers.map { owner ->
+                                        WorkspaceMenuItem(
+                                            owner,
+                                            selected = selectedMaintainer == owner,
+                                            key = owner,
+                                        ) {
+                                            onSelect(owner)
+                                            dismiss()
+                                        }
+                                    },
                         close = dismiss,
                         showSelectedOnOpen = true,
                     )
@@ -191,7 +334,7 @@ fun FeatureSwitchContent(
             ) { modifier, open ->
                 OkouFilterChip(
                     selected = selectedMaintainer != null,
-                    enabled = catalog != null,
+                    enabled = enabled,
                     onClick = open,
                     label = {
                         Text(
@@ -205,82 +348,6 @@ fun FeatureSwitchContent(
                     grouped = true,
                 )
             }
-        }
-    }
-    if (catalog == null) {
-        if (startupReadFailed || state.catalog.initialFailure) SettingsReadError()
-        else if (
-            rememberContentPresentationSkeleton(
-                state.catalog.initialReadStartedAt,
-                preparing = true,
-                readScope = Unit,
-            )
-        ) {
-            Box(Modifier.testTag("feature-switches-skeleton")) {
-                SettingsSection(title = null) {
-                    SettingsSwitchGroupPlaceholder(leading = false)
-                }
-            }
-        }
-        return
-    }
-    val needle = query.trim()
-    val filtered =
-        catalog.items.filter { item ->
-            (selectedMaintainer == null || item.maintainer == selectedMaintainer) &&
-                (item.key.contains(needle, ignoreCase = true) ||
-                    item.description.contains(needle, ignoreCase = true) ||
-                    item.maintainer.contains(needle, ignoreCase = true))
-        }
-    if (filtered.isEmpty()) {
-        ContentEmpty(
-            R.string.settings_feature_switches_empty,
-            viewportHeight,
-            illustrationLayout = ai.okou.android.ContentIllustrationLayout.Section,
-        )
-    }
-    val canChange = actionsEnabled && state.pending == null
-    for (stage in FeatureSwitchRolloutStage.entries) {
-        val items = filtered.filter { it.rolloutStage == stage }.sortedBy { it.key.lowercase() }
-        if (items.isEmpty()) continue
-        SettingsSection(stringResource(stage.label())) {
-            SettingsGroup {
-                items.forEachIndexed { index, item ->
-                    key(item.key) {
-                        if (index > 0) SettingsDivider(startInset = OkouListDefaults.DividerInset)
-                        val pending = state.pending as? FeatureSwitchChange.Toggle
-                        SettingsSwitchRow(
-                            item.key,
-                            leading = null,
-                            checked =
-                                if (pending?.key == item.key) pending.enabled else item.enabled,
-                            onCheckedChange =
-                                if (canChange)
-                                    { enabled ->
-                                        if (item.key == "_debug" && !enabled) confirmDebugOff = true
-                                        else toggle(item.key, enabled)
-                                    }
-                                else null,
-                            supportingText = item.description,
-                        )
-                    }
-                }
-            }
-        }
-    }
-    if (confirmDebugOff) {
-        OkouConfirmationDialog(
-            stringResource(R.string.settings_feature_switches_debug_off_title),
-            stringResource(R.string.settings_feature_switches_debug_off),
-            destructive = true,
-            onDismiss = { confirmDebugOff = false },
-            onConfirm = {
-                confirmDebugOff = false
-                toggle("_debug", false)
-            },
-            confirmEnabled = canChange,
-        ) {
-            Text(stringResource(R.string.settings_feature_switches_debug_off_body))
         }
     }
 }

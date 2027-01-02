@@ -95,11 +95,9 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                 Box(Modifier.size(400.dp, 800.dp)) {
                     Column {
                         BuiltInToolsPage("My Space", builtInTools, toolsSnackbar) {}
-                        FeatureSwitchPage(
-                            featureSwitches,
-                            actionsEnabled = true,
-                            viewportHeight = 200.dp,
-                        )
+                        Box(Modifier.height(200.dp)) {
+                            FeatureSwitchPage(featureSwitches, actionsEnabled = true)
+                        }
                         ModelUsagePage("My Space", modelUsage, timezone = "Asia/Tokyo")
                     }
                 }
