@@ -847,7 +847,9 @@ test("Connecting another computer ignores the ones already linked and starts ove
     expect(dialog).not.toBeInTheDocument();
   });
 
-  click(await findFastControl("button", "Connect device"));
+  const connect = await findFastControl("button", "Connect device");
+  connect.focus();
+  await userEvent.keyboard("{Enter}");
   const reopened = await screen.findByRole("dialog", {
     name: "Connect device",
   });
@@ -855,6 +857,10 @@ test("Connecting another computer ignores the ones already linked and starts ove
     within(reopened).getByText("Your device comes online"),
   ).toBeInTheDocument();
   expect(within(reopened).queryByText("build-server")).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(connect).toHaveFocus();
+  });
 });
 
 test("an offline node opens last seen information and its history stays scoped to that device", async () => {

@@ -196,7 +196,7 @@ function DeviceSetupContent() {
   const { t } = useTranslation();
   const connected = useGet(deviceSetupPhase$) === "connected";
   return (
-    <DialogContent maxWidth={560}>
+    <>
       <DialogHeader className="pr-8 text-left">
         <DialogTitle>
           {t(($) => {
@@ -232,7 +232,7 @@ function DeviceSetupContent() {
           })}
         </DialogClose>
       </DialogFooter>
-    </DialogContent>
+    </>
   );
 }
 
@@ -245,7 +245,10 @@ export function DeviceSetupDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DeviceSetupContent />
+      {/* The content reads the setup state, so it mounts with the open dialog. */}
+      <DialogContent maxWidth={560}>
+        <DeviceSetupContent />
+      </DialogContent>
     </Dialog>
   );
 }

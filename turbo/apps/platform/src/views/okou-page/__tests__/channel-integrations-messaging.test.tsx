@@ -435,7 +435,9 @@ test("A Linux user sees the Linux app first and copies its install command", asy
       "curl -fsSL https://node.okou.ai | sh",
     ]);
   });
-  await expect(screen.findByText("Copied")).resolves.toBeInTheDocument();
+  await expect(
+    findAction("button", "Copied", apps),
+  ).resolves.toBeInTheDocument();
 });
 
 test("An iPhone user opens TestFlight directly and copies the Mac link for later", async () => {

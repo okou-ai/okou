@@ -45,11 +45,12 @@ function CopyInstaller({
   return (
     <CopyButton
       text={text}
-      aria-label={label}
       render={({ onClick, ...props }, { copied }) => {
         return (
           <Button
             {...props}
+            // The text names the button, both before and after copying.
+            aria-label={undefined}
             variant={primary ? "default" : "neutral"}
             size="sm"
             className={installControlClassName}
