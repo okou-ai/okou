@@ -45,6 +45,7 @@ enum Framework {
     ClaudeCode,
     Pi,
     Antigravity,
+    Grok,
 }
 
 #[derive(Clone, Deserialize, Serialize)]

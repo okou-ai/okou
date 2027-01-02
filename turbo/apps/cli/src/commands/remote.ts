@@ -1152,6 +1152,7 @@ Jobs write to /tmp/okou-remote/<device-id-or-thread-id>/<job-id>/{stdout,stderr,
 
   remote
     .command("publish-acp-context", { hidden: true })
+    .option("--grok", "Read Grok ACP context and subagent snapshots")
     .option("--home <dir>", "Antigravity CLI data directory")
     .option("--session <id>", "Active Antigravity session ID")
     .option(
@@ -1164,6 +1165,7 @@ Jobs write to /tmp/okou-remote/<device-id-or-thread-id>/<job-id>/{stdout,stderr,
     .action(
       withErrorHandler(
         async (options: {
+          readonly grok?: boolean;
           readonly home?: string;
           readonly session?: string;
           readonly sinceMs?: number;
@@ -1185,7 +1187,7 @@ Jobs write to /tmp/okou-remote/<device-id-or-thread-id>/<job-id>/{stdout,stderr,
               return controller.abort();
             },
             controller.signal,
-            subagents,
+            options.grok ? "grok" : subagents,
           );
           await publishSandbox(
             {

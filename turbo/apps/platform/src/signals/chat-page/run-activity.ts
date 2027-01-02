@@ -72,7 +72,7 @@ export function createAgentActivity(
     if (frame === null) {
       return null;
     }
-    return frame?.liveRates
+    return frame?.liveRates || frame?.usage || frame?.context
       ? { rates: frame.liveRates, usage: frame.usage, context: frame.context }
       : undefined;
   });

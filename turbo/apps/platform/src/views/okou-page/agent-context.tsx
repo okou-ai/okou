@@ -41,7 +41,7 @@ function UsageRows({
 }: {
   usage: LiveRunDiagnostics["usage"];
   context: LiveRunDiagnostics["context"];
-  rates: NonNullable<LiveRunDiagnostics["liveRates"]>;
+  rates: LiveRunDiagnostics["liveRates"];
 }) {
   const formatRate = useTokenRate();
   const percent = useGet(percentFormat$);
@@ -53,15 +53,17 @@ function UsageRows({
   const ms = useGet(millisecondFormat$);
   return (
     <div className="space-y-1.5">
-      <div className="mb-2.5 border-b pb-2.5">
-        <RateChart
-          points={rates.tps}
-          label={t(($) => {
-            return $.agentContext.speedHistory;
-          })}
-          formatRate={formatRate}
-        />
-      </div>
+      {rates ? (
+        <div className="mb-2.5 border-b pb-2.5">
+          <RateChart
+            points={rates.tps}
+            label={t(($) => {
+              return $.agentContext.speedHistory;
+            })}
+            formatRate={formatRate}
+          />
+        </div>
+      ) : null}
       {usage ? (
         <div className="flex justify-between gap-2">
           <span className="text-muted-foreground">
@@ -82,14 +84,21 @@ function UsageRows({
           {percent.format(usage.cacheRead / totalInput)}
         </div>
       ) : null}
-      {context && context.input !== null && context.window ? (
+      {context && (context.input !== null || context.window !== null) ? (
         <div className="flex justify-between gap-2">
           <span className="text-muted-foreground">
             {t(($) => {
               return $.agentContext.title;
             })}
           </span>
-          {percent.format(context.input / context.window)}
+          <bdi className="min-w-0 text-end wrap-anywhere">
+            {context.input === null ? "—" : format.format(context.input)}
+            {" / "}
+            {context.window === null ? "—" : format.format(context.window)}
+            {context.input !== null && context.window !== null
+              ? ` (${percent.format(context.input / context.window)})`
+              : null}
+          </bdi>
         </div>
       ) : null}
       {usage?.timing?.generationMs ? (
@@ -106,7 +115,7 @@ function UsageRows({
           </span>
         </div>
       ) : null}
-      {rates.averageTtftMs !== undefined ? (
+      {rates?.averageTtftMs !== undefined ? (
         <div className="flex justify-between gap-2">
           <span className="text-muted-foreground">
             {t(($) => {

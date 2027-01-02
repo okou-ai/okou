@@ -11,6 +11,7 @@ use guest_telemetry::log_warn;
 use serde_json::{Value, json};
 
 use super::events::{Messages, failure, rpc_failure};
+use super::live::LiveContext;
 use super::skills::SkillCommands;
 use crate::active_input::{ActiveInputFrame, ActiveInputWriter};
 use crate::cli::acp::{
@@ -100,7 +101,8 @@ pub(in crate::cli) async fn execute(
     let mut session = Session {
         client: AcpClient::spawn(config)?,
         skills,
-        passive_voice: runtime.passive_voice,
+        runtime,
+        containment: controls.workload_containment,
         messages: Messages::new(model, &runtime.run_id, output),
         #[cfg(target_os = "linux")]
         previous,
@@ -113,7 +115,7 @@ pub(in crate::cli) async fn execute(
         tokio::select! {
             biased;
             stop = wait_for_native_heartbeat(heartbeat) => Err(NativeRunError::from_heartbeat(stop, "grok acp")),
-            result = session.run(model, rules, &runtime.prompt, &mut input, &mut sink) => result.map_err(NativeRunError::from),
+            result = session.run(model, rules, &mut input, &mut sink) => result.map_err(NativeRunError::from),
         }
     };
     let outcome = run_with_execution_deadline(
@@ -172,7 +174,8 @@ pub(in crate::cli) async fn execute(
 struct Session<'a> {
     client: AcpClient,
     skills: SkillCommands,
-    passive_voice: Option<&'a PassiveVoice>,
+    runtime: &'a CliRuntimeConfig<'a>,
+    containment: Option<&'a WorkloadContainment>,
     messages: Messages<'a>,
     #[cfg(target_os = "linux")]
     previous: Option<super::history::Previous>,
@@ -209,7 +212,10 @@ impl Session<'_> {
             .await?;
         let session = self
             .client
-            .request_value("session/new", new_session_params(rules, self.passive_voice))
+            .request_value(
+                "session/new",
+                new_session_params(rules, self.runtime.passive_voice),
+            )
             .await?;
         check_model(&session, model)?;
         let id = session
@@ -241,8 +247,10 @@ impl Session<'_> {
             }
             // Setup updates describe old messages, never new output.
             while self.client.pop_notification().is_some() {}
+            self.messages.live = LiveContext::start(self.runtime, self.containment, &resumed);
             return Ok(selected);
         }
+        self.messages.live = LiveContext::start(self.runtime, self.containment, &session);
         Ok(id)
     }
 
@@ -250,11 +258,10 @@ impl Session<'_> {
         &mut self,
         model: &str,
         rules: String,
-        prompt: &str,
         input: &mut ActiveInputWriter,
         sink: &mut EventSink<'_, '_>,
     ) -> Result<CliExecutionResult, AgentError> {
-        let outcome = self.turns(model, rules, prompt, input, sink).await;
+        let outcome = self.turns(model, rules, input, sink).await;
         let mut observed = None;
         let diagnostic = match outcome {
             Ok(failure) => failure,
@@ -291,13 +298,12 @@ impl Session<'_> {
         &mut self,
         model: &str,
         rules: String,
-        prompt: &str,
         input: &mut ActiveInputWriter,
         sink: &mut EventSink<'_, '_>,
     ) -> Result<Option<CliFailureDiagnostic>, TurnError> {
         let id = self.start(model, rules).await?;
         sink.ingest(self.messages.start(id)).await?;
-        self.send_prompt(prompt).await?;
+        self.send_prompt(&self.runtime.prompt).await?;
         let mut accepting = true;
         loop {
             let frame = if !self.client.has_pending_requests() {
@@ -347,6 +353,9 @@ impl Session<'_> {
                 }
             };
             input.mark_written_pending_confirmation(&frame.uuid);
+            if let Some(live) = &mut self.messages.live {
+                live.add_user(frame.text.len());
+            }
             self.pending.insert(id, frame);
             tokio::task::yield_now().await;
         }

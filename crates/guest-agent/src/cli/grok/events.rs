@@ -3,6 +3,7 @@
 use guest_contracts::diagnostics::{FailureDetailSource, FailureReason};
 use serde_json::{Value, json};
 
+use super::live::LiveContext;
 use crate::cli::CliFailureDiagnostic;
 use crate::cli::acp::{AcpNotification, JsonRpcError, ToolCalls, extract_text_chunk};
 use crate::cli::session_output::{AssistantTextStream, SessionOutputSender};
@@ -12,6 +13,7 @@ pub(super) struct Messages<'a> {
     model: &'a str,
     run_id: &'a str,
     pub(super) session: String,
+    pub(super) live: Option<LiveContext>,
     output: Option<SessionOutputSender>,
     preview: Option<AssistantTextStream>,
     text: String,
@@ -32,6 +34,7 @@ impl<'a> Messages<'a> {
             model,
             run_id,
             session: String::new(),
+            live: None,
             output,
             preview: None,
             text: String::new(),
@@ -74,6 +77,9 @@ impl<'a> Messages<'a> {
                 // The previous attempt never committed a message. Retain the
                 // preview ID so the eventual durable text reconciles it.
                 self.defer_preview = self.preview.is_some();
+                if let Some(live) = &mut self.live {
+                    live.discard_text(self.text.len());
+                }
                 self.text.clear();
             }
             ("session/update", Some("agent_message_chunk"))
@@ -81,6 +87,9 @@ impl<'a> Messages<'a> {
             {
                 if let Some(delta) = extract_text_chunk(update).filter(|text| !text.is_empty()) {
                     self.text.push_str(delta);
+                    if let Some(live) = &mut self.live {
+                        live.add_text(delta.len());
+                    }
                     if !self.defer_preview
                         && let Some(output) = &self.output
                     {
@@ -102,6 +111,16 @@ impl<'a> Messages<'a> {
                     events.push(self.assistant(call));
                 }
                 events.extend(tool.result);
+                if let Some(live) = &mut self.live
+                    && !events.is_empty()
+                {
+                    live.observe_tools(&events);
+                }
+            }
+            ("_x.ai/session_notification", Some(kind)) => {
+                if let Some(live) = &mut self.live {
+                    live.observe(&self.session, kind, update);
+                }
             }
             _ => {}
         }

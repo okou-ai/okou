@@ -49,7 +49,11 @@ pub(super) fn start(
     cmd.spawn().ok()
 }
 
-// ACP publishes aggregate usage and visible byte counts only.
+pub(super) fn progress_label(value: &Value) -> Option<String> {
+    let text = value.as_str()?.trim();
+    (!text.is_empty()).then(|| text.chars().filter(|c| !c.is_control()).take(48).collect())
+}
+
 pub(super) struct AcpContext {
     counts: AcpCounts,
     publisher: SnapshotPublisher,
@@ -84,15 +88,24 @@ impl SnapshotPublisher {
 }
 
 #[derive(Default)]
-struct AcpCounts {
-    usage: Option<(u64, u64)>,
-    user: usize,
-    assistant: usize,
+pub(super) struct AcpCounts {
+    pub(super) input: Option<u64>,
+    pub(super) window: Option<u64>,
+    pub(super) user: usize,
+    pub(super) assistant: usize,
     calls: usize,
     results: usize,
 }
 
 impl AcpCounts {
+    pub(super) fn new(user: usize, window: Option<u64>) -> Self {
+        Self {
+            user,
+            window,
+            ..Default::default()
+        }
+    }
+
     fn observe(&mut self, kind: &str, update: &serde_json::Map<String, Value>, events: &[Value]) {
         if kind == "usage_update"
             && let Some(used) = update.get("used").and_then(Value::as_u64)
@@ -101,7 +114,8 @@ impl AcpCounts {
                 .and_then(Value::as_u64)
                 .filter(|v| *v > 0)
         {
-            self.usage = Some((used, size));
+            self.input = Some(used);
+            self.window = Some(size);
         }
         if kind == "agent_message_chunk"
             && let Some(text) = update
@@ -111,6 +125,10 @@ impl AcpCounts {
         {
             self.assistant += text.len();
         }
+        self.observe_tools(events);
+    }
+
+    pub(super) fn observe_tools(&mut self, events: &[Value]) {
         for block in events
             .iter()
             .filter_map(|event| event.pointer("/message/content")?.as_array())
@@ -133,11 +151,11 @@ impl AcpCounts {
         }
     }
 
-    fn snapshot(&self) -> Value {
+    pub(super) fn snapshot(&self, framework: Framework) -> Value {
         json!({
-            "runtime": "antigravity",
-            "input": self.usage.map(|(used, _)| used),
-            "window": self.usage.map(|(_, size)| size),
+            "runtime": framework.agent_type(),
+            "input": self.input,
+            "window": self.window,
             "bytes": {
                 "instructions": 0,
                 "user": self.user,
@@ -169,17 +187,20 @@ impl AcpContext {
             }
         }
         let child = start(runtime, containment, &args, std::process::Stdio::piped())?;
-        let counts = AcpCounts {
-            user: runtime.prompt.len(),
-            ..Default::default()
-        };
-        let publisher = SnapshotPublisher::new(child, counts.snapshot())?;
+        let counts = AcpCounts::new(runtime.prompt.len(), None);
+        let publisher = SnapshotPublisher::new(child, counts.snapshot(Framework::Antigravity))?;
         Some(Self { counts, publisher })
     }
 
     pub(super) fn add_user(&mut self, len: usize) {
         self.counts.user += len;
-        self.publisher.tx.send_replace(self.counts.snapshot());
+        self.publish();
+    }
+
+    fn publish(&self) {
+        self.publisher
+            .tx
+            .send_replace(self.counts.snapshot(Framework::Antigravity));
     }
 
     pub(super) fn observe(
@@ -190,7 +211,7 @@ impl AcpContext {
     ) {
         self.counts.observe(kind, update, events);
         if kind == "usage_update" || kind == "agent_message_chunk" || !events.is_empty() {
-            self.publisher.tx.send_replace(self.counts.snapshot());
+            self.publish();
         }
     }
 }
@@ -384,6 +405,7 @@ mod tests {
             harness_version(Framework::Antigravity),
             Some(env!("AGY_VERSION"))
         );
+        assert_eq!(harness_version(Framework::Grok), Some(env!("GROK_VERSION")));
         assert_eq!(harness_version(Framework::Pi), None);
     }
 
@@ -410,8 +432,8 @@ mod tests {
             json!({"content":{"text":"private"}}).as_object().unwrap(),
             &[],
         );
-        assert_eq!(counts.snapshot()["input"], Value::Null);
-        assert_eq!(counts.snapshot()["bytes"]["assistant"], 0);
+        assert_eq!(counts.input, None);
+        assert_eq!(counts.assistant, 0);
         counts.observe(
             "usage_update",
             json!({"used":120,"size":1024}).as_object().unwrap(),
@@ -433,7 +455,7 @@ mod tests {
             &[],
         );
         assert_eq!(
-            counts.snapshot(),
+            counts.snapshot(Framework::Antigravity),
             json!({"runtime":"antigravity","input":48,"window":1024,"bytes":{"user":0,"assistant":3,"results":7,"calls":0,"instructions":0}})
         );
     }

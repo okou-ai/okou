@@ -217,7 +217,7 @@ function publisher(
   framework: ContextSnapshot["runtime"],
   pump: (
     signal: AbortSignal,
-    update: (value: ContextSnapshot) => void,
+    update: (value: ContextSnapshot, progress?: LiveProgress) => void,
   ) => Promise<void>,
   progressSource?: ProgressSource,
 ): ContextSource {
@@ -299,8 +299,12 @@ function publisher(
           }
         });
       }
-      void pump(signal, (value) => {
+      void pump(signal, (value, children) => {
         context = value;
+        if (children) {
+          progress = children;
+          observedAt = performance.now();
+        }
       }).catch(() => {
         if (!signal.aborted) console.error("Context source unavailable");
       });
@@ -471,15 +475,33 @@ function snapshotService(
   );
 }
 
+const grokSnapshot = liveProgressSchema.extend({
+  context: contextSnapshotSchema,
+});
+
 export function acpContextService(
   input: Readable,
   stop: () => void,
   signal: AbortSignal,
-  subagents?: AntigravitySubagentOptions,
+  source?: AntigravitySubagentOptions | "grok",
 ) {
+  if (source === "grok") {
+    return publisher("grok", async (running, update) => {
+      const lines = createInterface({ input, signal: running });
+      try {
+        for await (const line of lines) {
+          const frame = grokSnapshot.parse(JSON.parse(line));
+          if (frame.context.runtime !== "grok") break;
+          update(frame.context, { subagents: frame.subagents });
+        }
+      } finally {
+        stop();
+      }
+    });
+  }
   let current: ContextSnapshot | undefined;
-  const subagentStream = subagents
-    ? createAntigravitySubagentStream(subagents)
+  const subagentStream = source
+    ? createAntigravitySubagentStream(source)
     : undefined;
   const lines = createInterface({ input, signal });
   lines.on("line", (line) => {

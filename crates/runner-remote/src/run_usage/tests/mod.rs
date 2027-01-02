@@ -165,6 +165,11 @@ async fn diagnostics_preserve_only_this_enabled_runs_aggregate_context() {
     let parsed = serde_json::from_value(request.clone()).unwrap();
     assert_eq!(owner.diagnostics(parsed).await, Some(request.clone()));
     assert_eq!(owner.diagnostics(read()).await, Some(request.clone()));
+    request["context"]["runtime"] = json!("grok");
+    request["context"]["input"] = json!(null);
+    let live = serde_json::from_value(json!({"live":true, "context":request["context"]})).unwrap();
+    assert_eq!(owner.diagnostics(live).await, Some(request.clone()));
+    assert_eq!(owner.diagnostics(read()).await, Some(request.clone()));
     request["context"]["prompt"] = json!("private");
     assert!(serde_json::from_value::<DiagnosticsParams>(request).is_err());
     context.run_id = RunId::new_v4();
