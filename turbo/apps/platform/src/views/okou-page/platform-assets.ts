@@ -81,3 +81,10 @@ export const planEnterpriseImg = r2ImageTransformUrl(
   ),
   { width: 168, height: 168 },
 );
+
+export const mcpHeroDemoVideo = platformStaticAssetUrl(
+  "views/okou-page/assets/mcp/hero-demo-507346f61220.mp4",
+);
+export const mcpHeroDemoPoster = platformStaticAssetUrl(
+  "views/okou-page/assets/mcp/hero-demo-poster-88d106dfbf31.png",
+);

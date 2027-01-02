@@ -4515,6 +4515,47 @@
       "viewMode": "Tampilan tabel"
     }
   },
+  "mcpConnect": {
+    "addToChatGpt": "Tambahkan ke ChatGPT",
+    "clients": {
+      "antigravity": {
+        "description": "Tempel prompt pengaturan ke Antigravity. Ini menghubungkan Okou MCP dan memandu proses masuk.",
+        "tab": "Antigravity",
+        "title": "Tambahkan Okou ke Antigravity"
+      },
+      "chatgpt": {
+        "description": "Membuka plugin resmi Okou di ChatGPT. Masuk dengan akun Okou Anda untuk menyetujui akses.",
+        "tab": "ChatGPT",
+        "title": "Tambahkan Okou ke ChatGPT"
+      },
+      "claude": {
+        "description": "Tempel prompt pengaturan ke Claude Code atau Claude. Ini menambahkan Okou MCP dan memandu proses masuk.",
+        "tab": "Claude",
+        "title": "Tambahkan Okou ke Claude"
+      },
+      "codex": {
+        "description": "Tempel prompt pengaturan ke Codex. Ini menambahkan Okou MCP dan memandu proses masuk.",
+        "tab": "Codex",
+        "title": "Tambahkan Okou ke Codex"
+      },
+      "other": {
+        "description": "Tempel prompt pengaturan ke Cursor atau agen MCP lainnya. Ini mengatur https://okou.ai/mcp untuk Anda.",
+        "tab": "Agen lain",
+        "title": "Tambahkan Okou ke agen AI mana pun"
+      }
+    },
+    "clientsLabel": "Agen AI",
+    "copied": "Disalin",
+    "copyError": "Tidak dapat menyalin ke papan klip.",
+    "copyPrompt": "Salin prompt pengaturan",
+    "copyUrl": "Salin URL MCP",
+    "description": "Gunakan satu URL MCP untuk menjangkau komputer Anda, agen lokal, 6.000+ aplikasi, dan Okou Cloud.",
+    "readDocs": "Baca dokumentasi",
+    "title": "Hubungkan agen AI mana pun",
+    "trigger": "MCP",
+    "triggerAriaLabel": "Hubungkan MCP",
+    "videoLabel": "Video demo Okou MCP"
+  },
   "myOkou": {
     "conflict": "Instruksi tersimpan berubah di tempat lain. Draf Anda tetap disimpan. Tinjau atau salin sebelum memuat ulang instruksi tersimpan.",
     "discard": "Buang",

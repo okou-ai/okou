@@ -4515,6 +4515,47 @@
       "viewMode": "表格檢視"
     }
   },
+  "mcpConnect": {
+    "addToChatGpt": "加入 ChatGPT",
+    "clients": {
+      "antigravity": {
+        "description": "將設定提示詞貼到 Antigravity，它會自動連接 Okou MCP 並引導你完成登入授權。",
+        "tab": "Antigravity",
+        "title": "將 Okou 加入 Antigravity"
+      },
+      "chatgpt": {
+        "description": "開啟 ChatGPT 官方 Okou 外掛頁面，使用 Okou 帳號登入並授權即可連線。",
+        "tab": "ChatGPT",
+        "title": "將 Okou 加入 ChatGPT"
+      },
+      "claude": {
+        "description": "將設定提示詞貼到 Claude Code 或 Claude，它會自動加入 Okou MCP 並引導你完成登入授權。",
+        "tab": "Claude",
+        "title": "將 Okou 加入 Claude"
+      },
+      "codex": {
+        "description": "將設定提示詞貼到 Codex，它會自動加入 Okou MCP 並引導你完成登入授權。",
+        "tab": "Codex",
+        "title": "將 Okou 加入 Codex"
+      },
+      "other": {
+        "description": "將設定提示詞貼到 Cursor 或任何 MCP Agent，它會自動為你設定 https://okou.ai/mcp。",
+        "tab": "其他 Agent",
+        "title": "將 Okou 加入任何 AI Agent"
+      }
+    },
+    "clientsLabel": "AI Agent 清單",
+    "copied": "已複製",
+    "copyError": "無法複製到剪貼簿。",
+    "copyPrompt": "複製設定提示詞",
+    "copyUrl": "複製 MCP 網址",
+    "description": "透過單一 MCP 網址連接你的電腦、本機 Agent、6,000+ 應用與 Okou 雲端。",
+    "readDocs": "查看文件",
+    "title": "連接任何 AI Agent",
+    "trigger": "MCP",
+    "triggerAriaLabel": "連接 MCP",
+    "videoLabel": "Okou MCP 示範影片"
+  },
   "myOkou": {
     "conflict": "指令已在其他地方更新。本機草稿已保留，請先檢視或複製，再重新載入已儲存的內容。",
     "discard": "捨棄",

@@ -4576,6 +4576,47 @@
       "viewMode": "Vista de tabla"
     }
   },
+  "mcpConnect": {
+    "addToChatGpt": "Añadir a ChatGPT",
+    "clients": {
+      "antigravity": {
+        "description": "Pega el prompt de configuración en Antigravity. Conecta Okou MCP y te guía para iniciar sesión.",
+        "tab": "Antigravity",
+        "title": "Añadir Okou a Antigravity"
+      },
+      "chatgpt": {
+        "description": "Abre el plugin oficial de Okou en ChatGPT. Inicia sesión con tu cuenta de Okou para aprobar el acceso.",
+        "tab": "ChatGPT",
+        "title": "Añadir Okou a ChatGPT"
+      },
+      "claude": {
+        "description": "Pega el prompt de configuración en Claude Code o Claude. Añade Okou MCP y te guía para iniciar sesión.",
+        "tab": "Claude",
+        "title": "Añadir Okou a Claude"
+      },
+      "codex": {
+        "description": "Pega el prompt de configuración en Codex. Añade Okou MCP y te guía para iniciar sesión.",
+        "tab": "Codex",
+        "title": "Añadir Okou a Codex"
+      },
+      "other": {
+        "description": "Pega el prompt de configuración en Cursor o cualquier agente MCP. Configura https://okou.ai/mcp por ti.",
+        "tab": "Otros agentes",
+        "title": "Añadir Okou a cualquier agente de IA"
+      }
+    },
+    "clientsLabel": "Agentes de IA",
+    "copied": "Copiado",
+    "copyError": "No se pudo copiar al portapapeles.",
+    "copyPrompt": "Copiar prompt de configuración",
+    "copyUrl": "Copiar URL de MCP",
+    "description": "Usa una sola URL de MCP para conectar tus equipos, agentes locales, más de 6.000 apps y Okou Cloud.",
+    "readDocs": "Leer la documentación",
+    "title": "Conecta cualquier agente de IA",
+    "trigger": "MCP",
+    "triggerAriaLabel": "Conectar MCP",
+    "videoLabel": "Video de demostración de Okou MCP"
+  },
   "myOkou": {
     "conflict": "Tus instrucciones guardadas cambiaron en otro lugar. Se conserva tu borrador. Revísalo o cópialo antes de recargar las instrucciones guardadas.",
     "discard": "Descartar",

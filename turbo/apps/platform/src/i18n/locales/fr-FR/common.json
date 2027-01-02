@@ -4576,6 +4576,47 @@
       "viewMode": "Vue du tableau"
     }
   },
+  "mcpConnect": {
+    "addToChatGpt": "Ajouter à ChatGPT",
+    "clients": {
+      "antigravity": {
+        "description": "Collez le prompt d’installation dans Antigravity. Il connecte Okou MCP et vous guide pour vous connecter.",
+        "tab": "Antigravity",
+        "title": "Ajouter Okou à Antigravity"
+      },
+      "chatgpt": {
+        "description": "Ouvre le plugin officiel Okou dans ChatGPT. Connectez-vous avec votre compte Okou pour autoriser l’accès.",
+        "tab": "ChatGPT",
+        "title": "Ajouter Okou à ChatGPT"
+      },
+      "claude": {
+        "description": "Collez le prompt d’installation dans Claude Code ou Claude. Il ajoute Okou MCP et vous guide pour vous connecter.",
+        "tab": "Claude",
+        "title": "Ajouter Okou à Claude"
+      },
+      "codex": {
+        "description": "Collez le prompt d’installation dans Codex. Il ajoute Okou MCP et vous guide pour vous connecter.",
+        "tab": "Codex",
+        "title": "Ajouter Okou à Codex"
+      },
+      "other": {
+        "description": "Collez le prompt d’installation dans Cursor ou tout agent MCP. Il configure https://okou.ai/mcp pour vous.",
+        "tab": "Autres agents",
+        "title": "Ajouter Okou à n’importe quel agent IA"
+      }
+    },
+    "clientsLabel": "Agents IA",
+    "copied": "Copié",
+    "copyError": "Impossible de copier dans le presse-papiers.",
+    "copyPrompt": "Copier le prompt d’installation",
+    "copyUrl": "Copier l’URL MCP",
+    "description": "Utilisez une seule URL MCP pour accéder à vos ordinateurs, agents locaux, plus de 6 000 applications et Okou Cloud.",
+    "readDocs": "Lire la documentation",
+    "title": "Connecter n’importe quel agent IA",
+    "trigger": "MCP",
+    "triggerAriaLabel": "Connecter MCP",
+    "videoLabel": "Vidéo de démonstration Okou MCP"
+  },
   "myOkou": {
     "conflict": "Vos instructions enregistrées ont été modifiées ailleurs. Votre brouillon est conservé. Consultez-le ou copiez-le avant de recharger les instructions enregistrées.",
     "discard": "Abandonner",

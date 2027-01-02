@@ -4534,6 +4534,47 @@
       "viewMode": "तालिका दृश्य"
     }
   },
+  "mcpConnect": {
+    "addToChatGpt": "ChatGPT में जोड़ें",
+    "clients": {
+      "antigravity": {
+        "description": "सेटअप प्रॉम्प्ट को Antigravity में पेस्ट करें। यह Okou MCP को कनेक्ट करता है और साइन-इन में मदद करता है।",
+        "tab": "Antigravity",
+        "title": "Antigravity में Okou जोड़ें"
+      },
+      "chatgpt": {
+        "description": "ChatGPT में आधिकारिक Okou प्लगइन खोलता है। एक्सेस स्वीकृत करने के लिए अपने Okou खाते से साइन इन करें।",
+        "tab": "ChatGPT",
+        "title": "ChatGPT में Okou जोड़ें"
+      },
+      "claude": {
+        "description": "सेटअप प्रॉम्प्ट को Claude Code या Claude में पेस्ट करें। यह Okou MCP जोड़ता है और साइन-इन में मदद करता है।",
+        "tab": "Claude",
+        "title": "Claude में Okou जोड़ें"
+      },
+      "codex": {
+        "description": "सेटअप प्रॉम्प्ट को Codex में पेस्ट करें। यह Okou MCP जोड़ता है और साइन-इन में मदद करता है।",
+        "tab": "Codex",
+        "title": "Codex में Okou जोड़ें"
+      },
+      "other": {
+        "description": "सेटअप प्रॉम्प्ट को Cursor या किसी भी MCP एजेंट में पेस्ट करें। यह आपके लिए https://okou.ai/mcp कॉन्फ़िगर कर देगा।",
+        "tab": "अन्य एजेंट",
+        "title": "किसी भी AI एजेंट में Okou जोड़ें"
+      }
+    },
+    "clientsLabel": "AI एजेंट",
+    "copied": "कॉपी हो गया",
+    "copyError": "क्लिपबोर्ड पर कॉपी नहीं हो सका।",
+    "copyPrompt": "सेटअप प्रॉम्प्ट कॉपी करें",
+    "copyUrl": "MCP URL कॉपी करें",
+    "description": "अपने कंप्यूटर, लोकल एजेंट, 6,000+ ऐप्स और Okou Cloud तक पहुंचने के लिए एक ही MCP URL का उपयोग करें।",
+    "readDocs": "दस्तावेज़ पढ़ें",
+    "title": "किसी भी AI एजेंट को कनेक्ट करें",
+    "trigger": "MCP",
+    "triggerAriaLabel": "MCP कनेक्ट करें",
+    "videoLabel": "Okou MCP डेमो वीडियो"
+  },
   "myOkou": {
     "conflict": "आपके सहेजे गए निर्देश कहीं और बदल गए हैं। आपका ड्राफ़्ट सुरक्षित है। सहेजे गए निर्देश फिर लोड करने से पहले इसे देखें या कॉपी करें।",
     "discard": "छोड़ें",
