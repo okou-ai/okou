@@ -305,6 +305,65 @@ internal class ChatComposerReceiveContentMetadataTest : ChatComposerModelTestFix
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ChatComposerDeferredAttachmentTest : ChatComposerModelTestFixture() {
     @Test
+    fun finishingASuggestionDropsItsFirstFileBeforeTheDraftExists() {
+        val gate = StorageGate()
+        check(storageDispatcher = gate::wrap) { service, store, create ->
+            val uploads = mutableListOf<String>()
+            service.enableAttachments { uploads += it.filename }
+            val direction = Target(threadId = existing.threadId, suggestionId = "card")
+            val composer = openIdle(create, direction)
+            val item = ClipData.Item(store.registerAttachment("discarded.txt"))
+            val incoming = partitionReceivedClipData(app.packageName, clip("text/plain", item))
+            gate.holdingNextRead(
+                start = {
+                    runStep {
+                        composer.addAttachmentSources(
+                            direction.key,
+                            direction.key,
+                            incoming.attachments,
+                        )
+                    }
+                },
+            ) {
+                composer.finishSuggestion(Target(suggestionId = "card"))
+            }
+            advanceUntilIdle()
+            assertTrue(composer.attachments(direction).isEmpty())
+            assertTrue(uploads.isEmpty())
+        }
+    }
+
+    @Test
+    fun closingAForkCancelsTheReadButTheSourceChatCanStillAttachTheFile() {
+        val gate = StorageGate()
+        check(storageDispatcher = gate::wrap) { service, store, create ->
+            service.enableAttachments()
+            val composer = openIdle(create)
+            val authority = "com.external.receive.fork"
+            val uri = store.registerAttachment("file.txt", authority = authority)
+            val provider = AttachmentMetadataProvider("text/plain", "file.txt", 5L)
+            registerStubProvider(authority, provider)
+            assertTrue(
+                composer.startFork(ReplyForkOrigin(CHAT_PERSONAL, null, HISTORY_RUN, CHAT_EVENT)),
+            )
+            val fork = checkNotNull(composer.replyFork)
+            gate.holdingNextRead(
+                start = { runStep { composer.addAttachments(fork.key, fork.key, listOf(uri)) } },
+            ) {
+                composer.closeFork(fork)
+            }
+            advanceUntilIdle()
+            assertEquals(0, provider.getTypeCalls.get())
+            assertTrue(composer.attachments(fork).isEmpty())
+
+            composer.addAttachments(existing.key, existing.key, listOf(uri))
+            val ready = composer.uiState.first { it.canSend(existing) }
+            assertEquals("file.txt", ready.attachments(existing).single().filename)
+            assertEquals(1, provider.getTypeCalls.get())
+        }
+    }
+
+    @Test
     fun clearingOnlyTheReceivingDraftDropsTheSlowClipAndQueuedShare() {
         val gate = StorageGate()
         check(storageDispatcher = gate::wrap) { service, store, create ->

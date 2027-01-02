@@ -739,6 +739,7 @@ internal class ChatComposerOwner(
     }
 
     fun closeFork(target: ComposerTarget) {
+        cancelAttachmentReads(target.key)
         val state = mutable.value
         val journal = state.journal ?: return
         val draft = journal.drafts[target.key] ?: return
@@ -757,6 +758,8 @@ internal class ChatComposerOwner(
     }
 
     fun finishSuggestion(target: ComposerTarget, retainReceipt: Boolean) {
+        // A file can be the first input, before there is a draft or an entry to remove.
+        cancelAttachmentReads(target.key)
         val journal = mutable.value.journal ?: return
         val draft = journal.drafts[target.key]
         val receipt = journal.entries[target.key]?.takeIf { retainReceipt && it.receipt != null }
@@ -977,18 +980,20 @@ internal class ChatComposerOwner(
     fun clearAttachments(connection: Connection, target: ComposerTarget) {
         if (!connection.current()) return
         val state = mutable.value
-        val key = state.draftKey(target)
+        cancelAttachmentReads(state.draftKey(target))
+        state.attachments(target).forEach { removeAttachment(connection, it.key, target.key) }
+    }
+
+    private fun cancelAttachmentReads(key: String) {
         // Detach the whole selection before cancellation can wake another read for this draft.
         val pending = reads.filterValues { it.input.key == key }
-        if (pending.isNotEmpty()) {
-            reads.keys.removeAll(pending.keys)
-            pending.values.forEach {
-                it.input.close()
-                it.job.cancel()
-            }
-            mutable.value = mutable.value.copy(readingAttachmentKeys = readingKeys())
+        if (pending.isEmpty()) return
+        reads.keys.removeAll(pending.keys)
+        pending.values.forEach {
+            it.input.close()
+            it.job.cancel()
         }
-        state.attachments(target).forEach { removeAttachment(connection, it.key, target.key) }
+        mutable.value = mutable.value.copy(readingAttachmentKeys = readingKeys())
     }
 
     // Preserve selection order even when the whole queue moves to the confirmed thread.
