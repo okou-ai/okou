@@ -508,8 +508,10 @@ they add no size, radius, inset or color.
   and every tile inside follows. Change the inset and the radius together.
 - **The text keeps its own inset.** `--composer-content-inset` positions the
   message only; attachments do not read it.
-- **The row never wraps.** More items scroll sideways, and an item added to a
-  full row scrolls into view, so the composer has one height for any count.
+- **The row never wraps.** More items scroll sideways under the shared
+  `ScrollBar`, and an item added to a full row scrolls into view, so the
+  composer has one height for any count. The host needs its own stacking
+  context, because the bar sits above what follows the row.
 - **Size follows what identifies the item.** A picture is recognized by its
   content and takes an 80px square. A file is recognized by its name and keeps
   that name through upload and failure. A quote refers to something already in

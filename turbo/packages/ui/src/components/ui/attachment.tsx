@@ -4,6 +4,7 @@ import { Play, RotateCw, X } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { ButtonBase } from "./button-base";
 import { ProgressRing } from "./progress-ring";
+import { ScrollArea, ScrollBar } from "./scroll-area";
 
 // A tile sits 8px inside the composer card, so its radius is the card's less 8:
 // 24 - 8 = 16, or 12 - 8 = 4 in the compact card.
@@ -31,29 +32,40 @@ function AttachmentRow({
   children,
   ...props
 }: AttachmentRowProps) {
-  const row = React.useRef<HTMLDivElement>(null);
+  const viewport = React.useRef<HTMLDivElement>(null);
   const count = React.Children.count(children);
   const previousCount = React.useRef(count);
   // An item added to a full row would otherwise land out of sight.
   React.useLayoutEffect(() => {
-    if (row.current && count > previousCount.current) {
-      row.current.scrollLeft = row.current.scrollWidth;
+    if (viewport.current && count > previousCount.current) {
+      viewport.current.scrollLeft = viewport.current.scrollWidth;
     }
     previousCount.current = count;
   }, [count]);
   return (
-    <div
-      data-slot="attachment-row"
-      data-compact={compact ? "" : undefined}
-      {...props}
-      ref={row}
-      className={cn(
-        "group/attachments flex gap-2 overflow-x-auto overscroll-x-contain px-2 pt-2 empty:hidden motion-safe:scroll-smooth",
-        className,
-      )}
-    >
-      {children}
-    </div>
+    // The scrollbar's 10px hang below the row, over the gap to the message, so
+    // it covers no tile and adds no height. The message paints later and would
+    // take its pointer events, so the bar sits above it within the card.
+    <ScrollArea.Root className="-mb-2.5 pb-2.5">
+      <ScrollArea.Viewport
+        ref={viewport}
+        focusable={false}
+        className="motion-safe:scroll-smooth data-has-overflow-x:overscroll-x-contain"
+      >
+        <ScrollArea.Content
+          data-slot="attachment-row"
+          data-compact={compact ? "" : undefined}
+          {...props}
+          className={cn(
+            "group/attachments flex gap-2 px-2 pt-2 empty:hidden",
+            className,
+          )}
+        >
+          {children}
+        </ScrollArea.Content>
+      </ScrollArea.Viewport>
+      <ScrollBar orientation="horizontal" className="z-10" />
+    </ScrollArea.Root>
   );
 }
 

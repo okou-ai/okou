@@ -125,7 +125,9 @@ describe("AttachmentRow", () => {
   it("scrolls to an item added to it, and stays put when one is removed", () => {
     vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(900);
     const { rerender } = render(row(["a.pdf", "b.pdf"]));
-    const element = screen.getByTestId("row");
+    const element = screen
+      .getByTestId("row")
+      .closest("[data-slot=scroll-area-viewport]")!;
     expect(element.scrollLeft).toBe(0);
 
     rerender(row(["a.pdf", "b.pdf", "c.pdf"]));
