@@ -39,8 +39,12 @@ internal class DefaultModelReadTest {
                 }
 
                 override suspend fun updateDefaultModelPreference(
-                    update: DefaultModelPreferenceUpdate,
-                ): DefaultModelPreference = save()
+                    onAttemptFailed: () -> Unit,
+                    prepare: () -> DefaultModelPreferenceUpdate?,
+                ): DefaultModelPreference {
+                    checkNotNull(prepare())
+                    return save()
+                }
             }
         val model =
             DefaultModelSettings(
