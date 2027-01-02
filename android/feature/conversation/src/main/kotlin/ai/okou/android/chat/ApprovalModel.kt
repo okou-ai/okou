@@ -465,6 +465,9 @@ class ApprovalModel(
                     publish(key, current.endVerification(failed))
                 }
             }
+        } else if (failure is ApiFailure && failure.isWorkspaceSessionFailure()) {
+            // The workspace still owns the session even after the card retires this attempt.
+            onSessionFailure(failure)
         }
         if (cancelled) throw failure
         return false

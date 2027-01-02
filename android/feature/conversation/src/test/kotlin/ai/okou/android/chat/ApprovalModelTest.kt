@@ -1540,6 +1540,34 @@ class ApprovalVerificationTest {
     }
 
     @Test
+    fun confirmedDenialRetiresTheGrantButStillReportsSessionFailure() = runTest {
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(view(), view(status = "denied"))
+            val verification = SuspendGate()
+            val failure = httpError(401)
+            val failures = mutableListOf<ApiFailure>()
+            val owner =
+                model(transport, onSessionFailure = { failures.add(it) }) {
+                    verification.hold()
+                    throw failure
+                }
+            val card = owner.mount()
+            val reviewed = card.awaitView()
+            val decision = async { card.decide(reviewed, allow = true) }
+            completeOnExit(verification.release) {
+                verification.started.await()
+                owner.onChatChanges(ChatChanges(resync = true))
+                card.state.first { it.view?.status == ChatActionViewStatus.DENIED }
+            }
+            assertFalse(decision.await())
+            assertSame(failure, failures.single())
+            assertEquals(ChatActionViewStatus.DENIED, card.current.view?.status)
+            repeat(2) { server.requireRequest("GET", readPath) }
+            assertEquals(2, server.requestCount)
+        }
+    }
+
+    @Test
     fun sessionFailureDuringVerificationRetiresAnOutstandingRefreshImmediately() = runTest {
         val refresh = SuspendGate()
         val identity = SuspendGate()
