@@ -43,7 +43,7 @@ async fn grok_requires_compatible_runtime_and_structured_success_even_on_clean_e
 {
     for mode in [
         "old", "model", "auth", "credits", "quota", "throttle", "server", "unknown", "denied",
-        "eof",
+        "eof", "event-id",
     ] {
         exercise(mode).await?;
     }
@@ -140,16 +140,16 @@ async fn exercise(mode: &str) -> TestResult {
         })
         .await?;
     controlled?;
-    if matches!(mode, "old" | "model") {
+    let protocol_error = match mode {
+        "old" => Some("Unsupported Grok ACP version"),
+        "model" => Some("requested model"),
+        "event-id" => Some("Invalid Grok text event ID"),
+        _ => None,
+    };
+    if let Some(expected) = protocol_error {
         let message = result.unwrap_err().to_string();
-        assert!(
-            message.contains(if mode == "old" {
-                "Unsupported Grok ACP version"
-            } else {
-                "requested model"
-            }),
-            "{message}"
-        );
+        assert!(message.contains(expected), "{message}");
+        assert!(previews.is_empty());
         return Ok(());
     }
     let result = result?;
@@ -192,7 +192,9 @@ async fn exercise(mode: &str) -> TestResult {
             "retry" => {
                 assert_eq!(common::webhook_event_sequences(&requests)?, [0, 1, 2]);
                 assert_eq!(content(1)["text"], "partial answer");
+                assert_eq!(events[2]["result"], "partial answer");
                 assert_eq!(previews.len(), 1);
+                assert_eq!(previews[0].delta, "partial");
                 assert_eq!(previews[0].run_event_id, events[1]["runEventId"]);
             }
             _ => {

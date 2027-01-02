@@ -91,6 +91,7 @@ for line in sys.stdin:
             assert mode == "steer"
             text(11, "First")
             complete(first)
+            text(11, "First")
             text(12, "Second")
             complete(msg["id"])
             continue
@@ -100,6 +101,9 @@ for line in sys.stdin:
             (home / "ready").touch()
         elif mode == "eof":
             sys.exit(0)
+        elif mode == "event-id":
+            text("invalid", "unsequenced")
+            complete(first)
         elif mode == "denied":
             update(1, "tool_call", toolCallId="edit", title="search_replace")
             update(2, "tool_call_update", toolCallId="edit", status="failed", _meta={"toolNotRun": "rejected"})
@@ -119,14 +123,16 @@ for line in sys.stdin:
             send(method="_x.ai/session/prompt_complete", params={"sessionId": session, "stopReason": "end_turn"})
             complete(first)
         elif mode == "retry":
-            text(1, "partial")
+            text(7, "partial")
             retry = {
                 "sessionId": session,
                 "update": {"sessionUpdate": "retry_state", "type": "retrying"},
-                "_meta": {"eventId": f"{session}-2"},
+                "_meta": {"eventId": f"{session}-9"},
             }
             send(method="_x.ai/session_notification", params=retry)
-            text(3, "partial answer")
+            # Grok can send the retry before the last delta of the failed stream.
+            text(8, " stale")
+            text(10, "partial answer")
             send(method="_x.ai/session_notification", params=retry)
             complete(first)
         else:

@@ -989,6 +989,11 @@ edit with automatic approval enabled. The PreToolUse hook must reject the
 edit before the file changes. Check the terminal prompt reply on failures
 because the CLI can exit successfully after an upstream error.
 
+Interrupt a text stream and confirm that text chunks and retry notices still
+carry `_meta.eventId` in the form `<sessionId>-<sequence>`. The sequence must
+increase across prompts. A retry notice can arrive before the last chunk of
+the failed attempt. Only the replacement text should be saved.
+
 Keep model routes disabled until the matching Runner, primary agent driver
 and client readers are deployed. For rollback, stop new admissions and let
 existing Runs finish on their original image and account.

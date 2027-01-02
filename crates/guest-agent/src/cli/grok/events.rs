@@ -1,7 +1,5 @@
 //! Map only the selected session's ACP updates to Guest messages.
 
-use std::collections::HashSet;
-
 use guest_contracts::diagnostics::{FailureDetailSource, FailureReason};
 use serde_json::{Value, json};
 
@@ -18,7 +16,7 @@ pub(super) struct Messages<'a> {
     text: String,
     last_text: String,
     next_message: u64,
-    seen_text_events: HashSet<Box<str>>,
+    last_text_sequence: Option<u64>,
     defer_preview: bool,
     tools: ToolCalls,
 }
@@ -33,7 +31,7 @@ impl<'a> Messages<'a> {
             text: String::new(),
             last_text: String::new(),
             next_message: 0,
-            seen_text_events: HashSet::new(),
+            last_text_sequence: None,
             defer_preview: false,
             tools: ToolCalls::default(),
         }
@@ -62,27 +60,19 @@ impl<'a> Messages<'a> {
         };
         let kind = update.get("sessionUpdate").and_then(Value::as_str);
         let method = notification.method.as_str();
-        // Both deltas and retries mutate the same text. Replaying an earlier
-        // retry after the next delta must not erase the replacement answer.
-        if matches!(
-            (method, kind),
-            ("session/update", Some("agent_message_chunk"))
-                | ("_x.ai/session_notification", Some("retry_state"))
-        ) && let Some(id) = params.pointer("/_meta/eventId").and_then(Value::as_str)
-            && !self.seen_text_events.insert(id.into())
-        {
-            return Ok(events);
-        }
         match (method, kind) {
             ("_x.ai/session_notification", Some("retry_state"))
-                if update.get("type").and_then(Value::as_str) == Some("retrying") =>
+                if update.get("type").and_then(Value::as_str) == Some("retrying")
+                    && self.accept_text_event(&params)? =>
             {
                 // The previous attempt never committed a message. Retain the
                 // preview ID so the eventual durable text reconciles it.
                 self.defer_preview = self.preview.is_some();
                 self.text.clear();
             }
-            ("session/update", Some("agent_message_chunk")) => {
+            ("session/update", Some("agent_message_chunk"))
+                if self.accept_text_event(&params)? =>
+            {
                 if let Some(delta) = extract_text_chunk(update).filter(|text| !text.is_empty()) {
                     self.text.push_str(delta);
                     if !self.defer_preview
@@ -110,6 +100,23 @@ impl<'a> Messages<'a> {
             _ => {}
         }
         Ok(events)
+    }
+
+    // The pinned CLI numbers both methods as <sessionId>-<sequence>. A retry
+    // can overtake buffered text from the failed attempt on stdout. Reject
+    // that late text as well as replays of either kind, even across prompts.
+    fn accept_text_event(&mut self, params: &Value) -> Result<bool, AgentError> {
+        let sequence = params
+            .pointer("/_meta/eventId")
+            .and_then(Value::as_str)
+            .and_then(|id| id.strip_prefix(self.session.as_str())?.strip_prefix('-'))
+            .and_then(|value| value.parse::<u64>().ok())
+            .ok_or_else(|| AgentError::Execution("Invalid Grok text event ID".into()))?;
+        if self.last_text_sequence.is_some_and(|last| sequence <= last) {
+            return Ok(false);
+        }
+        self.last_text_sequence = Some(sequence);
+        Ok(true)
     }
 
     fn assistant(&mut self, block: Value) -> Value {
