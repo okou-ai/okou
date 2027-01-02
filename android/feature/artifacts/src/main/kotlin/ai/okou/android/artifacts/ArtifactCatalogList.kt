@@ -188,9 +188,6 @@ fun ArtifactCatalogBody(
                 }
         }
     // Hold the order while the IME composes, but only show rows the current catalog allows.
-    val probeStart = android.os.SystemClock.elapsedRealtimeNanos()
-    val bytes0 = android.os.Debug.getRuntimeStat("art.gc.bytes-allocated")!!.toLong()
-    val cpu0 = android.os.Debug.threadCpuTimeNanos()
     val latest = current?.page
     val page =
         when {
@@ -199,21 +196,12 @@ fun ArtifactCatalogBody(
             else -> remember(displayedPage, latest) { displayedPage.whileComposing(latest) }
         }
     val localDates = rememberLocalActivityDates()
-    val cpu1 = android.os.Debug.threadCpuTimeNanos()
-    val bytes1 = android.os.Debug.getRuntimeStat("art.gc.bytes-allocated")!!.toLong()
-    val cpu2 = android.os.Debug.threadCpuTimeNanos()
     val groups =
         if (page == null || page.items.isEmpty()) emptyMap()
         else {
             val days = remember(model, query, localDates) { ArtifactDays(localDates) }
             remember(days, page.items) { days.group(page.items) }
         }
-    val cpu3 = android.os.Debug.threadCpuTimeNanos()
-    val bytes2 = android.os.Debug.getRuntimeStat("art.gc.bytes-allocated")!!.toLong()
-    android.util.Log.i(
-        "CatalogProbe",
-        "$probeStart ${page?.items?.size} ${cpu1-cpu0} ${bytes1-bytes0} ${cpu3-cpu2} ${bytes2-bytes1}",
-    )
     val rowFocus = remember { FocusRequester() }
     val returnRow = returnRequest?.let { request ->
         request.refreshRow?.let { groups.returnRow(it.key, null) }
