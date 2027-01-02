@@ -1,6 +1,8 @@
 import { ClerkAPIResponseError } from "@clerk/shared/error";
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
 import { pushSubscriptionsContract } from "@okouai/api-contracts/contracts/push-subscriptions";
 import { SESSION_TOKEN_EXPIRED_HEADER } from "@okouai/api-contracts/contracts/client-headers";
+import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
 import {
   chatEventsContract,
   chatThreadDraftContract,
@@ -23,7 +25,12 @@ import {
 } from "../../../__tests__/page-helper.ts";
 import { mockNow, now } from "../../../lib/time.ts";
 import { setupSentryLogger } from "../../../lib/sentry.ts";
+import { artifactSnapshot } from "../../../mocks/artifact-snapshot.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  artifact,
+  mockArtifactCatalogViewport,
+} from "../../artifacts-page/__tests__/artifact-catalog-test-helpers.ts";
 import {
   composerWorkflow,
   findComposerEditor,
@@ -892,4 +899,52 @@ test("an expired draft save preserves the editor and only a new edit issues anot
   });
   expect(writes).toHaveLength(2);
   expect(editor).toHaveTextContent("Revised notes");
+});
+
+test("artifact directory sync recovers on an expired session and renders the updated artifact", async () => {
+  mockArtifactCatalogViewport();
+  const { reports } = context.mocks.sentry();
+  setupSentryLogger();
+  const initial = artifact({
+    id: "a0000000-0000-4000-a000-000000000901",
+    title: "Initial brief.txt",
+  });
+  const updated = artifact({
+    id: "a0000000-0000-4000-a000-000000000902",
+    title: "Recovered release notes.txt",
+  });
+  const tokens: (string | null)[] = [];
+  let expireNext = false;
+  context.mocks.http.get(
+    "*" + artifactSyncContract.read.path,
+    ({ request }) => {
+      if (!expireNext) {
+        return HttpResponse.json(artifactSnapshot([initial]));
+      }
+      tokens.push(request.headers.get("authorization"));
+      if (tokens.length === 1) {
+        mockedClerk.sessionGetToken.mockImplementation((options) => {
+          return Promise.resolve(options?.skipCache ? "renewed" : "test-token");
+        });
+        return denied();
+      }
+      return HttpResponse.json(artifactSnapshot([initial, updated]));
+    },
+  );
+  await setupPage({ context, path: "/artifacts" });
+  await expect(
+    screen.findByText("Initial brief.txt"),
+  ).resolves.toBeInTheDocument();
+  await waitFor(() => {
+    expect(
+      context.mocks.ably.hasSubscription(artifactChangedTopic),
+    ).toBeTruthy();
+  });
+  expireNext = true;
+  context.mocks.ably.trigger(artifactChangedTopic);
+  await expect(
+    screen.findByText("Recovered release notes.txt"),
+  ).resolves.toBeInTheDocument();
+  expect(tokens).toStrictEqual(["Bearer test-token", "Bearer renewed"]);
+  expect(reports).toStrictEqual([]);
 });

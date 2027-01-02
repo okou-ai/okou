@@ -33,7 +33,10 @@ import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/schema/chat-thread";
 import { now, nowDate } from "../../lib/time";
 import { logger } from "../../lib/log";
-import { publishMemberSignal$ } from "../external/realtime";
+import {
+  publishChatActionResolvedSafely$,
+  publishMemberSignal$,
+} from "../external/realtime";
 import { settle, tapError } from "../utils";
 import { LinkWalletError } from "./link-wallet-provider.service";
 import {
@@ -287,6 +290,11 @@ export const pollLinkApproval$ = command(
     );
     signal.throwIfAborted();
     if (result.length) {
+      await set(publishChatActionResolvedSafely$, row, {
+        actionId: row.id,
+        status: "approved",
+      });
+      signal.throwIfAborted();
       await set(dispatchChatAction$, row.orgId, row.approvalThreadId, signal);
     }
     signal.throwIfAborted();

@@ -17,6 +17,56 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1085.1](https://github.com/okou-ai/okou/compare/core-v8.1085.0...core-v8.1085.1) (2027-01-02)
+
+
+### Performance Improvements
+
+* **okou-node:** bypass node.js data plane and trim overwrite syscalls in svc:fs ([#62271](https://github.com/okou-ai/okou/issues/62271)) ([5afd797](https://github.com/okou-ai/okou/commit/5afd797d995b7870b3da1d75edc33fa7419d0854))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.9.0
+
+## [8.1085.0](https://github.com/okou-ai/okou/compare/core-v8.1084.0...core-v8.1085.0) (2027-01-02)
+
+
+### Features
+
+* **platform:** add root-scoped voice recording behind beta switch ([#62254](https://github.com/okou-ai/okou/issues/62254)) ([9503e7b](https://github.com/okou-ai/okou/commit/9503e7bf48ef822a8c795ca536efa89c0c9a06ce))
+
+
+### Refactoring
+
+* **api:** retire the artifact upload format switch ([#62277](https://github.com/okou-ai/okou/issues/62277)) ([100210a](https://github.com/okou-ai/okou/commit/100210a9accf8cad05e1bccad84035bc85765a26))
+
+## [8.1084.0](https://github.com/okou-ai/okou/compare/core-v8.1083.13...core-v8.1084.0) (2027-01-02)
+
+
+### Features
+
+* expire old approvals and add mac desktop approval popup ([#62172](https://github.com/okou-ai/okou/issues/62172)) ([9576dd4](https://github.com/okou-ai/okou/commit/9576dd498acd79d00634582207daa0024def2ac3))
+* **runner:** pin grok build and bind direct cli requests to the run account ([#62171](https://github.com/okou-ai/okou/issues/62171)) ([43f31cc](https://github.com/okou-ai/okou/commit/43f31ccf6f15448259e292337cdb149b4d04037f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.8.0
+
+## [8.1083.13](https://github.com/okou-ai/okou/compare/core-v8.1083.12...core-v8.1083.13) (2027-01-02)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.7.0
+
 ## [8.1083.12](https://github.com/okou-ai/okou/compare/core-v8.1083.11...core-v8.1083.12) (2027-01-01)
 
 

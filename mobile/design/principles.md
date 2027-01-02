@@ -54,8 +54,11 @@ navigation, grouped tool entries, and an immediately available send/stop action.
    preserves while pending or on failure per
    [State and feedback](shared/state-and-feedback.md), and
    document feature-specific exceptions explicitly. Run safe retries in the
-   background. Explain required waits, observed outcomes, and next actions near
-   their origin without guessing causes or hypothetical risks. Clearly state
+   background. When an authorized, confirmed result remains usable, including
+   an empty result, keep background refresh failures silent. Show recovery
+   where missing data blocks a task or a user action fails or remains
+   unconfirmed. Explain required waits, observed outcomes, and next actions
+   near their origin without guessing causes or hypothetical risks. Clearly state
    the object, scope, and impact before deletion, authorization, or public
    sharing, and offer Undo where reversal is safe.
 

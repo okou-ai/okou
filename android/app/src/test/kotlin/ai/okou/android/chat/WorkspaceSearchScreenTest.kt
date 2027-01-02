@@ -7,17 +7,21 @@ import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
 import ai.okou.android.remotedevices.RemoteDeviceItem
 import ai.okou.android.remotedevices.RemoteDeviceReadFailure
 import ai.okou.android.remotedevices.SavedComputer
+import ai.okou.android.remotedevices.rememberComputersCatalogSections
 import ai.okou.android.runWithManualClock
 import ai.okou.android.state.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
+import java.util.concurrent.Executor
 import kotlin.time.*
+import kotlinx.coroutines.asCoroutineDispatcher
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -94,7 +98,7 @@ internal abstract class WorkspaceSearchScreenTestFixture : ActivityComposeFixtur
         remote: () -> WorkspaceSearchResults? = { null },
         workflowResults: () -> SearchRead<SearchWorkflowHit>? = { null },
         connectorResults: SearchRead<SearchConnectorHit>? = null,
-        computerResults: () -> SearchRead<SearchComputerHit>? = { null },
+        computerResults: @Composable () -> SearchRead<SearchComputerHit>? = { null },
         recentlyOpened: () -> List<String> = { emptyList() },
         restoreResultFocus: () -> Boolean = { true },
         onOpenMessage: (SearchMessageHit) -> Unit = {},
@@ -217,6 +221,263 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
     }
 }
 
+internal class WorkspaceTitleSearchTest : WorkspaceSearchScreenTestFixture() {
+    private val pending = ArrayDeque<Runnable>()
+    private val worker = Executor(pending::addLast).asCoroutineDispatcher()
+    private val inbox = List(1000) { confirmedChat("other-$it", "Other $it") }
+
+    private fun finishLatest() = onIdle { pending.removeLast().run() }
+
+    private fun drain() = onIdle {
+        while (pending.isNotEmpty()) pending.removeFirst().run()
+    }
+
+    @Test
+    fun onlyCurrentTitlesPublishAndRemoteResultsCanOpenFirst() {
+        val search = ChatSearchState("Launch")
+        val hit = messageHit("notes", 7, "Launch details")
+        val notes = confirmedChat("notes", "Notes")
+        var list by mutableStateOf(chatState(listOf(confirmedChat("old"), notes) + inbox))
+        var remote by mutableStateOf(remoteResults("Launch", ready()))
+        var opened: String? = null
+        compose.setOkouContent {
+            WorkspaceSearchScreen(
+                list,
+                search,
+                titleDispatcher = worker,
+                remote = remote,
+                onOpen = { opened = it.id },
+                onOpenMessage = { opened = it.threadId },
+            )
+        }
+        assertMissing("No results", "Launch plan")
+        onIdle { remote = remoteResults("Launch", ready(listOf(hit))) }
+        text("Notes").performClick()
+        onIdle {
+            assertEquals("notes", opened)
+            search.restoreQuery("Other")
+        }
+        assertMissing("Notes", "No results")
+        onIdle {
+            search.restoreQuery("Launch")
+            list = chatState(listOf(confirmedChat("current", "Launch today"), notes) + inbox)
+            remote = remoteResults("Other", ready(listOf(hit)))
+        }
+        finishLatest()
+        assertDisplayedWithout("Launch today", "Notes", "Launch plan", "Other 0")
+        drain()
+        onIdle { remote = remoteResults("Launch", ready(listOf(hit))) }
+        assertDisplayed("Launch today", "Notes")
+        text("Launch today").performClick()
+        onIdle { assertEquals("current", opened) }
+    }
+
+    @Test
+    fun aLaterMessageReadKeepsThePendingTitleSearchDeadline() {
+        val search = ChatSearchState("Launch")
+        val list = chatState(inbox + confirmedChat() + confirmedChat("notes", "Notes"))
+        var remote by mutableStateOf(remoteResults("Launch"))
+        compose.setOkouContent {
+            WorkspaceSearchScreen(
+                list,
+                search,
+                titleDispatcher = worker,
+                remote = remote,
+                onOpen = {},
+            )
+        }
+        val messages = text("Searching messages…")
+        val titles = text("Searching…")
+        advanceAndExpect(160) { assertMissing(messages, titles) }
+        onIdle {
+            remote =
+                remoteResults(
+                    "Launch",
+                    SearchRead.Loading,
+                    messagesReadStartedAt = TestTimeSource().markNow(),
+                )
+        }
+        advanceAndExpect(160) { assertDisplayedWithout(messages, titles) }
+        onIdle {
+            remote = remoteResults("Launch", ready(listOf(messageHit("notes", 7, "Launch notes"))))
+        }
+        assertDisplayedWithout(titles, messages)
+        text("Notes").assertIsDisplayed()
+        finishLatest()
+        assertDisplayed("Launch plan", "Notes")
+        assertMissing(messages, titles)
+    }
+
+    @Test
+    fun backspaceDuringAScanRestoresTheLastCompleteCountOnTheSameList() {
+        val search = ChatSearchState("Other")
+        val list = chatState(inbox.take(400))
+        compose.setOkouContent {
+            WorkspaceSearchScreen(list, search, titleDispatcher = worker, onOpen = {})
+        }
+        finishLatest()
+        assertSearchCount("Chats", 400)
+        onIdle { search.restoreQuery("Other 9") }
+        assertMissing("Other 0", "No results")
+        onIdle { search.restoreQuery("Other") }
+        assertDisplayed("Other 0", "Other 1")
+        assertSearchCount("Chats", 400)
+        drain()
+        assertSearchCount("Chats", 400)
+    }
+
+    @Test
+    fun refreshingTitlesDoesNotRepeatAnUnresolvedPartialFailure() {
+        val search = ChatSearchState("Launch")
+        val chat = confirmedChat()
+        var list by mutableStateOf(chatState(inbox + chat))
+        var remote by mutableStateOf(remoteResults("Launch", SearchRead.Failed))
+        compose.setOkouContent {
+            WorkspaceSearchScreen(
+                list,
+                search,
+                titleDispatcher = worker,
+                remote = remote,
+                onOpen = {},
+            )
+        }
+        val notice = text("Some search results are temporarily unavailable.")
+        notice.assertDoesNotExist()
+        finishLatest()
+        notice.assertIsDisplayed()
+        advanceAndExpect(5_300) { notice.assertDoesNotExist() }
+
+        onIdle { list = chatState(listOf(chat, confirmedChat("new", "Launch day")) + inbox) }
+        assertDisplayedWithout("Launch plan", "Launch day")
+        assertSearchCount("Chats", null)
+        finishLatest()
+        assertSearchCount("Chats", 2)
+        notice.assertDoesNotExist()
+
+        onIdle { remote = remoteResults("Launch", ready()) }
+        notice.assertDoesNotExist()
+        onIdle { remote = remoteResults("Launch", SearchRead.Failed) }
+        notice.assertIsDisplayed()
+    }
+
+    @Test
+    fun typingMoreFiltersSettledHitsImmediatelyButBackspaceAndNewTitlesWidenTheSearch() {
+        val search = ChatSearchState("Launch")
+        val chats = listOf(confirmedChat("plan"), confirmedChat("day", "Launch day")) + inbox
+        var list by mutableStateOf(chatState(chats))
+        compose.setOkouContent {
+            WorkspaceSearchScreen(list, search, titleDispatcher = worker, onOpen = {})
+        }
+        finishLatest()
+        assertSearchCount("Chats", 2)
+        onIdle { search.restoreQuery("Launch p") }
+        assertDisplayedWithout("Launch plan", "Launch day")
+        assertSearchCount("Chats", 1)
+        onIdle { search.restoreQuery("Launch px") }
+        assertDisplayedWithout("No results", "Launch plan")
+        onIdle { search.restoreQuery("Launch") }
+        assertMissing("No results")
+        finishLatest()
+        assertDisplayed("Launch plan", "Launch day")
+        onIdle {
+            list = chatState(chats + confirmedChat("new", "Launch pad"))
+            search.restoreQuery("Launch p")
+        }
+        finishLatest()
+        assertDisplayedWithout("Launch pad", "Launch day")
+        assertSearchCount("Chats", 2)
+    }
+
+    @Test
+    fun composingKeepsAuthorizedMatchesAndRemovesWithdrawnRowsBeforeRefreshCompletes() {
+        val search = ChatSearchState("Launch")
+        val ime = TestImeController()
+        val hits = (1..3).map { confirmedChat("c$it", "Launch $it") }
+        var list by mutableStateOf(chatState(hits + inbox))
+        compose.setOkouContent {
+            InterceptPlatformTextInput(ime.interceptor) {
+                WorkspaceSearchScreen(list, search, titleDispatcher = worker, onOpen = {})
+            }
+        }
+        finishLatest()
+        assertSearchCount("Chats", 3)
+        desc("View all Chats").performClick()
+        text("Launch 3").assertIsDisplayed()
+        val field = tag("chat_search_query")
+        field.performTouchInput { click() }
+        compose.waitUntil(5_000) { ime.connection != null }
+        ime.runConnection { setComposingText("bu", 1) }
+        onIdle {
+            list =
+                chatState(
+                    listOf(hits[1].copy(hidden = true), hits[2], confirmedChat("new", "Launchbu")) +
+                        inbox,
+                )
+        }
+        assertDisplayedWithout("Launch 3", "Launch 1", "Launch 2", "No results")
+        node(hasText("Launchbu") and inResults).assertDoesNotExist()
+        assertSearchCount("Chats", null)
+        finishLatest()
+        assertSearchCount("Chats", 1)
+        field.assertIsFocused().assertTextContains("Launchbu")
+        ime.runConnection { commitText("bu", 1) }
+        finishLatest()
+        node(hasText("Launchbu") and inResults).assertIsDisplayed()
+        text("Launch 3").assertDoesNotExist()
+        field.assertIsFocused()
+        onIdle { assertEquals(8, search.input.selection.start) }
+    }
+
+    @Test
+    fun returningToChatsWaitsForTheSavedRowBeforeRestoringItsOffset() {
+        val search =
+            ChatSearchState(
+                "Other",
+                type = WorkspaceSearchType.Chats,
+                anchor = SearchResultAnchor("other-75", offset = 12, index = 40),
+            )
+        compose.setOkouContent {
+            WorkspaceSearchScreen(chatState(inbox), search, titleDispatcher = worker, onOpen = {})
+        }
+        assertMissing("No results", "Other 75")
+        finishLatest()
+        text("Other 75").assertIsDisplayed()
+        onIdle {
+            val first = search.position.layoutInfo.visibleItemsInfo.first()
+            assertEquals("other-75", first.key)
+            assertEquals(12, search.position.firstVisibleItemScrollOffset)
+        }
+    }
+
+    @Test
+    fun clearExitAndSameKeywordInAnotherWorkspaceRetireOutstandingScans() {
+        var search by mutableStateOf(ChatSearchState("Launch"))
+        var list by mutableStateOf(chatState(inbox + confirmedChat("first", "Launch here")))
+        var visible by mutableStateOf(true)
+        compose.setOkouContent {
+            if (visible) WorkspaceSearchScreen(list, search, titleDispatcher = worker, onOpen = {})
+        }
+        onIdle { search.clearQuery() }
+        assertDisplayedWithout("Recent chats", "Launch here")
+        onIdle { search.restoreQuery("Launch") }
+        onIdle { visible = false }
+        onIdle {
+            visible = true
+            search = ChatSearchState("Launch")
+            list = chatState(inbox + confirmedChat("next", "Launch there"))
+        }
+        finishLatest()
+        assertDisplayedWithout("Launch there", "Launch here")
+        onIdle {
+            search = ChatSearchState("Launch")
+            list = chatState(inbox)
+        }
+        assertMissing("Launch there", "No results")
+        drain()
+        assertDisplayedWithout("No results", "Launch there", "Launch here")
+    }
+}
+
 internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
     @Test
     fun allSearchKeepsSavedComputerResultsInPlaceUntilLiveStatusAndActionsArrive() {
@@ -228,19 +489,23 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
                 savedComputers = listOf(ten, SavedComputer("other", "Office"), two, top),
                 directoryRefreshing = true,
             )
-        var results by mutableStateOf(state.searchCatalog("lab"))
-        assertEquals(
-            ready(
-                listOf(SearchComputerHit(top), SearchComputerHit(two), SearchComputerHit(ten)),
-                refresh = SearchRefresh.Reading,
-            ),
-            results,
-        )
-        assertEquals(SearchRead.Loading, state.searchCatalog("Missing"))
+        var directory by mutableStateOf(state)
+        val search = ChatSearchState("lab")
+        lateinit var results: SearchRead<SearchComputerHit>
         var opened: String? = null
         setSearchContent(
-            ChatSearchState("lab"),
-            computerResults = { results },
+            search,
+            computerResults = {
+                val sections =
+                    rememberComputersCatalogSections(
+                        directory,
+                        ComputersDirectoryScope.All,
+                        search.keyword,
+                    )
+                val current = directory.searchCatalog(sections)
+                SideEffect { results = current }
+                current
+            },
             onOpenComputer = { opened = it.id },
             width = { 320.dp },
             fontScale = { 1.5f },
@@ -250,13 +515,22 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
                 text(it.displayName, useUnmergedTree = true).displayedBounds().top
             }
         val positions = titlePositions()
+        compose.runOnIdle {
+            assertEquals(
+                ready(
+                    listOf(SearchComputerHit(top), SearchComputerHit(two), SearchComputerHit(ten)),
+                    refresh = SearchRefresh.Reading,
+                ),
+                results,
+            )
+        }
         clickableText(top.displayName).assertDoesNotExist()
         clickableText(two.displayName).assertDoesNotExist()
         assertSearchCount("Computers", null)
         val finished = state.copy(directoryRefreshing = false)
         compose.runOnIdle {
             val live = state.savedComputers.map { RemoteDeviceItem(it.id, it.displayName) }
-            results = finished.copy(devices = live).searchCatalog("lab")
+            directory = finished.copy(devices = live)
         }
         assertSearchCount("Computers", 3)
         assertEquals(positions, titlePositions())
@@ -265,16 +539,19 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
             .assertTextContains("No connection", substring = true)
             .performClick()
         assertEquals(two.id, opened)
-        assertEquals(
-            ready<SearchComputerHit>(),
-            finished.copy(devices = emptyList()).searchCatalog("lab"),
-        )
-        assertEquals(
-            SearchRead.AccessLost,
-            finished
-                .copy(directoryFailure = RemoteDeviceReadFailure.Unavailable)
-                .searchCatalog("lab"),
-        )
+        compose.runOnIdle { directory = finished.copy(devices = emptyList()) }
+        text(two.displayName).assertDoesNotExist()
+        assertSearchCount("Computers", null)
+        compose.runOnIdle {
+            assertEquals(ready<SearchComputerHit>(), results)
+            directory = finished.copy(directoryFailure = RemoteDeviceReadFailure.Unavailable)
+        }
+        compose.runOnIdle {
+            assertEquals(SearchRead.AccessLost, results)
+            directory = state
+            search.restoreQuery("Missing")
+        }
+        compose.runOnIdle { assertEquals(SearchRead.Loading, results) }
     }
 
     @Test

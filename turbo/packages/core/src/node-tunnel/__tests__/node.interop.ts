@@ -301,7 +301,7 @@ it("keeps direct Sandbox file and command streams scoped to a single operation",
   await expect(dial(grantFor("meta"))).rejects.toThrow();
   await expect(dial(grantFor("fs"), "web")).rejects.toThrow();
   const files = await dial(grantFor("fs"));
-  expect(files.welcome.fsFeatures).toContain("tree");
+  expect(files.welcome.fsFeatures).toContain("transfer");
   await expect(files.openStream("svc:exec")).rejects.toMatchObject({
     code: "policy_denied",
   });

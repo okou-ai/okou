@@ -108,6 +108,28 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
     }
 
     @Test
+    fun missingProjectsOfferRetryOnReturnWhenTheFirstReadFailsInAConversation() = withGate { read ->
+        val app = chatApp
+        val projects = app.fixture.projects
+        app.fixture.projects = {
+            read.hold()
+            httpStatusResponse(400)
+        }
+        app.responseGate.signalAndAwait { waitStarted(read) }
+        awaitMatch(hasChatRow()).clickAndExpect { tag("chat_list").assertDoesNotExist() }
+        read.release.signalAndAwait { waitList { it.projectsPhase == ChatReadPhase.Failed } }
+        val failure = str(ChatListR.string.chat_metadata_unavailable)
+        text(failure).assertDoesNotExist()
+
+        clickBackAndExpect { awaitMatch(listFeedback(failure)).assertIsDisplayed() }
+        app.fixture.projects = projects
+        node(listFeedback("Retry")).performClick()
+        waitList { it.projectsPhase == ChatReadPhase.Ready }
+        text("Research").assertIsDisplayed()
+        text(failure).assertDoesNotExist()
+    }
+
+    @Test
     fun unknownProjectDeletionDoesNotReplayFeedbackAfterLeavingTheList() {
         val delete = chatApp.fixture.holdProjectDeleteGate(503, retryAfter = "0")
         startList()

@@ -19,6 +19,30 @@ describe("Tabs", () => {
     ).toHaveClass("bg-segment-track");
   });
 
+  it.each(["default", "plain"] as const)(
+    "lets a caller replace the padding of a %s tab",
+    (variant) => {
+      render(
+        <Tabs defaultValue="home">
+          <TabsList variant={variant} aria-label="Open tabs">
+            <TabsTrigger value="home" className="px-2 pr-8">
+              Home
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>,
+      );
+
+      // A variant selector outranks a plain utility, so a leftover `px-*` would
+      // take back the space reserved for a close button.
+      const padding = [
+        ...screen.getByRole("tab", { name: "Home" }).classList,
+      ].filter((name) => {
+        return /(?:^|:)p[xlr]-/.test(name) && !name.includes("variant=title");
+      });
+      expect(padding).toStrictEqual(["px-2", "pr-8"]);
+    },
+  );
+
   it("draws a title tab without a fill, rule or indicator", () => {
     render(
       <Tabs defaultValue="presentation">

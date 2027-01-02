@@ -53,14 +53,13 @@ class SettingsServiceTest {
             assertFalse(choice.supportsFast)
             assertFalse(choice.supportsUltrafast)
 
-            val savedModel =
-                service.updateDefaultModelPreference(
-                    DefaultModelPreferenceUpdate(
-                        selectedModel = "gpt-5",
-                        serviceTier = ModelServiceTier.PRIORITY,
-                        modelSettingsPatch = ModelSettingsPatch("gpt-5", ModelEffort.HIGH),
-                    ),
+            val savedModel = service.updateDefaultModelPreference {
+                DefaultModelPreferenceUpdate(
+                    selectedModel = "gpt-5",
+                    serviceTier = ModelServiceTier.PRIORITY,
+                    modelSettingsPatch = ModelSettingsPatch("gpt-5", ModelEffort.HIGH),
                 )
+            }
             assertEquals(ModelServiceTier.PRIORITY, savedModel.serviceTier)
 
             val tools = service.builtInTools

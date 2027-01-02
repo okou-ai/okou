@@ -27,10 +27,11 @@ import {
 import { command, computed, state } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
-import { modelsV2Contract } from "@okouai/api-contracts/client/models";
+import { modelControlsContract } from "@okouai/api-contracts/client/model-controls";
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedIdentity$, authenticatedSessionKey$ } from "../auth.ts";
 import { setAblyLoop$, setAblyPayloadLoop$ } from "../realtime.ts";
+import { createDeferredPromise } from "../utils.ts";
 
 const internalReloadUserModels$ = state(0);
 const reloadSubscriptions$ = state(0);
@@ -38,11 +39,39 @@ export const subscriptionReload$ = computed((get) => {
   return get(reloadSubscriptions$);
 });
 
-export const invalidateSubscriptions$ = command(({ set }) => {
+const subscriptionReloadWaiters$ = state<readonly (() => void)[]>([]);
+
+export const invalidateSubscriptions$ = command(({ get, set }) => {
   set(reloadSubscriptions$, (value) => {
     return value + 1;
   });
+  for (const wake of get(subscriptionReloadWaiters$)) {
+    wake();
+  }
 });
+
+// A switch can be waiting for a list that a realtime event supersedes.
+// Wake the command on invalidation without cancelling the shared read.
+export const waitForSubscriptionReadOrReload$ = command(
+  async ({ get, set }, read: Promise<unknown>, signal: AbortSignal) => {
+    const reloaded = createDeferredPromise<void>(signal);
+    const wake = () => {
+      if (!reloaded.settled()) {
+        reloaded.resolve();
+      }
+    };
+    set(subscriptionReloadWaiters$, [...get(subscriptionReloadWaiters$), wake]);
+    await Promise.race([read, reloaded.promise]).finally(() => {
+      set(subscriptionReloadWaiters$, (waiters) => {
+        return waiters.filter((waiter) => {
+          return waiter !== wake;
+        });
+      });
+      wake();
+    });
+    signal.throwIfAborted();
+  },
+);
 
 const refreshedUserModels$ = state<{
   readonly sessionKey: string | null;
@@ -62,7 +91,7 @@ const requestedUserModels$ = computed(async (get) => {
   get(internalReloadUserModels$);
   // Bypass Chromium's HTTP cache lock so a save doesn't wait for other tabs' push refreshes.
   const result = await accept(
-    get(apiClient$)(modelsV2Contract).list({
+    get(apiClient$)(modelControlsContract).models({
       fetchOptions: { cache: "no-store" },
     }),
     [200],
@@ -96,7 +125,9 @@ const refreshUserModelsOnPush$ = command(
     await get(authenticatedIdentity$);
     signal.throwIfAborted();
     const { body: data } = await accept(
-      get(apiClient$)(modelsV2Contract).list({ fetchOptions: { signal } }),
+      get(apiClient$)(modelControlsContract).models({
+        fetchOptions: { signal },
+      }),
       [200],
       signal,
     );

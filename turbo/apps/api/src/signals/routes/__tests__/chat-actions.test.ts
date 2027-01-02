@@ -6,6 +6,12 @@ import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
 import { randomUUID } from "node:crypto";
 import { expect } from "vitest";
 import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
+import {
+  chatActionCreatedTopic,
+  chatActionResolvedTopic,
+  memberChannelName,
+} from "@okouai/api-contracts/validators/realtime";
+import { captureAblyPublications } from "./helpers/ably-publications";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -506,4 +512,50 @@ test("a connector permission batch grants only missing scopes and preserves the 
   await expect(access.readPermissions(actor, account)).resolves.toStrictEqual(
     granted,
   );
+});
+
+test("publishes member realtime signals when an approval action is created and resolved", async () => {
+  const publications = captureAblyPublications(context);
+  const { client, params, user, org } = await pending();
+  const channel = memberChannelName(user, org);
+
+  const createdEvents = publications.filter((item) => {
+    return item.name === chatActionCreatedTopic;
+  });
+  expect(createdEvents).toStrictEqual([
+    {
+      channel,
+      name: chatActionCreatedTopic,
+      data: {
+        actionId: params.actionId,
+        actionType: "connector.account",
+        threadId: null,
+        expiresAt: expect.any(String),
+      },
+    },
+  ]);
+
+  await accept(
+    client.decide({ headers, params, body: { choice: "deny" } }),
+    [200],
+  );
+  // Repeating a decision on an already-resolved action must not publish again.
+  await accept(
+    client.decide({ headers, params, body: { choice: "deny" } }),
+    [200],
+  );
+
+  const resolvedEvents = publications.filter((item) => {
+    return item.name === chatActionResolvedTopic;
+  });
+  expect(resolvedEvents).toStrictEqual([
+    {
+      channel,
+      name: chatActionResolvedTopic,
+      data: {
+        actionId: params.actionId,
+        status: "denied",
+      },
+    },
+  ]);
 });

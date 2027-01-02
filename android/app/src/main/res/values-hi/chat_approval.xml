@@ -11,6 +11,8 @@
     <string name="chat_approval_cancelled">रद्द</string>
     <string name="chat_approval_unavailable">अनुरोध उपलब्ध नहीं है।</string>
     <string name="chat_approval_failed">फ़ैसले की पुष्टि नहीं हुई। स्थिति देखें।</string>
+    <string name="chat_approval_verification_failed">आपकी पहचान की पुष्टि नहीं हो सकी। फिर से कोशिश करें।</string>
+    <string name="chat_approval_not_sent">आपका फ़ैसला नहीं भेजा जा सका। फिर से कोशिश करें।</string>
     <string name="chat_approval_check">स्थिति देखें</string>
     <string name="chat_approval_reset">1 रीसेट इस्तेमाल करें</string>
     <string name="chat_approval_changed">विकल्प बदल गए हैं। फिर से जाँचें।</string>

@@ -55,7 +55,7 @@ fn guest_config_for_cli_test(user_env: HashMap<String, String>) -> env::GuestCon
         #[cfg(debug_assertions)]
         test_pi_cli_path: None,
         #[cfg(feature = "test-support")]
-        test_antigravity_cli_path: None,
+        test_acp_cli_path: None,
         stuck_tool_timeout_secs: constants::STUCK_TOOL_TIMEOUT_SECS,
         post_result_sigterm_grace: Duration::from_secs(constants::POST_RESULT_SIGTERM_GRACE_SECS),
         post_result_total_cap: Duration::from_secs(constants::POST_RESULT_TOTAL_CAP_SECS),
@@ -133,7 +133,7 @@ pub(super) fn runtime_for_command_test<'a>(
         #[cfg(debug_assertions)]
         test_pi_cli_path: None,
         #[cfg(feature = "test-support")]
-        test_antigravity_cli_path: None,
+        test_acp_cli_path: None,
         user_env,
     }
 }

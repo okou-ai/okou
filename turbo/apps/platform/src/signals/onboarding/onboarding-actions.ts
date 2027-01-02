@@ -1,4 +1,4 @@
-import { modelsV2Contract } from "@okouai/api-contracts/client/models";
+import { modelControlsContract } from "@okouai/api-contracts/client/model-controls";
 import { developerPanel$, isBuilderFlowParam } from "./developer-guide.ts";
 import { onboardingCompleteContract } from "@okouai/api-contracts/client/onboarding";
 import { orgContract } from "@okouai/api-contracts/client/org-routes";
@@ -114,7 +114,7 @@ export const completeOnboarding$ = command(
     for (const route of [
       orgContract.get,
       platformRealtimeTokenContract.get,
-      modelsV2Contract.list,
+      modelControlsContract.models,
     ]) {
       discardApiBootstrapResponse(route.method, route.path);
     }

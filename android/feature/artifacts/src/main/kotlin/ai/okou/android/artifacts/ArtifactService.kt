@@ -6,8 +6,6 @@ import ai.okou.android.api.FALLBACK_BINARY_MIME_TYPE
 import ai.okou.android.api.OkouJson
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.SignedTransferHttpException
-import ai.okou.android.api.SyncFrontierStore
-import ai.okou.android.api.generated.SyncFrontierStreamAction
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItem
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant1
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2
@@ -44,7 +42,6 @@ import ai.okou.android.api.withoutImageSignature
 import ai.okou.android.cache.WorkspaceSnapshot
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.TrustedPlatformUrls
-import ai.okou.android.chat.downloadChatArchive
 import ai.okou.android.chat.threadShareUrl
 import android.content.Context
 import android.graphics.Bitmap
@@ -331,7 +328,16 @@ data class ChatUploadGrant(
     val previewImageUrl: String? = null,
 )
 
+class ArtifactSyncDecision(
+    val artifactsCurrent: Boolean,
+    val favoritesCurrent: Boolean,
+    val snapshotUrl: String? = null,
+    val snapshotHasTail: Boolean? = null,
+)
+
 interface ArtifactWorkspaceResources {
+    suspend fun takeSyncDecision(): ArtifactSyncDecision?
+
     suspend fun relatedChats(threadId: String, communicating: Boolean): List<RelatedChatResource>
 
     suspend fun visibleWorkflows(): List<WorkflowResource>
@@ -355,7 +361,6 @@ class ArtifactService(
     private val context: () -> Context,
     private val webOrigin: String = TrustedPlatformUrls.defaultWebOrigin,
     private val parseMarkdown: (String) -> ArtifactMarkdownContent? = { null },
-    private val frontier: SyncFrontierStore? = null,
 ) {
     private val service = transport.createService<ArtifactsApi>()
     val links = ArtifactLinkAccess(transport, service)
@@ -459,25 +464,15 @@ class ArtifactService(
         workspace: String,
         authorized: () -> Boolean,
     ): Boolean {
-        val decision = frontier?.takeArtifacts()
+        val decision = workspaceResources.takeSyncDecision()
         val previous = directorySource.current?.snapshot
-        if (
-            decision != null &&
-                decision.first.action == SyncFrontierStreamAction.UPTODATE &&
-                decision.second.action == SyncFrontierStreamAction.UPTODATE &&
-                previous != null &&
-                previous.favorites != null
-        ) {
-            return false
-        }
+        val favoritesCurrent = decision?.favoritesCurrent == true && previous?.favorites != null
+        if (decision?.artifactsCurrent == true && favoritesCurrent) return false
+
         var next = previous
-        if (
-            decision != null &&
-                decision.first.action == SyncFrontierStreamAction.SNAPSHOT &&
-                decision.first.url != null
-        ) {
+        if (decision?.snapshotUrl != null) {
             val archive =
-                transfers.downloadChatArchive(checkNotNull(decision.first.url)) {
+                transfers.downloadArchive(decision.snapshotUrl) {
                     OkouJson.decodeFromStream<ArtifactSnapshotArchive>(it)
                 }
             if (archive.userId != owner || archive.orgId != workspace || archive.throughSeq < 0L) {
@@ -494,11 +489,7 @@ class ArtifactService(
                     deletes = emptyList(),
                     favorites = previous?.favorites,
                 )
-            if (
-                decision.first.hasTail == false &&
-                    decision.second.action == SyncFrontierStreamAction.UPTODATE &&
-                    next.favorites != null
-            ) {
+            if (decision.snapshotHasTail == false && favoritesCurrent) {
                 return installDirectory(next, authorized)
             }
         }

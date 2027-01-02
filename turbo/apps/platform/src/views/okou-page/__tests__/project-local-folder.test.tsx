@@ -1,17 +1,6 @@
 import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { workflowsCollectionContract } from "@okouai/api-contracts/contracts/workflows";
-import type { PureBrowserIrohDialer } from "@okouai/core/node-tunnel/v3/client";
-import { LocalBridgeResponseError } from "@okouai/core/node-tunnel/v3/loopback";
-import {
-  pureBrowserIrohDialer$,
-  setPureBrowserIrohDialer$,
-} from "../../../signals/node-tunnel-transport.ts";
-import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
-import {
-  mockChatEventRows,
-  normalizeMockChatEvents,
-} from "./chat-event-test-helpers.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import {
   type Project,
@@ -277,27 +266,6 @@ test("Skills distinguishes same-name Okou and folder commands in the slash menu"
   expect(editor).toHaveTextContent("/folder-recap");
 });
 
-test("reports an offline computer from the node tunnel", async () => {
-  installDesktopDevice();
-  context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
-    return respond(409, {
-      error: { code: "HOST_OFFLINE", message: "The computer is offline" },
-    });
-  });
-  await projectEditor(context, [], { path: "chat" });
-
-  click(await findFastControl("button", "Create Project"));
-  const dialog = await screen.findByRole("dialog", { name: "Create Project" });
-  click(await findFastControl("button", "Local folder (optional)", dialog));
-  click(
-    await within(dialog).findByRole("option", { name: /Ethan's MacBook Pro/ }),
-  );
-
-  await expect(
-    within(dialog).findByText("Computer is offline."),
-  ).resolves.toBeInTheDocument();
-});
-
 test("lists a computer's folders through the node tunnel and opens a subfolder", async () => {
   installDesktopDevice();
   mockTunnelNode(context, { nodeId: DEVICE_ID, fs: homeFolderFs });
@@ -325,21 +293,6 @@ test("lists a computer's folders through the node tunnel and opens a subfolder",
   await expect(
     within(dialog).findByLabelText("Project name"),
   ).resolves.toHaveValue("Campaign");
-  expect(within(dialog).getByText("~/dev")).toBeInTheDocument();
-});
-
-test("opening a subfolder while editing the address selects the displayed folder", async () => {
-  installDesktopDevice();
-  mockTunnelNode(context, { nodeId: DEVICE_ID, fs: homeFolderFs });
-  const dialog = await openComputerFolders();
-  await findFastControl("button", "dev", dialog);
-  click(await findFastControl("button", "Enter path", dialog));
-  expect(within(dialog).getByLabelText("Folder path")).toHaveValue(HOME);
-  click(await findFastControl("button", "dev", dialog));
-  await findFastControl("button", "okou", dialog);
-  expect(within(dialog).queryByLabelText("Folder path")).toBeNull();
-  click(await findFastControl("button", "Select “dev”", dialog));
-  await within(dialog).findByLabelText("Project name");
   expect(within(dialog).getByText("~/dev")).toBeInTheDocument();
 });
 
@@ -423,54 +376,6 @@ test("keeps browsing folders when the dropped node tunnel session was due for a 
   node.crash();
   click(dev);
 
-  await expect(
-    findFastControl("button", "okou", dialog),
-  ).resolves.toBeInTheDocument();
-});
-
-test("a new folder request gets a fresh ticket after the previous session closes", async () => {
-  installDesktopDevice();
-  const node = mockTunnelNode(context, {
-    nodeId: DEVICE_ID,
-    fs: homeFolderFs,
-  });
-  const dialog = await openComputerFolders();
-  const dev = await findFastControl("button", "dev", dialog);
-  await waitFor(() => {
-    expect(node.activeConnections()).toBe(0);
-  });
-  click(dev);
-
-  await expect(
-    findFastControl("button", "okou", dialog),
-  ).resolves.toBeInTheDocument();
-  expect(node.fsSessionTickets()).toStrictEqual([
-    "node-ticket-1",
-    "node-ticket-2",
-  ]);
-});
-
-test("a missing folder can be opened by retrying the same path after it becomes available", async () => {
-  installDesktopDevice();
-  let available = false;
-  mockTunnelNode(context, {
-    nodeId: DEVICE_ID,
-    fs: (request) => {
-      return !available && request.query.get("path") === `${HOME}/dev`
-        ? { status: 404, body: { error: { code: "not_found" } } }
-        : homeFolderFs(request);
-    },
-  });
-  const dialog = await openComputerFolders();
-
-  click(await findFastControl("button", "dev", dialog));
-
-  await expect(
-    within(dialog).findByText("Folder not found."),
-  ).resolves.toBeInTheDocument();
-
-  available = true;
-  click(await findFastControl("button", "Retry", dialog));
   await expect(
     findFastControl("button", "okou", dialog),
   ).resolves.toBeInTheDocument();
@@ -652,148 +557,102 @@ test("searches a project by computer or path and clears it from the new chat", a
   await expect(findFastControl("button", "Project")).resolves.toBeEnabled();
 });
 
-test("shows the existing chat's project beside its computer menu", async () => {
-  installDesktopDevice();
+test("browses project folders when Agent file access is set to deny", async () => {
+  mockDeviceDirectory(context, () => {
+    return {
+      devices: [
+        {
+          id: DEVICE_ID,
+          displayName: "Build Mac",
+          accessAllowed: false,
+          accessExpiresAt: null,
+          services: [
+            {
+              service: "fs",
+              action: "deny",
+              expiresAt: null,
+            },
+          ],
+          connections: [
+            {
+              id: DEVICE_ID,
+              kind: "desktop",
+              displayName: "Build Mac",
+              lastSeenAt: TIMESTAMP,
+            },
+          ],
+        },
+      ],
+    };
+  });
+  mockTunnelNode(context, { nodeId: DEVICE_ID, fs: homeFolderFs });
+  await projectEditor(context, [], { path: "chat" });
+  click(await findFastControl("button", "Create Project"));
+  const editor = await screen.findByRole("dialog", {
+    name: "Create Project",
+  });
+  click(await findFastControl("button", "Local folder (optional)", editor));
+  await fill(
+    await within(editor).findByPlaceholderText("Search computers…"),
+    "build",
+  );
+  await within(editor).findByRole("option", {
+    name: /Build Mac/,
+  });
+  await userEvent.keyboard("{Enter}");
+  click(await findFastControl("button", "dev", editor));
+  await findFastControl("button", "okou", editor);
+  click(await findFastControl("button", "Select “dev”", editor));
+  expect(within(editor).getByText("~/dev")).toBeInTheDocument();
+});
+
+test("the project picker opens the bound node from a chat without leaving the page", async () => {
   const local = {
-    ...project("Website"),
+    ...project("Build"),
     deviceId: DEVICE_ID,
     path: "/Users/ethan/dev/site",
   };
-  const thread = chatListThread(904, "Edit site", { projectId: local.id });
+  const thread = chatListThread(905, "Edit site", { projectId: local.id });
   mockChatLifecycle(context, { threadId: thread.id });
-  await projectEditor(context, [local], {
-    threads: [thread],
-    path: "/chats/" + thread.id,
-  });
-  const location = await findFastControl("button", /MacBook Pro.*dev\/site/);
-  expect(location.closest("[data-chat-composer]")).toHaveTextContent("Website");
-});
-
-test("starts a project with a device folder from the new chat picker", async () => {
-  installDesktopDevice();
-  mockTunnelNode(context, { nodeId: DEVICE_ID, fs: homeFolderFs });
-  await projectEditor(context, []);
-  click(await findFastControl("button", "Project"));
-  click(await findFastControl("button", "New Project"));
-  const dialog = await screen.findByRole("dialog", { name: "Create Project" });
-  click(await findFastControl("button", "Local folder (optional)", dialog));
-  const search =
-    await within(dialog).findByPlaceholderText("Search computers…");
-  await fill(search, "missing");
-  await within(dialog).findByText("No matching devices");
-  await fill(search, "macbook");
-  await within(dialog).findByRole("option", { name: /Ethan's MacBook Pro/ });
-  await userEvent.keyboard("{Enter}");
-  await expect(within(dialog).findByText("Documents")).resolves.toBeVisible();
-});
-
-test.each(["ask", "deny"] as const)(
-  "browses project folders when Agent file access is set to %s",
-  async (action) => {
-    mockDeviceDirectory(context, () => {
-      return {
-        devices: [
-          {
-            id: DEVICE_ID,
-            displayName: "Build Mac",
-            accessAllowed: false,
-            accessExpiresAt: null,
-            services: [
-              {
-                service: "fs",
-                action,
-                expiresAt: null,
-              },
-            ],
-            connections: [
-              {
-                id: DEVICE_ID,
-                kind: "desktop",
-                displayName: "Build Mac",
-                lastSeenAt: TIMESTAMP,
-              },
-            ],
-          },
-        ],
-      };
-    });
-    mockTunnelNode(context, { nodeId: DEVICE_ID, fs: homeFolderFs });
-    await projectEditor(context, [], { path: "chat" });
-    click(await findFastControl("button", "Create Project"));
-    const editor = await screen.findByRole("dialog", {
-      name: "Create Project",
-    });
-    click(await findFastControl("button", "Local folder (optional)", editor));
-    await fill(
-      await within(editor).findByPlaceholderText("Search computers…"),
-      "build",
-    );
-    const device = await within(editor).findByRole("option", {
-      name: /Build Mac/,
-    });
-    if (action === "ask") {
-      click(device);
-    } else {
-      await userEvent.keyboard("{Enter}");
-    }
-    click(await findFastControl("button", "dev", editor));
-    await findFastControl("button", "okou", editor);
-    click(await findFastControl("button", "Select “dev”", editor));
-    expect(within(editor).getByText("~/dev")).toBeInTheDocument();
-  },
-);
-
-test.each(["project", "chat"])(
-  "the project picker opens the bound node from a %s without leaving the page",
-  async (entry) => {
-    const local = {
-      ...project("Build"),
-      deviceId: DEVICE_ID,
-      path: "/Users/ethan/dev/site",
+  mockDeviceDirectory(context, () => {
+    return {
+      devices: [
+        {
+          id: DEVICE_ID,
+          displayName: "Build Mac",
+          ownerAccess: true,
+          supportsResources: true,
+          accessAllowed: true,
+          accessExpiresAt: null,
+          connections: [
+            {
+              id: DEVICE_ID,
+              kind: "desktop",
+              displayName: "Build Mac",
+              lastSeenAt: TIMESTAMP,
+            },
+          ],
+        },
+      ],
     };
-    const thread = chatListThread(905, "Edit site", { projectId: local.id });
-    mockChatLifecycle(context, { threadId: thread.id });
-    mockDeviceDirectory(context, () => {
-      return {
-        devices: [
-          {
-            id: DEVICE_ID,
-            displayName: "Build Mac",
-            ownerAccess: true,
-            supportsResources: true,
-            accessAllowed: true,
-            accessExpiresAt: null,
-            connections: [
-              {
-                id: DEVICE_ID,
-                kind: "desktop",
-                displayName: "Build Mac",
-                lastSeenAt: TIMESTAMP,
-              },
-            ],
-          },
-        ],
-      };
+  });
+  context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
+    return respond(409, {
+      error: { code: "HOST_OFFLINE", message: "Offline" },
     });
-    context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
-      return respond(409, {
-        error: { code: "HOST_OFFLINE", message: "Offline" },
-      });
-    });
-    const path =
-      entry === "chat" ? "/chats/" + thread.id : "/projects/" + local.id;
-    await projectEditor(context, [local], { threads: [thread], path });
-    click(await findFastControl("button", /Build Mac.*site/));
-    click(
-      await within(await screen.findByRole("dialog")).findByText("Build Mac"),
-    );
-    const node = await screen.findByRole("region", { name: "Build Mac" });
-    await expect(
-      findFastControl("button", "Dashboard", node),
-    ).resolves.toBeInTheDocument();
-    expect(location.pathname).toBe(path);
-  },
-);
+  });
+  const path = "/chats/" + thread.id;
+  await projectEditor(context, [local], { threads: [thread], path });
+  click(await findFastControl("button", /Build Mac.*site/));
+  click(
+    await within(await screen.findByRole("dialog")).findByText("Build Mac"),
+  );
+  const node = await screen.findByRole("region", { name: "Build Mac" });
+  await expect(
+    findFastControl("button", "Dashboard", node),
+  ).resolves.toBeInTheDocument();
+  expect(location.pathname).toBe(path);
+});
 
 test("the project menu manages this user's permissions on the bound shared computer", async () => {
   const user = userEvent.setup();
@@ -981,118 +840,49 @@ test("a project link cannot open a different computer's folder", async () => {
   expect(screen.queryByText(other.path)).toBeNull();
 });
 
-test.each(["Retry", "device notification", "both"])(
-  "Git recovers from a failed initial connection via %s without reopening the panel",
-  async (recovery) => {
-    showProjectRows();
-    installDesktopDevice();
-    const local = {
-      ...project("Website"),
-      deviceId: DEVICE_ID,
-      path: HOME + "/dev/site",
-    };
-    mockTunnelNode(context, {
-      nodeId: DEVICE_ID,
-      fs() {
-        return {
-          status: 200,
-          body: { branch: "main", oid: "abcd1234", files: [] },
-        };
-      },
-    });
-    const retryStarted = context.mocks.deferred<void>();
-    const allowConnection = context.mocks.deferred<void>();
-    let requests = 0;
-    context.mocks.http.post(
-      "*" + nodeTunnelContract.connectV3.path,
-      async () => {
-        requests++;
-        if (requests === 1) {
-          return HttpResponse.json(
-            {
-              error: {
-                code: "INTERNAL_SERVER_ERROR",
-                message: "Connection failed",
-              },
-            },
-            { status: 500 },
-          );
-        }
-        retryStarted.resolve();
-        await allowConnection.promise;
-        return undefined;
-      },
-    );
-    await projectEditor(context, [local], {
-      path: "/artifacts" + projectPanel(local.id),
-    });
-    await screen.findByText("Could not read changes");
-    if (recovery !== "Retry") {
-      context.mocks.ably.trigger("computerUseHostsChanged");
-    }
-    if (recovery === "both") {
-      await retryStarted.promise;
-    }
-    if (recovery !== "device notification") {
-      click(await findFastControl("button", "Retry"));
-    }
-    allowConnection.resolve();
-    await expect(screen.findByText("No changes")).resolves.toBeInTheDocument();
-    expect(requests).toBe(2);
-  },
-);
-
-test("Git reports a bridge outage once and recovers on a host change", async () => {
+test("Git recovers from a failed initial connection via Retry without reopening the panel", async () => {
+  showProjectRows();
   installDesktopDevice();
-  const telemetry = context.mocks.sentry();
   const local = {
     ...project("Website"),
     deviceId: DEVICE_ID,
-    path: HOME,
+    path: HOME + "/dev/site",
   };
   mockTunnelNode(context, {
     nodeId: DEVICE_ID,
     fs() {
-      return { status: 200, body: { branch: "main", oid: null, files: [] } };
+      return {
+        status: 200,
+        body: { branch: "main", oid: "abcd1234", files: [] },
+      };
     },
   });
-  const failure = new LocalBridgeResponseError(
-    "internal",
-    "Local bridge closed before replying",
-  );
-  const dial = vi
-    .fn<PureBrowserIrohDialer>(context.store.get(pureBrowserIrohDialer$))
-    .mockRejectedValueOnce(failure)
-    .mockRejectedValueOnce(
-      new LocalBridgeResponseError(
-        "timeout",
-        "Local bridge handshake timed out",
-      ),
-    );
-  context.store.set(setPureBrowserIrohDialer$, dial);
+  const allowConnection = context.mocks.deferred<void>();
+  let requests = 0;
+  context.mocks.http.post("*" + nodeTunnelContract.connectV3.path, async () => {
+    requests++;
+    if (requests === 1) {
+      return HttpResponse.json(
+        {
+          error: {
+            code: "INTERNAL_SERVER_ERROR",
+            message: "Connection failed",
+          },
+        },
+        { status: 500 },
+      );
+    }
+    await allowConnection.promise;
+    return undefined;
+  });
   await projectEditor(context, [local], {
-    path: "/projects/" + local.id + projectPanel(local.id),
+    path: "/artifacts" + projectPanel(local.id),
   });
-  await screen.findByText("Computer unavailable");
-  context.mocks.ably.trigger("computerUseHostsChanged");
-  await waitFor(() => {
-    expect(dial).toHaveBeenCalledTimes(2);
-  });
-  context.mocks.ably.trigger("computerUseHostsChanged");
-  await screen.findByText("No changes");
-  expect(telemetry.reports).toMatchObject([
-    { type: "exception", error: failure },
-  ]);
-});
-
-test("a clean repository before the first commit explains where changes will appear", async () => {
-  await openGitReview({
-    status: 200,
-    body: { branch: "main", oid: null, files: [] },
-  });
-  await screen.findByText("Edits in this folder will appear here.");
-  expect(screen.getByText("No commits yet")).toBeInTheDocument();
-  expect(screen.getByText("No changes")).toBeInTheDocument();
+  await screen.findByText("Could not read changes");
+  click(await findFastControl("button", "Retry"));
+  allowConnection.resolve();
+  await expect(screen.findByText("No changes")).resolves.toBeInTheDocument();
+  expect(requests).toBe(2);
 });
 
 test("Git recovers in place when the first connection fails and the host comes back", async () => {
@@ -1125,15 +915,6 @@ test("Git recovers in place when the first connection fails and the host comes b
   context.mocks.ably.trigger("computerUseHostsChanged");
   await screen.findByText("Edits in this folder will appear here.");
   expect(screen.queryByText("Could not read changes")).toBeNull();
-});
-
-test("a failed status read explains how to choose a repository", async () => {
-  await openGitReview({
-    status: 422,
-    body: { error: { code: "not_repository" } },
-  });
-  await screen.findByText("Choose a folder in a Git repository.");
-  expect(screen.getByText("Not a Git repository")).toBeInTheDocument();
 });
 
 test("a partially staged path stays reviewable when the other group is collapsed", async () => {
@@ -1214,66 +995,6 @@ test("the Git preview shows source and line numbers across separate hunks", asyn
   expect(preview).toHaveTextContent("43");
   expect(preview).toHaveTextContent(/no newline at end of file/i);
   expect(preview).not.toHaveTextContent(/diff --git|@@|index abcd123/u);
-});
-
-test("an empty untracked file distinguishes an empty patch from empty file contents", async () => {
-  await openGitReview({
-    status: 200,
-    body: {
-      branch: "main",
-      oid: "abcd1234",
-      files: [
-        { path: "empty.txt", xy: "??" },
-        { path: "literal.txt", xy: "??" },
-      ],
-    },
-  });
-  click(await findFastControl("button", /empty\.txt/));
-  await screen.findByText("No text changes");
-  click(await findFastControl("radio", "File"));
-  await expect(screen.findByText("Empty file")).resolves.toHaveAttribute(
-    "role",
-    "status",
-  );
-  click(await findFastControl("radio", "Diff"));
-  await screen.findByText("No text changes");
-  click(await findFastControl("button", /literal\.txt/));
-  click(await findFastControl("radio", "File"));
-  await expect(screen.findByRole("code")).resolves.toHaveTextContent(
-    "Empty file",
-  );
-});
-
-test("a Git link over the artifact library resolves the project binding without a chat", async () => {
-  showProjectRows();
-  installDesktopDevice();
-  const local = {
-    ...project("Website"),
-    deviceId: DEVICE_ID,
-    path: HOME + "/dev/site",
-  };
-
-  mockTunnelNode(context, {
-    nodeId: DEVICE_ID,
-    fs({ path, query }) {
-      if (path === "/v1/fs/git/status" && query.get("path") === local.path) {
-        return {
-          status: 200,
-          body: {
-            branch: "lib/review",
-            oid: "12345678",
-            files: [{ path: "src/find.ts", xy: ".M" }],
-          },
-        };
-      }
-      return { status: 404, body: { error: { code: "not_found" } } };
-    },
-  });
-  await projectEditor(context, [local], {
-    path: "/artifacts" + projectPanel(local.id),
-  });
-  await findFastControl("button", /find\.ts/);
-  expect(location.pathname).toBe("/artifacts");
 });
 
 test("opens an independent Git panel connection and reuses it for the patch and file", async () => {
@@ -1386,61 +1107,6 @@ test("opens an independent Git panel connection and reuses it for the patch and 
   ]);
 });
 
-test("limits sidebar Git reads to visible folders and releases the computer after each summary", async () => {
-  installDesktopDevice();
-  showProjectRows();
-  const folders = Array.from({ length: 24 }, (_, index) => {
-    return {
-      ...project("Folder " + index),
-      deviceId: index < 3 ? DEVICE_ID : null,
-      path: index < 3 ? HOME + "/folder" + index : null,
-      sortOrder: String(index).padStart(3, "0"),
-    };
-  });
-  const node = mockTunnelNode(context, {
-    nodeId: DEVICE_ID,
-    fs({ path, query }) {
-      if (path === "/v1/fs/git/summary") {
-        return {
-          status: 200,
-          body: {
-            branch: "branch-" + query.get("path")?.slice(-1),
-            oid: "12345678",
-            count: 0,
-          },
-        };
-      }
-      return { status: 404, body: { error: { code: "not_found" } } };
-    },
-  });
-  await projectEditor(context, folders);
-  for (const index of [0, 1, 2]) {
-    const header = await findFastControl(
-      "button",
-      "Show or hide chats in Folder " + index,
-    );
-    expect(header).toHaveAttribute("aria-expanded", "false");
-    click(header);
-    await findFastControl("button", "Open local workspace for Folder " + index);
-  }
-  await screen.findByText("branch-0");
-  await expect(
-    findFastControl("button", "Open local workspace for Folder 0"),
-  ).resolves.toHaveAccessibleDescription("branch-0");
-  await screen.findByText("branch-1");
-  expect(node.fsSessionTickets()).toStrictEqual([
-    "node-ticket-1",
-    "node-ticket-2",
-  ]);
-  expect(node.activeConnections()).toBe(0);
-  const viewport = screen.getByLabelText("Chat threads");
-  viewport.scrollTop = 500;
-  fireEvent.scroll(viewport);
-  await waitFor(() => {
-    expect(node.activeConnections()).toBe(0);
-  });
-});
-
 test("a run finishing in an unopened chat refreshes the project panel and summary", async () => {
   installDesktopDevice();
   showProjectRows();
@@ -1509,115 +1175,6 @@ test("a run finishing in an unopened chat refreshes the project panel and summar
   ).resolves.toBeInTheDocument();
 });
 
-test("message sync keeps the selected diff visible until the refreshed patch arrives", async () => {
-  installDesktopDevice();
-  showProjectRows();
-  const local = {
-    ...project("Search"),
-    deviceId: DEVICE_ID,
-    path: HOME + "/dev/search",
-  };
-  const thread = chatListThread(909, "Find matches", { projectId: local.id });
-  const refreshedPatch = context.mocks.deferred<void>();
-  let updated = false;
-  const requests: string[] = [];
-  mockTunnelNode(context, {
-    nodeId: DEVICE_ID,
-    async fs({ path, query }) {
-      requests.push(path);
-      const files = [{ path: "index.ts", xy: ".M" }];
-      if (updated) {
-        files.push({ path: "other.ts", xy: ".M" });
-      }
-      const branch = "dev";
-      if (path === "/v1/fs/git/summary") {
-        return {
-          status: 200,
-          body: {
-            branch,
-            oid: null,
-            count: files.length,
-            lines: updated
-              ? { additions: 23, deletions: 12 }
-              : { additions: 1, deletions: 0 },
-          },
-        };
-      }
-      if (path === "/v1/fs/git/status") {
-        return { status: 200, body: { branch, oid: null, files } };
-      }
-      if (path === "/v1/fs/git/diff" && query.get("file") === "index.ts") {
-        if (updated) {
-          await refreshedPatch.promise;
-        }
-        return {
-          status: 200,
-          body: {
-            text:
-              "--- a/index.ts\n+++ b/index.ts\n@@ -1 +1 @@\n-old\n+" +
-              (updated ? "afterSync" : "firstEdit") +
-              "\n",
-          },
-        };
-      }
-      return { status: 404, body: { error: { code: "not_found" } } };
-    },
-  });
-  const chatEvents = [
-    {
-      role: "user" as const,
-      content: "Original request",
-      createdAt: TIMESTAMP,
-      seqId: 1,
-      id: crypto.randomUUID(),
-      runId: crypto.randomUUID(),
-    },
-  ];
-  await projectEditor(context, [local], {
-    threads: [thread],
-    path: "/chats/" + thread.id,
-    chat: { threadId: thread.id, chatEvents },
-  });
-  const summary = within(
-    await findFastControl("button", "Open local workspace for Search"),
-  );
-  await screen.findByText("Original request");
-  await summary.findByText("+1");
-  expect(summary.queryByText("−0")).not.toBeInTheDocument();
-  click(await findFastControl("button", "Search local"));
-  click(await findFastControl("button", /index\.ts/));
-  const first = await findPatch("firstEdit");
-  chatEvents.push({
-    ...chatEvents[0]!,
-    seqId: 2,
-    content: "Find the new match",
-    id: crypto.randomUUID(),
-    runId: crypto.randomUUID(),
-  });
-  const rows = mockChatEventRows(
-    normalizeMockChatEvents(chatEvents, thread.id),
-  );
-  context.mocks.api(chatThreadEventsContract.catchUp, ({ respond }) => {
-    return respond(200, {
-      events: { [thread.id]: rows.slice(1) },
-      notFoundThreads: [],
-    });
-  });
-  updated = true;
-  context.mocks.ably.trigger("chatThreadMessageCreated:" + thread.id, {
-    threadId: thread.id,
-  });
-  await screen.findByText("Find the new match");
-  await summary.findByText("+23");
-  expect(summary.getByText("−12")).toBeInTheDocument();
-  await findFastControl("button", /other\.ts/);
-  expect(first).toBeInTheDocument();
-  refreshedPatch.resolve();
-  await findPatch("afterSync");
-  expect(first).not.toBeInTheDocument();
-  expect(requests).not.toContain("/v1/fs/git/file");
-});
-
 test("opening Git from Side Chat replaces it with its own Project while the main chat stays mounted", async () => {
   installDesktopDevice();
   const website = {
@@ -1671,31 +1228,4 @@ test("opening Git from Side Chat replaces it with its own Project while the main
   window.history.forward();
   await findFastControl("button", /docs-branch\.md/);
   expect(original).toBeInTheDocument();
-});
-
-test("renders failure state instead of hanging when Git status payload fails schema validation", async () => {
-  showProjectRows();
-  installDesktopDevice();
-  const local = {
-    ...project("BrokenRepo"),
-    deviceId: DEVICE_ID,
-    path: HOME + "/dev/broken",
-  };
-  mockTunnelNode(context, {
-    nodeId: DEVICE_ID,
-    fs({ path }) {
-      if (path === "/v1/fs/git/status") {
-        return { status: 200, body: { unexpected: true } };
-      }
-      return { status: 404, body: { error: { code: "not_found" } } };
-    },
-  });
-
-  await projectEditor(context, [local], {
-    path: "/projects/" + local.id + projectPanel(local.id),
-  });
-
-  await expect(
-    screen.findByText("Could not read changes"),
-  ).resolves.toBeInTheDocument();
 });

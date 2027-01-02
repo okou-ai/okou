@@ -8,7 +8,10 @@ import {
   cn,
 } from "@okouai/ui";
 import { SubscriptionUsageRing } from "./subscription-usage-ring.tsx";
-import { sidebarSubscriptionUsage$ } from "../../signals/okou-page/account-menu-subscriptions.ts";
+import {
+  sidebarSubscriptionUsage$,
+  type AccountMenuSubscriptionUsageRow,
+} from "../../signals/okou-page/account-menu-subscriptions.ts";
 import {
   sidebarSubscriptionOpen$,
   previewSidebarSubscriptionUsage$,
@@ -17,6 +20,8 @@ import {
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { AccountMenuSubscriptionsPanel } from "./sidebar-subscriptions.tsx";
+
+const EMPTY_USAGE_ROWS: readonly AccountMenuSubscriptionUsageRow[] = [];
 
 export function SidebarSubscriptionUsage({
   expanded = false,
@@ -29,12 +34,35 @@ export function SidebarSubscriptionUsage({
   const previewUsage = useSet(previewSidebarSubscriptionUsage$);
   const openUsageDialog = useSet(openSidebarSubscriptionUsageDialog$);
   const viewSignal = useViewSignal();
-  if (!usage || usage.rows.length === 0) {
-    return null;
-  }
   const handleOpenUsage = () => {
     detach(openUsageDialog(viewSignal), Reason.DomCallback);
   };
+  const ringSize = expanded ? "sm" : "md";
+  const buttonClassName = cn(
+    "relative shrink-0 text-muted-foreground",
+    !expanded && "size-11 p-1",
+  );
+
+  if (!usage || usage.rows.length === 0) {
+    return (
+      <Button
+        type="button"
+        variant="quiet"
+        size="icon"
+        showTooltip
+        tooltipSide={expanded ? "top" : "right"}
+        aria-haspopup="dialog"
+        aria-label={t(($) => {
+          return $.settings.accountMenu.subscriptions.manage;
+        })}
+        className={buttonClassName}
+        onClick={handleOpenUsage}
+      >
+        <SubscriptionUsageRing rows={EMPTY_USAGE_ROWS} size={ringSize} />
+      </Button>
+    );
+  }
+
   const label = t(($) => {
     return $.settings.accountMenu.subscriptions.label;
   });
@@ -54,18 +82,11 @@ export function SidebarSubscriptionUsage({
           <Button
             variant="quiet"
             size="icon"
-            className={cn(
-              "relative shrink-0 text-muted-foreground",
-              !expanded && "size-11 p-1",
-              open && "bg-state-hover",
-            )}
+            className={cn(buttonClassName, open && "bg-state-hover")}
           />
         }
       >
-        <SubscriptionUsageRing
-          rows={usage.rows}
-          size={expanded ? "sm" : "md"}
-        />
+        <SubscriptionUsageRing rows={usage.rows} size={ringSize} />
       </PopoverTrigger>
       <PopoverContent
         initialFocus={false}

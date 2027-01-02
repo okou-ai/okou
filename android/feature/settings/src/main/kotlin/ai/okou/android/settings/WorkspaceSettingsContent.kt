@@ -216,6 +216,17 @@ fun WorkspaceSettingsContent(
         return
     }
     val readFailure = pages.showReadFailure(destination)
+    if (destination == SettingsDestination.FeatureSwitches && !readFailure) {
+        if (redirect == null) {
+            FeatureSwitchPage(
+                settings?.featureSwitches?.takeIf { pages.showDeveloperOptions },
+                actionsEnabled,
+                progress = progress,
+                startupReadFailed = startupReadFailed,
+            )
+        }
+        return
+    }
     if (destination == SettingsDestination.CreditUsage && !readFailure) {
         val openUsageChatScope = rememberCoroutineScope()
         val openUsageChatJob = remember { arrayOfNulls<Job>(1) }
@@ -271,6 +282,7 @@ fun WorkspaceSettingsContent(
             SettingsDestination.Account,
             SettingsDestination.OpenSourceLicenses,
             SettingsDestination.OpenSourceLicenseDetail,
+            SettingsDestination.FeatureSwitches,
             SettingsDestination.CreditUsage -> Unit // These pages own their scroll container.
             SettingsDestination.ModelAccounts,
             SettingsDestination.CreditBalance,
@@ -328,16 +340,6 @@ fun WorkspaceSettingsContent(
                                 ),
                         )
                     }
-                }
-            }
-            SettingsDestination.FeatureSwitches -> {
-                if (redirect == null) {
-                    FeatureSwitchPage(
-                        settings?.featureSwitches?.takeIf { pages.showDeveloperOptions },
-                        actionsEnabled,
-                        viewportHeight,
-                        startupReadFailed = startupReadFailed,
-                    )
                 }
             }
             SettingsDestination.BuiltInTools ->

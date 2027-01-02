@@ -1,7 +1,6 @@
 node_modules
 .pnpm-store/
 dist
-packages/sandbox-scripts/src/dist/bundled.ts
 pnpm-lock.yaml
 # release-please owns this file's JSON serialization when updating its version.
 apps/browser-extension/manifest.json
@@ -12,6 +11,5 @@ CHANGELOG.md
 .source
 Caddyfile
 **/codereviews/**
-apps/web/src/db/migrations/
 packages/db/src/migrations/
 apps/platform/src/views/css/vendor/uiw-react-markdown-preview-5.2.0.css

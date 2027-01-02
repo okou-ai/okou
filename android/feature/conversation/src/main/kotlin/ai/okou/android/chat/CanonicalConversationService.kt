@@ -36,7 +36,7 @@ class CanonicalConversationService(
         withContext(Dispatchers.Default) { api.historyRows(threadId, cursor).toHistoryPage() }
 
     override suspend fun historyArchive(url: String): List<HistoryEvent> =
-        transfers.downloadChatArchive(url, ::readHistoryNdjson)
+        transfers.downloadArchive(url, ::readHistoryNdjson)
 
     suspend fun searchMessages(keyword: String): List<SearchMessageHit> {
         val results = api.searchChatMessages(keyword).results

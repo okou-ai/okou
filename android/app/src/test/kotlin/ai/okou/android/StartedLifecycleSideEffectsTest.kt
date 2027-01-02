@@ -8,6 +8,7 @@ import ai.okou.android.chat.*
 import ai.okou.android.connectors.*
 import ai.okou.android.instructions.*
 import ai.okou.android.settings.*
+import ai.okou.android.state.SettingsDestination
 import android.os.Looper
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -17,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.*
 import androidx.navigationevent.*
@@ -93,11 +95,9 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                 Box(Modifier.size(400.dp, 800.dp)) {
                     Column {
                         BuiltInToolsPage("My Space", builtInTools, toolsSnackbar) {}
-                        FeatureSwitchPage(
-                            featureSwitches,
-                            actionsEnabled = true,
-                            viewportHeight = 200.dp,
-                        )
+                        Box(Modifier.height(200.dp)) {
+                            FeatureSwitchPage(featureSwitches, actionsEnabled = true)
+                        }
                         ModelUsagePage("My Space", modelUsage, timezone = "Asia/Tokyo")
                     }
                 }
@@ -127,6 +127,66 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                 fixture.modelUsageReads.size > afterFirstUsage
         }
     }
+
+    @Test
+    fun effectiveSwitchWaitSurvivesChatAndSettingsHandoffWhilePaused() =
+        withApiScope { api, scope ->
+            var reads = 0
+            val service =
+                object : TestWorkspaceSettingsService(api.service.settings) {
+                    override suspend fun recoverySubscriptions() =
+                        ModelAccountSubscriptions(emptyList())
+
+                    override suspend fun featureSwitches(): EnabledFeatureSwitches {
+                        reads++
+                        throw httpError(429, retryAfter = 9)
+                    }
+                }
+            val preferences =
+                PreferenceDataStoreFactory.create(scope = scope) {
+                    temporary.root.resolve("defaults.preferences_pb")
+                }
+            val model = compose.runOnUiThread {
+                WorkspaceSettingsModel(
+                    service,
+                    api.identity,
+                    DefaultModelStore(preferences, scope),
+                    initialWorkspaceAdmin = false,
+                    readWorkspaceAdmin = { false },
+                    authorized = { true },
+                    onSessionFailure = { throw it },
+                )
+            }
+            var inSettings by mutableStateOf(false)
+            var mounted by mutableStateOf(true)
+            try {
+                val lifecycle =
+                    mountScoped(ScopedTheme.None) {
+                        if (mounted) {
+                            WorkspaceSettingsVisibility(
+                                model,
+                                if (inSettings) SettingsDestination.ModelAccounts else null,
+                                settingsMounted = { false },
+                                conversationVisible = !inSettings,
+                            )
+                        }
+                    }
+                lifecycle.onIdleThenResume { assertEquals(0, reads) }
+                lifecycle.onIdle { assertEquals(1, reads) }
+                lifecycle.pauseAndWait()
+                updateAndSettle { inSettings = true }
+                lifecycle.resumeAndWait()
+                updateAndSettle { inSettings = false }
+                lifecycle.onIdle { assertEquals(1, reads) }
+                lifecycle.pauseAndWait()
+                updateAndSettle { mounted = false }
+                lifecycle.onIdle {
+                    assertNull(model.uiState.value.conversationOptions.initialReadStartedAt)
+                }
+            } finally {
+                compose.runOnUiThread { model.viewModelScope.cancel() }
+            }
+        }
 
     @Test
     fun customConnectorAuthorizationSheetDefersBrowserLaunchWhileStarted() {

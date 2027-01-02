@@ -4,17 +4,16 @@ import ai.okou.android.ContentReadFreshnessMillis
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.CoalescedWriteAttempt
 import ai.okou.android.api.attemptCoalescedWrite
 import ai.okou.android.api.isAccessDeniedFailure
-import ai.okou.android.api.retryBoundedRead
+import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.chat.isAutoDefaultModel
 import ai.okou.android.markContentReadStart
 import ai.okou.android.state.SettingsDestination
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -30,7 +29,7 @@ enum class DefaultModelNotice {
     SaveRolledBack,
 }
 
-/** The current workspace owner keeps optimistic writes in memory until they are confirmed. */
+/** Each edit has its own identity, even when another edit has the same request. */
 class DefaultModelSave
 internal constructor(
     selectedModel: String?,
@@ -44,24 +43,15 @@ internal constructor(
             selectedModel?.let { id -> pendingEfforts[id]?.let { ModelSettingsPatch(id, it) } },
         )
 
-    internal fun withSupportedOptions(choice: DefaultModelChoice?): DefaultModelSave {
-        val tier = request.serviceTier?.takeIf { choice?.supportsFast == true }
-        // Eviction can leave the catalog unknown while a replacement read is in flight.
-        val unsupported =
-            request.modelSettingsPatch?.takeIf { choice != null && it.effort !in choice.efforts }
-        if (tier == request.serviceTier && unsupported == null) return this
-        return DefaultModelSave(
-            request.selectedModel,
-            tier,
-            if (unsupported == null) pendingEfforts else pendingEfforts - unsupported.model,
-        )
-    }
-
     internal fun afterConfirmed(
-        confirmedPatch: ModelSettingsPatch?,
+        sent: DefaultModelSave,
         accepted: Boolean,
-    ): DefaultModelSave {
-        if (!accepted || confirmedPatch == null) return this
+    ): DefaultModelSave? {
+        if (this === sent) return null
+        // Only a current receipt can also satisfy a later edit with the same payload.
+        if (!accepted) return this
+        if (request == sent.request) return null
+        val confirmedPatch = sent.request.modelSettingsPatch ?: return this
         if (pendingEfforts[confirmedPatch.model] != confirmedPatch.effort) return this
         return DefaultModelSave(
             request.selectedModel,
@@ -69,6 +59,38 @@ internal constructor(
             pendingEfforts - confirmedPatch.model,
         )
     }
+}
+
+private data class SaveEligibility(val supportsFast: Boolean, val supportsEffort: Boolean) {
+    fun applyTo(edit: DefaultModelSave): DefaultModelSave {
+        val request = edit.request
+        val tier = request.serviceTier?.takeIf { supportsFast }
+        val unsupported = request.modelSettingsPatch?.takeUnless { supportsEffort }
+        if (tier == request.serviceTier && unsupported == null) return edit
+        val efforts = edit.pendingEfforts
+        return DefaultModelSave(
+            request.selectedModel,
+            tier,
+            if (unsupported == null) efforts else efforts - unsupported.model,
+        )
+    }
+}
+
+/** A null result withdraws the edit. Only a live catalog can enable Fast. */
+private fun DefaultModelSave.eligibility(
+    options: DefaultModelOptions?,
+    atEviction: SaveEligibility? = null,
+): SaveEligibility? {
+    val id =
+        request.selectedModel
+            ?: return SaveEligibility(supportsFast = false, supportsEffort = false)
+    if (options == null) return atEviction
+    val choice = options.selectableChoice(id) ?: return null
+    val patch = request.modelSettingsPatch
+    return SaveEligibility(
+        supportsFast = choice.supportsFast,
+        supportsEffort = patch == null || patch.effort in choice.efforts,
+    )
 }
 
 data class DefaultModelState(
@@ -129,11 +151,29 @@ class DefaultModelSettings(
         AccountChange,
     }
 
-    private var readJob: Job? = null
+    private class CatalogResult(val response: UserModelCatalog, val savesAtStart: Long)
+
+    private val catalogRead =
+        CoalescedRead(
+            scope = scope,
+            canRead = { foreground && authorized() },
+            read = ::readModels,
+            onSuccess = ::catalogLoaded,
+            onFailure = ::catalogFailed,
+            rerunPendingOnFailure = { hasCatalogConsumer && rerunWhileRetriesRemain(it) },
+            onFinish = {
+                // An authorization change can retire the read before either result callback runs.
+                if (!authorized()) synchronizeAfterSessionFailure()
+                val current = mutable.value
+                if (current.catalogReadStartedAt != null)
+                    mutable.value = current.copy(catalogReadStartedAt = null)
+            },
+        )
+    private var periodicTimer: Job? = null
     private var readSource = ReadSource.Scheduled
-    private var refreshPending = false
-    private var reading = false
-    private var pendingNotice: Any? = null
+    private var accountRefreshPending = false
+    // A cancelled read can leave a preference notice for the next visible consumer.
+    private var pendingNotice = false
     private var confirmedSaves = 0L
     private var presented = false
     private var foreground = false
@@ -141,6 +181,8 @@ class DefaultModelSettings(
     private var composerOptionsVisible = false
     private var conversationVisible = false
     private var saving: Job? = null
+    private var inFlight: DefaultModelSave? = null
+    private var eligibilityAtEviction: SaveEligibility? = null
 
     private val restore = scope.launch {
         if (!authorized()) return@launch
@@ -152,7 +194,8 @@ class DefaultModelSettings(
     fun showSettings(page: SettingsDestination?) {
         val changed = destination != page
         // Recovery returns directly to Chat. Either exit can miss a change on another device.
-        if (changed && destination == SettingsDestination.ModelAccounts) refreshPending = true
+        if (changed && destination == SettingsDestination.ModelAccounts)
+            accountRefreshPending = true
         if ((destination == null) != (page == null)) {
             mutable.value = mutable.value.copy(saveFeedback = null)
         }
@@ -180,44 +223,38 @@ class DefaultModelSettings(
     }
 
     fun select(id: String?) {
-        val value = mutable.value
-        val options = value.options ?: return
-        val choice = options.selectableChoice(id)
-        if (id == null) {
-            if (isAutoDefaultModel(value.selectedModel)) return
-        } else if (value.selectedModel == id || choice == null) {
-            return
-        }
-        submit(choice, fast = false)
+        if (id == modelPickerId(mutable.value.selectedModel)) return
+        submit(id, fast = false)
     }
 
     fun effort(effort: ModelEffort) {
         val value = mutable.value
         val choice = value.selected ?: return
         if (!choice.canSelectEffort(effort) || effort == value.effort) return
-        submit(choice, value.fast, effort)
+        submit(choice.id, value.fast, effort)
     }
 
     fun fast(enabled: Boolean) {
         val value = mutable.value
         val choice = value.selected ?: return
         if (!choice.supportsFast || enabled == value.fast) return
-        submit(choice, enabled)
+        submit(choice.id, enabled)
     }
 
     private fun submit(
-        choice: DefaultModelChoice?,
+        id: String?,
         fast: Boolean,
         effort: ModelEffort? = null,
     ) {
         val current = mutable.value
+        val options = current.options ?: return
         if (current.record == null || !authorized()) return
         val existingEfforts = current.save?.pendingEfforts.orEmpty()
         val nextEfforts =
-            if (choice != null && effort != null) existingEfforts + (choice.id to effort)
-            else existingEfforts
+            if (id != null && effort != null) existingEfforts + (id to effort) else existingEfforts
         val tier = if (fast) ModelServiceTier.PRIORITY else null
-        val save = DefaultModelSave(choice?.id, tier, nextEfforts).withSupportedOptions(choice)
+        val edit = DefaultModelSave(id, tier, nextEfforts)
+        val save = edit.eligibility(options)?.applyTo(edit) ?: return
         mutable.value = current.copy(save = save, saveFeedback = null)
         synchronizeSaves()
     }
@@ -238,103 +275,110 @@ class DefaultModelSettings(
     private val periodicEnabled: Boolean
         get() = presented && destination == null
 
+    private val pageVisible: Boolean
+        get() = controlsVisible || conversationVisible
+
+    private val hasCatalogConsumer: Boolean
+        get() = pageVisible || periodicEnabled
+
     /** A confirmed change requires a response from a request started after it. */
     internal fun accountsChanged() {
-        refreshPending = true
+        accountRefreshPending = true
         if (foreground && authorized()) replaceRead(ReadSource.AccountChange)
     }
 
     fun invalidateRealtime(preferenceChanged: Boolean = false) {
         // A combined notice may arrive while another settings page hides the default.
-        if (preferenceChanged) pendingNotice = Any()
+        if (preferenceChanged) pendingNotice = true
         if (!foreground || !authorized()) return
         when {
-            controlsVisible || conversationVisible || periodicEnabled -> {
+            hasCatalogConsumer -> {
                 // Wake an idle timer, but let the next active attempt cover this notice.
-                if (reading) pendingNotice = Any() else accountsChanged()
+                if (catalogRead.running) invalidatePreference() else accountsChanged()
             }
             // Discard the stale response. Leaving Model accounts will request a fresh one.
-            destination == SettingsDestination.ModelAccounts -> replaceRead(null)
+            destination == SettingsDestination.ModelAccounts ->
+                catalogRead.cancel(keepScheduledRetry = true)
+            preferenceChanged && catalogRead.running -> catalogRead.refresh()
         }
     }
 
     internal fun invalidatePreference() {
-        pendingNotice = Any()
-        if (!reading && (controlsVisible || conversationVisible)) synchronizeReads()
+        pendingNotice = true
+        if (catalogRead.running) catalogRead.refresh() else if (pageVisible) synchronizeReads()
     }
 
     private fun synchronizeReads(refreshPage: Boolean = false) {
-        val active = foreground && authorized()
-        if (!active || destination != SettingsDestination.Overview)
+        val allowed = authorized()
+        if (!foreground || !allowed || destination != SettingsDestination.Overview)
             clearSettingsCatalogRefreshFailure()
-        val running = readSource.takeIf { readJob?.isActive == true }
-        val page = controlsVisible || conversationVisible
+        val running = readSource.takeIf { catalogRead.running }
         val current = mutable.value
         val next =
             when {
-                !active -> null
-                running == ReadSource.AccountChange -> return
-                refreshPending -> ReadSource.AccountChange
-                running == ReadSource.Page && (page || periodicEnabled) -> return
+                !allowed -> null
+                accountRefreshPending -> ReadSource.AccountChange
+                running == ReadSource.Page && hasCatalogConsumer -> running
                 // Chat can report visibility before navigation reports the account page exit.
                 destination == SettingsDestination.ModelAccounts -> null
                 refreshPage ||
-                    (page &&
-                        (pendingNotice != null ||
+                    (pageVisible &&
+                        (pendingNotice ||
                             current.options == null && !current.catalogUnavailable)) ->
                     ReadSource.Page
                 periodicEnabled -> ReadSource.Scheduled
                 else -> null
             }
-        if (running != next) replaceRead(next)
-    }
-
-    // One job owns both the active request and the next deadline. A page can take over
-    // a slow scheduled read. Other visible consumers share the page's request.
-    private fun replaceRead(source: ReadSource?) {
-        readJob?.cancel()
-        readJob = null
-        reading = false
-        if (mutable.value.catalogReadStartedAt != null) {
-            mutable.value = mutable.value.copy(catalogReadStartedAt = null)
-        }
-        if (source == null) return
-        readSource = source
-        val job = scope.launch(start = CoroutineStart.LAZY) { runReads() }
-        readJob = job
-        job.start()
-    }
-
-    private suspend fun runReads() {
-        if (readSource == ReadSource.Scheduled) {
-            // Only the initial timer needs the cached age. Restore must not restart a failed read.
-            restore.join()
-            val age = mutable.value.record?.lastRefreshMillis?.let { nowMillis() - it }
-            if (age != null && age in 0 until ContentReadFreshnessMillis) {
-                delay(ContentReadFreshnessMillis - age)
+        when {
+            next == null -> cancelReads()
+            !foreground -> {
+                periodicTimer?.cancel()
+                catalogRead.pause()
             }
-        } else if (mutable.value.options == null) {
+            running == next -> catalogRead.join()
+            next == ReadSource.Scheduled -> {
+                if (periodicTimer?.isActive != true) schedulePeriodicRead(initial = true)
+            }
+            else -> replaceRead(next)
+        }
+    }
+
+    private fun cancelReads() {
+        periodicTimer?.cancel()
+        catalogRead.cancel()
+    }
+
+    private fun replaceRead(source: ReadSource) {
+        periodicTimer?.cancel()
+        readSource = source
+        val current = mutable.value
+        if (current.options == null && current.catalogReadStartedAt == null) {
             mutable.value =
-                mutable.value.copy(
+                current.copy(
                     catalogUnavailable = false,
                     catalogReadStartedAt = markContentReadStart(clock),
                 )
         }
+        catalogRead.replace(keepScheduledRetry = true)
+    }
 
-        while (authorized()) {
-            reading = true
-            readModels()
-            currentCoroutineContext().ensureActive()
-            reading = false
-            if (readSource == ReadSource.AccountChange) refreshPending = false
-            if (
-                pendingNotice != null && (controlsVisible || conversationVisible || periodicEnabled)
-            )
-                continue
-            if (!periodicEnabled) return
-            readSource = ReadSource.Scheduled
-            delay(ContentReadFreshnessMillis)
-        }
+    private fun schedulePeriodicRead(initial: Boolean) {
+        val timer =
+            scope.launch(start = CoroutineStart.LAZY) {
+                if (initial) {
+                    // Restore determines the first deadline only. Failures get a full interval.
+                    restore.join()
+                    val age = mutable.value.record?.lastRefreshMillis?.let { nowMillis() - it }
+                    if (age != null && age in 0 until ContentReadFreshnessMillis) {
+                        delay(ContentReadFreshnessMillis - age)
+                    }
+                } else delay(ContentReadFreshnessMillis)
+                periodicTimer = null
+                readSource = ReadSource.Scheduled
+                catalogRead.join()
+            }
+        periodicTimer = timer
+        timer.start()
     }
 
     private fun clearSettingsCatalogRefreshFailure() {
@@ -348,49 +392,55 @@ class DefaultModelSettings(
             mutable.value = current.copy(settingsCatalogRefreshFailure = null)
     }
 
-    private suspend fun readModels() {
-        var requestedNotice: Any? = null
-        val failure =
-            retryBoundedRead(canRead = authorized) {
-                if (readSource == ReadSource.Scheduled) state.first { it.save == null }
-                val savesAtStart = confirmedSaves
-                requestedNotice = pendingNotice
-                try {
-                    val response = service.userModels()
-                    // Let the network start alongside cache restore, but only publish after it.
-                    restore.join()
-                    currentCoroutineContext().ensureActive()
-                    if (!authorized())
-                        synchronizeAfterSessionFailure(currentCoroutineContext()[Job])
-                    else if (pendingNotice === requestedNotice) applyModels(response, savesAtStart)
-                    null
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    currentCoroutineContext().ensureActive()
-                    val job = currentCoroutineContext()[Job]
-                    reportCatalogError(error, job)
-                    if (!authorized()) {
-                        synchronizeAfterSessionFailure(job)
-                        return@retryBoundedRead null
-                    }
-                    error
-                }
+    private suspend fun readModels(): CatalogResult? {
+        if (readSource == ReadSource.Scheduled) {
+            state.first { it.save == null }
+            if (!authorized()) return null
+            // Notices received while waiting for a save are covered by this dispatch.
+            catalogRead.takePending()
+        }
+        val savesAtStart = confirmedSaves
+        val response = service.userModels()
+        // Let the network start alongside cache restore, but only publish after it.
+        restore.join()
+        return CatalogResult(response, savesAtStart)
+    }
+
+    private fun catalogLoaded(result: CatalogResult) {
+        if (catalogRead.pending) {
+            if (!hasCatalogConsumer) {
+                // Keep the notice for reentry, without a trailing read on a hidden page.
+                catalogRead.takePending()
+                accountRefreshPending = false
             }
-        currentCoroutineContext().ensureActive()
-        // Navigating away can cancel the read. Only settle notices covered by the last attempt.
-        if (pendingNotice === requestedNotice) pendingNotice = null
-        if (failure == null || pendingNotice != null) return
-        val current = mutable.value
-        mutable.value =
-            current.copy(
-                catalogUnavailable = true,
-                catalogReadStartedAt = null,
-                settingsCatalogRefreshFailure =
-                    if (destination == SettingsDestination.Overview && current.options != null)
-                        SettingsRefreshFailure()
-                    else null,
-            )
+            return
+        }
+        applyModels(result.response, result.savesAtStart)
+        catalogSettled()
+    }
+
+    private fun catalogFailed(error: Exception, denied: Boolean) {
+        reportCatalogError(error, callerJob = null)
+        if (!authorized()) return synchronizeAfterSessionFailure()
+        if (!denied) {
+            val current = mutable.value
+            mutable.value =
+                current.copy(
+                    catalogUnavailable = true,
+                    catalogReadStartedAt = null,
+                    settingsCatalogRefreshFailure =
+                        if (destination == SettingsDestination.Overview && current.options != null)
+                            SettingsRefreshFailure()
+                        else null,
+                )
+        }
+        catalogSettled()
+    }
+
+    private fun catalogSettled() {
+        accountRefreshPending = false
+        pendingNotice = false
+        if (periodicEnabled) schedulePeriodicRead(initial = false)
     }
 
     // The timestamp orders preferences, not subscription availability. With no distinct
@@ -429,7 +479,10 @@ class DefaultModelSettings(
                 try {
                     savePreferences()
                 } finally {
-                    if (saving === currentCoroutineContext()[Job]) saving = null
+                    if (saving === currentCoroutineContext()[Job]) {
+                        saving = null
+                        synchronizeAfterSessionFailure()
+                    }
                     synchronizeSaves()
                 }
             }
@@ -437,7 +490,38 @@ class DefaultModelSettings(
         job.start()
     }
 
-    private fun canSave(): Boolean = authorized() && mutable.value.pending != null
+    private fun canSave(): Boolean = authorized() && mutable.value.save != null
+
+    private fun DefaultModelState.rollBackSave() =
+        copy(save = null, saveFeedback = FeedbackReceipt(DefaultModelNotice.SaveRolledBack))
+
+    private fun DefaultModelState.reconcileSave(): DefaultModelState {
+        val edit = save ?: return this
+        // A refresh can withdraw an edit. Only dispatch commits option changes to the retry.
+        if (edit === inFlight || edit.eligibility(options, eligibilityAtEviction) != null)
+            return this
+        return rollBackSave()
+    }
+
+    private fun prepareSave(save: DefaultModelSave): DefaultModelSave? {
+        val current = mutable.value
+        if (!authorized() || current.save !== save) return null
+        val eligibility = save.eligibility(current.options, eligibilityAtEviction)
+        if (eligibility == null) {
+            mutable.value = current.rollBackSave()
+            return null
+        }
+        val supported = eligibility.applyTo(save)
+        if (supported !== save) mutable.value = current.copy(save = supported)
+        inFlight = supported
+        return supported
+    }
+
+    private fun finishDispatch(save: DefaultModelSave) {
+        if (inFlight !== save) return
+        inFlight = null
+        mutable.value = mutable.value.reconcileSave()
+    }
 
     private suspend fun savePreferences() {
         val callerJob = currentCoroutineContext()[Job]
@@ -450,51 +534,40 @@ class DefaultModelSettings(
                     awaitSuperseded = { state.first { it.save !== save } },
                     onError = { error -> reportCatalogError(error, callerJob) },
                 ) {
-                    val current = mutable.value
-                    if (!authorized() || current.save !== save) return@attemptCoalescedWrite
-                    // The catalog can change while this save is queued or waiting to retry.
-                    val supported = save.withSupportedOptions(current.selected)
-                    if (supported !== save) {
-                        save = supported
-                        mutable.value = current.copy(save = save)
+                    try {
+                        val response =
+                            service.updateDefaultModelPreference(
+                                onAttemptFailed = { finishDispatch(save) },
+                            ) {
+                                prepareSave(save)?.also { save = it }?.request
+                            }
+                        currentCoroutineContext().ensureActive()
+                        if (authorized()) applySaveResponse(save, response)
+                    } finally {
+                        finishDispatch(save)
                     }
-                    val request = save.request
-                    val remote = service.updateDefaultModelPreference(request)
-                    currentCoroutineContext().ensureActive()
-                    if (authorized()) applySaveResponse(request, remote)
                 }
             if (
                 outcome is CoalescedWriteAttempt.Rejected ||
                     outcome is CoalescedWriteAttempt.Unresolved
             ) {
                 val current = mutable.value
-                if (current.save === save) {
-                    mutable.value =
-                        current.copy(
-                            save = null,
-                            saveFeedback = FeedbackReceipt(DefaultModelNotice.SaveRolledBack),
-                        )
-                }
+                if (current.save === save) mutable.value = current.rollBackSave()
             }
         }
-        synchronizeAfterSessionFailure(callerJob)
     }
 
     private fun applySaveResponse(
-        request: DefaultModelPreferenceUpdate,
+        sent: DefaultModelSave,
         response: DefaultModelPreference,
     ) {
         val current = mutable.value
-        val latest = checkNotNull(current.save)
-        val fulfilled = latest.request == request
         val record = checkNotNull(current.record)
         val accepted = acceptPreference(response, saveSinceRead = false)
         if (accepted) confirmedSaves++
-        val nextSave =
-            if (fulfilled) null else latest.afterConfirmed(request.modelSettingsPatch, accepted)
         publishConfirmed(
-            if (accepted) record.confirm(request, response) else record,
-            current.copy(save = nextSave),
+            if (accepted) record.confirm(sent.request, response) else record,
+            current.copy(save = current.save?.afterConfirmed(sent, accepted)),
         )
     }
 
@@ -514,7 +587,7 @@ class DefaultModelSettings(
                     ?.takeIf { it.confirmed.selectedModel == selectedModel }
                     ?.confirmedLabel
         val updated = record.copy(confirmedLabel = label)
-        mutable.value = state.copy(record = updated)
+        mutable.value = state.copy(record = updated).reconcileSave()
         if (updated != state.record) store.save(identity, updated)
     }
 
@@ -536,13 +609,20 @@ class DefaultModelSettings(
     ) {
         if (evictRecord) {
             restore.cancel()
-            refreshPending = false
-            pendingNotice = null
+            accountRefreshPending = false
+            pendingNotice = false
             if (saving !== callerJob) saving?.cancel()
             store.clear(identity)
         }
-        if (readJob !== callerJob) replaceRead(null)
+        cancelReads()
         val current = mutable.value
+        // Retain only this edit's eligibility across repeated evictions.
+        eligibilityAtEviction =
+            if (evictRecord) null
+            else
+                current.save
+                    ?.eligibility(current.options, eligibilityAtEviction)
+                    ?.copy(supportsFast = false)
         mutable.value =
             current.copy(
                 record = if (evictRecord) null else current.record,
@@ -558,10 +638,10 @@ class DefaultModelSettings(
             )
     }
 
-    fun synchronizeAfterSessionFailure(callerJob: Job? = null) {
+    fun synchronizeAfterSessionFailure() {
         if (authorized()) return
-        val retiringSave = saving?.takeIf { it !== callerJob }
-        if (retiringSave != null) saving = null
+        val retiringSave = saving
+        saving = null
         val current = mutable.value
         if (current.save != null) mutable.value = current.copy(save = null)
         synchronizeReads()

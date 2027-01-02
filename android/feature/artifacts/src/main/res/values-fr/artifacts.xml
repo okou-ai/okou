@@ -14,6 +14,10 @@
     <string name="chat_resources_origin">Origine</string>
     <string name="chat_resources_workflows">Workflows déjà déclenchés</string>
     <string name="artifact_scope_document_media">Médias du document</string>
+    <string name="inline_image_no_thumbnail">Miniature indisponible</string>
+    <string name="inline_image_view_original">Voir l’original</string>
+    <string name="inline_image_open_link">Ouvrir le lien</string>
+    <string name="inline_media_thumbnails">Miniatures des médias, %1$d sur %2$d</string>
     <string name="artifact_type_filter">Filtrer les artefacts</string>
     <string name="artifact_favorites">Favoris</string>
     <string name="artifact_favorite">Ajouter aux favoris</string>

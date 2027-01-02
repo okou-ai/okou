@@ -779,6 +779,60 @@ test("Models shows remaining percentages inline and opens exact quota and credit
   ).toBeEnabled();
 });
 
+test.each([
+  {
+    provider: "ChatGPT (Codex)",
+    account: personalAccount("ChatGPT"),
+    start: /Unknown/u,
+  },
+  {
+    provider: "Claude",
+    account: personalAccount("Claude", 1, {
+      subscriptionUsage: { fiveHour: usageWindow(53, 18_000), weekly: null },
+      subscriptionUsageCachedAt: march,
+    }),
+    start: /5h remaining/u,
+  },
+])(
+  "$provider keeps the 5h details focused as the weekly limit appears and disappears",
+  async ({ provider, account, start }) => {
+    context.mocks.data.personalModelProviders([account]);
+    await models();
+    const group = await providerGroup(provider);
+    const user = userEvent.setup();
+    const button = await group.findByLabelText(start, { selector: "button" });
+    button.focus();
+    await user.keyboard("{Enter}");
+    await expect(
+      screen.findByRole("dialog", { name: start }),
+    ).resolves.toHaveFocus();
+
+    for (const [remaining, weekly] of [
+      [48, null],
+      [41, usageWindow(71, 604_800)],
+      [39, null],
+    ] as const) {
+      context.mocks.data.personalModelProviders([
+        {
+          ...account,
+          subscriptionUsage: {
+            fiveHour: usageWindow(remaining, 18_000),
+            weekly,
+          },
+          subscriptionUsageCachedAt: march,
+        },
+      ]);
+      context.mocks.ably.trigger("runModelsChanged");
+      await group.findByText(`${remaining}%`);
+      expect(
+        screen.getByRole("dialog", { name: /5h remaining/u }),
+      ).toHaveFocus();
+    }
+    await user.keyboard("{Escape}");
+    expect(button).toHaveFocus();
+  },
+);
+
 test("Reopening Models after a 5h reset shows the full ring until a new report arrives", async () => {
   const resetAt = "2026-03-21T14:31:00.000Z";
   mockNow(Date.parse(resetAt) - 50, context.signal);
@@ -1028,10 +1082,8 @@ test("Models shows unknown until Codex reports a balance, including a real zero"
   expect(group.getAllByText("Unknown")).toHaveLength(1);
   const user = userEvent.setup({ delay: null });
   await user.hover(row.getByText("Unknown"));
-  const hint = await screen.findByText(
-    "Usage updates when you use this account.",
-  );
-  expect(hint).toBeInTheDocument();
+  const hint = "Usage updates when you use this account.";
+  await expect(screen.findByText(hint)).resolves.toBeInTheDocument();
 
   context.mocks.data.personalModelProviders([
     {
@@ -1043,7 +1095,12 @@ test("Models shows unknown until Codex reports a balance, including a real zero"
   context.mocks.ably.trigger("runModelsChanged");
   await row.findByText("0%");
   expect(row.queryByText("Unknown")).toBeNull();
-  expect(hint).not.toBeInTheDocument();
+  expect(screen.queryByText(hint)).toBeNull();
+  const details = screen.getByRole("dialog", { name: /Week remaining/u });
+  expect(within(details).getByText(/^Updated at /u)).toHaveAttribute(
+    "datetime",
+    march,
+  );
   expect(
     row.getByRole("progressbar", { name: /Week remaining/u }),
   ).toHaveAttribute("aria-valuenow", "0");

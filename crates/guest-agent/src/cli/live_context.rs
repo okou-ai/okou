@@ -13,6 +13,7 @@ fn harness_version(framework: Framework) -> Option<&'static str> {
         Framework::Codex => Some(env!("CODEX_CLI_VERSION")),
         Framework::ClaudeCode => Some(env!("CLAUDE_CODE_VERSION")),
         Framework::Antigravity => Some(env!("AGY_VERSION")),
+        Framework::Grok => Some(env!("GROK_VERSION")),
         Framework::Pi => None,
     }
 }

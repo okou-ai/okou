@@ -202,12 +202,6 @@ internal enum class CatalogPage(
         "Material's scheme as Okou fills it, and every web token in both appearances.",
         CatalogIcon.Res(UiR.drawable.okou_ic_palette),
     ),
-    ChatSyncFeedback(
-        "Chat sync feedback",
-        null,
-        "What a chat says while its messages load, sync and recover.",
-        CatalogIcon.Res(UiR.drawable.okou_ic_update),
-    ),
 }
 
 /** Opens another page over the current one, as iOS's links between catalog pages do. */
@@ -249,7 +243,6 @@ internal fun CatalogPageContent(page: CatalogPage) =
         CatalogPage.SignInAndAccount -> CatalogSignInAndAccount()
         CatalogPage.Connectors -> CatalogConnectors()
         CatalogPage.ColorTokens -> CatalogColorTokens()
-        CatalogPage.ChatSyncFeedback -> CatalogChatSyncFeedback()
     }
 
 /** The index's key in the catalog's back stack; pages are keyed by their [CatalogPage]. */

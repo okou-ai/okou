@@ -11,6 +11,8 @@
     <string name="chat_approval_cancelled">Cancelled</string>
     <string name="chat_approval_unavailable">Unable to load this request.</string>
     <string name="chat_approval_failed">Decision unconfirmed. Check the request status.</string>
+    <string name="chat_approval_verification_failed">Couldn’t verify your identity. Try again.</string>
+    <string name="chat_approval_not_sent">Couldn’t send your decision. Try again.</string>
     <string name="chat_approval_check">Check status</string>
     <string name="chat_approval_reset">Use 1 reset credit</string>
     <string name="chat_approval_changed">Options changed. Review before approving.</string>

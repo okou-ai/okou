@@ -892,11 +892,15 @@ private fun MessageBody(
                             if (markdown != null) {
                                 // Keep the same layout through streaming and re-entry so
                                 // table and code scroll positions keep their saved keys.
-                                val mayHaveMultipleBlocks =
-                                    message.streaming || markdown.parsed[index].size > 1
+                                val blocks = markdown.parsed[index]
+                                val needsWindow =
+                                    message.streaming ||
+                                        blocks.size > 1 ||
+                                        (blocks.singleOrNull() as? MarkdownBlock.Table)
+                                            ?.windowRows == true
                                 val useBlockLayout =
                                     markdownHeight != null &&
-                                        rememberSavedBoolean(mayHaveMultipleBlocks).value
+                                        rememberSavedBoolean(needsWindow).value
                                 val codeBody =
                                     remember(code, message.id, index, restoreCodeReply) {
                                         code?.let {

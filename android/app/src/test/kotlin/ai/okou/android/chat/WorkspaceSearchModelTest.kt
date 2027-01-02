@@ -188,20 +188,20 @@ class WorkspaceSearchProjectionTest {
                 testConfirmedChat("hidden", hidden = true),
                 testConfirmedChat("archived", archived = true),
             ) + (1..10).map { testConfirmedChat("chat-$it") }
+        val saved = listOf("chat-7", "hidden", "archived", "missing", "chat-2")
+        val recent = recentSearchChats(chats, saved)
         val search =
             WorkspaceSearchProjection(
                 "",
                 WorkspaceSearchType.All,
+                chatRead = SearchRead.Ready(recent),
                 remote = WorkspaceSearchResults(messages = SearchRead.Loading),
                 workflowResults = SearchRead.Failed,
             )
-        val saved = listOf("chat-7", "hidden", "archived", "missing", "chat-2")
-        val recent = recentSearchChats(chats, saved)
         assertEquals(listOf("chat-7", "chat-2"), recent.map { it.id })
         val groups =
             search.groups(
                 confirmed,
-                SearchChatMatches(recent),
                 groupSearchMessages(chats, search.messageHits),
                 search.topMatches(),
             )
@@ -225,19 +225,24 @@ class WorkspaceSearchProjectionTest {
                 testConfirmedChat("blank", "  "),
                 testConfirmedChat("last", "Renewal"),
             )
-        val search = WorkspaceSearchProjection("new", WorkspaceSearchType.All)
-        val matches = search.titleMatches(chats, "New chat")
-        assertEquals(listOf("archived", "untitled"), matches.rows.map { it.id })
+        val matches = matchingChatTitles(chats, "new", "New chat")
+        val search =
+            WorkspaceSearchProjection("new", WorkspaceSearchType.All, SearchRead.Ready(matches))
 
-        fun heading(list: ChatListUiState) =
-            search
-                .groups(list, matches, groupSearchMessages(chats, search.messageHits), emptyList())
+        fun groups(list: ChatListUiState) =
+            search.groups(list, groupSearchMessages(chats, search.messageHits), emptyList())
+
+        val loading =
+            groups(ChatListUiState(confirmedAt = 1, listPhase = ChatReadPhase.Loading))
                 .heading(WorkspaceSearchType.Chats)
-
-        val loading = heading(ChatListUiState(confirmedAt = 1, listPhase = ChatReadPhase.Loading))
         assertNull(loading.count)
         assertTrue(loading.more)
-        assertEquals(SearchCount(4), heading(confirmed).count)
+        val settled = groups(confirmed)
+        assertEquals(
+            listOf("archived", "untitled"),
+            settled.filterIsInstance<SearchItem.Chat>().map { it.key },
+        )
+        assertEquals(SearchCount(4), settled.heading(WorkspaceSearchType.Chats).count)
     }
 
     @Test
@@ -300,10 +305,7 @@ class WorkspaceSearchProjectionTest {
             filtered,
         )
 
-        val search = WorkspaceSearchProjection("launch", WorkspaceSearchType.All)
-        val matches = search.titleMatches(filtered, "New chat")
-        assertEquals(listOf(second), matches.rows)
-        assertEquals(1, matches.total)
+        assertEquals(listOf(second), matchingChatTitles(filtered, "launch", "New chat"))
 
         val hits =
             listOf(

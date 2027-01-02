@@ -17,7 +17,7 @@ import { ArtifactPreviewActionGroup } from "./artifact-preview-action-group.tsx"
 import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox.tsx";
 import type { ReactNode } from "react";
 
-import { useGet, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import {
   PanelHeader,
   Button,
@@ -188,15 +188,25 @@ function readerUrl(detail: CatalogArtifactDetail | undefined, url: string) {
     : url;
 }
 
-export function ArtifactSidebarContent({
+type ArtifactSidebarBodyProps = Omit<
+  ArtifactSidebarContentProps,
+  "fullscreenState" | "imageThumbnails"
+> & {
+  readonly fullscreen: boolean;
+  readonly toggleFullscreen: () => void;
+  readonly resource: ReturnType<typeof useLoadable<string | null>>;
+  readonly share: ReturnType<typeof useLoadable<string | null>>;
+};
+
+function ArtifactSidebarBody({
   catalogDetail,
   artifactKind,
   artifactRef,
   readOwner$,
-  fullscreenState,
+  fullscreen,
+  toggleFullscreen,
   imageCanvasSignals,
   imageNavigation,
-  imageThumbnails,
   item,
   markdownTree$,
   markdownSelection,
@@ -205,19 +215,9 @@ export function ArtifactSidebarContent({
   syncTarget: providedSyncTarget,
   text$,
   threadId,
-}: ArtifactSidebarContentProps) {
-  const fullscreen = fullscreenState.active;
-  const selection = useMarkdownArtifactSelection(markdownSelection, fullscreen);
-  const toggleFullscreen = fullscreenState.toggle;
-  // A new selection can resolve its name before its media and download URL.
-  // Never pair that name with a previous document's resolved URLs.
-  const resource = useLoadable(
-    artifactRef.kind === "image"
-      ? artifactRef.imageUrl$
-      : artifactRef.resourceUrl$,
-  );
-
-  const share = useLoadable(artifactRef.shareUrl$);
+  resource,
+  share,
+}: ArtifactSidebarBodyProps) {
   const shareUrl = share.state === "hasData" ? share.data : undefined;
   const { url, kind } = artifactRef;
   const file = item?.file;
@@ -236,19 +236,7 @@ export function ArtifactSidebarContent({
   const id = catalogDetail?.id ?? syncTarget?.artifactId;
   const deletion = useSidebarDeletion(catalogDetail, id);
   return (
-    <FullscreenPanel
-      fullscreen={fullscreen}
-      onExitFullscreen={toggleFullscreen}
-      data-testid="artifact-sidebar"
-      scrollAnchor={
-        kind === "markdown"
-          ? {
-              viewportSelector: '[data-slot="artifact-scroll-viewport"]',
-              anchorSelector: "h1, h2, h3, h4, h5, h6, p, pre, li, tr",
-            }
-          : undefined
-      }
-    >
+    <>
       <ArtifactSidebarHeader
         key={url}
         title={title}
@@ -308,11 +296,107 @@ export function ArtifactSidebarContent({
           imageCanvasSignals={imageCanvasSignals}
           fullscreen={fullscreen}
           markdownTree$={markdownTree$}
-          markdownSelection={selection}
+          markdownSelection={markdownSelection}
           text$={text$}
           unsupported={<ArtifactGenericBody filename={filename} />}
         />
       </PanelBody>
+    </>
+  );
+}
+
+type ArtifactSidebarSelectionProps = Omit<
+  ArtifactSidebarBodyProps,
+  "resource" | "share"
+>;
+
+function ArtifactSidebarSelection(props: ArtifactSidebarSelectionProps) {
+  // Keep resolved URLs across in-place refreshes of the same artifact.
+  // Keying this subtree by selection identity resets them on a new selection
+  // so a new document is never paired with a previous document's resolved URLs.
+  const { artifactRef } = props;
+  const resource = useLastLoadable(
+    artifactRef.kind === "image"
+      ? artifactRef.imageUrl$
+      : artifactRef.resourceUrl$,
+  );
+  const share = useLastLoadable(artifactRef.shareUrl$);
+  return <ArtifactSidebarBody {...props} resource={resource} share={share} />;
+}
+
+function ArtifactSidebarGallerySelection(props: ArtifactSidebarSelectionProps) {
+  // Gallery image navigation keeps the region mounted for keyboard focus
+  // while switching between photos, so each new photo clears the previous URL.
+  const { artifactRef } = props;
+  const resource = useLoadable(
+    artifactRef.kind === "image"
+      ? artifactRef.imageUrl$
+      : artifactRef.resourceUrl$,
+  );
+  const share = useLoadable(artifactRef.shareUrl$);
+  return <ArtifactSidebarBody {...props} resource={resource} share={share} />;
+}
+
+export function ArtifactSidebarContent({
+  catalogDetail,
+  artifactKind,
+  artifactRef,
+  readOwner$,
+  fullscreenState,
+  imageCanvasSignals,
+  imageNavigation,
+  imageThumbnails,
+  item,
+  markdownTree$,
+  markdownSelection,
+  onBack,
+  onClose,
+  syncTarget,
+  text$,
+  threadId,
+}: ArtifactSidebarContentProps) {
+  const fullscreen = fullscreenState.active;
+  const selection = useMarkdownArtifactSelection(markdownSelection, fullscreen);
+  const toggleFullscreen = fullscreenState.toggle;
+  const { url, kind } = artifactRef;
+  const selectionKey = catalogDetail?.id ?? url;
+  const bodyProps: ArtifactSidebarSelectionProps = {
+    catalogDetail,
+    artifactKind,
+    artifactRef,
+    readOwner$,
+    fullscreen,
+    toggleFullscreen,
+    imageCanvasSignals,
+    imageNavigation,
+    item,
+    markdownTree$,
+    markdownSelection: selection,
+    onBack,
+    onClose,
+    syncTarget,
+    text$,
+    threadId,
+  };
+  return (
+    <FullscreenPanel
+      fullscreen={fullscreen}
+      onExitFullscreen={toggleFullscreen}
+      data-testid="artifact-sidebar"
+      scrollAnchor={
+        kind === "markdown"
+          ? {
+              viewportSelector: '[data-slot="artifact-scroll-viewport"]',
+              anchorSelector: "h1, h2, h3, h4, h5, h6, p, pre, li, tr",
+            }
+          : undefined
+      }
+    >
+      {imageNavigation ? (
+        <ArtifactSidebarGallerySelection {...bodyProps} />
+      ) : (
+        <ArtifactSidebarSelection key={selectionKey} {...bodyProps} />
+      )}
       {imageThumbnails}
     </FullscreenPanel>
   );

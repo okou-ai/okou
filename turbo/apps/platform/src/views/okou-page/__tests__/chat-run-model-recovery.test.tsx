@@ -21,7 +21,7 @@ import {
   chatThreadModelSelectionContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
-import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
+import { modelControlsContract } from "@okouai/api-contracts/contracts/model-controls";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { accountModels } from "./chat-account-model-fixture.ts";
 import { connectedPersonalCodexProvider } from "./sidebar-account-test-helpers.ts";
@@ -353,7 +353,7 @@ async function antigravityRecoveryPage(failureEvent: MockChatEventInput) {
     },
   };
   context.mocks.data.personalModelProviders([account]);
-  context.mocks.api(modelsV2Contract.list, ({ respond }) => {
+  context.mocks.api(modelControlsContract.models, ({ respond }) => {
     return respond(200, {
       preference: {
         selectedModel: model,

@@ -3,11 +3,7 @@
 package ai.okou.android.remotedevices
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.SyncFrontierStore
 import ai.okou.android.api.expectFailure
-import ai.okou.android.api.generated.SyncFrontierResponse
-import ai.okou.android.api.generated.SyncFrontierStream
-import ai.okou.android.api.generated.SyncFrontierStreamAction
 import ai.okou.android.api.generated.remotedevices.*
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemConnectionsItemKind.ANDROID
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemConnectionsItemKind.DESKTOP
@@ -69,7 +65,7 @@ internal abstract class SavedComputersFixture {
     protected val unchanged = initial.copy(reset = false, upserts = emptyList(), live = live)
     protected val cursors = mutableListOf<Long?>()
     protected val service = RemoteDeviceDirectoryFixture.FakeService()
-    protected val frontier = SyncFrontierStore()
+    protected var ownedDevicesAreCurrent: suspend () -> Boolean = { false }
     protected var sync: suspend (Long?) -> RemoteDeviceSyncPage? = { null }
     protected var authorized = true
     protected val snapshotLock = Mutex()
@@ -93,7 +89,7 @@ internal abstract class SavedComputersFixture {
             authorized = { authorized },
             snapshotClock = testScheduler.timeSource,
             phone = phone,
-            savedComputers = SavedComputers("user", workspace, cache, frontier),
+            savedComputers = SavedComputers("user", workspace, cache) { ownedDevicesAreCurrent() },
             onSessionFailure = { throw it },
         )
 
@@ -134,13 +130,14 @@ internal class SavedComputerMutationTest : SavedComputersFixture() {
     private val second = studio.copy(id = "office", displayName = "Office")
 
     @Test
-    fun pendingSyncFrontierDoesNotBlockAConfirmedTitleChange() = withDirectory {
+    fun pendingDeviceDecisionDoesNotBlockAConfirmedTitleChange() = withDirectory {
         sync = { initial.copy(live = live) }
         runStep { model.setOpen(true) }
         model.setOpen(false)
         model.onExternalChange()
         sync = { unchanged }
-        frontier.begin()
+        val decision = CompletableDeferred<Boolean>()
+        ownedDevicesAreCurrent = { decision.await() }
         val picker = async { model.listForMentions() }
         try {
             runCurrent()
@@ -150,9 +147,10 @@ internal class SavedComputerMutationTest : SavedComputersFixture() {
             assertEquals("Lab", ui.savedComputers.single().displayName)
             assertEquals("Lab", cache.read(serializer)?.upserts?.single()?.displayName)
         } finally {
-            frontier.release()
+            decision.complete(true)
         }
         assertEquals("Lab", picker.await().single().displayName)
+        assertEquals(listOf(null, 1L, 1L), cursors)
     }
 
     @Test
@@ -331,23 +329,28 @@ internal class SavedComputersTest : SavedComputersFixture() {
     }
 
     @Test
+    fun closingWhileTheDeviceDecisionIsPendingKeepsOnlySavedTitles() = withDirectory {
+        cache.write(serializer, initial)
+        val decision = CompletableDeferred<Boolean>()
+        ownedDevicesAreCurrent = { decision.await() }
+        runStep { model.setOpen(true) }
+        assertEquals("Studio", ui.savedComputers.single().displayName)
+        assertNull(ui.devices)
+        assertTrue(cursors.isEmpty())
+
+        runStep { model.setOpen(false) }
+        runStep { decision.complete(true) }
+        assertTrue(cursors.isEmpty())
+        assertEquals("Studio", ui.savedComputers.single().displayName)
+        assertNull(ui.devices)
+        assertEquals(initial, cache.read(serializer))
+    }
+
+    @Test
     fun currentEmptyPersonalDirectoryStillWaitsForSharedComputers() = withDirectory {
         val empty = initial.copy(throughSeq = 0, upserts = emptyList())
         cache.write(serializer, empty)
-        val current = SyncFrontierStream(SyncFrontierStreamAction.UPTODATE, headSeq = 0)
-        frontier.publish(
-            SyncFrontierResponse(
-                userId = "user",
-                orgId = "org",
-                chatThreads = current,
-                projects = current,
-                artifacts = current,
-                artifactFavorites = current,
-                connectorAccounts = current,
-                connectorPermissions = current,
-                devices = current,
-            ),
-        )
+        ownedDevicesAreCurrent = { true }
         val directory = CompletableDeferred<List<RemoteDeviceItem>>()
         service.listDevicesHandler = { directory.await() }
         runStep { model.setOpen(true) }
@@ -363,6 +366,7 @@ internal class SavedComputersTest : SavedComputersFixture() {
 
     @Test
     fun sharingComesFromLiveAccessAndStaysOutOfNewAndExistingCheckpoints() = withDirectory {
+        ownedDevicesAreCurrent = { true }
         val members =
             RemoteDeviceDirectoryDevicesItemSharingVariant3(
                 RemoteDeviceDirectoryDevicesItemSharingVariant3Scope.MEMBERS,

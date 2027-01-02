@@ -959,6 +959,45 @@ Runner/addon ship together; older artifacts keep their embedded behavior until
 replaced, and normal artifact rollback restores it. No alternate buffered path,
 transparent retry, replay or body worker pool is provided.
 
+## Grok Build authentication
+
+The image pins the stable Linux binary and locks its version through
+`/etc/grok/requirements.toml`. To upgrade it, compare the installer artifacts for
+both architectures with the versioned downloads, update the digests and
+`GROK_VERSION` in `build-template.sh` together with `SANDBOX_CLI_VERSIONS.grok`,
+then run the image's direct and primary CLI tests. Guest Agent checks the
+API's requested version against its build pin before creating a login.
+
+Guest Agent gives each Grok Run a private `GROK_HOME` under its runtime directory.
+It atomically writes a placeholder to `auth.json` before launch. The CLI writes
+profile data there, so keep the login, settings and model cache together for
+one Run. Before idle reuse or direct handoff, remove the private Grok home
+even when log readers still need the surrounding Run directory. Terminal cache
+preparation removes the complete Run directory. Never bake a login into the
+image or exchange an OAuth grant in the Guest.
+
+Set the selected model as both default and allowlist. The CLI may use
+its own model for background session titles. The model firewall injects the
+admitted account's bearer token only on `https://cli-chat-proxy.grok.com` for
+the listed profile, settings, model, billing and inference requests. A 401
+invalidates the cached grant. The next request asks the API for a refresh.
+The addon forwards the original failure and never replays inference.
+
+When upgrading Grok, verify that ACP still advertises the pinned version,
+accepts the cached login and reports the admitted model. Exercise a disabled
+edit with automatic approval enabled. The PreToolUse hook must reject the
+edit before the file changes. Check the terminal prompt reply on failures
+because the CLI can exit successfully after an upstream error.
+
+Interrupt a text stream and confirm that text chunks and retry notices still
+carry `_meta.eventId` in the form `<sessionId>-<sequence>`. The sequence must
+increase across prompts. A retry notice can arrive before the last chunk of
+the failed attempt. Only the replacement text should be saved.
+
+Keep model routes disabled until the matching Runner, primary agent driver
+and client readers are deployed. For rollback, stop new admissions and let
+existing Runs finish on their original image and account.
+
 ## Antigravity authentication
 
 Only the API refreshes the Google grant. The Guest has placeholders and the
@@ -1055,6 +1094,18 @@ Inference records and quota webhooks use the same account from the Run's
 by the firewall, then verify that the proxy injected all required credentials.
 The API independently checks quota reports against the account bound to the
 active Run.
+
+Match the exact quota request, including its query string, against both the
+original and forwarded URL. When a probe requires a profile lookup for a
+routing ID, honor `Retry-After` on either step. Keep the Grok profile body
+out of usage reports. It cannot establish account ownership. Neither read
+contributes inference tokens.
+
+Grok uses the same HTTP subscription reporting as Claude Code, Codex and
+Antigravity. Report each authenticated inference flow once, independently
+of Run history. Keep usage observed before a stream interruption and leave
+unsupported counters absent. Run totals separately combine observations
+of the same response ID.
 
 ## Model usage provider and long-context tier
 

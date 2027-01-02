@@ -8,7 +8,6 @@ import androidx.test.core.app.ApplicationProvider
 import coil3.*
 import coil3.request.*
 import java.io.File
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
@@ -160,12 +159,12 @@ class OkouApplicationTest : AppFilesFixture() {
         val app = createRecordingApp(prefix, isolated, cache, noBackup)
 
         app.onCreate()
+        val expected =
+            if (isolated) emptyList() else listOf("crash", "create auth", "initialize auth", "push")
+        assertEquals(expected, app.starts)
         advanceUntilIdle()
 
-        val expectedStarts = if (isolated) 0 else 1
-        assertEquals(expectedStarts, app.crashReportingStarts.get())
-        assertEquals(expectedStarts, app.authInitializations.get())
-        assertEquals(expectedStarts, app.pushRegistrationStarts.get())
+        assertEquals(expected, app.starts)
         assertTrue(
             if (isolated) legacyCacheDirs.all(File::exists) else legacyCacheDirs.none(File::exists),
         )
@@ -196,9 +195,7 @@ class OkouApplicationTest : AppFilesFixture() {
         private val testNoBackupDir: File,
         private val dispatcher: CoroutineDispatcher,
     ) : OkouApplication() {
-        val crashReportingStarts = AtomicInteger(0)
-        val authInitializations = AtomicInteger(0)
-        val pushRegistrationStarts = AtomicInteger(0)
+        val starts = mutableListOf<String>()
 
         fun attach(base: Context) = attachBaseContext(base)
 
@@ -210,17 +207,17 @@ class OkouApplicationTest : AppFilesFixture() {
 
         override fun isIsolatedProcess(): Boolean = isolated
 
-        override fun createAuthentication(): Authentication =
-            TestAuthentication().apply {
-                initializeAction = { authInitializations.incrementAndGet() }
-            }
+        override fun createAuthentication(): Authentication {
+            starts += "create auth"
+            return TestAuthentication().apply { initializeAction = { starts += "initialize auth" } }
+        }
 
         override fun startCrashReporting() {
-            crashReportingStarts.incrementAndGet()
+            starts += "crash"
         }
 
         override fun startPushRegistration() {
-            pushRegistrationStarts.incrementAndGet()
+            starts += "push"
         }
     }
 }

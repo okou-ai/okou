@@ -189,6 +189,35 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
     }
 
     @Test
+    fun equallyNamedConnectedServicesFollowTheRefreshedOverviewOrder() =
+        compose.withConnectorHub({ fixture ->
+            fixture.addCustomConnector(
+                FixtureCustomConnector(MGMT_OWNER_HTTP_ID, "_one", "Billing"),
+            )
+            fixture.addCustomConnector(FixtureCustomConnector(UI_CUSTOM_HTTP_ID, "_two", "Billing"))
+            fixture.addCustomAccount(MGMT_OWNER_ACCOUNT_ID, MGMT_OWNER_HTTP_ID)
+            fixture.addCustomAccount(UI_CUSTOM_HTTP_ACCOUNT, UI_CUSTOM_HTTP_ID)
+        }) { fixture, model ->
+            val first = Target.Custom(MGMT_OWNER_HTTP_ID)
+            val second = Target.Custom(UI_CUSTOM_HTTP_ID)
+            compose.waitTag(second.rowKey)
+            assertTrue(tag(first.rowKey).bounds().top < tag(second.rowKey).bounds().top)
+
+            fixture.removeAccount(MGMT_OWNER_ACCOUNT_ID)
+            fixture.addCustomAccount(MGMT_OWNER_ACCOUNT_ID, MGMT_OWNER_HTTP_ID)
+            compose.runOnIdle {
+                model.invalidateRealtime(setOf(first), accountAccessChanged = false, resync = false)
+            }
+            waitIdle {
+                model.uiState.value.connected.data?.keys?.filterIsInstance<Target.Custom>() ==
+                    listOf(second, first)
+            }
+            assertTrue(tag(second.rowKey).bounds().top < tag(first.rowKey).bounds().top)
+            openCustomRow(UI_CUSTOM_HTTP_ID)
+            waitIdle { model.uiState.value.target == second }
+        }
+
+    @Test
     fun connectedCategoryShowsBuiltinsWhileTheCustomCatalogIsPendingOrDenied() {
         val custom = CountDownLatch(1)
         compose.withConnectorHub({

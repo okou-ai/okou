@@ -1,8 +1,6 @@
 package ai.okou.android.remotedevices
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.SyncFrontierStore
-import ai.okou.android.api.generated.SyncFrontierStreamAction
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemConnectionsItemKind as HostKind
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceSyncPage
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceSyncPageUpsertsItem
@@ -21,7 +19,7 @@ class SavedComputers(
     private val ownerId: String,
     private val workspaceId: String,
     private val cache: WorkspaceSnapshot,
-    private val frontier: SyncFrontierStore? = null,
+    private val ownedDevicesAreCurrent: suspend () -> Boolean = { false },
 ) {
     private val serializer = RemoteDeviceSyncPage.serializer()
     // Confirmed mutations can overlap a picker read. Serialize only local snapshot access.
@@ -147,13 +145,8 @@ class SavedComputers(
                     if (page != null) publish(page.titles())
                     revision to page
                 }
-            // The frontier producer needs cachedCursor() before it can release this reader.
-            val decision = frontier?.takeDevices()
-            if (
-                decision?.action == SyncFrontierStreamAction.UPTODATE &&
-                    saved != null &&
-                    saved.upserts.isEmpty()
-            ) {
+            // Consume the decision outside the lock so its producer can read cachedCursor().
+            if (ownedDevicesAreCurrent() && saved != null && saved.upserts.isEmpty()) {
                 // The cursor covers only owned devices. The caller still needs live shares.
                 return null
             }

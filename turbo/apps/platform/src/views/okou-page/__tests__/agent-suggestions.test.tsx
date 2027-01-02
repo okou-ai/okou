@@ -1,4 +1,4 @@
-import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
+import { modelControlsContract } from "@okouai/api-contracts/contracts/model-controls";
 import { draftSyncFor } from "../../../mocks/handlers/api-chat-threads.ts";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
@@ -1766,7 +1766,7 @@ test("For you keeps the first and second cards in order when the model list is e
   const first = proposal("Tidal survey", 20);
   const second = proposal("Harbor lights", 10);
   feed([first, second]);
-  context.mocks.api(modelsV2Contract.list, ({ respond }) => {
+  context.mocks.api(modelControlsContract.models, ({ respond }) => {
     return respond(200, {
       preference: {
         selectedModel: null,
@@ -1799,7 +1799,7 @@ test("agent-suggestions-015 a member with only built-in Auto can send the first 
       return sent.resolve(prompt);
     },
   });
-  context.mocks.api(modelsV2Contract.list, ({ respond }) => {
+  context.mocks.api(modelControlsContract.models, ({ respond }) => {
     return respond(200, {
       preference: {
         selectedModel: null,

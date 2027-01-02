@@ -28,13 +28,13 @@ function SocialImageReference({
       <span
         className={cn(
           inlineReferenceVariants({ padding: "none" }),
-          "max-w-full gap-1.5 pl-2 select-none",
+          "max-w-full gap-1 pl-1 select-none",
         )}
       >
         <img
           alt=""
           src={r2ImageTransformUrl(url, { width: 96 })}
-          className="size-5 shrink-0 rounded-sm object-cover"
+          className="size-4 shrink-0 rounded-[3px] object-cover"
         />
         <span className="min-w-0 truncate">{design.title}</span>
         <button
@@ -45,7 +45,7 @@ function SocialImageReference({
             },
             { title: design.title },
           )}
-          className="flex h-full w-7 shrink-0 items-center justify-center rounded-r-md text-muted-foreground transition-colors hover:bg-state-hover hover:text-foreground focus-visible:bg-state-hover"
+          className="flex h-full w-[22px] shrink-0 items-center justify-center rounded-r-md text-muted-foreground transition-colors hover:bg-state-hover hover:text-foreground focus-visible:bg-state-hover"
           onClick={() => {
             detach(remove(chip, viewSignal), Reason.DomCallback);
           }}

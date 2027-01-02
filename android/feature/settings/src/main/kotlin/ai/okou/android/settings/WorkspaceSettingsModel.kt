@@ -256,10 +256,12 @@ class WorkspaceSettingsModel(
         }
 
     private var visible: SettingsDestination? = null
+    private var switchDestination: SettingsDestination? = null
     private var conversationVisible = false
+    private var switchesForeground = false
 
     private val settingsDebugObserved: Boolean
-        get() = visible in switchVisibleDestinations
+        get() = switchDestination in switchVisibleDestinations
 
     private val debugObserved: Boolean
         get() = settingsDebugObserved || conversationVisible
@@ -337,7 +339,7 @@ class WorkspaceSettingsModel(
         debugRestore?.cancel()
         debugRestore = null
         debugRestored = true
-        if (visible != null) settingsDebugRefreshedForVisit = true
+        if (switchDestination != null) settingsDebugRefreshedForVisit = true
         if (conversationVisible) conversationDebugRefreshedForVisit = true
         val confirmed =
             ConfirmedSetting(conversationSwitches(effective.filterValues { it }.keys), nowMillis())
@@ -537,17 +539,20 @@ class WorkspaceSettingsModel(
     fun visible(
         destination: SettingsDestination?,
         foreground: Boolean = true,
+        conversationVisible: Boolean = false,
     ) {
+        observeConversationSwitches(destination, conversationVisible, foreground)
+        updateSettingsPage(destination, foreground)
+    }
+
+    private fun updateSettingsPage(destination: SettingsDestination?, foreground: Boolean) {
         // A paused page and an exit both have no active destination. Retire the wait even
         // when leaving a page that was already paused.
         if (destination != SettingsDestination.ModelAccounts) accountsRead.cancel()
+        creditBalance.visible(destination, foreground)
         val active = destination.takeIf { foreground }
         if (visible == active) return
         visible = active
-        // Direct entry from chat can reuse the switches already read for this visit.
-        if (active == SettingsDestination.ModelAccounts && conversationDebugRefreshedForVisit) {
-            settingsDebugRefreshedForVisit = true
-        }
         if (active == null) {
             mutable.update { it.copy(actionFailures = emptyList()) }
         }
@@ -557,7 +562,6 @@ class WorkspaceSettingsModel(
             accountsRefreshAfterWrite = false
             if (destination == SettingsDestination.ModelAccounts) accountsRead.pause()
         }
-        creditBalance.visible(active)
         if (!restored && restore == null && active == SettingsDestination.ModelAccounts) {
             val job =
                 viewModelScope.launch(start = CoroutineStart.LAZY) {
@@ -575,31 +579,44 @@ class WorkspaceSettingsModel(
             restore = job
             job.start()
         }
-        synchronizeConversationSwitches()
         refresh()
     }
 
     fun leaveSettings() {
-        visible(null)
+        // Exit animation cleanup is independent of the next host visibility update.
+        updateSettingsPage(null, foreground = false)
         accountAccess.dismiss()
         creditBalance.leaveSettings()
     }
 
-    fun showConversation(visible: Boolean) {
-        if (conversationVisible == visible) return
-        conversationVisible = visible
-        synchronizeConversationSwitches()
-    }
-
-    private fun synchronizeConversationSwitches() {
-        if (visible == null) {
+    // Apply both observers together so a handoff never looks like the last observer leaving.
+    private fun observeConversationSwitches(
+        destination: SettingsDestination?,
+        conversationVisible: Boolean,
+        foreground: Boolean,
+    ) {
+        if (destination == null || !foreground) {
             settingsDebugRefreshedForVisit = false
+        } else if (
+            destination == SettingsDestination.ModelAccounts && conversationDebugRefreshedForVisit
+        ) {
+            // Direct entry from chat reuses the switches already read for this visit.
+            settingsDebugRefreshedForVisit = true
         }
-        if (!conversationVisible) {
-            conversationDebugRefreshedForVisit = false
+        if (!conversationVisible || !foreground) conversationDebugRefreshedForVisit = false
+        switchDestination = destination
+        this.conversationVisible = conversationVisible
+        switchesForeground = foreground
+
+        if (!needsConversationSwitches() || !authorized()) {
+            conversationOptionsRead.cancel()
+            return
         }
-        if (!canReadConversationSwitches()) conversationOptionsRead.cancel()
-        if (!debugRestored && debugRestore == null && debugObserved) {
+        if (!foreground) {
+            conversationOptionsRead.pause()
+            return
+        }
+        if (!debugRestored && debugRestore == null) {
             val job =
                 viewModelScope.launch(start = CoroutineStart.LAZY) {
                     try {
@@ -657,9 +674,12 @@ class WorkspaceSettingsModel(
             mutable.value.switching.isEmpty() &&
             mutable.value.resetting.isEmpty()
 
-    private fun canReadConversationSwitches(): Boolean {
-        if (!debugObserved || !debugRestored || !authorized()) return false
-        if (visible != SettingsDestination.FeatureSwitches) return true
+    private fun canReadConversationSwitches() =
+        switchesForeground && debugRestored && needsConversationSwitches() && authorized()
+
+    private fun needsConversationSwitches(): Boolean {
+        if (!debugObserved) return false
+        if (switchDestination != SettingsDestination.FeatureSwitches) return true
 
         // The catalog owns refreshes here, but a restored page needs debug access to load it.
         val options = mutable.value.conversationOptions

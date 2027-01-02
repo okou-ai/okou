@@ -8,9 +8,12 @@ import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.SessionOutputDelta
 import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.api.httpError
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.conversation.R
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -24,12 +27,14 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.ViewModelStore
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -78,7 +83,13 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
     fun firstFrameShowsLoadingOnAColdOpenAndTheReplyAvatarOnARetainedOpen() {
         val gate = CompletableDeferred<Unit>()
         val reply = testHistoryEvent(eventId(1), 1, payload = """{"content":"Saved reply"}""")
-        val (model, _) = createIsolatedModel(IsolatedConversationService(listOf(reply), gate))
+        val completed = testHistoryEvent(eventId(2), 2, type = "run.completed", payload = "null")
+        val read = CompletableDeferred<HistoryConfirmation>()
+        val model =
+            createIsolatedModel(
+                IsolatedConversationService(listOf(reply, completed), gate),
+                markRead = { _, confirmation -> read.complete(confirmation) },
+            )
         var mounted by mutableStateOf(true)
         val loading = desc(str(R.string.history_loading))
         val avatar = unmergedTag("conversation_reply_avatar")
@@ -91,12 +102,14 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
                 }
                 loading.assertIsDisplayed()
                 avatar.assertDoesNotExist()
+                assertFalse(read.isCompleted)
             }
         } finally {
             gate.complete(Unit)
         }
         awaitLabel("Saved reply").assertIsDisplayed()
         avatar.assertIsDisplayed()
+        waitIdle("visible reply acknowledged", 5_000) { read.isCompleted }
         onIdle { mounted = false }
         compose.waitForIdle()
         compose.runWithManualClock {
@@ -108,10 +121,307 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
     }
 
     @Test
+    fun historyWaitsForTheSavedPositionBeforeRevealingTheConversation() =
+        openAtSavedMessage(historyFirst = true)
+
+    @Test
+    fun aReadyPositionOpensTheFirstHistoryAtTheSavedMessage() =
+        openAtSavedMessage(historyFirst = false)
+
+    private fun openAtSavedMessage(historyFirst: Boolean) {
+        val history = CompletableDeferred<Unit>()
+        val position = CompletableDeferred<Unit>()
+        val cache =
+            object : ConversationHistoryCache by FakeConversationHistoryCache() {
+                override suspend fun loadReadingAnchor(threadId: String): ConversationAnchor {
+                    position.await()
+                    return ConversationAnchor(eventId(8), 16f)
+                }
+            }
+        val messages =
+            (1..32).map { n ->
+                testHistoryEvent(
+                    eventId(n),
+                    n.toLong(),
+                    type = "input.prompt",
+                    payload = promptPayload("Question $n"),
+                    run = eventId(100 + n),
+                    createdAt = "2026-01-${(n / 2 + 1).toString().padStart(2, '0')}T10:00:00Z",
+                )
+            }
+        val model =
+            createIsolatedModel(IsolatedConversationService(messages, history), cache = cache)
+        try {
+            compose.runOnUiThread { model.open(testConfirmedChat()) }
+            compose.setOkouContent {
+                ConversationRoute(model, CHAT_PERSONAL, EmptyConversationThreadState)
+            }
+            if (historyFirst) {
+                history.complete(Unit)
+                waitIdle { model.uiState.value.phase == HistoryPhase.Ready }
+            } else {
+                position.complete(Unit)
+                waitIdle { model.cachedReadingPosition(CHAT_PERSONAL) != null }
+            }
+            desc(str(R.string.history_loading)).assertIsDisplayed()
+            text("Question 32").assertDoesNotExist()
+        } finally {
+            history.complete(Unit)
+            position.complete(Unit)
+        }
+        awaitLabel("Question 8").assertIsDisplayed()
+        text("Question 32").assertDoesNotExist()
+    }
+
+    @Test
+    fun retryLoadsMissingHistoryWithoutHidingThePendingMessage() {
+        val service = TestHistoryService(rowsRead = { _, _ -> throw httpError(400) })
+        // The retry can fail again before Compose draws a loading frame.
+        val model = createIsolatedModel(service, dispatcher = Dispatchers.Main.immediate)
+        val feedback = SnackbarHostState()
+        val pending =
+            ConversationLocalMessage(
+                eventId(2),
+                "Pending message",
+                ConversationLocalMessageDisposition.Pending,
+            )
+        compose.setOkouContent {
+            ConversationRoute(
+                model,
+                CHAT_PERSONAL,
+                EmptyConversationThreadState,
+                localMessages = listOf(pending),
+                feedback = feedback,
+            )
+        }
+        compose.runOnUiThread { model.open(testConfirmedChat()) }
+        awaitLabel(str(R.string.history_failed)).assertIsDisplayed()
+        text(pending.text).assertIsDisplayed()
+
+        text(str(UiR.string.recovery_retry)).performClick()
+        text(str(R.string.history_failed)).assertIsDisplayed()
+        text(pending.text).assertIsDisplayed()
+
+        onIdle {
+            service.rowsRead = singlePageRowsRead {
+                testHistoryEvent(eventId(1), 1, payload = """{"content":"Saved reply"}""")
+            }
+        }
+        text(str(UiR.string.recovery_retry)).performClick()
+        awaitLabel("Saved reply").assertIsDisplayed()
+        text(pending.text).assertIsDisplayed()
+        text(str(R.string.history_failed)).assertDoesNotExist()
+    }
+
+    @Test
+    fun retryOpensASearchResultBeyondTheVisibleHistory() {
+        val prompt =
+            testHistoryEvent(
+                eventId(1),
+                1,
+                type = "input.prompt",
+                payload = promptPayload("Earlier message"),
+            )
+        val service = TestHistoryService(rowsRead = singlePageRowsRead { prompt })
+        val model = createIsolatedModel(service, dispatcher = Dispatchers.Main.immediate)
+        val feedback = SnackbarHostState()
+        var anchor by mutableStateOf<SearchMessageAnchor?>(null)
+        var found = false
+        compose.setOkouContent {
+            ConversationRoute(
+                model,
+                CHAT_PERSONAL,
+                EmptyConversationThreadState,
+                feedback = feedback,
+                searchMessageAnchor = anchor,
+                onSearchMessageResolved = { _, resolved ->
+                    found = resolved
+                    anchor = null
+                },
+            )
+        }
+        onIdle { model.open(testConfirmedChat()) }
+        awaitLabel("Earlier message").assertIsDisplayed()
+
+        onIdle {
+            service.rowsRead = { _, _ -> throw httpError(400) }
+            anchor = SearchMessageAnchor(2, null)
+        }
+        awaitLabel(str(R.string.history_failed)).assertIsDisplayed()
+        text(str(R.string.conversation_find_unavailable)).assertDoesNotExist()
+        text("Earlier message").assertIsDisplayed()
+
+        val reply = testHistoryEvent(eventId(2), 2, payload = """{"content":"Matched reply"}""")
+        onIdle {
+            service.rowsRead = { _, cursor ->
+                if (cursor.seqId == 1L) historyPage(reply) else emptyHistoryPage(cursor)
+            }
+        }
+        text(str(UiR.string.recovery_retry)).performClick()
+        waitIdle { found }
+        text("Matched reply").assertIsDisplayed()
+        text(str(R.string.history_failed)).assertDoesNotExist()
+        text(str(R.string.conversation_find_unavailable)).assertDoesNotExist()
+    }
+
+    @Test
+    fun retryPositionsANotificationRunBeyondTheVisibleHistory() =
+        retryNotificationRun(duringShare = false)
+
+    @Test
+    fun aNotificationRunThatLoadsDuringShareSelectionJumpsAfterReturning() =
+        retryNotificationRun(duringShare = true)
+
+    private fun retryNotificationRun(duringShare: Boolean) {
+        val earlier =
+            testHistoryEvent(
+                eventId(1),
+                1,
+                type = "input.prompt",
+                payload = promptPayload("Earlier message"),
+                run = eventId(50),
+            )
+        val service = TestHistoryService(rowsRead = singlePageRowsRead { earlier })
+        val model = createIsolatedModel(service, dispatcher = Dispatchers.Main.immediate)
+        val feedback = SnackbarHostState()
+        val target = ConversationFindTarget(HISTORY_RUN, null, isRun = true)
+        var position by mutableStateOf<ConversationLinkPosition?>(null)
+        var share by mutableStateOf<ConversationShareVisit?>(null)
+        var unavailable = false
+        compose.setOkouContent {
+            ConversationRoute(
+                model,
+                CHAT_PERSONAL,
+                EmptyConversationThreadState,
+                feedback = feedback,
+                linkPosition = position,
+                shareVisit = share,
+                onNotificationRunUnavailable = { unavailable = true },
+            )
+        }
+        onIdle { model.open(testConfirmedChat()) }
+        awaitLabel("Earlier message").assertIsDisplayed()
+        onIdle {
+            service.rowsRead = { _, _ -> throw httpError(400) }
+            model.open(testConfirmedChat(), refreshIfSame = true)
+            position = ConversationLinkPosition(destination = target)
+        }
+        awaitLabel(str(R.string.history_failed)).assertIsDisplayed()
+        text("Earlier message").assertIsDisplayed()
+        assertFalse(target.positioned)
+        assertFalse(unavailable)
+
+        val reply = testHistoryEvent(eventId(2), 2, payload = """{"content":"Notified reply"}""")
+        val release = CompletableDeferred<Unit>()
+        onIdle {
+            service.rowsRead = { _, cursor ->
+                if (duringShare) release.await()
+                if (cursor.seqId == 1L) historyPage(reply) else emptyHistoryPage(cursor)
+            }
+        }
+        text(str(UiR.string.recovery_retry)).performClick()
+        if (duringShare) {
+            val visit =
+                ConversationShareVisit(
+                    CHAT_PERSONAL,
+                    ConversationSharingTest.ShareService(),
+                    scope,
+                    history = { model.uiState.value.transcript },
+                    authorized = { true },
+                    onSessionFailure = { throw it },
+                    onCreated = {},
+                )
+            onIdle {
+                share = visit
+                visit.prepare()
+            }
+            waitIdle { visit.state.value.canChoose }
+            assertEquals(1, visit.state.value.rows.size)
+            onIdle { release.complete(Unit) }
+            waitIdle { model.uiState.value.phase == HistoryPhase.Ready }
+            text("Notified reply").assertDoesNotExist()
+            assertFalse(target.positioned)
+            onIdle {
+                visit.close()
+                share = null
+            }
+        }
+        waitIdle { target.positioned }
+        text("Notified reply").assertIsDisplayed()
+        onIdle {
+            service.rowsRead = { _, _ -> throw httpError(400) }
+            model.refresh()
+        }
+        waitIdle { model.uiState.value.phase == HistoryPhase.Failed }
+        text("Notified reply").assertIsDisplayed()
+        text(str(R.string.history_failed)).assertDoesNotExist()
+        assertFalse(unavailable)
+    }
+
+    @Test
+    fun missingSearchAndNotificationTargetsResolveOnlyAfterHistoryCatchesUp() {
+        val earlier = testHistoryEvent(eventId(1), 1, payload = """{"content":"Earlier reply"}""")
+        val service = TestHistoryService(rowsRead = singlePageRowsRead { earlier })
+        val model = createIsolatedModel(service, dispatcher = Dispatchers.Main.immediate)
+        val feedback = SnackbarHostState()
+        var search by mutableStateOf<SearchMessageAnchor?>(null)
+        var notification by mutableStateOf<ConversationLinkPosition?>(null)
+        val results = mutableListOf<String>()
+        compose.setOkouContent {
+            ConversationRoute(
+                model,
+                CHAT_PERSONAL,
+                EmptyConversationThreadState,
+                feedback = feedback,
+                searchMessageAnchor = search,
+                onSearchMessageResolved = { _, found ->
+                    results.add(if (found) "found" else "missing message")
+                    search = null
+                },
+                linkPosition = notification,
+                onNotificationRunUnavailable = {
+                    results.add("missing run")
+                    notification = null
+                },
+            )
+        }
+        onIdle { model.open(testConfirmedChat()) }
+        awaitLabel("Earlier reply").assertIsDisplayed()
+        onIdle {
+            service.rowsRead = { _, _ -> throw httpError(400) }
+            search = SearchMessageAnchor(2, null)
+        }
+        val retry = str(UiR.string.recovery_retry)
+        awaitLabel(retry).assertIsDisplayed()
+        assertTrue(results.isEmpty())
+        onIdle { service.rowsRead = { _, cursor -> emptyHistoryPage(cursor) } }
+        text(retry).performClick()
+        waitIdle { results.isNotEmpty() }
+        assertEquals(listOf("missing message"), results)
+
+        onIdle {
+            service.rowsRead = { _, _ -> throw httpError(400) }
+            model.open(testConfirmedChat(), refreshIfSame = true)
+            notification =
+                ConversationLinkPosition(
+                    destination = ConversationFindTarget(eventId(51), null, isRun = true),
+                )
+        }
+        awaitLabel(retry).assertIsDisplayed()
+        assertEquals(listOf("missing message"), results)
+        onIdle { service.rowsRead = { _, cursor -> emptyHistoryPage(cursor) } }
+        text(retry).performClick()
+        waitIdle { results.size == 2 }
+        text("Earlier reply").assertIsDisplayed()
+        text(retry).assertDoesNotExist()
+        assertEquals(listOf("missing message", "missing run"), results)
+    }
+
+    @Test
     fun pendingAndRejectedLocalMessagesDeduplicateByEventIdAndRetryOnlyWhenInteractive() {
         val localId = eventId(10)
         val service = IsolatedConversationService(initialEvents = emptyList())
-        val (model, _) = createIsolatedModel(service)
+        val model = createIsolatedModel(service)
         val localMessages =
             mutableStateOf(
                 listOf(
@@ -198,7 +508,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
                 payload = promptPayload("Start writing"),
             )
         val service = IsolatedConversationService(listOf(prompt))
-        val (model, _) = createIsolatedModel(service)
+        val model = createIsolatedModel(service)
         compose.setOkouContent {
             ConversationRoute(model, CHAT_PERSONAL, EmptyConversationThreadState)
         }
@@ -234,17 +544,19 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
     }
 
     private fun createIsolatedModel(
-        service: IsolatedConversationService,
+        service: ConversationHistoryService,
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
         markRead: suspend (String, HistoryConfirmation) -> Boolean = { _, _ -> true },
         canConfirmCachedRead: (String, HistoryConfirmation) -> Boolean = { _, _ -> false },
         allowCreditAdvice: Boolean = true,
-    ): Pair<ConversationHistoryModel, FakeConversationHistoryCache> {
-        val cache = FakeConversationHistoryCache()
+        cache: ConversationHistoryCache = FakeConversationHistoryCache(),
+    ): ConversationHistoryModel {
         val model = compose.runOnUiThread {
             ConversationHistoryModel(
                 service = service,
                 cache = cache,
                 parentScope = scope,
+                dispatcher = dispatcher,
                 authorized = { true },
                 onFailure = { throw AssertionError(it) },
                 onRead = {},
@@ -254,7 +566,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
             )
         }
         historyModel = model
-        return model to cache
+        return model
     }
 
     private fun str(id: Int): String = compose.activity.getString(id)

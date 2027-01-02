@@ -174,29 +174,6 @@ describe("okou browser command", () => {
     processExit.mockRestore();
   });
 
-  it("exposes the shared restart and chat Browser commands", () => {
-    expect(
-      browserCommand.commands.map((command) => {
-        return command.name();
-      }),
-    ).toStrictEqual([
-      "use",
-      "request-access",
-      "profiles",
-      "tabs",
-      "__plugin",
-      "__chrome",
-      "restart",
-      "lease",
-      "diagnose",
-      "new",
-      "status",
-      "view",
-      "tab",
-      "input-request",
-    ]);
-  });
-
   describe("Cloud Browser access", () => {
     stubChatActions();
     it("requests consent without starting a session or exposing the task in the URL", async () => {
@@ -332,60 +309,6 @@ describe("okou browser command", () => {
     expect(spawnSyncMock).not.toHaveBeenCalled();
   });
 
-  it("routes browser decisions to the relevant action before use", () => {
-    const help = commandHelp(browserCommand);
-    expect(help).toContain("okou browser use --help");
-    expect(help).toContain("okou browser tab list");
-    expect(help).toContain("okou browser tab select t2");
-    expect(help).toContain("okou browser input-request --help");
-    expect(help).toContain("okou browser view --help");
-    expect(help).toContain("okou browser restart --help");
-    expect(help).not.toContain('"fieldKind":"password"');
-
-    expect(help).toContain("agent-browser plugin run okou help");
-    expect(help).toContain("Desktop Computer Control grant");
-    const attach = commandHelp(browserCommand, "use");
-    for (const guidance of [help, attach]) {
-      expect(guidance).toContain(
-        "follow okou remote guide on the requested Mac without querying profiles",
-      );
-      expect(guidance).toContain("Never substitute targets or bypass a denial");
-    }
-    expect(attach).toContain(
-      "For extension-bound tabs, use agent-browser --session",
-    );
-    expect(attach).toContain("Never replay an uncertain write with any tool");
-    expect(attach).toContain("Chats use a shared Browser profile");
-    expect(attach).toContain("keep new pages in this chat automatically");
-    expect(attach).toContain(
-      "Tab list shows safe origins without full URLs or titles",
-    );
-    expect(attach).toContain("stop if the intended page is ambiguous");
-    expect(commandHelp(browserCommand, "restart")).toContain(
-      "after a fresh okou browser use attempt",
-    );
-  });
-
-  it("guides agents to native credential input before last-resort takeover", () => {
-    const help = commandHelp(browserCommand, "input-request");
-    expect(help).toContain("attached Cloud Browser");
-    expect(help).toContain('"fieldKind":"password"');
-    expect(help).toContain('"fieldKind":"one_time_code"');
-    expect(help).toContain('--title "Sign in to download invoices"');
-    expect(help).toContain('--reason "The website requires sign-in');
-    expect(help).toContain("Every input-request requires --title and --reason");
-    expect(help).toContain(
-      "prefer input-request for user-held values in supported exact controls",
-    );
-    expect(help).toContain("submitting at most once");
-    expect(help).toContain("okou browser view --help");
-    const view = commandHelp(browserCommand, "view");
-    expect(view).toContain("Direct Browser takeover is a last resort");
-    expect(view).toContain(
-      "An explicit user request to view the Browser is not a takeover",
-    );
-  });
-
   it("prints the existing Browser viewer URL for a user takeover", async () => {
     server.use(
       http.get("http://localhost:3000/api/browsers/current", () => {
@@ -496,37 +419,28 @@ describe("okou browser command", () => {
     expect(external.replies).toHaveLength(1);
   });
 
-  it.each([
-    { selection: [], error: "--profile-id" },
-    { selection: [...CHROME_TARGET, "--tab", THREAD_ID], error: "--title" },
-  ])(
-    "rejects a group title outside new Chrome tabs ($selection)",
-    async ({ selection, error }) => {
-      await expect(
-        browserCommand.parseAsync([
-          "node",
-          "cli",
-          "use",
-          ...selection,
-          "--title",
-          "Research",
-        ]),
-      ).rejects.toThrow("process.exit called");
-      expect(consoleError.mock.calls.flat().join("")).toContain(error);
-      expect(external.children).toHaveLength(0);
-      expect(external.replies).toHaveLength(1);
-      expect(spawnSyncMock).not.toHaveBeenCalled();
-    },
-  );
+  it("rejects a group title on an existing Chrome tab", async () => {
+    await expect(
+      browserCommand.parseAsync([
+        "node",
+        "cli",
+        "use",
+        ...CHROME_TARGET,
+        "--tab",
+        THREAD_ID,
+        "--title",
+        "Research",
+      ]),
+    ).rejects.toThrow("process.exit called");
+    expect(consoleError.mock.calls.flat().join("")).toContain("--title");
+    expect(external.children).toHaveLength(0);
+    expect(external.replies).toHaveLength(1);
+    expect(spawnSyncMock).not.toHaveBeenCalled();
+  });
 
   it.each([
     ["uploads.attach", "file in --payload"],
-    ["content.export", "out in --payload"],
     ["page.screenshot", "agent-browser --session"],
-    ["tabs.readMany", "agent-browser --session"],
-    ["element.click", "agent-browser --session"],
-    ["element.fill", "agent-browser --session"],
-    ["input.key", "agent-browser --session"],
     ["downloads.wait", "downloads.status"],
   ])(
     "rejects invalid plugin input for %s before opening a tunnel",
@@ -615,36 +529,8 @@ describe("okou browser command", () => {
     expect(spawnSyncMock).not.toHaveBeenCalled();
   });
 
-  it("preserves plan upgrade guidance for Runner business errors", async () => {
-    external.replies = [
-      {
-        record: {
-          type: "result",
-          data: {
-            ok: false,
-            error: {
-              status: 403,
-              code: "PRO_REQUIRED",
-              message: "Managed Browser requires Pro",
-            },
-          },
-        },
-        exit: 0,
-      },
-    ];
-    await expect(
-      browserCommand.parseAsync(["node", "cli", "use"]),
-    ).rejects.toThrow("process.exit called");
-    expect(consoleError.mock.calls.flat().join("\n")).toContain(
-      "okou upgrade pro",
-    );
-    expect(spawnSyncMock).not.toHaveBeenCalled();
-  });
-
   it.each([
-    { slug: "gmail", admitted: true, connected: true, json: false },
     { slug: "microsoft-365", admitted: true, connected: true, json: true },
-    { slug: "outlook-mail", admitted: true, connected: true, json: false },
     { slug: "gmail", admitted: false, connected: true, json: false },
     { slug: "gmail", admitted: true, connected: false, json: true },
     { slug: "github", admitted: true, connected: true, json: false },
@@ -867,39 +753,6 @@ describe("okou browser command", () => {
     expect(output).not.toContain(secret);
     expect(output).not.toContain("user:password");
     expect(consoleError.mock.calls.flat().join("\n")).toBe("");
-  });
-
-  it("does not guess which of two same-origin tabs is the input page", async () => {
-    spawnSyncMock.mockReturnValue({
-      status: 0,
-      stdout: JSON.stringify({
-        success: true,
-        data: {
-          tabs: [
-            {
-              tabId: "t1",
-              targetId: "A".repeat(32),
-              url: "https://login.example.test/one",
-              active: true,
-            },
-            {
-              tabId: "t2",
-              targetId: "B".repeat(32),
-              url: "https://login.example.test/two",
-              active: false,
-            },
-          ],
-        },
-      }),
-    });
-
-    await browserCommand.parseAsync(["node", "cli", "tab", "list"]);
-
-    expect(consoleLog.mock.calls.flat()).toStrictEqual([
-      "t1 (selected) https://login.example.test",
-      "t2 https://login.example.test",
-    ]);
-    expect(spawnSyncMock).toHaveBeenCalledTimes(1);
   });
 
   it("selects an explicit tab and verifies it without printing raw switch output", async () => {

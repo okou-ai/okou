@@ -186,16 +186,16 @@ a snapshot rebase. Chat list reads retry while the foreground needs the list,
 after 3, 3, 6, 12, 24, and then every 48 seconds. A valid server `Retry-After`
 sets the wait for the next automatic attempt. A first read with no available
 list shows the skeleton after 250 ms.
-Failures keep the available list or skeleton in place. With a confirmed list,
-the progress bar appears during an active read once the last confirmation is
-more than ten minutes old, or immediately after three consecutive read
-failures. It stays visible through retry gaps until success or a terminal
-failure. The independent running and unread indicator read follows the same
-foreground backoff across all filters. Switching filters preserves its retry
-schedule. Indicator-only retries show loading feedback in Unread and refresh
-row badges silently in Inbox, Archived, and Muted. If a write stays unconfirmed,
-Refresh chats reads back the list and clears the unresolved projection once
-that read succeeds.
+The independent running and unread indicator read follows the same foreground
+backoff across all filters. Switching filters preserves its retry schedule.
+Chat list, project and unread refreshes keep their last confirmed results,
+including empty results, without posting failure notices. Check each resource
+separately. A readable chat list can still need first-load recovery for
+Projects or unread status. The inline Retry reloads only the missing resource
+for the active filter. Other reads keep their pending requests and server
+deadlines. Preserve feedback for failed actions and their confirmation reads.
+If a write stays unconfirmed, Refresh chats reads back the list and clears
+the unresolved projection once that read succeeds.
 
 A definitively failed Undo keeps the confirmed row state and closes its offer.
 An uncertain Undo keeps its receipt check available.
@@ -207,17 +207,26 @@ Project ordering. The list sort event confirms the move independently of the
 message receipt. Foreground reconciliation uses canonical order for completed
 attempts whose sort event is unavailable.
 
-Mark read, Mark unread, and Mark all as read immediately update chat list
+Mark read and Mark unread immediately update chat list
 unread markers, filters, and collapsed Project counts. A pending read hides
 unread activity through its observed server watermark. A pending read on a
 locally marked unread chat without a server watermark displays as read until
 its own readback. The read endpoint chooses the receipt watermark. A definitive
 rejection removes the failed intent. An indicators refresh reconciles unread
 activity after the write, and an ambiguous receipt can require the thread's
-authoritative read cursor. Bulk feedback distinguishes confirmed, rejected and
-unconfirmed targets. When the writes settle the outcome, feedback can appear
-while indicators continue refreshing. If the batch cannot confirm a target,
-the list returns that target to its latest indicator state.
+authoritative read cursor.
+
+Mark all as read sends one workspace command and refreshes indicators to
+update the badges. After a successful command, a terminal failure or three
+consecutive indicator failures offer one Retry in the originating pane.
+Switching filters or pausing the Activity preserves the action and its
+feedback in the same pane. An interrupted Retry restores the offer and
+foreground reads still respect the server wait. Leaving the list retires
+the feedback.
+Retry checks only indicators through the same read queue. It preserves the
+chat list's `Retry-After` deadline and leaves Projects alone. If this check
+fails, offer Retry again immediately. If the command fails, show its error
+once and reconcile indicators silently in case the response was lost.
 
 Conversation history shares this cache and its workspace authorization lease.
 The Kotlin/JVM `:core:chat` module decodes history events, validates checkpoints
@@ -234,15 +243,19 @@ writes per chat and schedules automatic retries. `:feature:chat-list` submits
 the writes and reconciles receipts with unread indicators.
 
 The workspace retains the confirmed checkpoint and projected timeline for the
-active conversation and up to three recent inactive conversations. For a
-transcript without live runs or pending inputs, the history dispatcher also
-prepares display turns, timeline rows and usage anchors. These references
-live with that transcript. Local previews and live output use the current
-inputs instead. A revisit can display retained rows before Room or network
-work. If a background sync changed the history, the reader reloads the
-committed rows. When opening a chat during its warm write, the reader also
-checks for the commit alongside the foreground request, so an offline
-refresh can still show the new rows.
+active conversation and up to three recent inactive conversations. The
+history dispatcher prepares display turns for each confirmed revision,
+including live runs and queued inputs. Local previews and new output blocks
+reuse earlier rows up to a delivered prompt that starts a run. An earlier
+unclaimed prompt or retained partial reply can extend the range to regroup.
+Later text updates overlay the same rows. Grouping locates the queue status
+from the newest message, so adding earlier rows leaves its position intact.
+The timeline reads the rows in reverse with an activity or completion row.
+Visible action rows identify the runs eligible for usage lookup. A revisit can
+display retained rows before Room or network work. If a background sync
+changed the history, the reader reloads the committed rows. When opening a
+chat during its warm write, the reader also checks for the commit alongside
+the foreground request, so an offline refresh can still show the new rows.
 Each request uses the cursor of its own checkpoint. Cached display alone
 never marks the conversation read.
 Room stores thread authorization, event format, paired cursor and confirmation
@@ -474,7 +487,7 @@ either the selection or the document's write flag disallows editing.
 Read and write access is enabled whenever the persisted SAF grant includes
 write permission and the selected root advertises `FLAG_DIR_SUPPORTS_CREATE`.
 Writes operate directly through SAF without requesting all-files access or
-pinning POSIX directory descriptors: single-file uploads and large tree files
+pinning POSIX directory descriptors: single-file uploads and large transfer files
 stage in app-private cache so cancelled or revoked transfers never truncate
 existing files or leave temporary files in user folders, and commits create
 exact-named SAF documents (guarding against provider ` (1)` collision renames
@@ -482,7 +495,7 @@ and MIME extension drift) or overwrite existing files in place (`wt`, or `rw`
 with `Os.fstat` verification before truncation when `expectedVersion` is set).
 Directory creation (`mkdir`), deletion (`remove`, checking that directories
 are empty before non-recursive `deleteDocument`), same-tree rename/move
-(`rename` with `overwrite=false`), and `POST /v1/fs/tree` uploads all use SAF.
+(`rename` with `overwrite=false`), and `POST /v1/fs/transfer` uploads all use SAF.
 Android omits `renameOverwrite` from `fsFeatures` and returns `501` for
 `rename(overwrite=true)` and cross-tree moves. Creation of missing parents and
 recursive deletion each require an explicit request; failures after a
@@ -501,7 +514,7 @@ version from a read and compare the returned version with the next read. Reuse
 the old `expectedVersion` for a range and another PUT; both should return
 `412` and preserve the first save. Also check that `If-None-Match: *` never
 replaces an existing file, `remove` refuses non-empty directories unless
-`recursive=true`, and repeat `tree` uploads skip rewriting unchanged files.
+`recursive=true`, and repeat `transfer` uploads skip rewriting unchanged files.
 Change a file during a search; the search should finish without a permission
 error and a new search from both home and the mount should reflect the change.
 Exercise a read-only provider and removable storage, including unmounting
@@ -1131,7 +1144,8 @@ and any UI hierarchy and emulator diagnostics captured during the run.
   from confirmed events in server order before grouping events by run for display.
 - `:feature:artifacts` restores, validates, refreshes and saves one directory
   for the library, chat resources and search. The app supplies the workspace
-  lease's snapshot, owns the observer lifetime and notifies those consumers.
+  lease's snapshot and the paired artifact and favorite sync decision, owns
+  the observer lifetime and notifies those consumers.
 - `:feature:authenticated-web` owns the [signed-in web surface](../docs/android/android-development.md#authenticated-in-app-webview).
   Run `:feature:authenticated-web:testDebugUnitTest` for policy and rendering.
   Activity, workspace authorization and routing tests run in `:app:testDebugUnitTest`.
@@ -1153,8 +1167,9 @@ and any UI hierarchy and emulator diagnostics captured during the run.
   connector reviews, and applies distribution policy.
 - `:feature:chat-list` owns chat and project list requests and reconciles read
   receipts with unread indicators. The workspace supplies its API and signed transfer
-  clients. History shares the list's read writer and the `:core:chat` archive download
-  path.
+  clients. History shares the list's read writer. Chat lists, projects, history
+  and artifacts stream signed archives through `:core:network` and decode them
+  in their own readers.
 - `:feature:home-screen` owns `HomeScreenSync`, which ranks confirmed chats for
   dynamic shortcuts and the Status & Chats widget and orders publication after
   privacy clears. The feature serializes widget reads, publication, push updates
@@ -2228,10 +2243,11 @@ stop/restart/retirement. STOP or retirement cancels active and queued recovery
 requests. `HistoryAccessTest` covers opening a denied chat during cleanup,
 offline retries, stopping prefetch, deletion rollback and renewed access.
 
-The native conversation uses canonical history to show reading progress. Once
-history sync progress appears, it stays visible through retries and task
-activity until the read finishes or is canceled. The workspace observes realtime
-transport independently of that UI. The generated `GET /api/realtime/token`
+Keep confirmed history visible and background refresh failures silent.
+Pending messages can appear before history arrives, so keep first-load
+recovery available until the conversation has a confirmed transcript.
+The workspace observes realtime transport independently of that UI.
+The generated `GET /api/realtime/token`
 consumer uses the existing authenticated API transport and required-update
 handling. SDK callbacks obtain fresh locally signed Ably JWTs for initial
 connect and renewal; no API credentials are sent to Ably.

@@ -4,8 +4,12 @@ import {
   MODEL_UNAVAILABLE_MESSAGE,
   PROVIDER_INSUFFICIENT_CREDITS_MESSAGE,
 } from "./run-balance-errors";
-import type { ModelProviderType } from "./model-providers";
-import type { ModelProviderFramework } from "./model-provider-types";
+import {
+  isPersonalSubscriptionProviderType,
+  type ModelProviderFramework,
+  type ModelProviderType,
+  type PersonalSubscriptionProviderType,
+} from "./model-provider-types";
 import {
   knownRunFailureReasonSchema,
   normalizeRunFailureReason,
@@ -266,6 +270,9 @@ export const CLAUDE_CODE_SUBSCRIPTION_RECONNECT_REQUIRED_MESSAGE =
 export const GOOGLE_AI_RECONNECT_REQUIRED_MESSAGE =
   "Google AI session needs reconnection. Reconnect Google AI in Settings > Models, then retry.";
 
+const GROK_RECONNECT_REQUIRED_MESSAGE =
+  "Grok session needs reconnection. Reconnect Grok in Settings > Models, then retry.";
+
 export const CLAUDE_CODE_TERMS_ACCEPTANCE_REQUIRED_MESSAGE =
   "Claude Code requires acceptance of updated Consumer Terms and Privacy Policy. Sign in to https://claude.ai with the Claude account connected in Settings > Models, accept the updated terms and policy, then retry.";
 
@@ -277,7 +284,6 @@ const GOOGLE_ACCOUNT_VERIFICATION_REQUIRED_MESSAGE =
   "Open Antigravity with the same Google account to verify it, then try again.";
 
 const CLAUDE_PROVIDER_OVERLOADED_FALLBACK_MODEL = "Claude Model";
-const GOOGLE_AI_OVERLOADED_FALLBACK_MODEL = "Google AI";
 export const CLAUDE_PROVIDER_OVERLOADED_GUIDANCE =
   "is overloaded. Please wait a few minutes and try again, or switch to another model.";
 export const CODEX_PROVIDER_OVERLOADED_MESSAGE =
@@ -349,6 +355,7 @@ export const ACTIONABLE_RUN_ERROR_SNIPPETS = [
   CODEX_OAUTH_RECONNECT_REQUIRED_MESSAGE,
   CLAUDE_CODE_SUBSCRIPTION_RECONNECT_REQUIRED_MESSAGE,
   GOOGLE_AI_RECONNECT_REQUIRED_MESSAGE,
+  GROK_RECONNECT_REQUIRED_MESSAGE,
   CLAUDE_CODE_TERMS_ACCEPTANCE_REQUIRED_MESSAGE,
   CLAUDE_ACCOUNT_VERIFICATION_REQUIRED_MESSAGE,
 ] as const;
@@ -738,16 +745,6 @@ function formatClaudeCodeCredentialRecoveryMessage(
   );
 }
 
-function formatAntigravityCredentialRecoveryMessage(
-  modelProvidersUrl: string | undefined,
-): string {
-  return withOptionalActionUrl(
-    GOOGLE_AI_RECONNECT_REQUIRED_MESSAGE,
-    "Reconnect Google AI",
-    modelProvidersUrl,
-  );
-}
-
 type StructuredRunErrorBehavior =
   | "codex-access-program-unavailable"
   | "content-policy"
@@ -817,8 +814,15 @@ function formatCredentialRunError(
 ): string {
   const effectiveProviderType =
     recovery?.modelProviderType ?? modelProviderType;
-  if (effectiveProviderType === "antigravity") {
-    return formatAntigravityCredentialRecoveryMessage(
+  if (
+    effectiveProviderType === "antigravity" ||
+    effectiveProviderType === "grok"
+  ) {
+    return withOptionalActionUrl(
+      effectiveProviderType === "grok"
+        ? GROK_RECONNECT_REQUIRED_MESSAGE
+        : GOOGLE_AI_RECONNECT_REQUIRED_MESSAGE,
+      `Reconnect ${SUBSCRIPTION_NAMES[effectiveProviderType]}`,
       recovery?.modelProvidersUrl,
     );
   }
@@ -832,23 +836,10 @@ function formatReconnectRunError(
   recovery: ClaudeCodeCredentialRecovery | undefined,
   modelProviderType: ModelProviderType | null | undefined,
 ): string {
-  const effectiveProviderType =
-    recovery?.modelProviderType ?? modelProviderType;
-  if (effectiveProviderType === "antigravity") {
-    return formatAntigravityCredentialRecoveryMessage(
-      recovery?.modelProvidersUrl,
-    );
-  }
   if (recovery?.modelProviderType === "codex-oauth-token") {
     return CODEX_OAUTH_RECONNECT_REQUIRED_MESSAGE;
   }
-  if (recovery?.modelProviderType === "claude-code-oauth-token") {
-    return (
-      formatClaudeCodeCredentialRecoveryMessage(recovery) ??
-      CHAT_RUN_TRANSIENT_ERROR_MESSAGE
-    );
-  }
-  return CHAT_RUN_TRANSIENT_ERROR_MESSAGE;
+  return formatCredentialRunError(recovery, modelProviderType);
 }
 
 function formatOverloadedRunError(
@@ -856,9 +847,13 @@ function formatOverloadedRunError(
   selectedModelLabel: string | null | undefined,
   modelProviderType: ModelProviderType | null | undefined,
 ): string {
-  if (modelProviderType === "antigravity" || framework === "antigravity") {
+  const provider =
+    modelProviderType === "antigravity" || modelProviderType === "grok"
+      ? modelProviderType
+      : framework;
+  if (provider === "antigravity" || provider === "grok") {
     const modelLabel =
-      selectedModelLabel?.trim() || GOOGLE_AI_OVERLOADED_FALLBACK_MODEL;
+      selectedModelLabel?.trim() || SUBSCRIPTION_NAMES[provider];
     return `${modelLabel} ${CLAUDE_PROVIDER_OVERLOADED_GUIDANCE}`;
   }
   if (framework === "claude-code") {
@@ -1086,26 +1081,26 @@ export function formatRunErrorForExternalSurface(params: {
     : CHAT_RUN_TRANSIENT_ERROR_MESSAGE;
 }
 
+const SUBSCRIPTION_NAMES = {
+  "codex-oauth-token": "ChatGPT (Codex)",
+  "claude-code-oauth-token": "Claude",
+  antigravity: "Google AI",
+  grok: "Grok",
+} as const satisfies Record<PersonalSubscriptionProviderType, string>;
+
 /** Subscription limits belong to the captured personal account, not Okou billing. */
 export function formatPersonalSubscriptionUsageLimitForExternalSurface(params: {
   readonly failureReason?: RunFailureReasonToken | null;
   readonly modelProviderType: ModelProviderType | null | undefined;
   readonly modelProvidersUrl: string;
 }): string | undefined {
-  const subscription =
-    params.modelProviderType === "codex-oauth-token"
-      ? "ChatGPT (Codex)"
-      : params.modelProviderType === "claude-code-oauth-token"
-        ? "Claude"
-        : params.modelProviderType === "antigravity"
-          ? "Google AI"
-          : undefined;
-  if (subscription === undefined) {
+  if (
+    params.failureReason !== "usage_limit" ||
+    !isPersonalSubscriptionProviderType(params.modelProviderType)
+  ) {
     return undefined;
   }
-  if (params.failureReason !== "usage_limit") {
-    return undefined;
-  }
+  const subscription = SUBSCRIPTION_NAMES[params.modelProviderType];
   return [
     `Your ${subscription} subscription has reached its usage limit.`,
     "Wait for your subscription allowance to reset, or switch to an available subscription account.",

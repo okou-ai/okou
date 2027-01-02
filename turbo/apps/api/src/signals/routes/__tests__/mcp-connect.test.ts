@@ -74,8 +74,24 @@ test("exposes only the matching connect tools and keeps legacy grants isolated",
         { name: "remote_list" },
         { name: "remote_request_access" },
         { name: "remote_connect" },
-        { name: "connector_search" },
-        { name: "connector_request" },
+        {
+          name: "connector_search",
+          annotations: {
+            readOnlyHint: true,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: true,
+          },
+        },
+        {
+          name: "connector_request",
+          annotations: {
+            readOnlyHint: false,
+            destructiveHint: true,
+            idempotentHint: false,
+            openWorldHint: true,
+          },
+        },
       ],
     },
   });

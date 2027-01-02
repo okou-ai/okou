@@ -12,6 +12,89 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [4.10.0](https://github.com/okou-ai/okou/compare/api-v4.9.1...api-v4.10.0) (2027-01-02)
+
+
+### Features
+
+* report grok run quota and personal subscription token usage ([#62251](https://github.com/okou-ai/okou/issues/62251)) ([eabe54a](https://github.com/okou-ai/okou/commit/eabe54ad3f9eb557623b1075fd35a26f35efef43))
+
+
+### Bug Fixes
+
+* **api:** mark mcp connector_request destructive and clarify connector_search ([#62283](https://github.com/okou-ai/okou/issues/62283)) ([720190d](https://github.com/okou-ai/okou/commit/720190d5efe952acd33e571ce00ae627430fdfc5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.9.0
+    * @okouai/core bumped to 8.1085.1
+    * @okouai/db bumped to 3.68.2
+    * @okouai/pi-agent-runtime bumped to 1.59.145
+
+## [4.9.1](https://github.com/okou-ai/okou/compare/api-v4.9.0...api-v4.9.1) (2027-01-02)
+
+
+### Refactoring
+
+* **api:** retire the artifact upload format switch ([#62277](https://github.com/okou-ai/okou/issues/62277)) ([100210a](https://github.com/okou-ai/okou/commit/100210a9accf8cad05e1bccad84035bc85765a26))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1085.0
+    * @okouai/db bumped to 3.68.1
+    * @okouai/pi-agent-runtime bumped to 1.59.144
+
+## [4.9.0](https://github.com/okou-ai/okou/compare/api-v4.8.0...api-v4.9.0) (2027-01-02)
+
+
+### Features
+
+* expire old approvals and add mac desktop approval popup ([#62172](https://github.com/okou-ai/okou/issues/62172)) ([9576dd4](https://github.com/okou-ai/okou/commit/9576dd498acd79d00634582207daa0024def2ac3))
+* **runner:** pin grok build and bind direct cli requests to the run account ([#62171](https://github.com/okou-ai/okou/issues/62171)) ([43f31cc](https://github.com/okou-ai/okou/commit/43f31ccf6f15448259e292337cdb149b4d04037f))
+* support personal grok subscriptions and models in the cli and mcp ([#62167](https://github.com/okou-ai/okou/issues/62167)) ([39a76fe](https://github.com/okou-ai/okou/commit/39a76fe52cc74825f07e8493fd61ecea3be5eba5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.8.0
+    * @okouai/core bumped to 8.1084.0
+    * @okouai/db bumped to 3.68.0
+    * @okouai/pi-agent-runtime bumped to 1.59.143
+
+## [4.8.0](https://github.com/okou-ai/okou/compare/api-v4.7.3...api-v4.8.0) (2027-01-02)
+
+
+### Features
+
+* **api:** gate personal grok model routes and bind the active account ([#61908](https://github.com/okou-ai/okou/issues/61908)) ([eb1835a](https://github.com/okou-ai/okou/commit/eb1835a8582f2b570960b626eef4130dd9cab48b))
+* **connectors:** add X Ads MCP OAuth auth provider ([#62187](https://github.com/okou-ai/okou/issues/62187)) ([9c563d9](https://github.com/okou-ai/okou/commit/9c563d94c7d7dad521f7956909641639acb745aa))
+* **mcp:** add durable remote computer web links ([#62175](https://github.com/okou-ai/okou/issues/62175)) ([763b8ce](https://github.com/okou-ai/okou/commit/763b8cea0dd8eaaef1488a9fad0588ba3f0379cc))
+
+
+### Refactoring
+
+* **db:** drop retired workflow import columns after api promotion ([#62149](https://github.com/okou-ai/okou/issues/62149)) ([a1da2ba](https://github.com/okou-ai/okou/commit/a1da2ba679c44b9a925551a132f36291488fc7c1))
+* remove expired deployment compatibility ([#62155](https://github.com/okou-ai/okou/issues/62155)) ([050282e](https://github.com/okou-ai/okou/commit/050282eb6fb7ba92d19276efb9fb6c40ef13f35b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.7.0
+    * @okouai/connectors bumped to 3.44.0
+    * @okouai/core bumped to 8.1083.13
+    * @okouai/db bumped to 3.67.0
+    * @okouai/pi-agent-runtime bumped to 1.59.142
+
 ## [4.7.3](https://github.com/okou-ai/okou/compare/api-v4.7.2...api-v4.7.3) (2027-01-01)
 
 

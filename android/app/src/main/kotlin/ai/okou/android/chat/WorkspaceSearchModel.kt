@@ -19,12 +19,11 @@ import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.markContentReadStart
 import ai.okou.android.remotedevices.ComputerCatalogItem
+import ai.okou.android.remotedevices.ComputersCatalogSections
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
 import ai.okou.android.remotedevices.RemoteDeviceHostPresence
 import ai.okou.android.remotedevices.RemoteDeviceItem
 import ai.okou.android.remotedevices.RemoteDeviceReadFailure
-import ai.okou.android.remotedevices.computersCatalogSections
-import ai.okou.android.state.ComputersDirectoryScope
 import ai.okou.android.state.WorkflowScope
 import ai.okou.android.workflows.WorkflowCatalogItem
 import ai.okou.android.workflows.WorkflowReadFailure
@@ -167,15 +166,14 @@ internal data class SearchComputerHit(
 }
 
 internal fun RemoteDeviceDirectoryUiState.searchCatalog(
-    keyword: String,
+    sections: ComputersCatalogSections?,
 ): SearchRead<SearchComputerHit> {
-    val sections =
-        computersCatalogSections(this, ComputersDirectoryScope.All, keyword)
-            ?: return when {
-                directoryRefreshing || directoryFailure == null -> SearchRead.Loading
-                directoryFailure == RemoteDeviceReadFailure.Unavailable -> SearchRead.AccessLost
-                else -> SearchRead.Failed
-            }
+    if (sections == null)
+        return when {
+            directoryRefreshing || directoryFailure == null -> SearchRead.Loading
+            directoryFailure == RemoteDeviceReadFailure.Unavailable -> SearchRead.AccessLost
+            else -> SearchRead.Failed
+        }
     val matches =
         (sections.mine + sections.shared).map { device ->
             SearchComputerHit(

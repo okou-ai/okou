@@ -57,7 +57,7 @@ pub(super) async fn write_prefixed_chunked(
 }
 
 // Serde also accepts {"commit": null} for a unit enum variant. Only the
-// literal JSON string authorizes publication in okou-tree/1.
+// literal JSON string authorizes publication in okou-transfer/1.
 pub const COMMIT: &str = "commit";
 pub const COMMITTED: &str = "committed";
 
@@ -136,6 +136,36 @@ pub(super) async fn copy(
 }
 
 const PROBE_SAMPLE: usize = 16 * 1024;
+const INCOMPRESSIBLE_STREAK_TRIGGER: u8 = 3;
+const INCOMPRESSIBLE_SKIP_CHUNKS: u8 = 15;
+
+#[derive(Default, Clone, Copy)]
+struct ProbeBackoff {
+    raw_streak: u8,
+    skip_remaining: u8,
+}
+
+impl ProbeBackoff {
+    fn should_probe(&mut self) -> bool {
+        if self.skip_remaining > 0 {
+            self.skip_remaining -= 1;
+            return false;
+        }
+        true
+    }
+
+    fn record(&mut self, compressed: bool) {
+        if compressed {
+            self.raw_streak = 0;
+            self.skip_remaining = 0;
+        } else {
+            self.raw_streak = self.raw_streak.saturating_add(1);
+            if self.raw_streak >= INCOMPRESSIBLE_STREAK_TRIGGER {
+                self.skip_remaining = INCOMPRESSIBLE_SKIP_CHUNKS;
+            }
+        }
+    }
+}
 
 enum PreparedChunk {
     Raw,
@@ -155,6 +185,7 @@ pub async fn send_chunks(
     let mut probe = Vec::with_capacity(PROBE_SAMPLE);
     let mut first_buf = Vec::new();
     let mut encoder = zstd::bulk::Compressor::new(1)?;
+    let mut backoff = ProbeBackoff::default();
     let mut payload = 0u64;
     let mut outgoing_len = 0usize;
     let mut outgoing_logical = 0u64;
@@ -184,12 +215,15 @@ pub async fn send_chunks(
                 &mut probe,
                 &mut compressed,
                 len,
+                &mut backoff,
             )?;
-            Ok::<_, io::Error>((file, encoder, raw, probe, compressed, prepared))
+            Ok::<_, io::Error>((file, encoder, raw, probe, compressed, backoff, prepared))
         });
         let prepared;
-        (outgoing, (file, encoder, raw, probe, compressed, prepared)) =
-            tokio::try_join!(write, async { prepare.await.map_err(io::Error::other)? })?;
+        (
+            outgoing,
+            (file, encoder, raw, probe, compressed, backoff, prepared),
+        ) = tokio::try_join!(write, async { prepare.await.map_err(io::Error::other)? })?;
         match prepared {
             PreparedChunk::Raw => {
                 std::mem::swap(&mut outgoing, &mut raw);
@@ -233,6 +267,7 @@ fn prepare_chunk(
     probe: &mut Vec<u8>,
     compressed: &mut Vec<u8>,
     len: usize,
+    backoff: &mut ProbeBackoff,
 ) -> io::Result<PreparedChunk> {
     if raw.len() < len {
         raw.resize(CHUNK, 0);
@@ -244,18 +279,24 @@ fn prepare_chunk(
     if !block::packed(len as u64) {
         return Ok(PreparedChunk::Raw);
     }
+    if !backoff.should_probe() {
+        return Ok(PreparedChunk::Raw);
+    }
     if len < PROBE_SAMPLE {
         probe.clear();
         if compress_chunk(encoder, data, probe)? {
             compressed.clear();
             compressed.extend_from_slice(probe);
+            backoff.record(true);
             return Ok(PreparedChunk::Compressed(compressed.len()));
         }
+        backoff.record(false);
         return Ok(PreparedChunk::Raw);
     }
     if let Some(sample) = data.get(..PROBE_SAMPLE) {
         probe.clear();
         if !compress_chunk(encoder, sample, probe)? {
+            backoff.record(false);
             return Ok(PreparedChunk::Raw);
         }
     }
@@ -264,8 +305,10 @@ fn prepare_chunk(
         compressed.reserve_exact(CHUNK);
     }
     if compress_chunk(encoder, data, compressed)? {
+        backoff.record(true);
         Ok(PreparedChunk::Compressed(compressed.len()))
     } else {
+        backoff.record(false);
         Ok(PreparedChunk::Raw)
     }
 }

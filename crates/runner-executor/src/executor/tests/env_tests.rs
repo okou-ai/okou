@@ -92,12 +92,53 @@ fn pi_context_for_test() -> ExecutionContext {
 }
 
 #[test]
+fn grok_requires_the_platform_selection_and_forwards_tool_policy() {
+    let mut context = context_with_env(HashMap::from([(
+        "OKOU_GROK_MODEL".into(),
+        "untrusted".into(),
+    )]));
+    context.cli_agent_type = "grok".into();
+    assert!(
+        validate_context_for_test(&context)
+            .unwrap_err()
+            .contains("OKOU_GROK_MODEL")
+    );
+    context
+        .platform_environment
+        .insert("OKOU_GROK_MODEL".into(), "grok-4.7".into());
+    assert!(
+        validate_context_for_test(&context)
+            .unwrap_err()
+            .contains("OKOU_GROK_VERSION")
+    );
+    context
+        .platform_environment
+        .insert("OKOU_GROK_VERSION".into(), "1.0.122".into());
+    context.disallowed_tools = Some(vec!["Edit".into(), "CronCreate".into()]);
+    validate_context_for_test(&context).unwrap();
+    assert_eq!(build_user_env_json(&context)["OKOU_GROK_MODEL"], "grok-4.7");
+    assert_eq!(
+        build_run_payload_for_run(&context)
+            .unwrap()
+            .disallowed_tools,
+        "Edit,CronCreate"
+    );
+    context.local_resume_session_id = Some(uuid::Uuid::new_v4().to_string());
+    assert!(
+        validate_context_for_test(&context)
+            .unwrap_err()
+            .contains("restore")
+    );
+}
+
+#[test]
 fn effective_cli_framework_matches_guest_agent_fallback_semantics() {
     for (value, framework) in [
         ("claude-code", EffectiveCliFramework::ClaudeCode),
         ("codex", EffectiveCliFramework::Codex),
         ("pi", EffectiveCliFramework::Pi),
         ("antigravity", EffectiveCliFramework::Antigravity),
+        ("grok", EffectiveCliFramework::Grok),
     ] {
         assert_eq!(normalized_cli_agent_type(value), value);
         assert_eq!(effective_cli_framework(value), framework);

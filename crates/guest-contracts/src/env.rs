@@ -99,6 +99,8 @@ pub enum CliFramework {
     Pi,
     /// Google Antigravity CLI.
     Antigravity,
+    /// xAI Grok Build.
+    Grok,
 }
 
 impl CliFramework {
@@ -110,6 +112,7 @@ impl CliFramework {
             Self::Codex => "codex",
             Self::Pi => "pi",
             Self::Antigravity => "antigravity",
+            Self::Grok => "grok",
         }
     }
 }
@@ -151,6 +154,11 @@ impl<'a> CliAgentTypeSelection<'a> {
             },
             "antigravity" => Self {
                 framework: CliFramework::Antigravity,
+                normalized_cli_agent_type: value,
+                unknown: false,
+            },
+            "grok" => Self {
+                framework: CliFramework::Grok,
                 normalized_cli_agent_type: value,
                 unknown: false,
             },

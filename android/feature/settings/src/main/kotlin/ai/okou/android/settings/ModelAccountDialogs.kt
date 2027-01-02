@@ -38,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -195,7 +196,7 @@ internal fun ModelAccountDialogs(
 ) {
     val access = model.accountAccess
     when (current) {
-        is AccountPrompt.Link -> LinkAccountSheet(current, access)
+        is AccountPrompt.Link -> key(current.attempt) { LinkAccountSheet(current, access) }
         is AccountPrompt.Reset -> {
             val account =
                 state.accounts.value?.find { it.matchesReviewedAccount(current.account) } ?: return
@@ -260,7 +261,7 @@ private fun AccountError(message: String) {
 }
 
 @Composable
-private fun LinkAccountSheet(link: AccountPrompt.Link, access: ModelAccountAccess) {
+internal fun LinkAccountSheet(link: AccountPrompt.Link, access: ModelAccountAccess) {
     val provider = stringResource(link.provider.title)
     val title =
         stringResource(
@@ -270,6 +271,7 @@ private fun LinkAccountSheet(link: AccountPrompt.Link, access: ModelAccountAcces
         )
     val session = link.session
     val submitting = link.phase == LinkPhase.Submitting
+    val dismiss = { access.dismissLink(link) }
     val failureMessage =
         when (link.phase) {
             LinkPhase.Expired -> R.string.settings_account_expired
@@ -288,7 +290,7 @@ private fun LinkAccountSheet(link: AccountPrompt.Link, access: ModelAccountAcces
     val checking = stringResource(UiR.string.chat_project_checking)
     SettingsSheet(
         title = title,
-        onDismiss = access::dismiss,
+        onDismiss = dismiss,
         pinActions = true,
         secure = true,
         animateSize = true,
@@ -298,7 +300,7 @@ private fun LinkAccountSheet(link: AccountPrompt.Link, access: ModelAccountAcces
         actions = {
             OkouFormActions(
                 cancelLabel = stringResource(UiR.string.settings_cancel),
-                cancel = access::dismiss,
+                cancel = dismiss,
                 cancelEnabled = !submitting,
                 confirmLabel =
                     when {
@@ -310,9 +312,9 @@ private fun LinkAccountSheet(link: AccountPrompt.Link, access: ModelAccountAcces
                     },
                 confirm = {
                     when {
-                        restart -> access.restart()
+                        restart -> access.restart(link)
                         device -> openBrowser?.invoke()
-                        else -> access.submit(field.text.toString())
+                        else -> access.submit(link, field.text.toString())
                     }
                 },
                 confirmLayoutLabels =
@@ -380,12 +382,11 @@ private fun LinkAccountSheet(link: AccountPrompt.Link, access: ModelAccountAcces
                         ),
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    // Claude uses the same 400 response for malformed input and a spent grant.
-                    val canRestart = !google && invalid
+                    val canRestart = link.canRestart
                     val startAgain = stringResource(R.string.settings_account_restart)
                     OkouActionButton(
                         if (canRestart) startAgain else open,
-                        { if (canRestart) access.restart() else openBrowser?.invoke() },
+                        { if (canRestart) access.restart(link) else openBrowser?.invoke() },
                         Modifier.fillMaxWidth(),
                         enabled = !submitting,
                         treatment = OkouActionTreatment.Outline,

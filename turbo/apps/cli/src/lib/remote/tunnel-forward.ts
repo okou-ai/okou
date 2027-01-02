@@ -6,7 +6,7 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function bridge(
+function bridge(
   socket: Socket,
   stream: NodeTunnelStream,
   log: (message: string) => void,
@@ -17,7 +17,7 @@ export function bridge(
     // Keep the socket open after its read side ends (half-close).
     for await (const chunk of socket.iterator({ destroyOnReturn: false })) {
       await writer.write(
-        typeof chunk === "string" ? Buffer.from(chunk) : Buffer.from(chunk),
+        typeof chunk === "string" ? Buffer.from(chunk) : chunk,
       );
     }
     await writer.close();

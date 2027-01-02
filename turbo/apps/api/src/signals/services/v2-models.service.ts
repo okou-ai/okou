@@ -158,7 +158,11 @@ export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
   const member$ = memberModelRouteContext(identity$);
 
   return command(
-    async ({ get, set }, signal: AbortSignal): Promise<V2ModelsResponse> => {
+    async (
+      { get, set },
+      fullProviderSet: boolean,
+      signal: AbortSignal,
+    ): Promise<V2ModelsResponse> => {
       const params = get(identity$);
       const catalog = await get(modelCatalog$);
       signal.throwIfAborted();
@@ -184,16 +188,16 @@ export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
         providerClis: SUBSCRIPTION_CLIS,
       };
 
-      // A new Runner can ship before installed clients understand its provider.
-      const published = member.subscriptions.filter((subscription) => {
+      const eligible = member.subscriptions.filter((subscription) => {
         return (
           isRuntimeModelProviderType(subscription.type) &&
-          publishedV2ModelProviderSchema.safeParse(
-            subscriptionTypeToV2ModelProvider(subscription.type),
-          ).success
+          (fullProviderSet ||
+            publishedV2ModelProviderSchema.safeParse(
+              subscriptionTypeToV2ModelProvider(subscription.type),
+            ).success)
         );
       });
-      if (published.length === 0) {
+      if (eligible.length === 0) {
         return {
           ...payload,
           models: [auto],
@@ -203,7 +207,7 @@ export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
       const capabilities = await set(loadOrgPlanCapabilities$, params.orgId);
       signal.throwIfAborted();
 
-      const subscriptionModels = buildSubscriptionV2Models(published, {
+      const subscriptionModels = buildSubscriptionV2Models(eligible, {
         catalog,
         personalPlanRestricted: capabilities?.status !== "active",
       });

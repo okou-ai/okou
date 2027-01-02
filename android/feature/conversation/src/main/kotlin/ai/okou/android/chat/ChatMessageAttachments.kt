@@ -128,7 +128,7 @@ fun ChatMessageAttachments(
                 }
             if (run.first < run.last) {
                 val count = run.count()
-                val label = pluralStringResource(R.plurals.result_images, count, count)
+                val label = pluralStringResource(MediaR.plurals.result_images, count, count)
                 OkouImageStack(
                     count,
                     Modifier.testTag("chat-attachment-stack").then(action).semantics {
@@ -304,7 +304,7 @@ private fun AttachmentTile(
         when (picture.state) {
             is OkouPreviewState.Placeholder if picture.failed ->
                 stringResource(MediaR.string.artifact_image_load_failed)
-            OkouPreviewState.Loading -> stringResource(R.string.result_loading_preview)
+            OkouPreviewState.Loading -> stringResource(MediaR.string.result_loading_preview)
             is OkouPreviewState.Placeholder -> stringResource(R.string.result_download_preview)
             is OkouPreviewState.Image ->
                 if (picture.isAnimated) stringResource(MediaR.string.artifact_image_animated_state)

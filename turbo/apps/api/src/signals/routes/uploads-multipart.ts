@@ -1,4 +1,3 @@
-import { bestEffort } from "../utils";
 import { command } from "ccstate";
 import { registerLegacyArtifactFile$ } from "../services/artifact-delivery.service";
 import { completePrivateArtifact$ } from "../services/private-artifact-storage.service";
@@ -95,15 +94,7 @@ const completeMultipartInner$ = command(
       );
       signal.throwIfAborted();
       if (createdArtifactId) {
-        await bestEffort(
-          set(
-            setArtifactUploadLog$,
-            auth,
-            createdArtifactId,
-            completed,
-            signal,
-          ),
-        );
+        set(setArtifactUploadLog$, auth, createdArtifactId, completed);
       }
     } else {
       await set(

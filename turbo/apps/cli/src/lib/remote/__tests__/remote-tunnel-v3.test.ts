@@ -216,6 +216,24 @@ describe("CLI Tunnel v3 native QUIC", () => {
       await daemonKey(DEVICE_ID, "control"),
     );
     const features: string[] = [];
+    const cancelled: number[] = [];
+    const released: number[] = [];
+    let activeDirect = 0;
+    const reserveDirectStream = vi.fn((target: string) => {
+      expect(target).toBe("svc:fs");
+      activeDirect += 1;
+      const idx = activeDirect;
+      return {
+        socketPath: "/tmp/mock-streams.sock",
+        openHeader: { target: "svc:control", operation: "fs" },
+        cancel(id: number) {
+          cancelled.push(id);
+        },
+        release() {
+          released.push(idx);
+        },
+      };
+    });
     const session = makeFakeSession(["svc:control"]);
     const expiry = session.welcome.ticketExp;
     const grants = transferTickets(expiry);
@@ -226,44 +244,25 @@ describe("CLI Tunnel v3 native QUIC", () => {
       dialV3: vi.fn<IrohV3Dial>().mockResolvedValue({
         ...session,
         welcome: { ...session.welcome, fsFeatures: features },
+        reserveDirectStream,
       }),
     });
     const daemon = await serveRemoteDaemon(DEVICE_ID, tunnel, "fs");
     onTestFinished(daemon.close);
     async function connect(protocol: string) {
       const client = createConnection(daemon.socketPath);
-      client.write(JSON.stringify({ type: "tree", protocol }) + "\n");
+      client.write(JSON.stringify({ type: "transfer", protocol }) + "\n");
       const [line] = await once(client, "data");
       return { client, reply: JSON.parse(String(line)) as unknown };
     }
-    const protocol = "okou-tree/1";
+    const protocol = "okou-transfer/1";
     for (const version of ["old", protocol]) {
       const { client, reply } = await connect(version);
       client.destroy();
       expect(reply).toMatchObject({ ok: false });
     }
-    expect(session.openStream).not.toHaveBeenCalled();
-    features.push("tree");
-    const received: string[] = [];
-    vi.mocked(session.openStream).mockImplementation(
-      async (target, options) => {
-        expect(target).toBe("svc:fs");
-        const channel = new TransformStream<Uint8Array, Uint8Array>({
-          transform(chunk, controller) {
-            received.push(Buffer.from(chunk).toString());
-            controller.enqueue(chunk);
-          },
-          flush() {
-            expect(options?.signal?.aborted).toBe(false);
-          },
-        });
-        return {
-          readable: channel.readable,
-          writable: channel.writable,
-          reset: vi.fn(),
-        };
-      },
-    );
+    expect(reserveDirectStream).not.toHaveBeenCalled();
+    features.push("transfer");
     const deadline = expiry * 1000;
     using clock = vi.spyOn(Date, "now").mockReturnValue(deadline - 500);
     const first = await connect(protocol);
@@ -275,20 +274,30 @@ describe("CLI Tunnel v3 native QUIC", () => {
       ok: false,
       error: "Tunnel ticket expired",
     });
-    for (const [message, { client, reply }] of Object.entries({
-      first,
-      second,
-    })) {
-      expect(reply).toEqual({ ok: true, protocol, threadTitle: "Copy" });
-      client.end(message);
-      let output = "";
-      for await (const chunk of client) output += String(chunk);
-      expect(output).toBe(message);
+    for (const { reply } of [first, second]) {
+      expect(reply).toEqual({
+        ok: true,
+        protocol,
+        streamSocket: "/tmp/mock-streams.sock",
+        openHeader: { target: "svc:control", operation: "fs" },
+        threadTitle: "Copy",
+      });
     }
-    expect(received).toEqual(["first", "second"]);
+    // First transfer completes cleanly (stream_id = 11, marker = 1) -> no cancel.
+    const doneFrame = Buffer.alloc(5);
+    doneFrame.writeUInt32BE(11, 0);
+    doneFrame[4] = 1;
+    first.client.end(doneFrame);
+    // Second transfer drops after registering stream_id = 22 without 0x01 -> cancelled.
+    const abortedFrame = Buffer.alloc(4);
+    abortedFrame.writeUInt32BE(22, 0);
+    second.client.end(abortedFrame);
+
     await session.closed;
+    expect(cancelled).toEqual([22]);
+    expect(released).toHaveLength(2);
     expect(grants).toHaveLength(1);
-    expect(session.openStream).toHaveBeenCalledTimes(2);
+    expect(reserveDirectStream).toHaveBeenCalledTimes(2);
   });
 
   it("stops renewing when the node confirms the same temporary access deadline", async ({

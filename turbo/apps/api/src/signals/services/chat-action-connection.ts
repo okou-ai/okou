@@ -7,6 +7,7 @@ import { connectors } from "@okouai/db/runtime/connector";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { chatActionSchema } from "@okouai/api-contracts/contracts/chat-actions";
 import { writeDb$ } from "../external/db";
+import { publishChatActionResolvedSafely$ } from "../external/realtime";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { nowDate } from "../../lib/time";
 import { decisionWrite$, type ActionOwner } from "./chat-action-continuation";
@@ -21,7 +22,7 @@ export const completeConnectionAction$ = command(
     signal: AbortSignal,
   ) => {
     const db = set(writeDb$);
-    await db
+    const completed = await db
       .update(actions)
       .set({
         outcome: "completed",
@@ -56,8 +57,15 @@ export const completeConnectionAction$ = command(
           isNull(actions.outcome),
           gt(actions.expiresAt, nowDate()),
         ),
-      );
+      )
+      .returning({ id: actions.id });
     signal.throwIfAborted();
+    for (const item of completed) {
+      await set(publishChatActionResolvedSafely$, receipt, {
+        actionId: item.id,
+        status: "completed",
+      });
+    }
     const [row] = await db
       .select()
       .from(actions)
@@ -103,8 +111,15 @@ export const completeConnectionAction$ = command(
       ),
     );
     signal.throwIfAborted();
-    if (saved && row.chatThreadId && row.resumeOn === "approved") {
-      await set(dispatchChatAction$, row.orgId, row.chatThreadId, signal);
+    if (saved) {
+      await set(publishChatActionResolvedSafely$, row, {
+        actionId: row.id,
+        status: "approved",
+      });
+      signal.throwIfAborted();
+      if (row.chatThreadId && row.resumeOn === "approved") {
+        await set(dispatchChatAction$, row.orgId, row.chatThreadId, signal);
+      }
     }
   },
 );

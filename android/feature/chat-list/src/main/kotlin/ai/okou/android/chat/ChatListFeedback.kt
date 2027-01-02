@@ -8,7 +8,6 @@ import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.PaneFeedbackRetry
 import ai.okou.android.UndoSnackbarTime
-import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.chatlist.R
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackVisuals
@@ -190,10 +189,6 @@ fun ChatListFeedbackEffects(
             edits.failures.forEach { chats.dismissConversationModelFailure(id, it) }
         }
     }
-    val batchFailures = list.markAllReadFailures
-    LaunchedEffect(chats, showChatList, batchFailures) {
-        if (!showChatList) batchFailures.forEach(chats::dismissMarkAllReadFailure)
-    }
 }
 
 fun chatConversationRowFailureError(
@@ -270,45 +265,23 @@ fun chatWorkflowRowFailureError(
 @Composable
 fun ChatListPaneFeedback(
     chats: ChatListModel,
-    list: ChatListUiState,
+    presentation: ChatListPresentation,
     listSnackbar: SnackbarHostState,
-    showChatList: Boolean,
-    visibleConversationId: String?,
-    visibleWorkflowId: String?,
     openRenameId: String?,
     listNavigationError: FeedbackReceipt<String>?,
     dismissListNavigationError: (FeedbackReceipt<String>) -> Unit,
     onFocusedListUndo: (String) -> Unit,
 ) {
-    val deleteFeedback = if (showChatList) list.projectList.deleteFeedback else emptyList()
+    val list = presentation.state
     val paneFailures = list.paneRowFailures(openRenameId)
     val rowError = paneFailures.firstOrNull {
-        it.feedbackConversationId == null &&
-            it.feedbackWorkflowId == null &&
-            it.isVisibleInPane(showChatList, visibleConversationId, visibleWorkflowId)
+        it.feedbackConversationId == null && it.feedbackWorkflowId == null && !it.feedbackInSearch
     }
-    val projectError = deleteFeedback.firstOrNull()
-    val batchError = list.markAllReadFailures.firstOrNull()?.takeIf { showChatList }
-    val refreshError =
-        if (showChatList) {
-            val hasUsableContent =
-                list.hasUsableList && !list.needsProjectsToConfirmEmptyInbox(list.acceptedNewChats)
-            listOfNotNull(
-                    list.listRefreshFailureOrder
-                        ?.takeIf { hasUsableContent }
-                        ?.let { it to UiR.string.chat_sync_failed },
-                    list.indicatorsRefreshFailureOrder
-                        ?.takeIf { hasUsableContent }
-                        ?.let { it to R.string.chat_refresh_failed },
-                    list.projectList.refreshFailureOrder
-                        ?.takeIf { hasUsableContent || list.projectsSource != null }
-                        ?.let { it to R.string.chat_metadata_unavailable },
-                )
-                .minByOrNull { it.first }
-        } else null
-    val listUndo = list.rowUndo?.takeIf { showChatList }
+    val projectError = list.projectList.deleteFeedback.firstOrNull()
+    val projectRetryOrder = (presentation.load as? ChatListLoad.Ready)?.projectRetryOrder
+
     PaneFeedback(
-        snackbar = listSnackbar.takeIf { showChatList },
+        snackbar = listSnackbar,
         errors =
             listOf(
                 listNavigationError?.let { error ->
@@ -324,48 +297,57 @@ fun ChatListPaneFeedback(
                         ProjectDeleteSnackbar(chats, error, listSnackbar)
                     }
                 },
-                batchError?.let { error ->
-                    PaneFeedbackError(error.feedbackOrder) {
-                        PaneFeedbackFailure(
-                            listSnackbar,
-                            error,
-                            stringResource(R.string.chat_mark_all_read_failed),
-                        ) {
-                            chats.dismissMarkAllReadFailure(error)
+                // Mark all as read can run before the list has loaded.
+                list.markAllReadFeedback?.let { error ->
+                    PaneFeedbackError(error.order) {
+                        when (error) {
+                            is MarkAllRead.WriteFailed ->
+                                PaneFeedbackFailure(
+                                    listSnackbar,
+                                    error,
+                                    stringResource(R.string.chat_mark_all_read_failed),
+                                ) {
+                                    chats.dismissMarkAllReadFeedback(error)
+                                }
+                            is MarkAllRead.Retry ->
+                                PaneFeedbackRetry(
+                                    listSnackbar,
+                                    error,
+                                    stringResource(R.string.chat_refresh_failed),
+                                    retry = { chats.retryUnreadConfirmation(error) },
+                                    onDismissed = { chats.dismissMarkAllReadFeedback(error) },
+                                )
                         }
                     }
                 },
-                refreshError?.let { (order, messageId) ->
+                projectRetryOrder?.let { order ->
                     PaneFeedbackError(order) {
                         PaneFeedbackRetry(
                             listSnackbar,
                             order,
-                            stringResource(messageId),
-                            retry = chats::retryListReads,
-                        ) {
-                            chats.dismissListRefreshFailure(order)
+                            stringResource(R.string.chat_metadata_unavailable),
+                            retry = chats::refreshMetadata,
+                            onDismissed = { chats.dismissListRefreshFailure(order) },
+                        )
+                    }
+                },
+                list.projectList.organizationFailure?.let { order ->
+                    PaneFeedbackError(order) {
+                        val message = stringResource(R.string.chat_project_organization_failed)
+                        LaunchedEffect(chats, listSnackbar, order, message) {
+                            try {
+                                listSnackbar.showFeedbackFailure(message)
+                            } finally {
+                                chats.dismissListRefreshFailure(order)
+                            }
                         }
                     }
                 },
-                list.projectList.organizationFailure
-                    ?.takeIf { showChatList }
-                    ?.let { order ->
-                        PaneFeedbackError(order) {
-                            val message = stringResource(R.string.chat_project_organization_failed)
-                            LaunchedEffect(chats, listSnackbar, order, message) {
-                                try {
-                                    listSnackbar.showFeedbackFailure(message)
-                                } finally {
-                                    chats.dismissListRefreshFailure(order)
-                                }
-                            }
-                        }
-                    },
             ),
         undo =
             rememberChatUndoFeedback(
                 chats,
-                listUndo,
+                list.rowUndo,
                 list,
                 listSnackbar,
                 onFocusedUndo = onFocusedListUndo,

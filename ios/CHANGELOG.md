@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.160.0](https://github.com/okou-ai/okou/compare/ios-v0.159.0...ios-v0.160.0) (2027-01-02)
+
+
+### Features
+
+* expire old approvals and add mac desktop approval popup ([#62172](https://github.com/okou-ai/okou/issues/62172)) ([9576dd4](https://github.com/okou-ai/okou/commit/9576dd498acd79d00634582207daa0024def2ac3))
+
+
+### Bug Fixes
+
+* **ui:** keep inline reference chips within line height across composer and user messages ([#62200](https://github.com/okou-ai/okou/issues/62200)) ([39406d5](https://github.com/okou-ai/okou/commit/39406d5d4b67596865666d54838cb8be8b3257c0))
+
+## [0.159.0](https://github.com/okou-ai/okou/compare/ios-v0.158.1...ios-v0.159.0) (2027-01-02)
+
+
+### Features
+
+* **app:** redraw the product illustrations as one set ([#62186](https://github.com/okou-ai/okou/issues/62186)) ([f5fc950](https://github.com/okou-ai/okou/commit/f5fc9506e15a8c17c9fe2986bd4be3b9abfbbd31))
+* **ios:** support personal grok subscriptions and chat models ([#62170](https://github.com/okou-ai/okou/issues/62170)) ([558dd10](https://github.com/okou-ai/okou/commit/558dd1069a42dfca90e74e860c477b0ec679cc93))
+* **markdown:** render rich inline captions in image_list blocks ([#62147](https://github.com/okou-ai/okou/issues/62147)) ([e1785f5](https://github.com/okou-ai/okou/commit/e1785f5a2e99013ef258f34fd0395318e55596f4))
+
+
+### Bug Fixes
+
+* **ios:** keep voice message durations across chat handoff and cell reuse ([#62161](https://github.com/okou-ai/okou/issues/62161)) ([478c54b](https://github.com/okou-ai/okou/commit/478c54bdc7ffc8344cce0ce2442e0fabc3c62550))
+* **mobile:** keep computer and connector cards stable during refresh ([#62067](https://github.com/okou-ai/okou/issues/62067)) ([68773db](https://github.com/okou-ai/okou/commit/68773dbcd2e67a9b59fc146789b94f15bd94a473))
+
+
+### Refactoring
+
+* remove expired deployment compatibility ([#62155](https://github.com/okou-ai/okou/issues/62155)) ([050282e](https://github.com/okou-ai/okou/commit/050282eb6fb7ba92d19276efb9fb6c40ef13f35b))
+
 ## [0.158.1](https://github.com/okou-ai/okou/compare/ios-v0.158.0...ios-v0.158.1) (2027-01-01)
 
 

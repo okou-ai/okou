@@ -20,7 +20,7 @@ test("an unavailable browser request cannot grant access", async () => {
     });
   });
   await setupPage({ context, path });
-  await screen.findByText("Unable to load this request.");
+  await screen.findByText("Expired");
   expect(screen.queryByText("Allow")).toBeNull();
 });
 

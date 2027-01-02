@@ -14,6 +14,10 @@
     <string name="chat_resources_origin">来源</string>
     <string name="chat_resources_workflows">曾触发的工作流</string>
     <string name="artifact_scope_document_media">文档媒体</string>
+    <string name="inline_image_no_thumbnail">无缩略图</string>
+    <string name="inline_image_view_original">查看原图</string>
+    <string name="inline_image_open_link">打开链接</string>
+    <string name="inline_media_thumbnails">媒体缩略图，现为第 %1$d 项，共 %2$d 项</string>
     <string name="artifact_type_filter">筛选成果</string>
     <string name="artifact_favorites">已收藏</string>
     <string name="artifact_favorite">收藏</string>

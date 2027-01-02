@@ -548,7 +548,11 @@ pub(super) struct WriteDirectory {
     pub handle: fs::File,
     dev: u64,
     ino: u64,
+    dir_mode: rustix::fs::RawMode,
+    dir_uid: u32,
+    dir_gid: u32,
     pending_mode: Option<Mode>,
+    publish_cache: local::DirPublishCache,
 }
 
 impl WriteDirectory {
@@ -558,8 +562,19 @@ impl WriteDirectory {
             handle,
             dev: meta.st_dev as _,
             ino: meta.st_ino as _,
+            dir_mode: meta.st_mode,
+            dir_uid: meta.st_uid,
+            dir_gid: meta.st_gid,
             pending_mode,
+            publish_cache: local::DirPublishCache::default(),
         })
+    }
+
+    fn publish_cache_if_unchanged(&self, live: &Stat) -> Option<&local::DirPublishCache> {
+        (live.st_mode == self.dir_mode
+            && live.st_uid == self.dir_uid
+            && live.st_gid == self.dir_gid)
+            .then_some(&self.publish_cache)
     }
 
     pub fn pin(path: &Path) -> Result<Arc<Self>> {
@@ -587,7 +602,11 @@ impl WriteDirectory {
             handle,
             dev: meta.st_dev as _,
             ino: meta.st_ino as _,
+            dir_mode: meta.st_mode,
+            dir_uid: meta.st_uid,
+            dir_gid: meta.st_gid,
             pending_mode: None,
+            publish_cache: local::DirPublishCache::default(),
         };
         Ok(Some((wd, meta)))
     }
@@ -740,18 +759,18 @@ impl StagedFile {
         Ok(version)
     }
 
-    fn publish_tree(
+    fn publish_transfer(
         mut self,
         file: &fs::File,
         target: &Path,
-        existing: Option<&local::FileVersion>,
+        existing: Option<(&Stat, bool)>,
         attributes: FileAttributes,
         creation_mask: Option<Mode>,
         cancelled: &CancellationToken,
     ) -> Result<()> {
         file.set_modified(attributes.modified)?;
         check_active(cancelled)?;
-        check_parent(target, &self.directory)?;
+        let parent_stat = check_parent(target, &self.directory)?;
         if existing.is_none() {
             if let Some(allowed) = creation_mask {
                 rustix::fs::fchmod(file, attributes.mode & allowed)?;
@@ -759,12 +778,19 @@ impl StagedFile {
                 Self::apply_creation_mode(&self.directory, file, attributes.mode)?;
             }
         }
-        local::publish_tree(
+        let dir_cache = self.directory.publish_cache_if_unchanged(&parent_stat);
+        let (existing_stat, basis_no_acl) = match existing {
+            Some((stat, no_acl)) => (Some(stat), no_acl),
+            None => (None, false),
+        };
+        local::publish_transfer(
             self.directory.handle.as_fd(),
             Path::new(&self.name),
             file,
             target,
-            existing,
+            existing_stat,
+            dir_cache,
+            basis_no_acl,
         )?;
         self.published = true;
         Ok(())
@@ -814,7 +840,7 @@ pub(super) struct FileAttributes {
     pub mode: Mode,
 }
 
-pub(super) struct HostUpload {
+struct HostUpload {
     index: Arc<WorkspaceFileIndex>,
     pages: Arc<super::DirectoryPages>,
     started_at: String,
@@ -871,7 +897,7 @@ pub(super) fn check_stat_location(current: &Stat, dev: u64, ino: u64) -> Result<
     Ok(())
 }
 
-pub(super) fn check_parent(target: &Path, directory: &WriteDirectory) -> Result<()> {
+pub(super) fn check_parent(target: &Path, directory: &WriteDirectory) -> Result<Stat> {
     let parent = target
         .parent()
         .ok_or(Error::BadRequest("Expected a parent"))?;
@@ -880,7 +906,7 @@ pub(super) fn check_parent(target: &Path, directory: &WriteDirectory) -> Result<
     if (current.st_dev as u64, current.st_ino as u64) != (directory.dev, directory.ino) {
         return Err(Error::Conflict(Conflict::DirectoryChanged));
     }
-    Ok(())
+    Ok(current)
 }
 
 pub(super) fn pin_destination(path: &Path) -> Result<fs::File> {
@@ -899,6 +925,7 @@ pub(super) struct Destination {
     pub path: PathBuf,
     pub existing: Option<Stat>,
     pub directory: Arc<WriteDirectory>,
+    pub basis_no_acl: bool,
 }
 
 impl Destination {
@@ -924,6 +951,7 @@ impl Destination {
             path,
             existing,
             directory,
+            basis_no_acl: false,
         })
     }
 
@@ -995,13 +1023,12 @@ impl Destination {
         cancelled: &CancellationToken,
     ) -> Result<()> {
         check_active(cancelled)?;
-        let existing = self.existing.as_ref().map(local::FileVersion::from);
         let (stage, mut file) = StagedFile::create(self.directory, Mode::RUSR | Mode::WUSR)?;
         std::io::Write::write_all(&mut file, data)?;
-        stage.publish_tree(
+        stage.publish_transfer(
             &file,
             &self.path,
-            existing.as_ref(),
+            self.existing.as_ref().map(|stat| (stat, self.basis_no_acl)),
             attrs,
             creation_mask,
             cancelled,
@@ -1025,7 +1052,7 @@ impl Destination {
             .path
             .file_name()
             .ok_or(Error::BadRequest("Expected a file name"))?;
-        local::update_tree_mtime(
+        local::update_transfer_mtime(
             self.directory.handle.as_fd(),
             Path::new(leaf),
             &existing,
@@ -1033,9 +1060,9 @@ impl Destination {
         )
     }
 
-    pub async fn stage(self, host: Option<HostUpload>) -> Result<Upload> {
+    pub async fn stage(self) -> Result<Upload> {
         let mode = self.mode();
-        tokio::task::spawn_blocking(move || Upload::create(self.directory, self.path, mode, host))
+        tokio::task::spawn_blocking(move || Upload::create(self.directory, self.path, mode, None))
             .await
             .map_err(io::Error::from)?
     }
@@ -1812,7 +1839,7 @@ mod tests {
         let mut stage = Destination::inspect(path.clone())
             .await
             .unwrap()
-            .stage(None)
+            .stage()
             .await
             .unwrap();
         stage.file = Some(
@@ -1861,7 +1888,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tree_single_file_finish_publishes_atomically_without_sync() {
+    async fn transfer_single_file_finish_publishes_atomically_without_sync() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("note");
         fs::write(&path, b"previous").unwrap();
@@ -1876,7 +1903,7 @@ mod tests {
         let mut upload = Destination::inspect(path.clone())
             .await
             .unwrap()
-            .stage(None)
+            .stage()
             .await
             .unwrap();
         upload.write(b"updated").await.unwrap();
@@ -1918,7 +1945,7 @@ mod tests {
     }
 
     #[test]
-    fn publish_tree_rejects_stale_version_and_preserves_existing_permissions() {
+    fn publish_transfer_rejects_stale_version_and_preserves_existing_permissions() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("note");
         fs::write(&path, b"first").unwrap();
@@ -1987,6 +2014,7 @@ mod tests {
                 path: p1.clone(),
                 existing: None,
                 directory: wd_per.clone(),
+                basis_no_acl: false,
             }
             .publish_named(b"data", FileAttributes { modified, mode }, None, &cancelled)
             .unwrap();
@@ -1996,6 +2024,7 @@ mod tests {
                 path: p2.clone(),
                 existing: None,
                 directory: wd_masked.clone(),
+                basis_no_acl: false,
             }
             .publish_named(
                 b"data",

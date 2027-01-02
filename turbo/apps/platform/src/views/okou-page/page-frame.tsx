@@ -27,9 +27,12 @@ import {
   CHAT_THREAD_PANEL_DEFAULT_SHARE,
   CHAT_THREAD_PANEL_MIN_THREAD_WIDTH,
   CHAT_THREAD_PANEL_MIN_WIDTH,
+  CHAT_THREAD_PANEL_UNIFIED_DEFAULT_SHARE,
   workspacePanelResizing$,
   workspacePanelResizeHandle,
+  workspacePanelSnapped$,
   workspacePanelWidth$,
+  type WorkspacePanelWidth,
 } from "../../signals/chat-page/workspace-panel-layout.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
@@ -46,7 +49,6 @@ import {
   storedChatListHidden$,
 } from "../../signals/okou-page/unified-chat-workspace.ts";
 import { mobileChatViewport$ } from "../../signals/okou-page/pwa-navigation.ts";
-import { Collapsible } from "@base-ui/react/collapsible";
 
 import {
   WorkspaceInset,
@@ -55,18 +57,23 @@ import {
 } from "./workspace-inset.tsx";
 import { workspaceResizing$ } from "../../signals/chat-page/workspace-resize.ts";
 
-function sidebarWidthValue(width: number | null, unified: boolean): string {
+function sidebarWidthValue(
+  width: WorkspacePanelWidth | null,
+  unified: boolean,
+): string {
   const preferred =
     width === null
       ? unified
-        ? "45.5%"
+        ? `${CHAT_THREAD_PANEL_UNIFIED_DEFAULT_SHARE * 100}%`
         : `${Math.round(CHAT_THREAD_PANEL_DEFAULT_SHARE * 100)}%`
-      : `${width}px`;
+      : width.kind === "percent"
+        ? `${width.value}%`
+        : `${width.value}px`;
   return `clamp(${CHAT_THREAD_PANEL_MIN_WIDTH}px, ${preferred}, calc(100% - ${CHAT_THREAD_PANEL_MIN_THREAD_WIDTH}px))`;
 }
 
 function panelLayout(
-  width: number | null,
+  width: WorkspacePanelWidth | null,
   resizing: boolean,
   animateEntry: boolean,
   open: boolean,
@@ -135,12 +142,13 @@ function RightResizeSeam({
   width,
   resizing,
 }: {
-  readonly width: number | null;
+  readonly width: WorkspacePanelWidth | null;
   readonly resizing: boolean;
 }) {
   const { t } = useTranslation();
   const handle = useResizeHandle(workspacePanelResizeHandle);
   const unified = useGet(desktopWorkspaceMode$);
+  const snapped = useGet(workspacePanelSnapped$);
 
   // Rendered after the panel and placed on its leading edge, so ordinary
   // paint order puts the target above both panes without a z-index. The
@@ -152,8 +160,10 @@ function RightResizeSeam({
         return $.chat.threadSidebar.resize;
       })}
       valueMin={CHAT_THREAD_PANEL_MIN_WIDTH}
-      valueNow={width}
+      valueNow={width?.kind === "px" ? width.value : null}
+      valueText={width?.kind === "percent" ? `${width.value}%` : undefined}
       resizing={resizing}
+      snapped={snapped}
       className={cn(
         "absolute inset-y-0 right-[var(--chat-thread-sidebar-width)] hidden",
         unified ? "min-[838px]:block" : "xl:block",
@@ -244,8 +254,7 @@ function Sidebar({
     );
   }
   return (
-    <Collapsible.Root
-      open={!hidden}
+    <div
       className={cn(
         "min-h-0 shrink-0",
         unified && "relative",
@@ -269,28 +278,19 @@ function Sidebar({
           )}
         />
       ) : null}
-      <Collapsible.Panel
-        render={(props, state) => {
-          return (
-            <div
-              {...props}
-              data-sidebar-layout-owner="chat-list"
-              data-sidebar-layout-resizing={resizing ? "true" : undefined}
-              data-sidebar-layout-starting={
-                state.transitionStatus === "starting" ? "" : undefined
-              }
-            />
-          );
-        }}
+      <div
+        data-sidebar-layout-owner="chat-list"
+        data-sidebar-layout-resizing={resizing ? "true" : undefined}
         inert={hidden}
+        aria-hidden={hidden || undefined}
         className={cn(
-          "flex overflow-hidden w-full md:w-[var(--chat-list-width)] md:data-[starting-style]:w-0 md:data-[ending-style]:w-0",
-          // Keep the full-width list against the moving seam. Base UI resets
-          // justify-content for a frame when reopening mid-transition.
-          titlebar && "flex-row-reverse",
+          "flex overflow-hidden w-full",
+          hidden ? "md:w-0 md:invisible" : "md:w-[var(--chat-list-width)]",
+          // Keep the full-width list anchored to the moving seam as it folds.
+          titlebar && "justify-end",
           resizing
             ? "transition-none"
-            : "motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-out",
+            : "motion-safe:transition-[width,visibility] motion-safe:duration-200 motion-safe:ease-out",
         )}
         style={
           {
@@ -303,9 +303,9 @@ function Sidebar({
         }
       >
         {children}
-      </Collapsible.Panel>
+      </div>
       <LeftResizeSeam />
-    </Collapsible.Root>
+    </div>
   );
 }
 

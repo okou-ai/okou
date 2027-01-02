@@ -24,6 +24,7 @@ import {
 } from "../../lib/setup-global-shortcut.ts";
 import { projectActionShortcutId } from "../../lib/list-shortcut-owner.ts";
 import { shortcuts$ } from "../okou-page/settings/user-preferences.ts";
+import { rootRecordingEnabled$ } from "../external/feature-switch.ts";
 
 export const hasCurrentChatLink$ = computed((get) => {
   const thread = get(currentLeftThread$);
@@ -115,6 +116,7 @@ interface ChatPageShortcutActions {
   scrollTop: () => void | Promise<void>;
   setEmoji: (emoji: string) => void | Promise<void>;
   toggleVoiceInput: () => void | Promise<void>;
+  canToggleVoiceInput: () => boolean;
   toggleThreadPin: (event: KeyboardEvent) => void | Promise<void>;
   toggleThreadArchive: (event: KeyboardEvent) => void | Promise<void>;
 }
@@ -211,6 +213,9 @@ const setupChatPageShortcutActions$ = command(
             set(thread.composer.voice.toggle$);
           }
         },
+        canToggleVoiceInput: () => {
+          return !get(rootRecordingEnabled$);
+        },
         toggleThreadPin: async (event) => {
           if (event.repeat) {
             return;
@@ -266,6 +271,7 @@ function createChatPageShortcutBindings({
   scrollTop,
   setEmoji,
   toggleVoiceInput,
+  canToggleVoiceInput,
   toggleThreadPin,
   toggleThreadArchive,
 }: ChatPageShortcutActions): GlobalShortcutBindings {
@@ -304,6 +310,7 @@ function createChatPageShortcutBindings({
     },
     voiceInput: {
       allowInEditableTarget: true,
+      shouldHandle: canToggleVoiceInput,
       run: toggleVoiceInput,
     },
     scrollTop: {

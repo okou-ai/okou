@@ -172,7 +172,8 @@ test("the batch stays unavailable if the server withdraws a scope during review"
   await user.click(card.getByText("Review"));
   const dialog = within(await screen.findByRole("dialog"));
   await user.click(dialog.getByText(/1 hour/i));
-  await card.findByText("Unable to load this request.");
+  await card.findByText("Expired");
+  expect(card.queryByText("Check status")).toBeNull();
   expect(dialog.queryByText(/1 hour/i)).toBeNull();
   expect(dialog.queryByText(/gmail · search/u)).toBeNull();
   expect(screen.queryByText(/Private catalog/u)).toBeNull();

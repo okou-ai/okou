@@ -1,5 +1,5 @@
 //! Best-effort subscription reads. The transparent host proxy replaces the
-//! placeholders and reports the response. Only AGY's routing project is read here.
+//! placeholders and reports the response. Only routing IDs are read here.
 
 use crate::env::Framework;
 use api_contracts::generated::constants::model_provider_env::placeholders;
@@ -101,9 +101,45 @@ where
             };
             agy_request(AGY_QUOTA, body)?
         }
+        Framework::Grok => {
+            // The stdio CLI sends the profile's userId on its credit request.
+            // The host determines account ownership from the Run independently.
+            let profile =
+                grok_request("https://cli-chat-proxy.grok.com/v1/user?include=coding_data_team")
+                    .body(Full::default())?;
+            let response: Map<String, Value> = serde_json::from_slice(&send(profile).await?)?;
+            let id = response
+                .get("userId")
+                .and_then(Value::as_str)
+                .filter(|id| !id.is_empty())
+                .ok_or("missing Grok user ID")?;
+            grok_request("https://cli-chat-proxy.grok.com/v1/billing?format=credits")
+                .header("x-userid", id)
+                .body(Full::default())?
+        }
     };
     send(request).await?;
     Ok(())
+}
+
+fn grok_request(url: &'static str) -> hyper::http::request::Builder {
+    Request::get(url)
+        .header("accept", "*/*")
+        .header(
+            "authorization",
+            format!("Bearer {}", placeholders::GROK_ACCESS_TOKEN),
+        )
+        .header("x-xai-token-auth", "xai-grok-cli")
+        .header("x-grok-client-version", env!("GROK_VERSION"))
+        .header("x-grok-client-mode", "stdio")
+        .header(
+            "user-agent",
+            format!(
+                "grok-shell/{} (linux; {})",
+                env!("GROK_VERSION"),
+                std::env::consts::ARCH
+            ),
+        )
 }
 
 fn codex_request(url: &'static str) -> ProbeResult<Request<Full<Bytes>>> {

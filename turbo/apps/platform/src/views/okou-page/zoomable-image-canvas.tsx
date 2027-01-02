@@ -1,9 +1,10 @@
 import type { CSSProperties, ReactNode } from "react";
 import { useGet, useLoadable, useSet } from "ccstate-react";
-import { TransformWrapper } from "react-zoom-pan-pinch";
-import { cn, ZoomableImageViewport } from "@okouai/ui";
+import { TransformComponent, TransformWrapper } from "react-zoom-pan-pinch";
+import { cn } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 import {
+  IMAGE_LIGHTBOX_MAX_ZOOM,
   IMAGE_LIGHTBOX_MIN_ZOOM,
   type ZoomableImageCanvasSignals,
 } from "../../signals/zoomable-image-canvas.ts";
@@ -86,12 +87,69 @@ type ZoomableArtifactImageCanvasProps = {
   imageTestId: string;
   /** Enlarges an image smaller than the viewport, at most by this factor. */
   maxUpscale?: number;
-  /** A dialog layout change whose committed dimensions need library alignment. */
-  expanded?: boolean;
   pendingContent?: ReactNode;
   signals: ZoomableImageCanvasSignals;
   src: string;
 };
+
+function ZoomableImageStage({
+  alt,
+  src,
+  ready,
+  imageRef,
+  imageClassName,
+  canvasTestId,
+  imageTestId,
+  onPointerDown,
+}: {
+  readonly alt: string;
+  readonly src: string;
+  readonly ready: boolean;
+  readonly imageRef: React.Ref<HTMLImageElement>;
+  readonly imageClassName?: string;
+  readonly canvasTestId: string;
+  readonly imageTestId: string;
+  readonly onPointerDown: React.PointerEventHandler<HTMLDivElement>;
+}) {
+  return (
+    <div
+      className="min-h-0 min-w-0 flex-1 cursor-grab touch-none overscroll-contain active:cursor-grabbing [container-type:size]"
+      data-testid={canvasTestId}
+      data-zoomable-image-canvas="true"
+      onPointerDown={onPointerDown}
+    >
+      <TransformComponent
+        wrapperStyle={{ height: "100%", width: "100%" }}
+        contentStyle={{
+          height: "100%",
+          width: "100%",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <img
+          key={src}
+          ref={imageRef}
+          src={src}
+          alt={alt}
+          hidden={!ready}
+          data-testid={imageTestId}
+          loading="eager"
+          decoding="async"
+          fetchPriority="high"
+          draggable={false}
+          className={cn(
+            // Override the library's unlayered image hit-testing rule.
+            // Container units refer to the untransformed viewport.
+            "pointer-events-auto! block h-auto w-auto max-h-[100cqh] max-w-[100cqw] shrink-0 select-none [-webkit-touch-callout:default]",
+            imageClassName,
+          )}
+        />
+      </TransformComponent>
+    </div>
+  );
+}
 
 export function ZoomableArtifactImageCanvas({
   alt,
@@ -103,23 +161,19 @@ export function ZoomableArtifactImageCanvas({
   imageClassName,
   imageTestId,
   maxUpscale,
-  expanded,
   pendingContent,
   signals,
   src,
 }: ZoomableArtifactImageCanvasProps) {
   const { t } = useTranslation();
   const zoom = useGet(signals.zoom$);
-  const maxZoom = useGet(signals.maxZoom$);
   const imageLoadable = useLoadable(signals.decodedImage$);
   const decodedImage =
     imageLoadable.state === "hasData" ? imageLoadable.data : null;
   const imageReady = decodedImage !== null;
   const setDisplayZoom = useSet(signals.setZoom$);
   const imageRef = useSet(signals.imageRef$);
-  const viewportRef = useSet(signals.viewportRef$);
   const initialize = useSet(signals.initialize$);
-  const syncLayout = useSet(signals.syncLayout$);
   const resetZoom = useSet(signals.reset$);
   const focusNavigationOwner = useSet(signals.focusNavigationOwner$);
 
@@ -132,7 +186,7 @@ export function ZoomableArtifactImageCanvas({
         step: IMAGE_DOUBLE_CLICK_ZOOM_STEP,
       }}
       initialScale={1}
-      maxScale={maxZoom}
+      maxScale={IMAGE_LIGHTBOX_MAX_ZOOM}
       minScale={IMAGE_LIGHTBOX_MIN_ZOOM}
       autoAlignment={{ disabled: true }}
       onInit={initialize}
@@ -154,7 +208,7 @@ export function ZoomableArtifactImageCanvas({
     >
       {({ zoomIn, zoomOut }) => {
         const controls: ZoomableImageControls = {
-          canZoomIn: zoom < maxZoom,
+          canZoomIn: zoom < IMAGE_LIGHTBOX_MAX_ZOOM,
           canZoomOut: zoom > IMAGE_LIGHTBOX_MIN_ZOOM,
           resetZoom,
           zoom,
@@ -192,20 +246,17 @@ export function ZoomableArtifactImageCanvas({
               className={cn("absolute inset-0 flex", contentClassName)}
               style={imageUpscaleStyle(decodedImage, maxUpscale)}
             >
-              <ZoomableImageViewport
+              <ZoomableImageStage
                 alt={alt}
                 src={src}
                 ready={imageReady}
-                expanded={expanded}
                 imageRef={imageRef}
-                viewportRef={viewportRef}
                 imageClassName={cn(
                   maxUpscale !== undefined && IMAGE_UPSCALE_FIT_WIDTH,
                   imageClassName,
                 )}
                 canvasTestId={canvasTestId}
                 imageTestId={imageTestId}
-                onLayoutCommit={syncLayout}
                 onPointerDown={(event) => {
                   // Panning cancels native mousedown focus. Toolbar buttons
                   // remain siblings and retain their own focus behavior.

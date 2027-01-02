@@ -445,12 +445,12 @@ class CoalescedReadTest {
 
     @Test
     fun reentrantRefreshInsideOnFinishStartsCleanFollowUpBurst() = runTest {
-        fun verify(dispatcher: TestDispatcher) {
+        suspend fun verify(dispatcher: TestDispatcher) {
             val scope = CoroutineScope(SupervisorJob() + dispatcher)
             val slot = SlotHarness(scope, onFinish = { if (finishes == 1) refresh() }) { "run-$it" }
 
             slot.refresh()
-            testScheduler.runCurrent()
+            slot.awaitIdle()
 
             slot.assertFinished(attempts = 2, finishes = 2)
             assertEquals(listOf("run-1", "run-2"), slot.results)
@@ -844,6 +844,8 @@ private class SlotHarness(
     fun refresh() = slot.refresh()
 
     fun join() = slot.join()
+
+    suspend fun awaitIdle() = slot.awaitIdle()
 
     fun pause() = slot.pause()
 

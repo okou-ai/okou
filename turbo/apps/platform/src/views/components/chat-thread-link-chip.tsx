@@ -11,7 +11,7 @@ import { Link } from "../router/link.tsx";
 // Keep the percentage constraint outside the capped chip: a percentage in its
 // max-width is ignored while a content-sized message bubble measures the title.
 export const STRUCTURED_INLINE_REFERENCE_CONTAINER_CLASS =
-  "inline-flex max-w-full align-middle";
+  "inline-flex max-w-full align-top";
 export const STRUCTURED_INLINE_REFERENCE_CLASS = inlineReferenceVariants({
   className: "min-w-0 max-w-[240px]",
 });
@@ -68,7 +68,7 @@ export function ChatThreadLinkChip({
         }
       >
         <MessageCircle
-          size={13}
+          size={12}
           className="shrink-0 text-selected-foreground"
         />
         <span className="min-w-0 truncate">{title}</span>

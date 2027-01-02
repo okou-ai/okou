@@ -38,7 +38,7 @@ export function VisualizationPreferencesChip({
   ].join(", ");
   const Icon = outputLabel ? File : ChartNoAxesCombined;
   return (
-    <span className="inline-flex min-w-0 max-w-full align-middle">
+    <span className="inline-flex min-w-0 max-w-full align-top">
       <TooltipHint
         delay={300}
         render={
@@ -49,11 +49,11 @@ export function VisualizationPreferencesChip({
             tabIndex={0}
             className={cn(
               inlineReferenceVariants(),
-              "top-0 mx-0 my-0 min-w-0 max-w-[20rem] whitespace-nowrap font-normal leading-5",
+              "top-0 mx-0 my-0 min-w-0 max-w-[20rem] whitespace-nowrap font-normal leading-none",
             )}
           >
             <Icon
-              className="size-4 shrink-0 text-selected-foreground"
+              className="size-3.5 shrink-0 text-selected-foreground"
               aria-hidden
             />
             <span className="min-w-0 truncate">

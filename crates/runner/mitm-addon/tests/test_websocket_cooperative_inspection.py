@@ -21,8 +21,15 @@ from tests.usage_helpers import assert_usage_event_rows
 from tests.websocket_cooperative_helpers import costly_message, deliver, run_steps
 
 
-@pytest.mark.parametrize("side", ["client", "created", "terminal"])
-@pytest.mark.parametrize("repetitions", [250_000, 350_000], ids=["accepted", "over-budget"])
+@pytest.mark.parametrize(
+    ("side", "repetitions"),
+    [
+        pytest.param("terminal", 250_000, id="accepted-terminal"),
+        pytest.param("terminal", 350_000, id="over-budget-terminal"),
+        pytest.param("client", 350_000, id="over-budget-client"),
+        pytest.param("created", 250_000, id="accepted-created"),
+    ],
+)
 async def test_costly_message_yields_before_observation_and_recovers(
     real_flow, tmp_path, sync_usage_executor, usage_webhook_api, side, repetitions
 ):

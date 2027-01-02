@@ -103,6 +103,17 @@ pub(super) fn validate_execution_context_before_sandbox_with_host_env(
     sandbox_id: &str,
     host_env: &HostEnv,
 ) -> Result<PreparedRunPayload, String> {
+    if context.cli_agent_type == "grok" {
+        for key in ["OKOU_GROK_MODEL", "OKOU_GROK_VERSION"] {
+            if context
+                .platform_environment
+                .get(key)
+                .is_none_or(|value| value.trim().is_empty())
+            {
+                return Err(format!("Missing {key} for Grok"));
+            }
+        }
+    }
     validate_resume_session_id(context)?;
     validate_model_provider_env_placeholders(context)?;
     validate_pi_execution_context(context)?;
@@ -492,6 +503,7 @@ pub fn validate_resume_session_id(context: &ExecutionContext) -> Result<(), Stri
                 Err("invalid session_id".to_string())
             }
         }
+        EffectiveCliFramework::Grok => Err("Grok session restore is not supported".into()),
         EffectiveCliFramework::Antigravity => {
             if is_valid_cli_agent_session_id(session_id) {
                 Ok(())
@@ -775,7 +787,9 @@ pub(super) fn build_env_json_with_host_env(
     match effective_cli_framework(&context.cli_agent_type) {
         EffectiveCliFramework::ClaudeCode => insert_claude_code_env(&mut env, context, host_env),
         EffectiveCliFramework::Codex => insert_codex_env(&mut env, context, host_env),
-        EffectiveCliFramework::Pi | EffectiveCliFramework::Antigravity => {}
+        EffectiveCliFramework::Pi
+        | EffectiveCliFramework::Antigravity
+        | EffectiveCliFramework::Grok => {}
     }
 
     Ok(env)
@@ -803,10 +817,12 @@ pub(super) fn prepare_run_payload_for_run(
         validate_codex_runtime_config_field(config).map_err(RunnerError::Internal)?;
     }
 
-    // The guest maps these Claude tool names onto Antigravity's native tools.
+    // Each ACP agent maps the shared deny list to its native tools.
     let disallowed_tools = if matches!(
         effective_cli_framework(&context.cli_agent_type),
-        EffectiveCliFramework::ClaudeCode | EffectiveCliFramework::Antigravity
+        EffectiveCliFramework::ClaudeCode
+            | EffectiveCliFramework::Antigravity
+            | EffectiveCliFramework::Grok
     ) && let Some(values) = &context.disallowed_tools
     {
         validate_disallowed_tools(values).map_err(RunnerError::Internal)?;

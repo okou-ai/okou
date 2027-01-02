@@ -59,6 +59,7 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.os.Process
+import android.os.Trace
 import android.provider.Settings
 import android.text.format.DateFormat
 import android.webkit.WebView
@@ -430,8 +431,19 @@ open class OkouApplication :
             chatCache.removeLegacyReadingAnchors()
         }
         startBrandTypefacePrewarm()
-        startCrashReporting()
-        authentication.initialize()
-        startPushRegistration()
+        traceStartup("Okou.startCrashReporting") { startCrashReporting() }
+        // Creating the lazy adapter already loads Clerk and subscribes to its flows.
+        val auth = traceStartup("Okou.createAuthentication") { authentication }
+        traceStartup("Okou.initializeAuthentication") { auth.initialize() }
+        traceStartup("Okou.startPushRegistration") { startPushRegistration() }
+    }
+}
+
+private inline fun <T> traceStartup(name: String, block: () -> T): T {
+    Trace.beginSection(name)
+    try {
+        return block()
+    } finally {
+        Trace.endSection()
     }
 }

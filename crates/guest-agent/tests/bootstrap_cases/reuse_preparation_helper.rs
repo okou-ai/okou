@@ -192,6 +192,13 @@ async fn prepare_for_reuse_preserves_generation_when_candidate_runtime_is_absent
     std::fs::create_dir_all(&outside)?;
     std::fs::write(current.join("retained-context.json"), b"current")?;
     std::fs::write(retained.join("retained-context.json"), b"retained")?;
+    for runtime in [&current, &retained] {
+        let grok = runtime.join("grok");
+        std::fs::create_dir(&grok)?;
+        std::fs::write(grok.join("auth.json"), b"managed login and profile")?;
+        std::fs::write(grok.join("settings_cache.json"), b"cached account settings")?;
+        symlink(&outside, grok.join("link"))?;
+    }
     std::fs::write(stale.join("system.log"), b"stale")?;
     std::fs::write(runs.join("stale-file"), b"stale")?;
     std::fs::write(outside.join("keep"), b"outside")?;
@@ -222,6 +229,9 @@ async fn prepare_for_reuse_preserves_generation_when_candidate_runtime_is_absent
         std::fs::read(retained.join("retained-context.json"))?,
         b"retained"
     );
+    for runtime in [&current, &retained] {
+        assert!(!runtime.join("grok").exists());
+    }
     assert!(!runs.join("stale").exists());
     assert!(!runs.join("stale-file").exists());
     assert!(!runs.join("stale-link").exists());
@@ -1183,6 +1193,7 @@ async fn prepare_for_cache_removes_completed_private_state_and_preserves_user_hi
             "run-payload/payload.json",
             "connector-account-context/context.json",
             "pi-launch-payload/payload.json",
+            "grok/auth.json",
             "logs/system.log",
             "telemetry/system-log.pos",
             "claude-append-system-prompt",

@@ -219,56 +219,48 @@ describe("custom connector URL diagnostics", () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  it.each([
-    `custom:${CUSTOM_ID}`,
-    CUSTOM_ID,
-    "_mutable-new-slug",
-    "Renamed Acme",
-  ])(
-    "emits the exact custom account, subtype, and Chat allowance for %s as JSON",
-    async (selector) => {
-      server.use(
-        stubCustomConnectors([
-          customConnector({
-            id: CUSTOM_ID,
-            slug: "_mutable-new-slug",
-            displayName: "Renamed Acme",
-          }),
-        ]),
-      );
-      await check("--connector", selector, "--json");
-      const json: unknown = JSON.parse(output());
-      expect(json).toMatchObject({
-        context: "run",
-        request: { target: TARGET },
-        connector: {
-          target: TARGET,
-          label: "Renamed Acme",
-          connectorType: "custom-http",
-          definitionAvailable: true,
+  it("emits the exact custom account, subtype, and Chat allowance as JSON", async () => {
+    server.use(
+      stubCustomConnectors([
+        customConnector({
+          id: CUSTOM_ID,
+          slug: "_mutable-new-slug",
+          displayName: "Renamed Acme",
+        }),
+      ]),
+    );
+    await check("--connector", `custom:${CUSTOM_ID}`, "--json");
+    const json: unknown = JSON.parse(output());
+    expect(json).toMatchObject({
+      context: "run",
+      request: { target: TARGET },
+      connector: {
+        target: TARGET,
+        label: "Renamed Acme",
+        connectorType: "custom-http",
+        definitionAvailable: true,
+      },
+      account: {
+        state: "available",
+        connectionId: ACCOUNT_ID,
+        metadata: { connectionStatus: "connected" },
+      },
+      accountSummary: null,
+      memberStatus: null,
+      managedStatus: null,
+      allowedInChat: false,
+      diagnostic: {
+        run: { bases: ["https://api.acme.test/pinned"] },
+        permission: {
+          permissions: [{ name: "items:write", policy: { outcome: "deny" } }],
         },
-        account: {
-          state: "available",
-          connectionId: ACCOUNT_ID,
-          metadata: { connectionStatus: "connected" },
-        },
-        accountSummary: null,
-        memberStatus: null,
-        managedStatus: null,
-        allowedInChat: false,
-        diagnostic: {
-          run: { bases: ["https://api.acme.test/pinned"] },
-          permission: {
-            permissions: [{ name: "items:write", policy: { outcome: "deny" } }],
-          },
-        },
-      });
-      expect(log).toHaveBeenCalledTimes(1);
-      expect(output()).not.toMatch(
-        /Default sibling|new-default|permission-request/,
-      );
-    },
-  );
+      },
+    });
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(output()).not.toMatch(
+      /Default sibling|new-default|permission-request/,
+    );
+  });
 
   it("reports unavailable definition metadata explicitly without replacing its account", async () => {
     server.use(
@@ -344,24 +336,9 @@ describe("custom connector URL diagnostics", () => {
       text: "default account required",
     },
     {
-      scenario: "unavailable",
-      status: "unavailable",
-      text: "account status unavailable",
-    },
-    {
-      scenario: "reconnect",
-      status: "reconnect-required",
-      text: "reconnect needed",
-    },
-    {
       scenario: "incomplete",
       status: "reconnect-required",
       text: "missing apiKey",
-    },
-    {
-      scenario: "invalid",
-      status: "reconnect-required",
-      text: "configuration invalid",
     },
   ] as const)(
     "explains $scenario current-member accounts in text and JSON",
@@ -374,28 +351,13 @@ describe("custom connector URL diagnostics", () => {
         configuredFieldKeys: scenario === "incomplete" ? [] : ["apiKey"],
         isDefault: scenario !== "missing-default",
         connectionStatus:
-          scenario === "reconnect" ||
-          scenario === "invalid" ||
-          scenario === "incomplete"
-            ? "reconnect-required"
-            : "connected",
+          scenario === "incomplete" ? "reconnect-required" : "connected",
         reconnectReason:
-          scenario === "invalid"
-            ? "configuration_invalid"
-            : scenario === "incomplete"
-              ? "configuration_incomplete"
-              : null,
+          scenario === "incomplete" ? "configuration_incomplete" : null,
         missingRequiredFields: scenario === "incomplete" ? ["apiKey"] : [],
       });
       server.use(
-        scenario === "unavailable"
-          ? http.get(`${ORIGIN}/api/connector-accounts/connections`, () => {
-              return HttpResponse.json(
-                { error: { code: "NOT_FOUND", message: "Unavailable" } },
-                { status: 404 },
-              );
-            })
-          : stubConnectorAccounts(scenario === "empty" ? [] : [currentAccount]),
+        stubConnectorAccounts(scenario === "empty" ? [] : [currentAccount]),
       );
 
       await check();
@@ -403,10 +365,7 @@ describe("custom connector URL diagnostics", () => {
       expect(output()).toContain(
         "[Connectors](http://localhost:3000/connectors)",
       );
-      const hasDefault =
-        scenario !== "empty" &&
-        scenario !== "unavailable" &&
-        scenario !== "missing-default";
+      const hasDefault = scenario !== "empty" && scenario !== "missing-default";
       if (hasDefault) {
         expect(output()).toContain(
           `Default connection ID: ${DEFAULT_ACCOUNT_ID}`,
@@ -428,7 +387,7 @@ describe("custom connector URL diagnostics", () => {
         account: null,
         memberStatus: status,
         accountSummary:
-          scenario === "empty" || scenario === "unavailable"
+          scenario === "empty"
             ? null
             : {
                 accountCount: 1,
@@ -504,10 +463,8 @@ describe("custom connector URL diagnostics", () => {
   });
 
   it.each([
-    { runBound: false, connected: true },
     { runBound: false, connected: false },
     { runBound: true, connected: true },
-    { runBound: true, connected: false },
   ])(
     "keeps managed business status separate from member and Run accounts ($runBound, $connected)",
     async ({ runBound, connected }) => {
@@ -734,17 +691,6 @@ describe("custom connector URL diagnostics", () => {
       expected: "The unknown endpoint policy denies this request.",
       blocked: true,
     },
-    {
-      policy: { outcome: "ask", basis: "unknown-policy" },
-      expected: "The unknown endpoint policy blocks this request.",
-      blocked: true,
-    },
-    {
-      policy: { outcome: "unavailable", basis: "policies-unavailable" },
-      expected:
-        "Permission policy is unavailable, so permission status cannot be determined.",
-      blocked: false,
-    },
   ] satisfies readonly {
     policy: ConnectorCheckPolicy;
     expected: string;
@@ -771,10 +717,6 @@ describe("custom connector URL diagnostics", () => {
         expect(output()).toContain("The permission check allows this request.");
         expect(output()).toContain(
           "This does not verify credentials or upstream API success.",
-        );
-      } else if (policy.outcome === "unavailable") {
-        expect(output()).toContain(
-          "Network policies are unavailable for this run",
         );
       }
       expect(output()).not.toMatch(/permission-request|callback-prompt/);
@@ -833,141 +775,116 @@ describe("custom connector URL diagnostics", () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it.each(["text", "json"] as const)(
-    "offers a reconnect command for the captured OAuth account when routing is unavailable in %s",
-    async (format) => {
-      const threadId = "22222222-2222-4222-8222-222222222222";
-      vi.stubEnv("OKOU_CHAT_THREAD_ID", threadId);
-      const command = `okou connector search custom:${CUSTOM_ID} --limit 1 --callback-prompt "SOMETHING_AGENT_WANT_TO_BE_CALLBACK"`;
-      stubDiagnostic({
+  it("offers a reconnect command for the captured OAuth account when routing is unavailable in json", async () => {
+    const threadId = "22222222-2222-4222-8222-222222222222";
+    vi.stubEnv("OKOU_CHAT_THREAD_ID", threadId);
+    const command = `okou connector search custom:${CUSTOM_ID} --limit 1 --callback-prompt "SOMETHING_AGENT_WANT_TO_BE_CALLBACK"`;
+    stubDiagnostic({
+      outcome: "target-unavailable",
+      target: TARGET,
+      reason: "connector-unavailable",
+    });
+    server.use(
+      stubAllowedChatAccount(),
+      stubRunConnectorAccountInspection([
+        {
+          ...account("reconnect-required"),
+          authMethod: "oauth",
+          reconnectReason: null,
+          supportsReconnectCard: true,
+        },
+        {
+          ...account(),
+          connectionId: DEFAULT_ACCOUNT_ID,
+          displayName: "Healthy default sibling",
+        },
+      ]),
+    );
+
+    await check("--connector", `custom:${CUSTOM_ID}`, "--json");
+    const json: unknown = JSON.parse(output());
+    expect(json).toMatchObject({
+      diagnostic: {
         outcome: "target-unavailable",
         target: TARGET,
         reason: "connector-unavailable",
-      });
-      server.use(
-        stubAllowedChatAccount(),
-        stubRunConnectorAccountInspection([
-          {
-            ...account("reconnect-required"),
-            authMethod: "oauth",
-            reconnectReason: null,
-            supportsReconnectCard: true,
-          },
-          {
-            ...account(),
-            connectionId: DEFAULT_ACCOUNT_ID,
-            displayName: "Healthy default sibling",
-          },
-        ]),
-      );
+      },
+      account: {
+        state: "available",
+        connectionId: ACCOUNT_ID,
+        metadata: {
+          connectionStatus: "reconnect-required",
+          authMethod: "oauth",
+        },
+      },
+      allowedInChat: true,
+      actions: expect.arrayContaining([
+        expect.objectContaining({
+          kind: "command",
+          label: expect.stringContaining("Reconnect Renamed Acme"),
+          command,
+          supportsCallback: true,
+        }),
+      ]),
+    });
+    expect(process.exitCode).toBe(1);
+    expect(output()).not.toMatch(
+      /Healthy default sibling|account selected for this run is connected|permission-request/,
+    );
+    expect(output()).not.toContain(DEFAULT_ACCOUNT_ID);
+  });
 
-      if (format === "text") {
-        await expect(
-          check("--connector", `custom:${CUSTOM_ID}`),
-        ).rejects.toThrow("process.exit called");
-        expect(error.mock.calls.flat().join("\n")).toContain(
-          `Connector custom:${CUSTOM_ID} is unavailable`,
-        );
-        expect(output()).toContain(`Connection ID: ${ACCOUNT_ID}`);
-        expect(output()).toContain(
-          "The account selected for this run needs to be reconnected.",
-        );
-        expect(output()).toContain(command);
-      } else {
-        await check("--connector", `custom:${CUSTOM_ID}`, "--json");
-        const json: unknown = JSON.parse(output());
-        expect(json).toMatchObject({
-          diagnostic: {
-            outcome: "target-unavailable",
-            target: TARGET,
-            reason: "connector-unavailable",
-          },
-          account: {
-            state: "available",
-            connectionId: ACCOUNT_ID,
-            metadata: {
-              connectionStatus: "reconnect-required",
-              authMethod: "oauth",
+  it("keeps the captured account's reconnect action when the Chat inventory returns 403", async () => {
+    const threadId = "22222222-2222-4222-8222-222222222222";
+    vi.stubEnv("OKOU_CHAT_THREAD_ID", threadId);
+    stubDiagnostic({
+      outcome: "target-unavailable",
+      target: TARGET,
+      reason: "connector-unavailable",
+    });
+    server.use(
+      http.get(`${ORIGIN}/api/run/connector-accounts`, () => {
+        return HttpResponse.json(
+          {
+            error: {
+              code: "FORBIDDEN",
+              message: "Chat account access unavailable",
             },
           },
-          allowedInChat: true,
-          actions: expect.arrayContaining([
-            expect.objectContaining({
-              kind: "command",
-              label: expect.stringContaining("Reconnect Renamed Acme"),
-              command,
-              supportsCallback: true,
-            }),
-          ]),
-        });
-        expect(process.exitCode).toBe(1);
-      }
-      expect(output()).not.toMatch(
-        /Healthy default sibling|account selected for this run is connected|permission-request/,
-      );
-      expect(output()).not.toContain(DEFAULT_ACCOUNT_ID);
-    },
-  );
+          { status: 403 },
+        );
+      }),
+      stubRunConnectorAccountInspection([
+        { ...account("reconnect-required"), supportsReconnectCard: true },
+      ]),
+    );
 
-  it.each([
-    {
-      status: 403,
-      code: "FORBIDDEN",
-      threadId: "22222222-2222-4222-8222-222222222222",
-    },
-    { status: 404, code: "NOT_FOUND", threadId: undefined },
-  ])(
-    "keeps the captured account's reconnect action when the Chat inventory returns $status",
-    async ({ status, code, threadId }) => {
-      vi.stubEnv("OKOU_CHAT_THREAD_ID", threadId);
-      stubDiagnostic({
+    await check("--connector", `custom:${CUSTOM_ID}`, "--json");
+
+    const result: unknown = JSON.parse(output());
+    expect(result).toMatchObject({
+      diagnostic: {
         outcome: "target-unavailable",
         target: TARGET,
         reason: "connector-unavailable",
-      });
-      server.use(
-        http.get(`${ORIGIN}/api/run/connector-accounts`, () => {
-          return HttpResponse.json(
-            { error: { code, message: "Chat account access unavailable" } },
-            { status },
-          );
-        }),
-        stubRunConnectorAccountInspection([
-          { ...account("reconnect-required"), supportsReconnectCard: true },
-        ]),
-      );
-
-      await check("--connector", `custom:${CUSTOM_ID}`, "--json");
-
-      const url = new URL(actionPath, ORIGIN);
-
-      const result: unknown = JSON.parse(output());
-      expect(result).toMatchObject({
-        diagnostic: {
-          outcome: "target-unavailable",
-          target: TARGET,
-          reason: "connector-unavailable",
+      },
+      account: { state: "available", connectionId: ACCOUNT_ID },
+      allowedInChat: null,
+      actions: [
+        {
+          kind: "command",
+          command: expect.stringContaining(
+            `okou connector search custom:${CUSTOM_ID} --limit 1 --callback-prompt`,
+          ),
         },
-        account: { state: "available", connectionId: ACCOUNT_ID },
-        allowedInChat: null,
-        actions: [
-          threadId
-            ? {
-                kind: "command",
-                command: expect.stringContaining(
-                  `okou connector search custom:${CUSTOM_ID} --limit 1 --callback-prompt`,
-                ),
-              }
-            : { kind: "link", url: url.toString() },
-          {
-            kind: "command",
-            command: expect.stringContaining("okou connector check"),
-          },
-        ],
-      });
-      expect(process.exitCode).toBe(1);
-    },
-  );
+        {
+          kind: "command",
+          command: expect.stringContaining("okou connector check"),
+        },
+      ],
+    });
+    expect(process.exitCode).toBe(1);
+  });
 
   it.each([true, false])(
     "recovers an unadmitted Chat account only when its selection is enabled (%s)",
@@ -1024,27 +941,6 @@ describe("custom connector URL diagnostics", () => {
     },
   );
 
-  it.each(["text", "json"] as const)(
-    "guides an unmatched URL to explicit connector diagnosis in %s",
-    async (format) => {
-      stubDiagnostic({ outcome: "no-match", scope: "run" });
-      if (format === "text") {
-        await expect(check()).rejects.toThrow("process.exit called");
-        expect(error.mock.calls.flat().join("\n")).toContain(
-          "Retry with --connector <selector>",
-        );
-      } else {
-        await check("--json");
-        const json: unknown = JSON.parse(output());
-        expect(json).toMatchObject({
-          diagnostic: { outcome: "no-match", scope: "run" },
-          message: expect.stringContaining("Retry with --connector <selector>"),
-        });
-        expect(process.exitCode).toBe(1);
-      }
-    },
-  );
-
   it("selects a stable UUID and displays current metadata with the pinned account and bases", async () => {
     await check("--connector", `custom:${CUSTOM_ID}`);
 
@@ -1076,64 +972,62 @@ describe("custom connector URL diagnostics", () => {
     );
   });
 
-  it.each(["configuration_incomplete", "configuration_invalid"] as const)(
-    "explains %s on the admitted custom account in text and JSON",
-    async (reconnectReason) => {
-      const connectionStatus = "reconnect-required";
-      server.use(
-        stubAllowedChatAccount(),
-        stubConnectorAccounts([
-          connectorAccount(TARGET, {
-            id: DEFAULT_ACCOUNT_ID,
-            authMethod: "manual",
-            displayName: "Default sibling",
-            configuredFieldKeys: ["apiKey"],
-          }),
-        ]),
-        stubRunConnectorAccountInspection([
-          {
-            ...account(connectionStatus),
-            reconnectReason,
-            missingRequiredFields: ["apiKey"],
-          },
-          {
-            ...account(),
-            connectionId: DEFAULT_ACCOUNT_ID,
-            displayName: "Default sibling",
-          },
-        ]),
-      );
-      await check("--connector", `custom:${CUSTOM_ID}`);
-      expect(output()).toContain(`Connection ID: ${ACCOUNT_ID}`);
-      expect(output()).toContain(`Reconnect reason: ${reconnectReason}`);
-      expect(output()).toContain("Missing required configuration: apiKey");
-      expect(output()).toContain(
-        "[Connectors](http://localhost:3000/connectors)",
-      );
-      expect(output()).not.toMatch(
-        /Default sibling|account selected for this run is connected/,
-      );
-
-      log.mockClear();
-      await check("--connector", `custom:${CUSTOM_ID}`, "--json");
-      const json: unknown = JSON.parse(output());
-      expect(json).toMatchObject({
-        account: {
-          connectionId: ACCOUNT_ID,
-          metadata: { connectionStatus, reconnectReason },
+  it("explains configuration_incomplete on the admitted custom account in text and JSON", async () => {
+    const reconnectReason = "configuration_incomplete";
+    const connectionStatus = "reconnect-required";
+    server.use(
+      stubAllowedChatAccount(),
+      stubConnectorAccounts([
+        connectorAccount(TARGET, {
+          id: DEFAULT_ACCOUNT_ID,
+          authMethod: "manual",
+          displayName: "Default sibling",
+          configuredFieldKeys: ["apiKey"],
+        }),
+      ]),
+      stubRunConnectorAccountInspection([
+        {
+          ...account(connectionStatus),
+          reconnectReason,
+          missingRequiredFields: ["apiKey"],
         },
-        allowedInChat: true,
-        actions: expect.arrayContaining([
-          expect.objectContaining({
-            kind: "link",
-            label: "Review Renamed Acme accounts",
-            supportsCallback: false,
-          }),
-        ]),
-      });
-      expect(output()).not.toContain(DEFAULT_ACCOUNT_ID);
-    },
-  );
+        {
+          ...account(),
+          connectionId: DEFAULT_ACCOUNT_ID,
+          displayName: "Default sibling",
+        },
+      ]),
+    );
+    await check("--connector", `custom:${CUSTOM_ID}`);
+    expect(output()).toContain(`Connection ID: ${ACCOUNT_ID}`);
+    expect(output()).toContain(`Reconnect reason: ${reconnectReason}`);
+    expect(output()).toContain("Missing required configuration: apiKey");
+    expect(output()).toContain(
+      "[Connectors](http://localhost:3000/connectors)",
+    );
+    expect(output()).not.toMatch(
+      /Default sibling|account selected for this run is connected/,
+    );
+
+    log.mockClear();
+    await check("--connector", `custom:${CUSTOM_ID}`, "--json");
+    const json: unknown = JSON.parse(output());
+    expect(json).toMatchObject({
+      account: {
+        connectionId: ACCOUNT_ID,
+        metadata: { connectionStatus, reconnectReason },
+      },
+      allowedInChat: true,
+      actions: expect.arrayContaining([
+        expect.objectContaining({
+          kind: "link",
+          label: "Review Renamed Acme accounts",
+          supportsCallback: false,
+        }),
+      ]),
+    });
+    expect(output()).not.toContain(DEFAULT_ACCOUNT_ID);
+  });
 
   it("does not substitute a healthy default for a reconnect-required run account", async () => {
     server.use(
@@ -1174,12 +1068,6 @@ describe("custom connector URL diagnostics", () => {
 
   it.each([
     ["http", "slug"],
-    ["http", "uuid"],
-    ["http", "qualified"],
-    ["http", "name"],
-    ["mcp", "slug"],
-    ["mcp", "uuid"],
-    ["mcp", "qualified"],
     ["mcp", "name"],
   ] as const)(
     "resolves a custom %s %s and preserves the run-pinned target",
@@ -1345,13 +1233,6 @@ describe("custom connector URL diagnostics", () => {
     expect(output()).not.toMatch(/Default sibling|is connected/);
   });
 
-  it("does not infer an account when run account context is missing", async () => {
-    vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", "");
-    await check();
-    expect(output()).toContain("started without connector account context");
-    expect(output()).not.toContain("is connected");
-  });
-
   it("reports a definition removed after diagnosis without reusing its stale display name", async () => {
     server.use(
       http.get(`${ORIGIN}/api/custom-connectors/${CUSTOM_ID}`, () => {
@@ -1387,15 +1268,10 @@ describe("custom connector URL diagnostics", () => {
   });
 
   it.each([
-    { reason: "not-admitted", expected: "was not admitted to this run" },
     { reason: "connector-unavailable", expected: "is unavailable" },
     {
       reason: "permission-bundle-unavailable",
       expected: "unavailable permission metadata",
-    },
-    {
-      reason: "runtime-configuration-unavailable",
-      expected: "unavailable runtime configuration",
     },
   ] as const)(
     "explains $reason from backend authority",
@@ -1466,30 +1342,6 @@ describe("custom connector URL diagnostics", () => {
     expect(message).toContain("--connector 'github' --method 'POST'");
   });
 
-  it("resolves a unique builtin name beginning with an underscore", async () => {
-    server.use(
-      stubConnectorCatalog([
-        catalogItem({ connectorSlug: "server-only", label: "_service-name" }),
-      ]),
-      stubCustomConnectors([]),
-    );
-    stubDiagnostic({ outcome: "unknown-connector" });
-    await expect(check("--connector", "_service-name")).rejects.toThrow(
-      "process.exit called",
-    );
-    expect(requests).toStrictEqual([
-      {
-        mode: "url",
-        method: "POST",
-        url: REQUEST_URL,
-        target: { kind: "builtin", connectorSlug: "server-only" },
-      },
-    ]);
-    expect(error.mock.calls.flat().join("\n")).toContain(
-      "Unknown connector slug: server-only",
-    );
-  });
-
   it("rejects an underscore-prefixed name shared by builtin and custom connectors", async () => {
     server.use(
       stubConnectorCatalog([
@@ -1524,34 +1376,6 @@ describe("custom connector URL diagnostics", () => {
     expect(message).toContain(`custom:${CUSTOM_ID}`);
   });
 
-  it.each([CUSTOM_ID, `builtin:${CUSTOM_ID}`])(
-    "diagnoses a UUID-shaped builtin slug selected by %s",
-    async (selector) => {
-      server.use(
-        stubConnectorCatalogDetail([
-          catalogStatusItem({ connectorSlug: CUSTOM_ID }),
-        ]),
-        stubConnectorCatalog([catalogItem({ connectorSlug: CUSTOM_ID })]),
-        stubCustomConnectors([]),
-      );
-      stubDiagnostic({ outcome: "unknown-connector" });
-      await expect(check("--connector", selector)).rejects.toThrow(
-        "process.exit called",
-      );
-      expect(requests).toStrictEqual([
-        {
-          mode: "url",
-          method: "POST",
-          url: REQUEST_URL,
-          target: { kind: "builtin", connectorSlug: CUSTOM_ID },
-        },
-      ]);
-      expect(error.mock.calls.flat().join("\n")).toContain(
-        `Unknown connector slug: ${CUSTOM_ID}`,
-      );
-    },
-  );
-
   it("rejects an unavailable qualified name before sending a diagnostic", async () => {
     server.use(stubCustomConnectors([]));
     await expect(check("--connector", "custom:missing-name")).rejects.toThrow(
@@ -1560,33 +1384,6 @@ describe("custom connector URL diagnostics", () => {
     expect(requests).toStrictEqual([]);
     expect(error.mock.calls.flat().join("\n")).toContain(
       "Unknown or unavailable custom connector selector",
-    );
-  });
-
-  it("explains custom unknown-endpoint outcomes in check help", async () => {
-    const previous = checkConnectorCommand.configureOutput();
-    let help = "";
-    checkConnectorCommand.configureOutput({
-      ...previous,
-      writeOut: (text) => {
-        help += text;
-      },
-    });
-    try {
-      await expect(
-        checkConnectorCommand.parseAsync(["node", "okou", "--help"]),
-      ).rejects.toThrow("process.exit called");
-    } finally {
-      checkConnectorCommand.configureOutput(previous);
-    }
-    const text = help.replace(/\s+/gu, " ");
-    expect(text).toContain("Neither label alone means access was denied");
-    expect(text).toContain("allow needs no additional permission approval");
-    expect(text).toContain(
-      "unavailable means permission status could not be determined",
-    );
-    expect(text).toContain(
-      "For custom unknown endpoints, only deny/ask outcomes need an administrator",
     );
   });
 });

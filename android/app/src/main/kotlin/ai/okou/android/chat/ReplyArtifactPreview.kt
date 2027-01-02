@@ -5,14 +5,12 @@ import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewEntry
 import ai.okou.android.artifacts.ArtifactPreviewVisit
-import ai.okou.android.artifacts.MessageArtifact
-import ai.okou.android.artifacts.PreviewTarget
 import ai.okou.android.artifacts.ViewerCountMode
+import ai.okou.android.artifacts.inlineArtifactIdentity
 import ai.okou.android.artifacts.inlineImageSource
-import ai.okou.android.artifacts.messageArtifactIdentity
-import ai.okou.android.artifacts.messageArtifactLink
-import ai.okou.android.artifacts.parseMessageArtifact
-import ai.okou.android.artifacts.parsePreviewTarget
+import ai.okou.android.artifacts.messageArtifact
+import ai.okou.android.artifacts.previewEntry
+import ai.okou.android.artifacts.replyArtifact
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -21,116 +19,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okio.ByteString.Companion.encodeUtf8
-
-internal data class ReplyArtifact(val link: String, val title: String) {
-    val identity: String
-    val kind: ArtifactKind
-
-    init {
-        val target = parseMessageArtifact(link)
-        identity = target?.identityKey ?: link
-        kind = target?.kind ?: ArtifactKind.File
-    }
-
-    // The footer keeps the first link for each artifact, which can have a different fragment.
-    // Use the same identity for focus without putting a capability URL into saved state.
-    val focusId = identity.encodeUtf8().sha256().hex()
-
-    fun turnFocusKey(turnKey: String) = turnCardFocusKey(turnKey, focusId)
-
-    fun previewEntry() =
-        ArtifactPreviewEntry(link, title, item = ArtifactItem(link, title, kind, null))
-
-    fun toConversationReplyArtifact() = ConversationReplyArtifact(link, title, identity)
-}
-
-internal fun ConversationReplyArtifact.toReplyArtifact(): ReplyArtifact = ReplyArtifact(link, title)
-
-internal fun ChatArtifactActions.withReplyCardFocus(
-    entry: ConversationMessage,
-): ChatArtifactActions {
-    val focus = restoreKey ?: return this
-    val reply = imageFocusReply(focus) ?: return this
-    if ("/card/" !in focus || entry.work.none { it.id == reply }) return this
-    // A newer reply moved the card out of the body. Keep its artifact identity.
-    return copy(restoreKey = turnCardFocusKey(entry.key, focus.substringAfterLast('/')))
-}
-
-internal fun replyArtifactIdentity(source: String): String? =
-    when (val target = parsePreviewTarget(source)) {
-        is PreviewTarget.ExternalMedia -> messageArtifactIdentity(target.rawUrl)
-        is PreviewTarget.MessageLink -> target.artifact.identityKey
-        else -> null
-    }
-
-internal fun MarkdownInsert.Card.toReplyArtifact(): ReplyArtifact = ReplyArtifact(link, title)
-
-internal fun MarkdownInsert.viewerFocusKey(messageBlock: String, path: String): String =
-    viewerFocusKey(messageBlock, path, WorkspaceArtifactParser)
-
-internal fun Sequence<Pair<String, MarkdownInsert>>.previewPages(
-    messageBlock: String,
-    canOpenLink: (ConversationLink) -> Boolean,
-): List<Pair<String, ArtifactPreviewEntry>> = mapNotNull { (path, insert) ->
-    when (insert) {
-        is MarkdownInsert.Card ->
-            insert.viewerFocusKey(messageBlock, path) to insert.toReplyArtifact().previewEntry()
-        is MarkdownInsert.Image -> {
-            val source = insert.source ?: return@mapNotNull null
-            val outerArtifact = insert.outerLink?.let(::messageArtifactLink) != null
-            if (
-                insert.outerLink?.let(::conversationLink)?.let(canOpenLink) == true || outerArtifact
-            )
-                return@mapNotNull null
-            insert.viewerFocusKey(messageBlock, path) to
-                ArtifactPreviewEntry(source, insert.description)
-        }
-        is MarkdownInsert.Action -> null
-    }
-}
-    .toList()
-
-internal fun ConversationLink.replyArtifact(): MessageArtifact? =
-    if (this is ConversationLink.Web && !hasParentTraversal) parseMessageArtifact(url.toString())
-    else null
 
 // Table cells and repeated mentions can render an artifact as a text link instead of a card.
-internal fun MarkdownContent.artifactLinks(
+private fun MarkdownContent.artifactLinks(
     prefix: String,
     canOpenLink: (ConversationLink) -> Boolean,
 ): List<MarkdownInsert.Card> =
     text.inlineLinks(prefix).mapNotNull { (range, link, key) ->
-        val artifact = link.replyArtifact() ?: return@mapNotNull null
+        val artifact = link.messageArtifact() ?: return@mapNotNull null
         if (!canOpenLink(link)) return@mapNotNull null
         MarkdownInsert.Card(
             range.start,
             range.end,
-            artifact.previewLink,
-            text.text.substring(range.start, range.end),
+            artifact.replyArtifact(text.text.substring(range.start, range.end)),
             inlineKey = "link/$key",
         )
     }
-
-internal fun ReplyMarkdown.previewPages(
-    messageId: String,
-    turnKey: String,
-    canOpenLink: (ConversationLink) -> Boolean,
-): List<Pair<String, ArtifactPreviewEntry>> = buildList {
-    parsed.forEachIndexed { index, markdown ->
-        val block = "$messageId/$index"
-        addAll(
-            markdown
-                .galleryInserts { path, content ->
-                    content.artifactLinks("$block/$path", canOpenLink)
-                }
-                .previewPages(block, canOpenLink),
-        )
-    }
-    for (card in footer.cards) {
-        add(card.turnFocusKey(turnKey) to card.toReplyArtifact().previewEntry())
-    }
-}
 
 internal class ReplyMediaOpen(
     val messageId: String,
@@ -151,13 +55,8 @@ internal class ReplyMediaOpen(
     ): List<Pair<String, ArtifactPreviewEntry>> {
         val inlineMedia = mutableSetOf<String>()
         val pages = linkedMapOf<String, Pair<String, ArtifactPreviewEntry>>()
-        for ((focus, page) in markdown.previewPages(messageId, turnKey, canOpenLink)) {
-            val identity = replyArtifactIdentity(page.source) ?: focus
-            // Only links and cards carry an item. Keep each inline tile's own alt text.
-            if (page.item == null && !inlineMedia.add(identity)) {
-                pages[focus] = focus to page
-                continue
-            }
+
+        fun addPage(identity: String, focus: String, page: ArtifactPreviewEntry) {
             // Keep the first position, but use the tapped destination and return control.
             if (matches(focus, page)) {
                 pages[identity] = focus to page
@@ -165,6 +64,32 @@ internal class ReplyMediaOpen(
                 pages.putIfAbsent(identity, focus to page)
             }
         }
+
+        fun addCard(card: ReplyArtifact, focus: String) =
+            addPage(card.identity, focus, card.previewEntry())
+
+        markdown.parsed.forEachIndexed { index, blocks ->
+            val block = "$messageId/$index"
+            val inserts = blocks.galleryInserts { path, content ->
+                content.artifactLinks("$block/$path", canOpenLink)
+            }
+            for ((path, insert) in inserts) {
+                when (insert) {
+                    is MarkdownInsert.Card ->
+                        addCard(insert.artifact, insert.viewerFocusKey(block, path))
+                    is MarkdownInsert.Image -> {
+                        val page = insert.previewEntry(canOpenLink) ?: continue
+                        val focus = insert.viewerFocusKey(block, path)
+                        val identity = inlineArtifactIdentity(page.source) ?: focus
+                        // Repeated inline tiles retain their own alt text and return control.
+                        if (inlineMedia.add(identity)) addPage(identity, focus, page)
+                        else pages[focus] = focus to page
+                    }
+                    is MarkdownInsert.Action -> Unit
+                }
+            }
+        }
+        for (card in markdown.footer.cards) addCard(card, card.turnFocusKey(turnKey))
         return pages.values.toList()
     }
 }
@@ -175,7 +100,7 @@ internal fun ConversationLinkActions.withReplyPreviews(
     val openItem = artifacts?.openInlineImage ?: return this
     return copy(
         open = { link, key ->
-            val artifact = link.replyArtifact()
+            val artifact = link.messageArtifact()
             if (artifact != null) openItem(artifact.previewLink, "link/$key") else open(link, key)
         },
     )

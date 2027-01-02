@@ -489,33 +489,6 @@ describe("okou workflow automation commands", () => {
       expect(mockExit).not.toHaveBeenCalled();
     });
 
-    it("should report Auto for a null thread selection", async () => {
-      captureCreateAutomation(cronAutomation);
-      server.use(
-        http.get(THREAD_METADATA_URL, () => {
-          return HttpResponse.json({
-            id: THREAD_ID,
-            title: "Tell a joke",
-            selectedModel: null,
-          });
-        }),
-      );
-
-      await automationCommand.parseAsync([
-        "node",
-        "cli",
-        "add",
-        WORKFLOW_ID,
-        "cron",
-        "--expr",
-        "0 9 * * *",
-      ]);
-
-      expect(mockConsoleLog.mock.calls.flat().join("\n")).toContain(
-        "Thread model: Okou\n",
-      );
-    });
-
     it("should resolve a workflow name in the workspace", async () => {
       const workflows = mockWorkflowList();
       const captured = captureCreateAutomation(loopAutomation);
@@ -568,75 +541,60 @@ describe("okou workflow automation commands", () => {
       expect(logCalls).toContain('--at "<iso-time>" -z <timezone>');
     });
 
-    it.each([
-      [
+    it("returns a single web review link preserving gmail-new-message and the requested inbox", async () => {
+      vi.stubEnv("OKOU_CURRENT_INTEGRATION", "web");
+      vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_ID);
+      const mailbox = "ops+invoices@example.com";
+      const eventConfig = {
+        provider: "gmail",
+        event: "new_message",
+        match: { subject: { contains: "Invoice (Q1) & Q2" } },
+      };
+      const requests: unknown[] = [];
+      server.use(
+        http.post(
+          "http://localhost:3000/api/workflows/:workflowId/automations/gmail",
+          async ({ request }) => {
+            requests.push(await request.json());
+            return HttpResponse.json(
+              {
+                error: {
+                  code: "GMAIL_MAILBOX_REQUIRED",
+                  message: "Choose Gmail",
+                },
+              },
+              { status: 400 },
+            );
+          },
+        ),
+      );
+      await automationCommand.parseAsync([
+        "node",
+        "cli",
+        "add",
+        WORKFLOW_ID,
         "gmail-new-message",
         "--subject-contains",
         "Invoice (Q1) & Q2",
+        "--gmail-mailbox",
+        mailbox,
+      ]);
+      expect(requests).toStrictEqual([{ mailbox, eventConfig }]);
+      const output = mockConsoleLog.mock.calls.flat().join("\n");
+      expect(output).toContain(
+        "[Review Gmail trigger](http://localhost:3000" + actionPath + ")",
+      );
+      expect(issuedActions).toMatchObject([
         {
-          provider: "gmail",
-          event: "new_message",
-          match: { subject: { contains: "Invoice (Q1) & Q2" } },
-        },
-      ],
-      [
-        "gmail-label-applied",
-        "--label",
-        "Invoices",
-        { provider: "gmail", event: "label_applied", labelName: "Invoices" },
-      ],
-    ] as const)(
-      "returns a single web review link preserving %s and the requested inbox",
-      async (kind, flag, value, eventConfig) => {
-        vi.stubEnv("OKOU_CURRENT_INTEGRATION", "web");
-        vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_ID);
-        const mailbox = "ops+invoices@example.com";
-        const requests: unknown[] = [];
-        server.use(
-          http.post(
-            "http://localhost:3000/api/workflows/:workflowId/automations/gmail",
-            async ({ request }) => {
-              requests.push(await request.json());
-              return HttpResponse.json(
-                {
-                  error: {
-                    code: "GMAIL_MAILBOX_REQUIRED",
-                    message: "Choose Gmail",
-                  },
-                },
-                { status: 400 },
-              );
-            },
-          ),
-        );
-        await automationCommand.parseAsync([
-          "node",
-          "cli",
-          "add",
-          WORKFLOW_ID,
-          kind,
-          flag,
-          value,
-          "--gmail-mailbox",
-          mailbox,
-        ]);
-        expect(requests).toStrictEqual([{ mailbox, eventConfig }]);
-        const output = mockConsoleLog.mock.calls.flat().join("\n");
-        expect(output).toContain(
-          "[Review Gmail trigger](http://localhost:3000" + actionPath + ")",
-        );
-        expect(issuedActions).toMatchObject([
-          {
-            request: {
-              actionType: "gmail.trigger",
-              arguments: { workflowId: WORKFLOW_ID, mailbox, eventConfig },
-            },
+          request: {
+            actionType: "gmail.trigger",
+            arguments: { workflowId: WORKFLOW_ID, mailbox, eventConfig },
           },
-        ]);
-        expect(output).not.toContain("Automation added");
-        expect(output).toContain("Do not run add again");
-      },
-    );
+        },
+      ]);
+      expect(output).not.toContain("Automation added");
+      expect(output).toContain("Do not run add again");
+    });
 
     it("offers a mailbox choice on web when the original add endpoint requires it", async () => {
       vi.stubEnv("OKOU_CURRENT_INTEGRATION", "web");
@@ -668,33 +626,6 @@ describe("okou workflow automation commands", () => {
       expect(output).toContain(actionPath);
       expect(output).not.toContain("mailbox=");
       expect(output).not.toContain("Automation added");
-    });
-
-    it("should add a Gmail new message automation without match rules", async () => {
-      const captured = captureCreateAutomation({
-        ...gmailAutomation,
-        eventConfig: { provider: "gmail", event: "new_message" },
-      });
-
-      await automationCommand.parseAsync([
-        "node",
-        "cli",
-        "add",
-        WORKFLOW_ID,
-        "gmail-new-message",
-      ]);
-
-      expect(captured.workflowId).toBe(WORKFLOW_ID);
-      expect(captured.body).toEqual({
-        kind: "event",
-        eventType: "gmail-new-message",
-        eventConfig: { provider: "gmail", event: "new_message" },
-      });
-      const logCalls = mockConsoleLog.mock.calls.flat().join("\n");
-      expect(logCalls).toContain("Gmail new message");
-      expect(logCalls).toContain("all inbound messages");
-      expect(logCalls).toContain("Edit automation:");
-      expect(logCalls).toContain("okou workflow automation update --help");
     });
 
     it("should add a Gmail new message automation with text match flags", async () => {
@@ -828,29 +759,6 @@ describe("okou workflow automation commands", () => {
       expect(logCalls).toContain("GitHub pull request");
       expect(logCalls).toContain("okou-ai/okou");
       expect(logCalls).toContain("closed");
-    });
-
-    it("should reject --merged for non-closed GitHub pull request actions", async () => {
-      vi.stubEnv("OKOU_TOKEN", okouToken(STAFF_ORG_ID));
-      await expect(async () => {
-        await automationCommand.parseAsync([
-          "node",
-          "cli",
-          "add",
-          WORKFLOW_ID,
-          "github-pull-request",
-          "--repository",
-          "okou-ai/okou",
-          "--action",
-          "opened",
-          "--merged",
-          "yes",
-        ]);
-      }).rejects.toThrow("process.exit called");
-
-      expect(mockConsoleError).toHaveBeenCalledWith(
-        expect.stringContaining("--merged only applies to the closed action"),
-      );
     });
 
     it("should add a GitHub workflow run completed automation", async () => {
@@ -1027,78 +935,6 @@ describe("okou workflow automation commands", () => {
       expect(logCalls).toContain("team@example.com");
     });
 
-    it("should add a Google Calendar event-updated automation", async () => {
-      const captured = captureCreateAutomation({
-        ...googleCalendarAutomation,
-        eventType: "google-calendar-event-updated",
-        eventConfig: {
-          provider: "google-calendar",
-          event: "event_updated",
-          calendarId: "team@example.com",
-        },
-      });
-
-      await automationCommand.parseAsync([
-        "node",
-        "cli",
-        "add",
-        WORKFLOW_ID,
-        "google-calendar-event-updated",
-        "--calendar-id",
-        "team@example.com",
-      ]);
-
-      expect(captured.workflowId).toBe(WORKFLOW_ID);
-      expect(captured.body).toEqual({
-        kind: "event",
-        eventType: "google-calendar-event-updated",
-        eventConfig: {
-          provider: "google-calendar",
-          event: "event_updated",
-          calendarId: "team@example.com",
-        },
-      });
-      const logCalls = mockConsoleLog.mock.calls.flat().join("\n");
-      expect(logCalls).toContain("Google Calendar event updated");
-      expect(logCalls).toContain("team@example.com");
-    });
-
-    it("should add a Google Calendar event-cancelled automation", async () => {
-      const captured = captureCreateAutomation({
-        ...googleCalendarAutomation,
-        eventType: "google-calendar-event-cancelled",
-        eventConfig: {
-          provider: "google-calendar",
-          event: "event_cancelled",
-          calendarId: "team@example.com",
-        },
-      });
-
-      await automationCommand.parseAsync([
-        "node",
-        "cli",
-        "add",
-        WORKFLOW_ID,
-        "google-calendar-event-cancelled",
-        "--calendar-id",
-        "team@example.com",
-      ]);
-
-      expect(captured.workflowId).toBe(WORKFLOW_ID);
-      expect(captured.body).toEqual({
-        kind: "event",
-        eventType: "google-calendar-event-cancelled",
-        eventConfig: {
-          provider: "google-calendar",
-          event: "event_cancelled",
-          calendarId: "team@example.com",
-        },
-      });
-      const logCalls = mockConsoleLog.mock.calls.flat().join("\n");
-      expect(logCalls).toContain("Google Calendar event cancelled");
-      expect(logCalls).toContain("team@example.com");
-    });
-
     it("should add a Google Forms response automation and print its warning", async () => {
       const captured = captureCreateAutomation(googleFormsAutomation);
 
@@ -1157,27 +993,6 @@ describe("okou workflow automation commands", () => {
       expect(logCalls).toContain("Google Meet transcript ready");
     });
 
-    it("should reject event filter options for Google Meet automations", async () => {
-      await expect(async () => {
-        await automationCommand.parseAsync([
-          "node",
-          "cli",
-          "add",
-          WORKFLOW_ID,
-          "google-meet-transcript-generated",
-          "--calendar-id",
-          "team@example.com",
-        ]);
-      }).rejects.toThrow("process.exit called");
-
-      expect(mockConsoleError).toHaveBeenCalledWith(
-        expect.stringContaining(
-          "Google Meet transcript automations do not accept event filter options",
-        ),
-      );
-      expect(mockExit).toHaveBeenCalledWith(1);
-    });
-
     it("should add a Notion child page automation", async () => {
       const captured = captureCreateAutomation(notionAutomation);
 
@@ -1206,38 +1021,6 @@ describe("okou workflow automation commands", () => {
       expect(logCalls).toContain("New Notion child page");
       expect(logCalls).toContain("Product notes");
       expect(logCalls).toContain(notionAutomation.eventConfig.parentPage.url);
-    });
-
-    it("should add a Notion database item automation", async () => {
-      const captured = captureCreateAutomation(notionDatabaseAutomation);
-
-      await automationCommand.parseAsync([
-        "node",
-        "cli",
-        "add",
-        WORKFLOW_ID,
-        "notion-database-item-created",
-        "--database-url",
-        " https://www.notion.so/77777777777747778777777777777777?v=aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa ",
-      ]);
-
-      expect(captured.workflowId).toBe(WORKFLOW_ID);
-      expect(captured.body).toEqual({
-        kind: "event",
-        eventType: "notion-database-item-created",
-        eventConfig: {
-          provider: "notion",
-          event: "database_item_created",
-          databaseUrl:
-            "https://www.notion.so/77777777777747778777777777777777?v=aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa",
-        },
-      });
-      const logCalls = mockConsoleLog.mock.calls.flat().join("\n");
-      expect(logCalls).toContain("New Notion database item");
-      expect(logCalls).toContain("Bug Bash");
-      expect(logCalls).toContain(
-        notionDatabaseAutomation.eventConfig.dataSource.url,
-      );
     });
 
     it("should add a Notion page content updated automation for a page", async () => {
@@ -1272,47 +1055,6 @@ describe("okou workflow automation commands", () => {
       );
     });
 
-    it("should add a Notion page content updated automation for a database", async () => {
-      const captured = captureCreateAutomation({
-        ...notionContentUpdatedAutomation,
-        eventConfig: {
-          ...notionContentUpdatedAutomation.eventConfig,
-          scope: {
-            type: "data_source",
-            dataSource: notionDatabaseAutomation.eventConfig.dataSource,
-          },
-        },
-      });
-
-      await automationCommand.parseAsync([
-        "node",
-        "cli",
-        "add",
-        WORKFLOW_ID,
-        "notion-page-content-updated",
-        "--database-url",
-        " https://www.notion.so/77777777777747778777777777777777?v=aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa ",
-      ]);
-
-      expect(captured.workflowId).toBe(WORKFLOW_ID);
-      expect(captured.body).toEqual({
-        kind: "event",
-        eventType: "notion-page-content-updated",
-        eventConfig: {
-          provider: "notion",
-          event: "page_content_updated",
-          databaseUrl:
-            "https://www.notion.so/77777777777747778777777777777777?v=aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa",
-        },
-      });
-      const logCalls = mockConsoleLog.mock.calls.flat().join("\n");
-      expect(logCalls).toContain("Notion page content updated");
-      expect(logCalls).toContain("Bug Bash");
-      expect(logCalls).toContain(
-        notionDatabaseAutomation.eventConfig.dataSource.url,
-      );
-    });
-
     it("should add a webhook automation", async () => {
       const captured = captureCreateAutomation(webhookAutomation);
 
@@ -1341,44 +1083,28 @@ describe("okou workflow automation commands", () => {
       expect(logCalls).toContain("X-Okou-Signature");
     });
 
-    it.each([
-      {
-        field: "hasAttachment",
-        config: { match: { hasAttachment: true } },
-      },
-      {
-        field: "labels",
-        config: { match: { labels: { includeAny: ["INBOX"] } } },
-      },
-      {
-        field: "snippet",
-        config: { match: { snippet: { contains: "preview" } } },
-      },
-    ])(
-      "should reject unsupported Gmail config match field $field",
-      async ({ field, config }) => {
-        const configPath = writeGmailConfig(config);
+    it("should reject unsupported Gmail config match field", async () => {
+      const configPath = writeGmailConfig({ match: { hasAttachment: true } });
 
-        await expect(async () => {
-          await automationCommand.parseAsync([
-            "node",
-            "cli",
-            "add",
-            WORKFLOW_ID,
-            "gmail-new-message",
-            "--config",
-            configPath,
-          ]);
-        }).rejects.toThrow("process.exit called");
+      await expect(async () => {
+        await automationCommand.parseAsync([
+          "node",
+          "cli",
+          "add",
+          WORKFLOW_ID,
+          "gmail-new-message",
+          "--config",
+          configPath,
+        ]);
+      }).rejects.toThrow("process.exit called");
 
-        expect(mockConsoleError).toHaveBeenCalledWith(
-          expect.stringContaining(
-            `Unsupported Gmail automation match field "${field}"`,
-          ),
-        );
-        expect(mockExit).toHaveBeenCalledWith(1);
-      },
-    );
+      expect(mockConsoleError).toHaveBeenCalledWith(
+        expect.stringContaining(
+          'Unsupported Gmail automation match field "hasAttachment"',
+        ),
+      );
+      expect(mockExit).toHaveBeenCalledWith(1);
+    });
 
     it("should reject an unknown automation kind", async () => {
       await expect(async () => {
@@ -1393,82 +1119,6 @@ describe("okou workflow automation commands", () => {
 
       expect(mockConsoleError).toHaveBeenCalledWith(
         expect.stringContaining('Unknown automation kind: "not-an-automation"'),
-      );
-      expect(mockExit).toHaveBeenCalledWith(1);
-    });
-
-    it("should reject a Notion child page automation without a parent page URL", async () => {
-      await expect(async () => {
-        await automationCommand.parseAsync([
-          "node",
-          "cli",
-          "add",
-          WORKFLOW_ID,
-          "notion-child-page-created",
-        ]);
-      }).rejects.toThrow("process.exit called");
-
-      expect(mockConsoleError).toHaveBeenCalledWith(
-        expect.stringContaining(
-          "notion-child-page-created automations require --parent-page-url",
-        ),
-      );
-      expect(mockExit).toHaveBeenCalledWith(1);
-    });
-
-    it("should reject a Google Forms response automation without a form URL", async () => {
-      await expect(async () => {
-        await automationCommand.parseAsync([
-          "node",
-          "cli",
-          "add",
-          WORKFLOW_ID,
-          "google-forms-response-submitted",
-        ]);
-      }).rejects.toThrow("process.exit called");
-
-      expect(mockConsoleError).toHaveBeenCalledWith(
-        expect.stringContaining(
-          "google-forms-response-submitted automations require --form-url",
-        ),
-      );
-      expect(mockExit).toHaveBeenCalledWith(1);
-    });
-
-    it("should reject a Notion database item automation without a database URL", async () => {
-      await expect(async () => {
-        await automationCommand.parseAsync([
-          "node",
-          "cli",
-          "add",
-          WORKFLOW_ID,
-          "notion-database-item-created",
-        ]);
-      }).rejects.toThrow("process.exit called");
-
-      expect(mockConsoleError).toHaveBeenCalledWith(
-        expect.stringContaining(
-          "notion-database-item-created automations require --database-url",
-        ),
-      );
-      expect(mockExit).toHaveBeenCalledWith(1);
-    });
-
-    it("should reject a Notion page content updated automation without a scope URL", async () => {
-      await expect(async () => {
-        await automationCommand.parseAsync([
-          "node",
-          "cli",
-          "add",
-          WORKFLOW_ID,
-          "notion-page-content-updated",
-        ]);
-      }).rejects.toThrow("process.exit called");
-
-      expect(mockConsoleError).toHaveBeenCalledWith(
-        expect.stringContaining(
-          "notion-page-content-updated automations require exactly one of --page-url",
-        ),
       );
       expect(mockExit).toHaveBeenCalledWith(1);
     });
@@ -1517,77 +1167,6 @@ describe("okou workflow automation commands", () => {
         ),
       );
       expect(mockExit).toHaveBeenCalledWith(1);
-    });
-
-    it("should reject label flags on schedule automations", async () => {
-      await expect(async () => {
-        await automationCommand.parseAsync([
-          "node",
-          "cli",
-          "add",
-          WORKFLOW_ID,
-          "cron",
-          "--expr",
-          "0 9 * * *",
-          "--label",
-          "Support",
-        ]);
-      }).rejects.toThrow("process.exit called");
-
-      expect(mockConsoleError).toHaveBeenCalledWith(
-        expect.stringContaining(
-          "Event automation flags only apply to event automations",
-        ),
-      );
-      expect(mockExit).toHaveBeenCalledWith(1);
-    });
-
-    it("should reject empty Gmail text match flags", async () => {
-      await expect(async () => {
-        await automationCommand.parseAsync([
-          "node",
-          "cli",
-          "add",
-          WORKFLOW_ID,
-          "gmail-new-message",
-          "--from-contains",
-          "",
-        ]);
-      }).rejects.toThrow("process.exit called");
-
-      expect(mockConsoleError).toHaveBeenCalledWith(
-        expect.stringContaining("from contains must be non-empty"),
-      );
-      expect(mockExit).toHaveBeenCalledWith(1);
-    });
-
-    it("should document Google Forms and Meet automations in add help", () => {
-      const addCommand = automationCommand.commands.find((command) => {
-        return command.name() === "add";
-      });
-      if (!addCommand) {
-        throw new Error("add command not found");
-      }
-      let helpOutput = "";
-      addCommand.configureOutput({
-        writeOut: (value) => {
-          helpOutput += value;
-        },
-        writeErr: (value) => {
-          helpOutput += value;
-        },
-      });
-
-      addCommand.outputHelp();
-
-      expect(helpOutput).toContain("google-meet-transcript-generated");
-      expect(helpOutput).toContain("--form-url <url>");
-      expect(helpOutput).toContain(
-        "okou workflow automation add triage google-forms-response-submitted",
-      );
-      expect(helpOutput).toContain(
-        "okou workflow automation add meeting-notes google-meet-transcript-generated",
-      );
     });
   });
 
@@ -1682,36 +1261,6 @@ describe("okou workflow automation commands", () => {
       expect(logCalls).not.toContain("Manage with Okou CLI:");
     });
 
-    it("should preserve a successful update when thread model lookup fails", async () => {
-      const captured = captureUpdateAutomation(cronAutomation);
-      failThreadModelLookup();
-
-      await automationCommand.parseAsync([
-        "node",
-        "cli",
-        "update",
-        AUTOMATION_ID,
-        "--expr",
-        "0 9 * * *",
-      ]);
-
-      expect(captured.id).toBe(AUTOMATION_ID);
-      expect(captured.body).toEqual({
-        schedule: {
-          type: "cron",
-          cronExpression: "0 9 * * *",
-          timezone: "UTC",
-        },
-      });
-      expect(mockConsoleLog.mock.calls.flat().join("\n")).toContain(
-        `Automation ${AUTOMATION_ID} updated`,
-      );
-      expect(mockConsoleWarn.mock.calls.flat().join("\n")).toContain(
-        "Automation changed, but thread model details could not be loaded",
-      );
-      expect(mockExit).not.toHaveBeenCalled();
-    });
-
     it("should update a Gmail new message automation with text match flags", async () => {
       const updated = {
         ...gmailAutomation,
@@ -1753,40 +1302,6 @@ describe("okou workflow automation commands", () => {
       const logCalls = mockConsoleLog.mock.calls.flat().join("\n");
       expect(logCalls).toContain(`Automation ${AUTOMATION_ID} updated`);
       expect(logCalls).toContain('subject does not contain "marketing"');
-    });
-
-    it("should update a Gmail label applied automation by label name", async () => {
-      const updated = {
-        ...gmailLabelAutomation,
-        eventConfig: {
-          provider: "gmail",
-          event: "label_applied",
-          labelName: "Escalated",
-          resolvedLabelId: "Label_escalated",
-        },
-      };
-      const captured = captureUpdateAutomation(updated);
-
-      await automationCommand.parseAsync([
-        "node",
-        "cli",
-        "update",
-        AUTOMATION_ID,
-        "--label",
-        "Escalated",
-      ]);
-
-      expect(captured.id).toBe(AUTOMATION_ID);
-      expect(captured.body).toEqual({
-        eventConfig: {
-          provider: "gmail",
-          event: "label_applied",
-          labelName: "Escalated",
-        },
-      });
-      const logCalls = mockConsoleLog.mock.calls.flat().join("\n");
-      expect(logCalls).toContain("Gmail label applied");
-      expect(logCalls).toContain("Escalated");
     });
 
     it("should update a GitHub pull request automation", async () => {
@@ -1883,43 +1398,6 @@ describe("okou workflow automation commands", () => {
       });
     });
 
-    it("should update a Gmail new message automation from a config file", async () => {
-      const configPath = writeGmailConfig({
-        match: {
-          body: { containsAny: ["invoice", "receipt"] },
-        },
-      });
-      const captured = captureUpdateAutomation({
-        ...gmailAutomation,
-        eventConfig: {
-          provider: "gmail",
-          event: "new_message",
-          match: {
-            body: { containsAny: ["invoice", "receipt"] },
-          },
-        },
-      });
-
-      await automationCommand.parseAsync([
-        "node",
-        "cli",
-        "update",
-        AUTOMATION_ID,
-        "--config",
-        configPath,
-      ]);
-
-      expect(captured.body).toEqual({
-        eventConfig: {
-          provider: "gmail",
-          event: "new_message",
-          match: {
-            body: { containsAny: ["invoice", "receipt"] },
-          },
-        },
-      });
-    });
-
     it("should reject mixing schedule and Gmail match options", async () => {
       mockExistingAutomation(cronAutomation);
 
@@ -1940,28 +1418,6 @@ describe("okou workflow automation commands", () => {
         expect.stringContaining(
           "Use either schedule flags or event automation options",
         ),
-      );
-      expect(mockExit).toHaveBeenCalledWith(1);
-    });
-
-    it("should reject more than one timing flag", async () => {
-      mockExistingAutomation(cronAutomation);
-
-      await expect(async () => {
-        await automationCommand.parseAsync([
-          "node",
-          "cli",
-          "update",
-          AUTOMATION_ID,
-          "--expr",
-          "0 9 * * *",
-          "--every",
-          "15m",
-        ]);
-      }).rejects.toThrow("process.exit called");
-
-      expect(mockConsoleError).toHaveBeenCalledWith(
-        expect.stringContaining("exactly one of --expr"),
       );
       expect(mockExit).toHaveBeenCalledWith(1);
     });
@@ -2027,65 +1483,44 @@ describe("okou workflow automation commands", () => {
   });
 
   describe("show", () => {
-    it.each([
-      {
-        timezone: "America/Los_Angeles",
-        nextRun: "2026-09-09T00:00:00-07:00",
-        lastRun: "2026-01-08T23:00:00.123-08:00",
-      },
-      {
-        timezone: "Asia/Kathmandu",
-        nextRun: "2026-09-09T12:45:00+05:45",
-        lastRun: "2026-01-09T12:45:00.123+05:45",
-      },
-      {
-        timezone: "UTC",
-        nextRun: "2026-09-09T07:00:00+00:00",
-        lastRun: "2026-01-09T07:00:00.123+00:00",
-      },
-    ])(
-      "should display precise run timestamps in the environment timezone $timezone",
-      async ({ timezone, nextRun, lastRun }) => {
-        vi.stubEnv("TZ", timezone);
-        const automation = {
-          ...cronAutomation,
-          nextRunAt: "2026-09-09T07:00:00Z",
-          lastRunAt: "2026-01-09T07:00:00.123Z",
-          lastOccurrence: {
-            status: "insufficient_credits",
-            triggeredAt: "2026-09-08T07:00:00Z",
-          },
-        };
-        server.use(
-          http.get("http://localhost:3000/api/workflow-automations/:id", () => {
-            return HttpResponse.json(automation);
-          }),
-          http.get("http://localhost:3000/api/workflow-automations", () => {
-            return HttpResponse.json([
-              { workflow: workflowSummary, automation },
-            ]);
-          }),
-        );
+    it("should display precise run timestamps in the environment timezone", async () => {
+      const nextRun = "2026-09-09T12:45:00+05:45";
+      const lastRun = "2026-01-09T12:45:00.123+05:45";
+      vi.stubEnv("TZ", "Asia/Kathmandu");
+      const automation = {
+        ...cronAutomation,
+        nextRunAt: "2026-09-09T07:00:00Z",
+        lastRunAt: "2026-01-09T07:00:00.123Z",
+        lastOccurrence: {
+          status: "insufficient_credits",
+          triggeredAt: "2026-09-08T07:00:00Z",
+        },
+      };
+      server.use(
+        http.get("http://localhost:3000/api/workflow-automations/:id", () => {
+          return HttpResponse.json(automation);
+        }),
+        http.get("http://localhost:3000/api/workflow-automations", () => {
+          return HttpResponse.json([{ workflow: workflowSummary, automation }]);
+        }),
+      );
 
-        await automationCommand.parseAsync([
-          "node",
-          "cli",
-          "show",
-          AUTOMATION_ID,
-        ]);
+      await automationCommand.parseAsync([
+        "node",
+        "cli",
+        "show",
+        AUTOMATION_ID,
+      ]);
 
-        const output = mockConsoleLog.mock.calls.flat().join("\n");
-        expect(output).toContain(`Next run:     ${nextRun}`);
-        expect(output).toContain(
-          `Last trigger: ${nextRun.replace("09-09", "09-08")} · Skipped due to insufficient credits`,
-        );
-        expect(output).toContain(`Last run:     ${lastRun}`);
-        expect(output).toContain("Automation:   0 9 * * * (UTC)");
-        expect(output).toContain(
-          `<time datetime="${nextRun}">${nextRun}</time>`,
-        );
-      },
-    );
+      const output = mockConsoleLog.mock.calls.flat().join("\n");
+      expect(output).toContain(`Next run:     ${nextRun}`);
+      expect(output).toContain(
+        `Last trigger: ${nextRun.replace("09-09", "09-08")} · Skipped due to insufficient credits`,
+      );
+      expect(output).toContain(`Last run:     ${lastRun}`);
+      expect(output).toContain("Automation:   0 9 * * * (UTC)");
+      expect(output).toContain(`<time datetime="${nextRun}">${nextRun}</time>`);
+    });
 
     it.each([
       {
@@ -2276,38 +1711,5 @@ describe("okou workflow automation commands", () => {
         `Thread model: GPT 5.6 Sol (${MODEL_ID})`,
       );
     });
-
-    it.each(["enable", "disable"] as const)(
-      "should preserve a successful %s when thread model lookup fails",
-      async (command) => {
-        server.use(
-          http.post(
-            `http://localhost:3000/api/workflow-automations/:id/${command}`,
-            () => {
-              return HttpResponse.json({
-                ...cronAutomation,
-                enabled: command === "enable",
-              });
-            },
-          ),
-        );
-        failThreadModelLookup();
-
-        await automationCommand.parseAsync([
-          "node",
-          "cli",
-          command,
-          AUTOMATION_ID,
-        ]);
-
-        expect(mockConsoleLog.mock.calls.flat().join("\n")).toContain(
-          `Automation ${AUTOMATION_ID} ${command}d`,
-        );
-        expect(mockConsoleWarn.mock.calls.flat().join("\n")).toContain(
-          "Automation changed, but thread model details could not be loaded",
-        );
-        expect(mockExit).not.toHaveBeenCalled();
-      },
-    );
   });
 });

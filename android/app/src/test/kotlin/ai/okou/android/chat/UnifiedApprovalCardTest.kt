@@ -1,9 +1,11 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.connectors.ConnectorService
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.okouColors
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +25,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.ceil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
@@ -34,36 +38,36 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @Config(application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
-internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
-    private val id = "a8c6b33e-1b2c-41c3-8b45-3fc523c23441"
-    private val thread = "10000000-0000-7000-8000-000000000001"
-    private val opened = mutableListOf<String>()
-    private val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+internal abstract class ApprovalCardTestFixture : ActivityComposeFixture() {
+    protected val id = "a8c6b33e-1b2c-41c3-8b45-3fc523c23441"
+    protected val thread = "10000000-0000-7000-8000-000000000001"
+    protected val opened = mutableListOf<String>()
+    protected val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
 
-    private fun model(service: ApprovalService, scope: CoroutineScope) =
+    protected fun model(service: ApprovalService, scope: CoroutineScope) =
         ApprovalModel(service, scope, ::allowNativeApproval) { throw AssertionError(it) }
 
-    private var activeThread = thread
-    private val links =
+    protected var activeThread = thread
+    protected val links =
         ConversationLinkActions(
             open = { link, _ -> opened.add((link as ConversationLink.Web).url.toString()) },
             restoreKey = null,
             restored = {},
         )
 
-    private fun view(type: String, actions: String, status: String = "pending") =
+    protected fun view(type: String, actions: String, status: String = "pending") =
         """{"schemaVersion":1,"actionId":"$id","threadId":"$thread",
         "request":{"actionType":"$type","arguments":{}},"status":"$status",
         "continued":false,"dialog":{"title":"Verified request","description":"Check before continuing",
         "actions":$actions,"details":["Only this account"],"reviewRequired":true}}"""
 
-    private val copies = mutableStateOf(1)
-    private val interactive = mutableStateOf(true)
-    private lateinit var cards: ConversationActionCards
-    private lateinit var interaction: ConversationInteraction
+    protected val copies = mutableStateOf(1)
+    protected val interactive = mutableStateOf(true)
+    protected lateinit var cards: ConversationActionCards
+    protected lateinit var interaction: ConversationInteraction
 
     @Composable
-    private fun ReviewContent(actions: ConversationLinkActions, content: @Composable () -> Unit) {
+    protected fun ReviewContent(actions: ConversationLinkActions, content: @Composable () -> Unit) {
         cards = checkNotNull(LocalConversationActionCards.current)
         val source = rememberConversationInteraction(thread, 0, null) { activeThread == thread }
         interaction = source
@@ -85,7 +89,7 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
         }
     }
 
-    private fun renderCards(
+    protected fun renderCards(
         actions: ConversationLinkActions = links,
         content: @Composable () -> Unit,
         stores: (CoroutineScope) -> ConversationActionCardStores,
@@ -96,7 +100,7 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             stores = stores,
         )
 
-    private fun render(
+    protected fun render(
         transport: ApiTransport,
         actions: ConversationLinkActions = links,
         verify: suspend () -> Unit = { error("Unexpected verification") },
@@ -126,16 +130,108 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
         compose.waitForCardText("Verified request")
     }
 
-    private fun open(transport: ApiTransport, actions: ConversationLinkActions = links) {
+    protected fun open(transport: ApiTransport, actions: ConversationLinkActions = links) {
         render(transport, actions)
         compose.onNodeWithTag("chat-action-card").performClick()
         compose.waitForCardText("Only this account")
     }
 
-    private val quickApproval =
+    protected val quickApproval =
         view("browser.authorize", """[{"id":"approve","durations":[]},{"id":"deny"}]""")
             .replace(""""reviewRequired":true""", """"reviewRequired":false""")
 
+    protected val grouped =
+        view("remote.access", """[{"id":"approve","durations":["1h","24h"]},{"id":"deny"}]""")
+            .replace(
+                """"reviewRequired":true""",
+                """"reviewRequired":false,"groups":[{"type":"group","title":"Devices","description":"Run commands","previewCount":1,"items":[{"label":"Build Mac"},{"label":"Test Mac"}]}]""",
+            )
+}
+
+internal class ApprovalAccessLossTest : ApprovalCardTestFixture() {
+    private fun assertLostApproval(status: String, icon: Int) {
+        compose.waitForCardText(status)
+        waitGone(hasTestTag(ConversationApprovalSheetTag))
+        tag("chat-action-card")
+            .assertIsDisplayed()
+            .assertTextEquals("Approval request", status)
+            .assert(politeLiveRegion)
+            .assertIsNotEnabled()
+            .assertHasNoClickAction()
+        text("Build Mac").assertDoesNotExist()
+        text("Deny").assertDoesNotExist()
+        text("Check status").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(icon, checkNotNull(cards.approvals).Card(id, thread).current.statusIcon)
+        }
+    }
+
+    @Test
+    fun forbiddenDecisionClosesReviewUntilAConfirmedReceiptArrives() =
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(grouped)
+            server.enqueue(errorResponse("FORBIDDEN", "Access revoked", 403))
+            server.enqueueJson(view("remote.access", "[]", "expired"))
+            render(transport)
+            compose.openApproval("chat-action-card")
+            compose.onApprovalText("Deny").performClick()
+            assertLostApproval("Action unavailable", UiR.drawable.okou_ic_circle_alert)
+            server.requireRequest("GET", "/api/chat/actions/$id?details=grouped")
+            server.requireRequest("POST", "/api/chat/actions/$id/decision")
+            assertEquals(2, server.requestCount)
+
+            compose.runOnIdle { check(changes.tryEmit(ChatChanges(resync = true))) }
+            compose.waitForCardText("Expired")
+            tag("chat-action-card").assertIsEnabled().assertTextContains("Details")
+            compose.openApproval("chat-action-card")
+            compose.onApprovalText("Expired").assertIsDisplayed()
+            text("Check status").assertDoesNotExist()
+            text("Deny").assertDoesNotExist()
+            assertEquals(3, server.requestCount)
+        }
+
+    @Test
+    fun reviewAndDurationSurviveTemporaryFailuresButNotAMissingRequest() =
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(grouped)
+            repeat(3) { server.enqueue("{}".toJsonResponse(503).setHeader("Retry-After", 0)) }
+            server.enqueue("{}".toJsonResponse(404))
+            server.enqueueJson(grouped)
+            render(transport)
+            compose.openApproval("chat-action-card")
+            desc("Access duration").performClick()
+            text("Allow for 24 hours").performClick()
+            compose.runOnIdle { check(changes.tryEmit(ChatChanges(resync = true))) }
+            val notice = "Couldn’t check this request."
+            compose.waitForCardText(notice)
+            compose.onApprovalText(notice).assert(politeLiveRegion)
+            compose
+                .onNode(hasText(notice) and inApprovalSheet, useUnmergedTree = true)
+                .assertTextColor(okouColors(dark = false).tokens.mutedForeground)
+            compose.onApprovalText("Allow for 24 hours").assertIsEnabled()
+
+            compose.runOnIdle { interactive.value = false }
+            compose.runOnIdle { interactive.value = true }
+            assertLostApproval("Expired", UiR.drawable.okou_ic_hourglass)
+            compose.runOnIdle { check(changes.tryEmit(ChatChanges(resync = true))) }
+            compose.waitForCardText("Verified request")
+            tag(ConversationApprovalSheetTag).assertDoesNotExist()
+            compose.openApproval("chat-action-card")
+            compose.onApprovalText("Allow for 1 hour").assertIsEnabled()
+            repeat(6) { server.requireRequest("GET", "/api/chat/actions/$id?details=grouped") }
+            assertEquals(6, server.requestCount)
+
+            // Losing access at submission must close the review without waiting for another GET.
+            server.enqueue(errorResponse("NOT_FOUND", "Approval not found", 404))
+            server.enqueueJson(grouped)
+            compose.onApprovalText("Deny").performClick()
+            assertLostApproval("Expired", UiR.drawable.okou_ic_hourglass)
+            server.requireRequest("POST", "/api/chat/actions/$id/decision")
+            assertEquals(7, server.requestCount)
+        }
+}
+
+internal class InlineApprovalCardTest : ApprovalCardTestFixture() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun inlineApprovalAndReceiptLeaveTheNextMessageInPlace() =
@@ -262,14 +358,9 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             compose.onApprovalText("Allow").assertIsEnabled()
             assertEquals(1, server.requestCount)
         }
+}
 
-    private val grouped =
-        view("remote.access", """[{"id":"approve","durations":["1h","24h"]},{"id":"deny"}]""")
-            .replace(
-                """"reviewRequired":true""",
-                """"reviewRequired":false,"groups":[{"type":"group","title":"Devices","description":"Run commands","previewCount":1,"items":[{"label":"Build Mac"},{"label":"Test Mac"}]}]""",
-            )
-
+internal class UnifiedApprovalCardTest : ApprovalCardTestFixture() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "en-rUS-w320dp-h640dp", fontScale = 2f)
@@ -410,53 +501,6 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
         }
 
     @Test
-    fun reviewAndDurationSurviveTemporaryFailuresButNotAMissingRequest() =
-        withMockApiTransport { server, transport ->
-            server.enqueueJson(grouped)
-            repeat(3) { server.enqueue("{}".toJsonResponse(503).setHeader("Retry-After", 0)) }
-            server.enqueue("{}".toJsonResponse(404))
-            server.enqueueJson(grouped)
-            render(transport)
-            compose.openApproval("chat-action-card")
-            desc("Access duration").performClick()
-            text("Allow for 24 hours").performClick()
-            compose.runOnIdle { check(changes.tryEmit(ChatChanges(resync = true))) }
-            val notice = "Couldn’t check this request."
-            compose.waitForCardText(notice)
-            compose.onApprovalText(notice).assert(politeLiveRegion)
-            compose
-                .onNode(hasText(notice) and inApprovalSheet, useUnmergedTree = true)
-                .assertTextColor(okouColors(dark = false).tokens.mutedForeground)
-            compose.onApprovalText("Allow for 24 hours").assertIsEnabled()
-
-            compose.runOnIdle { interactive.value = false }
-            compose.runOnIdle { interactive.value = true }
-            compose.waitForCardText("Action unavailable")
-            waitGone(hasTestTag(ConversationApprovalSheetTag))
-            text("Build Mac").assertDoesNotExist()
-            text("Deny").assertDoesNotExist()
-            text("Check status").assertDoesNotExist()
-            tag("chat-action-card").assertIsNotEnabled()
-            compose.runOnIdle { check(changes.tryEmit(ChatChanges(resync = true))) }
-            compose.waitForCardText("Verified request")
-            tag(ConversationApprovalSheetTag).assertDoesNotExist()
-            compose.openApproval("chat-action-card")
-            compose.onApprovalText("Allow for 1 hour").assertIsEnabled()
-            repeat(6) { server.requireRequest("GET", "/api/chat/actions/$id?details=grouped") }
-            assertEquals(6, server.requestCount)
-
-            // Losing access at submission must close the review without waiting for another GET.
-            server.enqueue(errorResponse("NOT_FOUND", "Approval not found", 404))
-            server.enqueueJson(grouped)
-            compose.onApprovalText("Deny").performClick()
-            compose.waitForCardText("Action unavailable")
-            waitGone(hasTestTag(ConversationApprovalSheetTag))
-            text("Build Mac").assertDoesNotExist()
-            server.requireRequest("POST", "/api/chat/actions/$id/decision")
-            assertEquals(7, server.requestCount)
-        }
-
-    @Test
     fun switchingChatsRetiresTheReviewEvenWhileItsRowRemainsMounted() =
         withMockApiTransport { server, transport ->
             server.enqueueJson(grouped)
@@ -499,6 +543,58 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             assertTrue(body.contains(""""duration":"24h""""))
             assertTrue(body.contains(""""reviewedPolicy":"1h,24h""""))
         }
+
+    @Test
+    fun failedVerificationKeepsTheReviewedDurationAndDenialAvailable() =
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(grouped, view("remote.access", "[]", "denied"))
+            render(transport) { error("Identity check failed") }
+            compose.openApproval("chat-action-card")
+            desc("Access duration").performClick()
+            text("Allow for 24 hours").performClick()
+            compose.onApprovalText("Allow for 24 hours").performClick()
+            val notice = "Couldn’t verify your identity. Try again."
+            compose.waitForCardText(notice)
+            compose.onApprovalText(notice).assert(politeLiveRegion)
+            compose.onApprovalText("Allow for 24 hours").assertIsEnabled()
+            text("Check status").assertDoesNotExist()
+            assertEquals(1, server.requestCount)
+            compose.onApprovalText("Deny").assertIsEnabled().performClick()
+            compose.waitForCardText("Denied")
+            waitGone(hasTestTag(ConversationApprovalSheetTag))
+            server.requireRequest("GET", "/api/chat/actions/$id?details=grouped")
+            server.requireRequest("POST", "/api/chat/actions/$id/decision")
+            assertEquals(2, server.requestCount)
+        }
+
+    @Test
+    fun unsentDenialShowsTheSendErrorAndAllowsRetry() {
+        val offline = AtomicBoolean()
+        val tokens = WorkspaceTokenProvider {
+            if (offline.get()) throw ApiFailure.Network(IOException())
+            "token"
+        }
+        withMockApiTransport(tokens) { server, transport ->
+            server.enqueueJson(grouped, view("remote.access", "[]", "denied"))
+            render(transport)
+            compose.openApproval("chat-action-card")
+            offline.set(true)
+            compose.onApprovalText("Deny").performClick()
+            val notice = "Couldn’t send your decision. Try again."
+            compose.waitForCardText(notice)
+            compose.onApprovalText(notice).assert(politeLiveRegion)
+            text("Couldn’t verify your identity. Try again.").assertDoesNotExist()
+            text("Check status").assertDoesNotExist()
+            compose.onApprovalText("Allow for 1 hour").assertIsEnabled()
+            assertEquals(1, server.requestCount)
+            offline.set(false)
+            compose.onApprovalText("Deny").assertIsEnabled().performClick()
+            compose.waitForCardText("Denied")
+            server.requireRequest("GET", "/api/chat/actions/$id?details=grouped")
+            server.requireRequest("POST", "/api/chat/actions/$id/decision")
+            assertEquals(2, server.requestCount)
+        }
+    }
 
     @Test
     fun replacingTheWorkspaceServiceCancelsVerificationAndClosesTheOldReview() =
@@ -618,6 +714,21 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             compose.onNodeWithText("files:read").assertExists()
             compose.onNodeWithText("other:read").assertExists()
             server.requireRequest("GET", "/api/connector-catalog/slack/permissions")
+        }
+
+    @Test
+    fun resolutionClosesThePendingReviewWithTheVerifiedReceipt() =
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(grouped, view("remote.access", "[]", "denied"))
+            render(transport)
+            compose.openApproval("chat-action-card")
+            compose.onApprovalText("Deny").assertIsEnabled()
+            compose.runOnIdle { check(changes.tryEmit(ChatChanges(resolvedActionIds = setOf(id)))) }
+            compose.waitForCardText("Denied")
+            waitGone(hasTestTag(ConversationApprovalSheetTag))
+            text("Deny").assertDoesNotExist()
+            repeat(2) { server.requireRequest("GET", "/api/chat/actions/$id?details=grouped") }
+            assertEquals(2, server.requestCount)
         }
 
     @Test

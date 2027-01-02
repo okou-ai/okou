@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.RequestBarrier
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.OkouJson
+import ai.okou.android.api.expectFailure
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2Kind
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPage
@@ -72,6 +73,24 @@ class ArtifactDirectoryReadTest {
 
     private fun ArtifactSyncPage.response() =
         OkouJson.encodeToString(serializer, this).toJsonResponse()
+
+    private fun archive(user: String = "me", org: String = "org", seq: Long = 5): MockResponse {
+        val row =
+            OkouJson.encodeToString(
+                ArtifactSyncPageUpsertsItem.serializer(),
+                fileRow(otherId, "Notes"),
+            )
+        return """{"userId":"$user","orgId":"$org","throughSeq":$seq,"rows":[$row]}"""
+            .toJsonResponse()
+    }
+
+    private fun ArtifactsTestApi.snapshot(hasTail: Boolean?, favoritesCurrent: Boolean = true) =
+        ArtifactSyncDecision(
+            artifactsCurrent = false,
+            favoritesCurrent = favoritesCurrent,
+            snapshotUrl = server.url("/archive").toString(),
+            snapshotHasTail = hasTail,
+        )
 
     private suspend fun TestScope.withObserver(
         service: ArtifactService,
@@ -166,6 +185,119 @@ class ArtifactDirectoryReadTest {
         }
 
     @Test
+    fun currentStreamsSkipOnlyWithACompleteLocalCatalog() =
+        runTest(dispatcher) {
+            ArtifactsTestApi().use { api ->
+                val service = api.artifacts
+                val current = ArtifactSyncDecision(artifactsCurrent = true, favoritesCurrent = true)
+                api.onPath(path) { photo.copy(favorites = favorites).response() }
+                api.syncDecision = current
+                assertTrue(service.refreshDirectory("me", "org") { true })
+                api.server.requireRequest("GET", "$path?favoritesSince=-1")
+
+                api.syncDecision = current
+                assertFalse(service.refreshDirectory("me", "org") { true })
+                assertEquals(id, service.page(ArtifactQuery(), null).items.single().id)
+                assertEquals(1, api.server.requestCount)
+
+                api.syncDecision =
+                    ArtifactSyncDecision(
+                        artifactsCurrent = false,
+                        favoritesCurrent = true,
+                        snapshotHasTail = false,
+                    )
+                assertTrue(service.refreshDirectory("me", "org") { true })
+                api.server.requireRequest("GET", "$path?since=1&favoritesSince=0")
+            }
+        }
+
+    @Test
+    fun completeSnapshotReplacesRowsAndKeepsIndependentFavorites() =
+        runTest(dispatcher) {
+            ArtifactsTestApi().use { api ->
+                val star =
+                    ArtifactSyncPageFavoritesUpsertsItem(otherId, "2026-12-02T00:00:00.000000Z")
+                val saved = favorites.copy(throughSeq = 3, upserts = listOf(star))
+                cache.write(serializer, photo.copy(favorites = saved))
+                api.syncDecision = api.snapshot(hasTail = false)
+                api.onPath("/archive") { archive() }
+                withObserver(api.artifacts) {
+                    published.receive()
+                    published.receive()
+                    val query = ArtifactQuery(ArtifactFilter.Favorites)
+                    assertEquals("Notes", api.artifacts.page(query, null).items.single().title)
+                    val installed = checkNotNull(cache.read(serializer))
+                    assertEquals(5L, installed.throughSeq)
+                    assertEquals(listOf(fileRow(otherId, "Notes")), installed.upserts)
+                    assertEquals(saved, installed.favorites)
+                    api.server.requireRequest("GET", "/archive")
+                    assertEquals(1, api.server.requestCount)
+                }
+            }
+        }
+
+    @Test
+    fun snapshotReplaysPossibleTailsAndStaleOrMissingFavorites() =
+        runTest(dispatcher) {
+            ArtifactsTestApi().use { api ->
+                val service = api.artifacts
+                val star =
+                    ArtifactSyncPageFavoritesUpsertsItem(otherId, "2026-12-02T00:00:00.000000Z")
+                api.onPath("/archive") { archive() }
+                api.onPath(path) {
+                    photo
+                        .copy(
+                            reset = false,
+                            throughSeq = 6,
+                            upserts = emptyList(),
+                            favorites = favorites.copy(throughSeq = 4, upserts = listOf(star)),
+                        )
+                        .response()
+                }
+                for ((decision, prior) in
+                    listOf(
+                        api.snapshot(hasTail = true) to favorites,
+                        api.snapshot(hasTail = null) to favorites,
+                        api.snapshot(hasTail = false, favoritesCurrent = false) to favorites,
+                        api.snapshot(hasTail = false) to null,
+                    )) {
+                    service.installDirectory(photo.copy(favorites = prior)) { true }
+                    api.syncDecision = decision
+                    assertTrue(service.refreshDirectory("me", "org") { true })
+                    api.server.requireRequest("GET", "/archive")
+                    api.server.requireRequest(
+                        "GET",
+                        "$path?since=5&favoritesSince=${prior?.throughSeq ?: -1}",
+                    )
+                    val query = ArtifactQuery(ArtifactFilter.Favorites)
+                    assertEquals(otherId, service.page(query, null).items.single().id)
+                }
+            }
+        }
+
+    @Test
+    fun invalidOrUnauthorizedArchivesLeaveTheInstalledCatalogIntact() =
+        runTest(dispatcher) {
+            ArtifactsTestApi().use { api ->
+                val service = api.artifacts
+                service.installDirectory(photo.copy(favorites = favorites)) { true }
+                for (invalid in
+                    listOf(archive(user = "other"), archive(org = "other"), archive(seq = -1))) {
+                    api.syncDecision = api.snapshot(hasTail = false)
+                    api.onPath("/archive") { invalid }
+                    expectFailure<ApiFailure.IncompatibleResponse> {
+                        service.refreshDirectory("me", "org") { true }
+                    }
+                    assertEquals(id, service.page(ArtifactQuery(), null).items.single().id)
+                }
+                api.syncDecision = api.snapshot(hasTail = false)
+                api.onPath("/archive") { archive() }
+                assertFalse(service.refreshDirectory("me", "org") { false })
+                assertEquals(id, service.page(ArtifactQuery(), null).items.single().id)
+            }
+        }
+
+    @Test
     fun restoresWithoutFavoritesOfflineAndKeepsItemsAfterForegroundFailure() =
         runTest(dispatcher) {
             cache.write(serializer, photo)
@@ -178,6 +310,8 @@ class ArtifactDirectoryReadTest {
                     assertEquals(id, api.artifacts.page(ArtifactQuery(), null).items.single().id)
                     assertNull(api.artifacts.localFavorites)
                     assertEquals(0, api.server.requestCount)
+                    api.syncDecision =
+                        ArtifactSyncDecision(artifactsCurrent = true, favoritesCurrent = true)
                     foreground.value = true
                     assertEquals(503, (failure.await() as ApiFailure.Http).status)
                     api.server.requireRequest("GET", "$path?since=1&favoritesSince=-1")

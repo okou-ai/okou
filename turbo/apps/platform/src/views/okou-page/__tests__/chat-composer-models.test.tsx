@@ -1,6 +1,6 @@
 import { claudeCodeDeviceAuthContract } from "@okouai/api-contracts/contracts/claude-code-device-auth";
 import { codexDeviceAuthContract } from "@okouai/api-contracts/contracts/codex-device-auth";
-import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
+import { modelControlsContract } from "@okouai/api-contracts/contracts/model-controls";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
 import { screen, waitFor, within } from "@testing-library/react";
@@ -293,7 +293,7 @@ test("chat-composer-model-catalog-001 orders eligible choices by their catalog e
 
 test("chat-composer-model-catalog-002 shows the canonical Auto preference beside the available subscription", async () => {
   const luna = "gpt-6-luna";
-  context.mocks.api(modelsV2Contract.list, ({ respond }) => {
+  context.mocks.api(modelControlsContract.models, ({ respond }) => {
     return respond(200, {
       preference: {
         selectedModel: AUTO_SELECTED_MODEL,

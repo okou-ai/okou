@@ -81,7 +81,7 @@ Projects, end the default list at the last group.
 | State | Presentation |
 | --- | --- |
 | First read | Inline spinner row beside `Loading chats…` below `For you` (not a full-page skeleton; delayed on Android, immediate on iOS) |
-| First read failed | `Your chats could not be loaded. Try updating again.` with inline `Retry` on Android and floating retry on iOS |
+| First read failed | `Your chats could not be loaded. Try updating again.` with inline `Retry` |
 | No chats | `Your chats will appear here.` |
 | Only archived chats | `Your inbox is empty` followed by `Show archived chats` |
 | Empty filter | `No unread chats`, `No archived chats` or `No muted chats` |
@@ -211,19 +211,29 @@ Offer ✅ `Done`, 🔥 `Urgent`, ❌ `No`, ⚠️ `Risk`, 💡 `Idea`, ❓ `Ques
 Show available chats, Projects and unread status for the current account and
 workspace on entry. Remember disclosure and per-filter positions for that
 workspace. Start in `Chats` with Projects collapsed by default. Refresh the chat
-list silently however old its rows are, never showing a top progress bar;
-report unread-indicator refresh failures only in `Unread`, which depends on its
-own confirmed snapshot.
+list silently however old its rows are, without a top progress bar. Apply the
+[content read rules](../shared/state-and-feedback.md#content-reads) separately
+to chats, Projects and unread status. Keep each confirmed result, even an empty
+one, visible without a notice when background refreshes fail together.
 
-- **Android** shows one dismissible pane notice with `Retry` on the third
-  consecutive refresh failure or immediately on terminal failure. Use `Unable to
-  update chats` or, in `Unread`, `Couldn’t refresh unread status. Showing the
-  last loaded status.` Clear it on success, filter change or dismissal.
-- **iOS** keeps the cached chat list, projects (including an empty snapshot),
-  indicators and conversation visible when a background refresh fails. Automatic
-  read receipts also recover silently. Reserve floating feedback for user actions.
-  Offer Retry in place when the first load fails. Without a project snapshot,
-  show `Couldn’t load projects` and `Retry` below For you or in the picker.
+- **Android** continues automatic retries for recoverable failures. Keep the
+  first-load error when the active filter lacks required data. Inline
+  `Retry` reloads only the missing resource. Load chats first when missing,
+  then check whether an empty Inbox needs Projects or the Unread filter
+  needs unread status. Keep other requests and server waits intact.
+  If personal chats are visible but project information is unavailable,
+  offer `Retry` to reload only Projects. Show the pending action on return
+  to Chats if Projects failed to load while a conversation was open or
+  another filter showed its own first-load error.
+  In any filter, offer `Retry` if the app cannot refresh unread status
+  after a successful `Mark all as read`.
+  Keep action feedback across filter changes and app pauses until dismissal,
+  recovery or leaving the list. This `Retry` checks only unread status.
+  If the check fails again, offer `Retry` immediately. If the action itself
+  fails, show only its error.
+- **iOS** also recovers automatic read receipts silently. If Projects fail to
+  load and no snapshot is available, show `Couldn’t load projects` and `Retry`
+  below For you or in the picker.
   Start reads on demand without waiting on a timer. Let Ably maintain the
   connection. Once both subscriptions are ready, catch up the workspace once
   per recovery. Resume interrupted reads and queued changes on foregrounding.
@@ -267,5 +277,8 @@ for confirmed changes.
   run on a full swipe and deletion always asks first.
 - Rename, change status and move from both menus. Check keyboard return
   and failed edits.
-- Verify stale-list recovery and that Undo disappears when the corresponding
-  change no longer applies.
+- Fail chat, Project and unread refreshes together with populated and empty
+  results. Verify quiet recovery and that a failed action still gets feedback.
+  Undo disappears when the corresponding change no longer applies.
+- On Android, check that retrying Projects or unread status preserves the
+  list position and filter without repeating `Mark all as read`.

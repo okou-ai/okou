@@ -12,8 +12,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
 import okhttp3.ConnectionPool
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -94,6 +96,22 @@ class SignedTransferClient(
                 } else {
                     throw error.asSignedTransferFailure()
                 }
+            }
+        }
+
+    /** Storage rejections retain their retry metadata and never imply lost workspace access. */
+    suspend fun <T> downloadArchive(url: String, read: (InputStream) -> T): T =
+        withContext(dispatcher) {
+            val address = url.toHttpUrlOrNull() ?: throw ApiFailure.IncompatibleResponse()
+            try {
+                download(address, read)
+            } catch (error: IOException) {
+                if (error is SignedTransferHttpException) throw error
+                throw ApiFailure.Network(error)
+            } catch (_: SerializationException) {
+                throw ApiFailure.IncompatibleResponse()
+            } catch (_: IllegalArgumentException) {
+                throw ApiFailure.IncompatibleResponse()
             }
         }
 

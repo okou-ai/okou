@@ -1,5 +1,7 @@
 import { command, computed, state } from "ccstate";
 import type { ModelProviderSelection } from "../../views/okou-page/components/model-provider-picker.tsx";
+import { activeRoute$ } from "../active-route.ts";
+import { rootRecordingEnabled$ } from "../external/feature-switch.ts";
 import {
   sendNewThread$,
   sendNewThreadWithoutNavigation$,
@@ -75,7 +77,7 @@ function createSubmitMessage(
 ) {
   return command(
     async (
-      { set },
+      { get, set },
       action: "send" | "queue",
       submission: ComposerSubmission,
       signal: AbortSignal,
@@ -84,8 +86,13 @@ function createSubmitMessage(
         return false;
       }
       signal.throwIfAborted();
+      const currentRoute = get(activeRoute$);
+      const leftOriginPage =
+        get(rootRecordingEnabled$) &&
+        currentRoute !== "home" &&
+        currentRoute !== "project";
       const send =
-        options.dialog === "stay"
+        options.dialog === "stay" || leftOriginPage
           ? sendNewThreadWithoutNavigation$
           : sendNewThread$;
       const sent = await set(

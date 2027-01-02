@@ -1,4 +1,4 @@
-mod tree;
+mod transfer;
 
 use super::*;
 use okou_node_test_support::{REPORTS, check_file_contract};
@@ -356,7 +356,7 @@ async fn upload_invalidates_cached_search_and_directory_pages() {
 }
 
 #[test]
-fn android_files_handler_advertises_tree_and_omits_rename_overwrite() {
+fn android_files_handler_advertises_transfer_and_omits_rename_overwrite() {
     assert!(!JavaObject::supports_feature_name("renameOverwrite"));
     for feature in [
         "stat",
@@ -369,7 +369,7 @@ fn android_files_handler_advertises_tree_and_omits_rename_overwrite() {
         "fileVersion",
         "mkdirParents",
         "removeRecursive",
-        "tree",
+        "transfer",
     ] {
         assert!(JavaObject::supports_feature_name(feature), "{feature}");
     }

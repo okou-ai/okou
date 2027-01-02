@@ -22,7 +22,7 @@ async fn stage(path: &Path) -> Upload {
     Destination::inspect(path.to_owned())
         .await
         .unwrap()
-        .stage(None)
+        .stage()
         .await
         .unwrap()
 }
@@ -144,6 +144,7 @@ async fn incompressible_stream_reads_full_chunks_and_keeps_compressed_scratch_un
     let mut raw = vec![0u8; CHUNK];
     let mut probe = Vec::with_capacity(PROBE_SAMPLE);
     let mut compressed = Vec::new();
+    let mut backoff = ProbeBackoff::default();
     let mut reconstructed = Vec::with_capacity(data.len());
 
     let mut left = data.len();
@@ -156,6 +157,7 @@ async fn incompressible_stream_reads_full_chunks_and_keeps_compressed_scratch_un
             &mut probe,
             &mut compressed,
             len,
+            &mut backoff,
         )
         .unwrap();
         assert!(matches!(prepared, PreparedChunk::Raw));
@@ -166,6 +168,27 @@ async fn incompressible_stream_reads_full_chunks_and_keeps_compressed_scratch_un
 
     assert_eq!(prep_reads.load(Ordering::Relaxed), 5);
     assert_eq!(reconstructed, data);
+}
+
+#[test]
+fn probe_backoff_skips_incompressible_streaks_and_resets_on_compressible() {
+    let mut backoff = ProbeBackoff::default();
+    // First 3 raw chunks are probed; the 3rd arms the 15-chunk skip window.
+    for _ in 0..INCOMPRESSIBLE_STREAK_TRIGGER {
+        assert!(backoff.should_probe());
+        backoff.record(false);
+    }
+    for _ in 0..INCOMPRESSIBLE_SKIP_CHUNKS {
+        assert!(!backoff.should_probe());
+    }
+    // Chunk 18 re-probes; hitting a compressible chunk resets streak and backoff immediately.
+    assert!(backoff.should_probe());
+    backoff.record(true);
+    for _ in 0..INCOMPRESSIBLE_STREAK_TRIGGER {
+        assert!(backoff.should_probe());
+        backoff.record(false);
+    }
+    assert!(!backoff.should_probe());
 }
 
 #[tokio::test]
@@ -303,7 +326,7 @@ async fn download_cannot_move_to_a_new_parent_while_waiting_for_the_offer() {
     let destination = Destination::inspect(parent.join("file")).await.unwrap();
     fs::rename(&parent, &moved).unwrap();
     fs::create_dir(&parent).unwrap();
-    let pending = destination.stage(None).await.unwrap();
+    let pending = destination.stage().await.unwrap();
     assert!(pending.finish(Some(ATTRIBUTES)).await.is_err());
     assert_eq!(fs::read_dir(parent).unwrap().count(), 0);
     assert_eq!(fs::read_dir(moved).unwrap().count(), 0);

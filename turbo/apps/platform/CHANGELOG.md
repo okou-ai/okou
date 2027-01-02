@@ -15,6 +15,103 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.30.1](https://github.com/okou-ai/okou/compare/app-v1.30.0...app-v1.30.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **app:** center image preview with CSS and replace collapsible sidebar panel ([#62279](https://github.com/okou-ai/okou/issues/62279)) ([9f7d5d7](https://github.com/okou-ai/okou/commit/9f7d5d797d690e65ed81e136aaf40be9e330b8e1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.9.0
+    * @okouai/core bumped to 8.1085.1
+    * @okouai/ui bumped to 1.44.3
+
+## [1.30.0](https://github.com/okou-ai/okou/compare/app-v1.29.0...app-v1.30.0) (2027-01-02)
+
+
+### Features
+
+* **app:** compact two-line rows for sidebar directories ([#62275](https://github.com/okou-ai/okou/issues/62275)) ([ab14488](https://github.com/okou-ai/okou/commit/ab14488975aff7d40b27a732811df0987bade26a))
+* **platform:** add root-scoped voice recording behind beta switch ([#62254](https://github.com/okou-ai/okou/issues/62254)) ([9503e7b](https://github.com/okou-ai/okou/commit/9503e7bf48ef822a8c795ca536efa89c0c9a06ce))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1085.0
+    * @okouai/ui bumped to 1.44.2
+
+## [1.29.0](https://github.com/okou-ai/okou/compare/app-v1.28.0...app-v1.29.0) (2027-01-02)
+
+
+### Features
+
+* **app:** complete grok quota display in shared subscription views ([#62166](https://github.com/okou-ai/okou/issues/62166)) ([4f4dece](https://github.com/okou-ai/okou/commit/4f4dece2776bfd9a0ef0230433f13e1fcf4b3c32))
+* **app:** snap workspace divider to 50% and persist ratio widths ([#62201](https://github.com/okou-ai/okou/issues/62201)) ([2d007d2](https://github.com/okou-ai/okou/commit/2d007d2702061041504e010d7845d518ae120643))
+* expire old approvals and add mac desktop approval popup ([#62172](https://github.com/okou-ai/okou/issues/62172)) ([9576dd4](https://github.com/okou-ai/okou/commit/9576dd498acd79d00634582207daa0024def2ac3))
+
+
+### Bug Fixes
+
+* **app:** show tooltip on unconnected sidebar subscription ring ([#62252](https://github.com/okou-ai/okou/issues/62252)) ([f014bb7](https://github.com/okou-ai/okou/commit/f014bb78a2980543d2e048f1328ab6528af87de0))
+* **platform:** keep sidebar subscription usage slot mounted to prevent MCP shift ([#62221](https://github.com/okou-ai/okou/issues/62221)) ([a23fc25](https://github.com/okou-ai/okou/commit/a23fc25ffe6baaa7fa2a04fcdd1b9d04c66536e0))
+* **platform:** preserve artifact sidebar preview and share menu across refreshes ([#62248](https://github.com/okou-ai/okou/issues/62248)) ([c6c8e7e](https://github.com/okou-ai/okou/commit/c6c8e7e0dc050b808acf624788a03dcab1b213a7))
+* **platform:** recover expired artifact sync reads and prune retired android doc tasks ([#62202](https://github.com/okou-ai/okou/issues/62202)) ([d14bbb5](https://github.com/okou-ai/okou/commit/d14bbb567758ad77fe44d590b8cde51a2df34594))
+* **ui:** keep inline reference chips within line height across composer and user messages ([#62200](https://github.com/okou-ai/okou/issues/62200)) ([39406d5](https://github.com/okou-ai/okou/commit/39406d5d4b67596865666d54838cb8be8b3257c0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.8.0
+    * @okouai/core bumped to 8.1084.0
+    * @okouai/ui bumped to 1.44.1
+
+## [1.28.0](https://github.com/okou-ai/okou/compare/app-v1.27.2...app-v1.28.0) (2027-01-02)
+
+
+### Features
+
+* **api:** gate personal grok model routes and bind the active account ([#61908](https://github.com/okou-ai/okou/issues/61908)) ([eb1835a](https://github.com/okou-ai/okou/commit/eb1835a8582f2b570960b626eef4130dd9cab48b))
+* **app:** add connect mcp modal with hero demo video and workspace sidebar entry ([#62176](https://github.com/okou-ai/okou/issues/62176)) ([32f61e9](https://github.com/okou-ai/okou/commit/32f61e9fdf1a8d26b8881c87d7412821b3669d7d))
+* **app:** build composer attachments from shared 80px tiles ([#62157](https://github.com/okou-ai/okou/issues/62157)) ([e1d081d](https://github.com/okou-ai/okou/commit/e1d081ddfc4e5eb8318bb130814e6e0ca877e88a))
+* **app:** follow a new computer until it connects ([#62158](https://github.com/okou-ai/okou/issues/62158)) ([08aaaaf](https://github.com/okou-ai/okou/commit/08aaaaf0ddb4f7f28ee4c3d92aa28d65c2a4ab3d))
+* **app:** redraw the product illustrations as one set ([#62186](https://github.com/okou-ai/okou/issues/62186)) ([f5fc950](https://github.com/okou-ai/okou/commit/f5fc9506e15a8c17c9fe2986bd4be3b9abfbbd31))
+* **markdown:** render rich inline captions in image_list blocks ([#62147](https://github.com/okou-ai/okou/issues/62147)) ([e1785f5](https://github.com/okou-ai/okou/commit/e1785f5a2e99013ef258f34fd0395318e55596f4))
+* **mcp:** add durable remote computer web links ([#62175](https://github.com/okou-ai/okou/issues/62175)) ([763b8ce](https://github.com/okou-ai/okou/commit/763b8cea0dd8eaaef1488a9fad0588ba3f0379cc))
+
+
+### Bug Fixes
+
+* **platform:** simplify the mcp consent examples ([#62183](https://github.com/okou-ai/okou/issues/62183)) ([089ac81](https://github.com/okou-ai/okou/commit/089ac810be04cb1bd1d0ae2ee1815aaf77f98fe4))
+
+
+### Refactoring
+
+* remove expired deployment compatibility ([#62155](https://github.com/okou-ai/okou/issues/62155)) ([050282e](https://github.com/okou-ai/okou/commit/050282eb6fb7ba92d19276efb9fb6c40ef13f35b))
+
+
+### Performance Improvements
+
+* **app:** split platform type checks at the signals boundary ([#62159](https://github.com/okou-ai/okou/issues/62159)) ([14bab5d](https://github.com/okou-ai/okou/commit/14bab5dfbd34b81804896abfc504d34af096b9ec))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.7.0
+    * @okouai/connectors bumped to 3.44.0
+    * @okouai/core bumped to 8.1083.13
+    * @okouai/ui bumped to 1.44.0
+
 ## [1.27.2](https://github.com/okou-ai/okou/compare/app-v1.27.1...app-v1.27.2) (2027-01-01)
 
 

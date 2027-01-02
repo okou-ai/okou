@@ -3403,10 +3403,10 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
           observedAtMs: now(),
           httpStatus: 200,
           responseBody: JSON.stringify({
-            status: "ok",
-            plan: "Pro",
-            period: "monthly",
-            usedPercent: 100,
+            config: {
+              currentPeriod: { type: "MONTHLY" },
+              creditUsagePercent: 100,
+            },
           }),
         }),
       ).resolves.toStrictEqual({ status: "ignored" });

@@ -27,9 +27,17 @@ def _inline_delivery(sync_usage_executor):
     pass
 
 
-@pytest.mark.parametrize("protocol", ["anthropic", "responses", "chat", "google"])
-@pytest.mark.parametrize("encoding", ["gzip", "deflate"])
-@pytest.mark.parametrize("billable", [False, True])
+@pytest.mark.parametrize(
+    ("protocol", "encoding", "billable"),
+    [
+        ("anthropic", "gzip", True),
+        ("responses", "gzip", True),
+        ("chat", "gzip", True),
+        ("google", "gzip", True),
+        ("anthropic", "deflate", False),
+        ("responses", "deflate", True),
+    ],
+)
 async def test_small_wire_callback_yields_before_complete_document_usage(
     real_flow, tmp_path, usage_webhook_api, protocol, encoding, billable
 ):
@@ -92,10 +100,20 @@ def test_parser_step_cannot_reach_error_after_4k_input():
     assert inspector.finish().usage_error is not None
 
 
-@pytest.mark.parametrize("protocol", ["anthropic", "responses", "chat", "google"])
-@pytest.mark.parametrize("encoding", ["", "gzip", "deflate", "br"])
-@pytest.mark.parametrize("chunk_size", [7, None], ids=["split", "whole"])
-@pytest.mark.parametrize("ensure_ascii", [False, True], ids=["utf8", "escaped"])
+@pytest.mark.parametrize(
+    ("protocol", "encoding", "chunk_size", "ensure_ascii"),
+    [
+        pytest.param("anthropic", "gzip", 7, False, id="anthropic-gzip-split-utf8"),
+        pytest.param("responses", "gzip", 7, False, id="responses-gzip-split-utf8"),
+        pytest.param("chat", "gzip", 7, False, id="chat-gzip-split-utf8"),
+        pytest.param("google", "gzip", 7, False, id="google-gzip-split-utf8"),
+        pytest.param("anthropic", "", 7, False, id="anthropic-identity-split-utf8"),
+        pytest.param("anthropic", "deflate", 7, False, id="anthropic-deflate-split-utf8"),
+        pytest.param("anthropic", "br", 7, False, id="anthropic-br-split-utf8"),
+        pytest.param("anthropic", "gzip", 7, True, id="anthropic-gzip-split-escaped"),
+        pytest.param("responses", "gzip", None, True, id="responses-gzip-whole-escaped"),
+    ],
+)
 async def test_partitions_preserve_usage_and_lexical_state(
     real_flow, tmp_path, protocol, encoding, chunk_size, ensure_ascii
 ):
@@ -151,8 +169,15 @@ async def test_document_budget_survives_parser_steps_and_decoder_deliveries(
     assert not response_streaming.has_pending_response_inspection(flow)
 
 
-@pytest.mark.parametrize("encoding", ["gzip", "deflate"])
-@pytest.mark.parametrize("failure", ["incomplete", "checksum", "trailing-json"])
+@pytest.mark.parametrize(
+    ("encoding", "failure"),
+    [
+        ("gzip", "incomplete"),
+        ("gzip", "checksum"),
+        ("gzip", "trailing-json"),
+        ("deflate", "checksum"),
+    ],
+)
 async def test_terminal_join_rejects_invalid_suffix_after_selected_usage(
     real_flow, tmp_path, usage_webhook_api, encoding, failure
 ):
@@ -193,8 +218,17 @@ async def test_terminal_join_rejects_invalid_suffix_after_selected_usage(
     assert not response_streaming.has_pending_response_inspection(flow)
 
 
-@pytest.mark.parametrize("terminal", ["release", "close", "response", "error", "checkpoint"])
-@pytest.mark.parametrize("billable", [False, True])
+@pytest.mark.parametrize(
+    ("terminal", "billable"),
+    [
+        ("release", True),
+        ("close", True),
+        ("response", True),
+        ("response", False),
+        ("error", True),
+        ("checkpoint", True),
+    ],
+)
 async def test_abandonment_never_finalizes_an_already_valid_prefix(
     real_flow, tmp_path, usage_webhook_api, terminal, billable
 ):

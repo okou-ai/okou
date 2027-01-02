@@ -315,6 +315,7 @@ fn dns_prewarm_target(framework: env::Framework) -> Option<&'static str> {
         env::Framework::ClaudeCode => Some("api.anthropic.com:443"),
         env::Framework::Codex => Some("api.openai.com:443"),
         env::Framework::Antigravity => Some("daily-cloudcode-pa.googleapis.com:443"),
+        env::Framework::Grok => Some("cli-chat-proxy.grok.com:443"),
         env::Framework::Pi => None,
     }
 }

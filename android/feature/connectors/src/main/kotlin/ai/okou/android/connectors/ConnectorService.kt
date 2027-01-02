@@ -2,7 +2,6 @@ package ai.okou.android.connectors
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
-import ai.okou.android.api.SyncFrontierStore
 import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.connectors.CompleteConnectorOauthRequest
@@ -618,16 +617,16 @@ internal sealed interface ConnectorDeviceResult {
 class ConnectorService(
     private val transport: ApiTransport,
     private val reverify: suspend () -> Unit,
-    frontier: SyncFrontierStore?,
+    takeSyncDecision: suspend () -> ConnectorSyncDecision?,
 ) {
     constructor(
         transport: ApiTransport,
         reverify: suspend () -> Unit,
-    ) : this(transport, reverify, null)
+    ) : this(transport, reverify, { null })
 
     private val service = transport.createService<ConnectorsApi>()
     internal val directory =
-        ConnectorDirectory(frontier) { accountsSince, permissionsSince ->
+        ConnectorDirectory(takeSyncDecision) { accountsSince, permissionsSince ->
             transport.read(service) { syncConnectors(it, accountsSince, permissionsSince) }
         }
     internal val firewall = ConnectorPermissionService(transport, service, reverify, directory)

@@ -157,7 +157,6 @@
     <string name="mail_review_allow_owners">Always allow access to items owned by these people</string>
     <string name="chat_actions">Chat actions</string>
     <string name="chat_manage">Manage chat</string>
-    <string name="chat_sync_failed">Unable to update chats</string>
     <string name="composer_first_send_rejected">Couldn’t send. Your draft is kept.</string>
     <string name="chat_search_skill_match">Skill</string>
 </resources>

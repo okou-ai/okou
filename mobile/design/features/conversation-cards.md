@@ -208,11 +208,13 @@ without polling. Follow [read failure guidance](../shared/state-and-feedback.md#
 for first load and refresh. A temporary failure preserves valid selections
 and details the user may still see.
 
-For approvals, Options and ordinary questions, close review on confirmed
-loss of access or a missing request. Clear protected details and unsent
-input. Keep `Action unavailable` until a check confirms access or a
-recorded result arrives. Follow [access recovery](workspace.md#access-recovery)
-if the session ends.
+For approvals, Options and ordinary questions, close review when access
+is lost, the request is missing or the target does not match. Clear
+protected details and unsent input. Keep Options and ordinary questions
+at `Action unavailable` until a check confirms access or a recorded result
+arrives. For approvals, distinguish
+[expiry from lost access](conversation-approvals.md#decisions-and-receipts).
+Follow [access recovery](workspace.md#access-recovery) if the session ends.
 
 Recheck pending approvals on return, access changes and resync. Refresh
 [results](conversation-approvals.md#decisions-and-receipts) that can still

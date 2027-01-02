@@ -1364,6 +1364,10 @@ for (const { headers, method, url } of observedApiRequests) {
   assert.equal(method, "GET");
   assert.equal(headers.get("Origin"), edgePreviewOrigin);
   assert.equal(
+    headers.get("X-Client-Type"),
+    url.pathname === "/api/v2/models" ? "App" : null,
+  );
+  assert.equal(
     headers.get("Cookie"),
     "__session=jwt-cookie-must-not-render; __clerk_db_jwt=dev-browser-jwt-must-not-render",
   );

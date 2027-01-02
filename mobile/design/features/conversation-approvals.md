@@ -55,6 +55,18 @@ Cancelling verification grants nothing. Recheck the displayed
 request at submission. If the target, scope or available durations change,
 show the revised request and require fresh confirmation.
 
+On Android, disable decisions on every copy while preparing or sending a
+decision. After a failed refresh, recheck the request on the next approval
+tap before asking for verification. `Deny` skips both steps.
+
+If the user cancels before sending, restore the controls and keep the
+selected duration when it is still available. If verification fails, show
+`Couldn’t verify your identity. Try again.` If verification succeeded or
+was unnecessary and the decision never left the app, show `Couldn’t send
+your decision. Try again.` Keep both decisions available when offered.
+Preserve any earlier unconfirmed result. Reserve `Check status` for a
+decision that may have been sent.
+
 ## Continuing the task
 
 Only the server queues the next turn for a chat approval, always in the
@@ -82,6 +94,14 @@ For inputs the app delivers, including browser input, Options and ordinary
 questions, follow the [delivery and retry rules](conversation-cards.md#follow-ups).
 
 ## Decisions and receipts
+
+When an approval can no longer be found, show a muted `Expired` with
+`hourglass`. If access is denied, the target is unavailable for another
+reason or the request belongs to a different action or chat, show
+`Action unavailable` with `circle-alert`. Apply the same rule when opening,
+refreshing, deciding or checking the request. Announce the status on the
+disabled card. Neither state offers a retry or retains details from an
+earlier review.
 
 Show the same receipt on every copy of a request. Keep these facts distinct.
 
@@ -356,9 +376,13 @@ continuation after authorization and `Done` for completion.
 
 ## Verification
 
+- On Android, cancel verification and check that both copies retain the
+  selected duration. Compare a failed identity check with a connection
+  failure before sending `Deny`. Neither should trigger a status check.
 - Compare inline and grouped review. Dismiss without deciding and reject a
-  different source chat. Check that a refused tool request can show both
-  `Denied` and `Task queued`.
+  different source chat. On expiry or lost access, check that the sheet
+  closes and each copy announces the correct status. A refused tool request
+  can show both `Denied` and `Task queued`.
 - Review a device batch after a duration change. Compare the selected
   duration and receipt across copies. Check a skipped device and
   distinguish the actual grants from a queued task.

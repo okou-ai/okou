@@ -3,12 +3,12 @@ package ai.okou.android
 import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.chat.ChatAttachmentPicker
 import ai.okou.android.chat.ChatAttachmentReference
+import ai.okou.android.chat.ChatListPresentation
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationCodeReading
 import ai.okou.android.chat.ConversationCodeVisit
 import ai.okou.android.chat.ConversationFindTarget
 import ai.okou.android.chat.ConversationLinkPosition
-import ai.okou.android.chat.NewProjectChild
 import ai.okou.android.chat.PendingComposerEntry
 import ai.okou.android.chat.SearchMessageAnchor
 import ai.okou.android.connectors.ConnectorBrowseFilter
@@ -72,7 +72,7 @@ internal data class WorkspaceListPaneSnapshot(
     val animateNavigation: Boolean,
     val showHomeToolbar: Boolean,
     val selectedChatId: String?,
-    val awaitingProjectChildren: State<Map<String, NewProjectChild>>,
+    val chatList: State<ChatListPresentation>,
     val forYouVisible: Boolean,
     val chatFromWorkflows: Boolean,
     val updateAvailable: Boolean,
@@ -209,7 +209,7 @@ internal fun snapshotWorkspaceFrame(
                 animateNavigation = animateNavigation,
                 showHomeToolbar = detailBarMetrics.showHomeToolbar,
                 selectedChatId = session.targets.transcriptId.takeIf { wide },
-                awaitingProjectChildren = session.awaitingProjectChildrenState,
+                chatList = session.chatList,
                 forYouVisible = state.forYouVisible,
                 chatFromWorkflows = chatFromWorkflows,
                 updateAvailable = state.updateAvailable,

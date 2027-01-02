@@ -34,7 +34,7 @@ pub(in crate::executor) async fn enrich_provider_network_auth_failure(
     let outcome = match diagnostic.framework {
         AgentFramework::Codex => snapshot.codex,
         AgentFramework::Antigravity => snapshot.antigravity,
-        AgentFramework::ClaudeCode | AgentFramework::Pi => {
+        AgentFramework::ClaudeCode | AgentFramework::Pi | AgentFramework::Grok => {
             return NetworkAuthEnrichment::Ineligible;
         }
     };

@@ -154,28 +154,18 @@ internal fun ViewModelStore.workspaceEntries(
         )
     }
     val savedComputers =
-        SavedComputers(
-            identity.userId,
-            identity.workspaceId,
-            cache.computerDirectory,
-            owner.syncFrontierStore,
-        )
-    owner.syncFrontierStore?.let { frontier ->
-        frontier.begin()
-        artifacts.viewModelScope.launch {
-            observeSyncFrontier(
-                owner = owner,
-                frontier = frontier,
-                identity = identity,
-                cache = cache,
-                savedComputers = savedComputers,
-                changes = realtime.changes,
-                foreground = foreground,
-                authorized = authorized,
-                onFailure = onFailure,
-            )
+        SavedComputers(identity.userId, identity.workspaceId, cache.computerDirectory) {
+            owner.syncFrontier?.takeDevicesCurrent() == true
         }
-    }
+    realtime.startSyncFrontier(
+        owner,
+        identity,
+        cache,
+        savedComputers,
+        foreground,
+        authorized,
+        onFailure,
+    )
     artifacts.viewModelScope.launch {
         owner.artifacts.observeDirectory(
             identity.userId,

@@ -1,4 +1,4 @@
-//! Tree wire format shared by native files and sequential document providers.
+//! Wire format shared by native files and sequential document providers.
 pub use super::block::{Decoder, MAX_BYTES, packed};
 pub use super::stream::{
     CHUNK, COMMIT, COMMITTED, Receipt, commit, final_receipt, scan_while_connected, send_chunks,
@@ -12,13 +12,13 @@ use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, io};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 
-pub const ROUTE: &str = "/v1/fs/tree";
-pub const PROTOCOL: &str = "okou-tree/1";
+pub const ROUTE: &str = "/v1/fs/transfer";
+pub const PROTOCOL: &str = "okou-transfer/1";
 pub const MAX_ENTRIES: usize = 256;
 pub(super) const MAX_WINDOW: usize = 32 * MAX_ENTRIES;
 pub(super) const MAX_DEPTH: usize = 64;
 
-// A short array (including a split at 64 KiB), the end of the tree, or
+// A short array (including a split at 64 KiB), the end of the transfer, or
 // MAX_WINDOW ends a window. No extra round trip or delimiter.
 pub(super) fn more_frames(frame_len: usize, total: usize, open: bool) -> bool {
     frame_len == MAX_ENTRIES && total < MAX_WINDOW && open
@@ -56,8 +56,8 @@ pub(super) enum EntryRef<'a> {
     Link(&'a str, &'a str),
 }
 
-// Keep one copy of the validation rules in Offer. Tree frames repeat these
-// fields thousands of times, so only the tree wire format omits their names.
+// Keep one copy of the validation rules in Offer. Transfer frames repeat these
+// fields thousands of times, so only the transfer wire format omits their names.
 mod attributes {
     use super::super::{Offer, Stamp};
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -266,7 +266,7 @@ impl Requests {
             .zip(previous)
             .any(|(new, old)| *new == Plan::Compare || (*old != Plan::Compare && old != new))
         {
-            return Err(Error::BadRequest("Invalid tree comparison response"));
+            return Err(Error::BadRequest("Invalid transfer comparison response"));
         }
         Ok(checked)
     }
@@ -281,10 +281,12 @@ impl Requests {
             let mut previous = None;
             for index in indices {
                 let Some(slot) = decisions.get_mut(index) else {
-                    return Err(Error::BadRequest("Invalid tree file index"));
+                    return Err(Error::BadRequest("Invalid transfer file index"));
                 };
                 if *slot != Plan::Skip || previous.is_some_and(|last| last >= index) {
-                    return Err(Error::BadRequest("Overlapping or unordered tree requests"));
+                    return Err(Error::BadRequest(
+                        "Overlapping or unordered transfer requests",
+                    ));
                 }
                 *slot = plan;
                 previous = Some(index);
@@ -315,7 +317,7 @@ impl ManifestDecoder {
             let frame = self.read(io).await?;
             let len = frame.len();
             if len == 0 || len > MAX_ENTRIES || total + len > MAX_WINDOW {
-                return Err(Error::BadRequest("Invalid tree batch size").into());
+                return Err(Error::BadRequest("Invalid transfer batch size").into());
             }
             for entry in &frame {
                 if let Entry::Leave = entry {

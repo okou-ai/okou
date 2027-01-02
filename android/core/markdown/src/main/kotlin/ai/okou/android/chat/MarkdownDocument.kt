@@ -37,10 +37,10 @@ import org.commonmark.node.StrongEmphasis
 import org.commonmark.node.Text as MarkdownText
 import org.commonmark.node.ThematicBreak
 
-data class MarkdownArtifactMatch(
+class MarkdownArtifactMatch<out T : Any>(
     val identityKey: String,
     val defaultTitle: String,
-    val previewLink: String,
+    val card: (title: String) -> T,
     val isImage: Boolean,
     val mayRenderInlineMedia: Boolean,
     val readOnlyFallbackLabel: String? = null,
@@ -51,7 +51,7 @@ data class MarkdownArtifactMatch(
 interface MarkdownActionAfterLabel
 
 class MarkdownParseHooks(
-    val parseArtifact: ((String) -> MarkdownArtifactMatch?)? = null,
+    val parseArtifact: ((String) -> MarkdownArtifactMatch<*>?)? = null,
     val classifyAction: ((destination: String, inTable: Boolean, link: Node) -> Any?)? = null,
     val standaloneParagraphAction: ((destination: String) -> Any?)? = null,
     val resolveRootQuery: ((String) -> String?)? = null,
@@ -178,7 +178,12 @@ sealed interface MarkdownBlock {
     data class Table(
         val rows: List<List<MarkdownCell>>,
         val source: MarkdownSource,
-    ) : MarkdownBlock
+    ) : MarkdownBlock {
+        // A short table usually fits in the viewport and its drag buffer. Avoid
+        // a lazy layout per table in replies with many small grids.
+        val windowRows: Boolean
+            get() = rows.size > 16
+    }
 
     data class Code(val source: ConversationCodeSource, val htmlPreview: Boolean = false) :
         MarkdownBlock
@@ -225,8 +230,7 @@ sealed interface MarkdownInsert {
     data class Card(
         override val start: Int,
         override val end: Int,
-        val link: String,
-        val title: String,
+        val payload: Any,
         val inlineKey: String? = null,
     ) : MarkdownInsert
 
@@ -248,21 +252,35 @@ sealed interface MarkdownInsert {
     ) : MarkdownInsert
 }
 
+// The document deduplicates across blocks. Each block binds only its own rendered labels.
+private class MarkdownCards(private val seen: MutableSet<String>) {
+    private val ranges = mutableListOf<AnnotatedString.Range<MarkdownArtifactMatch<*>>>()
+
+    fun add(
+        artifact: MarkdownArtifactMatch<*>,
+        start: Int,
+        end: Int = start + artifact.defaultTitle.length,
+    ): Boolean {
+        if (!seen.add(artifact.identityKey)) return false
+        ranges.add(AnnotatedString.Range(artifact, start, end))
+        return true
+    }
+
+    fun resolve(text: String): List<MarkdownInsert.Card> = ranges.mapNotNull { range ->
+        // Headings trim trailing newlines, including ones inside the last link label.
+        if (range.start >= text.length) return@mapNotNull null
+        val end = minOf(range.end, text.length)
+        val title = text.substring(range.start, end)
+        MarkdownInsert.Card(range.start, end, range.item.card(title))
+    }
+}
+
 data class MarkdownContent(
     val text: AnnotatedString,
     val images: List<MarkdownInsert.Image> = emptyList(),
     val actions: List<MarkdownInsert.Action> = emptyList(),
+    val cards: List<MarkdownInsert.Card> = emptyList(),
 ) {
-    val cards =
-        text.getStringAnnotations("artifact", 0, text.length).map {
-            MarkdownInsert.Card(
-                it.start,
-                it.end,
-                it.item,
-                text.text.substring(it.start, it.end),
-            )
-        }
-
     fun startsWithImage() = images.firstOrNull()?.start?.let { text.take(it).isBlank() } == true
 
     fun endsWithImage() = images.lastOrNull()?.end?.let { text.drop(it).isBlank() } == true
@@ -279,7 +297,7 @@ data class MarkdownContent(
                         text.text.substring(cards[0].end),
                     )
             ) {
-                return cards[0].title
+                return text.text.substring(cards[0].start, cards[0].end)
             }
             return text.text.substring(sliceStart, sliceEnd)
         }
@@ -885,12 +903,13 @@ private fun Node.markdownBlock(
         }
         else -> {
             val images = if (inlineImages) mutableListOf<MarkdownInsert.Image>() else null
+            val cards = seenArtifacts?.let(::MarkdownCards)
             val actions =
                 if (parseHooks?.hasActions == true) mutableListOf<MarkdownInsert.Action>() else null
             val rendered =
                 renderMarkdownNode(
                     this,
-                    seenArtifacts = seenArtifacts,
+                    cards = cards,
                     interactiveLinks = interactiveLinks,
                     referenceImages =
                         images != null &&
@@ -925,6 +944,7 @@ private fun Node.markdownBlock(
                     text,
                     images.orEmpty(),
                     actions.orEmpty(),
+                    cards?.resolve(text.text).orEmpty(),
                 ),
                 (this as? Heading)?.level ?: 0,
             )
@@ -1003,27 +1023,31 @@ private fun markdownRows(
             row.markdownCells()
                 .map { cell ->
                     val images = if (inlineImages) mutableListOf<MarkdownInsert.Image>() else null
+                    val cards = seenArtifacts?.let(::MarkdownCards)
+                    val text =
+                        renderMarkdownNode(
+                            cell,
+                            cards = cards,
+                            imageArtifactCardsOnly = true,
+                            interactiveLinks = interactiveLinks,
+                            images = images,
+                            copyTracker = copyTracker,
+                            requireUrlTerminator = requireUrlTerminator,
+                            parseHooks = parseHooks,
+                            inTable = true,
+                            tableEscapes =
+                                if (interactiveLinks && source != null)
+                                    cell.tablePipeEscapes(source)
+                                else emptyList(),
+                            readOnlyImageLabel = readOnlyImageLabel,
+                            timeFormat = timeFormat,
+                            templateVariables = templateVariables,
+                        )
                     MarkdownCell(
                         MarkdownContent(
-                            renderMarkdownNode(
-                                cell,
-                                seenArtifacts = seenArtifacts,
-                                imageArtifactCardsOnly = true,
-                                interactiveLinks = interactiveLinks,
-                                images = images,
-                                copyTracker = copyTracker,
-                                requireUrlTerminator = requireUrlTerminator,
-                                parseHooks = parseHooks,
-                                inTable = true,
-                                tableEscapes =
-                                    if (interactiveLinks && source != null)
-                                        cell.tablePipeEscapes(source)
-                                    else emptyList(),
-                                readOnlyImageLabel = readOnlyImageLabel,
-                                timeFormat = timeFormat,
-                                templateVariables = templateVariables,
-                            ),
+                            text,
                             images.orEmpty(),
+                            cards = cards?.resolve(text.text).orEmpty(),
                         ),
                         when (cell.alignment) {
                             TableCell.Alignment.LEFT -> TextAlign.Left
@@ -1067,7 +1091,7 @@ private val templateVariablePattern = Regex("\\{\\{([^{}\\r\\n]+)\\}\\}")
 
 private fun renderMarkdownNode(
     node: Node,
-    seenArtifacts: MutableSet<String>? = null,
+    cards: MarkdownCards? = null,
     interactiveLinks: Boolean = false,
     images: MutableList<MarkdownInsert.Image>? = null,
     copyTracker: MarkdownCopyTracker? = null,
@@ -1142,15 +1166,14 @@ private fun renderMarkdownNode(
                     actions?.add(MarkdownInsert.Action(start, length, action))
                     return
                 }
-                if (!inTable && seenArtifacts != null) {
+                if (!inTable && cards != null) {
                     val artifact = parseHooks?.parseArtifact?.invoke(destination)
                     if (
                         artifact != null &&
                             !(inlineMediaLinks && artifact.isMedia) &&
-                            seenArtifacts.add(artifact.identityKey)
+                            cards.add(artifact, start)
                     ) {
                         append(artifact.defaultTitle)
-                        addStringAnnotation("artifact", artifact.previewLink, start, length)
                         return
                     }
                 }
@@ -1409,7 +1432,7 @@ private fun renderMarkdownNode(
                         }
                 val action = actionFor(node.destination, node)
                 val artifact =
-                    if (action == null && seenArtifacts != null) {
+                    if (action == null && cards != null) {
                         parseHooks?.parseArtifact?.invoke(node.destination)?.takeIf {
                             (!imageArtifactCardsOnly || it.isImage) &&
                                 !(inlineMediaLinks && it.isMedia)
@@ -1427,10 +1450,9 @@ private fun renderMarkdownNode(
                 if (
                     literalOnlyDestination &&
                         artifact != null &&
-                        seenArtifacts?.add(artifact.identityKey) == true
+                        cards?.add(artifact, start) == true
                 ) {
                     append(artifact.defaultTitle)
-                    addStringAnnotation("artifact", artifact.previewLink, start, length)
                     return
                 }
                 if (literalOnlyDestination && readOnlyArtifact != null) {
@@ -1499,9 +1521,11 @@ private fun renderMarkdownNode(
                 }
                 if (artifact != null) {
                     if (length == start) append(artifact.defaultTitle)
-                    if (seenArtifacts?.add(artifact.identityKey) == true) {
-                        addStringAnnotation("artifact", artifact.previewLink, start, length)
-                    } else if (interactiveLinks && conversationLink(node.destination) != null) {
+                    if (
+                        cards?.add(artifact, start, length) != true &&
+                            interactiveLinks &&
+                            conversationLink(node.destination) != null
+                    ) {
                         annotateLink(node, node.destination, start, length)
                     }
                     return
@@ -1545,15 +1569,15 @@ private fun renderMarkdownNode(
                 ) {
                     val title = node.imageDescription().ifBlank { artifact.defaultTitle }
                     if (
-                        !inTable &&
-                            seenArtifacts != null &&
-                            (!imageArtifactCardsOnly || artifact.isImage)
+                        !inTable && cards != null && (!imageArtifactCardsOnly || artifact.isImage)
                     ) {
                         val start = length
                         append(title)
-                        if (seenArtifacts.add(artifact.identityKey)) {
-                            addStringAnnotation("artifact", artifact.previewLink, start, length)
-                        } else if (interactiveLinks && conversationLink(node.destination) != null) {
+                        if (
+                            !cards.add(artifact, start, length) &&
+                                interactiveLinks &&
+                                conversationLink(node.destination) != null
+                        ) {
                             annotateLink(node, node.destination, start, length)
                         }
                         return

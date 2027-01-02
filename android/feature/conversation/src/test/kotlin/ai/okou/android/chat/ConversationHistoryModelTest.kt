@@ -97,9 +97,10 @@ internal class ConversationHistoryModelTest {
             cache.saveHistory(testHistoryCheckpoint(rows), 100)
         }
         fun assertDisplay(state: ConversationUiState, reply: String) {
-            val saved = checkNotNull(state.transcript?.savedConversation)
-            assertEquals(listOf(ConversationCompletionKey, reply), saved.timeline.map { it.key })
-            assertEquals(mapOf(reply to HISTORY_RUN), saved.usageAnchors)
+            val transcript = checkNotNull(state.transcript)
+            val rows = transcript.savedConversation.timeline
+            assertEquals(listOf(ConversationCompletionKey, reply), rows.map { it.key })
+            assertEquals(HISTORY_RUN, rows.usageRunId(rows.last(), transcript.terminatedRunIds))
         }
 
         save(CHAT_PERSONAL, "original")

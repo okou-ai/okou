@@ -5,13 +5,14 @@
  * compile-time type checking for request/response shapes.
  */
 import { computed } from "ccstate";
+import { artifactSyncContract } from "@okouai/api-contracts/client/artifact-sync";
 import {
   chatThreadDraftContract,
   chatThreadEventsContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/client/chat-threads";
 import { composerDraftContract } from "@okouai/api-contracts/client/composer-draft";
-import { modelsV2Contract } from "@okouai/api-contracts/client/models";
+import { modelControlsContract } from "@okouai/api-contracts/client/model-controls";
 import { projectsContract } from "@okouai/api-contracts/client/projects";
 import { pushSubscriptionsContract } from "@okouai/api-contracts/client/push-subscriptions";
 import { workflowsCollectionContract } from "@okouai/api-contracts/client/workflows";
@@ -58,9 +59,10 @@ interface ApiClientOptions {
 const recoverableQueries: readonly ClientRoute[] = Object.freeze([
   chatThreadsContract.indicators,
   workflowsCollectionContract.composer,
-  modelsV2Contract.list,
+  modelControlsContract.models,
 ]);
 const recoverableRequests: readonly ClientRoute[] = Object.freeze([
+  artifactSyncContract.read,
   chatThreadsContract.snapshot,
   chatThreadsContract.events,
   chatThreadEventsContract.rows,

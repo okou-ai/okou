@@ -1,4 +1,4 @@
-//! Length-prefixed blocks shared by tree batches and large file streams.
+//! Length-prefixed blocks shared by packed transfer batches and large file streams.
 use std::io;
 
 use bytes::Bytes;

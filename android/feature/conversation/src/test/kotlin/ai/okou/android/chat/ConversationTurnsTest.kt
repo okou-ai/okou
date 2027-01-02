@@ -2,11 +2,12 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.chat.ReplyPhase.*
+import ai.okou.android.feature.conversation.R
 import org.junit.Assert.*
 import org.junit.Test
 
 class ConversationTurnsTest {
-    private val runActions = ConversationTurnActions(runId = HISTORY_RUN)
+    private val runActions = ConversationTurnActions(runId = HISTORY_RUN, usageAnchor = true)
 
     @Test
     fun savedTimelineAnchorsUsageToTheLatestSteerFailureAndAnEmptyCompletion() {
@@ -20,7 +21,7 @@ class ConversationTurnsTest {
                 row(5, "run.failed"),
                 done(6, nextRun),
             )
-        val saved = checkNotNull(transcript.savedConversation)
+        val saved = transcript.savedConversation
         assertEquals(
             listOf(
                 ConversationCompletionKey,
@@ -34,7 +35,13 @@ class ConversationTurnsTest {
         )
         assertEquals(
             mapOf(ConversationCompletionKey to nextRun, "event-5" to HISTORY_RUN),
-            saved.usageAnchors,
+            saved.timeline
+                .mapNotNull { row ->
+                    saved.timeline.usageRunId(row, transcript.terminatedRunIds)?.let {
+                        row.key to it
+                    }
+                }
+                .toMap(),
         )
         val failed = checkNotNull(saved.timeline[1].turnActions?.reply)
         assertEquals(Failed, failed.phase)
@@ -56,6 +63,188 @@ class ConversationTurnsTest {
             content(input, steer, saved, done(4), nextInput, output = liveOutput(abandoned, live))
         assertEquals(listOf(input.id, steer.id, saved.id, nextInput.id, live.id), result.ids())
         assertEquals(Completed, result.messages[2].summary?.phase)
+    }
+
+    @Test
+    fun partialOutputBeforeANewerRunKeepsItsActionsAndUsageOnTheStop() {
+        val earlier = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        val later = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+        val partial = assistantMsg("partial", "Draft", streaming = true)
+        val next = partial.copy(id = "next", runId = later)
+        val result =
+            content(
+                prompt(1, run = earlier),
+                row(2, run = earlier),
+                done(3, earlier),
+                prompt(4),
+                row(5),
+                prompt(6),
+                row(7, "run.cancelled"),
+                prompt(8, run = later),
+                output = liveOutput(partial, next),
+            )
+        val rows = result.messages
+        assertEquals(
+            listOf(
+                "event-1",
+                "event-2",
+                "event-4",
+                "event-5",
+                "event-6",
+                "partial",
+                "event-7",
+                "event-8",
+                "next",
+            ),
+            result.ids(),
+        )
+        val stop = checkNotNull(rows[6].turnActions)
+        assertEquals(partial, stop.reply?.message)
+        assertEquals("event-6", stop.reply?.promptId)
+        assertEquals(Stopped, stop.reply?.phase)
+        assertTrue(stop.usageAnchor)
+        assertFalse(checkNotNull(rows[3].turnActions).usageAnchor)
+        assertEquals(Replying, rows.last().summary?.phase)
+        assertNull(result.completion)
+    }
+
+    @Test
+    fun aPendingPromptBeforeANewerRunReconcilesWithReceiptsAndTheAutomationQueue() {
+        val queued = row(6, "input.automation", promptPayload("Task"), run = null)
+        val later = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        val transcript =
+            projectEvents(
+                prompt(1),
+                row(2),
+                done(3),
+                prompt(4, run = null),
+                prompt(5, run = later),
+                queued,
+            )
+        fun display(
+            disposition: ConversationLocalMessageDisposition,
+            hidden: Set<String> = emptySet(),
+        ) =
+            conversationContent(
+                transcript,
+                RunOutputState(),
+                CHAT_PERSONAL,
+                listOf(preview("event-4", "Waiting", disposition)),
+                hidden,
+            )
+        val pending = display(ConversationLocalMessageDisposition.Pending)
+        assertEquals(listOf("event-1", "event-2", "event-4", "event-5"), pending.ids())
+        assertEquals(queued.id, pending.queue.single().message.id)
+        val rejected = display(ConversationLocalMessageDisposition.Rejected)
+        assertTrue(rejected.messages[2].message.rejected)
+        val retried = display(ConversationLocalMessageDisposition.Pending, setOf(queued.id))
+        assertFalse(retried.messages[2].message.rejected)
+        assertTrue(retried.queue.isEmpty())
+        assertEquals(1, retried.queuedPosition)
+        val revoked = display(ConversationLocalMessageDisposition.Revoked, setOf(queued.id))
+        assertEquals(listOf("event-1", "event-2", "event-5"), revoked.ids())
+        assertTrue(revoked.queue.isEmpty())
+        assertEquals(0, revoked.queuedPosition)
+        assertTrue(rejected.messages[2].message.rejected)
+    }
+
+    @Test
+    fun automationOnlyQueuePlacesActivityWithoutSearchingTheTranscriptAgain() {
+        val task = row(4, "input.automation", promptPayload("Task"), run = null)
+        val transcript = projectEvents(prompt(1), row(2), done(3), task)
+        val saved = transcript.savedConversation
+        val waiting = ConversationActivityRow(R.string.conversation_run_queued, true, null)
+        assertEquals(waiting, saved.timeline.first())
+        assertEquals("event-2", saved.timeline[1].key)
+        val hidden = saved.withChanges(emptyList(), emptyList(), setOf(task.id))
+        assertTrue(hidden.queue.isEmpty())
+        var reads = 0
+        val messages =
+            object : AbstractList<ConversationMessage>() {
+                override val size = hidden.messages.size
+
+                override fun get(index: Int): ConversationMessage {
+                    reads++
+                    return hidden.messages[index]
+                }
+            }
+        val timeline =
+            conversationTimeline(messages, null, hidden.queuedPosition, hidden.completion)
+        assertEquals(waiting, timeline.first())
+        assertEquals(0, reads)
+        assertEquals(saved.timeline, timeline)
+    }
+
+    @Test
+    fun hidingAnEmptyCompletionRestoresUsageToTheEarlierReplyOfThatRun() {
+        val steer = HistoryMessage("steer", HISTORY_RUN, HistoryRole.User, emptyList())
+        val end =
+            HistoryMessage(
+                "end",
+                HISTORY_RUN,
+                HistoryRole.Assistant,
+                emptyList(),
+                status = "run.completed",
+            )
+        val turns =
+            conversationTurns(listOf(assistantMsg("reply", "Answer"), steer, end), emptySet())
+        val terminated = setOf(HISTORY_RUN)
+        val settled = conversationTimeline(turns.messages, null, null, turns.completion)
+        val queued = conversationTimeline(turns.messages, null, 0, turns.completion)
+        fun anchors(timeline: ConversationTimeline) =
+            timeline.filter { timeline.usageRunId(it, terminated) != null }.map { it.key }
+
+        assertEquals(listOf(ConversationCompletionKey), anchors(settled))
+        assertEquals(listOf("reply"), anchors(queued))
+    }
+
+    @Test
+    fun aLiveBlockAndLocalSendDoNotRevisitEarlierHistory() {
+        val messages = buildList {
+            repeat(300) { index ->
+                val run = "run-$index"
+                add(HistoryMessage("input-$index", run, HistoryRole.User, textBlocks("Question")))
+                add(testReply("Answer", "reply-$index", run))
+                add(
+                    HistoryMessage(
+                        "end-$index",
+                        run,
+                        HistoryRole.Assistant,
+                        emptyList(),
+                        status = "run.completed",
+                    ),
+                )
+            }
+            add(HistoryMessage("live", HISTORY_RUN, HistoryRole.User, textBlocks("Live")))
+        }
+        var earlierReads = 0
+        val source =
+            object : AbstractList<HistoryMessage>() {
+                override val size = messages.size
+
+                override fun get(index: Int): HistoryMessage {
+                    if (index < messages.lastIndex) earlierReads++
+                    return messages[index]
+                }
+            }
+        val transcript = HistoryTranscript(source, HistoryExecution.Running, 0, HISTORY_RUN)
+        val before = transcript.savedConversation.content
+        earlierReads = 0
+        val first = assistantMsg("stream", "First words", streaming = true)
+        val local = preview("local", "Next", ConversationLocalMessageDisposition.Pending)
+        val display =
+            conversationContent(
+                transcript,
+                liveOutput(first),
+                CHAT_PERSONAL,
+                listOf(local),
+                emptySet(),
+            )
+        assertEquals("live", before.messages.last().key)
+        assertEquals(listOf("live", "stream", "local"), display.messages.takeLast(3).map { it.key })
+        assertEquals("reply-0", display.messages[1].key)
+        assertEquals(0, display.queuedPosition)
+        assertEquals(0, earlierReads)
     }
 
     @Test

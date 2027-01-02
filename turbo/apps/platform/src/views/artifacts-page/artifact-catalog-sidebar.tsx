@@ -3,14 +3,17 @@ import {
   useTogglePanelFullscreen,
 } from "../okou-page/use-panel-actions.ts";
 import type { ReactNode } from "react";
-import { useGet, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { Panel, PanelBody } from "@okouai/ui";
 import { ThreadPanelHeader } from "../okou-page/workspace-panel-header.tsx";
 import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { closeArtifactCatalogPreview$ } from "../../signals/artifacts-page/artifact-catalog-signals.ts";
 import { artifactCatalogSidebar } from "../../signals/artifacts-page/artifact-catalog-instance.ts";
-import { fromArtifactsPanel$ } from "../../signals/artifacts-page/artifact-location.ts";
+import {
+  fromArtifactsPanel$,
+  libraryArtifactId$,
+} from "../../signals/artifacts-page/artifact-location.ts";
 import { openThreadArtifacts$ } from "../../signals/chat-page/panel-coordinator.ts";
 import { artifactDetailPreview } from "../../signals/artifacts-page/artifact-catalog-preview.ts";
 import {
@@ -36,10 +39,9 @@ function ArtifactCatalogSidebarEntry({
   );
 }
 
-export function ArtifactCatalogSidebar() {
+function ArtifactCatalogSidebarBody() {
   const { t } = useTranslation();
-  const open = useGet(artifactCatalogSidebar.open$);
-  const detail = useLoadable(artifactCatalogSidebar.detail$);
+  const detail = useLastLoadable(artifactCatalogSidebar.detail$);
   const fullscreen = useGet(artifactCatalogSidebar.fullscreen$);
   const toggleFullscreen = useTogglePanelFullscreen(
     artifactCatalogSidebar.toggleFullscreen$,
@@ -51,25 +53,20 @@ export function ArtifactCatalogSidebar() {
         openArtifacts(null);
       }
     : undefined;
-  if (!open) {
-    return null;
-  }
   if (detail.state === "loading") {
     return (
-      <ArtifactCatalogSidebarEntry>
-        <PendingArtifactPanel
-          onBack={onBack}
-          onClose={close}
-          fullscreenState={{ active: fullscreen, toggle: toggleFullscreen }}
+      <PendingArtifactPanel
+        onBack={onBack}
+        onClose={close}
+        fullscreenState={{ active: fullscreen, toggle: toggleFullscreen }}
+      >
+        <PanelBody
+          scrollable={false}
+          className="flex items-center justify-center p-6 text-sm text-muted-foreground"
         >
-          <PanelBody
-            scrollable={false}
-            className="flex items-center justify-center p-6 text-sm text-muted-foreground"
-          >
-            <Loader2 size={20} className="animate-spin" />
-          </PanelBody>
-        </PendingArtifactPanel>
-      </ArtifactCatalogSidebarEntry>
+          <Loader2 size={20} className="animate-spin" />
+        </PanelBody>
+      </PendingArtifactPanel>
     );
   }
   if (
@@ -78,37 +75,35 @@ export function ArtifactCatalogSidebar() {
     detail.data.kind === "shared-thread"
   ) {
     return (
-      <ArtifactCatalogSidebarEntry>
-        <Panel
-          aria-label={t(($) => {
+      <Panel
+        aria-label={t(($) => {
+          return $.artifacts.sidebar.singularTitle;
+        })}
+      >
+        <ThreadPanelHeader
+          title={t(($) => {
             return $.artifacts.sidebar.singularTitle;
           })}
+          closeLabel={t(($) => {
+            return $.artifacts.actions.closeArtifact;
+          })}
+          onClose={close}
+          onBack={onBack}
+        />
+        <PanelBody
+          scrollable={false}
+          className="flex items-center justify-center p-6 text-sm text-muted-foreground"
         >
-          <ThreadPanelHeader
-            title={t(($) => {
-              return $.artifacts.sidebar.singularTitle;
-            })}
-            closeLabel={t(($) => {
-              return $.artifacts.actions.closeArtifact;
-            })}
-            onClose={close}
-            onBack={onBack}
-          />
-          <PanelBody
-            scrollable={false}
-            className="flex items-center justify-center p-6 text-sm text-muted-foreground"
-          >
-            {t(($) => {
-              return $.artifacts.sidebar.unavailable;
-            })}
-          </PanelBody>
-        </Panel>
-      </ArtifactCatalogSidebarEntry>
+          {t(($) => {
+            return $.artifacts.sidebar.unavailable;
+          })}
+        </PanelBody>
+      </Panel>
     );
   }
   const preview = artifactDetailPreview(detail.data);
   return (
-    <ArtifactCatalogSidebarEntry>
+    <>
       <ArtifactSidebarContent
         catalogDetail={detail.data}
         artifactRef={{
@@ -138,6 +133,18 @@ export function ArtifactCatalogSidebar() {
         onBack={onBack}
       />
       <ArtifactDiagramLightbox signals={artifactCatalogSidebar.diagram} />
+    </>
+  );
+}
+
+export function ArtifactCatalogSidebar() {
+  const artifactId = useGet(libraryArtifactId$);
+  if (!artifactId) {
+    return null;
+  }
+  return (
+    <ArtifactCatalogSidebarEntry>
+      <ArtifactCatalogSidebarBody key={artifactId} />
     </ArtifactCatalogSidebarEntry>
   );
 }

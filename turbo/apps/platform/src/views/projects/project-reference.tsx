@@ -33,7 +33,7 @@ export function ProjectReference({
         className={className}
       >
         <Folder
-          size={13}
+          size={12}
           className="shrink-0 text-selected-foreground"
           aria-hidden="true"
         />

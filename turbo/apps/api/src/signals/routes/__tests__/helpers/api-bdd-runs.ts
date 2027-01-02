@@ -20,7 +20,7 @@ import {
 } from "@okouai/api-contracts/contracts/cli-auth";
 import type { UpsertModelProviderRequest } from "@okouai/api-contracts/contracts/model-providers";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
-import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
+import { modelControlsContract } from "@okouai/api-contracts/contracts/model-controls";
 import {
   runsCancelContract,
   runsQueueContract,
@@ -71,7 +71,7 @@ type RunnerConnectorRuntimeSyncStatus = 200 | 400 | 401 | 403 | 404 | 409 | 500;
 type RunnerNextSteerableInputStatus = 200 | 400 | 401 | 403 | 500;
 type RunnerSteeredInputStatus = 200 | 400 | 401 | 403 | 404 | 409 | 500;
 export type RunModel = zInfer<
-  (typeof runModelsMainContract.list)["responses"][200]
+  (typeof modelControlsContract.runModels)["responses"][200]
 >["models"][number]["model"];
 type RunnerHeartbeatBody = zInfer<
   (typeof runnersHeartbeatContract.heartbeat)["body"]
@@ -1084,7 +1084,7 @@ export function createRunsApi(context: TestContext) {
 
     async listRunModels(actor: ApiTestUser) {
       const response = await accept(
-        runApp(context)(runModelsMainContract).list({
+        runApp(context)(modelControlsContract).runModels({
           headers: authenticate(context, actor),
         }),
         [200],

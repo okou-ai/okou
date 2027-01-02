@@ -47,6 +47,7 @@ internal class ConnectorDirectorySyncTest {
             ConnectorSyncPagePermissions(7, true, emptyList(), emptyList()),
         )
     private val changes = MutableSharedFlow<ChatChanges>()
+    private val current = ConnectorSyncDecision(accountsCurrent = true, permissionsCurrent = true)
     private val foreground = MutableStateFlow(true)
     private var authorized = true
     private val failures = mutableListOf<Exception>()
@@ -62,12 +63,14 @@ internal class ConnectorDirectorySyncTest {
 
     private fun TestScope.start(
         cache: WorkspaceSnapshot,
+        takeSyncDecision: suspend () -> ConnectorSyncDecision? = { null },
         read: suspend () -> ConnectorSyncPage,
     ): ConnectorDirectory {
-        val directory = ConnectorDirectory { accounts, permissions ->
-            reads += accounts to permissions
-            read()
-        }
+        val directory =
+            ConnectorDirectory(takeSyncDecision) { accounts, permissions ->
+                reads += accounts to permissions
+                read()
+            }
         directory.startSync(
             backgroundScope,
             "user",
@@ -83,13 +86,71 @@ internal class ConnectorDirectorySyncTest {
     }
 
     @Test
+    fun onlyACurrentPairSkipsOneRefreshOfTheRestoredDirectory() = runTest {
+        val cache = cache()
+        cache.write(serializer, initial)
+        val decisions =
+            listOf(
+                    current,
+                    null,
+                    current.copy(permissionsCurrent = false),
+                    current.copy(accountsCurrent = false),
+                )
+                .iterator()
+        val directory =
+            start(cache, { decisions.next() }) {
+                initial.copy(permissions = initial.permissions.copy(throughSeq = 7L + reads.size))
+            }
+        runCurrent()
+        assertEquals(initial, directory.snapshot())
+        assertTrue(reads.isEmpty())
+
+        repeat(3) {
+            changes.emit(ChatChanges(connectorPermissions = true))
+            runCurrent()
+        }
+        assertEquals(listOf(2L to 7L, 2L to 8L, 2L to 9L), reads)
+        assertEquals(10L, directory.snapshot()?.permissions?.throughSeq)
+        assertTrue(failures.isEmpty())
+    }
+
+    @Test
+    fun denialWhileWaitingForACurrentPairRequiresAFreshRead() = runTest {
+        val cache = cache()
+        cache.write(serializer, initial)
+        val decision = CompletableDeferred<ConnectorSyncDecision>()
+        val fresh = CompletableDeferred<ConnectorSyncPage>()
+        val directory = start(cache, { decision.await() }) { fresh.await() }
+        runCurrent()
+        assertEquals(initial, directory.snapshot())
+        assertTrue(reads.isEmpty())
+
+        directory.rejectAccounts()
+        runCurrent()
+        decision.complete(current)
+        runCurrent()
+        assertEquals(listOf(2L to 7L), reads)
+        assertNull(directory.snapshot())
+        assertNull(cache.read(serializer))
+
+        fresh.complete(initial)
+        runCurrent()
+        assertEquals(initial, directory.snapshot())
+        assertEquals(initial, cache.read(serializer))
+        assertTrue(failures.isEmpty())
+    }
+
+    @Test
     fun restoresBeforeForegroundAndReplaysOnlyTheReadAfterAWrite() = runTest {
         val cache = cache()
         cache.write(serializer, initial)
         foreground.value = false
         val stale = CompletableDeferred<ConnectorSyncPage>()
         val followUp = CompletableDeferred<ConnectorSyncPage>()
-        val directory = start(cache) { if (reads.size == 1) stale.await() else followUp.await() }
+        val directory =
+            start(cache, { if (reads.isEmpty()) null else current }) {
+                if (reads.size == 1) stale.await() else followUp.await()
+            }
         val opening = async(start = CoroutineStart.UNDISPATCHED) { directory.snapshot() }
         assertFalse(opening.isCompleted)
         runCurrent()
@@ -136,7 +197,7 @@ internal class ConnectorDirectorySyncTest {
         val waiting = invalid.map { page ->
             val cache = cache()
             cache.write(serializer, page)
-            val directory = start(cache) { initial }
+            val directory = start(cache, { current }) { initial }
             async(start = CoroutineStart.UNDISPATCHED) { directory.snapshot() }
         }
         runCurrent()

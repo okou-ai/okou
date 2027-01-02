@@ -315,10 +315,20 @@ internal fun composerWorkspaceFiles(
 
 internal fun WorkflowRepository.composerWorkflowCatalog(): ComposerWorkflowCatalog =
     object : ComposerWorkflowCatalog {
-        override val updates: Flow<ComposerWorkflowState> =
-            state.map(WorkflowDirectoryState::toComposerState).distinctUntilChanged()
+        // Opening, collecting and accepting all consult the same immutable repository state.
+        @Volatile
+        private var projection: Pair<WorkflowDirectoryState, ComposerWorkflowState>? = null
 
-        override fun current(): ComposerWorkflowState = state.value.toComposerState()
+        private fun project(source: WorkflowDirectoryState): ComposerWorkflowState {
+            val previous = projection
+            if (previous != null && previous.first === source) return previous.second
+            return source.toComposerState().also { projection = source to it }
+        }
+
+        override val updates: Flow<ComposerWorkflowState> =
+            state.map(::project).distinctUntilChanged()
+
+        override fun current(): ComposerWorkflowState = project(state.value)
 
         override suspend fun showSuggestions(threadId: String?) =
             this@composerWorkflowCatalog.showSuggestions(threadId)

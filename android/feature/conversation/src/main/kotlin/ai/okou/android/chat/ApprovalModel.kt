@@ -13,10 +13,12 @@ import ai.okou.android.api.generated.ChatActionDecisionVariant2
 import ai.okou.android.api.generated.ChatActionDecisionVariant2Choice
 import ai.okou.android.api.generated.ChatActionView
 import ai.okou.android.api.generated.ChatActionViewStatus
+import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.targetUnavailable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -25,31 +27,63 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
+
+private val ChatActionView.requiresVerification
+    get() =
+        request.actionType in setOf("remote.access", "connector.account", "connector.permission")
 
 private val ChatActionView.approveAction
     get() = dialog.actions.find { it.id == "approve" }
 
+private class ReviewRetired : CancellationException()
+
+internal sealed interface ApprovalResponse {
+    class Received(val view: ChatActionView) : ApprovalResponse
+
+    enum class Loss : ApprovalResponse {
+        Missing,
+        Forbidden,
+        Gone,
+        Mismatched,
+        Session,
+    }
+}
+
+private fun ApiFailure.Http.approvalLoss() =
+    when (status) {
+        403 -> ApprovalResponse.Loss.Forbidden
+        404 -> ApprovalResponse.Loss.Missing
+        410 -> ApprovalResponse.Loss.Gone
+        else -> null
+    }
+
 class ApprovalService(private val transport: ApiTransport, private val verify: suspend () -> Unit) {
     private val api = transport.createService<CanonicalApi>()
+
+    internal suspend fun verifyIdentity(): Boolean =
+        try {
+            verify()
+            true
+        } catch (failure: Exception) {
+            if (failure is CancellationException || failure.isAuthorizationLostFailure())
+                throw failure
+            false
+        }
 
     internal suspend fun read(id: String): ChatActionView =
         transport.read(api) { getChatAction(it, id, "grouped") }
 
-    /** Returns null when the decision endpoint confirms the action is no longer accessible. */
     internal suspend fun decide(
         view: ChatActionView,
         allow: Boolean,
         duration: String?,
-    ): ChatActionView? {
+        beforeWrite: suspend () -> Unit,
+    ): ApprovalResponse {
         val decision: ChatActionDecision =
             if (allow) {
-                if (
-                    view.request.actionType in
-                        setOf("remote.access", "connector.account", "connector.permission")
-                )
-                    verify()
                 ChatActionDecisionVariant1(
                     ChatActionDecisionVariant1Choice.APPROVE,
                     duration?.let {
@@ -63,79 +97,103 @@ class ApprovalService(private val transport: ApiTransport, private val verify: s
                         else null,
                 )
             } else ChatActionDecisionVariant2(ChatActionDecisionVariant2Choice.DENY)
+        val owner = currentCoroutineContext().minusKey(Job)
+        var dispatched = false
         val response =
             try {
-                transport.write(api) { decideChatAction(it, view.actionId, decision) }
+                transport.write(api) {
+                    // Token lookup suspends on IO. Commit once on the owner, even on token renewal.
+                    if (!dispatched) {
+                        withContext(owner) { beforeWrite() }
+                        dispatched = true
+                    }
+                    decideChatAction(it, view.actionId, decision)
+                }
             } catch (failure: ApiFailure.Http) {
                 // A verification challenge can leave the underlying request readable.
-                if (failure.targetUnavailable() && failure.code != "REVERIFICATION_REQUIRED")
-                    return null
-                throw failure
+                if (!dispatched || failure.code == "REVERIFICATION_REQUIRED") throw failure
+                return failure.approvalLoss() ?: throw failure
             }
-        return OkouJson.decodeFromJsonElement<ChatActionView>(response)
+        return ApprovalResponse.Received(OkouJson.decodeFromJsonElement<ChatActionView>(response))
     }
 }
 
 enum class ApprovalError {
     LoadFailed,
     RefreshFailed,
+    Expired,
     Unavailable,
     StatusUnknown,
     Changed,
-    Failed,
+    VerificationFailed,
+    NotSent,
+    Unconfirmed,
 }
 
 /**
- * Each accepted response represents a new review, even when its contents compare equal. A read can
- * hide the previous facts without discarding an unconfirmed decision.
+ * A review can change while a decision is being prepared. Neither the new review nor a cancelled
+ * attempt can settle an earlier write. Only a receipt does that.
  */
 class ApprovalState
 private constructor(
-    private val facts: Facts?,
+    private val review: Review?,
     private val read: Read,
-    private val selected: String? = null,
+    private val unconfirmed: Boolean = false,
+    private val operation: Operation? = null,
+    private val notice: ApprovalError? = null,
 ) {
-    private enum class Read {
-        Loading,
-        Ready,
-        Failed,
-        RefreshFailed,
-        Unavailable,
-    }
-
-    private enum class Decision {
-        Idle,
-        Submitting,
-        Unconfirmed,
-    }
-
-    private class Facts(
+    private data class Review(
         val response: ChatActionView,
-        val decision: Decision = Decision.Idle,
+        val selected: String? = null,
         val changed: Boolean = false,
     )
 
-    internal val snapshot
-        get() = facts?.response
+    private sealed interface Read {
+        data object Loading : Read
 
-    val view = snapshot.takeIf { read == Read.Ready || read == Read.RefreshFailed }
-    val busy = facts?.decision == Decision.Submitting
-    val canCheckStatus = read == Read.Failed && facts?.decision == Decision.Unconfirmed
+        data object Ready : Read
+
+        data object Failed : Read
+
+        data object RefreshFailed : Read
+
+        class Lost(val reason: ApprovalResponse.Loss) : Read
+    }
+
+    // Each tap consumes a distinct idle snapshot. An identical refresh may keep the same review.
+    private sealed class Operation(val source: ApprovalState) {
+        class Preparing(source: ApprovalState) : Operation(source)
+
+        class Submitting(source: ApprovalState) : Operation(source)
+    }
+
+    internal val snapshot
+        get() = review?.response
+
+    internal val needsRefresh = read == Read.RefreshFailed
+    internal val preparing = operation is Operation.Preparing
+    internal val submitting = operation is Operation.Submitting
+    val view = snapshot.takeIf { read == Read.Ready || needsRefresh }
+    val busy = operation != null
+    val canCheckStatus = read == Read.Failed && unconfirmed
     val canInteract = !busy && (view != null || canCheckStatus)
     val error =
-        when (read) {
-            Read.Loading -> null
-            Read.Failed ->
-                if (canCheckStatus) ApprovalError.StatusUnknown else ApprovalError.LoadFailed
-            Read.RefreshFailed -> ApprovalError.RefreshFailed
-            Read.Unavailable -> ApprovalError.Unavailable
-            Read.Ready ->
-                when {
-                    facts?.changed == true -> ApprovalError.Changed
-                    facts?.decision == Decision.Unconfirmed -> ApprovalError.Failed
-                    else -> null
-                }
-        }
+        notice
+            ?: when (read) {
+                Read.Loading -> null
+                Read.Failed ->
+                    if (canCheckStatus) ApprovalError.StatusUnknown else ApprovalError.LoadFailed
+                Read.RefreshFailed -> ApprovalError.RefreshFailed
+                is Read.Lost ->
+                    if (read.reason == ApprovalResponse.Loss.Missing) ApprovalError.Expired
+                    else ApprovalError.Unavailable
+                Read.Ready ->
+                    when {
+                        review?.changed == true -> ApprovalError.Changed
+                        unconfirmed -> ApprovalError.Unconfirmed
+                        else -> null
+                    }
+            }
     val pending = view?.takeIf { it.status == ChatActionViewStatus.PENDING }
     private val approve = pending?.approveAction
     val canApprove = approve != null
@@ -147,62 +205,84 @@ private constructor(
             pending.dialog.groups.isNullOrEmpty() &&
             error == null
     val durations = approve?.durations.orEmpty()
-    val duration = selected?.takeIf { it in durations } ?: durations.firstOrNull()
+    val duration = review?.selected?.takeIf { it in durations } ?: durations.firstOrNull()
 
-    internal fun withSelection(duration: String) = ApprovalState(facts, read, duration)
+    internal fun withSelection(duration: String) =
+        ApprovalState(checkNotNull(review).copy(selected = duration), read, unconfirmed)
 
     internal fun discardSelection() =
-        if (busy || selected == null) this else ApprovalState(facts, read)
+        if (submitting || (!preparing && review?.selected == null)) this
+        else ApprovalState(review?.copy(selected = null), read, unconfirmed)
 
-    internal fun submitting() =
-        ApprovalState(Facts(checkNotNull(pending), Decision.Submitting), Read.Ready, selected)
+    internal fun beginPreparation() =
+        ApprovalState(review, read, unconfirmed, Operation.Preparing(this))
+
+    internal fun owns(source: ApprovalState) = operation?.source === source
+
+    internal fun canSubmit(source: ApprovalState, allow: Boolean) =
+        preparing && owns(source) && review === source.review && (!allow || read == Read.Ready)
+
+    internal fun endPreparation(failure: ApprovalError?) =
+        ApprovalState(
+            review,
+            read,
+            unconfirmed,
+            notice = failure?.takeIf { review === operation?.source?.review },
+        )
+
+    internal fun beginSubmission() =
+        ApprovalState(
+            checkNotNull(review).copy(changed = false),
+            Read.Ready,
+            operation = Operation.Submitting(this),
+        )
 
     internal fun received(next: ChatActionView, conflict: Boolean = false): ApprovalState {
         if (next.status != ChatActionViewStatus.PENDING)
-            return ApprovalState(Facts(next), Read.Ready)
+            return ApprovalState(Review(next), Read.Ready)
 
-        // A pending GET never confirms an earlier submission, even after a successful refresh.
-        val decision =
-            when (facts?.decision) {
-                Decision.Submitting,
-                Decision.Unconfirmed -> Decision.Unconfirmed
-                Decision.Idle,
-                null -> Decision.Idle
-            }
-        val changed = conflict || (facts != null && (facts.changed || facts.response != next))
+        // Keep the reviewed identity through a successful, unchanged policy check.
+        if (!submitting && next == snapshot)
+            return ApprovalState(review, Read.Ready, unconfirmed, operation, notice)
+
+        val changed = conflict || (review != null && (review.changed || review.response != next))
+        val selected = review?.selected?.takeIf { it in next.approveAction?.durations.orEmpty() }
+        // A pending response never confirms a decision, including the one just dispatched.
         return ApprovalState(
-            Facts(next, decision, changed),
+            Review(next, selected, changed),
             Read.Ready,
-            selected?.takeIf { it in next.approveAction?.durations.orEmpty() },
+            unconfirmed = unconfirmed || submitting,
+            operation = operation.takeIf { preparing },
         )
     }
 
-    internal fun unconfirmed(conflict: Boolean) =
+    internal fun markUnconfirmed(conflict: Boolean) =
         ApprovalState(
-            Facts(checkNotNull(pending), Decision.Unconfirmed, conflict),
+            checkNotNull(review).copy(changed = conflict),
             Read.Failed,
-            selected,
+            unconfirmed = true,
         )
 
     internal fun readFailed(conflict: Boolean = false): ApprovalState =
         when {
-            read == Read.Unavailable -> this
-            busy -> unconfirmed(conflict)
-            view != null -> ApprovalState(facts, Read.RefreshFailed, selected)
-            else -> ApprovalState(facts, Read.Failed, selected)
+            read is Read.Lost -> this
+            submitting -> markUnconfirmed(conflict)
+            view != null -> ApprovalState(review, Read.RefreshFailed, unconfirmed, operation)
+            else -> ApprovalState(review, Read.Failed, unconfirmed)
         }
 
     internal fun detached(): ApprovalState? =
         when {
-            read == Read.Unavailable -> this
-            facts?.decision == Decision.Unconfirmed -> ApprovalState(facts, Read.Loading)
+            read is Read.Lost -> this
+            unconfirmed ->
+                ApprovalState(review?.copy(selected = null), Read.Loading, unconfirmed = true)
             else -> null
         }
 
     internal companion object {
         val Loading = ApprovalState(null, Read.Loading)
 
-        fun unavailable() = ApprovalState(null, Read.Unavailable)
+        fun lost(reason: ApprovalResponse.Loss) = ApprovalState(null, Read.Lost(reason))
     }
 }
 
@@ -257,11 +337,11 @@ class ApprovalModel(
             if (!active) return
             active = false
             resumed.leave(key)
-            if (key !in resumed && !current.busy) reads[key]?.pause()
+            if (key !in resumed && !current.submitting) reads[key]?.pause()
         }
 
         fun refresh() {
-            if (active) reader(key).join()
+            if (active && !current.preparing) reader(key).join()
         }
 
         fun isCurrent(reviewed: ApprovalState): Boolean =
@@ -284,18 +364,9 @@ class ApprovalModel(
             if (!isCurrent(reviewed) || !reviewed.canApprove || (!allow && !reviewed.canDeny))
                 return false
 
-            reads[key]?.cancel()
-            val submitting = reviewed.submitting()
-            publish(key, submitting)
             return scope
-                .async {
-                    try {
-                        submit(key, pending, allow, reviewed.duration)
-                    } finally {
-                        if (current === submitting && scope.isActive)
-                            publish(key, submitting.readFailed())
-                        prune(key)
-                    }
+                .async(start = CoroutineStart.UNDISPATCHED) {
+                    submit(key, pending, allow, reviewed)
                 }
                 .await()
         }
@@ -317,6 +388,7 @@ class ApprovalModel(
     private fun ChatChanges.affect(key: Key, view: ChatActionView?): Boolean {
         if (resync) return true
         if (view?.status == ChatActionViewStatus.COMPLETED) return wallet
+        if (key.actionId in resolvedActionIds) return true
         val thread = key.threadId ?: view?.threadId
         if (organization || thread in messageThreads || thread in detailThreads) return true
         if (view == null) return false
@@ -350,7 +422,7 @@ class ApprovalModel(
     private fun canRead(key: Key): Boolean {
         if (key !in resumed) return false
         val state = stateFor(key)
-        return !state.busy && (state.view == null || state.view.canRefresh())
+        return !state.submitting && (state.view == null || state.view.canRefresh())
     }
 
     // A Link payment can settle after the purchase decision is already final.
@@ -378,38 +450,86 @@ class ApprovalModel(
             rerunPendingOnFailure = { false },
         )
 
+    // A grant can overlap a policy read during the challenge or while fetching the write token.
+    private suspend fun requireReview(key: Key, reviewed: ApprovalState, allow: Boolean) {
+        currentCoroutineContext().ensureActive()
+        if (allow && stateFor(key).owns(reviewed) && canRead(key)) reads[key]?.awaitIdle()
+        if (!canRead(key) || !stateFor(key).canSubmit(reviewed, allow)) throw ReviewRetired()
+    }
+
     private suspend fun submit(
         key: Key,
         pending: ChatActionView,
         allow: Boolean,
-        duration: String?,
+        reviewed: ApprovalState,
     ): Boolean {
-        val conflict =
-            try {
-                val next = service.decide(pending, allow, duration)
-                currentCoroutineContext().ensureActive()
-                if (next == null) {
-                    publish(key, ApprovalState.unavailable())
-                    return false
-                }
-                if (key.matches(next)) {
-                    publish(key, stateFor(key).received(next))
-                    return true
-                }
-                false
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (failure: Exception) {
-                currentCoroutineContext().ensureActive()
-                if (failure.isWorkspaceSessionFailure()) {
-                    readFailed(key, failure)
-                    return false
-                }
-                (failure as? ApiFailure.Http)?.status == 409
+        publish(key, reviewed.beginPreparation())
+        var notice: ApprovalError? = null
+        try {
+            if (allow && reviewed.needsRefresh) {
+                reader(key).join()
+                requireReview(key, reviewed, allow)
             }
+            if (allow && pending.requiresVerification) {
+                if (!service.verifyIdentity()) {
+                    notice = ApprovalError.VerificationFailed
+                    return false
+                }
+                requireReview(key, reviewed, allow)
+            }
+            val result =
+                service.decide(pending, allow, reviewed.duration) {
+                    requireReview(key, reviewed, allow)
+                    reads[key]?.cancel()
+                    publish(key, reviewed.beginSubmission())
+                }
+            currentCoroutineContext().ensureActive()
+            return acceptDecision(key, result)
+        } catch (_: ReviewRetired) {
+            return false
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (failure: Exception) {
+            currentCoroutineContext().ensureActive()
+            val current = stateFor(key)
+            when {
+                !current.owns(reviewed) -> {
+                    // A retired review cannot hide a failure of the live workspace session.
+                    if (failure is ApiFailure && failure.isWorkspaceSessionFailure())
+                        onSessionFailure(failure)
+                }
+                current.submitting && !failure.isWorkspaceSessionFailure() ->
+                    checkDecision(key, conflict = (failure as? ApiFailure.Http)?.status == 409)
+                failure.isAuthorizationLostFailure() -> {
+                    reads[key]?.cancel()
+                    readFailed(key, failure)
+                }
+                else -> notice = ApprovalError.NotSent
+            }
+            return false
+        } finally {
+            val current = stateFor(key)
+            if (scope.isActive && current.owns(reviewed)) {
+                publish(
+                    key,
+                    if (current.submitting) current.readFailed()
+                    else current.endPreparation(notice),
+                )
+            }
+            prune(key)
+        }
+    }
 
-        checkDecision(key, conflict)
-        return false
+    private fun acceptDecision(key: Key, result: ApprovalResponse): Boolean {
+        val next =
+            when (result) {
+                is ApprovalResponse.Loss -> ApprovalState.lost(result)
+                is ApprovalResponse.Received ->
+                    if (key.matches(result.view)) stateFor(key).received(result.view)
+                    else ApprovalState.lost(ApprovalResponse.Loss.Mismatched)
+            }
+        publish(key, next)
+        return next.view != null
     }
 
     // The submitted decision owns this check even if its initiating row has left.
@@ -417,7 +537,7 @@ class ApprovalModel(
         val check =
             CoalescedRead(
                 scope = this,
-                canRead = { states.value[key]?.busy == true },
+                canRead = { stateFor(key).submitting },
                 read = { service.read(key.actionId) },
                 onSuccess = { next -> acceptRead(key, next, conflict) },
                 onFailure = { failure, _ -> readFailed(key, failure, conflict) },
@@ -436,7 +556,7 @@ class ApprovalModel(
         val read = reads.getValue(key)
         if (!key.matches(next)) {
             read.takePending()
-            publish(key, ApprovalState.unavailable())
+            publish(key, ApprovalState.lost(ApprovalResponse.Loss.Mismatched))
             return
         }
 
@@ -447,7 +567,8 @@ class ApprovalModel(
         if (read.pending && next.status == ChatActionViewStatus.PENDING) {
             // Keep the last review until the newer GET. If the last row left during
             // readback, defer that GET to remount without replacing the submitted facts.
-            if (prior.busy && !mounted.isVisible(key)) publish(key, prior.unconfirmed(conflict))
+            if (prior.submitting && !mounted.isVisible(key))
+                publish(key, prior.markUnconfirmed(conflict))
             return
         }
         if (
@@ -459,13 +580,16 @@ class ApprovalModel(
     }
 
     private fun readFailed(key: Key, failure: Exception, conflict: Boolean = false) {
-        if (
-            failure is ApiFailure &&
-                (failure.isWorkspaceSessionFailure() || failure.targetUnavailable())
-        ) {
-            publish(key, ApprovalState.unavailable())
-            if (failure.isWorkspaceSessionFailure()) onSessionFailure(failure)
-        } else publish(key, stateFor(key).readFailed(conflict))
+        if (failure is ApiFailure && failure.isWorkspaceSessionFailure()) {
+            publish(key, ApprovalState.lost(ApprovalResponse.Loss.Session))
+            onSessionFailure(failure)
+            return
+        }
+        val loss = (failure as? ApiFailure.Http)?.approvalLoss()
+        publish(
+            key,
+            if (loss != null) ApprovalState.lost(loss) else stateFor(key).readFailed(conflict),
+        )
     }
 
     private fun publish(key: Key, state: ApprovalState) {
@@ -474,7 +598,7 @@ class ApprovalModel(
 
     private fun prune(key: Key) {
         val state = states.value[key]
-        if (scope.isActive && (mounted.isVisible(key) || state?.busy == true)) return
+        if (scope.isActive && (mounted.isVisible(key) || state?.submitting == true)) return
         reads.remove(key)?.cancel()
 
         // Only a successful read can restore access or show a pending decision again.

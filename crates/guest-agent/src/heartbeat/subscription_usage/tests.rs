@@ -1,4 +1,5 @@
 use super::*;
+use crate::heartbeat::HeartbeatOptions;
 use httpmock::{HttpMockRequest, HttpMockResponse, MockServer};
 use hyper::Uri;
 use hyper_util::rt::TokioIo;
@@ -10,6 +11,13 @@ use tokio_util::sync::CancellationToken;
 
 #[tokio::test]
 async fn heartbeat_skips_account_checks_for_five_minutes_after_a_grant() {
+    for framework in [Framework::ClaudeCode, Framework::Codex, Framework::Grok] {
+        assert_refresh_interval(framework).await;
+    }
+}
+
+async fn assert_refresh_interval(framework: Framework) {
+    let options = HeartbeatOptions::new(framework, false, None);
     let server = MockServer::start_async().await;
     let (sent, mut requests) = tokio::sync::mpsc::unbounded_channel::<Value>();
     server.mock(|_, then| {
@@ -41,9 +49,9 @@ async fn heartbeat_skips_account_checks_for_five_minutes_after_a_grant() {
             &url,
             "test",
             interval,
-            Some(Framework::Codex),
-            |framework| {
-                assert_eq!(framework, Framework::Codex);
+            options.subscription_framework,
+            |requested| {
+                assert_eq!(requested, framework);
                 let done = finished.clone();
                 async move { done.cancel() }
             },
@@ -160,7 +168,7 @@ async fn guest_reads_match_the_shipped_cli_captures() {
             recorded.lock().unwrap().push(captured(req));
             HttpMockResponse::builder()
                 .status(200)
-                .body(r#"{"cloudaicompanionProject":"parity-project-123"}"#)
+                .body(r#"{"cloudaicompanionProject":"parity-project-123","userId":"parity-grok-user"}"#)
                 .build()
         });
     });
@@ -168,6 +176,7 @@ async fn guest_reads_match_the_shipped_cli_captures() {
         Framework::ClaudeCode,
         Framework::Codex,
         Framework::Antigravity,
+        Framework::Grok,
     ] {
         fetch_with_connector(framework, loopback(*server.address()))
             .await
@@ -179,6 +188,8 @@ async fn guest_reads_match_the_shipped_cli_captures() {
         .replace("parity-claude-version", env!("CLAUDE_CODE_VERSION"))
         .replace("parity-codex-version", env!("CODEX_CLI_VERSION"))
         .replace("parity-agy-version", env!("AGY_VERSION"))
+        .replace("parity-grok-version", env!("GROK_VERSION"))
+        .replace("parity-grok-access-token", placeholders::GROK_ACCESS_TOKEN)
         .replace("parity-guest-version", env!("CARGO_PKG_VERSION"))
         .replace(
             "parity-claude-access-token",
@@ -204,6 +215,26 @@ async fn guest_reads_match_the_shipped_cli_captures() {
         batch.sort_by(|a, b| a["url"].as_str().cmp(&b["url"].as_str()));
     }
     assert_eq!(*actual, requests);
+}
+
+#[tokio::test]
+async fn grok_does_not_query_quota_without_a_profile() {
+    for body in [
+        r#"{}"#,
+        r#"{"userId":""}"#,
+        r#"{"userId":"wrong\r\nvalue"}"#,
+    ] {
+        let server = MockServer::start_async().await;
+        let requests = server.mock(|_, then| {
+            then.status(200).body(body);
+        });
+        assert!(
+            fetch_with_connector(Framework::Grok, loopback(*server.address()))
+                .await
+                .is_err()
+        );
+        requests.assert_calls_async(1).await;
+    }
 }
 
 #[tokio::test]

@@ -1014,28 +1014,21 @@ class ConversationHistoryModel(
         }
     }
 
-    internal suspend fun searchMessageIsMissing(threadId: String, sequence: Long): Boolean {
+    /** The workspace search index can be ahead of this visit's last synchronized history. */
+    internal suspend fun catchUpToSearchMessage(threadId: String, sequence: Long) {
         val selected = mutable.value
-        if (selected.thread?.id != threadId || selected.hasSearchMessage(sequence)) return false
+        if (selected.thread?.id != threadId || selected.hasSearchMessage(sequence)) return
         val ticket = generation
         job?.join()
         requireCurrent(ticket)
         val latest = mutable.value
-        if (latest.hasSearchMessage(sequence)) return false
-        // The search index can be ahead of this visit's last synchronized history.
         if (
             latest.phase != HistoryPhase.Missing &&
+                !latest.hasSearchMessage(sequence) &&
                 (latest.confirmation?.cursor?.seqId ?: 0L) < sequence
         ) {
             refreshHistory()
         }
-        val resolved = mutable.first {
-            it.generation != ticket ||
-                it.phase == HistoryPhase.Ready ||
-                it.phase == HistoryPhase.Missing
-        }
-        requireCurrent(ticket)
-        return !resolved.hasSearchMessage(sequence)
     }
 
     private fun ConversationUiState.hasSearchMessage(sequence: Long) =

@@ -1,4 +1,5 @@
 import { retireDriveReview$ } from "./chat-page/drive-review.ts";
+import { retireRootVoiceRecording$ } from "./okou-page/root-voice-recording.ts";
 import {
   prepareConnectorDirectory$,
   retireConnectorDirectory$,
@@ -82,6 +83,7 @@ const onSessionChanged$ = command(({ set }, change: SessionChange) => {
     set(retireComputers$);
     set(retireArtifactDirectory$);
     set(retireConnectorDirectory$);
+    set(retireRootVoiceRecording$);
     set(resetMemberRealtime$);
   }
   set(resetForYouFeedVersion$);

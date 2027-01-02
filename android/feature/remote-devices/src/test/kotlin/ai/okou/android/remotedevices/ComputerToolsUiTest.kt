@@ -347,8 +347,9 @@ internal class ComputerToolsUiTest {
                 computer(5, "2026-12-24T12:00:00.000Z").copy(sharedWithMe = true),
             )
         val initial = RemoteDeviceDirectoryUiState(devices = devices)
+        val catalog = ComputersCatalog(initial)
         fun sections(state: RemoteDeviceDirectoryUiState) =
-            checkNotNull(computersCatalogSections(state, ComputersDirectoryScope.All, ""))
+            checkNotNull(catalog.sections(ComputersDirectoryScope.All, "", state.recentAccess))
         val expected = listOf("dev-4", "dev-3", "dev-2", "dev-11")
         assertEquals(expected, sections(initial).mine.map { it.id })
         val after = sections(initial.accessed("dev-2"))

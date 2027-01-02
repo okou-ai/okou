@@ -119,7 +119,8 @@ internal data class WorkspaceActionStrings(
     val mailAppUnavailable: String,
     val missingChat: String,
     val historyFailed: String,
-    val missingMessage: String,
+    val missingSearchMessage: String,
+    val missingNotificationRun: String,
     val workflowCreationPrompt: String,
     val cloudComputersTitle: String,
 )
@@ -821,7 +822,9 @@ internal fun rememberWorkspaceState(
             mailAppUnavailable = stringResource(UiR.string.mail_app_unavailable),
             missingChat = stringResource(UiR.string.history_missing),
             historyFailed = stringResource(ConversationR.string.history_failed),
-            missingMessage = stringResource(R.string.chat_search_message_unavailable),
+            missingSearchMessage = stringResource(R.string.chat_search_message_unavailable),
+            missingNotificationRun =
+                stringResource(ConversationR.string.conversation_find_unavailable),
             workflowCreationPrompt =
                 stringResource(
                     workflowLabel(

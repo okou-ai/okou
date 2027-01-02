@@ -137,12 +137,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Record versioned research, generation, and authenticated completion observations in Axiom.",
     enabled: true,
   },
-  [FeatureSwitchKey.ArtifactUploadFormat]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Include file format and run identifiers in request logs for newly uploaded agent artifacts.",
-    enabled: true,
-  },
   [FeatureSwitchKey.DesktopWebChat]: {
     maintainer: "lancy@okou.ai",
     description:
@@ -154,6 +148,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "lancy@okou.ai",
     description:
       "View and control other computers from the Computers tab in Okou Desktop.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.DesktopApprovalPopup]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Show a non-activating floating approval popup in Okou Desktop when an agent requests action approval.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -189,6 +190,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "tongx@okou.ai",
     description:
       "Start slides, websites, images and documents from a template in the iOS composer.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.RootRecording]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Keep voice recording and sending active across tabs and panels, following the focused composer with a floating pill when unfocused.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

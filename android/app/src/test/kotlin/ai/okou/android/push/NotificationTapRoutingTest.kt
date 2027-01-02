@@ -158,6 +158,29 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
         }
 
     @Test
+    fun missingNotificationRunIsReportedInTheOpenChatOnlyAfterHistoryArrives() {
+        val history = SuspendGate()
+        setWorkspaceService(singleThreadService("Earlier reply", beforeHistory = history::hold))
+        withMainController(
+            notificationTapIntent(runId = RUN_B),
+            onBeforeDestroy = { history.release.complete(Unit) },
+        ) { _, _ ->
+            waitMainIdle {
+                history.started.isCompleted &&
+                    hasAny(hasContentDescription("Loading conversation…"))
+            }
+            val missing = conversationFeedback("This message is unavailable.")
+            node(missing).assertDoesNotExist()
+
+            history.release.complete(Unit)
+            waitMainNode(missing)
+            node(missing).assertIsDisplayed()
+            waitMainText("Earlier reply", substring = true)
+            assertNull(app.notificationTaps.pending.value)
+        }
+    }
+
+    @Test
     fun warmTapFromSettingsSwitchesWorkspaceDuringFastPathAndResolvesNewlyCreatedThread() {
         val auth = app.authentication as TestAuthentication
         val sdkWorkspace = MutableStateFlow<String?>("org-a")

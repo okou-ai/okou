@@ -10,13 +10,13 @@ export enum FeatureSwitchKey {
   WorkspaceMode = "workspaceMode",
   ThreadRecents = "threadRecents",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
-  ArtifactUploadFormat = "_artifactUploadFormat",
   DriveUploadReview = "driveUploadReview",
   ArtifactOpenInGoogleDrive = "artifactOpenInGoogleDrive",
   ArtifactMentionRanking = "artifactMentionRanking",
   ImageModelGuidance = "imageModelGuidance",
   DesktopWebChat = "desktopWebChat",
   DesktopComputers = "desktopComputers",
+  DesktopApprovalPopup = "desktopApprovalPopup",
   OkouChromeExtension = "okouChromeExtension",
   OkouAnimatedAvatar = "okouAnimatedAvatar",
   Dummy = "_dummy",
@@ -55,6 +55,7 @@ export enum FeatureSwitchKey {
   FullBleedPresentationPreview = "fullBleedPresentationPreview",
   ComposerRoundControls = "composerRoundControls",
   IosComposerTemplates = "iosComposerTemplates",
+  RootRecording = "rootRecording",
 }
 
 // Keep the new OAuth entry point and agent policy on the same rollout as

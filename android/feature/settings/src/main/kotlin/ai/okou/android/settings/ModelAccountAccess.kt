@@ -28,12 +28,31 @@ internal sealed interface AccountPrompt {
     ) : AccountPrompt
 
     data class Link(
-        val provider: ModelAccountProvider,
-        override val account: ModelAccountSubscription?,
+        val attempt: LinkAttempt,
         val phase: LinkPhase = LinkPhase.Starting,
         val session: ModelAccountSession? = null,
-    ) : AccountPrompt
+    ) : AccountPrompt {
+        override val account = attempt.account
+        val provider = attempt.provider
+
+        val canRestart: Boolean
+            get() =
+                when (phase) {
+                    LinkPhase.Expired,
+                    LinkPhase.UnsupportedRegion,
+                    LinkPhase.Failed -> true
+                    // Claude also rejects a spent grant as invalid input.
+                    LinkPhase.InvalidCode -> provider == ModelAccountProvider.Claude
+                    else -> false
+                }
+    }
 }
+
+// A retry is distinct even before it has a session, and stays the same attempt across phases.
+internal class LinkAttempt(
+    val provider: ModelAccountProvider,
+    val account: ModelAccountSubscription?,
+)
 
 internal enum class LinkPhase {
     Starting,
@@ -126,7 +145,7 @@ internal class ModelAccountAccess(
             state.accounts.value?.find { it.id == target && it.provider == provider } ?: return
         }
         if (account == null && !state.canAdd(provider)) return
-        val start = AccountPrompt.Link(provider, account)
+        val start = AccountPrompt.Link(LinkAttempt(provider, account))
         mutable.value = start
         work = scope.launch {
             var session: ModelAccountSession? = null
@@ -227,14 +246,21 @@ internal class ModelAccountAccess(
         }
     }
 
-    fun submit(value: String) {
-        if (authorized() && value.isNotBlank()) codes?.trySend(value.trim())
+    fun submit(link: AccountPrompt.Link, value: String) {
+        if (mutable.value != link || !authorized() || value.isBlank()) return
+        if (link.phase != LinkPhase.Waiting && link.phase != LinkPhase.InvalidCode) return
+        if (link.session?.interval == null) codes?.trySend(value.trim())
     }
 
-    fun restart() {
-        val link = mutable.value as? AccountPrompt.Link ?: return
+    fun restart(link: AccountPrompt.Link) {
+        if (mutable.value != link || !link.canRestart || !authorized()) return
         dismiss()
         connect(link.provider, link.account?.id)
+    }
+
+    fun dismissLink(link: AccountPrompt.Link) {
+        val current = mutable.value as? AccountPrompt.Link ?: return
+        if (current.attempt === link.attempt && current.phase != LinkPhase.Submitting) dismiss()
     }
 
     fun requestReset(id: String) {

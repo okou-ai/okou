@@ -326,7 +326,7 @@ describe("node tunnel session", () => {
     session.close();
   });
 
-  it("requires explicit tree feature before opening a tree transfer stream", async () => {
+  it("requires explicit transfer feature before opening a file transfer stream", async () => {
     const link = fakeNode(undefined, {
       ...WELCOME,
       fsFeatures: ["stat", "future"],
@@ -336,19 +336,19 @@ describe("node tunnel session", () => {
     await expect(
       nodeTunnelFetch(session, "svc:fs", {
         method: "POST",
-        path: "/v1/fs/tree",
+        path: "/v1/fs/transfer",
       }),
     ).rejects.toMatchObject({ code: "unsupported" });
     expect(link.opens).toHaveLength(0);
     session.close();
 
-    const treeLink = fakeNode(undefined, {
+    const transferLink = fakeNode(undefined, {
       ...WELCOME,
-      fsFeatures: ["tree", "future"],
+      fsFeatures: ["transfer", "future"],
     });
-    const treeSession = await start(treeLink);
-    expect(treeSession.welcome.fsFeatures).toEqual(["tree"]);
-    treeSession.close();
+    const transferSession = await start(transferLink);
+    expect(transferSession.welcome.fsFeatures).toEqual(["transfer"]);
+    transferSession.close();
   });
 
   it("requires explicit file features before opening a stream", async () => {
@@ -1310,5 +1310,63 @@ describe("node tunnel session", () => {
       }),
     ).toStrictEqual(["rejected", "rejected", "rejected", "rejected"]);
     await expect(opening).rejects.toThrow("connection lost");
+  });
+
+  it("reserves direct local streams with shared stream limits, goaway, and cancel forwarding", async () => {
+    const cancelled: number[] = [];
+    const peer = fakeNode(undefined, {
+      ...WELCOME,
+      limits: { maxStreams: 2 },
+    });
+    const session = await start({
+      closed: peer.closed,
+      close: peer.close.bind(peer),
+      get streamCount() {
+        return peer.streamCount;
+      },
+      open: peer.open.bind(peer),
+      localStream: {
+        path: "/tmp/direct-streams.sock",
+        cancel(id) {
+          cancelled.push(id);
+        },
+      },
+    });
+
+    const first = session.reserveDirectStream?.("svc:fs", {
+      reason: "Copy",
+    });
+    expect(first).toBeDefined();
+    expect(first?.socketPath).toBe("/tmp/direct-streams.sock");
+    expect(first?.openHeader).toEqual({
+      target: "svc:control",
+      operation: "fs",
+      reason: "Copy",
+    });
+
+    const second = session.reserveDirectStream?.("svc:fs");
+    expect(second).toBeDefined();
+    expect(() => {
+      return session.reserveDirectStream?.("svc:fs");
+    }).toThrow("At most 2 streams can be open");
+    await expect(session.openStream("svc:meta")).rejects.toMatchObject({
+      code: "too_many_streams",
+    });
+
+    first?.cancel(17);
+    expect(cancelled).toEqual([17]);
+
+    first?.release();
+    first?.release(); // Idempotent release must not underflow stream count.
+    const third = session.reserveDirectStream?.("svc:fs");
+    expect(third).toBeDefined();
+    second?.release();
+    third?.release();
+
+    await peer.control?.sendHeader({ type: "goaway", reason: "upgrade" });
+    await session.reauth("next");
+    expect(() => {
+      return session.reserveDirectStream?.("svc:fs");
+    }).toThrow("Tunnel session is draining");
   });
 });

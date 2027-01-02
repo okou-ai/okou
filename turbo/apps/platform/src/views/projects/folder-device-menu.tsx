@@ -48,7 +48,11 @@ export function FolderDeviceMenu({
 }: Props & { readonly children: ReactNode }) {
   return (
     <Popover>
-      {props.inline || props.accessOnly ? (
+      {props.inline ? (
+        <PopoverTrigger className="group inline-flex max-w-full rounded-md align-top">
+          {children}
+        </PopoverTrigger>
+      ) : props.accessOnly ? (
         <PopoverTrigger className="group inline-flex max-w-full rounded-md align-middle">
           {children}
         </PopoverTrigger>

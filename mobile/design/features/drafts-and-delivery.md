@@ -145,6 +145,13 @@ media and drag and drop. Separate mixed text and files. Keep eligible external
 items in selection order. A wholly invalid selection leaves the draft and any
 file being replaced untouched.
 
+While the camera opens, show progress in place of `+` without moving the
+composer. Keep the draft and selection, and block another picker or Send.
+Back cancels preparation. Leaving the editor or changing its destination
+before the camera opens also cancels it. After capture, return the photo to
+the draft that requested it. On cancellation or failure, restore the controls
+and focus without adding a photo.
+
 Use `FloatingControl` chips with [control corners](../shared/foundations.md#spacing-shape-and-accessibility).
 Show the [`GIF` badge](conversation-content.md#sent-attachments) at bottom-start for
 uploaded animations only when clear of progress or errors.
@@ -312,6 +319,8 @@ For queued triggers see [Automation Queue](workflows.md#automation-queue).
 - Check chip width with large text in a narrow window. When one of several
   uploads fails, compare retry in the app and Share Extension. Check that
   replacing, removing or skipping a file preserves the others.
+- On Android, try Back and a Project change while the camera opens. Return
+  with and without a photo and check the original draft, focus and controls.
 - Type while sending and check the next draft after rejection or interruption.
 - Compare first-send recovery inside and outside a Project. Confirm that a
   status check never creates a duplicate.

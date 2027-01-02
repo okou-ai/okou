@@ -25,6 +25,47 @@ const guestDialErrors = new Map([
 
 const readySchema = object({ path: string(), streamProtocol: literal(4) });
 const MAX_RECORD = 64 * 1024;
+const LOCAL_READ_HWM = 16;
+
+function sendCancelId(control: Writable, id: number): void {
+  if (
+    !control.writable ||
+    !Number.isInteger(id) ||
+    id <= 0 ||
+    id > 0xffff_ffff
+  ) {
+    return;
+  }
+  const frame = Buffer.allocUnsafe(4);
+  frame.writeUInt32BE(id);
+  control.write(frame);
+}
+
+function waitDrain(socket: Socket): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const cleanup = () => {
+      socket.off("drain", onDrain);
+      socket.off("close", onClose);
+      socket.off("error", onError);
+    };
+    const onDrain = () => {
+      cleanup();
+      resolve();
+    };
+    const onClose = () => {
+      cleanup();
+      reject(new Error("Local stream socket closed"));
+    };
+    const onError = (error: Error) => {
+      cleanup();
+      reject(error);
+    };
+    socket.once("drain", onDrain);
+    socket.once("close", onClose);
+    socket.once("error", onError);
+    if (socket.destroyed) onClose();
+  });
+}
 
 // A local zero-length record carries a clean half-close. A broken Unix
 // socket cancels both QUIC halves. These records never leave the device.
@@ -53,40 +94,72 @@ async function localIrohChannel(socket: Socket, control: Writable) {
       socket.once("close", callback);
     },
     abort,
-    readable: new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        const size = (await read(4)).getUint32(0);
-        if (size === 0) {
-          controller.close();
-          await records.return();
-          socket.resume();
-          return;
-        }
-        if (size > MAX_RECORD) {
-          abort();
-          throw new Error("Invalid local QUIC record size");
-        }
-        controller.enqueue((await read(size)).subarray());
+    readable: new ReadableStream<Uint8Array>(
+      {
+        async pull(controller) {
+          const size = (await read(4)).getUint32(0);
+          if (size === 0) {
+            controller.close();
+            await records.return();
+            socket.resume();
+            return;
+          }
+          if (size > MAX_RECORD) {
+            abort();
+            throw new Error("Invalid local QUIC record size");
+          }
+          controller.enqueue((await read(size)).subarray());
+        },
+        cancel: abort,
       },
-      cancel: abort,
-    }),
+      { highWaterMark: LOCAL_READ_HWM },
+    ),
     writable: new WritableStream<Uint8Array>({
       async write(bytes) {
+        if (socket.destroyed || !socket.writable) {
+          throw new Error("Local stream socket closed");
+        }
         for (let offset = 0; offset < bytes.length; offset += MAX_RECORD) {
           const part = bytes.subarray(offset, offset + MAX_RECORD);
           const record = Buffer.allocUnsafe(4 + part.length);
           record.writeUInt32BE(part.length);
           record.set(part, 4);
-          await new Promise<void>((resolve, reject) => {
-            socket.write(record, (err) => {
-              if (err) reject(err);
-              else resolve();
-            });
-          });
+          if (!socket.write(record)) {
+            await waitDrain(socket);
+          }
         }
       },
       close() {
-        socket.end(Buffer.alloc(4));
+        if (socket.destroyed || socket.writableFinished) return;
+        if (!socket.writable && !socket.writableEnded) {
+          throw new Error("Local stream socket closed");
+        }
+        return new Promise<void>((resolve, reject) => {
+          const cleanup = () => {
+            socket.off("finish", onFinish);
+            socket.off("error", onError);
+            socket.off("close", onClose);
+          };
+          const onFinish = () => {
+            cleanup();
+            resolve();
+          };
+          const onError = (error: Error) => {
+            cleanup();
+            reject(error);
+          };
+          const onClose = () => {
+            cleanup();
+            if (socket.writableFinished) resolve();
+            else reject(new Error("Local stream socket closed"));
+          };
+          socket.once("finish", onFinish);
+          socket.once("error", onError);
+          socket.once("close", onClose);
+          if (!socket.writableEnded) {
+            socket.end(Buffer.alloc(4));
+          }
+        });
       },
       abort,
     }),
@@ -160,6 +233,12 @@ export function dialGuestIrohV3(runId: string): IrohV3Dial {
           close,
           get streamCount() {
             return channels.size;
+          },
+          localStream: {
+            path,
+            cancel(id) {
+              sendCancelId(control, id);
+            },
           },
           open() {
             const socket = createConnection({ path, allowHalfOpen: true });
@@ -309,6 +388,12 @@ export function dialProcessIrohV3(binaryPath?: string): IrohV3Dial {
           close,
           get streamCount() {
             return channels.size;
+          },
+          localStream: {
+            path: ready.path,
+            cancel(id) {
+              sendCancelId(child.stdin, id);
+            },
           },
           open() {
             const socket = createConnection({

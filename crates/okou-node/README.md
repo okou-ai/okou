@@ -415,9 +415,9 @@ cargo build --release --manifest-path crates/Cargo.toml -p okou-node
 install -m 755 crates/target/release/okou-node ~/.local/bin/okou-node
 ```
 
-## Compare tree transfers
+## Compare file transfers
 
-Run [benchmark-tree.py](scripts/benchmark-tree.py) manually from the repository
+Run [benchmark-transfer.py](scripts/benchmark-transfer.py) manually from the repository
 root on Linux with Python 3.11+, rsync 3.2.7, the packaged CLI and a release
 build of `okou-node` on both ends. Use an isolated test connection with file
 and command access to the **same machine and temporary paths**. Keep at least
@@ -426,7 +426,7 @@ data. It needs the Git objects for `fd376ec3b2`, `9d30f9b248` and `4a1a54badb`.
 
 ```bash
 export OKOU_NODE_BIN="$PWD/crates/target/release/okou-node"
-bench=crates/okou-node/scripts/benchmark-tree.py
+bench=crates/okou-node/scripts/benchmark-transfer.py
 for sample in full small; do
   python3 "$bench" --device-id "$DEVICE_ID" --sample "$sample" --repeats 3
 done
@@ -439,9 +439,9 @@ executable and `--source-dir` to put the source on a separate filesystem.
 Use the same paths and builds for each comparison. The script warms the
 sessions and alternates native and rsync order by direction and trial.
 Use `--runs` to repeat the full trial on fresh destinations. Use `--repeats`
-to measure an unchanged tree several times on the same destination.
+to measure an unchanged directory several times on the same destination.
 
-Each trial starts with a new destination. The full tree and the subset
+Each trial starts with a new destination. The full sample and the subset
 without migration snapshots use tracked regular files, with commit times
 plus 123456789 ns. Only added or changed files get the second revision's
 timestamp. The archive case uses whole seconds, adds rsync checksum mode,
@@ -450,7 +450,7 @@ contents, mtimes and executable bits are checked outside the timer.
 
 JSON lines report elapsed time including CLI startup, foreground CPU and
 peak RSS from Linux `wait4` (excluding the separate daemon and host).
-Native counts use [tree stats](../../docs/node-tunnel-protocol.md#native-tree-transfer).
+Native counts use [transfer stats](../../docs/node-tunnel-protocol.md#native-file-transfer).
 Compare `manifestFrames` with `manifestWindows` to see how many arrays
 shared a decision round trip. The `batches` counter tracks commits.
 Native `bytes` counts logical file data and `payloadBytes` measures file

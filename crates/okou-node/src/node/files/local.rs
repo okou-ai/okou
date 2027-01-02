@@ -12,7 +12,10 @@ use std::{fs, io, os::unix::fs::MetadataExt};
 use std::{
     os::fd::{AsFd, BorrowedFd},
     path::Path,
-    sync::Mutex,
+    sync::{
+        Mutex, OnceLock,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 // Serialize the last version check and publication across competing writes to
@@ -323,27 +326,60 @@ fn check_stage_and_owner(
 }
 
 #[cfg(not(target_os = "android"))]
-fn apply_preserved_mode(
-    stage: BorrowedFd<'_>,
-    new: &rustix::fs::Stat,
-    old: &rustix::fs::Stat,
-) -> Result<()> {
-    let mode = Mode::from_raw_mode(old.st_mode & 0o777);
-    if Mode::from_raw_mode(new.st_mode) != mode {
-        fchmod(stage, mode).map_err(io::Error::from)?;
-        let updated = fstat(stage).map_err(io::Error::from)?;
-        if Mode::from_raw_mode(updated.st_mode) != mode {
-            return Err(Error::Unsupported);
+#[derive(Default)]
+pub(super) struct DirPublishCache {
+    // Verified `(st_uid, st_gid, Mode)` of a fresh `0o600` stage in this directory.
+    stage_template: OnceLock<(u32, u32, Mode)>,
+    // Bitset of exact `0o000..=0o777` modes already verified via `fchmod` + `fstat`.
+    verified_modes: [AtomicU64; 8],
+}
+
+#[cfg(not(target_os = "android"))]
+#[derive(Clone, Copy, Default)]
+struct PreserveOptions<'a> {
+    dir_cache: Option<&'a DirPublishCache>,
+    basis_no_acl: bool,
+    version_mismatch_on_missing: bool,
+}
+
+#[cfg(not(target_os = "android"))]
+impl DirPublishCache {
+    fn is_mode_verified(&self, mode: Mode) -> bool {
+        let m = (mode.bits() as usize) & 0o777;
+        self.verified_modes
+            .get(m >> 6)
+            .is_some_and(|slot| (slot.load(Ordering::Relaxed) & (1u64 << (m & 63))) != 0)
+    }
+
+    fn mark_mode_verified(&self, mode: Mode) {
+        let m = (mode.bits() as usize) & 0o777;
+        if let Some(slot) = self.verified_modes.get(m >> 6) {
+            slot.fetch_or(1u64 << (m & 63), Ordering::Relaxed);
         }
     }
-    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn basis_has_no_acl(file: BorrowedFd<'_>) -> bool {
+    matches!(
+        rustix::fs::fgetxattr_query(file, "system.posix_acl_access"),
+        Err(rustix::io::Errno::NODATA | rustix::io::Errno::OPNOTSUPP)
+    )
 }
 
 #[cfg(target_os = "macos")]
-fn has_no_acl(file: BorrowedFd<'_>) -> bool {
-    use std::os::fd::AsRawFd;
+pub(super) fn basis_has_no_acl(file: BorrowedFd<'_>) -> bool {
+    has_no_acl(file)
+}
 
-    let mut attrs = libc::attrlist {
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "android")))]
+pub(super) fn basis_has_no_acl(_file: BorrowedFd<'_>) -> bool {
+    false
+}
+
+#[cfg(target_os = "macos")]
+fn acl_attrlist() -> libc::attrlist {
+    libc::attrlist {
         bitmapcount: libc::ATTR_BIT_MAP_COUNT,
         reserved: 0,
         commonattr: libc::ATTR_CMN_EXTENDED_SECURITY,
@@ -351,7 +387,14 @@ fn has_no_acl(file: BorrowedFd<'_>) -> bool {
         dirattr: 0,
         fileattr: 0,
         forkattr: 0,
-    };
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn has_no_acl(file: BorrowedFd<'_>) -> bool {
+    use std::os::fd::AsRawFd;
+
+    let mut attrs = acl_attrlist();
     // getattrlist returns a byte count followed by an attrreference_t
     // (offset, length). Request the full size so truncation cannot look empty.
     let mut reply = [0_u32; 3];
@@ -370,47 +413,142 @@ fn has_no_acl(file: BorrowedFd<'_>) -> bool {
     result == 0 && reported as usize == size && length == 0
 }
 
+#[cfg(target_os = "macos")]
+fn has_no_acl_at(dir: BorrowedFd<'_>, destination: &Path) -> bool {
+    use std::os::{fd::AsRawFd, unix::ffi::OsStrExt};
+
+    let Ok(name) = std::ffi::CString::new(destination.as_os_str().as_bytes()) else {
+        return false;
+    };
+    let mut attrs = acl_attrlist();
+    let mut reply = [0_u32; 3];
+    let size = std::mem::size_of_val(&reply);
+    // SAFETY: `dir` is a borrowed directory fd (or AT_FDCWD), `name` is null-terminated,
+    // and both pointers cover their supplied sizes.
+    let result = unsafe {
+        libc::getattrlistat(
+            dir.as_raw_fd(),
+            name.as_ptr(),
+            (&raw mut attrs).cast(),
+            reply.as_mut_ptr().cast(),
+            size,
+            libc::c_ulong::from(libc::FSOPT_NOFOLLOW | libc::FSOPT_REPORT_FULLSIZE),
+        )
+    };
+    let [reported, _, length] = reply;
+    result == 0 && reported as usize == size && length == 0
+}
+
+#[cfg(target_os = "macos")]
+fn copy_acl_from_at(
+    dir: BorrowedFd<'_>,
+    destination: &Path,
+    stage: BorrowedFd<'_>,
+    version_mismatch_on_missing: bool,
+) -> Result<()> {
+    use rustix::fs::{OFlags, openat};
+    use std::os::fd::AsRawFd;
+
+    let from = match openat(
+        dir,
+        destination,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        Mode::empty(),
+    ) {
+        Ok(fd) => fs::File::from(fd),
+        Err(rustix::io::Errno::NOENT | rustix::io::Errno::LOOP) if version_mismatch_on_missing => {
+            return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
+        }
+        Err(err) => return Err(err.into()),
+    };
+    // SAFETY: both descriptors live for this call. fcopyfile accepts a null
+    // state and COPYFILE_ACL copies neither data nor special mode bits.
+    if unsafe {
+        libc::fcopyfile(
+            from.as_raw_fd(),
+            stage.as_raw_fd(),
+            std::ptr::null_mut(),
+            libc::COPYFILE_ACL,
+        )
+    } != 0
+    {
+        return Err(io::Error::last_os_error().into());
+    }
+    Ok(())
+}
+
 /// Preserve ordinary permissions, never setuid/setgid. Changing owners or
 /// silently discarding access rules could make a private file readable.
 #[cfg(not(target_os = "android"))]
-fn preserve_access(target: &Path, stage: BorrowedFd<'_>, old: &rustix::fs::Stat) -> Result<()> {
-    let new = check_stage_and_owner(stage, old)?;
+fn preserve_access(
+    dir: BorrowedFd<'_>,
+    destination: &Path,
+    target: &Path,
+    stage: BorrowedFd<'_>,
+    old: &rustix::fs::Stat,
+    options: PreserveOptions<'_>,
+) -> Result<()> {
+    let stage_mode = if let Some(cache) = options.dir_cache
+        && let Some(&(stage_uid, stage_gid, stage_mode)) = cache.stage_template.get()
+        && old.st_uid == stage_uid
+        && old.st_gid == stage_gid
+        && (old.st_mode & 0o222) != 0
+    {
+        stage_mode
+    } else {
+        let new = check_stage_and_owner(stage, old)?;
+        let stage_mode = Mode::from_raw_mode(new.st_mode);
+        if let Some(cache) = options.dir_cache {
+            let _ = cache
+                .stage_template
+                .set((new.st_uid, new.st_gid, stage_mode));
+        }
+        stage_mode
+    };
 
     #[cfg(target_os = "linux")]
-    for acl in [
-        rustix::fs::lgetxattr_query(target, "system.posix_acl_access"),
-        rustix::fs::fgetxattr_query(stage, "system.posix_acl_access"),
-    ] {
-        require_no_acl(acl)?;
+    {
+        let _ = (dir, destination);
+        if !options.basis_no_acl {
+            match rustix::fs::lgetxattr_query(target, "system.posix_acl_access") {
+                Err(rustix::io::Errno::NOENT) if options.version_mismatch_on_missing => {
+                    return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
+                }
+                acl => require_no_acl(acl)?,
+            }
+        }
+        require_no_acl(rustix::fs::fgetxattr_query(
+            stage,
+            "system.posix_acl_access",
+        ))?;
     }
 
     #[cfg(target_os = "macos")]
     {
-        use std::os::{fd::AsRawFd, unix::fs::OpenOptionsExt};
-        let from = fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(target)?;
+        let _ = target;
         // COPYFILE_ACL also considers inherited entries on the stage. Leave
-        // either ACL and any inconclusive query to the original descriptor copy.
-        if has_no_acl(from.as_fd()) && has_no_acl(stage) {
-            return apply_preserved_mode(stage, &new, old);
-        }
-        // SAFETY: both descriptors live for this call. fcopyfile accepts a null
-        // state and COPYFILE_ACL copies neither data nor special mode bits.
-        if unsafe {
-            libc::fcopyfile(
-                from.as_raw_fd(),
-                stage.as_raw_fd(),
-                std::ptr::null_mut(),
-                libc::COPYFILE_ACL,
-            )
-        } != 0
-        {
-            return Err(io::Error::last_os_error().into());
+        // either ACL and any inconclusive query to the descriptor copy.
+        let stage_no_acl = has_no_acl(stage);
+        let target_no_acl = options.basis_no_acl || has_no_acl_at(dir, destination);
+        if !(target_no_acl && stage_no_acl) {
+            copy_acl_from_at(dir, destination, stage, options.version_mismatch_on_missing)?;
         }
     }
-    apply_preserved_mode(stage, &new, old)
+
+    let mode = Mode::from_raw_mode(old.st_mode & 0o777);
+    if stage_mode != mode {
+        fchmod(stage, mode).map_err(io::Error::from)?;
+        if !options.dir_cache.is_some_and(|c| c.is_mode_verified(mode)) {
+            let updated = fstat(stage).map_err(io::Error::from)?;
+            if Mode::from_raw_mode(updated.st_mode) != mode {
+                return Err(Error::Unsupported);
+            }
+            if let Some(cache) = options.dir_cache {
+                cache.mark_mode_verified(mode);
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(not(target_os = "android"))]
@@ -418,7 +556,6 @@ enum PublishTarget<'a> {
     Create,
     Replace,
     IfToken(&'a str),
-    IfVersion(&'a FileVersion),
 }
 
 #[cfg(not(target_os = "android"))]
@@ -449,7 +586,7 @@ fn publish_entry(
             _ => return Err(Error::BadRequest("Destination is not a regular file")),
         },
         Err(rustix::io::Errno::NOENT) => match mode {
-            PublishTarget::IfToken(_) | PublishTarget::IfVersion(_) => {
+            PublishTarget::IfToken(_) => {
                 return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
             }
             PublishTarget::Replace | PublishTarget::Create => {
@@ -459,37 +596,28 @@ fn publish_entry(
         },
         Err(err) => return Err(err.into()),
     };
-    match mode {
-        PublishTarget::IfToken(expected) if FileVersion::from(&meta).token() != expected => {
-            return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
-        }
-        PublishTarget::IfVersion(expected) if &FileVersion::from(&meta) != expected => {
-            return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
-        }
-        _ => {}
+    if let PublishTarget::IfToken(expected) = mode
+        && FileVersion::from(&meta).token() != expected
+    {
+        return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
     }
-    preserve_access(target, file.as_fd(), &meta)?;
+    preserve_access(
+        dir,
+        destination,
+        target,
+        file.as_fd(),
+        &meta,
+        PreserveOptions::default(),
+    )?;
     let _guard = PublicationGuard::lock_one(destination, meta.st_nlink > 1);
-    match mode {
-        PublishTarget::IfToken(expected) => {
-            match statat(dir, destination, AtFlags::SYMLINK_NOFOLLOW) {
-                Ok(current)
-                    if FileType::from_raw_mode(current.st_mode) == FileType::RegularFile
-                        && FileVersion::from(&current).token() == expected => {}
-                Err(e) if e != rustix::io::Errno::NOENT => return Err(e.into()),
-                _ => return Err(Error::PreconditionFailed(Conflict::VersionMismatch)),
-            }
+    if let PublishTarget::IfToken(expected) = mode {
+        match statat(dir, destination, AtFlags::SYMLINK_NOFOLLOW) {
+            Ok(current)
+                if FileType::from_raw_mode(current.st_mode) == FileType::RegularFile
+                    && FileVersion::from(&current).token() == expected => {}
+            Err(e) if e != rustix::io::Errno::NOENT => return Err(e.into()),
+            _ => return Err(Error::PreconditionFailed(Conflict::VersionMismatch)),
         }
-        PublishTarget::IfVersion(expected) => {
-            match statat(dir, destination, AtFlags::SYMLINK_NOFOLLOW) {
-                Ok(current)
-                    if FileType::from_raw_mode(current.st_mode) == FileType::RegularFile
-                        && &FileVersion::from(&current) == expected => {}
-                Err(e) if e != rustix::io::Errno::NOENT => return Err(e.into()),
-                _ => return Err(Error::PreconditionFailed(Conflict::VersionMismatch)),
-            }
-        }
-        PublishTarget::Replace | PublishTarget::Create => {}
     }
     renameat(dir, source, dir, destination)?;
     Ok(())
@@ -519,27 +647,56 @@ pub(super) fn publish_in(
         .map(|meta| FileVersion::from(&meta).token()))
 }
 
-/// Tree publication compares the pinned destination's `FileVersion` directly
-/// and skips post-rename version hashing when callers do not return an ETag.
+/// Transfer publication reuses the pinned destination `Stat` from manifest
+/// preparation, verifying the live `FileVersion` once under `PublicationGuard`
+/// and skipping post-rename ETag hashing.
 #[cfg(not(target_os = "android"))]
-pub(super) fn publish_tree(
+pub(super) fn publish_transfer(
     directory: BorrowedFd<'_>,
     source: &Path,
     file: &fs::File,
     target: &Path,
-    existing: Option<&FileVersion>,
+    existing: Option<&rustix::fs::Stat>,
+    dir_cache: Option<&DirPublishCache>,
+    basis_no_acl: bool,
 ) -> Result<()> {
-    let publish_mode = match existing {
-        None => PublishTarget::Create,
-        Some(expected) => PublishTarget::IfVersion(expected),
+    let name = target
+        .file_name()
+        .ok_or(Error::BadRequest("Expected a file name"))?;
+    let destination = Path::new(name);
+    let Some(old) = existing else {
+        rename_exclusive(directory, source, destination)?;
+        return Ok(());
     };
-    publish_entry(Some(directory), source, file, target, publish_mode)
+    let expected = FileVersion::from(old);
+    preserve_access(
+        directory,
+        destination,
+        target,
+        file.as_fd(),
+        old,
+        PreserveOptions {
+            dir_cache,
+            basis_no_acl,
+            version_mismatch_on_missing: true,
+        },
+    )?;
+    let _guard = PublicationGuard::lock_one(destination, old.st_nlink > 1);
+    match statat(directory, destination, AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(current)
+            if FileType::from_raw_mode(current.st_mode) == FileType::RegularFile
+                && FileVersion::from(&current) == expected => {}
+        Err(e) if e != rustix::io::Errno::NOENT => return Err(e.into()),
+        _ => return Err(Error::PreconditionFailed(Conflict::VersionMismatch)),
+    }
+    renameat(directory, source, directory, destination)?;
+    Ok(())
 }
 
 /// Update `mtime` in place on an existing non-hardlinked regular file once its
 /// bytes have been verified unchanged, preserving destination mode, owner, and ACLs.
 #[cfg(not(target_os = "android"))]
-pub(super) fn update_tree_mtime(
+pub(super) fn update_transfer_mtime(
     directory: BorrowedFd<'_>,
     leaf: &Path,
     expected: &FileVersion,
@@ -665,20 +822,24 @@ mod publication_tests {
         let count = 8usize;
         let targets: Vec<_> = (0..count)
             .map(|i| {
-                let target = dir.path().join(format!("distinct-{i}.txt"));
+                let name = format!("distinct-{i}.txt");
+                let target = dir.path().join(&name);
                 fs::write(&target, format!("old-{i}")).unwrap();
-                let ver = FileVersion::from(&fs::symlink_metadata(&target).unwrap());
-                (i, target, ver)
+                let stat =
+                    statat(dir_fd.as_fd(), Path::new(&name), AtFlags::SYMLINK_NOFOLLOW).unwrap();
+                (i, target, stat)
             })
             .collect();
+        let cache = DirPublishCache::default();
         let barrier = Arc::new(Barrier::new(count));
         std::thread::scope(|scope| {
             let handles: Vec<_> = targets
                 .iter()
-                .map(|(i, target, ver)| {
+                .map(|(i, target, stat)| {
                     let barrier = barrier.clone();
                     let dir_path = dir.path();
                     let dir_fd = &dir_fd;
+                    let cache = &cache;
                     scope.spawn(move || {
                         let stage_name = format!(".stage-distinct-{i}");
                         let stage_path = dir_path.join(&stage_name);
@@ -688,12 +849,14 @@ mod publication_tests {
                             .open(&stage_path)
                             .unwrap();
                         barrier.wait();
-                        publish_tree(
+                        publish_transfer(
                             dir_fd.as_fd(),
                             Path::new(&stage_name),
                             &file,
                             target,
-                            Some(ver),
+                            Some(stat),
+                            Some(cache),
+                            false,
                         )
                     })
                 })
@@ -709,7 +872,12 @@ mod publication_tests {
         // 2. Concurrent IfVersion overwrites of the same file admit exactly one winner.
         let shared = dir.path().join("shared.txt");
         fs::write(&shared, b"v0").unwrap();
-        let shared_ver = FileVersion::from(&fs::symlink_metadata(&shared).unwrap());
+        let shared_stat = statat(
+            dir_fd.as_fd(),
+            Path::new("shared.txt"),
+            AtFlags::SYMLINK_NOFOLLOW,
+        )
+        .unwrap();
         let barrier = Arc::new(Barrier::new(2));
         let results: Vec<_> = std::thread::scope(|scope| {
             (0..2)
@@ -727,12 +895,14 @@ mod publication_tests {
                             .open(&stage_path)
                             .unwrap();
                         barrier.wait();
-                        publish_tree(
+                        publish_transfer(
                             dir_fd.as_fd(),
                             Path::new(&stage_name),
                             &file,
                             target,
-                            Some(&shared_ver),
+                            Some(&shared_stat),
+                            None,
+                            false,
                         )
                     })
                 })
@@ -755,13 +925,23 @@ mod publication_tests {
         let link_b = dir.path().join("hard-b.txt");
         fs::write(&link_a, b"linked").unwrap();
         fs::hard_link(&link_a, &link_b).unwrap();
-        let ver_a = FileVersion::from(&fs::symlink_metadata(&link_a).unwrap());
-        let ver_b = FileVersion::from(&fs::symlink_metadata(&link_b).unwrap());
+        let stat_a = statat(
+            dir_fd.as_fd(),
+            Path::new("hard-a.txt"),
+            AtFlags::SYMLINK_NOFOLLOW,
+        )
+        .unwrap();
+        let stat_b = statat(
+            dir_fd.as_fd(),
+            Path::new("hard-b.txt"),
+            AtFlags::SYMLINK_NOFOLLOW,
+        )
+        .unwrap();
         let barrier = Arc::new(Barrier::new(2));
         let hard_results: Vec<_> = std::thread::scope(|scope| {
-            [(&link_a, ver_a, "a"), (&link_b, ver_b, "b")]
+            [(&link_a, stat_a, "a"), (&link_b, stat_b, "b")]
                 .into_iter()
-                .map(|(target, ver, tag)| {
+                .map(|(target, stat, tag)| {
                     let barrier = barrier.clone();
                     let dir_path = dir.path();
                     let dir_fd = &dir_fd;
@@ -774,12 +954,14 @@ mod publication_tests {
                             .open(&stage_path)
                             .unwrap();
                         barrier.wait();
-                        publish_tree(
+                        publish_transfer(
                             dir_fd.as_fd(),
                             Path::new(&stage_name),
                             &file,
                             target,
-                            Some(&ver),
+                            Some(&stat),
+                            None,
+                            false,
                         )
                     })
                 })
@@ -818,5 +1000,107 @@ mod publication_tests {
             h1.join().unwrap();
             h2.join().unwrap();
         });
+    }
+
+    #[test]
+    fn publish_transfer_cache_preserves_modes_and_rejects_concurrent_mutations() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let dir_fd = fs::File::open(dir.path()).unwrap();
+        let cache = DirPublishCache::default();
+
+        // First overwrite populates stage_template and verified mode 0o644.
+        for (i, mode) in [(0, 0o644u32), (1, 0o644), (2, 0o755), (3, 0o600)] {
+            let name = format!("f{i}.txt");
+            let target = dir.path().join(&name);
+            fs::write(&target, b"old").unwrap();
+            fs::set_permissions(&target, fs::Permissions::from_mode(mode)).unwrap();
+            let old_stat =
+                statat(dir_fd.as_fd(), Path::new(&name), AtFlags::SYMLINK_NOFOLLOW).unwrap();
+            let stage_name = format!(".stage-{i}");
+            let stage_path = dir.path().join(&stage_name);
+            fs::write(&stage_path, format!("new-{i}")).unwrap();
+            fs::set_permissions(&stage_path, fs::Permissions::from_mode(0o600)).unwrap();
+            let file = fs::OpenOptions::new()
+                .write(true)
+                .open(&stage_path)
+                .unwrap();
+            publish_transfer(
+                dir_fd.as_fd(),
+                Path::new(&stage_name),
+                &file,
+                &target,
+                Some(&old_stat),
+                Some(&cache),
+                true,
+            )
+            .unwrap();
+            assert_eq!(fs::read_to_string(&target).unwrap(), format!("new-{i}"));
+            assert_eq!(target.metadata().unwrap().mode() & 0o777, mode);
+        }
+        assert!(cache.stage_template.get().is_some());
+        assert!(cache.is_mode_verified(Mode::from_raw_mode(0o644)));
+        assert!(cache.is_mode_verified(Mode::from_raw_mode(0o755)));
+
+        // Read-only target must still fail with PermissionDenied even with warm cache.
+        let ro_name = "readonly.txt";
+        let ro_target = dir.path().join(ro_name);
+        fs::write(&ro_target, b"keep").unwrap();
+        fs::set_permissions(&ro_target, fs::Permissions::from_mode(0o444)).unwrap();
+        let ro_stat = statat(
+            dir_fd.as_fd(),
+            Path::new(ro_name),
+            AtFlags::SYMLINK_NOFOLLOW,
+        )
+        .unwrap();
+        let ro_stage = dir.path().join(".stage-ro");
+        fs::write(&ro_stage, b"overwrite").unwrap();
+        let ro_file = fs::OpenOptions::new().write(true).open(&ro_stage).unwrap();
+        assert!(matches!(
+            publish_transfer(
+                dir_fd.as_fd(),
+                Path::new(".stage-ro"),
+                &ro_file,
+                &ro_target,
+                Some(&ro_stat),
+                Some(&cache),
+                true,
+            ),
+            Err(Error::PermissionDenied)
+        ));
+        assert_eq!(fs::read(&ro_target).unwrap(), b"keep");
+
+        // Concurrent chmod bumps st_ctime and must fail with VersionMismatch even with basis_no_acl=true.
+        let race_name = "raced.txt";
+        let race_target = dir.path().join(race_name);
+        fs::write(&race_target, b"keep").unwrap();
+        fs::set_permissions(&race_target, fs::Permissions::from_mode(0o644)).unwrap();
+        let race_stat = statat(
+            dir_fd.as_fd(),
+            Path::new(race_name),
+            AtFlags::SYMLINK_NOFOLLOW,
+        )
+        .unwrap();
+        fs::set_permissions(&race_target, fs::Permissions::from_mode(0o600)).unwrap();
+        let race_stage = dir.path().join(".stage-race");
+        fs::write(&race_stage, b"new").unwrap();
+        let race_file = fs::OpenOptions::new()
+            .write(true)
+            .open(&race_stage)
+            .unwrap();
+        assert!(matches!(
+            publish_transfer(
+                dir_fd.as_fd(),
+                Path::new(".stage-race"),
+                &race_file,
+                &race_target,
+                Some(&race_stat),
+                Some(&cache),
+                true,
+            ),
+            Err(Error::PreconditionFailed(Conflict::VersionMismatch))
+        ));
+        assert_eq!(fs::read(&race_target).unwrap(), b"keep");
     }
 }

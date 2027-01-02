@@ -58,5 +58,32 @@
     "body": {
       "project": "parity-project-123"
     }
+  },
+  {
+    "method": "GET",
+    "url": "https://cli-chat-proxy.grok.com/v1/user?include=coding_data_team",
+    "headers": {
+      "accept": "*/*",
+      "authorization": "Bearer parity-grok-access-token",
+      "user-agent": "grok-shell/parity-grok-version (linux; x86_64)",
+      "x-grok-client-mode": "stdio",
+      "x-grok-client-version": "parity-grok-version",
+      "x-xai-token-auth": "xai-grok-cli"
+    },
+    "body": null
+  },
+  {
+    "method": "GET",
+    "url": "https://cli-chat-proxy.grok.com/v1/billing?format=credits",
+    "headers": {
+      "accept": "*/*",
+      "authorization": "Bearer parity-grok-access-token",
+      "user-agent": "grok-shell/parity-grok-version (linux; x86_64)",
+      "x-grok-client-mode": "stdio",
+      "x-grok-client-version": "parity-grok-version",
+      "x-userid": "parity-grok-user",
+      "x-xai-token-auth": "xai-grok-cli"
+    },
+    "body": null
   }
 ]

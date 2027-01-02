@@ -22,6 +22,7 @@ import {
   parseModelSelectionArgument,
 } from "../../lib/domain/model-catalog-display";
 import {
+  formatModelEfforts,
   formatModelProviderRoute,
   formatRunModelStatus,
 } from "../../lib/domain/run-model-display";
@@ -68,12 +69,9 @@ function printSwitchableModels(models: readonly V2ModelItem[]): void {
     const defaultMarker = isAutoSelectedModel(runModel.id)
       ? chalk.dim(" (default)")
       : "";
-    const efforts = runModel.efforts ?? [];
     console.log(`  - ${formatModelName(runModel)}${defaultMarker}`);
     console.log(`    provider: ${formatModelProviderRoute(runModel)}`);
-    console.log(
-      `    efforts: ${efforts.length > 0 ? efforts.join(", ") : "none"}`,
-    );
+    console.log(`    efforts: ${formatModelEfforts(runModel)}`);
   }
 }
 

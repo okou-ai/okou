@@ -180,7 +180,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
     }
 
     @Test
-    fun revokingResultCardsClearsCrossChatMetadataPreservesWrittenLabelsAndRestoresAfterReauth() =
+    fun revokingResultCardsClearsCrossChatMetadataAndRestoresAfterReauth() =
         withCatalogFixture { api, model ->
             val pdfRef = "cardpdf001.pdf"
             val csvRef = "cardcsv001.csv"
@@ -241,10 +241,6 @@ class InlineArtifactImagesTest : AppFilesFixture() {
             assertEquals("quarterly.pdf", readyPdf.filename)
             assertEquals(245_760L, readyPdf.sizeBytes)
             assertNotNull(readyPdf.bitmap)
-            val bareCard = ReplyArtifact(pdfLink, pdfRef)
-            val labeledCard = ReplyArtifact(pdfLink, "Quarterly Report")
-            assertEquals("quarterly.pdf", bareCard.displayTitle(readyPdf))
-            assertEquals("Quarterly Report", labeledCard.displayTitle(readyPdf))
 
             val readyCsv =
                 covers.observe(chatACsv).first { it.status == MessageCoverStatus.Missing }
@@ -258,8 +254,6 @@ class InlineArtifactImagesTest : AppFilesFixture() {
             model.observePreview(pdfLink).first { it?.problem == ArtifactProblem.Denied }
             val deniedPdf = activeAPdf.first { it.status == MessageCoverStatus.Denied }
             assertEquals(MessageArtifactCover(MessageCoverStatus.Denied), deniedPdf)
-            assertEquals(pdfRef, bareCard.displayTitle(deniedPdf))
-            assertEquals("Quarterly Report", labeledCard.displayTitle(deniedPdf))
 
             model.select(csvLink)
             model.observePreview(csvLink).first { it?.problem == ArtifactProblem.Missing }

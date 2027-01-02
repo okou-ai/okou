@@ -7,7 +7,7 @@ import {
   fallbackSubscriptionUsage,
   formatSubscriptionPlan,
   subscriptionUsageWindowRemainingPercent,
-  subscriptionUsageWindows,
+  limitingSubscriptionUsageWindow,
 } from "../../lib/subscription-usage-windows.ts";
 import { reloadThirdPartySubscriptions$ } from "../external/third-party-subscriptions.ts";
 import { reloadAccountMenuCreditBalances$ } from "./billing.ts";
@@ -30,6 +30,9 @@ export interface AccountMenuSubscriptionUsageRow {
   readonly label: string;
   readonly usage: AccountMenuSubscriptionUsage | null;
   readonly usageCachedAt?: string | null;
+  readonly nextResetAt?: string | null;
+  readonly remainingPercent: number | null;
+  readonly unavailableReason?: "resetPassed" | "weeklyUnavailable";
   readonly credits?: ModelProviderResponse["subscriptionCredits"];
   readonly resetCredits?: number | null;
   readonly resetCreditsNextExpiresAt?: string | null;
@@ -40,14 +43,8 @@ export const sidebarSubscriptionUsage$ = computed(async (get) => {
   const rows = accountMenuSubscriptionUsageRows(
     await get(personalConfiguredProviders$),
   );
-  const lowUsage = rows.some((row) => {
-    return subscriptionUsageWindows(row.usage).some(({ kind, window }) => {
-      if (row.type === "codex-oauth-token" && kind !== "week") {
-        return false;
-      }
-      const remaining = subscriptionUsageWindowRemainingPercent(window);
-      return remaining !== null && remaining < 20;
-    });
+  const lowUsage = rows.some(({ remainingPercent }) => {
+    return remainingPercent !== null && remainingPercent < 20;
   });
   return { rows, lowUsage };
 });
@@ -85,18 +82,54 @@ export const confirmAccountMenuCodexUsageReset$ = command(
   },
 );
 
+// Choose the windows once for the panel, the rail and its low-usage warning.
+// A live five-hour Codex window cannot mask an elapsed week in this menu.
+function menuUsage(
+  provider: ModelProviderResponse,
+  reported: AccountMenuSubscriptionUsage | null,
+): Pick<
+  AccountMenuSubscriptionUsageRow,
+  "usage" | "usageCachedAt" | "unavailableReason"
+> {
+  const codex = provider.type === "codex-oauth-token";
+  let usage = reported;
+  if (codex) {
+    usage = reported?.weekly
+      ? { fiveHour: null, weekly: reported.weekly }
+      : null;
+  }
+  const previous = provider.subscriptionUsageBeforeReset;
+  if (!usage && previous && (!codex || previous.weekly)) {
+    return {
+      usage: null,
+      usageCachedAt: previous.observedAt,
+      unavailableReason: "resetPassed",
+    };
+  }
+  if (!usage && reported?.fiveHour) {
+    return {
+      usage: null,
+      unavailableReason:
+        subscriptionUsageWindowRemainingPercent(reported.fiveHour) === null
+          ? undefined
+          : "weeklyUnavailable",
+    };
+  }
+  return { usage, usageCachedAt: provider.subscriptionUsageCachedAt };
+}
+
 function accountMenuSubscriptionUsageRows(
   providers: readonly ModelProviderResponse[],
 ): readonly AccountMenuSubscriptionUsageRow[] {
   return ACCOUNT_MENU_SUBSCRIPTION_PROVIDERS.flatMap((definition) => {
     const provider = providers.find((candidate) => {
-      return candidate.type === definition.type;
+      return candidate.type === definition.type && candidate.isActive !== false;
     });
     if (!provider) {
       return [];
     }
-    const usage = fallbackSubscriptionUsage(provider);
-    if (provider.needsReconnect && !usage) {
+    const reported = fallbackSubscriptionUsage(provider);
+    if (provider.needsReconnect && !reported) {
       return [];
     }
     const credits = provider.needsReconnect
@@ -104,12 +137,18 @@ function accountMenuSubscriptionUsageRows(
       : provider.subscriptionCredits;
     const plan =
       provider.type === "antigravity" ? formatSubscriptionPlan(provider) : null;
+    const menu = menuUsage(provider, reported);
     return [
       {
         type: definition.type,
         label: plan ? `${definition.label} ${plan}` : definition.label,
-        usage,
-        usageCachedAt: provider.subscriptionUsageCachedAt,
+        ...menu,
+        remainingPercent:
+          limitingSubscriptionUsageWindow(menu.usage)?.remainingPercent ?? null,
+        nextResetAt:
+          reported || provider.subscriptionResetPeriod
+            ? null
+            : provider.subscriptionNextResetAt,
         ...(credits === undefined ? {} : { credits }),
         ...(provider.type !== "codex-oauth-token" ||
         provider.subscriptionResetCredits === undefined

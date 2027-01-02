@@ -7,6 +7,10 @@ import {
 import { isDomainConnectReturn } from "@okouai/core/integration-routes";
 import { ARTIFACT_OG_BRAND, artifactOgHtml } from "@okouai/core/artifact-og";
 import { artifactOgMetadataSchema } from "@okouai/api-contracts/contracts/artifact-og-metadata";
+import {
+  CLIENT_TYPE_APP,
+  CLIENT_TYPE_HEADER,
+} from "@okouai/api-contracts/contracts/client-headers";
 import { HOSTED_SITE_ACCESS_PATH } from "@okouai/api-contracts/contracts/hosted-site-access";
 
 import { isBoundPublicPreview } from "./preview-origin.js";
@@ -243,6 +247,9 @@ function appApiPrefetchStream(request, requestUrl, fetcher) {
   const encoder = new globalThis.TextEncoder();
   const origin = apiOrigin(requestUrl);
   const headers = appApiPrefetchRequestHeaders(request, requestUrl, origin);
+  // The initial model list must match the browser's subsequent App reads.
+  const modelHeaders = new Headers(headers);
+  modelHeaders.set(CLIENT_TYPE_HEADER, CLIENT_TYPE_APP);
   return new globalThis.ReadableStream({
     async start(controller) {
       const abortController = new globalThis.AbortController();
@@ -252,7 +259,7 @@ function appApiPrefetchStream(request, requestUrl, fetcher) {
           const result = await fetchAppApiJson(
             path,
             origin,
-            headers,
+            path === "/api/v2/models" ? modelHeaders : headers,
             fetcher,
             abortController.signal,
           );

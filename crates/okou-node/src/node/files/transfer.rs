@@ -2,10 +2,14 @@
 
 mod block;
 pub mod delta;
-mod stream;
 #[cfg(not(target_os = "android"))]
-pub mod tree;
+mod native;
+mod stream;
 pub mod wire;
+
+#[cfg(not(target_os = "android"))]
+pub use native::{Stats, via_daemon};
+pub use wire::Direction;
 
 use std::{
     io,
@@ -22,7 +26,7 @@ use std::path::Path;
 #[cfg(not(target_os = "android"))]
 use super::{
     Conflict, Native,
-    native::{self, Destination, FileAttributes, LocalFile, Upload},
+    native::{Destination, FileAttributes, LocalFile, Upload},
 };
 use super::{Error, local::FileVersion};
 use crate::node::{
@@ -164,13 +168,18 @@ async fn open_basis(path: &Path, old: &Stat) -> super::Result<Option<tokio::fs::
 
 #[cfg(not(target_os = "android"))]
 fn open_basis_sync(
+    directory: Option<std::os::fd::BorrowedFd<'_>>,
     path: &Path,
     old: impl Into<FileVersion>,
 ) -> super::Result<Option<std::fs::File>> {
     use rustix::fs::{CWD, Mode, OFlags, openat};
+    let (dir, target) = match (directory, path.file_name()) {
+        (Some(dir), Some(leaf)) => (dir, Path::new(leaf)),
+        _ => (CWD, path),
+    };
     match openat(
-        CWD,
-        path,
+        dir,
+        target,
         OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::empty(),
     ) {
@@ -222,7 +231,7 @@ impl Plan {
         match self {
             Self::Copy | Self::Reuse => Ok(false),
             plan if plan == stamp.on_match() => Ok(plan == Self::Compare),
-            _ => Err(Error::BadRequest("Invalid tree comparison")),
+            _ => Err(Error::BadRequest("Invalid transfer comparison")),
         }
     }
 }
@@ -265,7 +274,7 @@ pub async fn open(
         .await
         .map_err(http::body_error_response)?;
     let mut request: wire::Open = serde_json::from_slice(&bytes)
-        .map_err(|_| Error::BadRequest("Invalid tree request").response())?;
+        .map_err(|_| Error::BadRequest("Invalid transfer request").response())?;
     request.path = super::target_address(request.path).map_err(Error::response)?;
     Ok((request, on_upgrade))
 }
@@ -280,7 +289,7 @@ pub(in crate::node) async fn handle(
         Ok(opened) => opened,
         Err(response) => return *response,
     };
-    tree::accept(host, request, upgrade, on_upgrade)
+    native::accept(host, request, upgrade, on_upgrade)
         .await
         .unwrap_or_else(Error::response)
 }

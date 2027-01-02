@@ -3,7 +3,7 @@ import { getBaseUrl } from "../api/core/client-factory";
 import { createHash, randomUUID } from "node:crypto";
 import type { NodeTunnelService } from "@okouai/api-contracts/contracts/node-tunnel";
 import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
-import { bridge, serveTunnelForward } from "./tunnel-forward";
+import { serveTunnelForward } from "./tunnel-forward";
 import {
   MAX_AGENT_RESPONSE_BYTES,
   runAgentAction,
@@ -59,7 +59,7 @@ function isDaemonService(value: string): value is DaemonService {
   );
 }
 
-const TREE_PROTOCOL = "okou-tree/1";
+const TRANSFER_PROTOCOL = "okou-transfer/1";
 export type DaemonRequest =
   | {
       readonly type: "agent";
@@ -74,7 +74,7 @@ export type DaemonRequest =
       readonly reason: string;
     }
   | { readonly type: "ping" }
-  | { readonly type: "tree"; readonly protocol: string }
+  | { readonly type: "transfer"; readonly protocol: string }
   | {
       readonly type: "exec";
       readonly jobId?: string;
@@ -198,40 +198,72 @@ export async function resourceSnapshot(tunnel: CliTunnel, reason: string) {
   return await response.json();
 }
 
-async function openFileStream(
-  socket: Socket,
-  tunnel: CliTunnel,
-  log: (message: string) => void,
-) {
-  socket.pause();
-  const cancelled = new AbortController();
-  const stop = () => {
-    cancelled.abort();
-  };
-  socket.once("error", stop);
-  socket.once("close", stop);
-  socket.once("end", stop);
-  if (!tunnel.session.welcome.fsFeatures?.includes("tree")) {
-    throw new Error("This device does not support native tree transfers");
+function openFileStream(socket: Socket, tunnel: CliTunnel) {
+  if (!tunnel.session.welcome.fsFeatures?.includes("transfer")) {
+    throw new Error("This device does not support native file transfers");
   }
-  const stream = await tunnel.session.openStream("svc:fs", {
-    signal: cancelled.signal,
-    pipelined: true,
+  if (!tunnel.session.reserveDirectStream) {
+    throw new Error(
+      "This tunnel session does not support direct file transfers",
+    );
+  }
+  const reservation = tunnel.session.reserveDirectStream("svc:fs");
+  let streamId: number | null = null;
+  let completed = false;
+  let released = false;
+  const received = Buffer.alloc(5);
+  let receivedLen = 0;
+
+  const cleanup = () => {
+    if (released) return;
+    released = true;
+    if (!completed && streamId !== null) {
+      reservation.cancel(streamId);
+    }
+    reservation.release();
+  };
+
+  socket.on("data", (chunk: Buffer) => {
+    if (receivedLen + chunk.length > 5) {
+      completed = false;
+      socket.destroy();
+      return;
+    }
+    chunk.copy(received, receivedLen);
+    receivedLen += chunk.length;
+    if (streamId === null && receivedLen >= 4) {
+      streamId = received.readUInt32BE(0);
+    }
+    if (receivedLen === 5) {
+      if (received[4] === 1) {
+        completed = true;
+      } else {
+        socket.destroy();
+      }
+    }
   });
-  if (cancelled.signal.aborted) {
-    stream.reset("cancelled", "File transfer cancelled");
+  socket.once("end", () => {
+    cleanup();
+    socket.end();
+  });
+  socket.once("error", () => {
+    socket.destroy();
+  });
+  socket.once("close", cleanup);
+
+  if (socket.destroyed || !socket.writable || socket.readableEnded) {
+    cleanup();
     socket.destroy();
     return;
   }
-  // After the handshake, EOF can follow the last receipt. Let the
-  // bridge forward those bytes and FIN before closing the stream.
-  socket.off("end", stop);
   writeLine(socket, {
     ok: true,
-    protocol: TREE_PROTOCOL,
+    protocol: TRANSFER_PROTOCOL,
+    streamSocket: reservation.socketPath,
+    openHeader: reservation.openHeader,
     ...tunnel.thread,
   });
-  bridge(socket, stream, log);
+  socket.resume();
 }
 
 async function listenForForward(
@@ -354,13 +386,13 @@ export async function serveRemoteDaemon(
         }
         if (fileTransfer) {
           if (
-            req.type !== "tree" ||
-            req.protocol !== TREE_PROTOCOL ||
+            req.type !== "transfer" ||
+            req.protocol !== TRANSFER_PROTOCOL ||
             rest.length > 0
           ) {
             throw new Error("Expected a compatible file transfer helper");
           }
-          await openFileStream(socket, tunnel, log);
+          openFileStream(socket, tunnel);
           return;
         }
         if (service === "rsync") {

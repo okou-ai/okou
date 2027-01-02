@@ -271,6 +271,7 @@ internal class ArtifactsTestApi(webOrigin: String = TEST_WEB_ORIGIN) : Closeable
         get() = https.server
 
     val workspaceId = "workspace-personal"
+    var syncDecision: ArtifactSyncDecision? = null
     @Volatile var commandResponse: (RecordedRequest) -> MockResponse? = { null }
     val cancelledRequests = Channel<Unit>(Channel.UNLIMITED)
 
@@ -306,6 +307,8 @@ internal class ArtifactsTestApi(webOrigin: String = TEST_WEB_ORIGIN) : Closeable
     private val crossDomain = transport.createService<ArtifactsTestCrossDomainApi>()
     private val workspaceResources =
         object : ArtifactWorkspaceResources {
+            override suspend fun takeSyncDecision() = syncDecision.also { syncDecision = null }
+
             override suspend fun relatedChats(
                 threadId: String,
                 communicating: Boolean,

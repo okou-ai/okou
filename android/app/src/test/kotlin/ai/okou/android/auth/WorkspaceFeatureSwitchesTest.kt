@@ -70,7 +70,7 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
             runStep { switches.read() }
             failRead = true
 
-            settings.showConversation(true)
+            settings.visible(null, conversationVisible = true)
             settings.uiState.first { it.conversationOptions.unavailable }
 
             runStep { switches.markDisabled("futureFeature") }
@@ -96,7 +96,7 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
                 setOf("_debug", "hideChatReplyAvatar")
             },
         ) { switches, settings ->
-            settings.showConversation(true)
+            settings.visible(null, conversationVisible = true)
             settings.uiState.first { it.conversationOptions.unavailable }
             assertNull(settings.uiState.value.conversationOptions.value)
 

@@ -712,18 +712,21 @@ control's hover and pressed overlays.
 ### Inline references
 
 `inlineReferenceVariants` from `@okouai/ui` owns the shared treatment of
-references in editable and rendered text. It supplies a 28px height, `rounded-md`,
-the shared hairline with `border-state-pressed`, and `bg-state-selected-hover`
-(`bg-state-selected` in dark). Both are translucent state layers, so a reference
-sits one fixed step off whatever it is drawn on: the composer card, the
-`bg-gray-200` user bubble, or the canvas behind an Agent reply. Do not fill it
-from `--primary`: a palette's primary lightness runs from 23% to 78%, so a
-`primary/10` fill lands on the user bubble's own colour under Cotton sky, and
-`bg-muted` resolves to that bubble's `gray-200` in every dark theme. Labels use
-`text-foreground` to retain contrast on filled message surfaces; reference glyphs
-use `text-selected-foreground` to follow the active palette in light and dark.
-Callers keep their native editor, link, button, or read-only span, the reference's
-icon or thumbnail, width constraints, and title truncation.
+references in editable and rendered text. It supplies a 22px height with `my-px`
+and `align-top` (24px total line-box height, so inserting a reference inside
+`leading-6` composer or message prose never shifts line height or baseline),
+`rounded-md`, the shared hairline with `border-state-pressed`, and
+`bg-state-selected-hover` (`bg-state-selected` in dark). Both are translucent
+state layers, so a reference sits one fixed step off whatever it is drawn on:
+the composer card, the `bg-gray-200` user bubble, or the canvas behind an Agent
+reply. Do not fill it from `--primary`: a palette's primary lightness runs from
+23% to 78%, so a `primary/10` fill lands on the user bubble's own colour under
+Cotton sky, and `bg-muted` resolves to that bubble's `gray-200` in every dark
+theme. Labels use `text-foreground` to retain contrast on filled message
+surfaces; reference glyphs use `text-selected-foreground` to follow the active
+palette in light and dark. Callers keep their native editor, link, button, or
+read-only span, the reference's icon or thumbnail, width constraints, and title
+truncation.
 
 Only interactive references opt into hover, pressed, and focus feedback. Editor
 selection opts into a constant-width primary border and a stronger fill; focus
@@ -1071,6 +1074,16 @@ Measure from the sidebar's inside edge. The dimensions below assume a 16px root.
   for chat navigation. Leave 4px between adjacent rows, including between an
   expanded heading and its first row. Use SidebarRow for links. The virtual
   list already reserves 36px per 32px row, so keep the gap out of its contents.
+- Directory rows (connectors, devices, artifacts) are two lines in 48px: a name
+  over one line of detail, beside a 32px tile that spans both. Use
+  [DirectoryRow](../../turbo/apps/platform/src/views/okou-page/workspace-directory-row.tsx)
+  for all of them, so the height and the text start at 48px survive a switch.
+  Put what needs attention first in the detail line. Hide row actions until the
+  row is hovered or one of them has focus, and give the text their space.
+- Cut text where it carries the least. Keep the end of a file name and the domain
+  of an email, and start a URL at its host. Whatever the detail line cuts or
+  counts appears in full on the row's details card and in its accessible
+  description.
 - Share the search icon slot, text inset and shortcut alignment between the
   dialog trigger and the directory input. A focus ring must leave the text in place.
 - Align the collapse control and first switch on the icon column where the

@@ -218,7 +218,8 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
         val shared = RemoteDeviceItem("shared", "Shared Mac", sharedWithMe = true)
         val state = RemoteDeviceDirectoryUiState(devices = listOf(shared))
         val key = computerRowKey(shared.id)
-        val all = computersCatalogSections(state, ComputersDirectoryScope.All, "")
+        val all =
+            ComputersCatalog(state).sections(ComputersDirectoryScope.All, "", state.recentAccess)
         // My computers with Connect, then Shared with me.
         val expected = RowPosition(key, 2)
         assertEquals(expected, computersReturnRowPosition(all, true, key, showConnect = true))

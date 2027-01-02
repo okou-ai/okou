@@ -178,6 +178,7 @@ impl EventDeliverySender {
             crate::env::Framework::Antigravity => {
                 super::bounded_event_delivery::Framework::Antigravity
             }
+            crate::env::Framework::Grok => super::bounded_event_delivery::Framework::Grok,
             crate::env::Framework::Pi => super::bounded_event_delivery::Framework::Pi,
             crate::env::Framework::Codex => super::bounded_event_delivery::Framework::Codex,
         };

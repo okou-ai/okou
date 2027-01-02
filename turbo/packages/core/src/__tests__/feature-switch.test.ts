@@ -17,6 +17,7 @@ describe("FeatureSwitchKey", () => {
     expect(FeatureSwitchKey.RealAgentInPreview).toBe("_realAgentInPreview");
     expect(FeatureSwitchKey.TestOauthConnector).toBe("_testOauthConnector");
     expect(FeatureSwitchKey.DesktopComputers).toBe("desktopComputers");
+    expect(FeatureSwitchKey.DesktopApprovalPopup).toBe("desktopApprovalPopup");
     expect(FeatureSwitchKey.OkouChromeExtension).toBe("okouChromeExtension");
   });
 });
@@ -63,9 +64,11 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ImageModelGuidance,
     FeatureSwitchKey.DesktopWebChat,
     FeatureSwitchKey.DesktopComputers,
+    FeatureSwitchKey.DesktopApprovalPopup,
     FeatureSwitchKey.FullBleedPresentationPreview,
     FeatureSwitchKey.ComposerRoundControls,
     FeatureSwitchKey.IosComposerTemplates,
+    FeatureSwitchKey.RootRecording,
   ])("enables %s for staff by default and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
     for (const [context, enabled] of [
@@ -82,11 +85,9 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it.each([
-    [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
-    [FeatureSwitchKey.ArtifactUploadFormat, "internal"],
-  ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
-    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
+  it("enables artifact timing for everyone and honors overrides", () => {
+    const key = FeatureSwitchKey.ArtifactThreePointTiming;
+    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("internal");
     for (const identity of [
       {},
       { orgId: "external-org" },

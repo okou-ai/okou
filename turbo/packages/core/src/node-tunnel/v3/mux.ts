@@ -124,24 +124,27 @@ export class ByteStreamChannel implements StreamChannel {
     };
     // Reads share the header reader. Writes can flow immediately, but a
     // rejected Open must surface the peer's policy error even after a reset.
-    const readable = new ReadableStream<Uint8Array>({
-      async start() {
-        try {
-          await opened;
-        } catch (error) {
-          reset("refused", "Open failed");
-          throw error;
-        }
+    const readable = new ReadableStream<Uint8Array>(
+      {
+        async start() {
+          try {
+            await opened;
+          } catch (error) {
+            reset("refused", "Open failed");
+            throw error;
+          }
+        },
+        pull: async (controller) => {
+          const next = await reader.next();
+          if (next.done) controller.close();
+          else controller.enqueue(next.value.subarray());
+        },
+        cancel: () => {
+          reset("cancelled", "Reader cancelled");
+        },
       },
-      pull: async (controller) => {
-        const next = await reader.next();
-        if (next.done) controller.close();
-        else controller.enqueue(next.value.subarray());
-      },
-      cancel: () => {
-        reset("cancelled", "Reader cancelled");
-      },
-    });
+      { highWaterMark: 16 },
+    );
     async function write(operation: Promise<void>) {
       try {
         await operation;

@@ -40,6 +40,8 @@ export async function openSharing(
     denyBanner?: boolean;
     denyVisibility?: boolean;
     visibilityRead?: Promise<void>;
+    beforeDetailRead?: () => Promise<void>;
+    beforePreviewRead?: () => Promise<void>;
     beforeWrite?: (choice: HostedSiteVisibility) => Promise<void>;
     preserveTemporaryPreview?: boolean;
   } = {},
@@ -61,7 +63,8 @@ export async function openSharing(
   context.mocks.api(artifactSyncContract.read, ({ respond }) => {
     return respond(200, artifactSnapshot([entry]));
   });
-  context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
+  context.mocks.api(artifactCatalogContract.get, async ({ respond }) => {
+    await options.beforeDetailRead?.();
     return respond(200, detail);
   });
   context.mocks.api(hostContract.siteUrl, ({ respond }) => {
@@ -73,7 +76,8 @@ export async function openSharing(
       isActive: true,
     });
   });
-  context.mocks.api(artifactCatalogContract.preview, ({ respond }) => {
+  context.mocks.api(artifactCatalogContract.preview, async ({ respond }) => {
+    await options.beforePreviewRead?.();
     if (options.preserveTemporaryPreview && updateCount > 0) {
       return respond(500, {
         error: {
@@ -171,6 +175,7 @@ export async function openSharing(
   click(trigger);
   const dialog = await screen.findByRole("dialog", { name: shareLabel });
   return {
+    artifactId: entry.id,
     menu: within(dialog),
     button: (name: string) => {
       return findFastControl("button", name, dialog);

@@ -66,7 +66,9 @@ switch.
 
 Only confirmed values take effect. Mark the chosen action pending and disable
 all switches and `Reset all` while saving. Keep search, scrolling and Back
-available. Keep confirmed values and allow another attempt after
+available. Keep the query, maintainer selection and visible switch in place
+when a save finishes or a refresh inserts rows above it. Keep confirmed
+values and allow another attempt after
 `Couldn’t confirm the feature switch changes.` For a failed refresh with prior
 results, show
 `Couldn’t refresh feature switches. Showing the last loaded feature switches.`
@@ -86,5 +88,5 @@ the app.
   choices replace the cutoff.
 - Check the displayed zone, expired cutoff and recovery from an unconfirmed
   change.
-- Verify switch filtering, confirmed values after failure and the full scope of
-  `Reset all`.
+- Search and scroll during a save. Check the visible switch after a refresh,
+  confirmed values after failure and the full scope of `Reset all`.

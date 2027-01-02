@@ -4,6 +4,8 @@ import { apiErrorSchema } from "./errors";
 import {
   artifactChangedPayloadSchema,
   browserSessionChangedPayloadSchema,
+  chatActionCreatedPayloadSchema,
+  chatActionResolvedPayloadSchema,
   sessionOutputDeltaSchema,
   walletChangedPayloadSchema,
   connectorChangedPayloadSchema,
@@ -14,6 +16,10 @@ export {
   artifactChangedPayloadSchema,
   artifactChangedTopic,
   browserSessionChangedPayloadSchema,
+  chatActionCreatedPayloadSchema,
+  chatActionCreatedTopic,
+  chatActionResolvedPayloadSchema,
+  chatActionResolvedTopic,
   sessionOutputDeltaSchema,
   walletChangedPayloadSchema,
   connectorChangedPayloadSchema,
@@ -59,6 +65,14 @@ export type WalletChangedPayload = zInfer<typeof walletChangedPayloadSchema>;
 
 export type ArtifactChangedPayload = zInfer<
   typeof artifactChangedPayloadSchema
+>;
+
+export type ChatActionCreatedPayload = zInfer<
+  typeof chatActionCreatedPayloadSchema
+>;
+
+export type ChatActionResolvedPayload = zInfer<
+  typeof chatActionResolvedPayloadSchema
 >;
 
 export type BrowserSessionChangedPayload = zInfer<

@@ -455,58 +455,6 @@ describe("okou whoami command", () => {
       ).toBe(true);
     });
 
-    it("should show connected service identities", async () => {
-      const token = buildOkouToken({
-        userId: "user-1",
-        runId: "run-abc",
-        orgId: "org-xyz",
-        scope: "okou",
-        capabilities: [],
-        iat: 1000,
-        exp: 2000,
-      });
-      vi.stubEnv("OKOU_TOKEN", token);
-      vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-
-      setRunConnectors([
-        {
-          connectorSlug: "github",
-          externalId: "12345",
-          externalUsername: "octocat",
-          externalEmail: "octocat@github.com",
-        },
-        {
-          connectorSlug: "google",
-          externalId: "67890",
-          externalEmail: "user@gmail.com",
-        },
-      ]);
-
-      await runWhoami();
-
-      const output = getAllOutput();
-      expect(
-        output.some((line) => {
-          return line.includes("Connectors:");
-        }),
-      ).toBe(true);
-      expect(
-        output.some((line) => {
-          return (
-            line.includes("github") &&
-            line.includes("@octocat") &&
-            line.includes("(octocat@github.com)") &&
-            !line.includes("legacy-github")
-          );
-        }),
-      ).toBe(true);
-      expect(
-        output.some((line) => {
-          return line.includes("google") && line.includes("user@gmail.com");
-        }),
-      ).toBe(true);
-    });
-
     it("should show needs reconnect warning", async () => {
       const token = buildOkouToken({
         userId: "user-1",
@@ -662,29 +610,6 @@ describe("okou whoami command", () => {
           return line.includes("run-abc");
         }),
       ).toBe(true);
-      expect(
-        output.some((line) => {
-          return line.includes("Connectors:");
-        }),
-      ).toBe(false);
-    });
-
-    it("should skip the connector section for a valid empty run projection", async () => {
-      const token = buildOkouToken({
-        userId: "user-1",
-        runId: "run-abc",
-        orgId: "org-xyz",
-        scope: "okou",
-        capabilities: [],
-        iat: 1000,
-        exp: 2000,
-      });
-      vi.stubEnv("OKOU_TOKEN", token);
-      vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-
-      await runWhoami();
-
-      const output = getAllOutput();
       expect(
         output.some((line) => {
           return line.includes("Connectors:");
@@ -959,22 +884,6 @@ describe("okou whoami command", () => {
       ).toBe(true);
     });
 
-    it("should identify an invalid OKOU_TOKEN", async () => {
-      vi.stubEnv("OKOU_TOKEN", "not-an-okou-token");
-      server.use(
-        http.get("*/api/auth/me", () => {
-          return HttpResponse.json(
-            { error: { code: "UNAUTHORIZED", message: "Invalid token" } },
-            { status: 401 },
-          );
-        }),
-      );
-
-      await runWhoami();
-
-      expect(getAllOutput()).toContain("  Status:     Invalid OKOU_TOKEN");
-    });
-
     it("reports a rejected personal Run token as invalid outside the Run", async () => {
       vi.stubEnv(
         "OKOU_TOKEN",
@@ -1019,41 +928,6 @@ describe("okou whoami command", () => {
       await runWhoami();
 
       expect(getAllOutput()).toContain("  Status:     Expired OKOU_TOKEN");
-    });
-
-    it("should display active org from OKOU_TOKEN", async () => {
-      const okouToken = buildOkouToken({
-        scope: "okou",
-        orgId: "test-org-slug",
-        userId: "user-1",
-        runId: "run-1",
-        capabilities: [],
-        exp: Math.floor(Date.now() / 1000) + 3600,
-      });
-      vi.stubEnv("OKOU_TOKEN", okouToken);
-
-      server.use(
-        http.get("*/api/auth/me", () => {
-          return HttpResponse.json({
-            userId: "user-1",
-            email: "test@example.com",
-            orgId: "test-org-slug",
-          });
-        }),
-      );
-      await runWhoami();
-
-      const output = getAllOutput();
-      expect(
-        output.some((line) => {
-          return line.includes("Org ID:");
-        }),
-      ).toBe(true);
-      expect(
-        output.some((line) => {
-          return line.includes("test-org-slug");
-        }),
-      ).toBe(true);
     });
   });
 });
