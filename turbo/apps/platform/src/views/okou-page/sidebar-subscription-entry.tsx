@@ -49,6 +49,8 @@ export function SidebarSubscriptionUsage({
         type="button"
         variant="quiet"
         size="icon"
+        showTooltip
+        tooltipSide={expanded ? "top" : "right"}
         aria-haspopup="dialog"
         aria-label={t(($) => {
           return $.settings.accountMenu.subscriptions.manage;
