@@ -2,11 +2,8 @@
 //! short, sequential reads on the provider side.
 use super::*;
 use okou_node::node::files::transfer::{
-    TransferError,
-    tree::{
-        Direction::{self, Download, Upload},
-        Stats, via_daemon,
-    },
+    Direction::{self, Download, Upload},
+    Stats, TransferError, via_daemon,
 };
 use std::{
     fs,
@@ -78,13 +75,13 @@ impl Operation for Provider {
     fn begin(&self, req: Value) -> io::Result<Opened> {
         let mut status = 200;
         let body = match req["op"].as_str().unwrap() {
-            "treeDownload" | "treeUpload" => {
+            "transferDownload" | "transferUpload" => {
                 assert_eq!(req["path"], "/f1/note");
                 self.targets.lock().unwrap().clear();
                 status = self.grant;
                 None
             }
-            "treeNext" => Some(
+            "transferNext" => Some(
                 self.docs
                     .batches
                     .lock()
@@ -92,7 +89,7 @@ impl Operation for Provider {
                     .pop_front()
                     .unwrap_or_else(|| json!({"entries":[self.offer()],"done":true})),
             ),
-            "treeRead" => {
+            "transferRead" => {
                 let targets = self.targets.lock().unwrap();
                 let path = targets
                     .get(req["index"].as_u64().unwrap() as usize)
@@ -100,7 +97,7 @@ impl Operation for Provider {
                 *self.stream.lock().unwrap() = Some(fs::File::open(path)?);
                 None
             }
-            "treePrepare" => {
+            "transferPrepare" => {
                 if let Some(wait) = &self.wait_for_listing {
                     self.docs.received.notify_one();
                     let _ = wait.lock().unwrap().recv();
@@ -125,11 +122,11 @@ impl Operation for Provider {
                     .collect();
                 Some(json!({"versions":versions}))
             }
-            "treeStage" => {
+            "transferStage" => {
                 *self.stages.lock().unwrap() += 1;
                 None
             }
-            "treeCommit" => {
+            "transferCommit" => {
                 let targets = self.targets.lock().unwrap();
                 for copy in req["copies"].as_array().unwrap() {
                     let token = targets[copy[0].as_u64().unwrap() as usize]
@@ -201,7 +198,7 @@ async fn transfer(
             .unwrap();
         let ready = json!({
             "ok": true,
-            "protocol": "okou-tree/1",
+            "protocol": "okou-transfer/1",
             "streamSocket": stream_socket_str,
             "openHeader": {"target": "svc:control", "operation": "fs"},
         });
@@ -483,7 +480,7 @@ async fn start_upload(client: &mut tokio::io::DuplexStream, entries: &[u8]) {
     use okou_node::node::files::transfer::wire;
     let body = r#"{"direction":"upload","path":"/f1/note"}"#;
     let req = format!(
-        "POST /v1/fs/tree HTTP/1.1\r\nHost: node\r\nConnection: Upgrade\r\nUpgrade: okou-tree/1\r\nContent-Length: {}\r\n\r\n{body}",
+        "POST /v1/fs/transfer HTTP/1.1\r\nHost: node\r\nConnection: Upgrade\r\nUpgrade: okou-transfer/1\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
     );
     client.write_all(req.as_bytes()).await.unwrap();

@@ -21,7 +21,7 @@ const fsFeatures = new Set([
   "mkdirParents",
   "removeRecursive",
   "renameOverwrite",
-  "tree",
+  "transfer",
 ]);
 
 export interface NodeTunnelWelcome {

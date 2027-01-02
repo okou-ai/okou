@@ -30,7 +30,7 @@ use crate::directories::DirectoryBrowser;
 /// in the future so revocation or a peer cancelling its response releases them.
 pub trait Files: Send + Sync {
     fn supports_feature(&self, feature: &str) -> bool {
-        feature != "tree"
+        feature != "transfer"
     }
 
     fn serve(

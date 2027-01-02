@@ -20,8 +20,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 
-/** Publish an incoming tree transfer directly over SAF documents and private cache staging. */
-internal class PhoneTreeTarget(
+/** Publish an incoming file transfer directly over SAF documents and private cache staging. */
+internal class PhoneTransferTarget(
     private val tree: DocumentTree,
     private val relative: List<String>,
     private val cache: () -> File,

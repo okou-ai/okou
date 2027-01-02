@@ -59,7 +59,7 @@ function isDaemonService(value: string): value is DaemonService {
   );
 }
 
-const TREE_PROTOCOL = "okou-tree/1";
+const TRANSFER_PROTOCOL = "okou-transfer/1";
 export type DaemonRequest =
   | {
       readonly type: "agent";
@@ -74,7 +74,7 @@ export type DaemonRequest =
       readonly reason: string;
     }
   | { readonly type: "ping" }
-  | { readonly type: "tree"; readonly protocol: string }
+  | { readonly type: "transfer"; readonly protocol: string }
   | {
       readonly type: "exec";
       readonly jobId?: string;
@@ -199,12 +199,12 @@ export async function resourceSnapshot(tunnel: CliTunnel, reason: string) {
 }
 
 function openFileStream(socket: Socket, tunnel: CliTunnel) {
-  if (!tunnel.session.welcome.fsFeatures?.includes("tree")) {
-    throw new Error("This device does not support native tree transfers");
+  if (!tunnel.session.welcome.fsFeatures?.includes("transfer")) {
+    throw new Error("This device does not support native file transfers");
   }
   if (!tunnel.session.reserveDirectStream) {
     throw new Error(
-      "This tunnel session does not support direct tree transfers",
+      "This tunnel session does not support direct file transfers",
     );
   }
   const reservation = tunnel.session.reserveDirectStream("svc:fs");
@@ -258,7 +258,7 @@ function openFileStream(socket: Socket, tunnel: CliTunnel) {
   }
   writeLine(socket, {
     ok: true,
-    protocol: TREE_PROTOCOL,
+    protocol: TRANSFER_PROTOCOL,
     streamSocket: reservation.socketPath,
     openHeader: reservation.openHeader,
     ...tunnel.thread,
@@ -386,8 +386,8 @@ export async function serveRemoteDaemon(
         }
         if (fileTransfer) {
           if (
-            req.type !== "tree" ||
-            req.protocol !== TREE_PROTOCOL ||
+            req.type !== "transfer" ||
+            req.protocol !== TRANSFER_PROTOCOL ||
             rest.length > 0
           ) {
             throw new Error("Expected a compatible file transfer helper");

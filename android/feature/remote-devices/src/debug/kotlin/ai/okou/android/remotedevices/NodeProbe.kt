@@ -19,8 +19,8 @@ import kotlinx.serialization.json.jsonObject
 object NodeProbe {
     private external fun start(callback: Any): Long
 
-    /** Exercise SAF tree publication against a test DocumentsProvider. */
-    fun publishTree(
+    /** Exercise SAF transfer publication against a test DocumentsProvider. */
+    fun publishTransfer(
         context: Context,
         resolver: ContentResolver,
         uri: Uri,
@@ -30,7 +30,7 @@ object NodeProbe {
         beforeCommit: () -> Unit,
     ): Int {
         val tree = DocumentTree(resolver, uri, CancellationSignal())
-        PhoneTreeTarget(
+        PhoneTransferTarget(
                 tree,
                 emptyList(),
                 { context.cacheDir },

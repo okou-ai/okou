@@ -150,8 +150,8 @@ internal class PhoneFileTransfer(
     @Volatile private var input: InputStream? = null
     @Volatile private var output: PhoneUpload? = null
     @Volatile private var homeMounts: Set<String>? = null
-    @Volatile private var source: PhoneTreeSource? = null
-    @Volatile private var treeTarget: PhoneTreeTarget? = null
+    @Volatile private var source: PhoneTransferSource? = null
+    @Volatile private var transferTarget: PhoneTransferTarget? = null
     private var search: PhoneFileSearch? = null
     private var batches: PhoneEntryBatches? = null
     private var remaining: Long? = null
@@ -161,7 +161,7 @@ internal class PhoneFileTransfer(
     // An open descriptor can still be rejected by the host's range check.
     // Track its mount for revocation before publishing any transfer activity.
     val activeMount: String?
-        get() = if (reading || output != null || treeTarget != null) mount else null
+        get() = if (reading || output != null || transferTarget != null) mount else null
 
     fun checkSelection(next: FolderState) {
         homeMounts?.let { mounts ->
@@ -263,25 +263,25 @@ internal class PhoneFileTransfer(
             checkSession()
             when (op) {
                 "commit" -> commitUpload()
-                "treeNext" -> reply(200, checkNotNull(source).nextWindow())
-                "treePrepare" ->
+                "transferNext" -> reply(200, checkNotNull(source).nextWindow())
+                "transferPrepare" ->
                     reply(
                         200,
-                        checkNotNull(treeTarget).prepare(request.getValue("entries").jsonArray),
+                        checkNotNull(transferTarget).prepare(request.getValue("entries").jsonArray),
                     )
-                "treeRead" -> {
+                "transferRead" -> {
                     val index = request.getValue("index").jsonPrimitive.int
-                    trackInput(source?.open(index) ?: checkNotNull(treeTarget).open(index))
+                    trackInput(source?.open(index) ?: checkNotNull(transferTarget).open(index))
                     reply(200)
                 }
-                "treeStage" -> {
-                    checkNotNull(treeTarget).stage(request.getValue("index").jsonPrimitive.int)
+                "transferStage" -> {
+                    checkNotNull(transferTarget).stage(request.getValue("index").jsonPrimitive.int)
                     reply(200)
                 }
-                "treeCommit" -> {
+                "transferCommit" -> {
                     // Each batch reports its own changes to the native caches.
                     changed = false
-                    checkNotNull(treeTarget).publish(request)
+                    checkNotNull(transferTarget).publish(request)
                     reply(200, changed = changed)
                 }
                 "search" -> startSearch(phonePath(request.getValue("path").jsonPrimitive.content))
@@ -313,7 +313,7 @@ internal class PhoneFileTransfer(
     fun openBasis(index: Int): Int =
         try {
             checkSession()
-            checkNotNull(treeTarget).openBasis(index)
+            checkNotNull(transferTarget).openBasis(index)
         } catch (error: Exception) {
             -(if (cancelled.get()) 403 else status(error))
         }
@@ -365,8 +365,8 @@ internal class PhoneFileTransfer(
             )
         if (parts.isEmpty()) return browseHome(op)
         val immediateChange = op == "mkdir" || op == "rename" || op == "remove"
-        writing = op == "write" || immediateChange || op == "treeUpload"
-        if (writing && parts.size == 1 && op != "treeUpload") throw SecurityException()
+        writing = op == "write" || immediateChange || op == "transferUpload"
+        if (writing && parts.size == 1 && op != "transferUpload") throw SecurityException()
         mount = parts.first()
         // Resolve system permissions once. Selection changes cancel active requests.
         val entry = owner.grantedFolder(mount, writing)
@@ -427,9 +427,9 @@ internal class PhoneFileTransfer(
                 )
             }
         return when (op) {
-            "treeDownload" -> {
+            "transferDownload" -> {
                 source =
-                    PhoneTreeSource(
+                    PhoneTransferSource(
                         tree,
                         relative,
                         { owner.transferCache },
@@ -439,9 +439,9 @@ internal class PhoneFileTransfer(
                 reading = true
                 reply(200)
             }
-            "treeUpload" -> {
+            "transferUpload" -> {
                 track(
-                    PhoneTreeTarget(
+                    PhoneTransferTarget(
                         tree,
                         relative,
                         { owner.transferCache },
@@ -451,7 +451,7 @@ internal class PhoneFileTransfer(
                         ::markChanged,
                     ),
                 ) {
-                    treeTarget = it
+                    transferTarget = it
                 }
                 reply(200)
             }
@@ -545,7 +545,7 @@ internal class PhoneFileTransfer(
         val count = checkNotNull(input).read(data, 0, limit)
         checkSession()
         if (count < 0 && length == null) {
-            // A tree checks EOF even for empty files. This buffer never went to the caller.
+            // A transfer checks EOF even for empty files. This buffer never went to the caller.
             readBuffer = data
             input?.close()
             input = null
@@ -565,7 +565,7 @@ internal class PhoneFileTransfer(
     fun write(chunk: ByteArray): Int =
         try {
             checkSession()
-            treeTarget?.write(chunk) ?: checkNotNull(output).stage.append(chunk)
+            transferTarget?.write(chunk) ?: checkNotNull(output).stage.append(chunk)
             200
         } catch (error: Exception) {
             if (cancelled.get()) 403 else status(error)
@@ -601,11 +601,11 @@ internal class PhoneFileTransfer(
                     input to output
                 }
             try {
-                // Close the input before waiting for a tree walk that can be blocked
+                // Close the input before waiting for a transfer walk that can be blocked
                 // measuring that same pipe.
                 source.use {
                     resources.first.use {
-                        resources.second.use { treeTarget?.close() }
+                        resources.second.use { transferTarget?.close() }
                     }
                 }
             } catch (_: IOException) {

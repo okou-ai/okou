@@ -28,7 +28,7 @@ import org.junit.runner.RunWith
 class NativeNodeTest {
     @Test
     @SdkSuppress(minSdkVersion = 29)
-    fun treeCommitVerifiesUnchangedFilesAndPublishesNewEntriesViaSaf() {
+    fun transferCommitVerifiesUnchangedFilesAndPublishesNewEntriesViaSaf() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = Files.createTempDirectory(context.cacheDir.toPath(), "tree").toFile()
         try {
@@ -48,7 +48,7 @@ class NativeNodeTest {
                 ]"""
             val commit = """{"skips":[],"touches":[0],"copies":[[1,3,null]],"last":true}"""
             fun publish(beforeCommit: () -> Unit) =
-                NodeProbe.publishTree(
+                NodeProbe.publishTransfer(
                     context,
                     resolver,
                     uri,

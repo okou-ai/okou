@@ -295,8 +295,8 @@ function requiredFileFeature(request: NodeTunnelRequest) {
       return flag("recursive") ? "removeRecursive" : "remove";
     case "/v1/fs/rename":
       return flag("overwrite") ? "renameOverwrite" : "rename";
-    case "/v1/fs/tree":
-      return "tree";
+    case "/v1/fs/transfer":
+      return "transfer";
     case "/v1/fs/stat":
       return "stat";
     case "/v1/fs/entries":

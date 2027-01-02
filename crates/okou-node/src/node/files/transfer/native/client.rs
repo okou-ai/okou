@@ -410,7 +410,7 @@ pub async fn via_daemon(
     let local = Endpoint::local(direction, local).await?;
     let mut request = request(direction, remote)?;
     let mut daemon_io = UnixStream::connect(socket).await?;
-    let hello = serde_json::json!({"type":"tree","protocol":PROTOCOL});
+    let hello = serde_json::json!({"type":"transfer","protocol":PROTOCOL});
     daemon_io.write_all(format!("{hello}\n").as_bytes()).await?;
     let mut line = String::new();
     BufReader::new(&mut daemon_io)

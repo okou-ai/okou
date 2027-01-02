@@ -125,7 +125,7 @@ internal class PhoneFileReadTest : PhoneFileFixture() {
 
     @Test
     @Config(shadows = [CountingDocumentResolver::class])
-    fun treeWalkReadsOnlyGrantedChildrenAndRejectsAmbiguousOrIncompleteListings() = runTest {
+    fun transferWalkReadsOnlyGrantedChildrenAndRejectsAmbiguousOrIncompleteListings() = runTest {
         installProvider()
         val phone = PhoneFolders({ context }, "tree-read")
         val path = "/${phone.addReadOnly(tree)}/Reports"
@@ -135,8 +135,8 @@ internal class PhoneFileReadTest : PhoneFileFixture() {
             val resolver = Shadow.extract<CountingDocumentResolver>(phone.resolver)
             val read = session.transfer()
             resolver.queries = 0
-            assertEquals(200, read.open("treeDownload", path).status)
-            val page = read.open("treeNext").body
+            assertEquals(200, read.open("transferDownload", path).status)
+            val page = read.open("transferNext").body
             assertTrue(page.getValue("done").jsonPrimitive.boolean)
             val entries = page.getValue("entries").jsonArray
             assertEquals(3, entries.size)
@@ -144,28 +144,28 @@ internal class PhoneFileReadTest : PhoneFileFixture() {
                 "note.txt",
                 entries[1].jsonObject.getValue("file").jsonArray[0].jsonPrimitive.content,
             )
-            assertEquals(200, read.open("treeRead") { put("index", 0) }.status)
+            assertEquals(200, read.open("transferRead") { put("index", 0) }.status)
             assertArrayEquals("hello".encodeToByteArray(), read.read())
             assertNull(read.read())
             assertEquals(1, resolver.queries)
             read.cancel()
-            assertEquals(403, session.transfer().open("treeUpload", path).status)
+            assertEquals(403, session.transfer().open("transferUpload", path).status)
             duplicate = true
             val ambiguous = session.transfer()
-            assertEquals(200, ambiguous.open("treeDownload", path).status)
-            assertEquals(409, ambiguous.open("treeNext").status)
+            assertEquals(200, ambiguous.open("transferDownload", path).status)
+            assertEquals(409, ambiguous.open("transferNext").status)
             duplicate = false
             loadingDirectory = "sub"
             val incomplete = session.transfer()
-            assertEquals(200, incomplete.open("treeDownload", path).status)
-            assertEquals(500, incomplete.open("treeNext").status)
+            assertEquals(200, incomplete.open("transferDownload", path).status)
+            assertEquals(500, incomplete.open("transferNext").status)
         } finally {
             phone.deactivate()
         }
     }
 
     @Test
-    fun treeReadsPreserveFullBlocksAndShortTailsAfterAnEmptyFile() = runTest {
+    fun transferReadsPreserveFullBlocksAndShortTailsAfterAnEmptyFile() = runTest {
         val bytes = ByteArray(64 * 1024 + 3) { (it / 997).toByte() }
         val ignore = File(context.cacheDir, "project.gitignore").apply { writeBytes(bytes) }
         installProvider(ignore = ignore)
@@ -175,13 +175,13 @@ internal class PhoneFileReadTest : PhoneFileFixture() {
         phone.activate(Long.MAX_VALUE)
         try {
             val transfer = checkNotNull(phone.session).transfer()
-            assertEquals(200, transfer.open("treeDownload", path).status)
+            assertEquals(200, transfer.open("transferDownload", path).status)
             // The unlisted length of .gitignore starts a new window after Reports/note.txt.
-            assertFalse(transfer.open("treeNext").body.getValue("done").jsonPrimitive.boolean)
-            assertEquals(200, transfer.open("treeRead") { put("index", 0) }.status)
+            assertFalse(transfer.open("transferNext").body.getValue("done").jsonPrimitive.boolean)
+            assertEquals(200, transfer.open("transferRead") { put("index", 0) }.status)
             assertNull(transfer.read())
-            assertTrue(transfer.open("treeNext").body.getValue("done").jsonPrimitive.boolean)
-            assertEquals(200, transfer.open("treeRead") { put("index", 0) }.status)
+            assertTrue(transfer.open("transferNext").body.getValue("done").jsonPrimitive.boolean)
+            assertEquals(200, transfer.open("transferRead") { put("index", 0) }.status)
             val chunks = generateSequence { transfer.read() }.toList()
             assertArrayEquals(bytes, chunks.reduce(ByteArray::plus))
         } finally {
@@ -191,19 +191,19 @@ internal class PhoneFileReadTest : PhoneFileFixture() {
 
     @Test
     @Config(shadows = [StreamingDocumentResolver::class])
-    fun unknownLengthTreeSourceMeasuresOnePipeForComparisonAndCopy() = runTest {
+    fun unknownLengthTransferSourceMeasuresOnePipeForComparisonAndCopy() = runTest {
         installProvider(listedSize = -1)
         val phone = PhoneFolders({ context }, "tree-stream")
         val path = "/${phone.addReadOnly(tree)}/Reports/note.txt"
         phone.activate(Long.MAX_VALUE)
         try {
             val transfer = checkNotNull(phone.session).transfer()
-            assertEquals(200, transfer.open("treeDownload", path).status)
+            assertEquals(200, transfer.open("transferDownload", path).status)
             val offer =
-                transfer.open("treeNext").body.getValue("entries").jsonArray.single().jsonObject
+                transfer.open("transferNext").body.getValue("entries").jsonArray.single().jsonObject
             assertEquals(5L, offer.getValue("file").jsonArray[1].jsonArray[0].jsonPrimitive.long)
             repeat(2) {
-                assertEquals(200, transfer.open("treeRead") { put("index", 0) }.status)
+                assertEquals(200, transfer.open("transferRead") { put("index", 0) }.status)
                 assertArrayEquals("hello".encodeToByteArray(), transfer.read())
                 assertNull(transfer.read())
             }
@@ -211,8 +211,8 @@ internal class PhoneFileReadTest : PhoneFileFixture() {
             val failed = checkNotNull(phone.session).transfer()
             Shadow.extract<StreamingDocumentResolver>(phone.resolver).failure =
                 IOException("Pipe failed")
-            assertEquals(200, failed.open("treeDownload", path).status)
-            assertEquals(500, failed.open("treeNext").status)
+            assertEquals(200, failed.open("transferDownload", path).status)
+            assertEquals(500, failed.open("transferNext").status)
         } finally {
             phone.deactivate()
         }
@@ -220,7 +220,7 @@ internal class PhoneFileReadTest : PhoneFileFixture() {
 
     @Test
     @Config(shadows = [StreamingDocumentResolver::class, BlockedDocumentStream::class])
-    fun cancellationClosesAPipeWhileTheTreeIsMeasuringIt() = runTest {
+    fun cancellationClosesAPipeWhileTheTransferIsMeasuringIt() = runTest {
         installProvider(listedSize = -1)
         val phone = PhoneFolders({ context }, "blocked-pipe")
         val path = "/${phone.addReadOnly(tree)}/Reports/note.txt"
@@ -228,8 +228,8 @@ internal class PhoneFileReadTest : PhoneFileFixture() {
         val provider = Shadow.extract<StreamingDocumentResolver>(phone.resolver)
         try {
             val transfer = checkNotNull(phone.session).transfer()
-            assertEquals(200, transfer.open("treeDownload", path).status)
-            val scan = async(Dispatchers.IO) { transfer.open("treeNext").status }
+            assertEquals(200, transfer.open("transferDownload", path).status)
+            val scan = async(Dispatchers.IO) { transfer.open("transferNext").status }
             provider.readStarted.await()
             transfer.cancel()
             assertEquals(500, scan.await())

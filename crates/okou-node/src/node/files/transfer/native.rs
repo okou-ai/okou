@@ -25,12 +25,10 @@ use tokio_util::sync::CancellationToken;
 use super::block;
 #[cfg(test)]
 use super::block::MAX_BYTES;
-use super::{
-    Error, FileVersion, Native, Offer, TransferError, delta, native, stream, verify_version,
-};
+use super::{Error, FileVersion, Native, Offer, TransferError, delta, stream, verify_version};
 use crate::activity_log::{PipeActivityRecord, append_activity_record, now_iso8601};
 use crate::node::{
-    files::{self, Conflict},
+    files::{self, Conflict, native},
     frame::{self, MAX_HEADER_BYTES},
     http::{self, Response, UpgradeSlot},
     iroh::client::IrohSession,
@@ -72,7 +70,7 @@ struct PoolState {
     active_leases: usize,
 }
 
-// Process-wide descriptor budget shared across all concurrent `svc:fs` tree
+// Process-wide descriptor budget shared across all concurrent `svc:fs`
 // transfers (both senders and receivers) for every `RLIMIT_NOFILE` tier.
 // Cross-RTT descriptors (root parents, open receiver directories, sender walk
 // cursors) are tracked with RAII `HeldFd` guards. Local bursts (scan, publish
@@ -567,9 +565,9 @@ impl Endpoint {
             let io = InspectReader::new(&mut io, |data| read += data.len() as u64);
             let io = InspectWriter::new(io, |data| written += data.len() as u64);
             match self {
-                Self::Send(path) => send::tree(io, path).await,
+                Self::Send(path) => send::run(io, path).await,
                 Self::Receive(root) => {
-                    receive::tree(io, *root, caches, PER_TRANSFER_DIRECTORIES).await
+                    receive::run(io, *root, caches, PER_TRANSFER_DIRECTORIES).await
                 }
             }
         }?;
@@ -687,7 +685,7 @@ async fn run(
             .map_err(io::Error::other)?
             .to_bytes();
         return Err(TransferError::Rejected(format!(
-            "Tree transfer unavailable (HTTP {status}): {}",
+            "File transfer unavailable (HTTP {status}): {}",
             String::from_utf8_lossy(&body)
         )));
     }
@@ -700,8 +698,8 @@ async fn run(
 }
 
 impl IrohSession {
-    /// Copy a file or tree into the exact destination path. Never remove unrelated children.
-    pub async fn transfer_tree(
+    /// Copy a file, symlink, or directory into the exact destination path. Never remove unrelated children.
+    pub async fn transfer(
         &self,
         direction: Direction,
         local: &Path,

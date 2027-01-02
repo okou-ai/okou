@@ -759,7 +759,7 @@ impl StagedFile {
         Ok(version)
     }
 
-    fn publish_tree(
+    fn publish_transfer(
         mut self,
         file: &fs::File,
         target: &Path,
@@ -783,7 +783,7 @@ impl StagedFile {
             Some((stat, no_acl)) => (Some(stat), no_acl),
             None => (None, false),
         };
-        local::publish_tree(
+        local::publish_transfer(
             self.directory.handle.as_fd(),
             Path::new(&self.name),
             file,
@@ -1025,7 +1025,7 @@ impl Destination {
         check_active(cancelled)?;
         let (stage, mut file) = StagedFile::create(self.directory, Mode::RUSR | Mode::WUSR)?;
         std::io::Write::write_all(&mut file, data)?;
-        stage.publish_tree(
+        stage.publish_transfer(
             &file,
             &self.path,
             self.existing.as_ref().map(|stat| (stat, self.basis_no_acl)),
@@ -1052,7 +1052,7 @@ impl Destination {
             .path
             .file_name()
             .ok_or(Error::BadRequest("Expected a file name"))?;
-        local::update_tree_mtime(
+        local::update_transfer_mtime(
             self.directory.handle.as_fd(),
             Path::new(leaf),
             &existing,
@@ -1888,7 +1888,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tree_single_file_finish_publishes_atomically_without_sync() {
+    async fn transfer_single_file_finish_publishes_atomically_without_sync() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("note");
         fs::write(&path, b"previous").unwrap();
@@ -1945,7 +1945,7 @@ mod tests {
     }
 
     #[test]
-    fn publish_tree_rejects_stale_version_and_preserves_existing_permissions() {
+    fn publish_transfer_rejects_stale_version_and_preserves_existing_permissions() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("note");
         fs::write(&path, b"first").unwrap();

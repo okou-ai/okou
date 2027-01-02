@@ -17,7 +17,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /** One depth-first SAF walk. File indices live only until the next manifest window. */
-internal class PhoneTreeSource(
+internal class PhoneTransferSource(
     private val tree: DocumentTree,
     private val relative: List<String>,
     private val cache: () -> File,

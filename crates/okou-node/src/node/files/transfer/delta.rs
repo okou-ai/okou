@@ -1902,7 +1902,7 @@ pub fn apply_buffered_from_slice_into(
 }
 
 /// Apply delta ops directly into `out` against a lazily opened basis file
-/// (used for `<= 8 MiB` packed tree batches). Opens the basis only if `ops`
+/// (used for `<= 8 MiB` packed transfer batches). Opens the basis only if `ops`
 /// actually references a valid block range; verifies bounds, length, and BLAKE3.
 pub fn apply_buffered_into(
     ops: &[u8],

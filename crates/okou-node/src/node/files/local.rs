@@ -647,11 +647,11 @@ pub(super) fn publish_in(
         .map(|meta| FileVersion::from(&meta).token()))
 }
 
-/// Tree publication reuses the pinned destination `Stat` from manifest
+/// Transfer publication reuses the pinned destination `Stat` from manifest
 /// preparation, verifying the live `FileVersion` once under `PublicationGuard`
 /// and skipping post-rename ETag hashing.
 #[cfg(not(target_os = "android"))]
-pub(super) fn publish_tree(
+pub(super) fn publish_transfer(
     directory: BorrowedFd<'_>,
     source: &Path,
     file: &fs::File,
@@ -696,7 +696,7 @@ pub(super) fn publish_tree(
 /// Update `mtime` in place on an existing non-hardlinked regular file once its
 /// bytes have been verified unchanged, preserving destination mode, owner, and ACLs.
 #[cfg(not(target_os = "android"))]
-pub(super) fn update_tree_mtime(
+pub(super) fn update_transfer_mtime(
     directory: BorrowedFd<'_>,
     leaf: &Path,
     expected: &FileVersion,
@@ -849,7 +849,7 @@ mod publication_tests {
                             .open(&stage_path)
                             .unwrap();
                         barrier.wait();
-                        publish_tree(
+                        publish_transfer(
                             dir_fd.as_fd(),
                             Path::new(&stage_name),
                             &file,
@@ -895,7 +895,7 @@ mod publication_tests {
                             .open(&stage_path)
                             .unwrap();
                         barrier.wait();
-                        publish_tree(
+                        publish_transfer(
                             dir_fd.as_fd(),
                             Path::new(&stage_name),
                             &file,
@@ -954,7 +954,7 @@ mod publication_tests {
                             .open(&stage_path)
                             .unwrap();
                         barrier.wait();
-                        publish_tree(
+                        publish_transfer(
                             dir_fd.as_fd(),
                             Path::new(&stage_name),
                             &file,
@@ -1003,7 +1003,7 @@ mod publication_tests {
     }
 
     #[test]
-    fn publish_tree_cache_preserves_modes_and_rejects_concurrent_mutations() {
+    fn publish_transfer_cache_preserves_modes_and_rejects_concurrent_mutations() {
         use std::os::unix::fs::PermissionsExt;
 
         let dir = tempfile::tempdir().unwrap();
@@ -1026,7 +1026,7 @@ mod publication_tests {
                 .write(true)
                 .open(&stage_path)
                 .unwrap();
-            publish_tree(
+            publish_transfer(
                 dir_fd.as_fd(),
                 Path::new(&stage_name),
                 &file,
@@ -1058,7 +1058,7 @@ mod publication_tests {
         fs::write(&ro_stage, b"overwrite").unwrap();
         let ro_file = fs::OpenOptions::new().write(true).open(&ro_stage).unwrap();
         assert!(matches!(
-            publish_tree(
+            publish_transfer(
                 dir_fd.as_fd(),
                 Path::new(".stage-ro"),
                 &ro_file,
@@ -1090,7 +1090,7 @@ mod publication_tests {
             .open(&race_stage)
             .unwrap();
         assert!(matches!(
-            publish_tree(
+            publish_transfer(
                 dir_fd.as_fd(),
                 Path::new(".stage-race"),
                 &race_file,

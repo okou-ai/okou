@@ -1,8 +1,8 @@
 use super::*;
-use okou_node::node::files::transfer::tree::Direction::{Download, Upload};
+use okou_node::node::files::transfer::Direction::{Download, Upload};
 use std::os::unix::fs::symlink;
 
-async fn round_trip_tree(session: &IrohSession, home: &Path) -> TestResult {
+async fn round_trip_transfer(session: &IrohSession, home: &Path) -> TestResult {
     let source = home.join("source");
     let dest = home.join("dest");
     let again = home.join("again");
@@ -29,14 +29,14 @@ async fn round_trip_tree(session: &IrohSession, home: &Path) -> TestResult {
     for dir in [&source, &source.join(".hidden")] {
         fs::File::open(dir)?.set_modified(time)?;
     }
-    let up = session.transfer_tree(Upload, &source, "~/dest").await?;
+    let up = session.transfer(Upload, &source, "~/dest").await?;
     assert_eq!(
         (up.files, up.skipped, up.bytes, up.batches),
         (130, 0, 520, 1)
     );
     assert_eq!(up.comparison_batches, 0);
     assert_eq!(fs::read(dest.join("unrelated"))?, b"keep");
-    let repeat = session.transfer_tree(Upload, &source, "~/dest").await?;
+    let repeat = session.transfer(Upload, &source, "~/dest").await?;
     assert_eq!((repeat.files, repeat.skipped, repeat.bytes), (130, 130, 0));
     assert_eq!(repeat.batches, 1);
     assert_eq!(repeat.comparison_batches, 1);
@@ -44,7 +44,7 @@ async fn round_trip_tree(session: &IrohSession, home: &Path) -> TestResult {
     assert_eq!(repeat.manifest_windows, 1);
     assert!(repeat.control_bytes > up.control_bytes);
 
-    let down = session.transfer_tree(Download, &again, "~/dest").await?;
+    let down = session.transfer(Download, &again, "~/dest").await?;
     assert_eq!(
         (down.files, down.skipped, down.bytes, down.batches),
         (131, 0, 524, 1)
@@ -59,13 +59,13 @@ async fn round_trip_tree(session: &IrohSession, home: &Path) -> TestResult {
     let changed = dest.join(".hidden/文 0");
     fs::write(&changed, b"edit")?;
     fs::File::open(&changed)?.set_modified(time)?;
-    let delta = session.transfer_tree(Download, &again, "~/dest").await?;
+    let delta = session.transfer(Download, &again, "~/dest").await?;
     assert_eq!((delta.files, delta.skipped, delta.bytes), (131, 130, 4));
     assert_eq!(delta.comparison_batches, 1);
     assert!(delta.control_bytes > down.control_bytes);
     assert_eq!(fs::read(again.join(".hidden/文 0"))?, b"edit");
     let one = session
-        .transfer_tree(Download, &home.join("one"), "~/dest/.hidden/文 0")
+        .transfer(Download, &home.join("one"), "~/dest/.hidden/文 0")
         .await?;
     assert_eq!((one.files, one.bytes), (1, 4));
     assert_eq!(fs::read(home.join("one"))?, b"edit");
@@ -89,7 +89,7 @@ async fn large_files_mix_raw_and_compressed_chunks_in_both_directions() -> TestR
         let mut data = vec![7; 8 * MIB + 4095];
         aws_lc_rs::rand::fill(data.split_at_mut(MIB).0).unwrap();
         write_source(&data)?;
-        let short = session.transfer_tree(Upload, &source, "~/copy").await?;
+        let short = session.transfer(Upload, &source, "~/copy").await?;
         assert_eq!(fs::read(&copy)?, data);
 
         data.push(7);
@@ -97,8 +97,8 @@ async fn large_files_mix_raw_and_compressed_chunks_in_both_directions() -> TestR
         let size = data.len() as u64;
         // Use a fresh 4-character remote name so this checks raw+compressed
         // full-file framing without triggering reuse against ~/copy.
-        let up = session.transfer_tree(Upload, &source, "~/full").await?;
-        let down = session.transfer_tree(Download, &download, "~/full").await?;
+        let up = session.transfer(Upload, &source, "~/full").await?;
+        let down = session.transfer(Download, &download, "~/full").await?;
         for stats in [&up, &down] {
             assert_eq!((stats.bytes, stats.batches), (size, 1));
             assert!((MIB as u64..2 * MIB as u64).contains(&stats.payload_bytes));
@@ -110,21 +110,21 @@ async fn large_files_mix_raw_and_compressed_chunks_in_both_directions() -> TestR
 
         // Overwriting existing ~/copy (8 MiB + 4095) with 8 MiB + 4096 triggers
         // adaptive block reuse and drops payload bytes far below the 1 MiB random prefix.
-        let reused = session.transfer_tree(Upload, &source, "~/copy").await?;
+        let reused = session.transfer(Upload, &source, "~/copy").await?;
         assert_eq!((reused.bytes, reused.batches), (size, 1));
         assert!(
             reused.payload_bytes < 64 * 1024,
-            "expected large-file tree reuse, got {} payload bytes",
+            "expected large-file transfer reuse, got {} payload bytes",
             reused.payload_bytes
         );
         assert_eq!(fs::read(&copy)?, data);
 
         // Same whole-second stamp and size force a digest comparison, then
-        // adaptive block reuse over okou-tree/1 in both directions.
+        // adaptive block reuse over okou-transfer/1 in both directions.
         *data.last_mut().unwrap() = 9;
         write_source(&data)?;
-        let up_cmp = session.transfer_tree(Upload, &source, "~/copy").await?;
-        let down_cmp = session.transfer_tree(Download, &download, "~/copy").await?;
+        let up_cmp = session.transfer(Upload, &source, "~/copy").await?;
+        let down_cmp = session.transfer(Download, &download, "~/copy").await?;
         for stats in [&up_cmp, &down_cmp] {
             assert_eq!(stats.comparison_batches, 1);
             assert_eq!(stats.bytes, size);
@@ -142,7 +142,7 @@ async fn large_files_mix_raw_and_compressed_chunks_in_both_directions() -> TestR
 }
 
 #[tokio::test]
-async fn helper_requires_the_tree_protocol_before_sending_paths_or_contents() -> TestResult {
+async fn helper_requires_the_transfer_protocol_before_sending_paths_or_contents() -> TestResult {
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
     let dir = tempfile::tempdir()?;
     let file = dir.path().join("local");
@@ -164,7 +164,7 @@ async fn helper_requires_the_tree_protocol_before_sending_paths_or_contents() ->
     daemon.read_line(&mut line).await?;
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&line)?,
-        serde_json::json!({"type":"tree","protocol":"okou-tree/1"})
+        serde_json::json!({"type":"transfer","protocol":"okou-transfer/1"})
     );
     daemon.get_mut().write_all(b"{\"ok\":true}\n").await?;
     let output = tokio::time::timeout(Duration::from_secs(10), child.wait_with_output()).await??;
@@ -175,16 +175,16 @@ async fn helper_requires_the_tree_protocol_before_sending_paths_or_contents() ->
 }
 
 #[tokio::test]
-async fn direct_trees() -> TestResult {
-    with_file_grant(Vec::new(), round_trip_tree).await
+async fn direct_transfers() -> TestResult {
+    with_file_grant(Vec::new(), round_trip_transfer).await
 }
 
 #[cfg(feature = "dev-relay")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn relayed_trees() -> TestResult {
+async fn relayed_transfers() -> TestResult {
     let relay =
         LocalIrohRelay::spawn(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), Some(Vec::new())).await?;
-    with_file_grant(vec![relay.url()], round_trip_tree).await?;
+    with_file_grant(vec![relay.url()], round_trip_transfer).await?;
     assert!(
         relay
             .shutdown()
@@ -205,10 +205,10 @@ async fn upload_rejects_a_redirected_root_before_the_first_offer() -> TestResult
         fs::create_dir(home.join("first"))?;
         fs::create_dir(home.join("second"))?;
         symlink("first", home.join("current"))?;
-        let request = hyper::Request::post("/v1/fs/tree")
+        let request = hyper::Request::post("/v1/fs/transfer")
             .header("Host", "node")
             .header("Connection", "Upgrade")
-            .header("Upgrade", "okou-tree/1")
+            .header("Upgrade", "okou-transfer/1")
             .body(http_body_util::Full::new(bytes::Bytes::from_static(
                 br#"{"direction":"upload","path":"~/current/root"}"#,
             )))?;
@@ -246,10 +246,10 @@ async fn root_link_supports_a_symlinked_destination_parent() -> TestResult {
         symlink("dir", home.join("alias"))?;
         symlink("../missing", home.join("source"))?;
         session
-            .transfer_tree(Upload, &home.join("source"), "~/alias/uploaded")
+            .transfer(Upload, &home.join("source"), "~/alias/uploaded")
             .await?;
         session
-            .transfer_tree(Download, &home.join("alias/downloaded"), "~/alias/uploaded")
+            .transfer(Download, &home.join("alias/downloaded"), "~/alias/uploaded")
             .await?;
         for name in ["uploaded", "downloaded"] {
             assert_eq!(
@@ -263,7 +263,7 @@ async fn root_link_supports_a_symlinked_destination_parent() -> TestResult {
 }
 
 #[tokio::test]
-async fn tree_refuses_link_traversal_and_unsupported_inputs() -> TestResult {
+async fn transfer_refuses_link_traversal_and_unsupported_inputs() -> TestResult {
     async fn check(session: &IrohSession, home: &Path) -> TestResult {
         fs::create_dir_all(home.join("source/inner"))?;
         fs::write(home.join("source/inner/file"), b"no")?;
@@ -272,13 +272,13 @@ async fn tree_refuses_link_traversal_and_unsupported_inputs() -> TestResult {
         symlink("../outside", home.join("target/inner"))?;
         assert!(
             session
-                .transfer_tree(Upload, &home.join("source"), "~/target")
+                .transfer(Upload, &home.join("source"), "~/target")
                 .await
                 .is_err()
         );
         assert!(
             session
-                .transfer_tree(Download, &home.join("target"), "~/source")
+                .transfer(Download, &home.join("target"), "~/source")
                 .await
                 .is_err()
         );
@@ -286,13 +286,13 @@ async fn tree_refuses_link_traversal_and_unsupported_inputs() -> TestResult {
         let _socket = std::os::unix::net::UnixListener::bind(home.join("source/socket"))?;
         assert!(
             session
-                .transfer_tree(Download, &home.join("copy"), "~/source")
+                .transfer(Download, &home.join("copy"), "~/source")
                 .await
                 .is_err()
         );
         assert!(
             session
-                .transfer_tree(Upload, &home.join("source"), "~/target/../outside")
+                .transfer(Upload, &home.join("source"), "~/target/../outside")
                 .await
                 .is_err()
         );
@@ -301,7 +301,7 @@ async fn tree_refuses_link_traversal_and_unsupported_inputs() -> TestResult {
     with_file_grant(Vec::new(), check).await
 }
 
-async fn check_tree_reuse(session: &IrohSession, home: &Path) -> TestResult {
+async fn check_transfer_reuse(session: &IrohSession, home: &Path) -> TestResult {
     let src = home.join("src");
     let dst = home.join("dst");
     let down_dst = home.join("down");
@@ -323,8 +323,8 @@ async fn check_tree_reuse(session: &IrohSession, home: &Path) -> TestResult {
         fs::File::open(&p)?.set_modified(t0)?;
     }
 
-    session.transfer_tree(Upload, &src, "~/dst").await?;
-    session.transfer_tree(Download, &down_dst, "~/dst").await?;
+    session.transfer(Upload, &src, "~/dst").await?;
+    session.transfer(Download, &down_dst, "~/dst").await?;
 
     let mut big_edit = big_base.clone();
     for b in big_edit
@@ -347,8 +347,8 @@ async fn check_tree_reuse(session: &IrohSession, home: &Path) -> TestResult {
         fs::File::open(&p)?.set_modified(t1)?;
     }
 
-    let up = session.transfer_tree(Upload, &src, "~/dst").await?;
-    let down = session.transfer_tree(Download, &down_dst, "~/dst").await?;
+    let up = session.transfer(Upload, &src, "~/dst").await?;
+    let down = session.transfer(Download, &down_dst, "~/dst").await?;
     let total_logical = (big_edit.len() + a_prepend.len() + packed_b.len()) as u64;
     for stats in [&up, &down] {
         assert_eq!(stats.files, 3);
@@ -356,7 +356,7 @@ async fn check_tree_reuse(session: &IrohSession, home: &Path) -> TestResult {
         assert_eq!(stats.bytes, total_logical);
         assert!(
             stats.payload_bytes < 128 * 1024,
-            "expected compact tree delta payload, got {} / {} bytes",
+            "expected compact transfer delta payload, got {} / {} bytes",
             stats.payload_bytes,
             stats.bytes
         );
@@ -369,13 +369,13 @@ async fn check_tree_reuse(session: &IrohSession, home: &Path) -> TestResult {
 }
 
 #[tokio::test]
-async fn tree_adaptive_block_reuse_reduces_wire_bytes_bidirectionally() -> TestResult {
-    with_file_grant(Vec::new(), check_tree_reuse).await
+async fn transfer_adaptive_block_reuse_reduces_wire_bytes_bidirectionally() -> TestResult {
+    with_file_grant(Vec::new(), check_transfer_reuse).await
 }
 
 #[cfg(feature = "dev-relay")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn relayed_tree_adaptive_block_reuse() -> TestResult {
+async fn relayed_transfer_adaptive_block_reuse() -> TestResult {
     let relay =
         LocalIrohRelay::spawn(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), Some(Vec::new())).await?;
     with_file_grant(vec![relay.url()], async |session, home| {
@@ -398,7 +398,7 @@ async fn relayed_tree_adaptive_block_reuse() -> TestResult {
         fs::write(src.join("f.bin"), &edited)?;
         fs::File::open(src.join("f.bin"))?.set_modified(t1)?;
 
-        let stats = session.transfer_tree(Upload, &src, "~/dst").await?;
+        let stats = session.transfer(Upload, &src, "~/dst").await?;
         assert_eq!(stats.bytes, edited.len() as u64);
         assert!(stats.payload_bytes < 64 * 1024);
         assert_eq!(fs::read(dst.join("f.bin"))?, edited);
@@ -412,7 +412,7 @@ async fn relayed_tree_adaptive_block_reuse() -> TestResult {
         .relayed_bytes;
     assert!(
         bytes < 256 * 1024,
-        "expected compact relayed tree delta, got {bytes} bytes"
+        "expected compact relayed transfer delta, got {bytes} bytes"
     );
     Ok(())
 }

@@ -57,7 +57,7 @@ pub(super) async fn write_prefixed_chunked(
 }
 
 // Serde also accepts {"commit": null} for a unit enum variant. Only the
-// literal JSON string authorizes publication in okou-tree/1.
+// literal JSON string authorizes publication in okou-transfer/1.
 pub const COMMIT: &str = "commit";
 pub const COMMITTED: &str = "committed";
 
