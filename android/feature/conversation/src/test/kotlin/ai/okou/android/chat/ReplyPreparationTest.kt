@@ -48,6 +48,43 @@ internal class ReplyPreparationTest : LongReplyFixture() {
     }
 
     @Test
+    fun aFoldedJumpKeepsTheAnswerAndOnlyPreparesTheRequestedStepThatFits() {
+        val source = "Earlier work. ".repeat(1200)
+        val other = testReply(source, id = "other")
+        val step = testReply(source, id = "step")
+        val entry = ConversationMessage(listOf(testReply("Done.")), listOf(other, step))
+        val config = rendering.copy(artifactCards = true)
+        // The answer includes both steps for artifact discovery. The jump needs one more body.
+        val needed = 3 * source.length + "Done.".length
+        val tight = ReplyMarkdownCache(maxSourceChars = needed - 1)
+        val exact = ReplyMarkdownCache(maxSourceChars = needed)
+        var active by mutableStateOf(tight)
+        var ready: ReplyMarkdownCache? = null
+        compose.setContent {
+            val cache = active
+            CompositionLocalProvider(LocalReplyMarkdownCache provides cache) {
+                if (!preparingOpeningReply(entry, config, step.id)) {
+                    SideEffect { ready = cache }
+                }
+            }
+        }
+        val answer = config.key(entry.message, entry.work)
+        val target = config.key(step, emptyList())
+        waitIdle("the answer is ready within the smaller budget") { ready === tight }
+        onIdle {
+            assertNotNull(tight.get(answer))
+            assertNull(tight.get(target))
+            active = exact
+        }
+        waitIdle("the answer and linked step are both ready") { ready === exact }
+        onIdle {
+            assertNotNull(exact.get(answer))
+            assertNotNull(exact.get(target))
+            assertNull(exact.get(config.key(other, emptyList())))
+        }
+    }
+
+    @Test
     fun finishingAStreamReusesTheReadyBodyAndItsOptionsTogether() {
         val cache = ReplyMarkdownCache()
         val original = testReply("A **reply**", streaming = true)

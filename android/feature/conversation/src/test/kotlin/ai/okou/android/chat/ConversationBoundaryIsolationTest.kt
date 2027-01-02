@@ -199,36 +199,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
                 cache = cache,
             )
         val bridge = ConversationRunControlBridge()
-        val main = compose.runOnUiThread { Thread.currentThread() }
-        val entered = CompletableDeferred<Unit>()
-        val release = CountDownLatch(1)
-        val actions =
-            object : ConversationExternalActions {
-                override val cacheKey: Any
-                    get() = this
-
-                override fun classifyUrl(
-                    destination: PlatformUrlCandidate,
-                    context: ConversationActionContext,
-                ): ConversationActionBlock? {
-                    check(Thread.currentThread() !== main) {
-                        "Opening the reply parsed the link again on Main"
-                    }
-                    entered.complete(Unit)
-                    check(release.await(5, TimeUnit.SECONDS))
-                    return null
-                }
-
-                @Composable
-                override fun Card(
-                    action: ConversationActionBlock.External,
-                    messageBlock: String,
-                    focusPrefix: String,
-                    links: ConversationLinkActions?,
-                    modifier: Modifier,
-                    inlineText: @Composable () -> Unit,
-                ) = inlineText()
-            }
+        val actions = HeldReplyLinks(compose.runOnUiThread { Thread.currentThread() })
         try {
             compose.runOnUiThread { model.open(testConfirmedChat()) }
             compose.setOkouContent {
@@ -246,7 +217,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
                     )
                 }
             }
-            compose.waitUntil("Options check to start", 5_000) { entered.isCompleted }
+            compose.waitUntil("Options check to start", 5_000) { actions.entered.isCompleted }
             onIdle { position.complete(null) }
             waitIdle { model.cachedReadingPosition(CHAT_PERSONAL) != null }
             desc(str(R.string.history_loading)).assertIsDisplayed()
@@ -254,10 +225,51 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
             onIdle { assertNull(bridge.followup) }
         } finally {
             position.complete(null)
-            release.countDown()
+            actions.release.countDown()
         }
         awaitLabel("Done.").assertIsDisplayed()
         waitIdle { bridge.followup == suggestion.prompt }
+    }
+
+    @Test
+    fun aLinkIntoFoldedWorkPreparesTheLongTargetBeforeRevealingIt() {
+        val body =
+            "Linked step\\n\\n" +
+                "Earlier work. ".repeat(1200) +
+                "\\n\\n[Guide](https://example.org/step)"
+        val step = testHistoryEvent(eventId(1), 1, payload = """{"content":"$body"}""")
+        val answer = testHistoryEvent(eventId(2), 2, payload = """{"content":"Short answer"}""")
+        val model = createIsolatedModel(IsolatedConversationService(listOf(step, answer)))
+        val target = ConversationFindTarget(step.id, "0")
+        val link = ConversationLinkPosition(destination = target)
+        val actions = HeldReplyLinks(compose.runOnUiThread { Thread.currentThread() })
+        try {
+            compose.runOnUiThread { model.open(testConfirmedChat()) }
+            compose.setOkouContent {
+                CompositionLocalProvider(
+                    LocalReplyMarkdownCache provides rememberReplyMarkdownCache(model),
+                ) {
+                    ConversationRoute(
+                        model,
+                        CHAT_PERSONAL,
+                        EmptyConversationThreadState,
+                        linkPosition = link,
+                        onLink = { _, _ -> },
+                        externalActions = actions,
+                    )
+                }
+            }
+            compose.waitUntil("linked step to start formatting", 5_000) {
+                actions.entered.isCompleted
+            }
+            desc(str(R.string.history_loading)).assertIsDisplayed()
+            text("Short answer").assertDoesNotExist()
+            onIdle { assertFalse(target.positioned) }
+        } finally {
+            actions.release.countDown()
+        }
+        waitIdle { target.positioned }
+        text("Linked step").assertIsDisplayed()
     }
 
     @Test
@@ -705,6 +717,35 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
 
     private fun promptPayload(text: String) =
         """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}"""
+
+    private class HeldReplyLinks(private val main: Thread) : ConversationExternalActions {
+        val entered = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        override val cacheKey: Any
+            get() = this
+
+        override fun classifyUrl(
+            destination: PlatformUrlCandidate,
+            context: ConversationActionContext,
+        ): ConversationActionBlock? {
+            check(Thread.currentThread() !== main) {
+                "Opening the reply parsed the link again on Main"
+            }
+            entered.complete(Unit)
+            check(release.await(5, TimeUnit.SECONDS))
+            return null
+        }
+
+        @Composable
+        override fun Card(
+            action: ConversationActionBlock.External,
+            messageBlock: String,
+            focusPrefix: String,
+            links: ConversationLinkActions?,
+            modifier: Modifier,
+            inlineText: @Composable () -> Unit,
+        ) = inlineText()
+    }
 
     private class IsolatedConversationService(
         initialEvents: List<HistoryEvent>,

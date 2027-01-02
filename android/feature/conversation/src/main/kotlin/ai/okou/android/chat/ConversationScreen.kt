@@ -605,7 +605,11 @@ fun ConversationRoute(
                         else -> timeline.firstOrNull { it is ConversationMessage }
                     }
                 val preparingReply =
-                    preparingOpeningReply(openingRow as? ConversationMessage, rendering)
+                    preparingOpeningReply(
+                        openingRow as? ConversationMessage,
+                        rendering,
+                        targetMessageId = targetMessageId.takeIf { jumpIndex >= 0 },
+                    )
                 val canPosition =
                     restored != null &&
                         !positioned &&

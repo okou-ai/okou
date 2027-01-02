@@ -353,11 +353,14 @@ class ReplyMarkdownCache(
     // Only the opening, row and follow-up effects on Main coordinate pending parses.
     private val pending = mutableMapOf<Key, Job>()
 
-    internal fun canPrepare(key: Key): Boolean {
+    internal fun canPrepare(key: Key, alongside: Key?): Boolean {
         if (!isCacheable(key, key.threadId)) return false
         val chars = key.estimatedSourceChars()
         // The Options check can start while the opening row waits for its reading position.
-        return chars <= maxSourceChars && (chars >= LargeReplyChars || key in pending)
+        if (chars < LargeReplyChars && key !in pending) return false
+        if (alongside == null) return chars <= maxSourceChars
+        // Preparing a folded target must not evict the answer needed to position the turn.
+        return maxEntries > 1 && chars + alongside.estimatedSourceChars() <= maxSourceChars
     }
 
     internal suspend fun load(
@@ -560,18 +563,35 @@ private fun List<HistoryBlock>.hasMarkdownTime() = any {
 internal fun preparingOpeningReply(
     entry: ConversationMessage?,
     rendering: ReplyRendering,
+    targetMessageId: String? = null,
 ): Boolean {
     val cache = LocalReplyMarkdownCache.current ?: return false
     if (entry == null || entry.message.role != HistoryRole.Assistant || entry.message.streaming)
         return false
-    val input = remember(entry, rendering) { rendering.key(entry.message, entry.work) }
+    val answer = remember(entry, rendering) { rendering.key(entry.message, entry.work) }
+    val preparingAnswer = cache.preparingLayout(answer, rendering)
+    if (targetMessageId == null || targetMessageId == entry.message.id) return preparingAnswer
+
+    // A jump unfolds the targeted step. Its body uses a separate layout from the answer's footer.
+    val step = entry.work.firstOrNull { it.id == targetMessageId } ?: return preparingAnswer
+    val target = remember(step, rendering) { rendering.key(step, emptyList()) }
+    val preparingStep = cache.preparingLayout(target, rendering, alongside = answer)
+    return preparingAnswer || preparingStep
+}
+
+@Composable
+private fun ReplyMarkdownCache.preparingLayout(
+    input: ReplyMarkdownCache.Key,
+    rendering: ReplyRendering,
+    alongside: ReplyMarkdownCache.Key? = null,
+): Boolean {
     var waiting by
-        remember(cache, input) {
-            mutableStateOf(cache.canPrepare(input) && cache.get(input) == null)
+        remember(this, input, alongside) {
+            mutableStateOf(canPrepare(input, alongside) && get(input) == null)
         }
     if (waiting) {
-        LaunchedEffect(cache, input) {
-            cache.load(input) { input.render(rendering.parser, rendering.actions) }
+        LaunchedEffect(this, input, alongside) {
+            load(input) { input.render(rendering.parser, rendering.actions) }
             waiting = false
         }
     }
