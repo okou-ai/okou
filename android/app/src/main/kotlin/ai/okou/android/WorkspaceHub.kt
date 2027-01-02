@@ -42,7 +42,8 @@ import ai.okou.android.remotedevices.ComputersFilterButton
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
 import ai.okou.android.remotedevices.activeCloudChatRowKey
-import ai.okou.android.remotedevices.computersCatalogSections
+import ai.okou.android.remotedevices.containsComputer
+import ai.okou.android.remotedevices.rememberComputersCatalogSections
 import ai.okou.android.remotedevices.rememberComputersCatalogState
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ChatSearchState
@@ -205,16 +206,16 @@ internal fun WorkspaceHubPane(
                     keyword,
                     searchState.hasPendingInput,
                 )
+            val sections =
+                rememberComputersCatalogSections(displayed, ComputersDirectoryScope.All, keyword)
             remember(
-                displayed.devices,
-                displayed.savedComputers,
-                displayed.recentAccess,
+                sections,
+                displayed.hasUsableDirectory,
                 displayed.directoryRefreshing,
                 displayed.directoryFailure,
                 displayed.presenceByHostId,
-                keyword,
             ) {
-                displayed.searchCatalog(keyword)
+                displayed.searchCatalog(sections)
             }
         } else null
     val recents = workspaceSearch?.recentlyOpened?.collectAsStateWithLifecycle()?.value
@@ -487,12 +488,7 @@ internal fun WorkspaceHubPane(
                 rowStillPresent = { id ->
                     val latest = computers?.uiState?.value
                     latest == null ||
-                        computersCatalogSections(
-                                state = latest,
-                                scope = computersScope,
-                                query = searchState.keyword,
-                            )
-                            ?.containsId(id) == true
+                        latest.containsComputer(id, computersScope, searchState.keyword)
                 },
                 workspaceReady = workspaceReady,
                 onClearQuery = clearQuery,
