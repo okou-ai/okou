@@ -356,7 +356,6 @@ class ReplyMarkdownCache(
     internal fun canPrepare(key: Key, alongside: Key?): Boolean {
         if (!isCacheable(key, key.threadId)) return false
         val chars = key.estimatedSourceChars()
-        // The Options check can start while the opening row waits for its reading position.
         if (chars < LargeReplyChars && key !in pending) return false
         if (alongside == null) return chars <= maxSourceChars
         // Preparing a folded target must not evict the answer needed to position the turn.
@@ -585,12 +584,11 @@ private fun ReplyMarkdownCache.preparingLayout(
     rendering: ReplyRendering,
     alongside: ReplyMarkdownCache.Key? = null,
 ): Boolean {
-    var waiting by
-        remember(this, input, alongside) {
-            mutableStateOf(canPrepare(input, alongside) && get(input) == null)
-        }
+    // An Options parse can start while the other body in this turn is being prepared.
+    if (!canPrepare(input, alongside)) return false
+    var waiting by remember(this, input) { mutableStateOf(get(input) == null) }
     if (waiting) {
-        LaunchedEffect(this, input, alongside) {
+        LaunchedEffect(this, input) {
             load(input) { input.render(rendering.parser, rendering.actions) }
             waiting = false
         }

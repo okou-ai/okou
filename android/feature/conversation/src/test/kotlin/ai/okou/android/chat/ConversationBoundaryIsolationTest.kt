@@ -273,6 +273,88 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
     }
 
     @Test
+    fun aFoldedJumpJoinsTheOptionsCheckThatStartedWhilePreparingTheAnswer() {
+        val step =
+            testHistoryEvent(
+                eventId(2),
+                2,
+                payload = """{"content":"Linked step\n\n[Guide](https://example.org/options)"}""",
+            )
+        val answerUrl = "https://example.org/answer"
+        val body = "[Answer]($answerUrl) " + "Long answer. ".repeat(1300) + "Done."
+        val answer = testHistoryEvent(eventId(3), 3, payload = """{"content":"$body"}""")
+        val events =
+            listOf(
+                testHistoryEvent(
+                    eventId(1),
+                    1,
+                    type = "input.prompt",
+                    payload = promptPayload("Question"),
+                ),
+                step,
+                answer,
+                testHistoryEvent(eventId(4), 4, type = "run.completed", payload = "null"),
+            )
+        val model = createIsolatedModel(IsolatedConversationService(events))
+        val target = ConversationFindTarget(step.id, "0")
+        val link = ConversationLinkPosition(destination = target)
+        val main = compose.runOnUiThread { Thread.currentThread() }
+        val stepLinks = HeldReplyLinks(main)
+        val answerLinks = HeldReplyLinks(main)
+        val actions =
+            object : ConversationExternalActions by stepLinks {
+                override fun classifyUrl(
+                    destination: PlatformUrlCandidate,
+                    context: ConversationActionContext,
+                ): ConversationActionBlock? {
+                    val links = if (destination.value == answerUrl) answerLinks else stepLinks
+                    return links.classifyUrl(destination, context)
+                }
+            }
+        val cache = ReplyMarkdownCache()
+        val rendering =
+            ReplyRendering(
+                context = ConversationActionContext(CHAT_PERSONAL),
+                interactiveLinks = true,
+                showCode = false,
+                artifactCards = false,
+                inlineImages = false,
+                timeFormat = null,
+                parser = null,
+                actions = actions,
+            )
+        val answerKey = rendering.key(testReply(body, id = answer.id), emptyList())
+        try {
+            compose.runOnUiThread { model.open(testConfirmedChat()) }
+            compose.setOkouContent {
+                CompositionLocalProvider(LocalReplyMarkdownCache provides cache) {
+                    ConversationRoute(
+                        model,
+                        CHAT_PERSONAL,
+                        EmptyConversationThreadState,
+                        linkPosition = link,
+                        onLink = { _, _ -> },
+                        onFollowup = {},
+                        externalActions = actions,
+                    )
+                }
+            }
+            compose.waitUntil("both reply bodies to start formatting", 5_000) {
+                answerLinks.entered.isCompleted && stepLinks.entered.isCompleted
+            }
+            answerLinks.release.countDown()
+            waitIdle("the long answer is ready") { cache.get(answerKey) != null }
+            desc(str(R.string.history_loading)).assertIsDisplayed()
+            onIdle { assertFalse(target.positioned) }
+        } finally {
+            answerLinks.release.countDown()
+            stepLinks.release.countDown()
+        }
+        waitIdle { target.positioned }
+        text("Linked step").assertIsDisplayed()
+    }
+
+    @Test
     fun aLinkedLongReplyPreparesBeforeTheSavedPositionArrives() {
         val position = CompletableDeferred<ConversationAnchor?>()
         val cache =
