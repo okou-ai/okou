@@ -113,14 +113,23 @@ final class VoiceDraftJourneyTests: XCTestCase {
     let service = VoiceComposerFixture()
     let session = try await mount(service)
     session.input.setMarkedText("拼", selectedRange: NSRange(location: 1, length: 0))
+    XCTAssertNotNil(session.input.markedTextRange)
     await session.voice.start()
     XCTAssertEqual(session.voice.phase, .idle)
     XCTAssertNotNil(session.voice.error)
+
     session.input.unmarkText()
-    try await eventually { session.draft.editor.readyForVoiceInput }
+    // unmarkText enqueues settlement on the main queue. Resume behind it even when
+    // UIKit keeps the main run loop busy past the native waiter's deadline.
+    await withCheckedContinuation { continuation in
+      DispatchQueue.main.async { continuation.resume() }
+    }
+    XCTAssertTrue(session.draft.editor.readyForVoiceInput, mentionInputStatus(session.input))
+
     await session.voice.start()
     XCTAssertEqual(session.voice.phase, .recording)
     await session.voice.discard()
+    XCTAssertEqual(session.voice.phase, .idle)
   }
 
   func testResumingAnInterruptedRecordingRestoresDurationAndOffersDiscard() async throws {
