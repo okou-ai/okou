@@ -741,14 +741,14 @@ fun ChatComposerField(
         }
     DisposableEffect(sendVisit) { onDispose { sendVisit.value = false } }
 
-    // Check visibility when starting a send. An accepted send keeps its original owner.
-    fun activeEditor() = model.takeIf {
-        sendVisit.value &&
-            attachmentPicker?.active != true &&
+    fun editorVisible() =
+        attachmentPicker?.active != true &&
             isCurrentDestination() &&
             !editorCovered() &&
             attachmentConfirmation == null
-    }
+
+    // Check visibility when starting a send. An accepted send keeps its original owner.
+    fun activeEditor() = model.takeIf { sendVisit.value && editorVisible() }
 
     if (conversationHost != null) {
         SideEffect {
@@ -927,21 +927,23 @@ fun ChatComposerField(
         onFollowupInserted = onFollowupInserted,
         focusOnOpen = focusOnOpen,
     )
+    // For You can still edit attachments while its send destination is being verified.
     val takePhoto =
-        rememberTakePhoto(
-            attachmentPicker,
-            model,
-            sendVisit,
-            draftKey,
-            target.key,
-            conversationSnackbar,
-        ) {
-            editingEnabled &&
-                !workspacePreparing &&
-                voiceInput?.busy != true &&
-                activeEditor() != null &&
-                sendContext.matchesDraft(model.uiState.value)
-        }
+        if (resumed && editingEnabled && !workspacePreparing) {
+            key(model, sendContext) {
+                rememberTakePhoto(
+                    attachmentPicker,
+                    model,
+                    draftKey,
+                    target.key,
+                    conversationSnackbar,
+                ) {
+                    voiceInput?.busy != true &&
+                        editorVisible() &&
+                        sendContext.matchesDraft(model.uiState.value)
+                }
+            }
+        } else null
     ComposerPendingEntryEffect(
         pendingEntry = pendingEntry,
         targetKey = target.key,

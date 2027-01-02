@@ -18,7 +18,6 @@ import androidx.activity.result.contract.ActivityResultContracts.TakePicture
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -36,13 +35,14 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private class PreparedPhoto(val captureId: String, val filename: String, val uri: Uri)
 
-private class CameraPreparation(val visit: State<Boolean>, val job: Job)
+private class CameraPreparation(val editor: CoroutineScope, val job: Job)
 
 class ChatCameraCapture
 internal constructor(
@@ -61,10 +61,10 @@ internal constructor(
     internal val preparing: Boolean
         get() = preparation != null
 
-    internal fun preparingFor(visit: State<Boolean>) = preparation?.visit === visit
+    internal fun preparingFor(editor: CoroutineScope) = preparation?.editor === editor
 
-    internal fun cancel(visit: State<Boolean>) {
-        if (preparingFor(visit)) {
+    internal fun cancel(editor: CoroutineScope) {
+        if (preparingFor(editor)) {
             preparation?.job?.cancel()
             preparation = null
         }
@@ -72,16 +72,15 @@ internal constructor(
 
     internal fun takePhoto(
         scope: CoroutineScope,
-        visit: State<Boolean>,
         model: ChatComposerModel,
         draftKey: String,
         targetKey: String,
         currentEditor: () -> Boolean,
         onUnavailable: () -> Unit,
     ) {
-        if (owner !== model || active) return
+        if (owner !== model || !scope.isActive || active) return
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            val request = CameraPreparation(visit, coroutineContext.job)
+            val request = CameraPreparation(scope, coroutineContext.job)
             preparation = request
             var unused: File? = null
             try {
@@ -92,8 +91,7 @@ internal constructor(
                 // The host's live destination check excludes an active picker. Release our
                 // reservation and transfer to the saved result in the same Main turn.
                 preparation = null
-                if (!visit.value || !model.isWorkspaceAuthorized() || !currentEditor())
-                    return@launch
+                if (!model.isWorkspaceAuthorized() || !currentEditor()) return@launch
                 if (photo == null) {
                     onUnavailable()
                     return@launch

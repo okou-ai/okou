@@ -74,57 +74,60 @@ internal class CameraPreparationTest : ActivityFileFixture() {
             }
         }
 
-    private fun withCamera(block: (ChatComposerModel) -> Unit) = withDraftComposer { model ->
-        val activity = compose.activity
-        shadowOf(activity.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)
-        val storage =
-            object : ContextWrapper(activity) {
-                override fun getCacheDir(): File {
-                    check(Looper.myLooper() != Looper.getMainLooper())
-                    return cacheOverride ?: super.getCacheDir()
-                }
+    private fun withCamera(sendAvailable: Boolean = true, block: (ChatComposerModel) -> Unit) =
+        withDraftComposer { model ->
+            val activity = compose.activity
+            shadowOf(activity.packageManager)
+                .setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)
+            val storage =
+                object : ContextWrapper(activity) {
+                    override fun getCacheDir(): File {
+                        check(Looper.myLooper() != Looper.getMainLooper())
+                        return cacheOverride ?: super.getCacheDir()
+                    }
 
-                // Hold the authority lookup with a real file already on disk.
-                override fun getPackageName(): String {
-                    if (holdProvider && Looper.myLooper() != Looper.getMainLooper()) {
-                        providerEntered.countDown()
-                        check(release.await(10, TimeUnit.SECONDS))
-                    }
-                    return super.getPackageName()
-                }
-            }
-        compose.runOnUiThread { model.open(target) }
-        compose.setOkouContent {
-            CompositionLocalProvider(
-                LocalActivityResultRegistryOwner provides registry,
-                LocalContext provides storage,
-            ) {
-                val capture = rememberChatCameraCapture(model.workspaceStorageKey, model, clear)
-                CompositionLocalProvider(LocalContext provides activity) {
-                    val picker = rememberChatAttachmentPicker(model, capture)
-                    val snackbar = remember { SnackbarHostState() }
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                        SnackbarHost(snackbar, Modifier.align(Alignment.TopCenter))
-                        ChatComposerField(
-                            model,
-                            target,
-                            attachmentPicker = picker,
-                            isCurrentDestination = { visible && !picker.active },
-                            conversationSnackbar = snackbar,
-                            pendingEntry = entry,
-                            onPendingEntryHandled = { entry = null },
-                        )
+                    // Hold the authority lookup with a real file already on disk.
+                    override fun getPackageName(): String {
+                        if (holdProvider && Looper.myLooper() != Looper.getMainLooper()) {
+                            providerEntered.countDown()
+                            check(release.await(10, TimeUnit.SECONDS))
+                        }
+                        return super.getPackageName()
                     }
                 }
+            compose.runOnUiThread { model.open(target) }
+            compose.setOkouContent {
+                CompositionLocalProvider(
+                    LocalActivityResultRegistryOwner provides registry,
+                    LocalContext provides storage,
+                ) {
+                    val capture = rememberChatCameraCapture(model.workspaceStorageKey, model, clear)
+                    CompositionLocalProvider(LocalContext provides activity) {
+                        val picker = rememberChatAttachmentPicker(model, capture)
+                        val snackbar = remember { SnackbarHostState() }
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                            SnackbarHost(snackbar, Modifier.align(Alignment.TopCenter))
+                            ChatComposerField(
+                                model,
+                                target,
+                                attachmentPicker = picker,
+                                sendAvailable = sendAvailable,
+                                isCurrentDestination = { visible && !picker.active },
+                                conversationSnackbar = snackbar,
+                                pendingEntry = entry,
+                                onPendingEntryHandled = { entry = null },
+                            )
+                        }
+                    }
+                }
+            }
+            try {
+                waitMainIdle { model.uiState.value.journal != null }
+                block(model)
+            } finally {
+                release.countDown()
             }
         }
-        try {
-            waitMainIdle { model.uiState.value.journal != null }
-            block(model)
-        } finally {
-            release.countDown()
-        }
-    }
 
     @Test
     fun backReleasesThePickerBeforeSlowStorageFinishesAndKeepsTheNextRequest() =
@@ -204,6 +207,21 @@ internal class CameraPreparationTest : ActivityFileFixture() {
         assertTrue(registry.launches.isEmpty())
         add.assertIsEnabled()
     }
+
+    @Test
+    fun anEditableDraftCanTakeAPhotoWhileSendIsUnavailable() =
+        withCamera(sendAvailable = false) {
+            editor.performClick().performTextInput("Keep draft")
+            clickThrough(add, camera)
+            waitMainIdle { registry.launches.isNotEmpty() }
+            val request = registry.launches.single().first
+            onIdle { assertTrue(registry.dispatchResult(request, Activity.RESULT_CANCELED, null)) }
+            waitMainIdle { captures.isEmpty() }
+            editor.assertTextContains("Keep draft")
+            add.assertIsEnabled()
+            desc(draftContext.getString(ai.okou.android.core.ui.R.string.composer_send))
+                .assertIsNotEnabled()
+        }
 
     @Test
     fun failedFileCreationLeavesTheDraftUsable() = withCamera {

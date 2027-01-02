@@ -245,7 +245,6 @@ internal fun ComposerFocusEffects(
 internal fun rememberTakePhoto(
     picker: ChatAttachmentPicker?,
     model: ChatComposerModel,
-    visit: State<Boolean>,
     draftKey: String,
     targetKey: String,
     snackbar: SnackbarHostState?,
@@ -255,17 +254,17 @@ internal fun rememberTakePhoto(
     val scope = rememberCoroutineScope()
     val unavailable = stringResource(R.string.chat_attachment_camera_unavailable)
     val current by rememberUpdatedState(currentEditor)
-    LifecycleResumeEffect(camera, visit) {
-        onPauseOrDispose { camera.cancel(visit) }
+    LifecycleResumeEffect(camera, scope) {
+        onPauseOrDispose { camera.cancel(scope) }
     }
-    LiveDestinationBackHandler(camera.preparingFor(visit)) { camera.cancel(visit) }
+    LiveDestinationBackHandler(camera.preparingFor(scope)) { camera.cancel(scope) }
     fun fail() {
         if (snackbar != null) scope.launch { snackbar.showFeedbackFailure(unavailable) }
     }
     return {
-        if (visit.value && !picker.active) {
+        if (!picker.active) {
             if (camera.available) {
-                camera.takePhoto(scope, visit, model, draftKey, targetKey, { current() }, ::fail)
+                camera.takePhoto(scope, model, draftKey, targetKey, { current() }, ::fail)
             } else fail()
         }
     }
