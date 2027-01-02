@@ -97,25 +97,7 @@ internal abstract class DefaultModelSettingsTestFixture {
         )
 }
 
-internal class DefaultModelSaveEligibilityTest : DefaultModelSettingsTestFixture() {
-    private enum class Rejection {
-        BeforeRefresh,
-        AfterRefresh,
-        AfterEviction,
-    }
-
-    private val claude = DefaultModelPreferenceUpdate(CLAUDE, null)
-    private val fastUltra =
-        DefaultModelPreferenceUpdate(
-            GPT,
-            ModelServiceTier.PRIORITY,
-            ModelSettingsPatch(GPT, Effort.ULTRA),
-        )
-
-    @Test fun removedModelStopsRetrying() = checkExcluded { onlyAuto = true }
-
-    @Test fun restrictedModelStopsRetrying() = checkExcluded { planRestricted = true }
-
+internal class DefaultModelTokenTest : DefaultModelSettingsTestFixture() {
     @Test
     fun removalDuringTokenLookupWithdrawsTheUnsentChoice() =
         checkTokenWait(renew = false, remove = true)
@@ -126,21 +108,25 @@ internal class DefaultModelSaveEligibilityTest : DefaultModelSettingsTestFixture
 
     @Test fun renewalStillSendsAReconnectableChoice() = checkTokenWait(renew = true, remove = false)
 
-    private fun checkTokenWait(renew: Boolean, remove: Boolean) {
+    private class GatedTokens : WorkspaceTokenProvider {
         val held = SuspendGate()
         val holdLookup = AtomicBoolean(false)
-        val tokens =
-            object : WorkspaceTokenProvider {
-                override suspend fun token(): String {
-                    if (holdLookup.getAndSet(false)) held.hold()
-                    return "fixture-token"
-                }
+        @Volatile private var current = "fixture-token"
 
-                override suspend fun renew(rejectedToken: String): String {
-                    held.hold()
-                    return "renewed-token"
-                }
-            }
+        override suspend fun token(): String {
+            if (holdLookup.getAndSet(false)) held.hold()
+            return current
+        }
+
+        override suspend fun renew(rejectedToken: String): String {
+            held.hold()
+            current = "renewed-token"
+            return current
+        }
+    }
+
+    private fun checkTokenWait(renew: Boolean, remove: Boolean) {
+        val tokens = GatedTokens()
         val fixture = DefaultModelApiFixture(MockApiCommands())
         val attempts = CopyOnWriteArrayList<JsonElement>()
         fixture.commands.interceptCommandPath(PREF_PATH, "PUT") {
@@ -152,10 +138,10 @@ internal class DefaultModelSaveEligibilityTest : DefaultModelSettingsTestFixture
         runSettingsApiTest({ fixture.commands.commandResponse(it) }, tokens = tokens) { api ->
             val m = model(api)
             val _ = m.openWithModels()
-            completeOnExit(held.release) {
-                holdLookup.set(!renew)
+            completeOnExit(tokens.held.release) {
+                tokens.holdLookup.set(!renew)
                 m.select(CLAUDE)
-                held.started.await()
+                tokens.held.started.await()
                 fixture.onlyAuto = remove
                 fixture.reconnectRequired = !remove
                 m.invalidateRealtime(true)
@@ -179,6 +165,121 @@ internal class DefaultModelSaveEligibilityTest : DefaultModelSettingsTestFixture
             assertNull(saved.saveFeedback)
         }
     }
+
+    @Test
+    fun restrictionDuringBackoffRetiresTheRenewedSaveEvenIfTheModelReturns() =
+        checkRenewedRetry(restrict = true)
+
+    @Test
+    fun renewedSaveKeepsItsRetryDeadlineAndDoesNotRestoreTheDroppedEffort() =
+        checkRenewedRetry(restrict = false)
+
+    private fun checkRenewedRetry(restrict: Boolean) {
+        val tokens = GatedTokens()
+        val fixture = DefaultModelApiFixture(MockApiCommands())
+        val attempts = CopyOnWriteArrayList<JsonObject>()
+        fixture.commands.interceptCommandPath(PREF_PATH, "PUT") {
+            attempts += it.jsonBody()
+            when (attempts.size) {
+                1 -> "{}".toJsonResponse(401).setHeader(SESSION_TOKEN_EXPIRED_HEADER, "1")
+                2 -> "{}".toJsonResponse(429).setHeader("Retry-After", "9")
+                else -> null
+            }
+        }
+        runSettingsApiTest({ fixture.commands.commandResponse(it) }, tokens = tokens) { api ->
+            // Keep catalog I/O outside the virtual retry window.
+            fixture.gptUltraAvailable = true
+            val initial = api.service.userModels()
+            fixture.gptUltraAvailable = false
+            val reduced = api.service.userModels()
+            val restricted =
+                if (restrict) {
+                    fixture.planRestricted = true
+                    api.service.userModels()
+                } else null
+            var catalog = initial
+            val limited = gate()
+            val m =
+                model(api, service = api.service.onModels { catalog }) {
+                    assertEquals(429, (it as ApiFailure.Http).status)
+                    limited.complete(Unit)
+                }
+            val _ = m.openWithModels()
+            completeOnExit(tokens.held.release) {
+                m.effort(Effort.ULTRA)
+                m.fast(true)
+                tokens.held.started.await()
+                catalog = reduced
+                runStep { m.invalidateRealtime(true) }
+            }
+            limited.await()
+            val fast = jsonObj("selectedModel" to jp(GPT), "serviceTier" to jp("priority"))
+            val patch = jsonObj("model" to jp(GPT), "effort" to jp("ultra"))
+            val original = JsonObject(fast + ("modelSettingsPatch" to patch))
+            assertEquals(listOf(original, fast), attempts)
+            assertEquals(DefaultModelPreferenceUpdate(GPT, ModelServiceTier.PRIORITY), m.ui.pending)
+            advanceAndRun(1_000)
+            if (restricted != null) {
+                catalog = restricted
+                runStep { m.invalidateRealtime(true) }
+                assertNull(m.ui.pending)
+                assertEquals(Notice.SaveRolledBack, m.ui.saveFeedback?.value)
+            }
+            catalog = initial
+            runStep { m.invalidateRealtime(true) }
+            if (restricted != null) {
+                advanceAndRun(17_000)
+                assertEquals(listOf(original, fast), attempts)
+                assertFalse(m.ui.fast)
+                assertNull(m.ui.pending)
+            } else {
+                advanceAndRun(7_999)
+                assertEquals(listOf(original, fast), attempts)
+                advanceAndRun(1)
+                val saved = m.awaitSettled()
+                assertEquals(9_000L, currentTime)
+                assertEquals(listOf(original, fast, fast), attempts)
+                assertTrue(saved.fast)
+                assertNull(saved.saveFeedback)
+            }
+        }
+    }
+}
+
+internal class DefaultModelSaveEligibilityTest : DefaultModelSettingsTestFixture() {
+    private enum class Rejection {
+        BeforeRefresh,
+        AfterRefresh,
+        AfterEviction,
+    }
+
+    private val claude = DefaultModelPreferenceUpdate(CLAUDE, null)
+    private val fastUltra =
+        DefaultModelPreferenceUpdate(
+            GPT,
+            ModelServiceTier.PRIORITY,
+            ModelSettingsPatch(GPT, Effort.ULTRA),
+        )
+
+    @Test
+    fun missingAndRestrictedChoicesCannotReplaceTheDefaultButAutoCan() =
+        withDefaultModel { api, fixture ->
+            fixture.planRestricted = true
+            val m = model(api)
+            val _ = m.openWithModels()
+            m.select("missing-model")
+            assertNull(m.ui.pending)
+            m.select(CLAUDE)
+            assertNull(m.ui.pending)
+            assertEquals(GPT, m.ui.selectedModel)
+            m.select(null)
+            assertEquals("auto", m.awaitSettled().selectedModel)
+            assertEquals(JsonNull, fixture.writes.single()["selectedModel"])
+        }
+
+    @Test fun removedModelStopsRetrying() = checkExcluded { onlyAuto = true }
+
+    @Test fun restrictedModelStopsRetrying() = checkExcluded { planRestricted = true }
 
     @Test
     fun restrictionDuringTheRequestStopsRetriesOnceTheRejectionArrives() =
