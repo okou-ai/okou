@@ -15,9 +15,12 @@ one thread for the workspace ordered by updated time descending. Antigravity
 requires a client-side cwd filter and comparison of updatedAt across pages.
 Claude uses --continue and Pi uses SessionManager.continueRecent.
 
-Grok retains one primary transcript per Home. After a successful turn, the Guest
-checks the native ID and workspace, then atomically publishes the conversation
-from the first indexed user prompt. The Run-local login, hooks, summary and
+Grok retains one primary transcript per Home. After a successful Run, the Guest
+checks the native ID, workspace and conversation before atomic publication.
+The indexed prompt count must equal the previous count plus all completed
+prompts in this Run, including follow-ups. If Grok delivers a reply but fails
+to save the turn, the Guest clears the stale transcript so the next automatic
+continuation uses thread recovery. The Run-local login, hooks, summary and
 system context stay in the disposable CLI home. On continuation the Guest uses
 the current Run's prompt-free session to supply the new prefix and summary,
 resumes the saved UUID and verifies the model and ID before sending the prompt.

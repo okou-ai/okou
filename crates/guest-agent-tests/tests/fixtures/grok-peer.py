@@ -33,9 +33,10 @@ def text(index, value):
     update(index, "agent_message_chunk", content={"type": "text", "text": value})
 
 
-def complete(request):
-    with (sessions / session / "chat_history.jsonl").open("a") as history:
-        print(json.dumps({"type": "assistant", "content": "finished"}), file=history)
+def complete(request, *, saved=True):
+    if saved:
+        with (sessions / session / "chat_history.jsonl").open("a") as history:
+            print(json.dumps({"type": "assistant", "content": "finished"}), file=history)
     send(id=request, result={"stopReason": "end_turn", "_meta": {"modelId": "grok-4.7"}})
 
 
@@ -110,6 +111,14 @@ for line in sys.stdin:
     elif method == "session/prompt":
         (home / "prompted").touch()
         assert params["sessionId"] == session
+        if mode == "unsaved" or (mode == "unsaved-steer" and first is not None):
+            # Grok can complete a resumed prompt even when every history write fails.
+            if first is not None:
+                text(1, "First")
+                complete(first)
+            text(2, "new reply")
+            complete(msg["id"], saved=False)
+            continue
         with (sessions / session / "chat_history.jsonl").open("a") as history:
             print(json.dumps({"type": "user", "prompt_index": 0, "content": params["prompt"]}), file=history)
         if first is not None:
@@ -129,7 +138,7 @@ for line in sys.stdin:
         if mode in ("missing", "corrupt", "explicit"):
             text(2, "new reply")
             complete(first)
-        elif mode in ("steer", "cancel", "cancel-steer"):
+        elif mode in ("steer", "unsaved-steer", "cancel", "cancel-steer"):
             (home / "ready").touch()
         elif mode == "eof":
             sys.exit(0)

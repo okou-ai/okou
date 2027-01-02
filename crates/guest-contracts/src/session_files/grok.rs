@@ -34,7 +34,7 @@ fn header(input: &mut impl BufRead) -> io::Result<String> {
     Ok(header.session_id)
 }
 
-pub(super) fn validate(mut input: impl BufRead, expected: Option<&str>) -> io::Result<()> {
+pub(super) fn validate(mut input: impl BufRead, expected: Option<&str>) -> io::Result<usize> {
     let id = header(&mut input)?;
     if expected.is_some_and(|expected| id != expected) {
         return Err(invalid());
@@ -44,8 +44,8 @@ pub(super) fn validate(mut input: impl BufRead, expected: Option<&str>) -> io::R
 
 // The pinned CLI marks real prompts with prompt_index. It can restart the
 // index on resume. Never infer turn boundaries from an index value or text.
-fn conversation(input: &mut impl BufRead) -> io::Result<()> {
-    let mut started = false;
+fn conversation(input: &mut impl BufRead) -> io::Result<usize> {
+    let mut prompts = 0;
     let mut complete = false;
     let mut pending = BTreeSet::new();
     while !input.fill_buf()?.is_empty() {
@@ -65,13 +65,16 @@ fn conversation(input: &mut impl BufRead) -> io::Result<()> {
         let kind = record.get("type").and_then(Field::text);
         complete = match (kind, content) {
             (Some("user"), Some(Field::Kind(ValueType::Array))) => {
-                if !started && !matches!(record.get("prompt_index"), Some(Field::Number(_))) {
+                if matches!(record.get("prompt_index"), Some(Field::Number(_))) {
+                    prompts += 1;
+                } else if prompts == 0 {
                     return Err(invalid());
                 }
-                started = true;
                 false
             }
-            (Some("assistant"), Some(Field::StringLen(len))) if started && pending.is_empty() => {
+            (Some("assistant"), Some(Field::StringLen(len)))
+                if prompts > 0 && pending.is_empty() =>
+            {
                 if !matches!(
                     record.get("model_id"),
                     None | Some(Field::Kind(ValueType::String))
@@ -103,7 +106,7 @@ fn conversation(input: &mut impl BufRead) -> io::Result<()> {
             _ => return Err(invalid()),
         };
     }
-    complete.then_some(()).ok_or_else(invalid)
+    complete.then_some(prompts).ok_or_else(invalid)
 }
 
 /// Forget only the managed transcript, leaving the instructions and other Grok files alone.
@@ -121,22 +124,36 @@ pub fn clear(home: &Path) -> io::Result<bool> {
     }
 }
 
-/// Open the pinned, validated history at its first prompt, excluding the identity header.
-pub fn open(home: &Path) -> io::Result<(String, File)> {
+/// A validated Grok conversation ready to stage for resume.
+pub struct History {
+    /// The observed native session UUID.
+    pub id: String,
+    /// Open at the first prompt, excluding the identity header.
+    pub file: File,
+    /// Number of indexed prompts, including repeated indexes after resume.
+    pub prompts: usize,
+}
+
+/// Open the pinned, validated history from Home.
+pub fn open(home: &Path) -> io::Result<History> {
     let root = Dir::open_absolute(home)?;
     let parent = root.open_child_dir(".grok".as_ref())?;
     let source = SourceFile::open(&parent, TRANSCRIPT.as_ref(), root.identity()?)?;
     let mut input = BufReader::new(source.file);
     let id = header(&mut input)?;
     let start = input.stream_position()?;
-    conversation(&mut input)?;
+    let prompts = conversation(&mut input)?;
     input.seek(SeekFrom::Start(start))?;
-    Ok((id, input.into_inner()))
+    Ok(History {
+        id,
+        file: input.into_inner(),
+        prompts,
+    })
 }
 
 /// Publish only the conversation after Grok has closed the observed session.
 /// The system message, workspace context and startup reminders belong to the old Run.
-pub fn publish(home: &Path, id: &str, history: File) -> io::Result<()> {
+pub fn publish(home: &Path, id: &str, history: File, expected_prompts: usize) -> io::Result<()> {
     let mut input = BufReader::new(history);
     let system = read_record(&mut input, &["type"])?;
     if system.get("type").and_then(Field::text) != Some("system") {
@@ -166,6 +183,10 @@ pub fn publish(home: &Path, id: &str, history: File) -> io::Result<()> {
         file.write_all(b"\n")?;
         io::copy(&mut input, file)?;
         file.rewind()?;
-        validate(BufReader::new(file), Some(id))
+        // Grok can report end_turn even if it persisted none of the new turn.
+        if validate(BufReader::new(file), Some(id))? != expected_prompts {
+            return Err(invalid());
+        }
+        Ok(())
     })
 }

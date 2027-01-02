@@ -344,11 +344,11 @@ fn session_archive_round_trips_all_clis_from_ext4_into_fresh_homes() {
             SessionSource::Codex(id) if id == CODEX_ZST_ID => assert!(entry_path.len() > 100),
             SessionSource::Pi { .. } => assert!(entry_path.len() > 100),
             SessionSource::Grok(id) => {
-                let (actual, mut conversation) =
-                    guest_contracts::session_files::grok::open(home.path()).unwrap();
-                assert_eq!(&actual, id);
+                let mut history = guest_contracts::session_files::grok::open(home.path()).unwrap();
+                assert_eq!(&history.id, id);
+                assert_eq!(history.prompts, 1);
                 let mut text = String::new();
-                conversation.read_to_string(&mut text).unwrap();
+                history.file.read_to_string(&mut text).unwrap();
                 assert!(text.contains("hello grok"));
                 assert!(!home.path().join(".grok/auth.json").exists());
             }

@@ -34,7 +34,9 @@ async fn grok_projects_native_events_once_and_reconciles_previews() -> TestResul
 
 #[tokio::test]
 async fn grok_recovers_automatic_misses_and_requires_the_selected_identity() -> TestResult {
-    for mode in ["missing", "corrupt", "explicit", "mismatch", "wrong-id"] {
+    for mode in [
+        "missing", "corrupt", "explicit", "mismatch", "wrong-id", "unsaved",
+    ] {
         exercise(mode).await?;
     }
     Ok(())
@@ -42,7 +44,7 @@ async fn grok_recovers_automatic_misses_and_requires_the_selected_identity() -> 
 
 #[tokio::test]
 async fn grok_queues_follow_ups_and_delivers_cancellation() -> TestResult {
-    for mode in ["steer", "cancel", "cancel-steer"] {
+    for mode in ["steer", "unsaved-steer", "cancel", "cancel-steer"] {
         exercise(mode).await?;
     }
     Ok(())
@@ -90,7 +92,13 @@ async fn exercise(mode: &str) -> TestResult {
             prompt: "Hello".into(),
             continue_session: matches!(
                 mode,
-                "missing" | "corrupt" | "wrong-id" | "retry" | "cancel" | "cancel-steer"
+                "missing"
+                    | "corrupt"
+                    | "wrong-id"
+                    | "retry"
+                    | "cancel"
+                    | "cancel-steer"
+                    | "unsaved"
             ),
             append_system_prompt: "current run".into(),
             disallowed_tools: if mode == "denied" {
@@ -143,7 +151,7 @@ async fn exercise(mode: &str) -> TestResult {
         Instant::now(),
     );
     let control = async {
-        if matches!(mode, "steer" | "cancel" | "cancel-steer") {
+        if matches!(mode, "steer" | "unsaved-steer" | "cancel" | "cancel-steer") {
             common::wait_for_path(&grok.join("ready"), Duration::from_secs(5)).await?;
             if mode == "cancel" {
                 token.cancel();
@@ -207,6 +215,13 @@ async fn exercise(mode: &str) -> TestResult {
         return Ok(());
     }
     assert_eq!(events.iter().filter(|e| e["type"] == "result").count(), 1);
+    if matches!(mode, "unsaved" | "unsaved-steer") {
+        assert_eq!(result.exit_code, 0);
+        assert_eq!(events[0]["session_id"] == PREVIOUS, mode == "unsaved");
+        assert_eq!(events.last().unwrap()["result"], "new reply");
+        assert!(!transcript.try_exists()?);
+        return Ok(());
+    }
     let content = |i: usize| &events[i]["message"]["content"][0];
     if matches!(
         mode,

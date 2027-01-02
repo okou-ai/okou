@@ -50,8 +50,7 @@ fn summary(session: &Dir, id: &str) -> io::Result<Value> {
 
 pub(super) struct Previous {
     sessions: PathBuf,
-    id: String,
-    history: File,
+    history: grok::History,
 }
 
 pub(super) async fn load(runtime: &CliRuntimeConfig<'_>) -> Result<Option<Previous>, AgentError> {
@@ -64,9 +63,8 @@ pub(super) async fn load(runtime: &CliRuntimeConfig<'_>) -> Result<Option<Previo
         .await
         .map_err(|_| AgentError::Execution("Grok session lookup failed".into()))?;
     match source {
-        Ok((id, history)) if explicit.is_empty() || id == explicit => Ok(Some(Previous {
+        Ok(history) if explicit.is_empty() || history.id == explicit => Ok(Some(Previous {
             sessions: sessions(runtime),
-            id,
             history,
         })),
         Ok(_) => Err(AgentError::Execution(
@@ -85,32 +83,42 @@ pub(super) async fn load(runtime: &CliRuntimeConfig<'_>) -> Result<Option<Previo
 }
 
 impl Previous {
-    pub(super) async fn stage(self, fresh: &str) -> io::Result<String> {
+    pub(super) async fn stage(self, fresh: &str) -> io::Result<(String, usize)> {
+        let grok::History { id, file, prompts } = self.history;
         let sessions = Dir::open_absolute(&self.sessions)?;
         let template = sessions.open_child_dir(fresh.as_ref())?;
         let mut summary = summary(&template, fresh)?;
-        *summary.pointer_mut("/info/id").ok_or_else(invalid)? = Value::String(self.id.clone());
-        let selected = sessions.create_child_dir(self.id.as_ref())?;
+        *summary.pointer_mut("/info/id").ok_or_else(invalid)? = Value::String(id.clone());
+        let selected = sessions.create_child_dir(id.as_ref())?;
         let mut output = selected.create_child_file(HISTORY.as_ref())?;
         let mut prefix = native_file(&template, HISTORY)?;
         io::copy(&mut prefix, &mut output)?;
         let mut output = tokio::fs::File::from_std(output);
-        let mut history = tokio::fs::File::from_std(self.history);
+        let mut history = tokio::fs::File::from_std(file);
         tokio::io::copy(&mut history, &mut output).await?;
         tokio::io::AsyncWriteExt::flush(&mut output).await?;
         serde_json::to_writer(selected.create_child_file(SUMMARY.as_ref())?, &summary)?;
-        Ok(self.id)
+        Ok((id, prompts))
     }
 }
 
-pub(super) async fn save(runtime: &CliRuntimeConfig<'_>, id: String) -> Result<(), AgentError> {
+pub(super) async fn save(
+    runtime: &CliRuntimeConfig<'_>,
+    id: String,
+    expected_prompts: usize,
+) -> Result<(), AgentError> {
     let home = PathBuf::from(runtime.home_dir.as_ref());
     let path = sessions(runtime).join(&id);
     tokio::task::spawn_blocking(move || {
         let publish = || {
             let session = Dir::open_absolute(&path)?;
             summary(&session, &id)?;
-            grok::publish(&home, &id, native_file(&session, HISTORY)?)
+            grok::publish(
+                &home,
+                &id,
+                native_file(&session, HISTORY)?,
+                expected_prompts,
+            )
         };
         if let Err(error) = publish() {
             // The reply has already been delivered. Never leave an older
