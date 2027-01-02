@@ -98,8 +98,8 @@ internal abstract class SettingsModelTestFixture {
         onSessionFailure: (Exception) -> Unit = { throw it },
         realtimeInvalidations: Flow<WorkspaceSettingsRealtimeInvalidation> = emptyFlow(),
         monotonicMillis: () -> Long = { testScheduler.currentTime },
-        nowMillis: () -> Long = System::currentTimeMillis,
         workspaceFeatureSwitches: WorkspaceFeatureSwitches? = null,
+        nowMillis: () -> Long = System::currentTimeMillis,
     ): WorkspaceSettingsModel {
         val factory = viewModelFactory {
             initializer {
