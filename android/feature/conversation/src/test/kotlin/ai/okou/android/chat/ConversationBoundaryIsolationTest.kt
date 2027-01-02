@@ -186,7 +186,8 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
             service.rowsRead = { _, _ -> throw httpError(400) }
             anchor = SearchMessageAnchor(2, null)
         }
-        awaitLabel(str(R.string.conversation_find_unavailable)).assertIsDisplayed()
+        awaitLabel(str(R.string.history_failed)).assertIsDisplayed()
+        text(str(R.string.conversation_find_unavailable)).assertDoesNotExist()
         text("Earlier message").assertIsDisplayed()
 
         val reply = testHistoryEvent(eventId(2), 2, payload = """{"content":"Matched reply"}""")
@@ -198,6 +199,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
         text(str(UiR.string.recovery_retry)).performClick()
         waitIdle { found }
         text("Matched reply").assertIsDisplayed()
+        text(str(R.string.history_failed)).assertDoesNotExist()
         text(str(R.string.conversation_find_unavailable)).assertDoesNotExist()
     }
 

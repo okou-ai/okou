@@ -129,16 +129,12 @@ internal fun rememberConversationOpening(
         if (
             phase == OpenPhase.Retry && threadId != null && feedback != null && findTarget == null
         ) {
-            val message =
-                if (target is OpenTarget.Search && transcript != null)
-                    R.string.conversation_find_unavailable
-                else R.string.history_failed
             var notice by remember { mutableStateOf<Any?>(Any()) }
             notice?.let { shown ->
                 PaneFeedbackRetry(
                     feedback,
                     shown,
-                    stringResource(message),
+                    stringResource(R.string.history_failed),
                     retry = {
                         // The next read can fail before Compose draws a loading frame.
                         notice = Any()
