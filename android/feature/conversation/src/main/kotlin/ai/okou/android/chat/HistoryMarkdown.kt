@@ -398,7 +398,7 @@ class ReplyMarkdownCache(
         }
 
         @Composable
-        fun start(rendering: ReplyRendering) {
+        fun ParseEffect(rendering: ReplyRendering) {
             if (prepare && waiting) {
                 LaunchedEffect(this@ReplyMarkdownCache, input) {
                     load(input) { input.render(rendering.parser, rendering.actions) }
@@ -634,7 +634,7 @@ internal class OpeningReply(
     private var step: ReplyMarkdownCache.OpeningBody? = null,
 ) {
     @Composable
-    fun prepare(rendering: ReplyRendering) {
+    fun PreparationEffect(rendering: ReplyRendering) {
         DisposableEffect(this) {
             answer?.retain()
             step?.retain()
@@ -643,8 +643,8 @@ internal class OpeningReply(
                 step?.release()
             }
         }
-        answer?.start(rendering)
-        step?.start(rendering)
+        answer?.ParseEffect(rendering)
+        step?.ParseEffect(rendering)
     }
 
     val waiting
@@ -703,7 +703,7 @@ internal fun rememberOpeningReply(
                 }
             }
     if (opening === OpeningReply.Immediate) return opening
-    opening.prepare(rendering)
+    opening.PreparationEffect(rendering)
     return opening.takeIf { displayed != null || !it.waiting }
 }
 
