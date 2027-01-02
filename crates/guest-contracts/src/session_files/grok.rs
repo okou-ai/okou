@@ -21,9 +21,11 @@ pub(super) fn relative_path() -> PathBuf {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Header {
     session_id: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    partial: bool,
 }
 
-fn header(input: &mut impl BufRead) -> io::Result<String> {
+fn header(input: &mut impl BufRead) -> io::Result<Header> {
     let mut line = Vec::new();
     input.take(128).read_until(b'\n', &mut line)?;
     let header: Header = serde_json::from_slice(line.strip_suffix(b"\n").ok_or_else(invalid)?)
@@ -31,20 +33,31 @@ fn header(input: &mut impl BufRead) -> io::Result<String> {
     if !is_canonical_session_uuid(&header.session_id) {
         return Err(invalid());
     }
-    Ok(header.session_id)
+    Ok(header)
+}
+
+/// Write the managed identity line. Only a shortened backup needs Thread recovery.
+pub fn write_header(out: &mut impl Write, id: &str, partial: bool) -> io::Result<()> {
+    let header = Header {
+        session_id: id.into(),
+        partial,
+    };
+    serde_json::to_writer(&mut *out, &header)?;
+    out.write_all(b"\n")
 }
 
 pub(super) fn validate(mut input: impl BufRead, expected: Option<&str>) -> io::Result<()> {
-    let id = header(&mut input)?;
-    if expected.is_some_and(|expected| id != expected) {
+    let header = header(&mut input)?;
+    if expected.is_some_and(|expected| header.session_id != expected) {
         return Err(invalid());
     }
-    conversation(&mut input)
+    conversation(&mut input, header.partial)
 }
 
 // The first indexed user prompt separates the conversation from Run-local context.
-fn conversation(input: &mut impl BufRead) -> io::Result<()> {
+fn conversation(input: &mut impl BufRead, partial: bool) -> io::Result<()> {
     let mut started = false;
+    let mut answered = false;
     let mut pending = BTreeSet::new();
     while !input.fill_buf()?.is_empty() {
         let mut record = read_record(
@@ -67,6 +80,7 @@ fn conversation(input: &mut impl BufRead) -> io::Result<()> {
                     return Err(invalid());
                 }
                 started = true;
+                answered = false;
             }
             (Some("assistant"), Some(Field::StringLen(len))) if started && pending.is_empty() => {
                 if !matches!(
@@ -84,6 +98,7 @@ fn conversation(input: &mut impl BufRead) -> io::Result<()> {
                 if pending.is_empty() && len == 0 {
                     return Err(invalid());
                 }
+                answered = pending.is_empty();
             }
             // The saved format keeps image blocks alongside the string result.
             (Some("tool_result"), Some(Field::StringLen(_))) => {
@@ -98,9 +113,45 @@ fn conversation(input: &mut impl BufRead) -> io::Result<()> {
             _ => return Err(invalid()),
         }
     }
-    (started && pending.is_empty())
+    (started && pending.is_empty() && (!partial || answered))
         .then_some(())
         .ok_or_else(invalid)
+}
+
+/// Locate the longest suffix of whole turns within `budget` conversation bytes
+/// in a validated transcript. The input must be positioned at the header.
+/// A prompt queued before the answer belongs to the same exchange, even if
+/// its index repeats or it appears between a tool call and the result.
+pub fn complete_suffix(file: &File, budget: u64) -> io::Result<Option<u64>> {
+    let len = file.metadata()?.len();
+    // Track the remaining bytes without seeking on every record.
+    let mut input = BufReader::new(file).take(len);
+    header(&mut input)?;
+    let mut start = None;
+    let mut in_turn = false;
+    let mut answered = false;
+    while !input.fill_buf()?.is_empty() {
+        let remaining = input.limit();
+        let record = read_record(&mut input, &["type", "prompt_index", "tool_calls"])?;
+        answered = false;
+        match record.get("type").and_then(Field::text) {
+            Some("user") if matches!(record.get("prompt_index"), Some(Field::Number(_))) => {
+                if !in_turn && remaining <= budget {
+                    start.get_or_insert(len - remaining);
+                }
+                in_turn = true;
+            }
+            Some("assistant") => {
+                in_turn = matches!(
+                    record.get("tool_calls"),
+                    Some(Field::ToolCalls(ids)) if !ids.is_empty()
+                );
+                answered = !in_turn;
+            }
+            _ => {}
+        }
+    }
+    Ok(if answered { start } else { None })
 }
 
 /// Forget only the managed transcript, leaving the instructions and other Grok files alone.
@@ -122,6 +173,8 @@ pub fn clear(home: &Path) -> io::Result<bool> {
 pub struct History {
     /// The observed native session UUID.
     pub id: String,
+    /// The archive omitted earlier turns. Request Thread recovery on resume.
+    pub partial: bool,
     /// Open at the first prompt, excluding the identity header.
     pub file: File,
 }
@@ -132,12 +185,13 @@ pub fn open(home: &Path) -> io::Result<History> {
     let parent = root.open_child_dir(".grok".as_ref())?;
     let source = SourceFile::open(&parent, TRANSCRIPT.as_ref(), root.identity()?)?;
     let mut input = BufReader::new(source.file);
-    let id = header(&mut input)?;
+    let header = header(&mut input)?;
     let start = input.stream_position()?;
-    conversation(&mut input)?;
+    conversation(&mut input, header.partial)?;
     input.seek(SeekFrom::Start(start))?;
     Ok(History {
-        id,
+        id: header.session_id,
+        partial: header.partial,
         file: input.into_inner(),
     })
 }
@@ -165,13 +219,7 @@ pub fn publish(home: &Path, id: &str, history: File) -> io::Result<()> {
     let parent = root.create_child_dir(".grok".as_ref())?;
     parent.identity()?.ensure_same_mount(root.identity()?)?;
     parent.replace_child_file(TRANSCRIPT.as_ref(), |file| {
-        serde_json::to_writer(
-            &mut *file,
-            &Header {
-                session_id: id.into(),
-            },
-        )?;
-        file.write_all(b"\n")?;
+        write_header(file, id, false)?;
         io::copy(&mut input, file)?;
         file.rewind()?;
         validate(BufReader::new(file), Some(id))

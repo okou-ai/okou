@@ -597,35 +597,75 @@ fn codex_requires_a_self_contained_compacting_turn() {
     }
 }
 
+// Guest capture from Grok 1.0.122 with the UUID and tool paths normalized.
+// Both Runs used prompt_index 0. The two tools finished in reverse order.
+const GROK_HISTORY: &str = include_str!("grok-session.jsonl");
+
 #[test]
-fn grok_exports_the_whole_conversation_or_skips_it() {
+fn grok_keeps_the_longest_complete_suffix_including_the_partial_header_in_the_budget() {
     let session = SessionSource::Grok(GROK_ID.into());
-    // Guest capture from Grok 1.0.122 with the UUID and tool paths normalized.
-    // Both Runs used prompt_index 0. The second still depended on the first.
-    let history = include_str!("grok-session.jsonl");
-    let bytes = history.as_bytes();
+    let bytes = GROK_HISTORY.as_bytes();
     for limit in [bytes.len() + 1, bytes.len()] {
         assert_eq!(pack(&session, bytes, limit).unwrap(), bytes);
     }
-    skipped(&session, bytes, bytes.len() - 1);
 
-    let mut lines = history.split_inclusive('\n');
+    let mut lines = GROK_HISTORY.split_inclusive('\n');
     let header = lines.next().unwrap();
     let first: String = lines.by_ref().take(2).collect();
     let latest: String = lines.collect();
-    // A summary tag between turns does not reset earlier history on resume.
-    let marker = json!({"type":"user","synthetic_reason":"compaction_meta",
+    let partial = format!("{{\"sessionId\":\"{GROK_ID}\",\"partial\":true}}\n");
+    let one = format!("{partial}{latest}");
+    for limit in [bytes.len() - 1, one.len()] {
+        assert_eq!(pack(&session, bytes, limit).unwrap(), one.as_bytes());
+    }
+    skipped(&session, bytes, one.len() - 1);
+
+    let three = format!("{header}{first}{first}{latest}");
+    let two = format!("{partial}{first}{latest}");
+    assert_eq!(
+        pack(&session, three.as_bytes(), two.len()).unwrap(),
+        two.as_bytes()
+    );
+    assert_eq!(
+        pack(&session, three.as_bytes(), two.len() - 1).unwrap(),
+        one.as_bytes()
+    );
+}
+
+#[test]
+fn grok_never_splits_an_inflight_exchange_or_exports_an_unanswered_tail() {
+    let session = SessionSource::Grok(GROK_ID.into());
+    let mut lines = GROK_HISTORY.split_inclusive('\n');
+    let header = lines.next().unwrap();
+    let question = lines.next().unwrap();
+    let reply = lines.next().unwrap();
+    let latest = lines.next().unwrap();
+    let call = lines.next().unwrap();
+    let results: String = lines.by_ref().take(2).collect();
+    let prefix = format!("{header}{question}{reply}{latest}");
+    let reminder = json!({"type":"user","synthetic_reason":"compaction_meta",
         "content":[{"type":"text","text":"summary"}]});
-    let tagged = format!("{header}{first}{marker}\n{latest}");
-    skipped(&session, tagged.as_bytes(), tagged.len() - 1);
+    for incomplete in [&prefix, &format!("{prefix}{call}{results}")] {
+        skipped(&session, incomplete.as_bytes(), incomplete.len() - 1);
+    }
+    // Neither a synthetic reminder nor a queued prompt before the final
+    // answer starts an independent turn, even with no outstanding tool IDs.
+    for queued in [
+        format!("{question}{results}"),
+        format!("{results}{question}"),
+        format!("{results}{reminder}\n"),
+    ] {
+        let input = format!("{prefix}{call}{queued}{reply}");
+        let turn = format!("{latest}{call}{queued}{reply}");
+        let marked = format!("{{\"sessionId\":\"{GROK_ID}\",\"partial\":true}}\n{turn}");
+        assert_eq!(
+            pack(&session, input.as_bytes(), marked.len()).unwrap(),
+            marked.as_bytes()
+        );
+        skipped(&session, input.as_bytes(), marked.len() - 1);
+    }
 
-    // The suffix validates in isolation, but it loses an active exchange.
-    let suffix = format!("{header}{latest}").into_bytes();
-    assert_eq!(pack(&session, &suffix, suffix.len()).unwrap(), suffix);
-    skipped(&session, bytes, suffix.len());
-    skipped(&session, bytes, suffix.len() - 1);
-
-    let incomplete = history.replacen("read-warm-0", "unmatched", 1);
+    let incomplete = GROK_HISTORY.replacen("read-warm-0", "unmatched", 1);
     assert!(matches!(
         pack(&session, incomplete.as_bytes(), incomplete.len() - 1),
         Err(SessionArchiveError::Invalid(_))

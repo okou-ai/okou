@@ -83,16 +83,22 @@ pub(in crate::cli) async fn execute(
     let previous = super::history::load(runtime).await?;
     #[cfg(not(target_os = "linux"))]
     let previous: Option<()> = None;
-    if previous.is_none() {
-        if !runtime.resume_session_id.is_empty() {
+    match &previous {
+        #[cfg(target_os = "linux")]
+        Some(history) if history.is_partial() => {
+            rules.push_str("\n\nOnly the most recent complete turns were restored. ");
+            rules.push_str(NATIVE_CONTEXT_RECOVERY_PROMPT);
+        }
+        None if !runtime.resume_session_id.is_empty() => {
             return Err(AgentError::Execution(
                 "Requested Grok session is unavailable".into(),
             ));
         }
-        if runtime.continue_session {
+        None if runtime.continue_session => {
             rules.push_str("\n\n");
             rules.push_str(NATIVE_CONTEXT_RECOVERY_PROMPT);
         }
+        _ => {}
     }
     let mut session = Session {
         client: AcpClient::spawn(config)?,

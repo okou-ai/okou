@@ -1,8 +1,9 @@
-//! Select a self-contained native history only on an oversized private backup copy.
+//! Select native history only on an oversized private backup copy.
 
 mod antigravity;
 mod claude;
 mod codex;
+mod grok;
 mod pi;
 
 use std::fs::File;
@@ -65,7 +66,7 @@ fn prune_staged(session: &SessionSource, path: &Path, limit: u64) -> Result<()> 
         SessionSource::Codex(id) => rewrite(path, |out| codex::select(path, id, out, limit))?,
         SessionSource::Pi { .. } => rewrite(path, |out| pi::select(path, out, limit))?,
         SessionSource::Antigravity(_) => antigravity::prune(path, limit)?,
-        SessionSource::Grok(_) => return Err(skip("no_compaction_boundary")),
+        SessionSource::Grok(id) => rewrite(path, |out| grok::select(path, id, out, limit))?,
     }
     let file = File::open(path)?;
     if file.metadata()?.len() > limit {

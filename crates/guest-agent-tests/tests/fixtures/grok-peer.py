@@ -84,7 +84,8 @@ for line in sys.stdin:
         assert "managed rule" in params["_meta"]["rules"]
         assert "current run" in params["_meta"]["rules"]
         recovery = "okou chat messages --output-dir" in params["_meta"]["rules"]
-        assert recovery == (mode in ("missing", "corrupt"))
+        assert recovery == (mode in ("missing", "corrupt", "partial"))
+        assert ("most recent complete turns" in params["_meta"]["rules"]) == (mode == "partial")
         native = sessions / session
         native.mkdir(parents=True)
         (native / "summary.json").write_text(json.dumps(
@@ -134,7 +135,7 @@ for line in sys.stdin:
             continue
         first = msg["id"]
         assert params["prompt"] == [{"type": "text", "text": "Hello"}]
-        if mode in ("missing", "corrupt", "explicit", "unsaved"):
+        if mode in ("missing", "corrupt", "partial", "explicit", "unsaved"):
             text(2, "new reply")
             complete(first)
         elif mode in ("steer", "cancel", "cancel-steer"):
