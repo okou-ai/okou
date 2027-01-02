@@ -330,6 +330,7 @@ internal fun ComposerSuggestionsHost(
     }
     fun chooseSlash(match: SlashMatch, token: WorkflowToken) {
         // Dismissal can precede the frame that removes the row and keyboard handler.
+        SlashCapture.sample?.mark("choose:$suggestionDismissed")
         if (suggestionDismissed) return
         when (match) {
             is WorkflowMatch ->
@@ -394,6 +395,7 @@ internal fun ComposerSuggestionsHost(
     }
     if (suggestionOpen && inputMode.inputMode == InputMode.Touch) {
         LaunchedEffect(Unit) {
+            SlashCapture.sample?.mark("touch")
             highlightedSlash = null
             highlightedMention = null
         }
@@ -407,6 +409,9 @@ internal fun ComposerSuggestionsHost(
     LiveDestinationBackHandler(
         enabled = suggestionOpen && !imeVisible,
         onBack = ::dismissSuggestions,
+    )
+    SlashCapture.sample?.mark(
+        "host:$suggestionOpen:${workflowToken?.query}:${highlightedId != null}:${activeInput.composition != null}:${inputMode.inputMode}",
     )
     suggestions.isOpen = suggestionOpen
     suggestions.keyEventHandler = { event ->
@@ -532,6 +537,7 @@ private fun handleSuggestionKeyEvent(
     }
     val rows = workflowCandidates.rows
     val index = rows.indexOfFirst { it == highlightedSlash }
+    SlashCapture.sample?.mark("index:$index:${rows.size}")
     when (event.key) {
         Key.Enter,
         Key.NumPadEnter -> {

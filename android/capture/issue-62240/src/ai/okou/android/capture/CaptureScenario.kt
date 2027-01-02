@@ -169,6 +169,14 @@ class CaptureScenario {
                         repeat(4) { round ->
                             for (q in cases.shuffled(Random(round))) take(n, source, q, round)
                         }
+                        repeat(4) { round ->
+                            val fresh = Source(n)
+                            instrumentation.onMain {
+                                SlashCapture.catalog = repo.composerWorkflowCatalog()
+                                SlashCapture.skills = null
+                            }
+                            take(n, fresh, "", round + 10)
+                        }
                     }
                     if (n == 3000) {
                         editor(true, true).text = "go /rev"
@@ -210,6 +218,7 @@ class CaptureScenario {
                     buffers { size_kb: 32768 fill_policy: RING_BUFFER }
                     duration_ms: 180000
                     write_into_file: true
+                    flush_period_ms: 2500
                     file_write_period_ms: 2500
                     data_sources { config { name: "android.surfaceflinger.frametimeline" } }
                     data_sources { config { name: "linux.process_stats" process_stats_config { scan_all_processes_on_start: true } } }

@@ -1006,7 +1006,23 @@ fun ChatComposerField(
             onPreviewKeyEvent = { editorController, event ->
                 if (event.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN)
                     SlashCapture.sample?.mark("key:${event.nativeKeyEvent.keyCode}")
-                suggestions.handleEditorKeyEvent(editingEnabled, editorController, event)
+                val sample = SlashCapture.sample
+                if (
+                    sample != null &&
+                        event.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN
+                ) {
+                    sample.mark(
+                        "before:${editingEnabled}:${editorController.editor.composition != null}:${suggestions.isOpen}:${editorController === suggestions.ownerController}",
+                    )
+                }
+                val consumed =
+                    suggestions.handleEditorKeyEvent(editingEnabled, editorController, event)
+                if (
+                    sample != null &&
+                        event.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN
+                )
+                    sample.mark("handled:$consumed")
+                consumed
             },
         )
     val controls =
