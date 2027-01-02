@@ -6,8 +6,6 @@ import ai.okou.android.LazySettingsPage
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFilterChip
-import ai.okou.android.SettingsDivider
-import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSwitchRow
@@ -42,37 +40,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-
-object SwitchProbe {
-    var position: () -> String = { "" }
-    lateinit var input: TextFieldState
-    lateinit var choose: (String?) -> Unit
-    @Volatile var drawn = ""
-
-    fun mark(value: String) {
-        android.os.Trace.beginSection("row:$value")
-        drawn = value
-        android.os.Trace.endSection()
-    }
-}
-
-private inline fun <T> measured(label: String, block: () -> T): T {
-    android.os.Trace.beginSection("projection:$label")
-    return try {
-        block()
-    } finally {
-        android.os.Trace.endSection()
-    }
-}
 
 @Composable
 fun FeatureSwitchToolbar(
@@ -172,33 +146,27 @@ fun FeatureSwitchContent(
     var query by remember { mutableStateOf("") }
     var maintainer by remember { mutableStateOf<String?>(null) }
     var confirmDebugOff by remember { mutableStateOf(false) }
-    SwitchProbe.input = input
-    SwitchProbe.choose = { maintainer = it }
     ObserveCommittedSearchInput(input) { query = it }
     val catalog = state.catalog.value
     val maintainers =
         remember(catalog) {
-            measured("maintainers") {
-                catalog?.items.orEmpty().map { it.maintainer }.distinct().sorted()
-            }
+            catalog?.items.orEmpty().map { it.maintainer }.distinct().sorted()
         }
     val selectedMaintainer = maintainer.takeIf { it in maintainers }
     val needle = query.trim()
     val sections =
         remember(catalog, needle, selectedMaintainer) {
-            measured("sections") {
-                catalog
-                    ?.items
-                    .orEmpty()
-                    .filter { item ->
-                        (selectedMaintainer == null || item.maintainer == selectedMaintainer) &&
-                            (item.key.contains(needle, ignoreCase = true) ||
-                                item.description.contains(needle, ignoreCase = true) ||
-                                item.maintainer.contains(needle, ignoreCase = true))
-                    }
-                    .groupBy { it.rolloutStage }
-                    .mapValues { (_, rows) -> rows.sortedBy { it.key.lowercase() } }
-            }
+            catalog
+                ?.items
+                .orEmpty()
+                .filter { item ->
+                    (selectedMaintainer == null || item.maintainer == selectedMaintainer) &&
+                        (item.key.contains(needle, ignoreCase = true) ||
+                            item.description.contains(needle, ignoreCase = true) ||
+                            item.maintainer.contains(needle, ignoreCase = true))
+                }
+                .groupBy { it.rolloutStage }
+                .mapValues { (_, rows) -> rows.sortedBy { it.key.lowercase() } }
         }
     val failed = startupReadFailed || state.catalog.initialFailure
     val skeleton =
@@ -211,11 +179,7 @@ fun FeatureSwitchContent(
             )
     val canChange = actionsEnabled && state.pending == null
     val pending = state.pending as? FeatureSwitchChange.Toggle
-    val scroll = rememberLazyListState()
-    SwitchProbe.position = {
-        scroll.firstVisibleItemIndex.toString() + "/" + scroll.firstVisibleItemScrollOffset
-    }
-    LazySettingsPage(scroll, progress = progress) { viewportHeight ->
+    LazySettingsPage(rememberLazyListState(), progress = progress) { viewportHeight ->
         item(key = "controls") {
             FeatureSwitchFilters(input, catalog != null, maintainers, selectedMaintainer) {
                 maintainer = it
@@ -267,15 +231,6 @@ fun FeatureSwitchContent(
                                     else toggle(item.key, enabled)
                                 }
                             else null,
-                        modifier =
-                            if (item.key == "sample_000") {
-                                val label =
-                                    "$query/${selectedMaintainer ?: "any"}/${state.pending != null}"
-                                Modifier.drawWithContent {
-                                    drawContent()
-                                    SwitchProbe.mark(label)
-                                }
-                            } else Modifier,
                         supportingText = item.description,
                     )
                 }
@@ -379,177 +334,3 @@ private fun FeatureSwitchRolloutStage.label(): Int =
         FeatureSwitchRolloutStage.ALPHA -> R.string.settings_feature_switches_alpha
         FeatureSwitchRolloutStage.INTERNAL -> R.string.settings_feature_switches_internal
     }
-
-@Composable
-fun EagerFeatureSwitchContent(
-    state: FeatureSwitchState,
-    actionsEnabled: Boolean,
-    viewportHeight: Dp,
-    startupReadFailed: Boolean = false,
-    toggle: (String, Boolean) -> Unit,
-) {
-    val input = remember { TextFieldState() }
-    val inputFocus = remember { FocusRequester() }
-    var query by remember { mutableStateOf("") }
-    var maintainer by remember { mutableStateOf<String?>(null) }
-    var confirmDebugOff by remember { mutableStateOf(false) }
-    SwitchProbe.input = input
-    SwitchProbe.choose = { maintainer = it }
-    ObserveCommittedSearchInput(input) { query = it }
-    val catalog = state.catalog.value
-    val maintainers =
-        measured("maintainers") {
-            catalog?.items.orEmpty().map { it.maintainer }.distinct().sorted()
-        }
-    val selectedMaintainer = maintainer.takeIf { it in maintainers }
-    val all = stringResource(R.string.settings_feature_switches_all_maintainers)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        WorkspaceSearchInput(
-            input,
-            stringResource(R.string.settings_feature_switches_search),
-            onClear = searchClearAction(inputFocus) { input.clearText() },
-            modifier = Modifier.focusRequester(inputFocus),
-            enabled = catalog != null,
-        )
-        // A filter chip opening a themed menu of maintainers, the selected one checked.
-        Box {
-            SettingsMenuTrigger(
-                enabled = catalog != null,
-                menu = { expanded, dismiss ->
-                    WorkspaceMenu(
-                        expanded = expanded,
-                        items =
-                            listOf(
-                                WorkspaceMenuItem(
-                                    all,
-                                    selected = selectedMaintainer == null,
-                                    key = "",
-                                ) {
-                                    maintainer = null
-                                    dismiss()
-                                },
-                            ) +
-                                maintainers.map { owner ->
-                                    WorkspaceMenuItem(
-                                        owner,
-                                        selected = selectedMaintainer == owner,
-                                        key = owner,
-                                    ) {
-                                        maintainer = owner
-                                        dismiss()
-                                    }
-                                },
-                        close = dismiss,
-                        showSelectedOnOpen = true,
-                    )
-                },
-            ) { modifier, open ->
-                OkouFilterChip(
-                    selected = selectedMaintainer != null,
-                    enabled = catalog != null,
-                    onClick = open,
-                    label = {
-                        Text(
-                            stringResource(
-                                R.string.settings_feature_switches_maintainer_value,
-                                selectedMaintainer ?: all,
-                            ),
-                        )
-                    },
-                    modifier = modifier,
-                    grouped = true,
-                )
-            }
-        }
-    }
-    if (catalog == null) {
-        if (startupReadFailed || state.catalog.initialFailure) SettingsReadError()
-        else if (
-            rememberContentPresentationSkeleton(
-                state.catalog.initialReadStartedAt,
-                preparing = true,
-                readScope = Unit,
-            )
-        ) {
-            Box(Modifier.testTag("feature-switches-skeleton")) {
-                SettingsSection(title = null) {
-                    SettingsSwitchGroupPlaceholder(leading = false)
-                }
-            }
-        }
-        return
-    }
-    val needle = query.trim()
-    val filtered =
-        measured("filter") {
-            catalog.items.filter { item ->
-                (selectedMaintainer == null || item.maintainer == selectedMaintainer) &&
-                    (item.key.contains(needle, ignoreCase = true) ||
-                        item.description.contains(needle, ignoreCase = true) ||
-                        item.maintainer.contains(needle, ignoreCase = true))
-            }
-        }
-    if (filtered.isEmpty()) {
-        ContentEmpty(
-            R.string.settings_feature_switches_empty,
-            viewportHeight,
-            illustrationLayout = ai.okou.android.ContentIllustrationLayout.Section,
-        )
-    }
-    val canChange = actionsEnabled && state.pending == null
-    for (stage in FeatureSwitchRolloutStage.entries) {
-        val items =
-            measured("order") {
-                filtered.filter { it.rolloutStage == stage }.sortedBy { it.key.lowercase() }
-            }
-        if (items.isEmpty()) continue
-        SettingsSection(stringResource(stage.label())) {
-            SettingsGroup {
-                items.forEachIndexed { index, item ->
-                    key(item.key) {
-                        if (index > 0) SettingsDivider(startInset = OkouListDefaults.DividerInset)
-                        val pending = state.pending as? FeatureSwitchChange.Toggle
-                        SettingsSwitchRow(
-                            item.key,
-                            leading = null,
-                            checked =
-                                if (pending?.key == item.key) pending.enabled else item.enabled,
-                            onCheckedChange =
-                                if (canChange)
-                                    { enabled ->
-                                        if (item.key == "_debug" && !enabled) confirmDebugOff = true
-                                        else toggle(item.key, enabled)
-                                    }
-                                else null,
-                            modifier =
-                                if (item.key == "sample_000") {
-                                    val label =
-                                        "$query/${selectedMaintainer ?: "any"}/${state.pending != null}"
-                                    Modifier.drawWithContent {
-                                        drawContent()
-                                        SwitchProbe.mark(label)
-                                    }
-                                } else Modifier,
-                            supportingText = item.description,
-                        )
-                    }
-                }
-            }
-        }
-    }
-    if (confirmDebugOff) {
-        OkouConfirmationDialog(
-            stringResource(R.string.settings_feature_switches_debug_off_title),
-            stringResource(R.string.settings_feature_switches_debug_off),
-            destructive = true,
-            onDismiss = { confirmDebugOff = false },
-            onConfirm = {
-                confirmDebugOff = false
-                toggle("_debug", false)
-            },
-            confirmEnabled = canChange,
-        ) {
-            Text(stringResource(R.string.settings_feature_switches_debug_off_body))
-        }
-    }
-}

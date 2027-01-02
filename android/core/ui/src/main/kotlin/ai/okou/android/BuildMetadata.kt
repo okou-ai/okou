@@ -17,10 +17,8 @@ fun parseBuildCommitSha(raw: String): String {
 object PackagedBuildCommit {
     @Volatile private var cached: String? = null
 
-    fun read(assets: AssetManager): String {
-        android.os.Trace.beginSection(if (cached == null) "commit:cold" else "commit:cached")
-        return try { cached ?: synchronized(this) { cached ?: readUncached(assets).also { cached = it } } } finally { android.os.Trace.endSection() }
-    }
+    fun read(assets: AssetManager): String =
+        cached ?: synchronized(this) { cached ?: readUncached(assets).also { cached = it } }
 
     private fun readUncached(assets: AssetManager): String =
         assets.open("build_commit_sha.txt").bufferedReader().use {
