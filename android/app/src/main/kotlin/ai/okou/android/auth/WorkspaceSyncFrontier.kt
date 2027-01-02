@@ -20,9 +20,11 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.channelFlow
-import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 internal fun WorkspaceRealtime.startSyncFrontier(
@@ -45,18 +47,31 @@ internal constructor(
     private val identity: WorkspaceIdentity,
     private val read: suspend (SyncFrontierCursors) -> SyncFrontierResponse?,
 ) {
-    private val current = AtomicReference<CompletableDeferred<Decisions?>?>()
+    // The initial response exists before foreground entry. Once a read starts, further triggers
+    // share a single pending response until the serial reader picks it up.
+    private data class Reads(
+        val active: CompletableDeferred<Decisions?>? = null,
+        val latest: CompletableDeferred<Decisions?> = CompletableDeferred(),
+        val pending: Boolean = false,
+    )
 
-    internal suspend fun takeChatThreads() = current.get()?.await()?.chatThreads?.getAndSet(null)
+    private val reads = MutableStateFlow<Reads?>(null)
 
-    internal suspend fun takeProjects() = current.get()?.await()?.projects?.getAndSet(null)
+    private val current
+        get() = reads.value?.let { it.active ?: it.latest }
 
-    internal suspend fun takeArtifacts() = current.get()?.await()?.artifacts?.getAndSet(null)
+    internal suspend fun takeChatThreads() = current?.await()?.chatThreads?.getAndSet(null)
 
-    internal suspend fun takeConnectors() = current.get()?.await()?.connectors?.getAndSet(null)
+    internal suspend fun takeProjects() = current?.await()?.projects?.getAndSet(null)
 
-    internal suspend fun takeDevicesCurrent() =
-        current.get()?.await()?.devicesCurrent?.getAndSet(null)
+    // A directory can combine the active and pending resyncs into one refresh. It must consume
+    // the newest decision so a later directory-only change cannot inherit it.
+    internal suspend fun takeArtifacts() = reads.value?.latest?.await()?.artifacts?.getAndSet(null)
+
+    internal suspend fun takeConnectors() =
+        reads.value?.latest?.await()?.connectors?.getAndSet(null)
+
+    internal suspend fun takeDevicesCurrent() = current?.await()?.devicesCurrent?.getAndSet(null)
 
     internal fun start(
         scope: CoroutineScope,
@@ -67,48 +82,55 @@ internal constructor(
         readCursors: suspend () -> SyncFrontierCursors,
     ) {
         // Entry readers can run before the first foreground event reaches the collector.
-        current.set(CompletableDeferred())
+        reads.value = Reads()
         scope
             .launch {
-                // Both sources must keep draining into one pending refresh while a read is busy.
-                channelFlow {
-                    launch { foreground.collect { if (it) send(Unit) } }
-                    changes.collect { if (it.resync) send(Unit) }
-                }
-                    .conflate()
-                    .collect {
-                        val previous = current.get() ?: return@collect
-                        val gate =
-                            if (previous.isCompleted) {
-                                CompletableDeferred<Decisions?>().also { current.set(it) }
-                            } else previous
-                        var decisions: Decisions? = null
-                        try {
-                            if (!foreground.value || !authorized()) return@collect
-                            val response = read(readCursors()) ?: return@collect
-                            currentCoroutineContext().ensureActive()
-                            if (!authorized()) return@collect
-                            if (
-                                response.userId != identity.userId ||
-                                    response.orgId != identity.workspaceId
-                            ) {
-                                throw ApiFailure.IncompatibleResponse()
-                            }
-                            decisions = Decisions(response)
-                        } catch (error: CancellationException) {
-                            throw error
-                        } catch (error: Exception) {
-                            onFailure(error)
-                        } finally {
-                            gate.complete(decisions)
+                fun request() {
+                    reads.update { state ->
+                        when {
+                            state == null || state.pending -> state
+                            state.active == null -> state.copy(pending = true)
+                            else -> Reads(active = state.active, pending = true)
                         }
                     }
+                }
+                launch { foreground.collect { if (it) request() } }
+                launch { changes.collect { if (it.resync) request() } }
+                reads.filterNotNull().collect { state ->
+                    if (!state.pending) return@collect
+                    val gate = state.latest
+                    if (!reads.compareAndSet(state, state.copy(active = gate, pending = false))) {
+                        return@collect
+                    }
+                    var decisions: Decisions? = null
+                    try {
+                        if (!foreground.value || !authorized()) return@collect
+                        val response = read(readCursors()) ?: return@collect
+                        currentCoroutineContext().ensureActive()
+                        if (!authorized()) return@collect
+                        if (
+                            response.userId != identity.userId ||
+                                response.orgId != identity.workspaceId
+                        ) {
+                            throw ApiFailure.IncompatibleResponse()
+                        }
+                        decisions = Decisions(response)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        onFailure(error)
+                    } finally {
+                        gate.complete(decisions)
+                    }
+                }
             }
             .invokeOnCompletion { close() }
     }
 
     internal fun close() {
-        current.getAndSet(null)?.complete(null)
+        val state = reads.getAndUpdate { null } ?: return
+        if (state.pending) state.active?.complete(null)
+        state.latest.complete(null)
     }
 }
 
