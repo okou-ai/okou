@@ -25,7 +25,7 @@ internal class ComposerWorkflowRankingTest {
     @Test
     fun bareSlashGroupsThreeAvailableRecentsAndSearchUsesAllRecentTies() {
         val entries =
-            listOf("review-d", "review-a", "review-c", "review-b", "review-e").map { command(it) }
+            listOf("review-d", "review-a", "review-c", "review-e", "review-b").map { command(it) }
         val catalog =
             ComposerWorkflowCatalogSnapshot(entries, listOf("missing") + entries.map { it.id })
         val skills =
@@ -42,7 +42,7 @@ internal class ComposerWorkflowRankingTest {
             listOf("rev") + entries.map { it.name } + listOf("review-b", "review-z"),
             prefix.rows.map { it.name },
         )
-        assertEquals(entries[3], (prefix.rows[4] as WorkflowMatch).workflow)
+        assertEquals(entries[4], (prefix.rows[5] as WorkflowMatch).workflow)
         assertEquals(skills.skills.last(), (prefix.rows[6] as SkillMatch).skill)
         assertEquals(bare, ranked("", catalog, skills))
     }
@@ -74,6 +74,26 @@ internal class ComposerWorkflowRankingTest {
         assertEquals("İstanbul", expanded.name)
         assertTrue(expanded.ranges.isEmpty())
         assertTrue(ranked("r99", catalog, skills).rows.isEmpty())
+    }
+
+    @Test
+    fun metadataMatchesCasePairsOutsideAsciiWithoutHighlightingTheName() {
+        val catalog =
+            ComposerWorkflowCatalogSnapshot(
+                listOf(
+                    command("ship", "Start ſyncing"),
+                    command("build").copy(displayName = "Deploy nightly"),
+                ),
+            )
+        val skills = ComposerSkills.Loaded(listOf(skill("quick").copy(description = "Use SYNC")))
+        val sync = ranked("sync", catalog, skills).rows
+        assertEquals(listOf("ship", "quick"), sync.map { it.name })
+        assertTrue(sync.all { it.ranges.isEmpty() })
+        assertEquals("build", ranked("deploy", catalog, skills).rows.single().name)
+        assertEquals(
+            "quick",
+            ranked("ſync", ComposerWorkflowCatalogSnapshot(emptyList()), skills).rows.single().name,
+        )
     }
 
     @Test

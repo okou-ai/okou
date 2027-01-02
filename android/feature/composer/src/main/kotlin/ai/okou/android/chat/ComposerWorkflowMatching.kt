@@ -108,6 +108,20 @@ internal class SlashQuery(query: String) {
         return 3
     }
 
+    // Only a name miss reaches metadata. Avoid a case-insensitive region comparison at every
+    // offset in a long description. Leave non-ASCII case pairs to the platform.
+    fun matchesText(text: String?): Boolean {
+        if (text == null) return false
+        val first = term.first()
+        val upper = first.uppercaseChar()
+        for (i in 0..text.length - term.length) {
+            val c = text[i]
+            if (first.code < 128 && c.code < 128 && c != first && c != upper) continue
+            if (text.regionMatches(i, term, 0, term.length, ignoreCase = true)) return true
+        }
+        return false
+    }
+
     fun parts(rank: Int): List<String> =
         when {
             term.isEmpty() -> emptyList()
@@ -290,8 +304,7 @@ internal fun ComposerSkills.Loaded.matches(query: SlashQuery): List<SkillMatch> 
         .mapNotNull { skill ->
             val rank = query.nameRank(skill.target.name)
             if (rank >= 0) SkillMatch(skill, query.parts(rank), rank)
-            else if (skill.description?.contains(query.term, ignoreCase = true) == true)
-                SkillMatch(skill, emptyList(), 3)
+            else if (query.matchesText(skill.description)) SkillMatch(skill, emptyList(), 3)
             else null
         }
         .sortedBy { it.rank }
@@ -310,10 +323,7 @@ internal fun ComposerWorkflowCatalogSnapshot.candidates(query: SlashQuery): Work
     val matches = searchOrder.mapNotNull { item ->
         val rank = query.nameRank(item.name)
         if (rank >= 0) WorkflowMatch(item, query.parts(rank), rank)
-        else if (
-            item.displayName?.contains(query.term, ignoreCase = true) == true ||
-                item.description?.contains(query.term, ignoreCase = true) == true
-        )
+        else if (query.matchesText(item.displayName) || query.matchesText(item.description))
             WorkflowMatch(item, emptyList(), 3)
         else null
     }
