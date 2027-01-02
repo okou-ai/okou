@@ -1062,6 +1062,47 @@ test("the thinking indicator shows live usage and releases it when the run finis
   await expect(within(pane).findByText("Reading order")).resolves.toBeVisible();
 });
 
+test("Grok reports context independently of rate and cumulative usage samples", async () => {
+  const run = crypto.randomUUID();
+  const stream = context.mocks.deferred<(frame: LiveRunDiagnostics) => void>();
+  const harness = { framework: "grok", version: "1.0.122" } as const;
+  const sample = {
+    runtime: "grok",
+    input: null,
+    window: 256_000,
+    bytes: { instructions: 0, user: 8, assistant: 0, calls: 0, results: 0 },
+  } as const;
+  const node = mockLiveDiagnostics(
+    run,
+    { harness, context: sample },
+    (send) => {
+      stream.resolve(send);
+    },
+  );
+  const service = await show(
+    [input(run, 1, "Read logs"), output(run, 2, "Reading logs")],
+    [run],
+  );
+  const pane = transcript(await screen.findByText("Reading logs"));
+  const user = userEvent.setup({ delay: null });
+  await user.click(await findEnabledButton("Thinking...", pane));
+  const panel = within(await screen.findByRole("dialog"));
+  expect((await panel.findByText("Grok")).parentElement).toHaveTextContent(
+    "1.0.122",
+  );
+  expect(panel.getByText("— / 256,000")).toBeInTheDocument();
+  expect(panel.queryByText("Total tokens")).toBeNull();
+  expect(panel.queryByRole("img", { name: "Output speed" })).toBeNull();
+  const send = await stream.promise;
+  send({ harness, context: { ...sample, input: 1774, window: null } });
+  await panel.findByText("1,774 / —");
+  send({ harness, context: { ...sample, input: 1774 } });
+  await panel.findByText("1,774 / 256,000 (0.7%)");
+  service.completeRun();
+  await within(pane).findByText(/^Worked for /u);
+  expect(node.activeConnections()).toBe(0);
+});
+
 async function openProgress(enabled: boolean) {
   const stream = context.mocks.deferred<(frame: LiveRunDiagnostics) => void>();
   const run = crypto.randomUUID();

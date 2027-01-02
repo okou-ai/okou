@@ -15,7 +15,7 @@ export const RUN_DIAGNOSTICS_RETENTION_MS =
 
 const count = number().int().nonnegative();
 export const contextSnapshotSchema = object({
-  runtime: enumeration(["codex", "pi", "claude-code", "antigravity"]),
+  runtime: enumeration(["codex", "pi", "claude-code", "antigravity", "grok"]),
   input: count.nullable(),
   window: count.positive().nullable(),
   bytes: object({

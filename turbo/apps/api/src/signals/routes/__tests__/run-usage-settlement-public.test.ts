@@ -443,6 +443,12 @@ test("completion publishes run diagnostics only for the owning thread during the
   const owner = await publicChatActor(context, { clockTime: now });
   const scene = await launchUsageRun(owner, "Check the release");
   const diagnostics = {
+    context: {
+      runtime: "grok" as const,
+      input: 1774,
+      window: 256_000,
+      bytes: { instructions: 0, user: 17, assistant: 5, calls: 0, results: 0 },
+    },
     usage: {
       input: 200,
       cacheRead: 100,

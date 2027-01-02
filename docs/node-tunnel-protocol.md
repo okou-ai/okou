@@ -1763,8 +1763,8 @@ Sandbox data. The publisher sends no messages, tool payloads or session
 files and stops with the turn.
 
 - A viewer can send `0x56` alone or immediately after `0x54` to request
-  a live `harness` object with `framework` and `version`. Codex, Claude Code
-  and Antigravity report the binary version pinned in the guest image. Pi
+  a live `harness` object with `framework` and `version`. Codex, Claude Code,
+  Antigravity and Grok report the binary version pinned in the guest image. Pi
   reports its bundled SDK version including the patch identifier. This can
   arrive before token samples. Publishers omit unknown versions. Older
   nodes still forward the leading activity selector, and older publishers
@@ -1805,6 +1805,13 @@ files and stops with the turn.
   streams up to 32 active or finished subagents (using each subagent's role as
   the name and type name as the task label). The feed excludes prompts,
   raw messages, reasoning text and tool payloads.
+- Grok uses the selected ACP model's `totalContextTokens` and the latest
+  parent `response_completed` input, including cache reads and writes.
+  Turn totals can include child calls. Only parent `subagent_spawned` and
+  matching `subagent_finished` events establish child lifecycles. The spawn
+  description is the name and the subagent type is the task label. While
+  running, a confirmed child session contributes only its latest tool
+  category. Its text, tool payloads and usage stay out of the parent context.
 
 Category percentages measure shares of visible text bytes, independently
 of the runtime's token usage. They exclude hidden reasoning and images.

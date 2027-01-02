@@ -674,6 +674,81 @@ it.each([
   },
 );
 
+it("keeps Grok context and opt-in progress on the current ACP publication", async () => {
+  const node = await agentContextFixture();
+  vi.stubEnv("OKOU_TOKEN", node.env.OKOU_TOKEN);
+  vi.stubEnv("OKOU_HARNESS_VERSION", "1.0.122");
+  const controller = new AbortController();
+  const input = new PassThrough();
+  const context = acpContextService(
+    input,
+    () => {
+      return controller.abort();
+    },
+    controller.signal,
+    "grok",
+  );
+  const publishing = publishSandbox(
+    { ports: [], context, log: console.error, ready: () => {} },
+    controller.signal,
+  );
+  const sample = {
+    runtime: "grok",
+    input: null,
+    window: 256_000,
+    bytes: { instructions: 0, user: 8, assistant: 0, calls: 0, results: 0 },
+  };
+  const agent = {
+    id: 0,
+    name: "Review",
+    task: "general-purpose",
+    status: "running",
+    activity: "search",
+    elapsed: 1,
+  };
+  try {
+    await node.register();
+    const stats = node.connect("V");
+    const harness = { framework: "grok", version: "1.0.122" };
+    expect(await stats.next()).toEqual({ harness });
+    input.write(JSON.stringify({ context: sample, subagents: [agent] }) + "\n");
+    expect(await stats.next()).toEqual({ harness, context: sample });
+    const activity = node.connect("TV");
+    const progress = async (status: string) => {
+      for (;;) {
+        const frame = liveRunDiagnosticsSchema.parse(await activity.next());
+        if (frame.harness && frame.subagents?.[0]?.status === status)
+          return frame;
+      }
+    };
+    const active = await progress("running");
+    expect(active).toEqual({
+      harness,
+      context: sample,
+      subagents: [{ ...agent, elapsed: expect.any(Number) }],
+    });
+    const done = { ...agent, status: "completed", activity: null, elapsed: 5 };
+    const measured = { ...sample, input: 1774 };
+    input.write(
+      JSON.stringify({ context: measured, subagents: [done] }) + "\n",
+    );
+    expect(await progress("completed")).toEqual({
+      context: measured,
+      harness,
+      subagents: [done],
+    });
+    expect(await stats.next()).toEqual({ harness, context: measured });
+    expect(runDiagnosticsSchema.safeParse(active).success).toBe(false);
+    input.end();
+    await publishing;
+    expect(controller.signal.aborted).toBe(true);
+  } finally {
+    controller.abort();
+    input.destroy();
+    await publishing;
+  }
+});
+
 it("submits only the latest raw evidence on subscribe and reconnect", async () => {
   const node = await agentContextFixture();
   vi.stubEnv("OKOU_TOKEN", node.env.OKOU_TOKEN);

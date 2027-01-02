@@ -1,6 +1,6 @@
 //! Live diagnostics only. Claude Code reports each subagent as a `local_agent`
 //! task through system/task_* frames. Only publish labels and lifecycle.
-use super::live_context::SnapshotPublisher;
+use super::live_context::{SnapshotPublisher, progress_label};
 use serde_json::{Value, json};
 use std::time::Instant;
 
@@ -22,11 +22,6 @@ struct Agent {
     started: Instant,
     finished: Option<(&'static str, u64)>,
     activity: Option<&'static str>,
-}
-
-fn label(value: &Value) -> Option<String> {
-    let text = value.as_str()?.trim();
-    (!text.is_empty()).then(|| text.chars().filter(|c| !c.is_control()).take(48).collect())
 }
 
 impl ClaudeLiveProgress {
@@ -170,10 +165,10 @@ impl Agent {
     fn start(&mut self, event: &Value) {
         self.run = event["run_id"].as_str().map(str::to_owned);
         self.tool_use = event["tool_use_id"].as_str().map(str::to_owned);
-        if let Some(name) = label(&event["description"]) {
+        if let Some(name) = progress_label(&event["description"]) {
             self.name = Some(name);
         }
-        if let Some(kind) = label(&event["subagent_type"]) {
+        if let Some(kind) = progress_label(&event["subagent_type"]) {
             self.kind = Some(kind);
         }
         self.started = Instant::now();
