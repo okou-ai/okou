@@ -224,7 +224,7 @@ internal fun AssistantRecoveryPanel(
     val progressOnButton =
         showInlineActions &&
             when (recoveryProgress) {
-                RecoveryOperationPhase.Preparing -> data?.canSend == true
+                RecoveryOperationPhase.Preparing -> data.canSend
                 RecoveryOperationPhase.Resetting,
                 RecoveryOperationPhase.CheckingReset -> resetButtonVisible
                 null -> false
