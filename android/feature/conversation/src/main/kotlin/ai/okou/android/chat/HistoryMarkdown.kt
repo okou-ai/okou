@@ -678,7 +678,7 @@ internal class OpeningReply(
 
 internal val LocalOpeningReply = compositionLocalOf { OpeningReply.Immediate }
 
-/** Null holds the opening skeleton. Once visible, only a still-folded step can wait. */
+/** Null delays the first display or a new jump while the current transcript stays visible. */
 @Composable
 internal fun rememberOpeningReply(
     entry: ConversationMessage?,

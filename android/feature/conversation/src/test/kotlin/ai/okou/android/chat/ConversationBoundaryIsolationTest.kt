@@ -181,12 +181,17 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
         openShortReplyWhileCheckingOptions(OpeningCheck.StepInFlight)
 
     @Test
+    fun aNewLinkIntoTheVisibleChatJoinsTheRunningCheckWithoutHidingTheAnswer() =
+        openShortReplyWhileCheckingOptions(OpeningCheck.LateLink)
+
+    @Test
     fun aLinkedStepKeepsItsResultWhenOptionsEvictsItBeforePositionRestoration() =
         openShortReplyWhileCheckingOptions(OpeningCheck.StepEvicted)
 
     private enum class OpeningCheck {
         AnswerInFlight,
         StepInFlight,
+        LateLink,
         StepEvicted,
     }
 
@@ -198,7 +203,10 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
             }
         val folded = check != OpeningCheck.AnswerInFlight
         val target = if (folded) ConversationFindTarget(eventId(2), "0") else null
-        val link = target?.let { ConversationLinkPosition(destination = it) }
+        val destination = target?.let { ConversationLinkPosition(destination = it) }
+        val lateLink = check == OpeningCheck.LateLink
+        if (lateLink) position.complete(null)
+        var link by mutableStateOf(if (lateLink) null else destination)
         val other = "Compare options / details."
         val answer = if (check == OpeningCheck.StepEvicted) 4 else 3
         val finish = if (folded) answer + 1 else answer
@@ -272,7 +280,9 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
                         .key(ConversationMessage(testReply(other, id = eventId(3))))
                 onIdle { assertNotNull(layouts.get(otherKey)) }
             } else {
-                onIdle { position.complete(null) }
+                onIdle {
+                    if (lateLink) link = destination else position.complete(null)
+                }
                 waitIdle { model.cachedReadingPosition(CHAT_PERSONAL) != null }
                 if (target == null) desc(str(R.string.history_loading)).assertIsDisplayed()
                 else text("Short answer").assertIsDisplayed()

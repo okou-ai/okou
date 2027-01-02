@@ -576,16 +576,19 @@ fun ConversationRoute(
                     remember(jumpRow?.work, targetMessageId) {
                         jumpRow?.work?.firstOrNull { it.id == targetMessageId }
                     }
-                var openingReply by
+                // Each new jump owns its first mount, even after the transcript is visible.
+                val canPrepare = hasContent && !missing && shareVisit == null
+                var displayedReply by
                     remember(
                         LocalReplyMarkdownCache.current,
                         state.generation,
                         pendingFind,
+                        jumpRow?.message?.id,
                         linkedStep,
-                        hasContent && !missing && shareVisit == null,
+                        canPrepare,
                         rendering,
                     ) {
-                        mutableStateOf(OpeningReply.Immediate)
+                        mutableStateOf<OpeningReply?>(null)
                     }
                 val restored = initialReadingPosition
                 val restoredAnchor = restored?.anchor.takeUnless { positioned }
@@ -615,8 +618,9 @@ fun ConversationRoute(
                     openingTranscript && pendingFind == null && restored == null
                 val openingRow =
                     when {
-                        !openingTranscript || waitingForPosition || shareVisit != null -> null
-                        jumpIndex >= 0 -> jumpRow
+                        !canPrepare || waitingForPosition -> null
+                        jumpRow != null -> jumpRow
+                        !openingTranscript -> null
                         restoredIndex >= 0 -> timeline[restoredIndex]
                         else -> timeline.firstOrNull { it is ConversationMessage }
                     }
@@ -627,7 +631,7 @@ fun ConversationRoute(
                             openingRow as? ConversationMessage,
                             rendering,
                             linkedStep = linkedStep,
-                            displayed = openingReply.takeIf { transcriptShown },
+                            displayed = displayedReply,
                         )
                 val canPosition =
                     restored != null &&
@@ -636,7 +640,7 @@ fun ConversationRoute(
                         !waitingForAnchor &&
                         !opening.waitingForTarget &&
                         (hasContent || missing)
-                val showTimeline = prepared != null
+                val showTimeline = transcriptShown || prepared != null
                 val visibleTimeline = if (showTimeline) timeline else emptyList()
                 val ratingModel =
                     model.responseFeedback?.takeIf {
@@ -779,9 +783,9 @@ fun ConversationRoute(
                         }
                     }
                 val waitingForTimeline = waitingForHistory || (historyAvailable && !showTimeline)
-                if (prepared != null && hasContent && !missing && !transcriptShown) {
+                if (prepared != null && hasContent && !missing && displayedReply == null) {
                     SideEffect {
-                        openingReply = prepared
+                        displayedReply = prepared
                         transcriptShown = true
                     }
                 }
@@ -831,7 +835,7 @@ fun ConversationRoute(
                 }
                 val awaitingFindPosition = foundIndex >= 0 && pendingFind != null
                 val revealTarget = pendingFind?.takeIf {
-                    interactive && positioned && foundIndex >= 0
+                    interactive && positioned && foundIndex >= 0 && prepared != null
                 }
                 if (revealTarget != null) {
                     val findRowKey = timeline[foundIndex].key
