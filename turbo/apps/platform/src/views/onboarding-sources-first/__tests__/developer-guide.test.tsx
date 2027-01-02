@@ -317,12 +317,7 @@ test("a connected app goes straight to a prompt", async () => {
   click(await findAction("tab", "Cursor"));
   await screen.findByText(/mcpServers/);
   click(await findAction("button", "Continue"));
-  click(await screen.findByLabelText("Connect Slack"));
-  await screen.findByRole("dialog", { name: "Connect Slack to Okou?" });
-  click(await findAction("button", "Close"));
-  await waitFor(() => {
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  });
+  await screen.findByLabelText("Connect Slack");
   click(await screen.findByText("GitHub"));
   await screen.findByRole("heading", { name: "Try GitHub in Cursor" });
   click(await findAction("tab", "Failed checks"));
@@ -340,8 +335,6 @@ test("an app opens its prompt once authorization completes", async () => {
     "/onboarding/experience?flow=builder&devGoal=apps&devTool=claude&devStage=apps",
   );
   click(await screen.findByLabelText("Connect GitHub"));
-  await screen.findByRole("dialog", { name: "Connect GitHub to Okou?" });
-  click(await findAction("button", "Connect GitHub"));
   await waitFor(() => {
     expect(auth.popup.location.href).toBe(auth.url);
   });

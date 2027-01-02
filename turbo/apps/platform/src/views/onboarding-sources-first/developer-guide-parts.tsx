@@ -115,7 +115,11 @@ export function GuideRow({
   readonly title: string;
   readonly hint: string;
   readonly status?: ReactNode;
-  readonly action?: { readonly id: string; readonly label: string };
+  readonly action?: {
+    readonly id: string;
+    readonly label: string;
+    readonly pending?: boolean;
+  };
   readonly onClick?: () => void;
 }) {
   const content = (
@@ -157,6 +161,7 @@ export function GuideRow({
             size="sm"
             variant="neutral"
             className="shrink-0"
+            pending={action.pending}
             onClick={onClick}
           >
             {action.label}

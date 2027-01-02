@@ -4557,11 +4557,6 @@
       "stepProgress": "第 {{current}} 步，共 {{total}} 步"
     },
     "developer": {
-      "access": {
-        "github": "讀取提取要求及其檢查結果。",
-        "slack": "讀取你有權存取的對話。",
-        "vercel": "讀取專案部署和建置狀態。"
-      },
       "agentHints": {
         "apps": "在你使用 {{client}} 的地方設定 Okou MCP，{{client}} 就能使用你的應用程式。",
         "remote": "在你使用 {{client}} 的地方設定 Okou MCP，{{client}} 就能操作另一台電腦。"
@@ -4580,9 +4575,7 @@
         "reviews": "有兩個提取要求需要你審查。#142 的檢查已全部通過，#145 的測試仍在執行。"
       },
       "app": {
-        "connect": "要將 {{app}} 連接到 Okou 嗎？",
         "hint": "選擇要在 {{client}} 中使用的應用程式。已連接的應用程式可以直接取得提示詞。",
-        "review": "連接前，你會在 {{app}} 中查看所需權限。",
         "title": "你想使用哪個應用程式？"
       },
       "apps": "用程式設計助理查詢應用程式",

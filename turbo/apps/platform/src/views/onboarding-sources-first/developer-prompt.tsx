@@ -1,22 +1,21 @@
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
+import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
-import {
-  Button,
-  CopyButton,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  Tabs,
-  TabsList,
-  TabsTrigger,
-} from "@okouai/ui";
+import { Button, CopyButton, Tabs, TabsList, TabsTrigger } from "@okouai/ui";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { Check, Copy } from "lucide-react";
+import type { PlatformConnectorCatalogStatusItem } from "../../signals/connector-domain.ts";
 import { reloadBuiltinConnectors$ } from "../../signals/external/connectors.ts";
+import { defaultBuiltinConnectorAccountOptions } from "../../signals/okou-page/settings/connector-account-dialogs.ts";
+import {
+  selectedBuiltinConnectorSlug$,
+  setSelectedBuiltinConnectorSlug$,
+} from "../../signals/okou-page/settings/connectors.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { detach, Reason } from "../../signals/utils.ts";
 import {
   chooseDeveloperApp$,
+  connectDeveloperApp$,
   markPromptCopied$,
   developerApps,
   developerConnectors$,
@@ -28,7 +27,7 @@ import {
   selectTask$,
   type DeveloperApp,
 } from "../../signals/onboarding/developer-guide.ts";
-import { OnboardingConnectorSetup } from "../onboarding/onboarding-connectors.tsx";
+import { ConnectModal } from "../okou-page/components/settings/add-connection-dialog.tsx";
 import { ConnectorEntryStatus } from "../okou-page/components/settings/connector-entry-card.tsx";
 import { ConnectorIcon } from "../okou-page/components/settings/connector-icons.tsx";
 import { GuideLoading } from "./developer-computers.tsx";
@@ -243,53 +242,82 @@ export function DeveloperPromptStep() {
   return <PromptStep kind="computer" name={name} />;
 }
 
-function ConnectApp({
+/** Connect opens the app's own authorization; a connected app opens its prompt. */
+function AppRow({
   app,
-  name,
+  item,
 }: {
   readonly app: DeveloperApp;
-  readonly name: string;
+  readonly item: PlatformConnectorCatalogStatusItem;
 }) {
   const { t } = useTranslation();
   const choose = useSet(chooseDeveloperApp$);
+  const signal = useGet(pageSignal$);
+  const [connection, connect] = useLoadableSet(connectDeveloperApp$);
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) {
-          choose(null);
+    <GuideRow
+      icon={<ConnectorIcon icon={item.icon} size={28} />}
+      title={item.label}
+      hint={t(($) => {
+        return $.onboarding.developer.tasks[app];
+      })}
+      status={
+        item.connected ? (
+          <ConnectorEntryStatus
+            tone="success"
+            className="text-xs text-muted-foreground"
+            label={t(($) => {
+              return $.connectors.card.connected;
+            })}
+          />
+        ) : undefined
+      }
+      action={
+        item.connected
+          ? undefined
+          : {
+              id: `guide-${app}`,
+              label: t(($) => {
+                return $.connectors.actions.connect;
+              }),
+              pending: connection.state === "loading",
+            }
+      }
+      onClick={() => {
+        if (item.connected) {
+          choose(app);
+        } else {
+          detach(connect(app, item, signal), Reason.DomCallback);
         }
       }}
-    >
-      <DialogContent maxWidth={480}>
-        <DialogHeader>
-          <DialogTitle>
-            {t(
-              ($) => {
-                return $.onboarding.developer.app.connect;
-              },
-              { app: name },
-            )}
-          </DialogTitle>
-          <DialogDescription>
-            {t(($) => {
-              return $.onboarding.developer.access[app];
-            })}{" "}
-            {t(
-              ($) => {
-                return $.onboarding.developer.app.review;
-              },
-              { app: name },
-            )}
-          </DialogDescription>
-        </DialogHeader>
-        <OnboardingConnectorSetup
-          variant="inline"
-          catalog$={developerConnectors$}
-          connectorSlugs={[app]}
-        />
-      </DialogContent>
-    </Dialog>
+    />
+  );
+}
+
+/** Only for an account the app's own authorization cannot settle by itself. */
+function AppReviewDialog({
+  items,
+}: {
+  readonly items: readonly PlatformConnectorCatalogStatusItem[];
+}) {
+  const slug = useGet(selectedBuiltinConnectorSlug$);
+  const select = useSet(setSelectedBuiltinConnectorSlug$);
+  const item = items.find((candidate) => {
+    return candidate.slug === slug;
+  });
+  const accountOptions = defaultBuiltinConnectorAccountOptions(item);
+  return (
+    item &&
+    accountOptions && (
+      <ConnectModal
+        item={item}
+        accountOptions={accountOptions}
+        onClose={() => {
+          select(null);
+        }}
+        origin={{ kind: "selected-connector", captureOnboardingSource: false }}
+      />
+    )
   );
 }
 
@@ -298,7 +326,6 @@ export function DeveloperAppStep() {
   const client = useClientName();
   const apps = useLastLoadable(developerConnectors$);
   const reload = useSet(reloadBuiltinConnectors$);
-  const choose = useSet(chooseDeveloperApp$);
   const { app } = useGet(developerTarget$);
   const items = apps.state === "hasData" ? apps.data : [];
   const selected = items.find((item) => {
@@ -345,46 +372,11 @@ export function DeveloperAppStep() {
             const item = items.find((candidate) => {
               return candidate.slug === slug;
             });
-            return (
-              item && (
-                <GuideRow
-                  key={slug}
-                  icon={<ConnectorIcon icon={item.icon} size={28} />}
-                  title={item.label}
-                  hint={t(($) => {
-                    return $.onboarding.developer.tasks[slug];
-                  })}
-                  status={
-                    item.connected ? (
-                      <ConnectorEntryStatus
-                        tone="success"
-                        className="text-xs text-muted-foreground"
-                        label={t(($) => {
-                          return $.connectors.card.connected;
-                        })}
-                      />
-                    ) : undefined
-                  }
-                  action={
-                    item.connected
-                      ? undefined
-                      : {
-                          id: `guide-${slug}`,
-                          label: t(($) => {
-                            return $.connectors.actions.connect;
-                          }),
-                        }
-                  }
-                  onClick={() => {
-                    choose(slug);
-                  }}
-                />
-              )
-            );
+            return item && <AppRow key={slug} app={slug} item={item} />;
           })}
         </div>
       )}
-      {app && selected && <ConnectApp app={app} name={selected.label} />}
+      <AppReviewDialog items={items} />
     </GuideLayout>
   );
 }

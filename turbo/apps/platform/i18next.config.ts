@@ -98,7 +98,6 @@ export default defineConfig({
       "onboarding.developer.cloud.*",
       "onboarding.developer.theme.*",
       "onboarding.developer.tasks.*",
-      "onboarding.developer.access.*",
       "onboarding.developer.prompt.*",
       "onboarding.developer.computer.*",
       // The task switcher uses one sample ID for the label, prompt and response.

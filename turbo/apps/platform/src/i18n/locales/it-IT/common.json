@@ -4618,11 +4618,6 @@
       "stepProgress": "Passaggio {{current}} di {{total}}"
     },
     "developer": {
-      "access": {
-        "github": "Leggere le pull request e i relativi controlli.",
-        "slack": "Leggere le conversazioni a cui hai accesso.",
-        "vercel": "Leggere i deployment e lo stato delle build."
-      },
       "agentHints": {
         "apps": "Configura Okou MCP dove usi {{client}}. Così {{client}} potrà lavorare con le tue app.",
         "remote": "Configura Okou MCP dove usi {{client}}. Così {{client}} potrà lavorare sull’altro computer."
@@ -4641,9 +4636,7 @@
         "reviews": "Due pull request richiedono la tua revisione. #142 ha superato tutti i controlli. I test di #145 sono ancora in corso."
       },
       "app": {
-        "connect": "Collegare {{app}} a Okou?",
         "hint": "Scegli un’app da usare in {{client}}. Se è già collegata, vai direttamente al prompt.",
-        "review": "Controllerai le autorizzazioni in {{app}} prima di collegarla.",
         "title": "Quale app ti serve?"
       },
       "apps": "Usare le mie app con un agente di programmazione",

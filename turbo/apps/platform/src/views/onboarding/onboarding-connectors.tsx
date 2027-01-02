@@ -58,10 +58,12 @@ type SourcesConnectorSetupProps = ConnectorSetupBaseProps & {
   readonly variant: "sources";
 };
 
-/** Show compact cards in the handoff sheet or rows inside a permission panel. */
+/**
+ * The prompt handoff's sheet: recommended connections and the tools its link
+ * names, drawn with the source step's compact cards.
+ */
 type ListConnectorSetupProps = ConnectorSetupBaseProps & {
-  readonly variant: "sheet" | "inline";
-  readonly catalog$?: typeof onboardingMakeConnectorItems$;
+  readonly variant: "sheet";
 };
 
 type ConnectorSetupProps = SourcesConnectorSetupProps | ListConnectorSetupProps;
@@ -83,6 +85,7 @@ interface SourceConnectorCardProps {
   readonly connector: PlatformConnectorCatalogConnectItem;
   readonly connected: boolean;
   readonly busy: boolean;
+  readonly compact?: boolean;
   readonly onActivate?: () => void;
 }
 
@@ -115,23 +118,16 @@ function useSourceActionLabel({
   );
 }
 
-function CompactSourceConnectorCard(
-  props: SourceConnectorCardProps & { readonly inline?: boolean },
-) {
+function CompactSourceConnectorCard(props: SourceConnectorCardProps) {
   const { connectorSlug, connector, connected, busy, onActivate } = props;
   const actionLabel = useSourceActionLabel(props);
   const { t } = useTranslation();
-  const Row = props.inline ? "div" : Card;
   return (
-    <Row
-      data-slot={props.inline ? "connector-row" : "connector-card"}
-      className={
-        props.inline
-          ? "flex min-w-0 flex-wrap items-center gap-3 border-t border-divider pt-4 text-left"
-          : surfaceVariants({
-              className: "flex min-h-16 items-center gap-3 p-3 text-left",
-            })
-      }
+    <Card
+      data-slot="connector-card"
+      className={surfaceVariants({
+        className: "flex min-h-16 items-center gap-3 p-3 text-left",
+      })}
     >
       <ConnectorIcon icon={connector.icon} size={20} />
       <span className="min-w-0 flex-1 whitespace-normal text-sm font-medium">
@@ -139,7 +135,7 @@ function CompactSourceConnectorCard(
       </span>
       <Button
         type="button"
-        variant={connected ? "quiet" : props.inline ? "default" : "ghost"}
+        variant={connected ? "quiet" : "ghost"}
         size="sm"
         className="shrink-0"
         disabled={onActivate === undefined}
@@ -165,7 +161,7 @@ function CompactSourceConnectorCard(
           })
         )}
       </Button>
-    </Row>
+    </Card>
   );
 }
 
@@ -176,7 +172,7 @@ function SourceConnectorCard(props: SourceConnectorCardProps) {
   const mobile = useMobileOnboarding();
   const actionLabel = useSourceActionLabel(props);
 
-  if (mobile) {
+  if (mobile || props.compact) {
     return <CompactSourceConnectorCard {...props} />;
   }
 
@@ -498,14 +494,12 @@ function useListConnectHandlers(
   };
 }
 
-function ListConnectorSetup({
-  variant,
-  connectorSlugs,
-  catalog$ = onboardingMakeConnectorItems$,
-}: ListConnectorSetupProps) {
+function ListConnectorSetup({ connectorSlugs }: ListConnectorSetupProps) {
   const { t } = useTranslation();
   const validConnectorSlugs = parseConnectorSlugs(connectorSlugs);
-  const connectorCatalogItemsLoadable = useLastLoadable(catalog$);
+  const connectorCatalogItemsLoadable = useLastLoadable(
+    onboardingMakeConnectorItems$,
+  );
   const { selectedConnector, setSelectedConnectorSlug } =
     useSelectedConnector();
   const { connectHandlersFor, busy } = useListConnectHandlers(
@@ -541,14 +535,7 @@ function ListConnectorSetup({
 
   return (
     <>
-      <div
-        className={cn(
-          "grid grid-cols-1 gap-3",
-          (catalog$ === onboardingMakeConnectorItems$ ||
-            validConnectorSlugs.length > 1) &&
-            "sm:grid-cols-2",
-        )}
-      >
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {validConnectorSlugs.map((connectorSlug) => {
           const item = connectorCatalogItems.find((candidate) => {
             return candidate.slug === connectorSlug;
@@ -563,9 +550,9 @@ function ListConnectorSetup({
           const connecting = busy || pollingDeviceAuthSlug === connectorSlug;
           const connectHandlers = connectHandlersFor(connectorSlug, item);
           return (
-            <CompactSourceConnectorCard
+            <SourceConnectorCard
               key={connectorSlug}
-              inline={variant === "inline"}
+              compact
               connectorSlug={connectorSlug}
               connector={item}
               connected={connected}

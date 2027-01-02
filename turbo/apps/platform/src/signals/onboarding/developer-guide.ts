@@ -12,7 +12,14 @@ import { ownedLiveDevices$ } from "../remote-device-directory.ts";
 import { createRemoteHostDetail } from "../remote-devices.ts";
 import { computers$ } from "../computer-signals.ts";
 import { panelParams } from "../chat-page/panel-location.ts";
+import type { PlatformConnectorCatalogStatusItem } from "../connector-domain.ts";
 import { isFreeBillingPlan$ } from "../okou-page/billing.ts";
+import { defaultBuiltinConnectorAccountOptions } from "../okou-page/settings/connector-account-dialogs.ts";
+import {
+  connectBuiltinDirectly$,
+  getBuiltinConnectorStatusDirectConnectMethod,
+  setSelectedBuiltinConnectorSlug$,
+} from "../okou-page/settings/connectors.ts";
 import { personalAccountGroups } from "../okou-page/personal-accounts.ts";
 import { openPersonalSignIn$ } from "../okou-page/subscription-linking.ts";
 import { thirdPartySubscriptions$ } from "../external/third-party-subscriptions.ts";
@@ -505,6 +512,38 @@ export const chooseDeveloperApp$ = command(
       params.delete("devApp");
     }
     set(replaceSearchParams$, params);
+  },
+);
+
+/**
+ * Opens the app's authorization from the click itself, then its prompt. An
+ * account that needs a decision first goes through the shared connect dialog.
+ */
+export const connectDeveloperApp$ = command(
+  async (
+    { get, set },
+    app: DeveloperApp,
+    item: PlatformConnectorCatalogStatusItem,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const direct = getBuiltinConnectorStatusDirectConnectMethod(item);
+    const options = defaultBuiltinConnectorAccountOptions(item);
+    if (!direct || !options) {
+      set(setSelectedBuiltinConnectorSlug$, app);
+      return;
+    }
+    const connected = await set(
+      connectBuiltinDirectly$,
+      item,
+      direct,
+      options,
+      signal,
+    );
+    signal.throwIfAborted();
+    // The member may have gone back while the authorization was open.
+    if (connected && get(developerGuide$).stage === "apps") {
+      set(chooseDeveloperApp$, app);
+    }
   },
 );
 

@@ -4557,11 +4557,6 @@
       "stepProgress": "Langkah {{current}} dari {{total}}"
     },
     "developer": {
-      "access": {
-        "github": "Membaca pull request dan hasil pemeriksaannya.",
-        "slack": "Membaca percakapan yang dapat Anda akses.",
-        "vercel": "Membaca deployment proyek dan status build."
-      },
       "agentHints": {
         "apps": "Siapkan Okou MCP di tempat Anda menggunakan {{client}}. Lalu {{client}} dapat bekerja dengan aplikasi Anda.",
         "remote": "Siapkan Okou MCP di tempat Anda menggunakan {{client}}. Lalu {{client}} dapat bekerja di komputer lain."
@@ -4580,9 +4575,7 @@
         "reviews": "Dua pull request perlu Anda tinjau. Semua pemeriksaan #142 lulus. Tes #145 masih berjalan."
       },
       "app": {
-        "connect": "Hubungkan {{app}} ke Okou?",
         "hint": "Pilih aplikasi untuk digunakan di {{client}}. Jika sudah terhubung, Anda bisa langsung ke prompt.",
-        "review": "Anda akan meninjau izin di {{app}} sebelum menghubungkan.",
         "title": "Aplikasi apa yang Anda perlukan?"
       },
       "apps": "Menggunakan aplikasi di agen pemrograman",
