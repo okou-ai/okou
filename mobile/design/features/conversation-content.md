@@ -34,13 +34,13 @@ Group consecutive quotes from one source under a muted heading in the bubble.
 Use a `2`-unit leading rule, `12` start padding, selectable muted excerpt, and
 the user's note with references.
 
-| Source | Heading |
-| --- | --- |
-| For You | `Suggestion` with literal title and optional rationale |
-| Forwarded chat | `Forwarded from “<title>”` |
-| Artifact | `Quoted from <filename>` |
-| Mail | `Quoted from an email draft` or `Quoted from a sent email` |
-| Reply | `Quoted from your reply` with count variants |
+| Source         | Heading                                                    |
+| -------------- | ---------------------------------------------------------- |
+| For You        | `Suggestion` with literal title and optional rationale     |
+| Forwarded chat | `Forwarded from “<title>”`                                 |
+| Artifact       | `Quoted from <filename>`                                   |
+| Mail           | `Quoted from an email draft` or `Quoted from a sent email` |
+| Reply          | `Quoted from your reply` with count variants               |
 
 On Android separate quotes with a `1dp` `OutlineVariant` line. Support math
 outside suggestions. Use `OnSecondaryContainer` for borders, headings, and text
@@ -84,15 +84,18 @@ selection order.
   keep copy, selection, and Find free of decorative marks. In a sent message or
   note, taps open addresses and available chats, projects, artifacts, and
   computers by their bound identity.
-- **iOS:** Composer drafts render rounded `muted`-fill inline pills (`6pt`
-  thumbnail radius) containing a muted icon (`message-circle`, `monitor`,
-  `folder`, `file`, `terminal`, or `package`) and title only (no localized type
-  label or vertical rule). Show workspace files and folders by path without a
-  leading `@`. In sent messages and quote notes, use Medium text on a `muted`
-  fill without an icon, type label, vertical rule, or Chrome profiles. Prefix
-  workspace files and computers with `@` and skills with `/`. Taps open
-  `http`/`https` links, chats, and projects by their bound identity. Display
-  other saved snapshots inline.
+- **iOS:** Composer drafts render rounded state-layer inline pills (`6pt`
+  thumbnail radius, `state-selected-hover` light / `state-selected` dark fill,
+  `state-pressed` hairline, `selected-foreground` icon) sized to the text font's
+  `lineHeight` with a `1pt` vertical inset so inserting a reference never
+  expands line height, showing the icon (`message-circle`, `monitor`, `folder`,
+  `file`, `terminal`, or `package`) and title only (no localized type label or
+  vertical rule). Show workspace files and folders by path without a leading
+  `@`. In sent messages and quote notes, use Medium text on the same translucent
+  state-layer fill without an icon, type label, vertical rule, or Chrome
+  profiles. Prefix workspace files and computers with `@` and skills with `/`.
+  Taps open `http`/`https` links, chats, and projects by their bound identity.
+  Display other saved snapshots inline.
 
 ### Voice messages
 
@@ -144,14 +147,14 @@ with H6 in `OnSurfaceVariant`. Use SemiBold for strong text. Follow
 [conversation links](conversation-cards.md#links-and-trusted-actions) for
 link treatment, including emphasized addresses beside CJK punctuation.
 
-| Content | Presentation |
-| --- | --- |
+| Content               | Presentation                                                                                                                                                                                                                                                             |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `<time datetime="…">` | Use the app locale, device time zone and system clock format. Keep the inner text for a missing or invalid timestamp. When settings change, refresh the displayed time. On Android, update `Copy reply` and `Find messages` to match. Workspace Search uses source text. |
-| Strikethrough | Strike `~~text~~` including links. Keep a single `~` literal. |
-| Task list | Align read-only checks to the first line, including nested and numbered tasks. Announce `Completed` or `Not completed`, copy as `[x] ` or `[ ] ` and preserve monospaced source markers in Personal Instructions. |
-| Blockquote | Use muted text, a full-height `3`-unit `gray-300` leading rule and `10` gap. Support nested blocks. Omit empty borders around standalone cards. |
-| Thematic break | Leave `24` above and below a hairline and keep a readable separator in Copy. |
-| Inline code | Use Geist Mono at `85%` on `gray-200`. Follow visible code across wrapped lines without covering surrounding prose or punctuation. |
+| Strikethrough         | Strike `~~text~~` including links. Keep a single `~` literal.                                                                                                                                                                                                            |
+| Task list             | Align read-only checks to the first line, including nested and numbered tasks. Announce `Completed` or `Not completed`, copy as `[x] ` or `[ ] ` and preserve monospaced source markers in Personal Instructions.                                                        |
+| Blockquote            | Use muted text, a full-height `3`-unit `gray-300` leading rule and `10` gap. Support nested blocks. Omit empty borders around standalone cards.                                                                                                                          |
+| Thematic break        | Leave `24` above and below a hairline and keep a readable separator in Copy.                                                                                                                                                                                             |
+| Inline code           | Use Geist Mono at `85%` on `gray-200`. Follow visible code across wrapped lines without covering surrounding prose or punctuation.                                                                                                                                       |
 
 On Android use `20dp` `square-check` in `Primary` or `square` in
 `OnSurfaceVariant`. Use `OnSecondaryContainer` on Find highlights for checks
@@ -222,7 +225,7 @@ Keep both destinations independently accessible.
 - List referenced notes in order after a divider with normal formatting,
   including multiline formulas. Leave no empty list markers or quote borders
   behind. Keep wide tables steady as definitions arrive. Offer `Back to
-  reference` for each occurrence, numbered for repeats. Restore the originating
+reference` for each occurrence, numbered for repeats. Restore the originating
   link and keyboard or D-pad focus. Omit return actions in read-only Share.
 - Include references and endnotes in Copy and Find. Use the same numbering in
   Workspace Search. Open a matching note at the end, even if written inside a
@@ -263,7 +266,7 @@ keeping a linked image's own tile and destination.
 
 - For comparisons use the title `"image_grid WxH"` on each preview paragraph,
   wrapping at three columns on phones. For `![Title](<url> "image_list WxH")
-  Description` place a square thumbnail beside the title and rich inline
+Description` place a square thumbnail beside the title and rich inline
   description (preserving inline code, emphasis and links). Keep paragraphs
   containing additional images inline. Omit the space and dimensions when
   unknown.
@@ -294,11 +297,11 @@ confirmed preview during temporary failures. Center a [Play badge](../shared/fou
 on a poster or playable fallback. Open the [viewer](media-viewers.md#video-and-audio-playback)
 and play immediately.
 
-| State | Frame and accessibility |
-| --- | --- |
-| Waiting | Shimmer and centered kind glyph. Announce `Loading image…` or `Loading video…` and offer permitted original or link actions. |
-| Ready | Clear loading announcements and enable permitted actions. |
-| Missing thumbnail | Keep the kind glyph alone. Announce `No thumbnail` with `View original`, `Open link` or `Play` as applicable. |
+| State                 | Frame and accessibility                                                                                                                   |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Waiting               | Shimmer and centered kind glyph. Announce `Loading image…` or `Loading video…` and offer permitted original or link actions.              |
+| Ready                 | Clear loading announcements and enable permitted actions.                                                                                 |
+| Missing thumbnail     | Keep the kind glyph alone. Announce `No thumbnail` with `View original`, `Open link` or `Play` as applicable.                             |
 | Restricted or invalid | Keep an inert glyph, hide private paths and metadata and announce the public description with `Image unavailable` or `Video unavailable`. |
 
 On Android use `56dp` strip buttons with `48dp` cropped previews, `4dp` gaps,
@@ -324,12 +327,12 @@ Use one horizontally scrolling card for fenced and indented code. Preserve
 indentation, line endings and left-to-right whitespace. `Copy code` copies
 the complete current source, including lines beyond a preview.
 
-| Element | Presentation |
-| --- | --- |
-| Card | Full reply width, `12` block gap, `state-hover` fill, flat and borderless on Android, hairline on iOS. |
+| Element      | Presentation                                                                                                                                                                                                                                                    |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Card         | Full reply width, `12` block gap, `state-hover` fill, flat and borderless on Android, hairline on iOS.                                                                                                                                                          |
 | Fixed header | At least `32` tall with `12` start padding, muted language and `16` muted `copy` icon changing to `check` for the [confirmation interval](../shared/motion.md#shared-rhythmic-timings-and-clocks). Android extends the `48 × 32dp` slot to a full touch target. |
-| Source | Geist Mono at `85%`, `1.45` line height, four-space tabs and `12` side and bottom padding. |
-| Highlighting | On Android use SemiBold magenta keywords, red strings, blue or sand numbers, slate comments, green additions, red deletions and `OnSurface` plain text at `4.5:1` or better. On iOS use native syntax colors. |
+| Source       | Geist Mono at `85%`, `1.45` line height, four-space tabs and `12` side and bottom padding.                                                                                                                                                                      |
+| Highlighting | On Android use SemiBold magenta keywords, red strings, blue or sand numbers, slate comments, green additions, red deletions and `OnSurface` plain text at `4.5:1` or better. On iOS use native syntax colors.                                                   |
 
 On Android after twelve lines show a live `Showing 12 / N lines` footer with
 `View full code` even after interruption. Separate it with a `1dp` divider,
@@ -368,7 +371,7 @@ and preserve disclosure during focus, selection and scroll.
   mindmap and timeline diagrams. Use `Surface` nodes and `SecondaryContainer`
   emphasis. Keep lines at `3:1` and labels at `4.5:1` or better. Keep zoom
   sharp and offer PNG `Share image` and `Save image`. Show `Couldn’t render
-  this diagram` with source for invalid, unsupported or oversized input.
+this diagram` with source for invalid, unsupported or oversized input.
 - **iOS** uses a `state-hover` ground, pinch and double-tap zoom, `zoom-out`,
   `zoom-in` and `Copy diagram source`. On failure return quietly to code.
 

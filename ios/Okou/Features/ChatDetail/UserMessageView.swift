@@ -192,7 +192,7 @@ struct UserMessageInlineText: View {
       if part.isInlineReference {
         text.foregroundColor = OkouColor.foreground
         text.font = .okou(.body).weight(.medium)
-        text.backgroundColor = OkouColor.muted
+        text.backgroundColor = OkouColor.inlineReferenceBackground
       }
       result.append(text)
     }

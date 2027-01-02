@@ -46,6 +46,14 @@ extension OkouColor {
   /// glyphs (35–70 % opacity) do. That is under 3:1 on the sidebar, so a mark never carries
   /// meaning alone: the draft pencil has its VoiceOver label and the fold its heading's value.
   static let quietMark = gray500
+  /// Translucent fill for inline references in both the composer and sent user bubbles:
+  /// `state-selected-hover` in light so the chip clears the `gray-200` user bubble, and
+  /// `state-selected` in dark so it clears every dark surface without blending into `gray-200`.
+  static let inlineReferenceBackground = Color(
+    uiColor: UIColor { traits in
+      let color = traits.userInterfaceStyle == .dark ? OkouColor.stateSelected : OkouColor.stateSelectedHover
+      return UIColor(color).resolvedColor(with: traits)
+    })
 }
 
 /// Swipe-action fills. The system always draws a swipe action's icon in white, so a fill must

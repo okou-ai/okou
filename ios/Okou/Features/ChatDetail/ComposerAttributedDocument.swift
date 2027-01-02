@@ -246,43 +246,69 @@ final class ComposerReferenceAttachment: NSTextAttachment {
     }
   }
 
+  private static func labelFont(for font: UIFont) -> UIFont {
+    OkouTypography.font(ofSize: max(11, font.pointSize - 2), weight: .medium)
+  }
+
   override func attachmentBounds(
     for textContainer: NSTextContainer?, proposedLineFragment lineFrag: CGRect,
     glyphPosition position: CGPoint, characterIndex charIndex: Int
   ) -> CGRect {
     let font = referenceFont
-    let height = ceil(font.lineHeight + 4)
+    let labelFont = Self.labelFont(for: font)
+    let height = ceil(font.lineHeight)
+    let iconSize = round(labelFont.pointSize * 0.9)
+    let horizontalPadding = OkouSpace.six
+    let iconGap = OkouSpace.xs
+    let textWidth = ceil((title as NSString).size(withAttributes: [.font: labelFont]).width)
     let width = min(
       max(44, lineFrag.width - 4),
-      ceil((title as NSString).size(withAttributes: [.font: font]).width) + height + 16)
-    return CGRect(x: 0, y: font.descender - 2, width: width, height: height)
+      horizontalPadding + iconSize + iconGap + textWidth + horizontalPadding)
+    return CGRect(x: 0, y: font.descender, width: width, height: height)
   }
 
   override func image(
     forBounds imageBounds: CGRect, textContainer: NSTextContainer?, characterIndex charIndex: Int
   ) -> UIImage? {
-    let font = referenceFont
+    let labelFont = Self.labelFont(for: referenceFont)
+    let iconSize = round(labelFont.pointSize * 0.9)
+    let horizontalPadding = OkouSpace.six
+    let iconGap = OkouSpace.xs
+    let verticalInset = OkouSpace.one
+    let pillRect = CGRect(
+      x: OkouSpace.hairline / 2,
+      y: verticalInset,
+      width: max(0, imageBounds.width - OkouSpace.hairline),
+      height: max(0, imageBounds.height - verticalInset * 2))
     return UIGraphicsImageRenderer(size: imageBounds.size).image { _ in
-      UIColor(OkouColor.muted).setFill()
-      UIBezierPath(
-        roundedRect: CGRect(origin: .zero, size: imageBounds.size),
-        cornerRadius: OkouRadius.thumbnail
-      )
-      .fill()
-      let iconSize = font.pointSize
+      let path = UIBezierPath(roundedRect: pillRect, cornerRadius: OkouRadius.thumbnail)
+      UIColor(OkouColor.inlineReferenceBackground).setFill()
+      path.fill()
+      UIColor(OkouColor.statePressed).setStroke()
+      path.lineWidth = OkouSpace.hairline
+      path.stroke()
       OkouIcon.uiImage(symbol)?
-        .withTintColor(UIColor(OkouColor.mutedForeground), renderingMode: .alwaysOriginal)
+        .withTintColor(UIColor(OkouColor.selectedForeground), renderingMode: .alwaysOriginal)
         .draw(
           in: CGRect(
-            x: 5, y: (imageBounds.height - iconSize) / 2, width: iconSize, height: iconSize))
+            x: horizontalPadding,
+            y: pillRect.minY + (pillRect.height - iconSize) / 2,
+            width: iconSize,
+            height: iconSize))
       let paragraph = NSMutableParagraphStyle()
       paragraph.lineBreakMode = .byTruncatingTail
+      let textX = horizontalPadding + iconSize + iconGap
+      let textY = pillRect.minY + (pillRect.height - labelFont.lineHeight) / 2
       (title as NSString).draw(
         in: CGRect(
-          x: iconSize + 10, y: 2, width: max(0, imageBounds.width - iconSize - 15),
-          height: font.lineHeight),
+          x: textX,
+          y: textY,
+          width: max(0, pillRect.maxX - textX - horizontalPadding),
+          height: labelFont.lineHeight),
         withAttributes: [
-          .font: font, .foregroundColor: UIColor(OkouColor.foreground), .paragraphStyle: paragraph
+          .font: labelFont,
+          .foregroundColor: UIColor(OkouColor.foreground),
+          .paragraphStyle: paragraph,
         ])
     }
   }

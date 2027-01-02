@@ -712,18 +712,21 @@ control's hover and pressed overlays.
 ### Inline references
 
 `inlineReferenceVariants` from `@okouai/ui` owns the shared treatment of
-references in editable and rendered text. It supplies a 28px height, `rounded-md`,
-the shared hairline with `border-state-pressed`, and `bg-state-selected-hover`
-(`bg-state-selected` in dark). Both are translucent state layers, so a reference
-sits one fixed step off whatever it is drawn on: the composer card, the
-`bg-gray-200` user bubble, or the canvas behind an Agent reply. Do not fill it
-from `--primary`: a palette's primary lightness runs from 23% to 78%, so a
-`primary/10` fill lands on the user bubble's own colour under Cotton sky, and
-`bg-muted` resolves to that bubble's `gray-200` in every dark theme. Labels use
-`text-foreground` to retain contrast on filled message surfaces; reference glyphs
-use `text-selected-foreground` to follow the active palette in light and dark.
-Callers keep their native editor, link, button, or read-only span, the reference's
-icon or thumbnail, width constraints, and title truncation.
+references in editable and rendered text. It supplies a 22px height with `my-px`
+and `align-top` (24px total line-box height, so inserting a reference inside
+`leading-6` composer or message prose never shifts line height or baseline),
+`rounded-md`, the shared hairline with `border-state-pressed`, and
+`bg-state-selected-hover` (`bg-state-selected` in dark). Both are translucent
+state layers, so a reference sits one fixed step off whatever it is drawn on:
+the composer card, the `bg-gray-200` user bubble, or the canvas behind an Agent
+reply. Do not fill it from `--primary`: a palette's primary lightness runs from
+23% to 78%, so a `primary/10` fill lands on the user bubble's own colour under
+Cotton sky, and `bg-muted` resolves to that bubble's `gray-200` in every dark
+theme. Labels use `text-foreground` to retain contrast on filled message
+surfaces; reference glyphs use `text-selected-foreground` to follow the active
+palette in light and dark. Callers keep their native editor, link, button, or
+read-only span, the reference's icon or thumbnail, width constraints, and title
+truncation.
 
 Only interactive references opt into hover, pressed, and focus feedback. Editor
 selection opts into a constant-width primary border and a stronger fill; focus

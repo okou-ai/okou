@@ -3,6 +3,7 @@ import ChatDataTestSupport
 import ChatDomain
 import SwiftUI
 import Synchronization
+import UIKit
 import XCTest
 
 @testable import Okou
@@ -169,6 +170,16 @@ final class DraftDecisionTests: XCTestCase {
       NSAttributedString(string: ""), preserving: original)
     XCTAssertEqual(cut.parts, [source, file])
     XCTAssertEqual(ComposerAttributedDocument.document(snapshot, preserving: cut), original)
+  }
+
+  func testInlineReferenceAttachmentStaysWithinTheSurroundingLineHeight() {
+    let font = ComposerAttributedDocument.font
+    let attachment = ComposerReferenceAttachment(part: planReference(1), font: font)
+    let bounds = attachment.attachmentBounds(
+      for: nil, proposedLineFragment: CGRect(x: 0, y: 0, width: 320, height: font.lineHeight),
+      glyphPosition: .zero, characterIndex: 0)
+    XCTAssertEqual(bounds.height, ceil(font.lineHeight))
+    XCTAssertEqual(bounds.minY, font.descender)
   }
 
   func testTypingDuringTheFirstReadCannotBeReplacedByAStaleResponse() async throws {
