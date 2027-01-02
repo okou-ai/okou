@@ -314,9 +314,10 @@ For queued triggers see [Automation Queue](workflows.md#automation-queue).
   quote boundaries after reopening and cross-device changes.
 - On iOS compare a draft that cannot be restored with a failed save. Check
   that `Clear draft` remains available in an empty editor after a restore failure.
-- Share into an occupied Android draft. In the iOS Share Extension, compare
-  dismissal during initial consent and upload, after an unconfirmed send
-  and while retrying.
+- On Android, paste a file with a caption and keep typing while it loads.
+  Check that the caption appears once. Share into an occupied draft.
+  In the iOS Share Extension, compare dismissal during initial consent and
+  upload, after an unconfirmed send and while retrying.
 - Check chip width with large text in a narrow window. When one of several
   uploads fails, compare retry in the app and Share Extension. Check that
   replacing, removing or skipping a file preserves the others.
