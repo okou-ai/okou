@@ -1013,6 +1013,10 @@ test("An unconnected sidebar subscription ring keeps its slot and opens model se
   ).toBeNull();
 
   const user = userEvent.setup({ delay: null });
+  await user.hover(manageButton);
+  await expect(screen.findByText(manage)).resolves.toBeInTheDocument();
+  await user.unhover(manageButton);
+
   manageButton.focus();
   await user.keyboard("{Enter}");
   const settings = await screen.findByRole("dialog", { name: "Settings" });
