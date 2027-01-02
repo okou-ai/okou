@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 import {
   PanelAction,
   ScrollArea,
-  ScrollBar,
   Tabs,
   TabsList,
   TabsTrigger,
@@ -121,13 +120,15 @@ export function MainTabStrip<
       <ScrollArea.Root className="overflow-clip mac-control:[app-region:no-drag]">
         <ScrollArea.Viewport
           focusable={false}
-          className="data-has-overflow-x:overscroll-x-contain"
+          className="scroll-px-6 data-has-overflow-x:overscroll-x-contain data-overflow-x-start:mask-l-from-[calc(100%-1.25rem)] data-overflow-x-end:mask-r-from-[calc(100%-1.25rem)]"
         >
-          <ScrollArea.Content>
+          {/* Base UI sizes the content to its titles. Fit the row instead, so
+              titles shorten before it scrolls. */}
+          <ScrollArea.Content style={{ minWidth: 0 }}>
             <TabsList
               variant="plain"
               aria-label={label}
-              className="h-11 w-max justify-start"
+              className="h-11 w-full justify-start"
             >
               {tabs.map((tab) => {
                 const selected = tab.id === activeId;
@@ -135,7 +136,7 @@ export function MainTabStrip<
                   <div
                     key={tab.id}
                     ref={selected ? reveal : undefined}
-                    className="group/tab relative flex h-full min-w-0 max-w-72 shrink items-center py-1.5 @max-[35rem]/chat-header:max-w-40"
+                    className="group/tab relative flex h-full min-w-25 max-w-72 shrink items-center py-1.5 @max-[35rem]/chat-header:max-w-40"
                     {...dragHandlers(tab.id, move)}
                     onAuxClick={(event) => {
                       if (event.button === 1) {
@@ -177,7 +178,6 @@ export function MainTabStrip<
             </TabsList>
           </ScrollArea.Content>
         </ScrollArea.Viewport>
-        <ScrollBar orientation="horizontal" />
       </ScrollArea.Root>
     </Tabs>
   );
