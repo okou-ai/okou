@@ -6,6 +6,7 @@
     <string name="history_rejected">Non envoyé</string>
     <string name="history_unsupported">Ce contenu ne peut pas être affiché sur Android.</string>
     <string name="history_reference">Référence</string>
+    <string name="result_download_preview">Touchez pour télécharger l’aperçu</string>
     <string name="history_cancelled">Arrêté</string>
     <string name="history_run_failed">Échec</string>
 </resources>

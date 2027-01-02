@@ -10,13 +10,13 @@ import ai.okou.android.artifacts.MessageCoverRequest
 import ai.okou.android.artifacts.MessageCoverStatus
 import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.artifacts.parseMessageArtifact
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.designsystem.components.content.OkouCoverShape
 import ai.okou.android.designsystem.components.content.OkouPreviewState
 import ai.okou.android.designsystem.components.content.OkouResultCard
 import ai.okou.android.designsystem.components.content.OkouResultTile
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouRadius
-import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.restoreFocusIfKeyboard
 import android.graphics.Bitmap
@@ -174,7 +174,7 @@ private fun CardResult(
                 else -> OkouPreviewState.Placeholder(result.kind.icon)
             },
         shape = coverShape ?: OkouCoverShape.Page,
-        loadingLabel = stringResource(ConversationR.string.result_loading_preview),
+        loadingLabel = stringResource(MediaR.string.result_loading_preview),
         onClick = {
             if (interactive) {
                 // The detail line of a card whose picture failed says that a tap loads it.
@@ -207,7 +207,7 @@ private fun PictureResult(
         OkouResultTile(
             rememberPictureState(artifact.link, kind, actions, visible),
             isVideo = kind == MessageResult.Kind.Video,
-            loadingLabel = stringResource(ConversationR.string.result_loading_preview),
+            loadingLabel = stringResource(MediaR.string.result_loading_preview),
         )
     }
 }

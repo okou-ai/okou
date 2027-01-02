@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.OkouCoverShape
-import ai.okou.android.feature.conversation.R
 import android.text.format.Formatter
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -29,7 +28,7 @@ data class MessageResult(
         @param:StringRes val label: Int?,
         val cover: OkouCoverShape? = null,
     ) {
-        Slides(UiR.drawable.okou_ic_layers, R.string.result_slides, OkouCoverShape.Slide),
+        Slides(UiR.drawable.okou_ic_layers, MediaR.string.result_slides, OkouCoverShape.Slide),
         Website(
             UiR.drawable.okou_ic_language,
             MediaR.string.artifact_site,
@@ -42,12 +41,12 @@ data class MessageResult(
         /** A word processor's file, whose first page is worth a cover. */
         Document(
             UiR.drawable.okou_ic_description,
-            R.string.result_document,
+            MediaR.string.result_document,
             OkouCoverShape.Document,
         ),
-        Text(UiR.drawable.okou_ic_description, R.string.result_document),
+        Text(UiR.drawable.okou_ic_description, MediaR.string.result_document),
         Data(UiR.drawable.okou_ic_table_chart, null),
-        Spreadsheet(UiR.drawable.okou_ic_table_chart, R.string.result_spreadsheet),
+        Spreadsheet(UiR.drawable.okou_ic_table_chart, MediaR.string.result_spreadsheet),
         Archive(UiR.drawable.okou_ic_folder_zip, MediaR.string.artifact_zip),
         Database(UiR.drawable.okou_ic_database, MediaR.string.artifact_database),
         File(UiR.drawable.okou_ic_description, null),

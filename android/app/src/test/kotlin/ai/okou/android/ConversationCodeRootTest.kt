@@ -159,7 +159,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
             waitMainIdle(10_000) { pendingApp.pending.count == 0L }
             // Neighbouring pictures of one message are one stack, which opens at its first.
             val tapped = hasTestTag("chat-attachment-stack")
-            awaitMatch(tapped).performClick()
+            awaitMatch(tapped).assert(hasContentDescription("2 images")).performClick()
             val opened =
                 hasTestTag("artifact_image_transform") and hasContentDescription(gallery.first)
             awaitMatch(opened).performTouchInput { swipeLeft() }
