@@ -25,11 +25,15 @@ class SubscriptionProxy(BaseHTTPRequestHandler):
         self.send_response(200)
         self.end_headers()
         # The CLI can cancel background requests when the prompt completes.
-        with contextlib.suppress(ConnectionResetError, BrokenPipeError, ssl.SSLEOFError):
-            with self.server.tls.wrap_socket(self.connection, server_side=True) as connection:
-                self.request = connection
-                self.setup()
-                self.handle_one_request()
+        with (
+            contextlib.suppress(ConnectionResetError, BrokenPipeError, ssl.SSLEOFError),
+            self.server.tls.wrap_socket(
+                self.connection, server_side=True
+            ) as connection,
+        ):
+            self.request = connection
+            self.setup()
+            self.handle_one_request()
 
     def do_GET(self):
         path = self.path.partition("?")[0]
@@ -47,7 +51,10 @@ class SubscriptionProxy(BaseHTTPRequestHandler):
                 ],
             }
         elif path == "/v1/user":
-            body = {"id": self.server.account, "email": self.server.account + "@example.com"}
+            body = {
+                "userId": self.server.account,
+                "email": self.server.account + "@example.com",
+            }
         self.reply("application/json", json.dumps(body))
 
     def do_POST(self):
@@ -110,7 +117,8 @@ class SubscriptionProxy(BaseHTTPRequestHandler):
             self.reply(
                 "text/event-stream",
                 "".join(
-                    f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in events
+                    f"event: {event['type']}\ndata: {json.dumps(event)}\n\n"
+                    for event in events
                 ),
             )
             return
@@ -127,7 +135,10 @@ class SubscriptionProxy(BaseHTTPRequestHandler):
                 }
             ],
         }
-        done = {**chunk, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
+        done = {
+            **chunk,
+            "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+        }
         self.reply(
             "text/event-stream",
             f"data: {json.dumps(chunk)}\n\ndata: {json.dumps(done)}\n\ndata: [DONE]\n\n",
@@ -151,7 +162,9 @@ def guest_environment(root, run_id, model, version):
     for path in (payload, inputs):
         path.parent.mkdir(parents=True)
     payload.write_text(json.dumps({"prompt": "record environment"}))
-    inputs.write_text(json.dumps({"OKOU_GROK_MODEL": model, "OKOU_GROK_VERSION": version}))
+    inputs.write_text(
+        json.dumps({"OKOU_GROK_MODEL": model, "OKOU_GROK_VERSION": version})
+    )
     recorder = runtime / "record-env"
     recorder.write_text(
         """#!/usr/bin/python3
@@ -207,7 +220,9 @@ def exercise(root, server, account, model):
     assert not (root / ".grok" / "auth.json").exists()
 
     def grok(*args):
-        return subprocess.check_output(["grok", *args], cwd=root, env=env, text=True, timeout=15)
+        return subprocess.check_output(
+            ["grok", *args], cwd=root, env=env, text=True, timeout=15
+        )
 
     mismatch = subprocess.run(
         ["grok", "-p", "ping", "--no-memory"],
@@ -226,10 +241,13 @@ def exercise(root, server, account, model):
     assert server.models and set(server.models) == {model}
     session = json.loads(login.read_text())[f"https://auth.x.ai::okou-{version}"]
     assert session["key"] == MARKER.removeprefix("Bearer ")
+    assert session["user_id"] == account
     assert not session.get("refresh_token")
 
     # A missing selection must not be silently replaced by the first listed model.
-    unavailable = json.dumps({"models": {"default": "missing", "allowed_models": ["missing"]}})
+    unavailable = json.dumps(
+        {"models": {"default": "missing", "allowed_models": ["missing"]}}
+    )
     server.models.clear()
     result = subprocess.run(
         ["grok", "-p", "ping", "--no-memory"],
