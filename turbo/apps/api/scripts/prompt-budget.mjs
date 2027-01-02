@@ -36,7 +36,6 @@ function measure(surface, framework, limited) {
     : surface === "lark"
       ? "feishu"
       : surface;
-  const interactive = channel !== "automation" && channel !== "proactive";
   const workspaceMcpOnly = false;
   const variables = {
     ...agentInstructions(
@@ -57,7 +56,7 @@ function measure(surface, framework, limited) {
       "alex@example.org",
       "Asia/Shanghai",
     ),
-    computerUseContext: interactive ? COMPUTER_USE_INSTRUCTION : "",
+    computerUseContext: channel !== "proactive" ? COMPUTER_USE_INSTRUCTION : "",
     codexImageUpload:
       (framework === "codex" || framework === "pi") &&
       (channel === "web" || channel === "agent_run")

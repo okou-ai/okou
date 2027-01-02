@@ -3,6 +3,7 @@ import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-suppor
 import { randomUUID } from "node:crypto";
 
 import type { ChatEvent } from "@okouai/api-contracts/contracts/chat-threads";
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { webhookWorkflowAutomationContract } from "@okouai/api-contracts/contracts/webhooks";
 import {
   workflowAutomationsContract,
@@ -19,11 +20,13 @@ import {
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { computeHmacSignature } from "../../../lib/webhook-signature/hmac";
 import { now } from "../../../lib/time";
+import { remoteDevicesRoutes } from "../remote-devices";
 import { webhooksWorkflowAutomationsRoutes } from "../webhooks-workflow-automations";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
+import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createWorkflowsBddApi } from "./helpers/api-bdd-workflows";
@@ -46,11 +49,13 @@ const appFor = setupApp({
     ...workflowsRoutes,
     ...workflowAutomationsRoutes,
     ...webhooksWorkflowAutomationsRoutes,
+    ...remoteDevicesRoutes,
   ],
 });
 const automationsApi = appFor(workflowAutomationsContract);
 const workflowDetailApi = appFor(workflowsDetailContract);
 const workflowWebhookApi = appFor(webhookWorkflowAutomationContract);
+const remoteDevicesApi = appFor(remoteDevicesContract);
 
 function asUser(actor: ApiTestUser) {
   createRouteMocks(context).clerk.session(
@@ -344,7 +349,29 @@ describe("workflow queue public run", () => {
         "A signed webhook request was received.",
       );
 
+      const computers = createComputerUseBddApi(context);
+      const { hostId, connection } = await computers.startComputerUseHost(
+        setup.actor,
+      );
+      onTestFinished(async () => {
+        await computers.stopComputerUseHost(connection);
+      });
+
       const firstExec = await runsApi.executionInput(setup.firstRunId);
+      const firstToken = firstExec.platformEnvironment.OKOU_TOKEN;
+      expect(firstToken).toBeTruthy();
+      const visibleDevices = await accept(
+        remoteDevicesApi.listForRun({
+          headers: { authorization: `Bearer ${firstToken ?? ""}` },
+          query: {},
+        }),
+        [200],
+      );
+      expect(
+        visibleDevices.body.devices.map((device) => {
+          return device.id;
+        }),
+      ).toContain(hostId);
       await setup.completeRun(setup.firstRunId);
 
       const afterDrain = await workflowsBdd.readThreadEvents(setup.threadId);
@@ -364,7 +391,7 @@ describe("workflow queue public run", () => {
         [firstExec, firstRaw, "first-event", "workflow"],
         [secondExec, secondRaw, "second-event", "skill"],
       ] as const) {
-        expect(exec.platformEnvironment.OKOU_SANDBOX_NODE).toBeUndefined();
+        expect(exec.platformEnvironment.OKOU_SANDBOX_NODE).toBe("1");
         expect(exec.prompt).toContain(`/${WORKFLOW_NAME}`);
         expect(exec.prompt).toContain("Type: webhook-received");
         expect(exec.prompt).toContain(
@@ -392,6 +419,7 @@ describe("workflow queue public run", () => {
 
         const systemPrompt = exec.appendSystemPrompt ?? "";
         expect(systemPrompt).toContain("Your name is Okou.");
+        expect(systemPrompt).toContain("Follow okou remote guide");
         expect(systemPrompt.split("# Current User Info")).toHaveLength(2);
         expect(systemPrompt).toContain(email);
       }

@@ -27,7 +27,6 @@ import {
 } from "./run-environment";
 import {
   DEFAULT_DISALLOWED_TOOLS,
-  sandboxNodeSources,
   runPlatformEnvironment,
 } from "./run-execution-defaults";
 import type { prepareExecutionNetworkPolicy$ } from "./run-execution-publication.service";
@@ -116,7 +115,7 @@ function executionPlatform({ run, facts }: ExecutionInput) {
       ...(facts.contactsMcpOnly ? { OKOU_GOOGLE_CONTACTS_MCP_ONLY: "1" } : {}),
       ...(facts.nodeAccess &&
       run.triggerSource &&
-      sandboxNodeSources.includes(run.triggerSource)
+      run.triggerSource !== "proactive"
         ? { OKOU_SANDBOX_NODE: "1" }
         : {}),
       ...(facts.runContext ? { OKOU_RUN_CONTEXT: facts.runContext } : {}),
