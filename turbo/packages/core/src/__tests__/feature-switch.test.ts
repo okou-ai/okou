@@ -68,6 +68,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.FullBleedPresentationPreview,
     FeatureSwitchKey.ComposerRoundControls,
     FeatureSwitchKey.IosComposerTemplates,
+    FeatureSwitchKey.RootRecording,
   ])("enables %s for staff by default and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
     for (const [context, enabled] of [

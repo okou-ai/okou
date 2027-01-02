@@ -26,6 +26,8 @@ import {
   setupGlobalShortcut,
 } from "../../lib/setup-global-shortcut.ts";
 import { shortcuts$ } from "./settings/user-preferences.ts";
+import { rootRecordingEnabled$ } from "../external/feature-switch.ts";
+import { toggleRootVoiceShortcut$ } from "./root-voice-navigation.ts";
 import {
   canToggleWorkspacePanel$,
   canToggleWorkspacePanelFullscreen$,
@@ -366,6 +368,15 @@ export const setupGlobalKeyboardShortcuts$ = command(
         },
         showShortcuts: {
           run: actions.showShortcuts,
+        },
+        voiceInput: {
+          allowInEditableTarget: true,
+          shouldHandle: () => {
+            return get(rootRecordingEnabled$);
+          },
+          run: () => {
+            return set(toggleRootVoiceShortcut$, signal);
+          },
         },
       },
       signal,

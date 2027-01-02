@@ -50,6 +50,9 @@ export const runEstimateEnabled$ = computed((get) => {
 export const composerRoundControls$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ComposerRoundControls];
 });
+export const rootRecordingEnabled$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.RootRecording];
+});
 export const chatMediaQuoteEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ChatMediaQuote];
 });

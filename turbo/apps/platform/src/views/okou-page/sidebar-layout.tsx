@@ -118,6 +118,7 @@ import {
   PwaBottomNavigation,
 } from "./pwa-navigation.tsx";
 import { ChatThreadDialogs } from "./sidebar-threads.tsx";
+import { RootVoiceFloatingBubble } from "./root-voice-floating-bubble.tsx";
 import { ChatForwardDialogMount } from "./chat-feedback-selection.tsx";
 
 function ThreadComposerDialogs({ thread }: { thread: ChatPanelSignals }) {
@@ -616,6 +617,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
       <QueuePlanUpgradeDialog />
       {/* Keep in-flight remote permission actions with the workspace owner. */}
       <ThreadComposerDialogsMount />
+      <RootVoiceFloatingBubble />
       {pwaNavigation ? (
         <>
           <ChatThreadDialogs />

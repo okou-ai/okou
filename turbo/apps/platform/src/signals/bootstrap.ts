@@ -31,6 +31,7 @@ import {
   setupWorkspaceSidebar$,
 } from "./okou-page/workspace-directory.ts";
 import { setupComposerWorkflows$ } from "./okou-page/composer-workflows.ts";
+import { setupRootVoiceRecording$ } from "./okou-page/root-voice-recording.ts";
 import { setupChatThreadIndicators$ } from "./chat-page/chat-thread-indicators.ts";
 import { setupAcquisitionEvents$ } from "./acquisition/events.ts";
 import { setRootSignal$ } from "./root-signal.ts";
@@ -811,6 +812,7 @@ export const bootstrap$ = command(
     set(setupChatThreadIndicators$);
     set(setupDesktopComputer$, checkMacAccess$, openDefaultSettings$, signal);
     set(setupComposerWorkflows$, signal);
+    set(setupRootVoiceRecording$, signal);
     set(setupLoggers$);
 
     await set(captureFriendReferral$, signal);

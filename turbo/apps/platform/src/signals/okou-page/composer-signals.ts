@@ -20,6 +20,11 @@ import {
   type ComposerVoiceInputOwner,
   type ComposerVoiceInputSignals,
 } from "./composer-voice-input.ts";
+import {
+  beginPendingRootVoiceSend$,
+  endPendingRootVoiceSend$,
+} from "./root-voice-recording.ts";
+import { rootRecordingEnabled$ } from "../external/feature-switch.ts";
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   disabledPaidTools$,
@@ -555,7 +560,11 @@ function composerDraftSignals(
 }
 
 function createComposerVoiceInput(
-  options: Pick<CreateComposerSignalsOptions, "draft" | "voiceDraftTarget">,
+  options: Pick<
+    CreateComposerSignalsOptions,
+    "draft" | "voiceDraftTarget" | "threadId"
+  >,
+  focusEditor$: Command<void, []>,
 ) {
   return createComposerVoiceInputSignals(
     command(
@@ -571,6 +580,7 @@ function createComposerVoiceInput(
       },
     ),
     options.voiceDraftTarget,
+    { threadId: options.threadId, focusEditor$ },
   );
 }
 
@@ -640,7 +650,7 @@ export function createComposerSignals(
         ? "project"
         : "home",
   );
-  const voice = createComposerVoiceInput(options);
+  const voice = createComposerVoiceInput(options, workflowComposer.focus$);
   const submission = createComposerSubmissionSignals(
     options,
     eventSignals,
@@ -1057,6 +1067,84 @@ function containsRecording(draft: readonly string[], clips: readonly string[]) {
   });
 }
 
+function createSendRecordingCommand({
+  options,
+  voice,
+  primaryAction,
+  activatePrimaryAction$,
+}: {
+  readonly options: CreateComposerSignalsOptions;
+  readonly voice: ComposerVoiceInputSignals;
+  readonly primaryAction: ReturnType<typeof createComposerPrimaryActionSignals>;
+  readonly activatePrimaryAction$: ComposerSubmissionSignals["activatePrimaryAction$"];
+}) {
+  return command(
+    async ({ get, set }, viewSignal: AbortSignal, rootSignal: AbortSignal) => {
+      if (get(rootRecordingEnabled$)) {
+        rootSignal.throwIfAborted();
+        const pending = set(
+          beginPendingRootVoiceSend$,
+          options.voiceDraftTarget,
+        );
+        if (!pending) {
+          return;
+        }
+        const run = async () => {
+          // An empty recording must never send the text already in the editor.
+          const result = await set(voice.run$, "finish-voice", rootSignal);
+          if (result?.status !== "delivered") {
+            return;
+          }
+          const [action, modelAvailable] = await Promise.all([
+            get(primaryAction.primaryAction$),
+            get(options.selectedModelOauthAvailable$),
+          ]);
+          rootSignal.throwIfAborted();
+          const draft = get(options.draft.signals.voiceClipIds$);
+          if (
+            !modelAvailable ||
+            !containsRecording(draft, result.clipIds) ||
+            (action !== "send" && action !== "queue")
+          ) {
+            return;
+          }
+          await set(activatePrimaryAction$, action, rootSignal);
+        };
+        await run().finally(() => {
+          set(endPendingRootVoiceSend$, pending);
+        });
+        return;
+      }
+      const owner = get(voice.owner$);
+      if (!owner) {
+        return;
+      }
+      // An empty recording must never send the text already in the editor.
+      const result = await set(voice.run$, "finish-voice", viewSignal);
+      if (result?.status !== "delivered") {
+        return;
+      }
+      // The recording must leave the tray before the normal composer can send.
+      const [action, modelAvailable] = await Promise.all([
+        get(primaryAction.primaryAction$),
+        get(options.selectedModelOauthAvailable$),
+      ]);
+      viewSignal.throwIfAborted();
+      const draft = get(options.draft.signals.voiceClipIds$);
+      if (
+        get(voice.owner$) !== owner ||
+        !modelAvailable ||
+        !containsRecording(draft, result.clipIds) ||
+        (action !== "send" && action !== "queue")
+      ) {
+        return;
+      }
+      // Sending a new chat navigates away from its composer.
+      await set(activatePrimaryAction$, action, rootSignal);
+    },
+  );
+}
+
 function createComposerSubmissionSignals(
   options: CreateComposerSignalsOptions,
   eventSignals: ReturnType<typeof createComposerChatEventSignals>,
@@ -1155,36 +1243,12 @@ function createComposerSubmissionSignals(
     },
   );
 
-  const sendRecording$ = command(
-    async ({ get, set }, viewSignal: AbortSignal, rootSignal: AbortSignal) => {
-      const owner = get(owner$);
-      if (!owner) {
-        return;
-      }
-      // An empty recording must never send the text already in the editor.
-      const result = await set(voice.run$, "finish-voice", viewSignal);
-      if (result?.status !== "delivered") {
-        return;
-      }
-      // The recording must leave the tray before the normal composer can send.
-      const [action, modelAvailable] = await Promise.all([
-        get(primaryAction.primaryAction$),
-        get(options.selectedModelOauthAvailable$),
-      ]);
-      viewSignal.throwIfAborted();
-      const draft = get(options.draft.signals.voiceClipIds$);
-      if (
-        get(owner$) !== owner ||
-        !modelAvailable ||
-        !containsRecording(draft, result.clipIds) ||
-        (action !== "send" && action !== "queue")
-      ) {
-        return;
-      }
-      // Sending a new chat navigates away from its composer.
-      await set(activatePrimaryAction$, action, rootSignal);
-    },
-  );
+  const sendRecording$ = createSendRecordingCommand({
+    options,
+    voice,
+    primaryAction,
+    activatePrimaryAction$,
+  });
 
   return {
     sendRecording$,
