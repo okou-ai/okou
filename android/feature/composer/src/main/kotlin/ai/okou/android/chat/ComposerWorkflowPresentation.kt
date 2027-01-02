@@ -5,6 +5,8 @@ import ai.okou.android.visibleSearchRows
 internal data class SlashSuggestions(
     val directory: ComposerWorkflowState,
     val candidates: WorkflowCandidates,
+    val workflowMatches: WorkflowCandidates,
+    val skillMatches: List<SkillMatch>,
 )
 
 /** Keep only choices actually presented for this editor, project and committed query. */
@@ -17,8 +19,9 @@ internal class WorkflowSuggestionPresentation(query: String) {
         skills: ComposerSkills?,
         hasPendingInput: Boolean = false,
     ): SlashSuggestions {
+        val previous = retained
         val commands =
-            retained
+            previous
                 ?.directory
                 ?.takeIf { it.accessGeneration == current.accessGeneration }
                 ?.snapshot
@@ -30,7 +33,7 @@ internal class WorkflowSuggestionPresentation(query: String) {
                     else -> it
                 }
             }
-        val prior = retained?.candidates
+        val prior = previous?.candidates
         val shown = prior?.skills as? ComposerSkills.Loaded
         val visibleSkills =
             when {
@@ -42,7 +45,19 @@ internal class WorkflowSuggestionPresentation(query: String) {
                 else -> skills
             }
         val order = prior?.order ?: SlashOrder.Ranked
-        val candidates = snapshot.slashCandidates(search, visibleSkills, order)
+        val workflowMatches =
+            when {
+                snapshot == null -> WorkflowCandidates()
+                previous != null && snapshot === commands -> previous.workflowMatches
+                else -> snapshot.candidates(search)
+            }
+        val skillMatches =
+            when {
+                visibleSkills !is ComposerSkills.Loaded -> emptyList()
+                previous != null && visibleSkills === shown -> previous.skillMatches
+                else -> visibleSkills.matches(search)
+            }
+        val candidates = workflowMatches.withSkills(visibleSkills, skillMatches, order)
         // After access loss the surviving rows go first, even if they arrived last.
         val visibleOrder =
             when {
@@ -58,6 +73,8 @@ internal class WorkflowSuggestionPresentation(query: String) {
         return SlashSuggestions(
             current.copy(snapshot = snapshot),
             candidates.copy(order = visibleOrder, mixedLayout = mixedLayout),
+            workflowMatches,
+            skillMatches,
         )
     }
 

@@ -329,6 +329,8 @@ internal fun ComposerSuggestionsHost(
         }
     }
     fun chooseSlash(match: SlashMatch, token: WorkflowToken) {
+        // Dismissal can precede the frame that removes the row and keyboard handler.
+        if (suggestionDismissed) return
         when (match) {
             is WorkflowMatch ->
                 SlashCapture.measure("accept") { chooseWorkflow(match.workflow, token) }

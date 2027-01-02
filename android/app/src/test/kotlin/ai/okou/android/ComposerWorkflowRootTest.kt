@@ -94,6 +94,41 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    fun aSlashRowCannotApplyAfterSelectionOrDismissalBeforeTheNextFrame() {
+        val (app, workflows) = startWorkflows()
+        val draft = "Use /release-c"
+        val editor = openChat().performClick().performTextInput(draft)
+        fun chooseRelease() =
+            checkNotNull(
+                awaitLabel("/release-check")
+                    .fetchSemanticsNode()
+                    .config[SemanticsActions.OnClick]
+                    .action,
+            )
+        val choose = chooseRelease()
+        val select =
+            checkNotNull(editor.fetchSemanticsNode().config[SemanticsActions.SetSelection].action)
+        onIdle {
+            assertTrue(select(draft.indexOf('/'), draft.length, false))
+            choose()
+        }
+        editor.assertIsFocused().assertTextContains(draft)
+        editor.performTextInputSelection(TextRange(draft.length))
+        val chooseAgain = chooseRelease()
+        tag("dismiss-suggestions").performSemanticsAction(SemanticsActions.OnClick) { dismiss ->
+            assertTrue(dismiss())
+            chooseAgain()
+        }
+        editor.assertTextContains(draft)
+        absentTags(POPUP_TAG)
+        editor.performTextReplacement("@Person")
+        waitExists(mentionPersonal, 8_000)
+        absentTags(POPUP_TAG)
+        editor.assertIsFocused().assertTextContains("@Person")
+        assertAllTrue(app.fixture.inputs.isEmpty(), workflows.recentWrites.isEmpty())
+    }
+
+    @Test
     fun newChatFiltersAndSendsAnInlineChatAsStructuredContent() {
         val app = compose.activity.application as ComposerRootApplication
         app.sendGate.countDown()
