@@ -4,17 +4,17 @@ import ai.okou.android.ContentReadFreshnessMillis
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.CoalescedWriteAttempt
 import ai.okou.android.api.attemptCoalescedWrite
 import ai.okou.android.api.isAccessDeniedFailure
-import ai.okou.android.api.retryBoundedRead
+import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.isAutoDefaultModel
 import ai.okou.android.markContentReadStart
 import ai.okou.android.state.SettingsDestination
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -129,11 +129,29 @@ class DefaultModelSettings(
         AccountChange,
     }
 
-    private var readJob: Job? = null
+    private class CatalogResult(val response: UserModelCatalog, val savesAtStart: Long)
+
+    private val catalogRead =
+        CoalescedRead(
+            scope = scope,
+            canRead = { foreground && authorized() },
+            read = ::readModels,
+            onSuccess = ::catalogLoaded,
+            onFailure = ::catalogFailed,
+            rerunPendingOnFailure = { hasCatalogConsumer && rerunWhileRetriesRemain(it) },
+            onFinish = {
+                // An authorization change can retire the read before either result callback runs.
+                if (!authorized()) synchronizeAfterSessionFailure()
+                val current = mutable.value
+                if (current.catalogReadStartedAt != null)
+                    mutable.value = current.copy(catalogReadStartedAt = null)
+            },
+        )
+    private var periodicTimer: Job? = null
     private var readSource = ReadSource.Scheduled
-    private var refreshPending = false
-    private var reading = false
-    private var pendingNotice: Any? = null
+    private var accountRefreshPending = false
+    // A cancelled read can leave a preference notice for the next visible consumer.
+    private var pendingNotice = false
     private var confirmedSaves = 0L
     private var presented = false
     private var foreground = false
@@ -152,7 +170,8 @@ class DefaultModelSettings(
     fun showSettings(page: SettingsDestination?) {
         val changed = destination != page
         // Recovery returns directly to Chat. Either exit can miss a change on another device.
-        if (changed && destination == SettingsDestination.ModelAccounts) refreshPending = true
+        if (changed && destination == SettingsDestination.ModelAccounts)
+            accountRefreshPending = true
         if ((destination == null) != (page == null)) {
             mutable.value = mutable.value.copy(saveFeedback = null)
         }
@@ -238,103 +257,110 @@ class DefaultModelSettings(
     private val periodicEnabled: Boolean
         get() = presented && destination == null
 
+    private val pageVisible: Boolean
+        get() = controlsVisible || conversationVisible
+
+    private val hasCatalogConsumer: Boolean
+        get() = pageVisible || periodicEnabled
+
     /** A confirmed change requires a response from a request started after it. */
     internal fun accountsChanged() {
-        refreshPending = true
+        accountRefreshPending = true
         if (foreground && authorized()) replaceRead(ReadSource.AccountChange)
     }
 
     fun invalidateRealtime(preferenceChanged: Boolean = false) {
         // A combined notice may arrive while another settings page hides the default.
-        if (preferenceChanged) pendingNotice = Any()
+        if (preferenceChanged) pendingNotice = true
         if (!foreground || !authorized()) return
         when {
-            controlsVisible || conversationVisible || periodicEnabled -> {
+            hasCatalogConsumer -> {
                 // Wake an idle timer, but let the next active attempt cover this notice.
-                if (reading) pendingNotice = Any() else accountsChanged()
+                if (catalogRead.running) invalidatePreference() else accountsChanged()
             }
             // Discard the stale response. Leaving Model accounts will request a fresh one.
-            destination == SettingsDestination.ModelAccounts -> replaceRead(null)
+            destination == SettingsDestination.ModelAccounts ->
+                catalogRead.cancel(keepScheduledRetry = true)
+            preferenceChanged && catalogRead.running -> catalogRead.refresh()
         }
     }
 
     internal fun invalidatePreference() {
-        pendingNotice = Any()
-        if (!reading && (controlsVisible || conversationVisible)) synchronizeReads()
+        pendingNotice = true
+        if (catalogRead.running) catalogRead.refresh() else if (pageVisible) synchronizeReads()
     }
 
     private fun synchronizeReads(refreshPage: Boolean = false) {
-        val active = foreground && authorized()
-        if (!active || destination != SettingsDestination.Overview)
+        val allowed = authorized()
+        if (!foreground || !allowed || destination != SettingsDestination.Overview)
             clearSettingsCatalogRefreshFailure()
-        val running = readSource.takeIf { readJob?.isActive == true }
-        val page = controlsVisible || conversationVisible
+        val running = readSource.takeIf { catalogRead.running }
         val current = mutable.value
         val next =
             when {
-                !active -> null
-                running == ReadSource.AccountChange -> return
-                refreshPending -> ReadSource.AccountChange
-                running == ReadSource.Page && (page || periodicEnabled) -> return
+                !allowed -> null
+                accountRefreshPending -> ReadSource.AccountChange
+                running == ReadSource.Page && hasCatalogConsumer -> running
                 // Chat can report visibility before navigation reports the account page exit.
                 destination == SettingsDestination.ModelAccounts -> null
                 refreshPage ||
-                    (page &&
-                        (pendingNotice != null ||
+                    (pageVisible &&
+                        (pendingNotice ||
                             current.options == null && !current.catalogUnavailable)) ->
                     ReadSource.Page
                 periodicEnabled -> ReadSource.Scheduled
                 else -> null
             }
-        if (running != next) replaceRead(next)
-    }
-
-    // One job owns both the active request and the next deadline. A page can take over
-    // a slow scheduled read. Other visible consumers share the page's request.
-    private fun replaceRead(source: ReadSource?) {
-        readJob?.cancel()
-        readJob = null
-        reading = false
-        if (mutable.value.catalogReadStartedAt != null) {
-            mutable.value = mutable.value.copy(catalogReadStartedAt = null)
-        }
-        if (source == null) return
-        readSource = source
-        val job = scope.launch(start = CoroutineStart.LAZY) { runReads() }
-        readJob = job
-        job.start()
-    }
-
-    private suspend fun runReads() {
-        if (readSource == ReadSource.Scheduled) {
-            // Only the initial timer needs the cached age. Restore must not restart a failed read.
-            restore.join()
-            val age = mutable.value.record?.lastRefreshMillis?.let { nowMillis() - it }
-            if (age != null && age in 0 until ContentReadFreshnessMillis) {
-                delay(ContentReadFreshnessMillis - age)
+        when {
+            next == null -> cancelReads()
+            !foreground -> {
+                periodicTimer?.cancel()
+                catalogRead.pause()
             }
-        } else if (mutable.value.options == null) {
+            running == next -> catalogRead.join()
+            next == ReadSource.Scheduled -> {
+                if (periodicTimer?.isActive != true) schedulePeriodicRead(initial = true)
+            }
+            else -> replaceRead(next)
+        }
+    }
+
+    private fun cancelReads() {
+        periodicTimer?.cancel()
+        catalogRead.cancel()
+    }
+
+    private fun replaceRead(source: ReadSource) {
+        periodicTimer?.cancel()
+        readSource = source
+        val current = mutable.value
+        if (current.options == null && current.catalogReadStartedAt == null) {
             mutable.value =
-                mutable.value.copy(
+                current.copy(
                     catalogUnavailable = false,
                     catalogReadStartedAt = markContentReadStart(clock),
                 )
         }
+        catalogRead.replace(keepScheduledRetry = true)
+    }
 
-        while (authorized()) {
-            reading = true
-            readModels()
-            currentCoroutineContext().ensureActive()
-            reading = false
-            if (readSource == ReadSource.AccountChange) refreshPending = false
-            if (
-                pendingNotice != null && (controlsVisible || conversationVisible || periodicEnabled)
-            )
-                continue
-            if (!periodicEnabled) return
-            readSource = ReadSource.Scheduled
-            delay(ContentReadFreshnessMillis)
-        }
+    private fun schedulePeriodicRead(initial: Boolean) {
+        val timer =
+            scope.launch(start = CoroutineStart.LAZY) {
+                if (initial) {
+                    // Restore determines the first deadline only. Failures get a full interval.
+                    restore.join()
+                    val age = mutable.value.record?.lastRefreshMillis?.let { nowMillis() - it }
+                    if (age != null && age in 0 until ContentReadFreshnessMillis) {
+                        delay(ContentReadFreshnessMillis - age)
+                    }
+                } else delay(ContentReadFreshnessMillis)
+                periodicTimer = null
+                readSource = ReadSource.Scheduled
+                catalogRead.join()
+            }
+        periodicTimer = timer
+        timer.start()
     }
 
     private fun clearSettingsCatalogRefreshFailure() {
@@ -348,49 +374,55 @@ class DefaultModelSettings(
             mutable.value = current.copy(settingsCatalogRefreshFailure = null)
     }
 
-    private suspend fun readModels() {
-        var requestedNotice: Any? = null
-        val failure =
-            retryBoundedRead(canRead = authorized) {
-                if (readSource == ReadSource.Scheduled) state.first { it.save == null }
-                val savesAtStart = confirmedSaves
-                requestedNotice = pendingNotice
-                try {
-                    val response = service.userModels()
-                    // Let the network start alongside cache restore, but only publish after it.
-                    restore.join()
-                    currentCoroutineContext().ensureActive()
-                    if (!authorized())
-                        synchronizeAfterSessionFailure(currentCoroutineContext()[Job])
-                    else if (pendingNotice === requestedNotice) applyModels(response, savesAtStart)
-                    null
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    currentCoroutineContext().ensureActive()
-                    val job = currentCoroutineContext()[Job]
-                    reportCatalogError(error, job)
-                    if (!authorized()) {
-                        synchronizeAfterSessionFailure(job)
-                        return@retryBoundedRead null
-                    }
-                    error
-                }
+    private suspend fun readModels(): CatalogResult? {
+        if (readSource == ReadSource.Scheduled) {
+            state.first { it.save == null }
+            if (!authorized()) return null
+            // Notices received while waiting for a save are covered by this dispatch.
+            catalogRead.takePending()
+        }
+        val savesAtStart = confirmedSaves
+        val response = service.userModels()
+        // Let the network start alongside cache restore, but only publish after it.
+        restore.join()
+        return CatalogResult(response, savesAtStart)
+    }
+
+    private fun catalogLoaded(result: CatalogResult) {
+        if (catalogRead.pending) {
+            if (!hasCatalogConsumer) {
+                // Keep the notice for reentry, without a trailing read on a hidden page.
+                catalogRead.takePending()
+                accountRefreshPending = false
             }
-        currentCoroutineContext().ensureActive()
-        // Navigating away can cancel the read. Only settle notices covered by the last attempt.
-        if (pendingNotice === requestedNotice) pendingNotice = null
-        if (failure == null || pendingNotice != null) return
-        val current = mutable.value
-        mutable.value =
-            current.copy(
-                catalogUnavailable = true,
-                catalogReadStartedAt = null,
-                settingsCatalogRefreshFailure =
-                    if (destination == SettingsDestination.Overview && current.options != null)
-                        SettingsRefreshFailure()
-                    else null,
-            )
+            return
+        }
+        applyModels(result.response, result.savesAtStart)
+        catalogSettled()
+    }
+
+    private fun catalogFailed(error: Exception, denied: Boolean) {
+        reportCatalogError(error, callerJob = null)
+        if (!authorized()) return synchronizeAfterSessionFailure()
+        if (!denied) {
+            val current = mutable.value
+            mutable.value =
+                current.copy(
+                    catalogUnavailable = true,
+                    catalogReadStartedAt = null,
+                    settingsCatalogRefreshFailure =
+                        if (destination == SettingsDestination.Overview && current.options != null)
+                            SettingsRefreshFailure()
+                        else null,
+                )
+        }
+        catalogSettled()
+    }
+
+    private fun catalogSettled() {
+        accountRefreshPending = false
+        pendingNotice = false
+        if (periodicEnabled) schedulePeriodicRead(initial = false)
     }
 
     // The timestamp orders preferences, not subscription availability. With no distinct
@@ -536,12 +568,12 @@ class DefaultModelSettings(
     ) {
         if (evictRecord) {
             restore.cancel()
-            refreshPending = false
-            pendingNotice = null
+            accountRefreshPending = false
+            pendingNotice = false
             if (saving !== callerJob) saving?.cancel()
             store.clear(identity)
         }
-        if (readJob !== callerJob) replaceRead(null)
+        cancelReads()
         val current = mutable.value
         mutable.value =
             current.copy(
