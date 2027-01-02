@@ -100,10 +100,13 @@ const TabsTrigger = React.forwardRef<HTMLElement, TabsPrimitive.Tab.Props>(
         ref={ref}
         data-slot="tabs-trigger"
         className={cn(
-          "inline-flex h-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap text-sm font-medium text-muted-foreground outline-none transition-colors data-active:text-foreground disabled:pointer-events-none disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+          // Padding stays a plain utility so a caller's own padding replaces it. A
+          // variant selector would outrank the caller, for example the space a
+          // tab reserves for its close button.
+          "inline-flex h-full shrink-0 items-center justify-center gap-1.5 px-3 whitespace-nowrap text-sm font-medium text-muted-foreground outline-none transition-colors data-active:text-foreground disabled:pointer-events-none disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
           // Non-title tabs share the rounded pill geometry and hover layer.
-          "group-data-[variant=default]/tabs-list:rounded-md group-data-[variant=default]/tabs-list:px-3 group-data-[variant=default]/tabs-list:not-data-active:hover:bg-state-hover group-data-[variant=default]/tabs-list:not-data-active:hover:text-foreground",
-          "group-data-[variant=plain]/tabs-list:rounded-md group-data-[variant=plain]/tabs-list:px-3 group-data-[variant=plain]/tabs-list:not-data-active:hover:bg-state-hover group-data-[variant=plain]/tabs-list:not-data-active:hover:text-foreground",
+          "group-data-[variant=default]/tabs-list:rounded-md group-data-[variant=default]/tabs-list:not-data-active:hover:bg-state-hover group-data-[variant=default]/tabs-list:not-data-active:hover:text-foreground",
+          "group-data-[variant=plain]/tabs-list:rounded-md group-data-[variant=plain]/tabs-list:not-data-active:hover:bg-state-hover group-data-[variant=plain]/tabs-list:not-data-active:hover:text-foreground",
           // A title tab has no box to fill: its label sits on the column's
           // edge at the page title's size and weight, and hover only inks it
           // part of the way to the active tab. A resting tab recedes no
