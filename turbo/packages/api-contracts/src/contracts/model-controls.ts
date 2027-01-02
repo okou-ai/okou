@@ -4,7 +4,7 @@ import {
   availableRunModelsResponseSchema,
   modelProviderResponseSchema,
 } from "./model-providers";
-import { modelsV2Contract, v2ModelsResponseSchema } from "./models";
+import { modelsV2Contract } from "./models";
 import {
   personalModelProviderAccountsByIdContract,
   personalSubscriptionsContract,
@@ -12,13 +12,11 @@ import {
 import { runModelsMainContract } from "./run-models";
 import { thirdPartySubscriptionsMainContract } from "./third-party-subscriptions";
 
-// Full provider set for CLI and scoped MCP readers, plus Web's model list.
-// Consolidate with the installed session contracts once supported native
-// readers accept these enums (#61769, #61895, #61896).
+// CLI and scoped MCP readers still share some endpoints with legacy clients
+// that have narrower subscription and run-model enums.
 const { get } = personalSubscriptionsContract;
 const { activate } = personalModelProviderAccountsByIdContract;
 const { list: subscriptions } = thirdPartySubscriptionsMainContract;
-const { list: models } = modelsV2Contract;
 const { list: runModels } = runModelsMainContract;
 
 export const modelControlsContract = initContract().router({
@@ -37,10 +35,7 @@ export const modelControlsContract = initContract().router({
       200: object({ subscriptions: array(modelProviderResponseSchema) }),
     },
   },
-  models: {
-    ...models,
-    responses: { ...models.responses, 200: v2ModelsResponseSchema },
-  },
+  models: modelsV2Contract.list,
   runModels: {
     ...runModels,
     responses: {

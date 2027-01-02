@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { MODEL_PROVIDER_ENV_PLACEHOLDERS } from "../model-provider-env-placeholders";
-import { modelsV2Contract, v2ModelsResponseSchema } from "../models";
+import { modelsV2Contract } from "../models";
 import { modelControlsContract } from "../model-controls";
 import { runModelsMainContract } from "../run-models";
 import {
@@ -101,27 +101,30 @@ describe("model-provider contracts", () => {
     ).toBe(false);
   });
 
-  it("accepts enabled Grok models for CLI and MCP while preserving installed model lists", () => {
+  it("shares Grok Fast across model lists while keeping legacy run models compatible", () => {
     const model = "grok-4.7";
     const response = {
       preference: {
         selectedModel: model,
-        serviceTier: null,
+        serviceTier: "priority",
         selectedImageModel: null,
       },
       models: [
-        { id: model, name: "Grok 4.7", shortName: "4.7", provider: "grok" },
+        {
+          id: model,
+          name: "Grok 4.7",
+          shortName: "4.7",
+          provider: "grok",
+          tiers: ["priority"],
+        },
       ],
     };
-    expect(v2ModelsResponseSchema.parse(response).models).toEqual(
+    expect(modelsV2Contract.list.responses[200].parse(response).models).toEqual(
       response.models,
     );
     expect(
       modelControlsContract.models.responses[200].parse(response).models,
     ).toEqual(response.models);
-    expect(
-      modelsV2Contract.list.responses[200].safeParse(response).success,
-    ).toBe(false);
     const candidate = availableRunModelSchema.parse({
       model,
       modelLabel: "Grok 4.7",

@@ -19,17 +19,11 @@ import { runModelIdSchema } from "./run-model-id";
 
 const c = initContract();
 
-export const publishedV2ModelProviderSchema = zEnum([
+export const v2ModelProviderSchema = zEnum([
   "built-in",
   "claude",
   "codex",
   "antigravity",
-]);
-export type PublishedV2ModelProvider = zInfer<
-  typeof publishedV2ModelProviderSchema
->;
-export const v2ModelProviderSchema = zEnum([
-  ...publishedV2ModelProviderSchema.options,
   "grok",
 ]);
 export type V2ModelProvider = zInfer<typeof v2ModelProviderSchema>;
@@ -97,15 +91,7 @@ export const modelsV2Contract = c.router({
     path: "/api/v2/models",
     headers: authHeadersSchema,
     responses: {
-      // Prepare readers first. Installed Android and iOS model pickers still
-      // decode the published provider enum strictly (#61895, #61896).
-      200: v2ModelsResponseSchema.extend({
-        models: array(
-          v2ModelItemSchema.extend({
-            provider: publishedV2ModelProviderSchema,
-          }),
-        ),
-      }),
+      200: v2ModelsResponseSchema,
       401: apiErrorSchema,
       403: apiErrorSchema,
       404: apiErrorSchema,

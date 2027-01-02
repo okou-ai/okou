@@ -21,10 +21,8 @@ import {
   customConnectorOAuthStartPublicOAuthIosTransforms,
   customConnectorValuesSetPublicOAuthIosTransforms,
 } from "./custom-connector-public-oauth";
-import {
-  imageModelPreferenceTransforms,
-  modelListImagePreferenceTransforms,
-} from "./image-model-preference";
+import { imageModelPreferenceTransforms } from "./image-model-preference";
+import { modelListIosTransforms } from "./models";
 import {
   mailDraftBatchGetIosTransforms,
   mailDraftGetIosTransforms,
@@ -43,7 +41,7 @@ export const iosResponseTransforms: readonly ClientResponseTransform[] = [
   ...projectDeviceTransforms,
   ...remoteDirectoryTransforms,
   ...imageModelPreferenceTransforms,
-  ...modelListImagePreferenceTransforms,
+  ...modelListIosTransforms,
   ...chatThreadDetailTransforms,
   ...connectorOauthStartIosTransforms,
   ...connectorOpenIdStartIosTransforms,
