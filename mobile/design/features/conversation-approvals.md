@@ -83,6 +83,14 @@ questions, follow the [delivery and retry rules](conversation-cards.md#follow-up
 
 ## Decisions and receipts
 
+When an approval can no longer be found, show a muted `Expired` with
+`hourglass`. If access is denied, the target is unavailable for another
+reason or the request belongs to a different action or chat, show
+`Action unavailable` with `circle-alert`. Apply the same rule when opening,
+refreshing, deciding or checking the request. Announce the status on the
+disabled card. Neither state offers a retry or retains details from an
+earlier review.
+
 Show the same receipt on every copy of a request. Keep these facts distinct.
 
 - **Decision.** Show the reviewed scope, decision time, duration and expiry
@@ -357,8 +365,9 @@ continuation after authorization and `Done` for completion.
 ## Verification
 
 - Compare inline and grouped review. Dismiss without deciding and reject a
-  different source chat. Check that a refused tool request can show both
-  `Denied` and `Task queued`.
+  different source chat. On expiry or lost access, check that the sheet
+  closes and each copy announces the correct status. A refused tool request
+  can show both `Denied` and `Task queued`.
 - Review a device batch after a duration change. Compare the selected
   duration and receipt across copies. Check a skipped device and
   distinguish the actual grants from a queued task.

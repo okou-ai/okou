@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.connectors.ConnectorService
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.okouColors
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -135,6 +136,96 @@ internal abstract class ApprovalCardTestFixture : ActivityComposeFixture() {
     protected val quickApproval =
         view("browser.authorize", """[{"id":"approve","durations":[]},{"id":"deny"}]""")
             .replace(""""reviewRequired":true""", """"reviewRequired":false""")
+
+    protected val grouped =
+        view("remote.access", """[{"id":"approve","durations":["1h","24h"]},{"id":"deny"}]""")
+            .replace(
+                """"reviewRequired":true""",
+                """"reviewRequired":false,"groups":[{"type":"group","title":"Devices","description":"Run commands","previewCount":1,"items":[{"label":"Build Mac"},{"label":"Test Mac"}]}]""",
+            )
+}
+
+internal class ApprovalAccessLossTest : ApprovalCardTestFixture() {
+    private fun assertLostApproval(status: String, icon: Int) {
+        compose.waitForCardText(status)
+        waitGone(hasTestTag(ConversationApprovalSheetTag))
+        tag("chat-action-card")
+            .assertIsDisplayed()
+            .assertTextEquals("Approval request", status)
+            .assert(politeLiveRegion)
+            .assertIsNotEnabled()
+            .assertHasNoClickAction()
+        text("Build Mac").assertDoesNotExist()
+        text("Deny").assertDoesNotExist()
+        text("Check status").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(icon, checkNotNull(cards.approvals).Card(id, thread).current.statusIcon)
+        }
+    }
+
+    @Test
+    fun forbiddenDecisionClosesReviewUntilAConfirmedReceiptArrives() =
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(grouped)
+            server.enqueue(errorResponse("FORBIDDEN", "Access revoked", 403))
+            server.enqueueJson(view("remote.access", "[]", "expired"))
+            render(transport)
+            compose.openApproval("chat-action-card")
+            compose.onApprovalText("Deny").performClick()
+            assertLostApproval("Action unavailable", UiR.drawable.okou_ic_circle_alert)
+            server.requireRequest("GET", "/api/chat/actions/$id?details=grouped")
+            server.requireRequest("POST", "/api/chat/actions/$id/decision")
+            assertEquals(2, server.requestCount)
+
+            compose.runOnIdle { check(changes.tryEmit(ChatChanges(resync = true))) }
+            compose.waitForCardText("Expired")
+            tag("chat-action-card").assertIsEnabled().assertTextContains("Details")
+            compose.openApproval("chat-action-card")
+            compose.onApprovalText("Expired").assertIsDisplayed()
+            text("Check status").assertDoesNotExist()
+            text("Deny").assertDoesNotExist()
+            assertEquals(3, server.requestCount)
+        }
+
+    @Test
+    fun reviewAndDurationSurviveTemporaryFailuresButNotAMissingRequest() =
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(grouped)
+            repeat(3) { server.enqueue("{}".toJsonResponse(503).setHeader("Retry-After", 0)) }
+            server.enqueue("{}".toJsonResponse(404))
+            server.enqueueJson(grouped)
+            render(transport)
+            compose.openApproval("chat-action-card")
+            desc("Access duration").performClick()
+            text("Allow for 24 hours").performClick()
+            compose.runOnIdle { check(changes.tryEmit(ChatChanges(resync = true))) }
+            val notice = "Couldn’t check this request."
+            compose.waitForCardText(notice)
+            compose.onApprovalText(notice).assert(politeLiveRegion)
+            compose
+                .onNode(hasText(notice) and inApprovalSheet, useUnmergedTree = true)
+                .assertTextColor(okouColors(dark = false).tokens.mutedForeground)
+            compose.onApprovalText("Allow for 24 hours").assertIsEnabled()
+
+            compose.runOnIdle { interactive.value = false }
+            compose.runOnIdle { interactive.value = true }
+            assertLostApproval("Expired", UiR.drawable.okou_ic_hourglass)
+            compose.runOnIdle { check(changes.tryEmit(ChatChanges(resync = true))) }
+            compose.waitForCardText("Verified request")
+            tag(ConversationApprovalSheetTag).assertDoesNotExist()
+            compose.openApproval("chat-action-card")
+            compose.onApprovalText("Allow for 1 hour").assertIsEnabled()
+            repeat(6) { server.requireRequest("GET", "/api/chat/actions/$id?details=grouped") }
+            assertEquals(6, server.requestCount)
+
+            // Losing access at submission must close the review without waiting for another GET.
+            server.enqueue(errorResponse("NOT_FOUND", "Approval not found", 404))
+            server.enqueueJson(grouped)
+            compose.onApprovalText("Deny").performClick()
+            assertLostApproval("Expired", UiR.drawable.okou_ic_hourglass)
+            server.requireRequest("POST", "/api/chat/actions/$id/decision")
+            assertEquals(7, server.requestCount)
+        }
 }
 
 internal class InlineApprovalCardTest : ApprovalCardTestFixture() {
@@ -267,13 +358,6 @@ internal class InlineApprovalCardTest : ApprovalCardTestFixture() {
 }
 
 internal class UnifiedApprovalCardTest : ApprovalCardTestFixture() {
-    private val grouped =
-        view("remote.access", """[{"id":"approve","durations":["1h","24h"]},{"id":"deny"}]""")
-            .replace(
-                """"reviewRequired":true""",
-                """"reviewRequired":false,"groups":[{"type":"group","title":"Devices","description":"Run commands","previewCount":1,"items":[{"label":"Build Mac"},{"label":"Test Mac"}]}]""",
-            )
-
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "en-rUS-w320dp-h640dp", fontScale = 2f)
@@ -411,53 +495,6 @@ internal class UnifiedApprovalCardTest : ApprovalCardTestFixture() {
             server.requireRequest("GET", "/api/chat/actions/$id?details=grouped")
             server.requireRequest("POST", "/api/chat/actions/$id/decision")
             assertEquals(2, server.requestCount)
-        }
-
-    @Test
-    fun reviewAndDurationSurviveTemporaryFailuresButNotAMissingRequest() =
-        withMockApiTransport { server, transport ->
-            server.enqueueJson(grouped)
-            repeat(3) { server.enqueue("{}".toJsonResponse(503).setHeader("Retry-After", 0)) }
-            server.enqueue("{}".toJsonResponse(404))
-            server.enqueueJson(grouped)
-            render(transport)
-            compose.openApproval("chat-action-card")
-            desc("Access duration").performClick()
-            text("Allow for 24 hours").performClick()
-            compose.runOnIdle { check(changes.tryEmit(ChatChanges(resync = true))) }
-            val notice = "Couldn’t check this request."
-            compose.waitForCardText(notice)
-            compose.onApprovalText(notice).assert(politeLiveRegion)
-            compose
-                .onNode(hasText(notice) and inApprovalSheet, useUnmergedTree = true)
-                .assertTextColor(okouColors(dark = false).tokens.mutedForeground)
-            compose.onApprovalText("Allow for 24 hours").assertIsEnabled()
-
-            compose.runOnIdle { interactive.value = false }
-            compose.runOnIdle { interactive.value = true }
-            compose.waitForCardText("Expired")
-            waitGone(hasTestTag(ConversationApprovalSheetTag))
-            text("Build Mac").assertDoesNotExist()
-            text("Deny").assertDoesNotExist()
-            text("Check status").assertDoesNotExist()
-            tag("chat-action-card").assertIsNotEnabled()
-            compose.runOnIdle { check(changes.tryEmit(ChatChanges(resync = true))) }
-            compose.waitForCardText("Verified request")
-            tag(ConversationApprovalSheetTag).assertDoesNotExist()
-            compose.openApproval("chat-action-card")
-            compose.onApprovalText("Allow for 1 hour").assertIsEnabled()
-            repeat(6) { server.requireRequest("GET", "/api/chat/actions/$id?details=grouped") }
-            assertEquals(6, server.requestCount)
-
-            // Losing access at submission must close the review without waiting for another GET.
-            server.enqueue(errorResponse("NOT_FOUND", "Approval not found", 404))
-            server.enqueueJson(grouped)
-            compose.onApprovalText("Deny").performClick()
-            compose.waitForCardText("Expired")
-            waitGone(hasTestTag(ConversationApprovalSheetTag))
-            text("Build Mac").assertDoesNotExist()
-            server.requireRequest("POST", "/api/chat/actions/$id/decision")
-            assertEquals(7, server.requestCount)
         }
 
     @Test
