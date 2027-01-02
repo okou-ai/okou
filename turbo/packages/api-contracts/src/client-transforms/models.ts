@@ -5,7 +5,7 @@ import type { ClientResponseTransform } from "./types";
 export const modelListIosTransforms: readonly ClientResponseTransform[] = [
   ...modelListImagePreferenceTransforms,
   // Before 0.159.0, iOS presents unknown providers as built-in. Remove this
-  // transform once the enforced iOS floor reaches 0.159.0 (#62320).
+  // transform when both iOS floors exclude those readers (#56083, item 10).
   {
     client: "ios",
     method: modelsV2Contract.list.method,
