@@ -1,7 +1,7 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.generated.VoicePacketReceipt
-import ai.okou.android.api.generated.VoicePacketRequest
+import ai.okou.android.api.generated.composer.VoicePacketReceipt
+import ai.okou.android.api.generated.composer.VoicePacketRequest
 import java.io.IOException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals

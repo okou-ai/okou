@@ -23,6 +23,7 @@ dependencies {
     api(libs.lifecycle.viewmodel.ktx)
     api(libs.okhttp)
     api(libs.serialization.json)
+    implementation(project(":core:api-composer"))
     implementation(libs.activity.compose)
     implementation(libs.coil.compose)
     implementation(libs.core.ktx)

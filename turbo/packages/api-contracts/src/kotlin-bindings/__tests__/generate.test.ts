@@ -11,6 +11,7 @@ import {
   generatedKotlinArtifactsRelativeDirectory,
   generatedKotlinBrowserRelativeDirectory,
   generatedKotlinCommonRelativeDirectory,
+  generatedKotlinComposerRelativeDirectory,
   generatedKotlinConnectorsRelativeDirectory,
   generatedKotlinMailRelativeDirectory,
   generatedKotlinPushRelativeDirectory,
@@ -286,6 +287,12 @@ describe("selected Kotlin wire generation", () => {
     const browserModels = files.get(
       `${generatedKotlinBrowserRelativeDirectory}/BrowserModels.kt`,
     )!;
+    const composerApi = files.get(
+      `${generatedKotlinComposerRelativeDirectory}/ComposerApi.kt`,
+    )!;
+    const composerModels = files.get(
+      `${generatedKotlinComposerRelativeDirectory}/ComposerModels.kt`,
+    )!;
     const connectorsApi = files.get(
       `${generatedKotlinConnectorsRelativeDirectory}/ConnectorsApi.kt`,
     )!;
@@ -400,6 +407,23 @@ describe("selected Kotlin wire generation", () => {
     expect(browserModels).toContain("data class BrowserSessionResponse(");
     expect(browserModels).toContain("data class BrowserSessionQuery(");
     expect(browserModels).not.toContain("data object CanonicalTrue");
+
+    expect(composerApi).toContain("interface ComposerApi {");
+    expect(composerApi).toContain('@PATCH("/api/uploads/voice")');
+    expect(composerApi).toContain('@POST("/api/uploads/prepare")');
+    expect(composerApi).toContain('@POST("/api/uploads/complete")');
+    expect(composerApi).toContain('@POST("/api/uploads/multipart/complete")');
+    expect(composerApi).toContain('@POST("/api/uploads/multipart/abort")');
+    expect(composerModels).toContain("data class VoicePacketRequest(");
+    expect(composerModels).toContain(
+      "sealed interface PrepareChatUploadResult",
+    );
+    expect(composerModels).toContain(
+      "import ai.okou.android.api.generated.CanonicalTrue",
+    );
+    expect(coreApi).not.toContain("/api/uploads/");
+    expect(coreModels).not.toContain("VoicePacketRequest");
+    expect(coreModels).not.toContain("PrepareChatUploadResult");
 
     expect(connectorsApi).toContain(
       "package ai.okou.android.api.generated.connectors",

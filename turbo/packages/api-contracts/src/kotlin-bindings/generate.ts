@@ -73,6 +73,8 @@ export const generatedKotlinBrowserRelativeDirectory =
   "android/core/api-browser/src/main/kotlin/ai/okou/android/api/generated/browser";
 export const generatedKotlinCommonRelativeDirectory =
   "android/core/api-common/src/main/kotlin/ai/okou/android/api/generated";
+export const generatedKotlinComposerRelativeDirectory =
+  "android/core/api-composer/src/main/kotlin/ai/okou/android/api/generated/composer";
 export const generatedKotlinRelativeDirectory =
   "android/core/api/src/main/kotlin/ai/okou/android/api/generated";
 export const generatedKotlinConnectorsRelativeDirectory =
@@ -123,6 +125,14 @@ const kotlinDomainModules: readonly KotlinDomainModuleConfig[] = [
     modelsFile: "BrowserModels.kt",
     apiFile: "BrowserApi.kt",
     interfaceName: "BrowserApi",
+  },
+  {
+    domain: "composer",
+    directory: generatedKotlinComposerRelativeDirectory,
+    packageName: `${defaultKotlinPackage}.composer`,
+    modelsFile: "ComposerModels.kt",
+    apiFile: "ComposerApi.kt",
+    interfaceName: "ComposerApi",
   },
   {
     domain: "connectors",

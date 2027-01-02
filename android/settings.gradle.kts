@@ -72,6 +72,8 @@ include(":core:api-browser")
 
 include(":core:api-common")
 
+include(":core:api-composer")
+
 include(":core:api-connectors")
 
 include(":core:api-mail")

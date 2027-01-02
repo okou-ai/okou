@@ -3,8 +3,8 @@
 # Object. Keep these roots and let kotlinx.serialization keep serializer lookup.
 -keep,allowobfuscation interface ai.okou.android.api.generated.artifacts.ArtifactDownload
 -keep,allowobfuscation interface ai.okou.android.api.generated.connectors.CustomConnectorOauthStart
--keep,allowobfuscation class ai.okou.android.api.generated.AbortChatMultipartUploadResult
 -keep,allowobfuscation class ai.okou.android.api.generated.artifacts.ArtifactDeleted
+-keep,allowobfuscation class ai.okou.android.api.generated.composer.AbortChatMultipartUploadResult
 -keep,allowobfuscation class ai.okou.android.api.generated.remotedevices.NodeHostStopResponse
 -keep,allowobfuscation class ai.okou.android.api.generated.settings.CancelClaudeAccountAuthResult
 -keep,allowobfuscation class ai.okou.android.api.generated.settings.CancelCodexAccountAuthResult

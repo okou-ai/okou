@@ -121,6 +121,7 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                 "ai.okou.android.api.generated.CanonicalApi",
                 "ai.okou.android.api.generated.artifacts.ArtifactsApi",
                 "ai.okou.android.api.generated.browser.BrowserApi",
+                "ai.okou.android.api.generated.composer.ComposerApi",
                 "ai.okou.android.api.generated.connectors.ConnectorsApi",
                 "ai.okou.android.api.generated.mail.MailApi",
                 "ai.okou.android.api.generated.push.PushApi",
@@ -139,8 +140,9 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
     .end annotation
 .end method
 """
+        targets = [f"a.s{index}" for index in range(len(services))]
         mapping_lines = [
-            *(f"{service} -> a.{letter}:" for service, letter in zip(services, "abcdefghi", strict=True)),
+            *(f"{service} -> {target}:" for service, target in zip(services, targets, strict=True)),
             "retrofit2.Response -> r:",
             "retrofit2.Call -> call:",
             "retrofit2.http.GET -> x:",
@@ -157,18 +159,18 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                 self.assertTrue(text)
                 with lock:
                     inspected.append(argv[4])
-                if argv[4] in ("a.a", "a.b", "a.c", "a.d"):
+                if argv[4] in targets[:4]:
                     barrier.wait(timeout=5)
                 return suspend
 
             with mock.patch.dict(os.environ, ANDROID_HOME=str(root)), \
                  mock.patch.object(subprocess, "check_output", side_effect=fake_analyzer):
                 main(str(root / "app.apk"), str(mapping))
-            self.assertEqual(sorted(inspected), ["a.a", "a.b", "a.c", "a.d", "a.e", "a.f", "a.g", "a.h", "a.i"])
+            self.assertCountEqual(inspected, targets)
 
             # Fail closed when a generated service has an erased response type.
             def erased_artifacts(argv, text):
-                if argv[4] == "a.b":
+                if argv[4] == targets[1]:
                     return suspend.replace("Litem;", "Ljava/lang/Object;")
                 return suspend
 
@@ -178,11 +180,11 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                 main(str(root / "app.apk"), str(mapping))
 
             # Fail closed when R8 removes a generated service from mapping.txt.
-            mapping.write_text("\n".join(mapping_lines[:1] + mapping_lines[9:]) + "\n", encoding="utf-8")
+            mapping.write_text("\n".join(mapping_lines[:1] + mapping_lines[len(services):]) + "\n", encoding="utf-8")
             with mock.patch.dict(os.environ, ANDROID_HOME=str(root)), \
                  self.assertRaisesRegex(
                      ValueError,
-                     "ArtifactsApi.*BrowserApi.*ConnectorsApi.*MailApi.*PushApi.*RemoteDevicesApi.*SettingsApi.*WorkflowsApi",
+                     "ArtifactsApi.*BrowserApi.*ComposerApi.*ConnectorsApi.*MailApi.*PushApi.*RemoteDevicesApi.*SettingsApi.*WorkflowsApi",
                  ):
                 main(str(root / "app.apk"), str(mapping))
 
@@ -201,8 +203,9 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
     .end annotation
 .end method
 """
+        targets = [f"p.s{index}" for index in range(len(play_services))]
         mapping_lines = [
-            *(f"{service} -> p.{letter}:" for service, letter in zip(play_services, "abcdefghi", strict=True)),
+            *(f"{service} -> {target}:" for service, target in zip(play_services, targets, strict=True)),
             "retrofit2.Response -> r:",
             "retrofit2.Call -> call:",
             "retrofit2.http.GET -> x:",
@@ -231,7 +234,7 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
             with mock.patch.dict(os.environ, ANDROID_HOME=str(root)), \
                  mock.patch.object(subprocess, "check_output", side_effect=fake_analyzer):
                 main(str(aab), str(mapping), channel="play")
-            self.assertEqual(sorted(inspected), [f"p.{letter}" for letter in "abcdefghi"])
+            self.assertCountEqual(inspected, targets)
             self.assertEqual(seen_dex[0], ["classes.dex", "classes2.dex"])
 
             # Fail closed if BankingApi leaks into the Play mapping.

@@ -156,11 +156,18 @@ class CanonicalChatComposerServiceTest {
             val metadata =
                 """"id":"$CHAT_EVENT","filename":"clip.ogg","contentType":"audio/ogg","size":3,"url":"/artifacts/clip.ogg""""
             val prepare = """{$metadata,"uploadUrl":"${url("/put/clip")}","uploadHeaders":{}}"""
-            enqueueJson(prepare, "", "{${metadata.replace(CHAT_EVENT, HISTORY_LAST_EVENT)}}")
-            expectFailure<ApiFailure.IncompatibleResponse> {
-                service.attachmentService.uploadChatAttachment(file, clip) {}
+            val invalidCompletions =
+                listOf(
+                    metadata.replace(CHAT_EVENT, HISTORY_LAST_EVENT),
+                    metadata.replace("\"size\":3", "\"size\":4"),
+                )
+            for (invalid in invalidCompletions) {
+                enqueueJson(prepare, "", "{$invalid}")
+                expectFailure<ApiFailure.IncompatibleResponse> {
+                    service.attachmentService.uploadChatAttachment(file, clip) {}
+                }
+                assertTrue(cached.isEmpty())
             }
-            assertTrue(cached.isEmpty())
 
             enqueueJson(prepare, "", "{$metadata}")
             val progress = mutableListOf<Int>()
@@ -173,11 +180,13 @@ class CanonicalChatComposerServiceTest {
                 parseJsonObject(
                     """{"filename":"clip.ogg","contentType":"audio/ogg","size":3,"requirePrivateArtifact":true}""",
                 )
-            repeat(2) {
-                val body = requireRequest("POST", "/api/uploads/prepare").body.readUtf8()
-                assertEquals(expectedPrepare, parseJsonObject(body))
+            repeat(invalidCompletions.size + 1) {
+                val request = requireRequest("POST", "/api/uploads/prepare")
+                assertEquals("Bearer token", request.getHeader("Authorization"))
+                assertEquals(expectedPrepare, request.jsonBody())
                 assertNull(requireRequest("PUT", "/put/clip").getHeader("Authorization"))
-                requireRequest("POST", "/api/uploads/complete")
+                val complete = requireRequest("POST", "/api/uploads/complete")
+                assertEquals("Bearer token", complete.getHeader("Authorization"))
             }
         }
 

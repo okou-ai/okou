@@ -1,8 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.VoicePacketReceipt
-import ai.okou.android.api.generated.VoicePacketRequest
+import ai.okou.android.api.generated.composer.VoicePacketReceipt
+import ai.okou.android.api.generated.composer.VoicePacketRequest
 import android.media.MediaCodec
 import android.media.MediaFormat
 import java.io.IOException
