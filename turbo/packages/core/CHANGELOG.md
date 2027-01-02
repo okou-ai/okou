@@ -17,6 +17,18 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1085.0](https://github.com/okou-ai/okou/compare/core-v8.1084.0...core-v8.1085.0) (2027-01-02)
+
+
+### Features
+
+* **platform:** add root-scoped voice recording behind beta switch ([#62254](https://github.com/okou-ai/okou/issues/62254)) ([9503e7b](https://github.com/okou-ai/okou/commit/9503e7bf48ef822a8c795ca536efa89c0c9a06ce))
+
+
+### Refactoring
+
+* **api:** retire the artifact upload format switch ([#62277](https://github.com/okou-ai/okou/issues/62277)) ([100210a](https://github.com/okou-ai/okou/commit/100210a9accf8cad05e1bccad84035bc85765a26))
+
 ## [8.1084.0](https://github.com/okou-ai/okou/compare/core-v8.1083.13...core-v8.1084.0) (2027-01-02)
 
 

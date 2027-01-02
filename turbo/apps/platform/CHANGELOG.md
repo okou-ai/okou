@@ -15,6 +15,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.30.0](https://github.com/okou-ai/okou/compare/app-v1.29.0...app-v1.30.0) (2027-01-02)
+
+
+### Features
+
+* **app:** compact two-line rows for sidebar directories ([#62275](https://github.com/okou-ai/okou/issues/62275)) ([ab14488](https://github.com/okou-ai/okou/commit/ab14488975aff7d40b27a732811df0987bade26a))
+* **platform:** add root-scoped voice recording behind beta switch ([#62254](https://github.com/okou-ai/okou/issues/62254)) ([9503e7b](https://github.com/okou-ai/okou/commit/9503e7bf48ef822a8c795ca536efa89c0c9a06ce))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1085.0
+    * @okouai/ui bumped to 1.44.2
+
 ## [1.29.0](https://github.com/okou-ai/okou/compare/app-v1.28.0...app-v1.29.0) (2027-01-02)
 
 

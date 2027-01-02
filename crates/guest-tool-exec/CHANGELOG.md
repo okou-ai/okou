@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.202...guest-tool-exec-v0.4.0) (2027-01-02)
+
+
+### Features
+
+* **runner:** run grok as the primary chat agent over acp ([#62253](https://github.com/okou-ai/okou/issues/62253)) ([3e9b50e](https://github.com/okou-ai/okou/commit/3e9b50ef103b2fe40b2ccee76a305d5b3642a5da))
+
 ## [0.3.202](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.201...guest-tool-exec-v0.3.202) (2027-01-02)
 
 ## [0.3.201](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.200...guest-tool-exec-v0.3.201) (2027-01-01)

@@ -12,6 +12,22 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [4.9.1](https://github.com/okou-ai/okou/compare/api-v4.9.0...api-v4.9.1) (2027-01-02)
+
+
+### Refactoring
+
+* **api:** retire the artifact upload format switch ([#62277](https://github.com/okou-ai/okou/issues/62277)) ([100210a](https://github.com/okou-ai/okou/commit/100210a9accf8cad05e1bccad84035bc85765a26))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1085.0
+    * @okouai/db bumped to 3.68.1
+    * @okouai/pi-agent-runtime bumped to 1.59.144
+
 ## [4.9.0](https://github.com/okou-ai/okou/compare/api-v4.8.0...api-v4.9.0) (2027-01-02)
 
 

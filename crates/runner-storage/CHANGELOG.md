@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.18.20](https://github.com/okou-ai/okou/compare/runner-storage-v0.18.19...runner-storage-v0.18.20) (2027-01-02)
+
 ## [0.18.19](https://github.com/okou-ai/okou/compare/runner-storage-v0.18.18...runner-storage-v0.18.19) (2027-01-02)
 
 ## [0.18.18](https://github.com/okou-ai/okou/compare/runner-storage-v0.18.17...runner-storage-v0.18.18) (2027-01-01)
