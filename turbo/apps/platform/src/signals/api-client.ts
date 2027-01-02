@@ -5,6 +5,7 @@
  * compile-time type checking for request/response shapes.
  */
 import { computed } from "ccstate";
+import { artifactSyncContract } from "@okouai/api-contracts/client/artifact-sync";
 import {
   chatThreadDraftContract,
   chatThreadEventsContract,
@@ -61,6 +62,7 @@ const recoverableQueries: readonly ClientRoute[] = Object.freeze([
   modelsV2Contract.list,
 ]);
 const recoverableRequests: readonly ClientRoute[] = Object.freeze([
+  artifactSyncContract.read,
   chatThreadsContract.snapshot,
   chatThreadsContract.events,
   chatThreadEventsContract.rows,

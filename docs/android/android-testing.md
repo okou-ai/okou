@@ -193,7 +193,7 @@ and report clearly which checks ran locally and which were deferred to CI.
 When a local Android SDK is installed in a memory-constrained sandbox
 (~4 GiB RAM, no swap), scope iterative verification to the affected surface:
 formatting (`spotlessCheck` / `spotlessApply`), relevant script or policy
-tests, targeted JVM tests (`:core:action-cards:testDebugUnitTest --tests ...`, `:core:api:test --tests ...`, `:core:api-artifacts:test --tests ...`, `:core:api-banking:test --tests ...`, `:core:api-browser:test --tests ...`, `:core:api-common:test --tests ...`, `:core:api-connectors:test --tests ...`, `:core:api-mail:test --tests ...`, `:core:api-push:test --tests ...`, `:core:api-remote-devices:test --tests ...`, `:core:api-settings:test --tests ...`, `:core:api-workflows:test --tests ...`, `:core:auth:testDebugUnitTest --tests ...`, `:core:chat:test --tests ...`, `:core:chat-cache:testDebugUnitTest --tests ...`, `:core:markdown:testDebugUnitTest --tests ...`, `:core:media:testDebugUnitTest --tests ...`, `:core:network:test --tests ...`, `:core:push:testDebugUnitTest --tests ...`, `:core:realtime:testDebugUnitTest --tests ...`, `:core:ui:testDebugUnitTest --tests ...`, `:core:workspace-cache:testDebugUnitTest --tests ...`, `:feature:artifacts:testDebugUnitTest --tests ...`, `:feature:authenticated-web:testDebugUnitTest --tests ...`, `:feature:banking:testDebugUnitTest --tests ...`, `:feature:browser:testDebugUnitTest --tests ...`, `:feature:chat-list:testDebugUnitTest --tests ...`, `:feature:composer:testDebugUnitTest --tests ...`, `:feature:connectors:testDebugUnitTest --tests ...`, `:feature:conversation:testDebugUnitTest --tests ...`, `:feature:for-you:testDebugUnitTest --tests ...`, `:feature:home-screen:testDebugUnitTest --tests ...`, `:feature:mail:testDebugUnitTest --tests ...`, `:feature:play-updates:testDebugUnitTest --tests ...`, `:feature:remote-devices:testDebugUnitTest --tests ...`, `:feature:settings:testDebugUnitTest --tests ...`, `:feature:account:testDebugUnitTest --tests ...`, `:feature:updates:testDebugUnitTest --tests ...`, `:feature:workflows:testDebugUnitTest --tests ...`, or `:app:testDebugUnitTest --tests ...`), or
+tests, targeted JVM tests (`:core:action-cards:testDebugUnitTest --tests ...`, `:core:api:test --tests ...`, `:core:api-artifacts:test --tests ...`, `:core:api-browser:test --tests ...`, `:core:api-common:test --tests ...`, `:core:api-connectors:test --tests ...`, `:core:api-mail:test --tests ...`, `:core:api-push:test --tests ...`, `:core:api-remote-devices:test --tests ...`, `:core:api-settings:test --tests ...`, `:core:api-workflows:test --tests ...`, `:core:auth:testDebugUnitTest --tests ...`, `:core:chat:test --tests ...`, `:core:chat-cache:testDebugUnitTest --tests ...`, `:core:markdown:testDebugUnitTest --tests ...`, `:core:media:testDebugUnitTest --tests ...`, `:core:network:test --tests ...`, `:core:push:testDebugUnitTest --tests ...`, `:core:realtime:testDebugUnitTest --tests ...`, `:core:ui:testDebugUnitTest --tests ...`, `:core:workspace-cache:testDebugUnitTest --tests ...`, `:feature:artifacts:testDebugUnitTest --tests ...`, `:feature:authenticated-web:testDebugUnitTest --tests ...`, `:feature:browser:testDebugUnitTest --tests ...`, `:feature:chat-list:testDebugUnitTest --tests ...`, `:feature:composer:testDebugUnitTest --tests ...`, `:feature:connectors:testDebugUnitTest --tests ...`, `:feature:conversation:testDebugUnitTest --tests ...`, `:feature:for-you:testDebugUnitTest --tests ...`, `:feature:home-screen:testDebugUnitTest --tests ...`, `:feature:mail:testDebugUnitTest --tests ...`, `:feature:play-updates:testDebugUnitTest --tests ...`, `:feature:remote-devices:testDebugUnitTest --tests ...`, `:feature:settings:testDebugUnitTest --tests ...`, `:feature:account:testDebugUnitTest --tests ...`, `:feature:updates:testDebugUnitTest --tests ...`, `:feature:workflows:testDebugUnitTest --tests ...`, or `:app:testDebugUnitTest --tests ...`), or
 `:app:lintDebug`. Invoke Gradle through `bash android/scripts/gradle.sh` so the
 daemon heap adapts to available host/cgroup memory and warm runs reuse the local
 Gradle daemon instead of paying a cold JVM/classpath startup on every command.
@@ -202,7 +202,6 @@ A `--tests` filter runs only after Gradle compiles the targeted module's
 complete main and unit-test source sets (`:core:action-cards` for `:core:action-cards:testDebugUnitTest`,
 `:core:api` for `:core:api:test`,
 `:core:api-artifacts` for `:core:api-artifacts:test`,
-`:core:api-banking` for `:core:api-banking:test`,
 `:core:api-browser` for `:core:api-browser:test`,
 `:core:api-common` for `:core:api-common:test`, `:core:api-connectors` for `:core:api-connectors:test`,
 `:core:api-mail` for `:core:api-mail:test`,
@@ -216,8 +215,7 @@ complete main and unit-test source sets (`:core:action-cards` for `:core:action-
 for `:core:ui:testDebugUnitTest`, `:core:workspace-cache` for
 `:core:workspace-cache:testDebugUnitTest`, `:feature:artifacts` for
 `:feature:artifacts:testDebugUnitTest`, `:feature:authenticated-web` for
-`:feature:authenticated-web:testDebugUnitTest`, `:feature:banking` for
-`:feature:banking:testDebugUnitTest`, `:feature:browser` for
+`:feature:authenticated-web:testDebugUnitTest`, `:feature:browser` for
 `:feature:browser:testDebugUnitTest`, `:feature:chat-list` for
 `:feature:chat-list:testDebugUnitTest`, `:feature:composer` for
 `:feature:composer:testDebugUnitTest`, `:feature:connectors` for
@@ -275,7 +273,7 @@ its owning module (`:core:action-cards` for conversation actions and approvals,
 viewer copy, `:core:media` for shared media viewer/export copy, `:core:push` for push notification
 copy, `:app` or the owning `:feature:*` module for feature copy) with zero duplicate keys across
 modules. Run `:core:action-cards:lintDebug` / `:core:markdown:lintDebug` / `:core:media:lintDebug` / `:core:ui:lintDebug` /
-`:core:push:lintDebug` / `:feature:artifacts:lintDebug` / `:feature:authenticated-web:lintDebug` / `:feature:banking:lintDebug` / `:feature:browser:lintDebug` / `:feature:chat-list:lintDebug` / `:feature:composer:lintDebug` / `:feature:connectors:lintDebug` / `:feature:conversation:lintDebug` / `:feature:for-you:lintDebug` /
+`:core:push:lintDebug` / `:feature:artifacts:lintDebug` / `:feature:authenticated-web:lintDebug` / `:feature:browser:lintDebug` / `:feature:chat-list:lintDebug` / `:feature:composer:lintDebug` / `:feature:connectors:lintDebug` / `:feature:conversation:lintDebug` / `:feature:for-you:lintDebug` /
 `:feature:home-screen:lintDebug` / `:feature:mail:lintDebug` / `:feature:play-updates:lintDebug` / `:feature:remote-devices:lintDebug` / `:feature:settings:lintDebug` / `:feature:account:lintDebug` / `:feature:updates:lintDebug` / `:feature:workflows:lintDebug` / `:feature:workspace-selection:lintDebug` / `:app:lintDebug` (`warningsAsErrors = true`) and `:app`'s
 `LocalizedResourcesTest` to verify merged 12-locale resolution.
 
