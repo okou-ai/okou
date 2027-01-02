@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import java.util.concurrent.CountDownLatch
 import kotlinx.serialization.json.*
@@ -91,6 +92,37 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             val expected = listOf(listOf(ComposerWorkflowApiFixture.ReleaseId))
             assertEquals(expected, workflows.recentWrites)
         }
+    }
+
+    @Test
+    fun aSlashRowCannotApplyAfterSelectionOrDismissalBeforeTheNextFrame() {
+        val (app, workflows) = startWorkflows()
+        val draft = "Use /release-c"
+        val input = openChat()
+        input.performClick().performTextInput(draft)
+        val choose = awaitLabel("/release-check").clickAction()
+        val select =
+            checkNotNull(input.fetchSemanticsNode().config[SemanticsActions.SetSelection].action)
+        onIdle {
+            assertTrue(select(draft.indexOf('/'), draft.length, false))
+            assertTrue(choose())
+        }
+        input.assertIsFocused().assertTextContains(draft)
+        input.performTextInputSelection(TextRange(draft.length))
+        clickBeforeNextFrame(tag("dismiss-suggestions"), awaitLabel("/release-check"))
+        input.assertTextContains(draft)
+        absentTags(POPUP_TAG)
+
+        input.performTextReplacement("/release")
+        val previous = awaitLabel("/release-check").clickAction()
+        input.performSemanticsAction(SemanticsActions.SetText) { replace ->
+            assertTrue(replace(AnnotatedString("@project")))
+            assertTrue(previous())
+        }
+        waitExists(mentionProjectChat, 8_000)
+        absentTags(POPUP_TAG)
+        input.assertIsFocused().assertTextContains("@project")
+        assertAllTrue(app.fixture.inputs.isEmpty(), workflows.recentWrites.isEmpty())
     }
 
     @Test

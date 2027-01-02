@@ -25,7 +25,9 @@ sealed interface ComposerSkills {
     data object Failed : ComposerSkills
 
     data class Loaded(val skills: List<ComposerSkill>, val refreshFailed: Boolean = false) :
-        ComposerSkills
+        ComposerSkills {
+        internal val alphabetical by lazy { skills.sortedBy { it.target.name } }
+    }
 }
 
 data class SkillProject(val id: String, val deviceId: String?, val path: String?)
