@@ -95,6 +95,12 @@ internal abstract class DefaultModelSettingsTestFixture {
 }
 
 internal class DefaultModelSaveEligibilityTest : DefaultModelSettingsTestFixture() {
+    private enum class Rejection {
+        BeforeRefresh,
+        AfterRefresh,
+        AfterEviction,
+    }
+
     private val claude = DefaultModelPreferenceUpdate(CLAUDE, null)
     private val fastUltra =
         DefaultModelPreferenceUpdate(
@@ -109,16 +115,20 @@ internal class DefaultModelSaveEligibilityTest : DefaultModelSettingsTestFixture
 
     @Test
     fun restrictionDuringTheRequestStopsRetriesOnceTheRejectionArrives() =
-        checkExcluded(holdResponse = true) { planRestricted = true }
+        checkExcluded(Rejection.AfterRefresh) { planRestricted = true }
+
+    @Test
+    fun evictionDoesNotReviveRetriesForARestrictedModel() =
+        checkExcluded(Rejection.AfterEviction) { planRestricted = true }
 
     private fun checkExcluded(
-        holdResponse: Boolean = false,
+        rejection: Rejection = Rejection.BeforeRefresh,
         change: DefaultModelApiFixture.() -> Unit,
     ) = withDefaultModel { api, fixture ->
         val initial = api.service.userModels()
         fixture.change()
         val refreshed = api.service.userModels()
-        val response = if (holdResponse) gate() else null
+        val response = if (rejection == Rejection.BeforeRefresh) null else gate()
         val writes = mutableListOf<Pair<Long, DefaultModelPreferenceUpdate>>()
         var reads = 0
         val service =
@@ -135,7 +145,9 @@ internal class DefaultModelSaveEligibilityTest : DefaultModelSettingsTestFixture
         advanceTimeBy(1_000)
         runStep { m.invalidateRealtime(true) }
         if (response != null) {
+            if (rejection == Rejection.AfterEviction) m.evictCatalogOptions()
             assertEquals(claude, m.ui.pending)
+            assertNull(m.ui.saveFeedback)
             runStep { response.complete(Unit) }
         }
         val afterRefresh = m.ui

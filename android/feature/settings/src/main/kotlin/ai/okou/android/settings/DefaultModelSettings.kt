@@ -129,6 +129,10 @@ class DefaultModelSettings(
         AccountChange,
     }
 
+    private class SaveAttempt(var save: DefaultModelSave) {
+        var excludedEdit: DefaultModelSave? = null
+    }
+
     private class CatalogResult(val response: UserModelCatalog, val savesAtStart: Long)
 
     private val catalogRead =
@@ -159,7 +163,7 @@ class DefaultModelSettings(
     private var composerOptionsVisible = false
     private var conversationVisible = false
     private var saving: Job? = null
-    private var inFlight: DefaultModelPreferenceUpdate? = null
+    private var inFlight: SaveAttempt? = null
 
     private val restore = scope.launch {
         if (!authorized()) return@launch
@@ -480,25 +484,37 @@ class DefaultModelSettings(
         return options != null && options.selectableChoice(id) == null
     }
 
-    private fun DefaultModelState.dropExcludedSave(): DefaultModelState =
-        if (pending != inFlight && excludesPendingModel()) rollBackSave() else this
+    private fun DefaultModelState.reconcileSave(): DefaultModelState {
+        val edit = save ?: return this
+        if (options == null) return this
+        val excluded = excludesPendingModel()
+        val attempt = inFlight
+        if (attempt?.save?.request == edit.request) {
+            // Wait for this receipt. Eviction alone cannot undo a confirmed exclusion.
+            attempt.excludedEdit = edit.takeIf { excluded }
+            return this
+        }
+        return if (excluded) rollBackSave() else this
+    }
 
     private suspend fun savePreferences() {
         val callerJob = currentCoroutineContext()[Job]
         while (canSave()) {
-            var save = mutable.value.save ?: break
+            val attempt = SaveAttempt(mutable.value.save ?: break)
             val outcome =
                 attemptCoalescedWrite<Unit>(
                     canWrite = authorized,
-                    isSuperseded = { mutable.value.save !== save },
-                    awaitSuperseded = { state.first { it.save !== save } },
+                    isSuperseded = { mutable.value.save !== attempt.save },
+                    awaitSuperseded = { state.first { it.save !== attempt.save } },
                     onError = { error ->
                         reportCatalogError(error, callerJob)
-                        // A failed request may have lost eligibility while it was in flight.
-                        mutable.value = mutable.value.dropExcludedSave()
+                        val current = mutable.value
+                        if (current.save != null && current.save === attempt.excludedEdit)
+                            mutable.value = current.rollBackSave()
                     },
                 ) {
                     val current = mutable.value
+                    val save = attempt.save
                     if (!authorized() || current.save !== save) return@attemptCoalescedWrite
                     // The catalog can change while this save is queued or waiting to retry.
                     if (current.excludesPendingModel()) {
@@ -507,31 +523,31 @@ class DefaultModelSettings(
                     }
                     val supported = save.withSupportedOptions(current.selected)
                     if (supported !== save) {
-                        save = supported
-                        mutable.value = current.copy(save = save)
+                        attempt.save = supported
+                        mutable.value = current.copy(save = supported)
                     }
-                    dispatch(save.request)
+                    dispatch(attempt)
                 }
             if (
                 outcome is CoalescedWriteAttempt.Rejected ||
                     outcome is CoalescedWriteAttempt.Unresolved
             ) {
                 val current = mutable.value
-                if (current.save === save) mutable.value = current.rollBackSave()
+                if (current.save === attempt.save) mutable.value = current.rollBackSave()
             }
         }
         synchronizeAfterSessionFailure(callerJob)
     }
 
-    private suspend fun dispatch(request: DefaultModelPreferenceUpdate) {
-        // A refreshed catalog can retire a queued edit, but cannot decide this request's outcome.
-        inFlight = request
+    private suspend fun dispatch(attempt: SaveAttempt) {
+        val request = attempt.save.request
+        inFlight = attempt
         try {
             val response = service.updateDefaultModelPreference(request)
             currentCoroutineContext().ensureActive()
             if (authorized()) applySaveResponse(request, response)
         } finally {
-            if (inFlight === request) inFlight = null
+            if (inFlight === attempt) inFlight = null
         }
     }
 
@@ -570,7 +586,7 @@ class DefaultModelSettings(
                     ?.takeIf { it.confirmed.selectedModel == selectedModel }
                     ?.confirmedLabel
         val updated = record.copy(confirmedLabel = label)
-        mutable.value = state.copy(record = updated).dropExcludedSave()
+        mutable.value = state.copy(record = updated).reconcileSave()
         if (updated != state.record) store.save(identity, updated)
     }
 
