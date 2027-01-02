@@ -985,15 +985,17 @@ mod tests {
         ] {
             std::fs::write(dir.path().join(name), text).unwrap();
         }
-        // Lossy decoding would report the real U+FFFD name twice.
-        std::fs::write(
-            dir.path().join(std::ffi::OsStr::from_bytes(b"caf\xe9.txt")),
-            "",
-        )
-        .unwrap();
+        // APFS rejects this name. Where it exists, lossy decoding would
+        // report the real U+FFFD name twice.
+        let raw_name = std::ffi::OsStr::from_bytes(b"caf\xe9.txt");
+        let has_non_utf8_name = match std::fs::write(dir.path().join(raw_name), "") {
+            Ok(()) => true,
+            Err(err) if err.raw_os_error() == Some(libc::EILSEQ) => false,
+            Err(err) => panic!("failed to create non-UTF-8 file: {err}"),
+        };
         let index = Arc::new(WorkspaceFileIndex::new(100, 5));
         let result = index.search(dir.path(), "", 100).await.unwrap();
-        assert!(result.truncated);
+        assert_eq!(result.truncated, has_non_utf8_name);
         assert_eq!(
             result.items,
             vec![
