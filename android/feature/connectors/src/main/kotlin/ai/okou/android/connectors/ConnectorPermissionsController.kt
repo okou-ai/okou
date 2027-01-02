@@ -484,9 +484,14 @@ internal class ConnectorPermissionsController(
         catalogRead.cancel()
     }
 
-    fun cancelReads(keepScheduledRetry: Boolean = false) {
-        catalogRead.cancel(keepScheduledRetry)
-        grantsRead.cancel(keepScheduledRetry)
+    fun pauseReads() {
+        catalogRead.pause()
+        grantsRead.pause()
+    }
+
+    fun cancelReads() {
+        catalogRead.cancel()
+        grantsRead.cancel()
     }
 
     fun cancelWritesExcept(callerJob: Job?) {
