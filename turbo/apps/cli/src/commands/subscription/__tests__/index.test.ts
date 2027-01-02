@@ -13,6 +13,34 @@ stubChatActions();
 const A = "10000000-0000-4000-8000-000000000001";
 const B = "10000000-0000-4000-8000-000000000002";
 const GOOGLE = "10000000-0000-4000-8000-000000000004";
+const GROK = "10000000-0000-4000-8000-000000000006";
+const grok: ModelProviderResponse = {
+  id: GROK,
+  type: "grok",
+  framework: "grok",
+  createdAt: "2026-10-01T00:00:00.000Z",
+  updatedAt: "2026-10-01T00:00:00.000Z",
+  isActive: true,
+  accountLabel: "grok-member",
+  planType: "SuperGrok",
+  needsReconnect: false,
+  lastRefreshErrorCode: null,
+  subscriptionResetSupported: false,
+  subscriptionUsageCachedAt: "2026-10-01T10:00:00.000Z",
+  subscriptionResetPeriod: "monthly",
+  subscriptionNextResetAt: "2026-11-01T00:00:00.000Z",
+  subscriptionUsage: {
+    fiveHour: null,
+    weekly: null,
+    monthly: {
+      usedPercent: 25,
+      remainingPercent: 75,
+      resetAt: "2026-11-01T00:00:00.000Z",
+      windowSeconds: null,
+    },
+  },
+};
+
 function account(
   id = A,
   overrides: Partial<ModelProviderResponse> = {},
@@ -88,6 +116,7 @@ describe("okou subscription", () => {
               type: "antigravity",
               subscriptionResetSupported: false,
             }),
+            grok,
           ],
         });
       }),
@@ -95,12 +124,13 @@ describe("okou subscription", () => {
     await subscriptionCommand.parseAsync(["node", "okou", "list", "--json"]);
     const result = JSON.parse(output());
     expect(result.counts).toEqual({
-      total: 4,
+      total: 5,
       claudeCode: 1,
       codex: 2,
       antigravity: 1,
+      grok: 1,
     });
-    expect(result.subscriptions).toHaveLength(4);
+    expect(result.subscriptions).toHaveLength(5);
     expect(result.subscriptions[0]).toMatchObject({
       id: A,
       active: true,
@@ -116,6 +146,18 @@ describe("okou subscription", () => {
     expect(result.subscriptions[3]).toMatchObject({
       id: GOOGLE,
       provider: "antigravity",
+    });
+    expect(result.subscriptions[4]).toMatchObject({
+      id: GROK,
+      provider: "grok",
+      accountLabel: grok.accountLabel,
+      active: true,
+      plan: grok.planType,
+      usage: { monthly: { remainingPercent: 75 } },
+      usageCachedAt: grok.subscriptionUsageCachedAt,
+      resetPeriod: "monthly",
+      nextResetAt: grok.subscriptionNextResetAt,
+      resetSupported: false,
     });
   });
 
@@ -134,7 +176,7 @@ describe("okou subscription", () => {
       }),
     );
     await subscriptionCommand.parseAsync(["node", "okou", "list"]);
-    expect(output()).toContain("1 Google AI)");
+    expect(output()).toContain("1 Google AI, 0 Grok)");
     expect(output()).toContain(`${GOOGLE} — Google AI`);
 
     log.mockClear();
@@ -143,6 +185,139 @@ describe("okou subscription", () => {
     expect(output()).toContain(
       "Reconnect this subscription in Settings > Models.",
     );
+  });
+
+  it("shows the observed Grok period and switches by ID without offering a manual reset", async () => {
+    const standby: ModelProviderResponse = {
+      ...grok,
+      id: B,
+      accountLabel: "second-member",
+      isActive: false,
+      subscriptionResetPeriod: "weekly",
+      subscriptionUsage: {
+        fiveHour: null,
+        weekly: {
+          usedPercent: 100,
+          remainingPercent: 0,
+          resetAt: grok.subscriptionNextResetAt ?? null,
+          windowSeconds: 604800,
+        },
+      },
+    };
+    server.use(
+      http.get("http://localhost:3000/api/me/model-providers", () => {
+        return HttpResponse.json({ modelProviders: [grok, standby] });
+      }),
+      http.get(`http://localhost:3000/api/me/subscriptions/${B}`, () => {
+        return HttpResponse.json(standby);
+      }),
+      http.post(
+        `http://localhost:3000/api/me/model-provider-accounts/${B}/activate`,
+        () => {
+          return HttpResponse.json({ ...standby, isActive: true });
+        },
+      ),
+    );
+    await subscriptionCommand.parseAsync(["node", "okou", "list"]);
+    expect(output()).toContain("2 Grok)");
+    expect(output()).toContain(`${GROK} — Grok (active)`);
+    expect(output()).toContain("account: grok-member");
+    expect(output()).toContain("plan: SuperGrok");
+    expect(output()).toContain("Usage updated at 2026-10-01T10:00:00.000Z");
+    expect(output()).toContain(
+      "Monthly: used 25%, remaining 75%; reset 2026-11-01T00:00:00.000Z",
+    );
+    expect(output()).not.toMatch(/5-hour|reset-link|reset credits/);
+
+    log.mockClear();
+    await subscriptionCommand.parseAsync(["node", "okou", "show", B]);
+    expect(output()).toContain("Weekly: used 100%, remaining 0%");
+    log.mockClear();
+    await subscriptionCommand.parseAsync([
+      "node",
+      "okou",
+      "switch",
+      B,
+      "--json",
+    ]);
+    expect(JSON.parse(output())).toMatchObject({
+      subscription: {
+        id: B,
+        active: true,
+        provider: "grok",
+        usage: { weekly: { remainingPercent: 0 } },
+      },
+      effect: expect.stringContaining(
+        "running runs keep their captured subscription",
+      ),
+    });
+  });
+
+  it("separates the previous Grok observation from remaining usage after a reset", async () => {
+    const previous = {
+      ...grok.subscriptionUsage,
+      observedAt: grok.subscriptionUsageCachedAt,
+    };
+    server.use(
+      http.get(`http://localhost:3000/api/me/subscriptions/${GROK}`, () => {
+        return HttpResponse.json({
+          ...grok,
+          subscriptionUsage: null,
+          subscriptionUsageBeforeReset: previous,
+          subscriptionResetPeriod: null,
+          subscriptionNextResetAt: null,
+        });
+      }),
+    );
+    await subscriptionCommand.parseAsync(["node", "okou", "show", GROK]);
+    expect(output()).toContain("Usage: unknown since the last reset");
+    expect(output()).not.toMatch(/75%|Next reset/);
+    log.mockClear();
+    await subscriptionCommand.parseAsync([
+      "node",
+      "okou",
+      "show",
+      GROK,
+      "--json",
+    ]);
+    expect(JSON.parse(output())).toMatchObject({
+      usage: null,
+      usageBeforeReset: previous,
+      nextResetAt: null,
+    });
+  });
+
+  it("keeps Grok usage unknown when only a reconnect is available", async () => {
+    server.use(
+      http.get(`http://localhost:3000/api/me/subscriptions/${GROK}`, () => {
+        return HttpResponse.json({
+          ...grok,
+          needsReconnect: true,
+          subscriptionUsage: null,
+          subscriptionUsageCachedAt: null,
+          subscriptionResetPeriod: null,
+          subscriptionNextResetAt: null,
+        });
+      }),
+    );
+    await subscriptionCommand.parseAsync(["node", "okou", "show", GROK]);
+    expect(output()).toContain("Usage: unknown");
+    expect(output()).toContain(
+      "Reconnect this subscription in Settings > Models.",
+    );
+    log.mockClear();
+    await subscriptionCommand.parseAsync([
+      "node",
+      "okou",
+      "show",
+      GROK,
+      "--json",
+    ]);
+    expect(JSON.parse(output())).toMatchObject({
+      usage: null,
+      usageCachedAt: null,
+      needsReconnect: true,
+    });
   });
 
   it("prints useful human-readable detail and preserves unknown values", async () => {
@@ -239,32 +414,45 @@ describe("okou subscription", () => {
     expect(result.effect).toContain("other providers are unchanged");
   });
 
-  it("rejects unsupported Claude Code reset and surfaces the remediation", async () => {
-    const exit = vi.spyOn(process, "exit").mockImplementation(() => {
-      throw new Error("process-exit");
-    });
-    server.use(
-      http.get(`http://localhost:3000/api/me/subscriptions/${A}`, () => {
-        return HttpResponse.json(
-          account(A, {
-            type: "claude-code-oauth-token",
-            subscriptionResetSupported: false,
-          }),
-        );
-      }),
-    );
-    try {
-      await expect(
-        subscriptionCommand.parseAsync(["node", "okou", "reset-link", A]),
-      ).rejects.toThrow("process-exit");
-      expect(error.mock.calls.flat().join("\n")).toContain(
-        "Manual reset is unavailable",
+  it.each([
+    account(A, {
+      type: "claude-code-oauth-token",
+      framework: "claude-code",
+      subscriptionResetSupported: false,
+    }),
+    grok,
+  ])(
+    "rejects unsupported $type reset and surfaces the remediation",
+    async (subscription) => {
+      const exit = vi.spyOn(process, "exit").mockImplementation(() => {
+        throw new Error("process-exit");
+      });
+      server.use(
+        http.get(
+          `http://localhost:3000/api/me/subscriptions/${subscription.id}`,
+          () => {
+            return HttpResponse.json(subscription);
+          },
+        ),
       );
-      expect(output()).toBe("");
-    } finally {
-      exit.mockRestore();
-    }
-  });
+      try {
+        await expect(
+          subscriptionCommand.parseAsync([
+            "node",
+            "okou",
+            "reset-link",
+            subscription.id,
+          ]),
+        ).rejects.toThrow("process-exit");
+        expect(error.mock.calls.flat().join("\n")).toContain(
+          "Manual reset is unavailable",
+        );
+        expect(output()).toBe("");
+      } finally {
+        exit.mockRestore();
+      }
+    },
+  );
 
   it("guides an empty subscription list to model settings", async () => {
     server.use(

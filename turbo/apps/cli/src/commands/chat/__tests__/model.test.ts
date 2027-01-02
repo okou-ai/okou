@@ -401,9 +401,9 @@ describe("okou chat model command", () => {
     expect(mockExit).toHaveBeenCalledWith(1);
   });
 
-  it("lists and switches to a server-advertised model dynamically", async () => {
+  it("switches only the selected thread to a Grok model and effort advertised by the catalog", async () => {
     vi.stubEnv("OKOU_CHAT_THREAD_ID", undefined);
-    const model = "acme-nova-1";
+    const model = "grok-4.7";
     server.use(
       http.get(MODELS_V2_URL, () => {
         return HttpResponse.json({
@@ -412,9 +412,9 @@ describe("okou chat model command", () => {
             ...AVAILABLE_MODELS_RESPONSE.models,
             {
               id: model,
-              name: "Acme Nova",
-              shortName: "Acme Nova",
-              provider: "codex",
+              name: "Grok 4.7",
+              shortName: "4.7",
+              provider: "grok",
               efforts: ["low", "high"],
               defaultEffort: "high",
             },
@@ -422,14 +422,17 @@ describe("okou chat model command", () => {
         });
       }),
       http.post(OTHER_MODEL_SELECTION_URL, async ({ request }) => {
-        await expect(request.json()).resolves.toStrictEqual({ model });
+        await expect(request.json()).resolves.toStrictEqual({
+          model,
+          reasoningEffort: "low",
+        });
         return new HttpResponse(null, { status: 204 });
       }),
     );
 
     await chatCommand.parseAsync(["node", "cli", "model", "--help"]);
     expect(mockConsoleLog.mock.calls.flat().join("\n")).toContain(
-      "Acme Nova (acme-nova-1)",
+      "Grok 4.7 (grok-4.7)\n    provider: subscription (Grok; grok)\n    efforts: low, high",
     );
     mockConsoleLog.mockClear();
 
@@ -440,11 +443,13 @@ describe("okou chat model command", () => {
       "--thread",
       OTHER_THREAD_ID,
       model,
+      "--effort",
+      "low",
     ]);
 
     const output = mockConsoleLog.mock.calls.flat().join("\n");
     expect(output).toContain("Chat model updated");
-    expect(output).toContain("Model:  Acme Nova (acme-nova-1)");
+    expect(output).toContain("Model:  Grok 4.7 (grok-4.7) · effort low");
   });
 
   it("offers and switches a connected personal subscription model", async () => {

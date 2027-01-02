@@ -45,9 +45,8 @@ import {
   mcpGetChatThreadInputSchema,
   mcpGetChatThreadOutputSchema,
 } from "@okouai/api-contracts/contracts/mcp-chat-snapshots";
-import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
+import { modelControlsContract } from "@okouai/api-contracts/contracts/model-controls";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
-import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import type { AppRoute } from "@okouai/api-contracts/contracts/trpc-contract";
 import {
   array,
@@ -715,14 +714,14 @@ function registerSubscriptionTools(
       name: "list_subscriptions",
       requiredScopes: ["okou:subscription:read"],
       description:
-        "List your connected personal third-party subscriptions (such as Claude Code and Codex) with the latest observed usage windows, provider credits, reset credits, and reset cadence using GET /api/me/3rd-party-subscriptions. Usage comes from Runs. Quota fields can be absent or null before the first observation or after a window resets.",
+        "List your connected Claude Code, Codex, Google AI and Grok accounts with their plan, last observed usage windows, reset times and available credits using GET /api/me/3rd-party-subscriptions. Quota fields can be absent or null before the first observation or after a window resets.",
       inputSchema: emptyInput,
-      outputSchema: thirdPartySubscriptionsMainContract.list.responses[200],
+      outputSchema: modelControlsContract.subscriptions.responses[200],
       annotations: readAnnotations,
       operation: (_input, signal) => {
         return requestWebApi(
           access,
-          thirdPartySubscriptionsMainContract.list,
+          modelControlsContract.subscriptions,
           {},
           signal,
         );
@@ -749,10 +748,15 @@ function registerReadTools(
       requiredScopes: ["okou:chat:read"],
       description: "List available models using GET /api/run-models.",
       inputSchema: emptyInput,
-      outputSchema: runModelsMainContract.list.responses[200],
+      outputSchema: modelControlsContract.runModels.responses[200],
       annotations: readAnnotations,
       operation: (_input, signal) => {
-        return requestWebApi(access, runModelsMainContract.list, {}, signal);
+        return requestWebApi(
+          access,
+          modelControlsContract.runModels,
+          {},
+          signal,
+        );
       },
     },
     requestSignal,

@@ -50,6 +50,7 @@ import { publishPersonalModelProvidersChangedSafely$ } from "../external/realtim
 import { settle, throwIfAbort } from "../utils";
 import {
   summaryUsageColumns,
+  usageColumns,
   visibleUsage,
   type AccountRow,
   type SummaryUsageFields,
@@ -99,8 +100,7 @@ type PublishedSubscriptionProviderType = Extract<
   PublishedModelProviderResponse["type"]
 >;
 
-// Session-based account management is available before a provider has a
-// runtime. Installed clients and delegated credentials retain the published set.
+// Installed clients and type-based mutations retain the published set.
 const accountTypes = {
   session: PERSONAL_SUBSCRIPTION_PROVIDER_TYPES,
   published: PERSONAL_SUBSCRIPTION_PROVIDER_TYPES.filter((type) => {
@@ -1118,13 +1118,18 @@ export const activateAccountRow$ = command(
   async (
     { set },
     args: AccountSelection,
-    access: AccountAccess,
+    source: "settings" | "installed" | "cli",
     signal: AbortSignal,
   ) => {
     const db = set(writeDb$);
     const eligibleAccount = and(
       connectedPersonalAccounts(args, args.id),
-      inArray(modelProviderAccounts.type, accountTypes[access]),
+      inArray(
+        modelProviderAccounts.type,
+        source === "installed"
+          ? accountTypes.published
+          : PERSONAL_SUBSCRIPTION_PROVIDER_TYPES,
+      ),
     );
     const target = db.$with("activation_target").as(
       db
@@ -1187,7 +1192,7 @@ export const activateAccountRow$ = command(
         .with(target, deactivated, activated)
         .select({
           account: alias(modelProviderAccounts, "activated_account"),
-          ...summaryUsageColumns(),
+          shared: usageColumns(),
         })
         .from(target)
         .leftJoin(activated, eq(activated.id, target.id))
@@ -1199,28 +1204,18 @@ export const activateAccountRow$ = command(
     }
     const row = rows[0];
     if (!row) {
-      // A selection from a stale account list conflicts with the current set.
-      // Installed clients still expect 404 for an unknown account.
-      return access === "published"
-        ? notFound("Resource not found")
-        : conflict(ACCOUNT_CONFLICT_MESSAGE);
+      // Settings PUT reconciles stale selections. POST addresses one exact ID.
+      return source === "settings"
+        ? conflict(ACCOUNT_CONFLICT_MESSAGE)
+        : notFound("Resource not found");
     }
-    const { account, ...shared } = row;
+    const { account, shared } = row;
     if (!account) {
       return conflict(ACCOUNT_CONFLICT_MESSAGE);
     }
     await set(publishPersonalModelProvidersChangedSafely$, args);
     signal.throwIfAborted();
     return { account, shared };
-  },
-);
-
-export const activatePersonalModelProviderAccount$ = command(
-  async ({ set }, args: AccountSelection, signal: AbortSignal) => {
-    const result = await set(activateAccountRow$, args, "published", signal);
-    return "status" in result
-      ? result
-      : accountSummary(result.account, result.shared);
   },
 );
 

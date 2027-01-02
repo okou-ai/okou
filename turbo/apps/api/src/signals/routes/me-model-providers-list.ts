@@ -1,11 +1,14 @@
 import { command } from "ccstate";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
-import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
+import { modelControlsContract } from "@okouai/api-contracts/contracts/model-controls";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { isPublishedAccount } from "../services/model-provider-account.service";
-import { readPersonalSubscriptions$ } from "../services/personal-subscription-read";
+import {
+  readPersonalSubscriptions$,
+  supportsFullProviderSet,
+} from "../services/personal-subscription-read";
 import type { RouteEntry } from "../route-entry";
 
 const listAccounts$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -17,25 +20,21 @@ const listAccounts$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
 });
 
-const listInner$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const { modelProviders } = await set(listAccounts$, signal);
-  return {
-    status: 200 as const,
-    body: {
-      modelProviders:
-        get(organizationAuthContext$).tokenType === "session"
-          ? modelProviders
-          : modelProviders.filter(isPublishedAccount),
-    },
-  };
+const listInner$ = command(async ({ set }, signal: AbortSignal) => {
+  return { status: 200 as const, body: await set(listAccounts$, signal) };
 });
 
 const listSubscriptionsInner$ = command(
-  async ({ set }, signal: AbortSignal) => {
+  async ({ get, set }, signal: AbortSignal) => {
     const { modelProviders } = await set(listAccounts$, signal);
+    const { tokenType } = get(organizationAuthContext$);
     return {
       status: 200 as const,
-      body: { subscriptions: modelProviders.filter(isPublishedAccount) },
+      body: {
+        subscriptions: supportsFullProviderSet(tokenType)
+          ? modelProviders
+          : modelProviders.filter(isPublishedAccount),
+      },
     };
   },
 );
@@ -55,7 +54,7 @@ export const meModelProvidersListRoutes: readonly RouteEntry[] = [
 
 export const meThirdPartySubscriptionsListRoutes: readonly RouteEntry[] = [
   {
-    route: thirdPartySubscriptionsMainContract.list,
+    route: modelControlsContract.subscriptions,
     handler: authRoute(
       { ...listAuthOptions, oauthScope: "okou:subscription:read" },
       listSubscriptionsInner$,

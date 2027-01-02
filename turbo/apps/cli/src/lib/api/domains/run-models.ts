@@ -1,7 +1,5 @@
-import {
-  modelsV2Contract,
-  type V2ModelsResponse,
-} from "@okouai/api-contracts/contracts/models";
+import { modelControlsContract } from "@okouai/api-contracts/contracts/model-controls";
+import type { V2ModelsResponse } from "@okouai/api-contracts/contracts/models";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import { getClientConfig, handleError } from "../core/client-factory";
@@ -11,9 +9,9 @@ import { getClientConfig, handleError } from "../core/client-factory";
  */
 export async function listV2Models(): Promise<V2ModelsResponse> {
   const config = await getClientConfig();
-  const client = initClient(modelsV2Contract, config);
+  const client = initClient(modelControlsContract, config);
 
-  const result = await client.list({ headers: {} });
+  const result = await client.models({ headers: {} });
 
   if (result.status === 200) {
     return result.body;

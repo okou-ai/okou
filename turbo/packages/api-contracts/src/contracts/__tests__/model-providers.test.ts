@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { MODEL_PROVIDER_ENV_PLACEHOLDERS } from "../model-provider-env-placeholders";
 import { modelsV2Contract, v2ModelsResponseSchema } from "../models";
+import { modelControlsContract } from "../model-controls";
 import { runModelsMainContract } from "../run-models";
 import {
   MODEL_PROVIDER_LABELS,
@@ -99,7 +100,7 @@ describe("model-provider contracts", () => {
     ).toBe(false);
   });
 
-  it("prepares Grok readers without widening the installed model lists", () => {
+  it("accepts enabled Grok models for CLI and MCP while preserving installed model lists", () => {
     const model = "grok-4.7";
     const response = {
       preference: {
@@ -115,12 +116,16 @@ describe("model-provider contracts", () => {
       response.models,
     );
     expect(
+      modelControlsContract.models.responses[200].parse(response).models,
+    ).toEqual(response.models);
+    expect(
       modelsV2Contract.list.responses[200].safeParse(response).success,
     ).toBe(false);
     const candidate = availableRunModelSchema.parse({
       model,
       modelLabel: "Grok 4.7",
       modelProviderId: "11111111-1111-4111-8111-111111111111",
+      subscriptionOptions: { efforts: ["low", "high"], serviceTier: null },
       memberEffective: {
         providerType: "grok",
         runtimeProviderType: "grok",
@@ -129,6 +134,11 @@ describe("model-provider contracts", () => {
         accountSelection: "capture_required",
       },
     });
+    expect(
+      modelControlsContract.runModels.responses[200].parse({
+        models: [candidate],
+      }).models,
+    ).toStrictEqual([candidate]);
     expect(
       runModelsMainContract.list.responses[200].safeParse({
         models: [candidate],

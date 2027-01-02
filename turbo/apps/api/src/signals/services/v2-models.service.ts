@@ -14,6 +14,8 @@ import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
 import { isPiExecutionRoute, piCatalogModel } from "@okouai/core/pi-execution";
 import { command, type Computed } from "ccstate";
 import { isRuntimeModelProviderType } from "../../lib/model-provider-config";
+import { supportsFullProviderSet } from "./personal-subscription-read";
+import type { AuthTokenType } from "../../types/auth";
 
 import {
   memberModelRouteContext,
@@ -154,7 +156,11 @@ function buildSubscriptionV2Models(
   return items;
 }
 
-export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
+export function listV2Models(
+  identity$: Computed<
+    MemberModelRouteIdentity & { readonly tokenType: AuthTokenType }
+  >,
+) {
   const member$ = memberModelRouteContext(identity$);
 
   return command(
@@ -185,15 +191,17 @@ export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
       };
 
       // A new Runner can ship before installed clients understand its provider.
-      const published = member.subscriptions.filter((subscription) => {
+      const full = supportsFullProviderSet(params.tokenType);
+      const eligible = member.subscriptions.filter((subscription) => {
         return (
           isRuntimeModelProviderType(subscription.type) &&
-          publishedV2ModelProviderSchema.safeParse(
-            subscriptionTypeToV2ModelProvider(subscription.type),
-          ).success
+          (full ||
+            publishedV2ModelProviderSchema.safeParse(
+              subscriptionTypeToV2ModelProvider(subscription.type),
+            ).success)
         );
       });
-      if (published.length === 0) {
+      if (eligible.length === 0) {
         return {
           ...payload,
           models: [auto],
@@ -203,7 +211,7 @@ export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
       const capabilities = await set(loadOrgPlanCapabilities$, params.orgId);
       signal.throwIfAborted();
 
-      const subscriptionModels = buildSubscriptionV2Models(published, {
+      const subscriptionModels = buildSubscriptionV2Models(eligible, {
         catalog,
         personalPlanRestricted: capabilities?.status !== "active",
       });

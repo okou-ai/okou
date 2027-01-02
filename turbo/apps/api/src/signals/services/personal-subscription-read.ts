@@ -9,12 +9,19 @@ import {
 } from "@okouai/db/schema/model-provider-account";
 import { db$ } from "../external/db";
 import { now } from "../../lib/time";
+import type { AuthTokenType } from "../../types/auth";
 import { usageColumns, visibleUsage } from "./subscription-usage-storage";
 import {
   connectedPersonalAccounts,
   personalModelProviderAccountOrder,
 } from "./model-provider-account.service";
 import { subscriptionResponse } from "./subscription-usage-snapshot";
+
+// Response compatibility only. Each route authorizes its own operation first.
+// Installed session clients still decode a closed set of providers.
+export function supportsFullProviderSet(tokenType: AuthTokenType): boolean {
+  return tokenType === "agent" || tokenType === "pat" || tokenType === "oauth";
+}
 
 export const readPersonalSubscriptions$ = command(
   async (

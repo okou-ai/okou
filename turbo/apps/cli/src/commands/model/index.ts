@@ -17,6 +17,7 @@ import {
   parseModelSelectionArgument,
 } from "../../lib/domain/model-catalog-display";
 import {
+  formatModelEfforts,
   formatModelProviderRoute,
   formatRunModelStatus,
 } from "../../lib/domain/run-model-display";
@@ -34,6 +35,10 @@ const listCommand = new Command()
           `  - ${model.name} (${formatModelSelectionArgument(model.id)})${isAutoSelectedModel(model.id) ? " (default)" : ""}`,
         );
         console.log(`    provider: ${formatModelProviderRoute(model)}`);
+        console.log(`    efforts: ${formatModelEfforts(model)}`);
+        if (model.tiers?.length) {
+          console.log(`    tiers: ${model.tiers.join(", ")}`);
+        }
         const status = formatRunModelStatus(model);
         if (status) console.log(chalk.yellow(`    status: ${status}`));
       }
@@ -66,6 +71,9 @@ function resolveServiceTier(
     return null;
   }
   if (priority !== undefined) {
+    if (priority && !v2ModelSupportsTier(selected, "priority")) {
+      throw new Error(`Fast mode is unavailable for ${selected.name}`);
+    }
     return priority ? "priority" : null;
   }
   if (stored.serviceTier === null || stored.selectedModel === selected.id) {

@@ -1099,6 +1099,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "model-controls",
+    contracts: ["modelControlsContract"],
+    bindings: [],
+  },
+  {
     module: "models",
     contracts: ["modelsV2Contract"],
     bindings: [

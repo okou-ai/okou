@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { grokDeviceAuthContract } from "@okouai/api-contracts/contracts/grok-device-auth";
 import { modelCatalogContract } from "@okouai/api-contracts/contracts/model-catalog";
+import { modelControlsContract } from "@okouai/api-contracts/contracts/model-controls";
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
@@ -41,6 +42,7 @@ import { captureAblyPublications } from "./helpers/ably-publications";
 import { createBddApi } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { createMcpWebApi } from "./helpers/mcp-web-api";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -319,7 +321,9 @@ test("a linked Grok account leaves other subscriptions usable while its route is
   expect(current).toStrictEqual(models.preference);
 
   const thread = await chat.createThread(actor, { model: null });
+  await chat.requestUpdateThreadModelSelection(actor, thread.id, model, [400]);
   const metadata = await chat.readThreadMetadata(actor, thread.id);
+  expect(metadata.selectedModel).toBe("auto");
   expect(metadata.modelSettings).toStrictEqual(current.modelSettings);
   const feed = await chat.requestThreadEvents(actor, {}, [200]);
   if (feed.status !== 200) {
@@ -715,7 +719,9 @@ test("grok-device-auth-009 isolates an existing grant by member and workspace", 
   await expect(fixture.list()).resolves.toStrictEqual(original);
   const { token } = await createRunsApi(context).createCliToken(owner);
   const cli = { authorization: `Bearer ${token}` };
-  await expect(fixture.list(cli.authorization)).resolves.toStrictEqual([]);
+  await expect(fixture.list(cli.authorization)).resolves.toStrictEqual(
+    original,
+  );
   await accept(
     fixture.accounts.select({
       headers: cli,
@@ -730,7 +736,7 @@ test("grok-device-auth-009 isolates an existing grant by member and workspace", 
   );
   await accept(
     fixture.accounts.activate({
-      headers: cli,
+      headers,
       params: { id: account.id },
       body: {},
     }),
@@ -738,6 +744,101 @@ test("grok-device-auth-009 isolates an existing grant by member and workspace", 
   );
   await expect(fixture.list()).resolves.toStrictEqual(original);
   expect(fixture.requests).toHaveLength(1);
+});
+
+test("the CLI reads and switches only the member's exact Grok account while sign-in is off", async () => {
+  const fixture = setup();
+  await fixture.toggle(true);
+  await fixture.connect("first");
+  await fixture.connect("second");
+  await fixture.toggle(false);
+  const [first, second] = await fixture.list();
+  if (!first || !second) {
+    throw new Error("Expected two Grok accounts");
+  }
+  const bdd = createBddApi(context);
+  const runs = createRunsApi(context);
+  const controls = setupApp({
+    context,
+    routes: [...meModelProviderAccountRoutes, ...modelsV2Routes],
+  })(modelControlsContract);
+  async function cliHeaders(member: typeof fixture.member) {
+    const actor = bdd.user(member);
+    bdd.authenticate(actor);
+    const { token } = await runs.createCliToken(actor);
+    return { authorization: `Bearer ${token}` };
+  }
+
+  const { userId, orgId } = fixture.member;
+  for (const other of [
+    { userId: `user_${randomUUID()}`, orgId },
+    { userId, orgId: `org_${randomUUID()}` },
+  ]) {
+    const cli = await cliHeaders(other);
+    await expect(fixture.list(cli.authorization)).resolves.toStrictEqual([]);
+    for (const id of [second.id, randomUUID()]) {
+      await accept(controls.get({ headers: cli, params: { id } }), [404]);
+      await accept(
+        controls.activate({ headers: cli, params: { id }, body: {} }),
+        [404],
+      );
+    }
+  }
+  const cli = await cliHeaders(fixture.member);
+  const request = { headers: cli, params: { id: second.id } };
+  expect((await accept(controls.get(request), [200])).body).toStrictEqual(
+    second,
+  );
+  const active = (
+    await accept(controls.activate({ ...request, body: {} }), [200])
+  ).body;
+  expect(active).toMatchObject({
+    id: second.id,
+    type: "grok",
+    isActive: true,
+    subscriptionUsage: null,
+    subscriptionResetSupported: false,
+  });
+  expect(JSON.stringify(active)).not.toMatch(
+    /test-access|test-refresh|private-device-code/,
+  );
+  await expect(fixture.list(cli.authorization)).resolves.toMatchObject([
+    { id: second.id, isActive: true },
+    { id: first.id, isActive: false },
+  ]);
+  const catalog = await accept(controls.models({ headers: cli }), [200]);
+  expect(catalog.body.models).toMatchObject([{ id: "auto" }]);
+});
+
+test("scoped MCP exposes the Grok account independently of its disabled route", async () => {
+  const fixture = setup();
+  await fixture.toggle(true);
+  await fixture.connect("member");
+  const accounts = await fixture.list();
+  const mcp = createMcpWebApi(context);
+  const issueToken = mcp.authorize(createBddApi(context).user(fixture.member));
+  const readAccounts = issueToken({
+    scope: "user:org:read okou:subscription:read",
+  });
+  const readModels = issueToken({ scope: "user:org:read okou:chat:read" });
+  const listed = await mcp.call(readAccounts, "list_subscriptions");
+  expect(listed.structuredContent).toStrictEqual({ subscriptions: accounts });
+  expect(JSON.stringify(listed)).not.toMatch(
+    /test-access|test-refresh|private-device-code/,
+  );
+  const models = await mcp.call(readModels, "list_models");
+  expect(models.structuredContent).toMatchObject({
+    models: [{ model: "auto" }],
+  });
+  await expect(
+    mcp.rpc(readModels, "tools/call", {
+      name: "list_subscriptions",
+      arguments: {},
+    }),
+  ).resolves.toHaveProperty("error");
+  await expect(
+    mcp.rpc(readAccounts, "tools/call", { name: "list_models", arguments: {} }),
+  ).resolves.toHaveProperty("error");
 });
 
 test("grok-device-auth-010 distinguishes malformed scope from missing CLI access", async () => {
