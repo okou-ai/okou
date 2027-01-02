@@ -649,17 +649,25 @@ private fun ReplyMarkdownCache.rememberPreparedBody(
     return PreparedBody(input, null)
 }
 
-private fun List<ReplyMarkdownCache.Key>.readyOptions(
+private class OptionsCheck(
+    val found: Boolean,
+    val missing: List<ReplyMarkdownCache.Key> = emptyList(),
+)
+
+// Check every available layout before a miss can evict another candidate from the LRU.
+private fun List<ReplyMarkdownCache.Key>.checkReadyOptions(
     cache: ReplyMarkdownCache?,
     rendering: ReplyRendering,
-): Boolean? {
+): OptionsCheck {
+    val missing = mutableListOf<ReplyMarkdownCache.Key>()
     for (input in this) {
         val reply =
             if (cache == null) input.render(rendering.parser, rendering.actions)
-            else cache.get(input) ?: return null
-        if (reply.hasOptionsCard()) return true
+            else cache.get(input)
+        if (reply == null) missing += input
+        else if (reply.hasOptionsCard()) return OptionsCheck(found = true)
     }
-    return false
+    return OptionsCheck(found = false, missing = missing)
 }
 
 /** A pending answer cannot authorize a suggestion that would contradict an Options card. */
@@ -673,29 +681,30 @@ internal fun rememberHasOptions(
     val inputs =
         remember(entry, rendering) {
             buildList {
-                for (step in entry.work) {
-                    if (step.mayHaveOptions()) add(rendering.key(entry, step))
-                }
+                // Join the visible answer's parse first if it is still running.
                 for (result in entry.results) {
                     if (result.mayHaveOptions()) add(rendering.key(entry, result))
+                }
+                for (step in entry.work) {
+                    if (step.mayHaveOptions()) add(rendering.key(entry, step))
                 }
             }
         }
     if (inputs.isEmpty()) return false
-    var result by
-        remember(cache, inputs) {
-            mutableStateOf(inputs.readyOptions(cache, rendering))
-        }
-    if (result == null && cache != null) {
-        LaunchedEffect(cache, inputs) {
-            // Let the lazy list compose its visible rows before loading any missing folded work.
-            withFrameNanos {}
-            result = inputs.any { input ->
-                cache
-                    .load(input) { input.render(rendering.parser, rendering.actions) }
-                    .hasOptionsCard()
-            }
-        }
+    val check = remember(cache, inputs) { inputs.checkReadyOptions(cache, rendering) }
+    if (check.missing.isEmpty() || cache == null) return check.found
+    var result by remember(check) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(check) {
+        // Visible rows can supply more layouts during the first frame.
+        withFrameNanos {}
+        val visible = check.missing.checkReadyOptions(cache, rendering)
+        result =
+            visible.found ||
+                visible.missing.any { input ->
+                    cache
+                        .load(input) { input.render(rendering.parser, rendering.actions) }
+                        .hasOptionsCard()
+                }
     }
     return result
 }

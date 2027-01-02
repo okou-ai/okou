@@ -203,6 +203,63 @@ internal class ReplyPreparationTest : LongReplyFixture() {
     }
 
     @Test
+    fun aVisibleOptionsAnswerSettlesTheCheckBeforeLoadingFoldedWork() =
+        checkReadyCardAcrossVisits(folded = false)
+
+    @Test
+    fun aReadyFoldedCardSettlesTheCheckEvenWhenTheAnswerIsMissing() =
+        checkReadyCardAcrossVisits(folded = true)
+
+    private fun checkReadyCardAcrossVisits(folded: Boolean) {
+        // Loading the other candidate would evict the layout supplied by the mounted row.
+        val cache = ReplyMarkdownCache(maxEntries = 1)
+        val card = testReply(PlanOptionsFence, id = "card")
+        val link = testReply("[Guide](https://example.org/options)", id = "guide")
+        val entry =
+            if (folded) ConversationMessage(listOf(link), listOf(card))
+            else ConversationMessage(listOf(card), listOf(link))
+        val completion = ConversationCompletion(entry.key, null, reply = entry)
+        val decisions = mutableListOf<Boolean?>()
+        var visit by mutableIntStateOf(0)
+        var shown: ReplyMarkdown? = null
+        compose.setContent {
+            CompositionLocalProvider(LocalReplyMarkdownCache provides cache) {
+                key(visit) {
+                    val hasOptions = rememberHasOptions(completion, rendering)
+                    val (layout, _) =
+                        rememberReplyMarkdown(
+                            card.id,
+                            card.blocks,
+                            entry.earlierFor(card),
+                            artifacts = null,
+                            interactiveLinks = false,
+                            showCode = false,
+                            requireUrlTerminator = false,
+                            actionContext = rendering.context,
+                            beforeParsedLayout = null,
+                        )
+                    SideEffect {
+                        decisions += hasOptions
+                        shown = layout
+                    }
+                }
+            }
+        }
+        waitIdle("the mounted card settles the Options check") { decisions.lastOrNull() == true }
+        val first = checkNotNull(shown)
+        onIdle {
+            assertTrue(first.hasOptionsCard())
+            assertSame(first, cache.get(rendering.key(entry, card)))
+            decisions.clear()
+            visit++
+        }
+        onIdle {
+            assertEquals(true, decisions.first())
+            assertSame(first, shown)
+        }
+    }
+
+    @Test
     fun onlyRenderedOptionsSuppressSuggestionsIncludingInFoldedWork() {
         val cache = ReplyMarkdownCache()
         var earlier by mutableStateOf("There are several options.")
