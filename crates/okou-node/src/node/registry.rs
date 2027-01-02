@@ -84,9 +84,7 @@ pub(super) fn parse_tcp(address: &str) -> Option<Target<'_>> {
 pub(super) fn browser_allowed(scope: &str) -> Option<bool> {
     // Dialer PTYs use dedicated CLI scopes. Chrome requires a registered macOS Desktop.
     match scope {
-        super::ticket::SCOPE_AGENT_PTY
-        | super::ticket::SCOPE_AGENT_SESSIONS
-        | super::ticket::SCOPE_CHROME => return Some(false),
+        super::ticket::SCOPE_AGENT_PTY | super::ticket::SCOPE_CHROME => return Some(false),
         super::ticket::SCOPE_CHROME_PROFILES => return Some(true),
         _ => {}
     }

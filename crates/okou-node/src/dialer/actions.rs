@@ -210,7 +210,15 @@ impl Tasks {
                     .await
             }
             Command::Terminal { action, .. } => interactive::terminal(link, action).await,
-            Command::Agent { action, .. } => interactive::agent(link, action).await,
+            Command::Agent { args, .. } => {
+                let mut script = String::from("herdr-core");
+                for arg in args {
+                    script.push_str(" '");
+                    script.push_str(&arg.replace('\'', "'\"'\"'"));
+                    script.push('\'');
+                }
+                self.exec(link, script, false).await
+            }
             Command::Browser { action, .. } => interactive::browser(link, action).await,
             _ => Err("Invalid operation".into()),
         }

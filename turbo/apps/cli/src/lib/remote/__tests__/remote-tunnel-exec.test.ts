@@ -48,7 +48,11 @@ interface ExecCall {
 
 const REMOTE_STDOUT = "/tmp/okou-remote-host-501/job/stdout";
 
-type AgentPeer = (method: string, params: Record<string, unknown>) => unknown;
+type AgentPeer = (argv: string[]) => {
+  readonly stdout?: string;
+  readonly stderr?: string;
+  readonly code?: number;
+};
 
 /** What the node does with the exec request. */
 type NodeAnswer =
@@ -60,46 +64,32 @@ type NodeAnswer =
   | "echo"
   | "download";
 
-async function serveAgent(
+function serveAgent(
   stream: TestStream,
-  reader: ReadableStreamDefaultReader<Uint8Array>,
+  calls: readonly ExecCall[],
   respond: AgentPeer,
 ) {
-  const input = new ExecMessageDecoder();
-  let pending = "";
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return;
-    for (const message of input.push(value)) {
-      if (message.type === EXEC_MESSAGE.STDIN_EOF) {
-        stream.send(
-          encodeExecMessage(
-            EXEC_MESSAGE.EXIT,
-            encodeJson({ code: 0, signal: null, timedOut: false }),
-          ),
-        );
-        stream.end();
-        return;
-      }
-      pending += Buffer.from(message.payload).toString();
-      if (!pending.endsWith("\n")) continue;
-      const { id, method, params } = JSON.parse(pending);
-      pending = "";
-      const result = respond(method, params);
-      if (result === undefined) {
-        stream.reset();
-        return;
-      }
-      const response = Buffer.from(
-        JSON.stringify({ jsonrpc: "2.0", id, result }) + "\n",
-      );
-      // A response may span multiple stdout messages.
-      stream.send(
-        encodeExecMessage(EXEC_MESSAGE.STDOUT, response.subarray(0, 6)),
-      );
-      stream.send(encodeExecMessage(EXEC_MESSAGE.STDOUT, response.subarray(6)));
-    }
+  const argv =
+    (calls.at(-1)?.body as { readonly argv?: string[] } | undefined)?.argv ??
+    [];
+  const outcome = respond(argv);
+  if (outcome.stdout) {
+    stream.send(
+      encodeExecMessage(EXEC_MESSAGE.STDOUT, encoder.encode(outcome.stdout)),
+    );
   }
+  if (outcome.stderr) {
+    stream.send(
+      encodeExecMessage(EXEC_MESSAGE.STDERR, encoder.encode(outcome.stderr)),
+    );
+  }
+  stream.send(
+    encodeExecMessage(
+      EXEC_MESSAGE.EXIT,
+      encodeJson({ code: outcome.code ?? 0, signal: null, timedOut: false }),
+    ),
+  );
+  stream.end();
 }
 
 function sendDownload(stream: TestStream) {
@@ -185,7 +175,7 @@ function startExecNode(
         const peer = answer();
         if (typeof peer === "function") {
           stream.send(upgraded);
-          return serveAgent(stream, reader, peer);
+          return serveAgent(stream, calls, peer);
         }
         if (answer() === "rejected") {
           const refusal = encoder.encode(
@@ -405,17 +395,6 @@ describe("okou remote exec over the node tunnel", () => {
     ]);
   });
 
-  const home = {
-    name: "home",
-    address: "t1b",
-    labels: { agent: "antigravity", okou: "home" },
-    argv: ["/usr/local/bin/agy", "--no-server"],
-    keep: false,
-    state: "live",
-    turn: 3,
-    status: { state: "idle" },
-  };
-
   async function localAgent(peer: AgentPeer) {
     const deviceId = desktop(cli);
     answer = peer;
@@ -426,236 +405,120 @@ describe("okou remote exec over the node tunnel", () => {
       services: ["svc:exec"],
     });
     daemon = await serveRemoteDaemon(deviceId, tunnel, "control");
-    return (action: string, ...args: string[]) => {
-      return cli.runCli([
-        "remote",
-        "agent",
-        action,
-        "--device-id",
-        deviceId,
-        "--json",
-        ...args,
-      ]);
+    return (...args: string[]) => {
+      return cli.runCli(["remote", "agent", "--device-id", deviceId, ...args]);
     };
   }
 
   it.runIf(process.platform === "linux")(
-    "uses the login profile's Core and keeps startup I/O off the RPC stream",
+    "uses the login profile's Core, keeps startup I/O separate, and falls back to PATH",
     async () => {
       const dir = await cli.directory();
       const tools = `${dir}/.local/share/okou/agent-tools`;
+      const pathBin = `${dir}/path-bin`;
       mkdirSync(tools, { recursive: true });
+      mkdirSync(pathBin, { recursive: true });
       writeFileSync(
         `${dir}/login`,
         `#!/bin/sh
 test "$1 $2 $3" = "-l -i -c" || exit 1
 echo Welcome
+echo Notice >&2
 if read -r line; then exit 2; fi
 export XDG_STATE_HOME="$HOME/profile"
-exec /bin/sh -c "$4"
+export PATH="${pathBin}:$PATH"
+shift 3
+script="$1"
+shift
+exec /bin/sh -c "$script" "$@"
 `,
         { mode: 0o700 },
       );
       writeFileSync(
         `${tools}/herdr-core`,
         `#!/bin/sh
-test "$1" = connect && test "$XDG_STATE_HOME" = "$HOME/profile" || exit 3
+test "$XDG_STATE_HOME" = "$HOME/profile" || exit 3
+printf 'bundled:%s\n' "$*"
+printf 'diag\n' >&2
 exec /bin/cat
 `,
         { mode: 0o700 },
       );
+      writeFileSync(
+        `${pathBin}/herdr-core`,
+        `#!/bin/sh
+printf 'path:%s\n' "$*"
+`,
+        { mode: 0o700 },
+      );
       const run = await localAgent(() => {
-        return { terminals: [] };
+        return { stdout: "ok\n" };
       });
-      expect((await run("list")).code).toBe(0);
+      const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+      expect((await run("keys", "t7", "3", "enter")).code).toBe(0);
+      expect(stdout).toHaveBeenCalledWith(Buffer.from("ok\n"));
       const { argv } = calls[0]!.body as { argv: [string, ...string[]] };
-      const input =
-        '{"jsonrpc":"2.0","id":1,"method":"terminal.list","params":{}}\n';
-      const result = spawnSync(argv[0], argv.slice(1), {
+      expect(argv.slice(4)).toEqual(["keys", "t7", "3", "enter"]);
+      const bundled = spawnSync(argv[0], argv.slice(1), {
         env: { HOME: dir, SHELL: `${dir}/login` },
-        input,
+        input: "piped-stdin\n",
         encoding: "utf8",
       });
-      expect(result.status, result.stderr).toBe(0);
-      expect(result.stdout).toBe(input);
+      expect(bundled.status, bundled.stderr).toBe(0);
+      expect(bundled.stdout).toBe("bundled:keys t7 3 enter\npiped-stdin\n");
+      expect(bundled.stderr).toBe("diag\n");
+
+      const emptyHome = await cli.directory();
+      const fromPath = spawnSync(argv[0], argv.slice(1), {
+        env: { HOME: emptyHome, SHELL: `${dir}/login` },
+        input: "",
+        encoding: "utf8",
+      });
+      expect(fromPath.status, fromPath.stderr).toBe(0);
+      expect(fromPath.stdout).toBe("path:keys t7 3 enter\n");
     },
   );
 
-  it("lists only live local coding agents and reads a named screen", async () => {
-    const old = {
-      ...home,
-      labels: { agent: home.labels.agent, kantutani: NODE_ID },
-    };
-    const run = await localAgent((method, params) => {
-      if (method === "terminal.list")
-        return {
-          terminals: [
-            old,
-            { ...home, name: "shell", labels: {} },
-            { ...home, address: "peer/t1" },
-          ],
-        };
-      if (method === "terminal.get" && params.terminal === "home") return old;
-      if (
-        method === "terminal.read" &&
-        params.terminal === home.address &&
-        params.lines === 5
-      )
-        return { text: "Ready", complete: true };
+  it("forwards native herdr-core commands, flags, stdio, and exit codes verbatim", async () => {
+    const received: string[][] = [];
+    const run = await localAgent((argv) => {
+      received.push(argv.slice(4));
+      if (argv.includes("--fail")) {
+        return { stderr: "blocked dialog\n", code: 2 };
+      }
+      return { stdout: '{"terminals":[]}\n' };
     });
-    const listed = await run("list");
-    expect(JSON.parse(listed.stdout)).toEqual([
-      { name: "home", agent: "antigravity", turn: 3, status: "idle" },
-    ]);
-    const status = await run("status", "--name", "home");
-    expect(JSON.parse(status.stdout)).toMatchObject({
-      name: "home",
-      status: "idle",
-    });
-    const read = await run("read", "--name", "home", "--lines", "5");
-    expect(JSON.parse(read.stdout)).toMatchObject({
-      text: "Ready",
-      complete: true,
-    });
-  });
+    const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
 
-  it("sends plain text once over exec stdin and returns the completed turn screen", async () => {
     const text = "hi '你好'\n$(example)";
-    const inputs: unknown[] = [];
-    const run = await localAgent((method, params) => {
-      if (method === "terminal.get" && params.terminal === "home")
-        return inputs.length
-          ? { ...home, status: { state: "done" }, turn: 4 }
-          : home;
-      if (method === "terminal.send") {
-        inputs.push(params);
-        return {
-          turn: 3,
-          started: true,
-          wait: {
-            terminal: home.address,
-            ended: true,
-            reason: "status",
-            turn: 4,
-            status: "done",
-          },
-        };
-      }
-      if (method === "terminal.read" && params.terminal === home.address)
-        return { text: "Hello!", complete: true };
-    });
-    const result = await run(
-      "send",
-      "--name",
-      "home",
-      "--text",
-      text,
-      "--wait",
-    );
-    expect(result.code, result.stderr).toBe(0);
-    expect(JSON.parse(result.stdout)).toMatchObject({
-      sent: true,
-      name: "home",
-      turn: 4,
-      screen: "Hello!",
-      wait: { ended: true, status: "done" },
-    });
-    expect(inputs).toEqual([
-      { terminal: home.address, text, wait: true, if: "idle" },
+    const sent = await run("send", "t7", text, "--force", "--wait", "--json");
+    expect(sent.code).toBe(0);
+    expect(stdout).toHaveBeenCalledWith(Buffer.from('{"terminals":[]}\n'));
+
+    const keys = await run("keys", "downloads", "3", "down", "enter");
+    expect(keys.code).toBe(0);
+
+    const help = await run("--", "--skill");
+    expect(help.code).toBe(0);
+
+    const failed = await run("get", "missing", "--fail");
+    expect(failed.code).toBe(2);
+    expect(stderr).toHaveBeenCalledWith(Buffer.from("blocked dialog\n"));
+
+    expect(received).toEqual([
+      ["send", "t7", text, "--force", "--wait", "--json"],
+      ["keys", "downloads", "3", "down", "enter"],
+      ["--skill"],
+      ["get", "missing", "--fail"],
     ]);
-    expect(JSON.stringify(calls)).not.toContain("example");
   });
 
-  it("reports a timeout without returning an earlier turn's screen", async () => {
-    const methods: string[] = [];
-    const run = await localAgent((method) => {
-      methods.push(method);
-      if (method === "terminal.get") return home;
-      if (method === "terminal.send") {
-        return {
-          turn: 3,
-          started: true,
-          wait: {
-            terminal: home.address,
-            ended: false,
-            reason: "timeout",
-            turn: 3,
-            status: "working",
-          },
-        };
-      }
-    });
-    const result = await run(
-      "send",
-      "--name",
-      "home",
-      "--text",
-      "hi",
-      "--wait",
-    );
-    const reply = JSON.parse(result.stdout);
-    expect(reply).toMatchObject({
-      sent: true,
-      wait: { ended: false, reason: "timeout" },
-    });
-    expect(reply).not.toHaveProperty("screen");
-    expect(methods).toEqual(["terminal.get", "terminal.send", "terminal.get"]);
-  });
-
-  it("withholds a screen when a name has been reused during the read", async () => {
-    let address = home.address;
-    const run = await localAgent((method) => {
-      if (method === "terminal.get") return { ...home, address };
-      address = "t99";
-      return { text: "previous work", complete: true };
-    });
-    const result = await run("read", "--name", "home");
-    expect(result.code).toBe(1);
-    expect(result.stderr).toContain("Agent session changed");
-    expect(result.stdout).toBe("");
-  });
-
-  it("never submits input to a blocked prompt", async () => {
-    const input: unknown[] = [];
-    const run = await localAgent((method, params) => {
-      if (method === "terminal.send") input.push(params);
-      return { ...home, status: { state: "blocked" } };
-    });
-    const result = await run("send", "--name", "home", "--text", "hi");
-    expect(result.code).toBe(1);
-    expect(result.stderr).toContain("Agent session home is blocked");
-    expect(input).toEqual([]);
-  });
-
-  it("describes remote agent commands and missing targets using agent session wording", async () => {
+  it("describes remote agent as a native herdr-core passthrough", () => {
     const agent = createRemoteCommand().commands.find((cmd) => {
       return cmd.name() === "agent";
     });
-    expect(agent?.helpInformation()).toContain("live agent sessions");
-    const run = await localAgent(() => {
-      return { ...home, name: "other" };
-    });
-    const invalid = await run("status", "--name", "/bad/path");
-    expect(invalid.code).toBe(1);
-    expect(invalid.stderr).toContain("Supply an exact agent session name");
-    const missing = await run("status", "--name", "home");
-    expect(missing.code).toBe(1);
-    expect(missing.stderr).toContain(
-      "No matching live agent session named home.",
-    );
-  });
-
-  it("does not repeat a send when the connection drops after input", async () => {
-    const inputs: unknown[] = [];
-    const run = await localAgent((method, params) => {
-      if (method === "terminal.get") return home;
-      inputs.push(params.text);
-      return undefined;
-    });
-    const result = await run("send", "--name", "home", "--text", "hi");
-    expect(result.code).toBe(1);
-    expect(result.stderr).toContain("Do not resend");
-    expect(inputs).toEqual(["hi"]);
+    expect(agent?.helpInformation()).toContain("herdr-core");
   });
 
   it("uses one Control socket for resource and exec requests with a separate Network daemon", async () => {

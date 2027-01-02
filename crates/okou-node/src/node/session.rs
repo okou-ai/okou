@@ -600,16 +600,9 @@ async fn serve_stream(
         }
         // Agent operations require their own signed CLI scopes. Never accept a web
         // stream grant or project a human's interactive access onto this session.
-        Target::Service(
-            scope @ (super::ticket::SCOPE_AGENT_PTY | super::ticket::SCOPE_AGENT_SESSIONS),
-        ) => {
+        Target::Service(super::ticket::SCOPE_AGENT_PTY) => {
             write_json(&mut stream, &Control::Opened).await?;
-            if scope == super::ticket::SCOPE_AGENT_SESSIONS {
-                super::terminal::agent::serve(stream, &ctx, super::terminal::agent::Client::Cli)
-                    .await?
-            } else {
-                super::terminal::serve(stream, &ctx.agent_terminals).await?
-            }
+            super::terminal::serve(stream, &ctx.agent_terminals).await?
         }
         Target::Service(scope @ (super::ticket::SCOPE_SCREEN | super::ticket::SCOPE_TERMINAL)) => {
             if scope == super::ticket::SCOPE_SCREEN
@@ -631,12 +624,7 @@ async fn serve_stream(
             if scope == super::ticket::SCOPE_TERMINAL {
                 write_json(&mut stream, &Control::Opened).await?;
                 if grant.is_agent() {
-                    return super::terminal::agent::serve(
-                        stream,
-                        &ctx,
-                        super::terminal::agent::Client::Web,
-                    )
-                    .await;
+                    return super::terminal::agent::serve(stream, &ctx).await;
                 }
                 return super::terminal::serve(stream, &ctx.terminals).await;
             }

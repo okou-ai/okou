@@ -319,22 +319,19 @@ mod tests {
     }
 
     #[test]
-    fn agent_sessions_require_the_exact_cli_operation() {
-        use crate::node::ticket::{SCOPE_AGENT_PTY, SCOPE_AGENT_SESSIONS};
-        for scope in [SCOPE_AGENT_PTY, SCOPE_AGENT_SESSIONS] {
-            let agent = claims(false, SUB, &[scope]);
-            let web = client("web");
-            let cli = client("cli");
-            assert!(authorize_device_target(Target::Service(scope), &agent, &cli).is_ok());
-            assert!(authorize_device_target(Target::Service(scope), &agent, &web).is_err());
-            assert!(
-                authorize_device_target(Target::Service(SCOPE_TERMINAL), &agent, &cli).is_err()
-            );
-            let viewer = claims(true, SUB, &[SCOPE_TERMINAL]);
-            assert!(authorize_device_target(Target::Service(scope), &viewer, &cli).is_err());
-            let exec = claims(false, SUB, &[SCOPE_EXEC]);
-            assert!(authorize_device_target(Target::Service(scope), &exec, &cli).is_err());
-        }
+    fn agent_pty_requires_the_exact_cli_operation() {
+        use crate::node::ticket::SCOPE_AGENT_PTY;
+        let scope = SCOPE_AGENT_PTY;
+        let agent = claims(false, SUB, &[scope]);
+        let web = client("web");
+        let cli = client("cli");
+        assert!(authorize_device_target(Target::Service(scope), &agent, &cli).is_ok());
+        assert!(authorize_device_target(Target::Service(scope), &agent, &web).is_err());
+        assert!(authorize_device_target(Target::Service(SCOPE_TERMINAL), &agent, &cli).is_err());
+        let viewer = claims(true, SUB, &[SCOPE_TERMINAL]);
+        assert!(authorize_device_target(Target::Service(scope), &viewer, &cli).is_err());
+        let exec = claims(false, SUB, &[SCOPE_EXEC]);
+        assert!(authorize_device_target(Target::Service(scope), &exec, &cli).is_err());
     }
 
     #[test]

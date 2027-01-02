@@ -93,10 +93,11 @@ pub enum Command {
         #[command(subcommand)]
         action: interactive::Terminal,
     },
+    /// Run native herdr-core commands on a connected device
     Agent {
         name: String,
-        #[command(subcommand)]
-        action: interactive::Agent,
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
     },
     Browser {
         name: String,
@@ -181,10 +182,6 @@ impl Request {
                 action: interactive::Terminal::Attach { id },
                 ..
             }) => Some(("agent-pty", json!({"type":"attach","id":id}))),
-            Self::Run(Command::Agent {
-                action: interactive::Agent::Attach { session },
-                ..
-            }) => Some(("agent-sessions", json!({"type":"attach","name":session}))),
             _ => None,
         }
     }

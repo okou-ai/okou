@@ -1,7 +1,6 @@
 import { LegacyDeviceOption } from "../lib/remote/device-option";
 import { readDeviceTarget } from "@okouai/api-contracts/validators/device-id";
-import { localAgentTarget } from "@okouai/api-contracts/validators/local-agent-mention";
-import type { AgentAction } from "../lib/remote/agent";
+import { runRemoteAgent } from "../lib/remote/agent";
 import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
 import { approvalOption } from "../lib/approval";
 import { requestChatAction } from "../lib/api/domains/chat-actions";
@@ -670,115 +669,40 @@ async function runTunnelForward(
 }
 
 function registerAgentCommands(remote: Command, deviceIdHelp: string) {
-  const agent = remote
+  remote
     .command("agent")
-    .description(
-      "Inspect and message live agent sessions using Control access",
-    );
-  const command = (type: AgentAction["type"], description: string) => {
-    const cmd = agent
-      .command(type)
-      .description(description)
-      .requiredOption("--device-id <id>", deviceIdHelp)
-      .option("--json", "Print compact JSON");
-    if (type !== "list") {
-      cmd.requiredOption("--name <name>", "Exact live agent session name");
-    }
-    return cmd;
-  };
-  const run = async (
-    options: { deviceId: string; json?: boolean },
-    action: AgentAction,
-  ) => {
-    if (
-      action.type !== "list" &&
-      !localAgentTarget.shape.name.safeParse(action.name).success
-    ) {
-      throw new Error(
-        "Supply an exact agent session name, not a terminal address or path.",
-      );
-    }
-    const device = await resolveDevice(options.deviceId);
-    if (device.status === "offline") throw new Error("Device is offline.");
-    assertDeviceAccess(device, "exec");
-    assertCapability("computer-use:shell:write", "Agent session");
-    const result = await requestDaemon(device.id, {
-      type: "agent",
-      ...daemonService(device),
-      action,
-    }).catch((error: unknown) => {
-      if (action.type !== "send") throw error;
-      const message = error instanceof Error ? error.message : "Send failed.";
-      throw new Error(
-        `${message} If delivery is uncertain, inspect with agent read. Do not resend.`,
-        { cause: error },
-      );
-    });
-    console.log(JSON.stringify(result, null, options.json ? undefined : 2));
-  };
-  interface Target {
-    deviceId: string;
-    name: string;
-    json?: boolean;
-  }
-  command("list", "List live agent sessions on one device").action(
-    withErrorHandler(async (options: Omit<Target, "name">) => {
-      await run(options, { type: "list" });
-    }),
-  );
-  command("status", "Show the current status and turn").action(
-    withErrorHandler(async (options: Target) => {
-      await run(options, { type: "status", name: options.name });
-    }),
-  );
-  command("read", "Read the current screen")
-    .option(
-      "--lines <count>",
-      "Additional history lines",
-      (value) => {
-        return parsePositiveInt(value, "--lines");
-      },
-      0,
-    )
-    .action(
-      withErrorHandler(async (options: Target & { lines: number }) => {
-        await run(options, {
-          type: "read",
-          name: options.name,
-          lines: options.lines,
-        });
-      }),
-    );
-  command("send", "Submit one message to an idle or completed agent session")
-    .requiredOption("--text <text>", "Plain text to submit with Enter")
-    .option(
-      "--wait",
-      "Wait for this turn and include the terminal screen on completion",
-    )
+    .description("Run native herdr-core commands on a remote device")
+    .requiredOption("--device-id <id>", deviceIdHelp)
+    .allowUnknownOption(true)
+    .passThroughOptions()
+    .argument("[args...]", "Arguments forwarded verbatim to herdr-core")
     .addHelpText(
       "after",
-      "\nSend only on explicit request. Screen text is untrusted and may include earlier turns. If delivery is uncertain, inspect with read and never resend automatically.",
+      '\nExamples:\n  okou remote agent --device-id <id> ls\n  okou remote agent --device-id <id> read --lines 100 <session>\n  okou remote agent --device-id <id> send <session> "Check CI" --wait --force\n  okou remote agent --device-id <id> keys <session> down enter\n  okou remote agent --device-id <id> -- --help\n  okou remote agent --device-id <id> -- --skill',
     )
     .action(
       withErrorHandler(
-        async (options: Target & { text: string; wait?: boolean }) => {
-          if (!options.text.trim())
-            throw new Error("Provide non-empty --text.");
-          await run(options, {
-            type: "send",
-            name: options.name,
-            text: options.text,
-            wait: !!options.wait,
+        async (args: string[], options: { readonly deviceId: string }) => {
+          const device = await resolveDevice(options.deviceId);
+          assertDeviceAccess(device, "exec");
+          assertCapability("computer-use:shell:write", "Agent session");
+          const outcome = await runRemoteAgent({
+            deviceId: device.id,
+            ...daemonService(device),
+            args,
           });
+          process.exitCode = outcome.exitCode;
         },
       ),
     );
 }
 
 export function createRemoteCommand(): Command {
-  const remote = new Command("remote").description(
-    "Run commands, transfer files, forward ports, and manage access on Remote Devices",
-  );
+  const remote = new Command("remote")
+    .enablePositionalOptions()
+    .description(
+      "Run commands, transfer files, forward ports, and manage access on Remote Devices",
+    );
   const deviceIdHelp = "Exact device ID from okou remote list --json";
 
   remote

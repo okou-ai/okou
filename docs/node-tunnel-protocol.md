@@ -226,7 +226,7 @@ request and check the Thread, Run and endpoint before sending
 
 | Service       | Operations                                                                                                           | Example stream header                                                   |
 | ------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `svc:control` | `exec`, `fs`, `terminal`, `desktop`, `resources`, `meta`, `chrome-profiles`, `chrome`, `agent-pty`, `agent-sessions` | `{"target":"svc:control","operation":"fs"}`                             |
+| `svc:control` | `exec`, `fs`, `terminal`, `desktop`, `resources`, `meta`, `chrome-profiles`, `chrome`, `agent-pty` | `{"target":"svc:control","operation":"fs"}`                             |
 | `svc:network` | `tcp`                                                                                                                | `{"target":"svc:network","operation":"tcp","address":"127.0.0.1:8080"}` |
 
 An external Agent starts with a local verifier and sends its SHA-256
@@ -245,13 +245,11 @@ for Chrome). The dialer sends `reauth` on the active connection. It stops
 on renewal failure and never replays a stream.
 
 Hosts advertising `node.agent-pty.v1` and `node.terminal.v1` accept
-`agent-pty` and `agent-sessions` requests for non-owner CLI
-Control tickets. The first uses a separate pool of up to 16 Agent PTYs.
-The second opens the local coding Agent protocol. Neither grants the human
-`terminal` or `desktop` operation. On either protocol, an input with
-`ack: true` requests an `inputQueued` frame with an `accepted` boolean.
-It confirms queue admission only. Agent session snapshots include `bytes`,
-the decoded byte count of the initial screen before live frames.
+`agent-pty` requests for non-owner CLI Control tickets, using a separate pool
+of up to 16 Agent PTYs. It does not grant the human `terminal` or `desktop`
+operation. An input with `ack: true` requests an `inputQueued` frame with an
+`accepted` boolean confirming queue admission only. Native `herdr-core` CLI
+commands run directly over `svc:exec`.
 
 Both sides use the existing framing and operation payloads. The Node checks
 the signed operation before dispatch. The browser and an agent have different

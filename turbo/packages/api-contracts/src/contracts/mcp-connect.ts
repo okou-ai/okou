@@ -96,7 +96,6 @@ export const mcpDialerContract = initContract().router({
         "chrome",
         "chrome-profiles",
         "agent-pty",
-        "agent-sessions",
         "tcp",
       ]),
       renewEndpoint: irohEndpointIdSchema.optional(),

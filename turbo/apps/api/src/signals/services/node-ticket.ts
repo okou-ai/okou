@@ -147,9 +147,7 @@ export function signNodeTicket(
         readonly hostKind: ComputerUseHostKind;
         readonly accessVersion: NodeAccessVersion;
         readonly service: "control" | "network";
-        readonly scope: readonly (
-          NodeTunnelService | "svc:agent-pty" | "svc:agent-sessions"
-        )[];
+        readonly scope: readonly (NodeTunnelService | "svc:agent-pty")[];
         readonly browserSessionId?: string | null;
       }
     | {

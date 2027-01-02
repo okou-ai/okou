@@ -37,35 +37,6 @@ pub enum Terminal {
     },
 }
 
-#[derive(Debug, Subcommand, Serialize, Deserialize)]
-pub enum Agent {
-    List,
-    Start {
-        agent: String,
-        session: String,
-        cwd: String,
-    },
-    /// Stream the session as newline-delimited JSON until detached
-    Attach {
-        session: String,
-    },
-    Read {
-        session: String,
-    },
-    Send {
-        session: String,
-        text: String,
-        #[arg(long)]
-        enter: bool,
-    },
-    Stop {
-        session: String,
-    },
-    Resume {
-        session: String,
-    },
-}
-
 pub(super) async fn terminal(link: &Link, action: Terminal) -> Result<Value> {
     let mut input = None;
     let request = match action {
@@ -87,33 +58,6 @@ fn keys(mut text: String, enter: bool) -> String {
         text.push('\r')
     }
     text
-}
-
-pub(super) async fn agent(link: &Link, action: Agent) -> Result<Value> {
-    let mut input = None;
-    let request = match action {
-        Agent::Attach { .. } => return Err("Attach requires a live viewer".into()),
-        Agent::List => json!({"type":"list"}),
-        Agent::Start {
-            agent,
-            session,
-            cwd,
-        } => json!({"type":"start","agent":agent,"name":session,"cwd":cwd}),
-        Agent::Read { session } => {
-            json!({"type":"attach","name":session})
-        }
-        Agent::Send {
-            session,
-            text,
-            enter,
-        } => {
-            input = Some(keys(text, enter));
-            json!({"type":"attach","name":session})
-        }
-        Agent::Resume { session } => json!({"type":"resume","name":session}),
-        Agent::Stop { session } => json!({"type":"stop","name":session}),
-    };
-    view(link, "agent-sessions", request, input).await
 }
 
 async fn open(session: &IrohSession, operation: &str) -> Result<IrohBiStream> {
@@ -170,30 +114,6 @@ async fn view(
         let mut stream = open(&tunnel.session, operation).await?;
         write_json(&mut stream, &request).await?;
         let mut first: Value = read_json(&mut stream).await?;
-        if kind_of(&first) == Some("agentSessions") {
-            let mut sessions = Vec::new();
-            let mut total = 0;
-            loop {
-                total += serde_json::to_vec(&first)?.len() + 4;
-                if total > 8 * 1024 * 1024
-                    || !(kind_of(&first) == Some("agentSessions")
-                        || kind_of(&first) == Some("agents"))
-                {
-                    return Err("Invalid Agent catalog".into());
-                }
-                sessions.append(
-                    first
-                        .get_mut("sessions")
-                        .and_then(Value::as_array_mut)
-                        .ok_or("Missing sessions")?,
-                );
-                if kind_of(&first) == Some("agents") {
-                    break;
-                }
-                first = read_json(&mut stream).await?;
-            }
-            *first.get_mut("sessions").ok_or("Missing agent catalog")? = Value::Array(sessions);
-        }
         if kind_of(&first) == Some("unavailable") {
             return Err("Session unavailable".into());
         }
@@ -202,13 +122,10 @@ async fn view(
         }
         let id = first.get("id").ok_or("Missing viewer ID")?.clone();
         let mut output = Vec::new();
-        let terminal = operation == "agent-pty";
-        let mut control = false;
-        while terminal || Some(output.len() as u64) != first.get("bytes").and_then(Value::as_u64) {
+        let control = loop {
             let frame: Value = read_json(&mut stream).await?;
-            if terminal && kind_of(&frame) == Some("control") {
-                control = frame.get("control").and_then(Value::as_bool) == Some(true);
-                break;
+            if kind_of(&frame) == Some("control") {
+                break frame.get("control").and_then(Value::as_bool) == Some(true);
             }
             if kind_of(&frame) != Some("output") || output.len() > 8 * 1024 * 1024 {
                 return Err("Invalid session snapshot".into());
@@ -221,9 +138,9 @@ async fn view(
                         .ok_or("Missing snapshot bytes")?,
                 )?,
             );
-        }
+        };
         if let Some(data) = input {
-            if terminal && !control {
+            if !control {
                 write_json(&mut stream, &json!({"type":"take","id":id})).await?;
                 until(&mut stream, "control", "control").await?;
             }

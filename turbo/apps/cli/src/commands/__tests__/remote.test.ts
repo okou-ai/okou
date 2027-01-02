@@ -467,16 +467,7 @@ it("denies agent input without Control even with Network access", async () => {
 
   await expect(
     createRemoteCommand().parseAsync(
-      [
-        "agent",
-        "send",
-        "--device-id",
-        desktopDeviceId,
-        "--name",
-        "home",
-        "--text",
-        "hi",
-      ],
+      ["agent", "--device-id", desktopDeviceId, "send", "home", "hi"],
       { from: "user" },
     ),
   ).rejects.toThrow("exit");
