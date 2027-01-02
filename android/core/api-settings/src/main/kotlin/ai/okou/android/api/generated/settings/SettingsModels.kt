@@ -659,23 +659,6 @@ data class AccountQuotaWindow(
 )
 
 @Serializable
-enum class PersonalModelAccountType {
-    @SerialName("claude-code-oauth-token") CLAUDE_CODE_OAUTH_TOKEN,
-    @SerialName("openrouter-codex") OPENROUTER_CODEX,
-    @SerialName("codex-oauth-token") CODEX_OAUTH_TOKEN,
-    @SerialName("antigravity") ANTIGRAVITY,
-    @SerialName("grok") GROK,
-    @SerialName("built-in") BUILT_IN,
-}
-
-@Serializable
-enum class PersonalModelAccountFramework {
-    @SerialName("claude-code") CLAUDE_CODE,
-    @SerialName("codex") CODEX,
-    @SerialName("grok") GROK,
-}
-
-@Serializable
 data class PersonalModelAccountSubscriptionUsageModelWindowsItem(
     val `usedPercent`: Double?,
     val `remainingPercent`: Double?,
@@ -692,6 +675,99 @@ data class PersonalModelAccountSubscriptionUsage(
     val `monthly`: AccountQuotaWindow? = null,
     val `modelWindows`: List<PersonalModelAccountSubscriptionUsageModelWindowsItem>? = null,
 )
+
+@Serializable
+data class PersonalModelAccountSubscriptionCredits(
+    val `balance`: Double?,
+    val `unlimited`: Boolean,
+)
+
+@Serializable
+enum class RecoverySubscriptionsSubscriptionsItemType {
+    @SerialName("claude-code-oauth-token") CLAUDE_CODE_OAUTH_TOKEN,
+    @SerialName("openrouter-codex") OPENROUTER_CODEX,
+    @SerialName("codex-oauth-token") CODEX_OAUTH_TOKEN,
+    @SerialName("antigravity") ANTIGRAVITY,
+    @SerialName("built-in") BUILT_IN,
+}
+
+@Serializable
+enum class RecoverySubscriptionsSubscriptionsItemFramework {
+    @SerialName("claude-code") CLAUDE_CODE,
+    @SerialName("codex") CODEX,
+}
+
+@Serializable
+data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetModelWindowsItem(
+    val `usedPercent`: Double?,
+    val `remainingPercent`: Double?,
+    val `resetAt`: String?,
+    val `windowSeconds`: Double?,
+    val `key`: String,
+    val `label`: String,
+)
+
+@Serializable
+data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeReset(
+    val `fiveHour`: AccountQuotaWindow?,
+    val `weekly`: AccountQuotaWindow?,
+    val `monthly`: AccountQuotaWindow? = null,
+    val `modelWindows`:
+        List<RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetModelWindowsItem>? =
+        null,
+    val `observedAt`: String,
+)
+
+@Serializable
+data class RecoverySubscriptionsSubscriptionsItem(
+    val `id`: String,
+    val `modelProviderId`: String? = null,
+    val `isActive`: Boolean? = null,
+    val `hideAccountIdentity`: Boolean? = null,
+    val `type`: RecoverySubscriptionsSubscriptionsItemType,
+    val `framework`: RecoverySubscriptionsSubscriptionsItemFramework,
+    val `createdAt`: String,
+    val `updatedAt`: String,
+    val `accountEmail`: String? = null,
+    val `workspaceName`: String? = null,
+    val `planType`: String? = null,
+    val `subscriptionResetPeriod`: String? = null,
+    val `subscriptionNextResetAt`: String? = null,
+    val `subscriptionUsage`: PersonalModelAccountSubscriptionUsage? = null,
+    val `subscriptionUsageBeforeReset`:
+        RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeReset? =
+        null,
+    val `subscriptionUsageCachedAt`: String? = null,
+    val `subscriptionCredits`: CanonicalOptional<PersonalModelAccountSubscriptionCredits?> =
+        CanonicalOptional.Absent,
+    val `subscriptionResetSupported`: Boolean? = null,
+    val `subscriptionResetCredits`: Long? = null,
+    val `subscriptionResetCreditsNextExpiresAt`: String? = null,
+    val `needsReconnect`: Boolean,
+    val `lastRefreshErrorCode`: String?,
+)
+
+@Serializable
+data class RecoverySubscriptions(
+    val `subscriptions`: List<RecoverySubscriptionsSubscriptionsItem>,
+)
+
+@Serializable
+enum class PersonalModelAccountType {
+    @SerialName("claude-code-oauth-token") CLAUDE_CODE_OAUTH_TOKEN,
+    @SerialName("openrouter-codex") OPENROUTER_CODEX,
+    @SerialName("codex-oauth-token") CODEX_OAUTH_TOKEN,
+    @SerialName("antigravity") ANTIGRAVITY,
+    @SerialName("grok") GROK,
+    @SerialName("built-in") BUILT_IN,
+}
+
+@Serializable
+enum class PersonalModelAccountFramework {
+    @SerialName("claude-code") CLAUDE_CODE,
+    @SerialName("codex") CODEX,
+    @SerialName("grok") GROK,
+}
 
 @Serializable
 data class PersonalModelAccountSubscriptionUsageBeforeResetModelWindowsItem(
@@ -711,12 +787,6 @@ data class PersonalModelAccountSubscriptionUsageBeforeReset(
     val `modelWindows`: List<PersonalModelAccountSubscriptionUsageBeforeResetModelWindowsItem>? =
         null,
     val `observedAt`: String,
-)
-
-@Serializable
-data class PersonalModelAccountSubscriptionCredits(
-    val `balance`: Double?,
-    val `unlimited`: Boolean,
 )
 
 @Serializable
@@ -1113,6 +1183,14 @@ data class UsageMembers(
 )
 
 @Serializable data object ActivateModelAccountRequest
+
+@Serializable
+data class ActivatedModelAccount(
+    val `id`: String,
+    val `isActive`: Boolean? = null,
+)
+
+@Serializable data object SelectModelAccountRequest
 
 @Serializable
 data class ResetSubscriptionRequest(

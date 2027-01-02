@@ -3,7 +3,6 @@ package ai.okou.android.settings
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.settings.AccountQuotaWindow
-import ai.okou.android.api.generated.settings.ActivateModelAccountRequest
 import ai.okou.android.api.generated.settings.DefaultModelPreference as WireDefaultModelPreference
 import ai.okou.android.api.generated.settings.DefaultModelPreferenceModelSettingsValueEffort
 import ai.okou.android.api.generated.settings.DefaultModelPreferenceServiceTier
@@ -32,6 +31,7 @@ import ai.okou.android.api.generated.settings.RecoveryBillingCreditGrantsItem
 import ai.okou.android.api.generated.settings.ResetSubscriptionRequest
 import ai.okou.android.api.generated.settings.ResetSubscriptionResult as WireResetSubscriptionResult
 import ai.okou.android.api.generated.settings.ResetSubscriptionResultOutcome
+import ai.okou.android.api.generated.settings.SelectModelAccountRequest
 import ai.okou.android.api.generated.settings.SettingsApi
 import ai.okou.android.api.generated.settings.SubscriptionTokenUsageQuery
 import ai.okou.android.api.generated.settings.SubscriptionTokenUsageQueryRange
@@ -279,7 +279,7 @@ class CanonicalWorkspaceSettingsService(
 
     override suspend fun activateModelAccount(accountId: String) =
         transport.writeNoContent(api) {
-            activateModelAccount(it, accountId, ActivateModelAccountRequest)
+            selectModelAccount(it, accountId, SelectModelAccountRequest)
         }
 
     override suspend fun resetSubscription(

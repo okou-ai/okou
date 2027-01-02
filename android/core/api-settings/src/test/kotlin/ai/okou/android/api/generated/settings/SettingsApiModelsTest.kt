@@ -12,22 +12,22 @@ class SettingsApiModelsTest {
     fun subscriptionCreditsPreservesAbsentExplicitNullAndPresentBalance() {
         val base =
             """{"id":"sub-1","type":"codex-oauth-token","framework":"codex","isActive":true,"createdAt":"2026-12-18T00:00:00Z","updatedAt":"2026-12-18T00:00:00Z","needsReconnect":false,"lastRefreshErrorCode":null"""
-        val absent = json.decodeFromString<RecoverySubscriptionsSubscriptionsItem>("$base}")
+        val absent = json.decodeFromString<PersonalModelAccount>("$base}")
         assertEquals(CanonicalOptional.Absent, absent.subscriptionCredits)
 
         val explicitNull =
-            json.decodeFromString<RecoverySubscriptionsSubscriptionsItem>(
+            json.decodeFromString<PersonalModelAccount>(
                 """$base,"subscriptionCredits":null}""",
             )
         assertEquals(CanonicalOptional.Present(null), explicitNull.subscriptionCredits)
 
         val present =
-            json.decodeFromString<RecoverySubscriptionsSubscriptionsItem>(
+            json.decodeFromString<PersonalModelAccount>(
                 """$base,"subscriptionCredits":{"balance":125.5,"unlimited":false}}""",
             )
         assertEquals(
             CanonicalOptional.Present(
-                RecoverySubscriptionsSubscriptionsItemSubscriptionCredits(125.5, false),
+                PersonalModelAccountSubscriptionCredits(125.5, false),
             ),
             present.subscriptionCredits,
         )

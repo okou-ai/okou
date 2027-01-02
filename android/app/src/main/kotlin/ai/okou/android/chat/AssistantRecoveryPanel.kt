@@ -10,6 +10,7 @@ import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.restoreFocusIfKeyboard
+import ai.okou.android.settings.ModelAccountType
 import ai.okou.android.settings.rememberSubscriptionResetTime
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -392,7 +393,7 @@ internal fun RecoveryInformation(data: FailureRecoveryData) {
             }
         }
         data.usage.account
-            ?.takeIf { data.usage.canResetAccount }
+            ?.takeIf { it.type == ModelAccountType.CODEX_OAUTH_TOKEN }
             ?.subscriptionResetCredits
             ?.let {
                 add(

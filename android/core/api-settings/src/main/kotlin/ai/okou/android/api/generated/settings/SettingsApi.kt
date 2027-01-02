@@ -15,6 +15,7 @@ import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
+import retrofit2.http.Query
 import retrofit2.http.QueryMap
 
 interface SettingsApi {
@@ -110,6 +111,18 @@ interface SettingsApi {
         @Header("Authorization") token: String,
         @Body body: UpdateForYouSources,
     ): Response<ForYouSources>
+
+    @GET("/api/me/3rd-party-subscriptions")
+    suspend fun `recoverySubscriptions`(
+        @Header("Authorization") token: String,
+        @Query("refresh") `queryRefresh`: String? = null,
+    ): Response<RecoverySubscriptions>
+
+    @GET("/api/me/subscriptions/{id}")
+    suspend fun `personalSubscription`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+    ): Response<RecoverySubscriptionsSubscriptionsItem>
 
     @GET("/api/me/model-providers")
     suspend fun `personalModelAccounts`(
@@ -220,11 +233,18 @@ interface SettingsApi {
         @QueryMap parameters: Map<String, String>,
     ): Response<UsageMembers>
 
-    @PUT("/api/me/model-provider-accounts/{id}/active")
+    @POST("/api/me/model-provider-accounts/{id}/activate")
     suspend fun `activateModelAccount`(
         @Header("Authorization") token: String,
         @Path("id") `pathId`: String,
         @Body body: ActivateModelAccountRequest,
+    ): Response<ActivatedModelAccount>
+
+    @PUT("/api/me/model-provider-accounts/{id}/active")
+    suspend fun `selectModelAccount`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+        @Body body: SelectModelAccountRequest,
     ): Response<Unit>
 
     @POST("/api/me/model-provider-accounts/{id}/subscription-reset")

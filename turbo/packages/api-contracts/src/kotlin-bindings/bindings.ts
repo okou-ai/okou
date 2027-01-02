@@ -90,6 +90,7 @@ import { featureSwitchesContract } from "../contracts/feature-switches";
 import { feedContract } from "../contracts/feed";
 import { morningBriefPreferenceContract } from "../contracts/morning-brief-preference";
 import { proactiveSuggestionsContract } from "../contracts/proactive-suggestions";
+import { thirdPartySubscriptionsMainContract } from "../contracts/third-party-subscriptions";
 import {
   billingStatusContract,
   billingUsagePackCreditsContract,
@@ -119,6 +120,8 @@ import { hostContract } from "../contracts/host";
 import {
   modelProviderResponseSchema,
   modelProviderSubscriptionUsageWindowSchema,
+  modelProviderSubscriptionUsageSchema,
+  modelProviderSubscriptionCreditsSchema,
 } from "../contracts/model-providers";
 import { grokDeviceAuthContract } from "../contracts/grok-device-auth";
 import { codexDeviceAuthContract } from "../contracts/codex-device-auth";
@@ -127,6 +130,7 @@ import { antigravityDeviceAuthContract } from "../contracts/antigravity-device-a
 import {
   personalModelProviderAccountsByIdContract,
   personalModelProvidersMainContract,
+  personalSubscriptionsContract,
 } from "../contracts/personal-model-providers";
 import { connectedConnectorsContract } from "../contracts/connected-connectors";
 import {
@@ -1078,6 +1082,20 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     response: "ChatThreadMetadata",
     route: chatThreadMetadataContract.get,
   },
+  // The installed client still uses these published-only contracts. The
+  // session list and selection below have separate route identities.
+  {
+    domain: "settings",
+    name: "recoverySubscriptions",
+    response: "RecoverySubscriptions",
+    route: thirdPartySubscriptionsMainContract.list,
+  },
+  {
+    domain: "settings",
+    name: "personalSubscription",
+    response: "RecoverySubscriptionsSubscriptionsItem",
+    route: personalSubscriptionsContract.get,
+  },
   {
     domain: "settings",
     name: "personalModelAccounts",
@@ -1125,6 +1143,13 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     domain: "settings",
     name: "activateModelAccount",
     request: "ActivateModelAccountRequest",
+    response: "ActivatedModelAccount",
+    route: personalModelProviderAccountsByIdContract.activate,
+  },
+  {
+    domain: "settings",
+    name: "selectModelAccount",
+    request: "SelectModelAccountRequest",
     response: "Unit",
     route: personalModelProviderAccountsByIdContract.select,
   },
@@ -2912,6 +2937,34 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   },
   {
     domain: "settings",
+    name: "PersonalModelAccountSubscriptionUsage",
+    schema: modelProviderSubscriptionUsageSchema,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    domain: "settings",
+    name: "PersonalModelAccountSubscriptionCredits",
+    schema: modelProviderSubscriptionCreditsSchema,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    domain: "settings",
+    name: "RecoverySubscriptionsSubscriptionsItem",
+    schema: personalSubscriptionsContract.get.responses[200],
+    direction: "output",
+    preserveOptionalNullable: ["subscriptionCredits"],
+    reusableOutput: true,
+  },
+  {
+    domain: "settings",
+    name: "RecoverySubscriptions",
+    schema: thirdPartySubscriptionsMainContract.list.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "settings",
     name: "PersonalModelAccount",
     schema: modelProviderResponseSchema,
     direction: "output",
@@ -2957,6 +3010,23 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   {
     domain: "settings",
     name: "ActivateModelAccountRequest",
+    schema: personalModelProviderAccountsByIdContract.activate.body,
+    direction: "input",
+  },
+  {
+    domain: "settings",
+    name: "ActivatedModelAccount",
+    schema: personalModelProviderAccountsByIdContract.activate.responses[200],
+    readSchema:
+      personalModelProviderAccountsByIdContract.activate.responses[200].pick({
+        id: true,
+        isActive: true,
+      }),
+    direction: "output",
+  },
+  {
+    domain: "settings",
+    name: "SelectModelAccountRequest",
     schema: personalModelProviderAccountsByIdContract.select.body,
     direction: "input",
   },

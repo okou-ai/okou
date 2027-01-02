@@ -369,8 +369,11 @@ class AssistantRecoveryModel(
                 (observedFailures[selected.threadId]?.takeIf { it.failureId == selected.failureId }
                         ?: selected)
                     .model
+        // Only a model recorded on this run identifies the failed provider. Older
+        // turns still use the current selection when the catalog changes.
         val failedProvider =
-            if (initial.kind == FailureKind.Usage) userModels.recoveryModel(originalModel).provider
+            if (initial.kind == FailureKind.Usage && capturedModel != null)
+                userModels.recoveryModel(capturedModel.selectedModel).provider
             else model.provider
         val personal = RecoveryFramework.entries.firstOrNull { it.provider == failedProvider }
         val classification = classifyFailure(failure, personal)

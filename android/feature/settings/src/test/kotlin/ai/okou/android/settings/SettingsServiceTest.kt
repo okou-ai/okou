@@ -31,7 +31,7 @@ class SettingsServiceTest {
                 USAGE_PACK_JSON,
                 BILLING_JSON,
                 BILLING_JSON,
-                """{"modelProviders":[$SUBSCRIPTION_JSON]}""",
+                """{"modelProviders":[$SUBSCRIPTION_JSON,$SUBSCRIPTION_NO_CREDITS_JSON]}""",
                 USAGE_JSON,
                 CREDIT_USAGE_RECORD_JSON,
                 CREDIT_USAGE_MEMBERS_JSON,
@@ -100,11 +100,11 @@ class SettingsServiceTest {
             assertEquals(WorkspaceBillingCategory.PLAN, billing.creditBreakdown.single().category)
             assertTrue(tools.paidImageModelsAvailable())
 
-            val subs = service.recoverySubscriptions()
-            assertEquals("acct-1", subs.subscriptions.single().id)
-            assertEquals(ModelAccountType.CODEX_OAUTH_TOKEN, subs.subscriptions.single().type)
-
-            assertTrue(subs.subscriptions.single().subscriptionCredits is CanonicalOptional.Present)
+            val (withBalance, withoutBalance) = service.recoverySubscriptions().subscriptions
+            assertEquals("acct-1", withBalance.id)
+            assertEquals(ModelAccountType.CODEX_OAUTH_TOKEN, withBalance.type)
+            assertTrue(withBalance.subscriptionCredits is CanonicalOptional.Present)
+            assertEquals(CanonicalOptional.Absent, withoutBalance.subscriptionCredits)
 
             val usage = service.subscriptionTokenUsage(ModelUsageRange.Last7Days, "UTC")
             assertEquals(ModelUsageGranularity.DAY, usage.granularity)
