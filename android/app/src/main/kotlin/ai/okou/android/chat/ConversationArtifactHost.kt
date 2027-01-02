@@ -15,9 +15,12 @@ import ai.okou.android.artifacts.MessageArtifact
 import ai.okou.android.artifacts.PreviewTarget
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.fileArtifactKind
+import ai.okou.android.artifacts.inlineArtifactIdentity
 import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.artifacts.parseMessageArtifact
 import ai.okou.android.artifacts.parsePreviewTarget
+import ai.okou.android.artifacts.previewEntry
+import ai.okou.android.artifacts.toMarkdownArtifactMatch
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPendingInteraction
@@ -93,32 +96,13 @@ private class ChatHtmlPreviewImageResolver(
     }
 }
 
-private fun MessageArtifact.toMarkdownArtifactMatch(): MarkdownArtifactMatch =
-    MarkdownArtifactMatch(
-        identityKey = identityKey,
-        defaultTitle = defaultTitle,
-        previewLink = previewLink,
-        isImage = kind == ArtifactKind.Image,
-        isMedia = kind == ArtifactKind.Image || kind == ArtifactKind.Video,
-        mayRenderInlineMedia = mayRenderInlineMedia,
-        readOnlyFallbackLabel =
-            when (this) {
-                is MessageArtifact.AuthenticatedFile -> filename
-                is MessageArtifact.Reference -> if (mayRenderInlineMedia) null else defaultTitle
-                is MessageArtifact.PublishedFile,
-                is MessageArtifact.PublishedSite,
-                is MessageArtifact.HostedSite -> defaultTitle
-            },
-    )
-
 internal object WorkspaceArtifactParser : ConversationArtifactParser {
-    override fun parseArtifact(destination: String): MarkdownArtifactMatch? =
+    override fun parseArtifact(destination: String): MarkdownArtifactMatch<ReplyArtifact>? =
         parseMessageArtifact(destination)?.toMarkdownArtifactMatch()
 
     override fun resolveInlineImage(source: String): String? = inlineImageSource(source)
 
-    override fun replyArtifactIdentity(source: String): String? =
-        ai.okou.android.chat.replyArtifactIdentity(source)
+    override fun replyArtifactIdentity(source: String): String? = inlineArtifactIdentity(source)
 }
 
 internal val BaseConversationParseHooks =
@@ -324,13 +308,12 @@ internal data class WorkspaceArtifactPresentation(
 
     @Composable
     override fun RemainingArtifacts(
-        cards: List<ConversationReplyArtifact>,
+        cards: List<ReplyArtifact>,
         turnKey: String,
         modifier: Modifier,
     ) {
-        val replyCards = remember(cards) { cards.map(ConversationReplyArtifact::toReplyArtifact) }
         RemainingReplyArtifacts(
-            cards = replyCards,
+            cards = cards,
             turnKey = turnKey,
             actions = actions,
             modifier = modifier,
@@ -399,7 +382,7 @@ internal fun conversationMarkdownEmbeds(
             else {
                 { insert, path ->
                     MessageArtifactCard(
-                        insert.toReplyArtifact(),
+                        insert.artifact,
                         artifactTurnKey,
                         artifacts,
                         imageKey = insert.viewerFocusKey(focusPrefix, path),
@@ -515,10 +498,16 @@ internal class ArtifactMarkdownDocument(
     // A return path can outlive the loaded file. Keep only its revision in navigation.
     override val revision = source.encodeUtf8().sha256()
     private val blocks = parse(initialFormat)
-    override val images = blocks.galleryInserts().previewPages(DocumentBlock) { true }
+    override val images =
+        blocks
+            .indexedImages()
+            .mapNotNull { (path, image) ->
+                val page = image.previewEntry { true } ?: return@mapNotNull null
+                imageFocusKey(DocumentBlock, path, image.source) to page
+            }
+            .toList()
     // A linked image is still loaded inline even though it has no gallery entry.
-    override val hasInlineMedia =
-        images.isNotEmpty() || blocks.galleryInserts().any { it.second is MarkdownInsert.Image }
+    override val hasInlineMedia = images.isNotEmpty() || blocks.indexedImages().any()
     override val hasHtmlPreviews = blocks.hasHtmlPreview()
 
     override fun codeAt(target: ConversationCodeTarget) = blocks.codeAt(target.path)?.source

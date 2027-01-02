@@ -16,7 +16,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import okio.ByteString.Companion.encodeUtf8
 
 val LocalConversationAttachmentPicker = compositionLocalOf<(() -> Unit)?> { null }
 
@@ -61,27 +60,12 @@ interface ConversationArtifactParser {
     val cacheKey: Any
         get() = this
 
-    fun parseArtifact(destination: String): MarkdownArtifactMatch? = null
+    fun parseArtifact(destination: String): MarkdownArtifactMatch<ReplyArtifact>? = null
 
     fun resolveInlineImage(source: String): String? = null
 
     fun replyArtifactIdentity(source: String): String? = null
 }
-
-/** Conversation-owned identity for an earlier reply artifact moved into the turn footer. */
-data class ConversationReplyArtifact(
-    val link: String,
-    val title: String,
-    val identity: String,
-) {
-    // The footer keeps the first link for each artifact, which can have a different fragment.
-    // Use the same identity for focus without putting a capability URL into saved state.
-    val focusId: String = identity.encodeUtf8().sha256().hex()
-
-    fun turnFocusKey(turnKey: String): String = turnCardFocusKey(turnKey, focusId)
-}
-
-fun turnCardFocusKey(turnKey: String, focusId: String): String = "$turnKey/artifact/$focusId"
 
 enum class ConversationRemoteVisualStatus(val failed: Boolean = false) {
     Loading,
@@ -191,7 +175,7 @@ interface ConversationArtifactPresentation {
 
     @Composable
     fun RemainingArtifacts(
-        cards: List<ConversationReplyArtifact>,
+        cards: List<ReplyArtifact>,
         turnKey: String,
         modifier: Modifier = Modifier,
     ) {}

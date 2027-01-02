@@ -5,6 +5,7 @@ import ai.okou.android.R
 import ai.okou.android.artifacts.*
 import ai.okou.android.artifacts.ArtifactPreviewVisit as Visit
 import androidx.compose.runtime.*
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import java.util.Locale
@@ -61,6 +62,34 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
             assertDisplayed("Saved")
             val (_, footerKey) = awaitVisit(listOf(chart, clip), 1)
             assertEquals("earlier", artifactCardFocusTurn(footerKey))
+        }
+    }
+
+    @Test
+    @KeyboardInput
+    fun returningAfterANewerReplyFocusesTheFirstOccurrenceInTheFooter() {
+        val pdf = "/artifacts/aaaaaaaaaa.pdf"
+        withReply("[First page]($pdf#page=1)", "[Appendix]($pdf#page=2)") {
+            card("Appendix").focus().assertIsFocused().press(Key.Enter)
+            val (_, key) = awaitVisit(listOf("$pdf#page=2"), 0)
+            compose.runOnIdle { replies += reply("final", "Saved") }
+            assertDisplayed("Saved", "First page")
+            compose.runOnIdle { restoreKey = key }
+            card("First page").assertIsFocused()
+            assertNull(restoreKey)
+        }
+    }
+
+    @Test
+    fun repeatedTextLinkOpensItsOwnFragmentAtTheFirstCardPosition() {
+        val pdf = "/artifacts/aaaaaaaaaa.pdf"
+        val notes = "/artifacts/bbbbbbbbbb.md"
+        withReply("Preparing", "[Start]($pdf#page=1) [Notes]($notes) [Appendix]($pdf#page=3)") {
+            partialText("Appendix").performFirstLinkClick()
+            val (visit, key) = awaitVisit(listOf("$pdf#page=3", notes), 0)
+            assertEquals("Appendix", visit.entries.first().description)
+            assertEquals(ArtifactKind.Pdf, visit.entries.first().item?.kind)
+            assertTrue(key.startsWith("link/latest/"))
         }
     }
 
