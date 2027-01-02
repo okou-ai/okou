@@ -173,7 +173,8 @@ class AssistantRecoveryModel(
         when {
             state.selection != selected -> refresh()
             state.phase == ChatReadPhase.Failed -> refresh()
-            state.phase == ChatReadPhase.Loading -> refreshDetails()
+            // A refresh queued during loading can still be retrying after details become ready.
+            reader.running || state.phase == ChatReadPhase.Loading -> refreshDetails()
             state.phase == ChatReadPhase.Ready && state.data?.hasRefreshableDetails() == true ->
                 refreshDetails()
         }

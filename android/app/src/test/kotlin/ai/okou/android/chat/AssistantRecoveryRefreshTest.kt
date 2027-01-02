@@ -432,6 +432,36 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
     }
 
     @Test
+    fun returningResumesAQueuedRetryWithoutRefreshingSettledTimeoutDetails() =
+        recoveryTest({ _, remote, _ ->
+            remote.set(RecoveryApi.input(), RecoveryApi.failure(reason = "execution_timeout"))
+        }) { f ->
+            val first = CompletableDeferred<Unit>()
+            val attempts = mutableListOf<Long>()
+            val recovery =
+                controlledRecovery(f) { time ->
+                    attempts += time
+                    if (attempts.size == 1) first.await() else throw httpError(429, retryAfter = 9)
+                }
+            runCurrent()
+            recovery.onChatChanges(ChatChanges(resync = true))
+            runStep { first.complete(Unit) }
+            val initial = recovery.uiState.value
+            assertEquals(FailureKind.Timeout, initial.data?.classification?.kind)
+            recovery.showConversation(false)
+            advanceAndRun(10_000)
+            assertEquals(listOf(0L, 0L), attempts)
+
+            runStep { recovery.showConversation(true) }
+            advanceAndRun(9_000)
+            assertEquals(listOf(0L, 0L, 10_000L, 19_000L), attempts)
+            assertEquals(initial, recovery.uiState.value)
+            revisitConversation(recovery)
+            advanceAndRun(20_000)
+            assertEquals(4, attempts.size)
+        }
+
+    @Test
     fun retryExpiringInBackgroundReadsOnlyOnReturn() = recoveryTest { f ->
         val foreground = MutableStateFlow(true)
         val attempts = mutableListOf<Long>()
