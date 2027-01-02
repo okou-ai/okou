@@ -164,14 +164,6 @@ async fn open_basis(path: &Path, old: &Stat) -> super::Result<Option<tokio::fs::
 
 #[cfg(not(target_os = "android"))]
 fn open_basis_sync(
-    path: &Path,
-    old: impl Into<FileVersion>,
-) -> super::Result<Option<std::fs::File>> {
-    open_basis_at_sync(None, path, old)
-}
-
-#[cfg(not(target_os = "android"))]
-fn open_basis_at_sync(
     directory: Option<std::os::fd::BorrowedFd<'_>>,
     path: &Path,
     old: impl Into<FileVersion>,

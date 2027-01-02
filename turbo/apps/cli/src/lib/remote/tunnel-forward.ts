@@ -6,7 +6,7 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function bridge(
+function bridge(
   socket: Socket,
   stream: NodeTunnelStream,
   log: (message: string) => void,

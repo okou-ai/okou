@@ -596,16 +596,12 @@ class TunnelSessionImpl implements NodeTunnelSession {
     this.welcome = welcome;
   }
 
-  async openStream(
+  private prepareStreamOpen(
     target: string,
     options: NodeActivityLabels & {
-      readonly signal?: AbortSignal;
       readonly authorization?: { ticket: string } | { desktop: string };
-      readonly pipelined?: boolean;
-    } = {},
-  ): Promise<NodeTunnelStream> {
-    options.signal?.throwIfAborted();
-
+    },
+  ): Record<string, unknown> {
     if (this.draining)
       throw new NodeTunnelError("going_away", "Tunnel session is draining");
     this.throwIfClosed();
@@ -616,6 +612,25 @@ class TunnelSessionImpl implements NodeTunnelSession {
         `At most ${limit} streams can be open`,
       );
     const route = streamRoute(this.welcome, target);
+    return {
+      ...route,
+      ...(options.authorization
+        ? { authorization: options.authorization }
+        : {}),
+      ...definedLabels(options),
+    };
+  }
+
+  async openStream(
+    target: string,
+    options: NodeActivityLabels & {
+      readonly signal?: AbortSignal;
+      readonly authorization?: { ticket: string } | { desktop: string };
+      readonly pipelined?: boolean;
+    } = {},
+  ): Promise<NodeTunnelStream> {
+    options.signal?.throwIfAborted();
+    const openHeader = this.prepareStreamOpen(target, options);
     const channel = await this.link.open();
     const abort = () => {
       channel.abort(new NodeTunnelError("cancelled", "Request aborted"));
@@ -628,11 +643,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
     channel.onClose(cleanup);
     try {
       signal?.throwIfAborted();
-      await channel.sendHeader({
-        ...route,
-        authorization: options.authorization,
-        ...definedLabels(options),
-      });
+      await channel.sendHeader(openHeader);
       const opened = channel.readHeader().then((reply) => {
         if (reply.type === "error") throw controlError(reply);
         if (reply.type !== "opened") {
@@ -654,9 +665,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
       readonly authorization?: { ticket: string } | { desktop: string };
     } = {},
   ): DirectStreamReservation {
-    if (this.draining)
-      throw new NodeTunnelError("going_away", "Tunnel session is draining");
-    this.throwIfClosed();
+    const openHeader = this.prepareStreamOpen(target, options);
     const endpoint = this.link.localStream;
     if (!endpoint) {
       throw new NodeTunnelError(
@@ -664,20 +673,6 @@ class TunnelSessionImpl implements NodeTunnelSession {
         "Tunnel transport does not support direct local streams",
       );
     }
-    const limit = Math.min(MAX_STREAMS, this.welcome.limits.maxStreams);
-    if (this.link.streamCount + this.directStreams > limit)
-      throw new NodeTunnelError(
-        "too_many_streams",
-        `At most ${limit} streams can be open`,
-      );
-    const route = streamRoute(this.welcome, target);
-    const openHeader: Record<string, unknown> = {
-      ...route,
-      ...(options.authorization
-        ? { authorization: options.authorization }
-        : {}),
-      ...definedLabels(options),
-    };
     this.directStreams += 1;
     let released = false;
     return {

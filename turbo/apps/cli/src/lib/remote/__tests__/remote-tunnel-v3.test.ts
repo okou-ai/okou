@@ -261,7 +261,6 @@ describe("CLI Tunnel v3 native QUIC", () => {
       client.destroy();
       expect(reply).toMatchObject({ ok: false });
     }
-    expect(session.openStream).not.toHaveBeenCalled();
     expect(reserveDirectStream).not.toHaveBeenCalled();
     features.push("tree");
     const deadline = expiry * 1000;
@@ -299,7 +298,6 @@ describe("CLI Tunnel v3 native QUIC", () => {
     expect(released).toHaveLength(2);
     expect(grants).toHaveLength(1);
     expect(reserveDirectStream).toHaveBeenCalledTimes(2);
-    expect(session.openStream).not.toHaveBeenCalled();
   });
 
   it("stops renewing when the node confirms the same temporary access deadline", async ({

@@ -326,29 +326,20 @@ fn check_stage_and_owner(
 }
 
 #[cfg(not(target_os = "android"))]
-fn apply_preserved_mode(
-    stage: BorrowedFd<'_>,
-    new: &rustix::fs::Stat,
-    old: &rustix::fs::Stat,
-) -> Result<()> {
-    let mode = Mode::from_raw_mode(old.st_mode & 0o777);
-    if Mode::from_raw_mode(new.st_mode) != mode {
-        fchmod(stage, mode).map_err(io::Error::from)?;
-        let updated = fstat(stage).map_err(io::Error::from)?;
-        if Mode::from_raw_mode(updated.st_mode) != mode {
-            return Err(Error::Unsupported);
-        }
-    }
-    Ok(())
-}
-
-#[cfg(not(target_os = "android"))]
 #[derive(Default)]
 pub(super) struct DirPublishCache {
     // Verified `(st_uid, st_gid, Mode)` of a fresh `0o600` stage in this directory.
     stage_template: OnceLock<(u32, u32, Mode)>,
     // Bitset of exact `0o000..=0o777` modes already verified via `fchmod` + `fstat`.
     verified_modes: [AtomicU64; 8],
+}
+
+#[cfg(not(target_os = "android"))]
+#[derive(Clone, Copy, Default)]
+struct PreserveOptions<'a> {
+    dir_cache: Option<&'a DirPublishCache>,
+    basis_no_acl: bool,
+    version_mismatch_on_missing: bool,
 }
 
 #[cfg(not(target_os = "android"))]
@@ -387,10 +378,8 @@ pub(super) fn basis_has_no_acl(_file: BorrowedFd<'_>) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn has_no_acl(file: BorrowedFd<'_>) -> bool {
-    use std::os::fd::AsRawFd;
-
-    let mut attrs = libc::attrlist {
+fn acl_attrlist() -> libc::attrlist {
+    libc::attrlist {
         bitmapcount: libc::ATTR_BIT_MAP_COUNT,
         reserved: 0,
         commonattr: libc::ATTR_CMN_EXTENDED_SECURITY,
@@ -398,7 +387,14 @@ fn has_no_acl(file: BorrowedFd<'_>) -> bool {
         dirattr: 0,
         fileattr: 0,
         forkattr: 0,
-    };
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn has_no_acl(file: BorrowedFd<'_>) -> bool {
+    use std::os::fd::AsRawFd;
+
+    let mut attrs = acl_attrlist();
     // getattrlist returns a byte count followed by an attrreference_t
     // (offset, length). Request the full size so truncation cannot look empty.
     let mut reply = [0_u32; 3];
@@ -424,15 +420,7 @@ fn has_no_acl_at(dir: BorrowedFd<'_>, destination: &Path) -> bool {
     let Ok(name) = std::ffi::CString::new(destination.as_os_str().as_bytes()) else {
         return false;
     };
-    let mut attrs = libc::attrlist {
-        bitmapcount: libc::ATTR_BIT_MAP_COUNT,
-        reserved: 0,
-        commonattr: libc::ATTR_CMN_EXTENDED_SECURITY,
-        volattr: 0,
-        dirattr: 0,
-        fileattr: 0,
-        forkattr: 0,
-    };
+    let mut attrs = acl_attrlist();
     let mut reply = [0_u32; 3];
     let size = std::mem::size_of_val(&reply);
     // SAFETY: `dir` is a borrowed directory fd (or AT_FDCWD), `name` is null-terminated,
@@ -498,44 +486,9 @@ fn preserve_access(
     target: &Path,
     stage: BorrowedFd<'_>,
     old: &rustix::fs::Stat,
+    options: PreserveOptions<'_>,
 ) -> Result<()> {
-    let new = check_stage_and_owner(stage, old)?;
-
-    #[cfg(target_os = "linux")]
-    {
-        let _ = (dir, destination);
-        for acl in [
-            rustix::fs::lgetxattr_query(target, "system.posix_acl_access"),
-            rustix::fs::fgetxattr_query(stage, "system.posix_acl_access"),
-        ] {
-            require_no_acl(acl)?;
-        }
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        let _ = target;
-        // COPYFILE_ACL also considers inherited entries on the stage. Leave
-        // either ACL and any inconclusive query to the original descriptor copy.
-        if has_no_acl_at(dir, destination) && has_no_acl(stage) {
-            return apply_preserved_mode(stage, &new, old);
-        }
-        copy_acl_from_at(dir, destination, stage, false)?;
-    }
-    apply_preserved_mode(stage, &new, old)
-}
-
-#[cfg(not(target_os = "android"))]
-fn preserve_access_tree(
-    dir: BorrowedFd<'_>,
-    destination: &Path,
-    target: &Path,
-    stage: BorrowedFd<'_>,
-    old: &rustix::fs::Stat,
-    dir_cache: Option<&DirPublishCache>,
-    basis_no_acl: bool,
-) -> Result<()> {
-    let stage_mode = if let Some(cache) = dir_cache
+    let stage_mode = if let Some(cache) = options.dir_cache
         && let Some(&(stage_uid, stage_gid, stage_mode)) = cache.stage_template.get()
         && old.st_uid == stage_uid
         && old.st_gid == stage_gid
@@ -545,7 +498,7 @@ fn preserve_access_tree(
     } else {
         let new = check_stage_and_owner(stage, old)?;
         let stage_mode = Mode::from_raw_mode(new.st_mode);
-        if let Some(cache) = dir_cache {
+        if let Some(cache) = options.dir_cache {
             let _ = cache
                 .stage_template
                 .set((new.st_uid, new.st_gid, stage_mode));
@@ -556,9 +509,9 @@ fn preserve_access_tree(
     #[cfg(target_os = "linux")]
     {
         let _ = (dir, destination);
-        if !basis_no_acl {
+        if !options.basis_no_acl {
             match rustix::fs::lgetxattr_query(target, "system.posix_acl_access") {
-                Err(rustix::io::Errno::NOENT) => {
+                Err(rustix::io::Errno::NOENT) if options.version_mismatch_on_missing => {
                     return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
                 }
                 acl => require_no_acl(acl)?,
@@ -573,22 +526,24 @@ fn preserve_access_tree(
     #[cfg(target_os = "macos")]
     {
         let _ = target;
+        // COPYFILE_ACL also considers inherited entries on the stage. Leave
+        // either ACL and any inconclusive query to the descriptor copy.
         let stage_no_acl = has_no_acl(stage);
-        let target_no_acl = basis_no_acl || has_no_acl_at(dir, destination);
+        let target_no_acl = options.basis_no_acl || has_no_acl_at(dir, destination);
         if !(target_no_acl && stage_no_acl) {
-            copy_acl_from_at(dir, destination, stage, true)?;
+            copy_acl_from_at(dir, destination, stage, options.version_mismatch_on_missing)?;
         }
     }
 
     let mode = Mode::from_raw_mode(old.st_mode & 0o777);
     if stage_mode != mode {
         fchmod(stage, mode).map_err(io::Error::from)?;
-        if !dir_cache.is_some_and(|c| c.is_mode_verified(mode)) {
+        if !options.dir_cache.is_some_and(|c| c.is_mode_verified(mode)) {
             let updated = fstat(stage).map_err(io::Error::from)?;
             if Mode::from_raw_mode(updated.st_mode) != mode {
                 return Err(Error::Unsupported);
             }
-            if let Some(cache) = dir_cache {
+            if let Some(cache) = options.dir_cache {
                 cache.mark_mode_verified(mode);
             }
         }
@@ -646,7 +601,14 @@ fn publish_entry(
     {
         return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
     }
-    preserve_access(dir, destination, target, file.as_fd(), &meta)?;
+    preserve_access(
+        dir,
+        destination,
+        target,
+        file.as_fd(),
+        &meta,
+        PreserveOptions::default(),
+    )?;
     let _guard = PublicationGuard::lock_one(destination, meta.st_nlink > 1);
     if let PublishTarget::IfToken(expected) = mode {
         match statat(dir, destination, AtFlags::SYMLINK_NOFOLLOW) {
@@ -707,14 +669,17 @@ pub(super) fn publish_tree(
         return Ok(());
     };
     let expected = FileVersion::from(old);
-    preserve_access_tree(
+    preserve_access(
         directory,
         destination,
         target,
         file.as_fd(),
         old,
-        dir_cache,
-        basis_no_acl,
+        PreserveOptions {
+            dir_cache,
+            basis_no_acl,
+            version_mismatch_on_missing: true,
+        },
     )?;
     let _guard = PublicationGuard::lock_one(destination, old.st_nlink > 1);
     match statat(directory, destination, AtFlags::SYMLINK_NOFOLLOW) {

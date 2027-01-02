@@ -7,8 +7,8 @@ use super::{
 use crate::node::files::local::{self, FileVersion};
 use crate::node::files::native::WriteDirectory;
 use crate::node::files::transfer::{
-    Destination, ExistingFile, FileAttributes, Offer, Plan, Stamp, Upload, open_basis_at_sync,
-    open_basis_sync, verify_version,
+    Destination, ExistingFile, FileAttributes, Offer, Plan, Stamp, Upload, open_basis_sync,
+    verify_version,
 };
 use futures_util::future::join_all;
 use rustix::fs::{AtFlags, CWD, FileType, Mode, Stat, fstat, readlinkat, statat, symlinkat};
@@ -1715,7 +1715,7 @@ fn prepare_sig_shard(
         let (dst, rest) = cache.split_at_mut(range.as_ref().map_or(0, Range::len));
         cache = rest;
         let dir_fd = spec.dir.as_ref().map(|wd| wd.handle.as_fd());
-        let (sig, no_acl) = match open_basis_at_sync(dir_fd, &spec.path, &spec.old)? {
+        let (sig, no_acl) = match open_basis_sync(dir_fd, &spec.path, &spec.old)? {
             Some(mut basis) if dst.is_empty() => {
                 let sig = delta::Signature::from_reader(
                     &mut basis,
@@ -1965,7 +1965,7 @@ async fn apply_packed_reuse(
                         }
                         dst.copy_from_slice(cached);
                     } else {
-                        let mut basis = open_basis_sync(&file.path, &old)?
+                        let mut basis = open_basis_sync(None, &file.path, &old)?
                             .ok_or(Error::PreconditionFailed(Conflict::VersionMismatch))?;
                         std::io::Read::read_exact(&mut basis, dst)?;
                         verify_version(&old, &basis.metadata()?)?;
@@ -2001,7 +2001,7 @@ async fn apply_packed_reuse(
                                     .existing
                                     .as_ref()
                                     .ok_or(Error::BadRequest("Missing reuse basis"))?;
-                                open_basis_sync(&file.path, old)?
+                                open_basis_sync(None, &file.path, old)?
                                     .ok_or(Error::PreconditionFailed(Conflict::VersionMismatch))
                             },
                             dst,
@@ -2584,7 +2584,7 @@ impl Prepared {
                         let include_whole_digest = file.size == old.st_size as u64;
                         let (basis, sig, raw_sig) = stream::scan_while_connected(io, async {
                             native::run_change(move |cancelled| {
-                                match open_basis_sync(&sig_path, &old)? {
+                                match open_basis_sync(None, &sig_path, &old)? {
                                     Some(mut basis) => {
                                         let sig = delta::Signature::from_reader(
                                             &mut basis,
