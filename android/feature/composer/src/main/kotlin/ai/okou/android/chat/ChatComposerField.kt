@@ -598,7 +598,7 @@ fun ChatComposerField(
     }
     controller.editingEnabled = editingEnabled && !state.hasFeedback
     controller.currentShortWindow = shortWindow
-    val context = LocalContext.current
+    val packageName = LocalContext.current.packageName
     val canReceiveAttachments by
         rememberUpdatedState(
             model.acceptsAttachments || (workspacePreparing && model.canStageAttachments),
@@ -607,12 +607,12 @@ fun ChatComposerField(
     val latestTargetKey by rememberUpdatedState(target.key)
     val receiveContentActive = editingEnabled && canReceiveAttachments
     val receiveContentListener =
-        remember(editorKey, model, context) {
+        remember(editorKey, model, packageName) {
             ReceiveContentListener { transferableContent ->
                 if (!editingEnabled || !canReceiveAttachments) {
                     return@ReceiveContentListener transferableContent
                 }
-                val partition = partitionReceivedContent(context, transferableContent)
+                val partition = partitionReceivedContent(packageName, transferableContent)
                 if (partition.attachments.isNotEmpty()) {
                     latestSynchronizeAll()
                     model.addAttachmentSources(

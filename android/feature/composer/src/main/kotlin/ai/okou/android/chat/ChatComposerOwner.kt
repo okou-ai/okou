@@ -928,33 +928,16 @@ internal class ChatComposerOwner(
                     if (!state.canReceiveShare) return@launch
                     val journal = checkNotNull(state.journal).beginNew(draftKey)
                     val draft = journal.drafts[draftKey] ?: EditableComposerDraft()
-                    val freshAttachments = selected.map { it.second.attachment }
+                    val freshAttachments = selected.map { it.attachment }
                     val mergedAttachments = draft.attachments + freshAttachments
                     val updatedDraft = draft.withAppendedShareText(sharedText, mergedAttachments)
                     replace(journal.copy(drafts = journal.drafts + (draftKey to updatedDraft)))
-                    val remote = uploadConnection()
                     if (mergedAttachments.all { it.reference != null }) {
                         connections
                             .firstOrNull { it.canUseRemote() }
                             ?.let { draftSynchronizer.synchronize(it, ServerDraftTarget()) }
                     }
-                    selected.forEach { (incomingSource, resolved) ->
-                        if (remote != null)
-                            attachmentUploads.start(
-                                remote,
-                                resolved.attachment,
-                                incomingSource.uri,
-                                incomingSource.permissionRetainer,
-                                resolved.sniffStagedImage,
-                            )
-                        else
-                            attachmentUploads.stage(
-                                resolved.attachment,
-                                incomingSource.uri,
-                                incomingSource.permissionRetainer,
-                                resolved.sniffStagedImage,
-                            )
-                    }
+                    selected.forEach(attachmentUploads::stage)
                 } finally {
                     finishReading(read)
                     releaseLocalWork(self)
@@ -1052,7 +1035,7 @@ internal class ChatComposerOwner(
                     if (journal.forkLocked(key)) return@launch
                     val draft = journal.drafts[key] ?: EditableComposerDraft()
                     val old = draft.attachments
-                    val fresh = selected.map { it.second.attachment }
+                    val fresh = selected.map { it.attachment }
                     val attachments =
                         if (replacing == null) old + fresh
                         else {
@@ -1065,14 +1048,7 @@ internal class ChatComposerOwner(
                             ?: connections.firstOrNull { it.canUseRemote() }
                     putAttachments(remote, key, draft, attachments, input)
                     replacing?.let(attachmentUploads::discard)
-                    selected.forEach { (incomingSource, resolved) ->
-                        attachmentUploads.stage(
-                            resolved.attachment,
-                            incomingSource.uri,
-                            incomingSource.permissionRetainer,
-                            resolved.sniffStagedImage,
-                        )
-                    }
+                    selected.forEach(attachmentUploads::stage)
                 } finally {
                     finishReading(read)
                     if (preparingLocal) releaseLocalWork(self)

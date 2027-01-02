@@ -141,9 +141,10 @@ failure reason to accessibility and in the shared composer notice when shown.
 
 Use the system photo and document pickers and external camera without requesting
 camera access. If unavailable show `Couldn’t open a camera app.` Accept keyboard
-media and drag and drop. Separate mixed text and files. Keep eligible external
-items in selection order. A wholly invalid selection leaves the draft and any
-file being replaced untouched.
+media, paste and drag and drop. Insert accompanying text once, immediately,
+without inserting a file's URI as text. Keep editing available while files are
+checked. Add eligible external files to the original draft in selection order.
+A wholly invalid selection leaves the draft and any file being replaced untouched.
 
 While the camera opens, show progress in place of `+` without moving the
 composer. Keep the draft and selection, and block another picker or Send.

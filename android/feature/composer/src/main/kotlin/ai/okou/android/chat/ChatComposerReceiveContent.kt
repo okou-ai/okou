@@ -1,20 +1,16 @@
 package ai.okou.android.chat
 
-import ai.okou.android.share.SharedContentUriPolicy
+import ai.okou.android.share.isExternalContentCandidate
 import android.content.ClipData
 import android.content.ClipDescription
-import android.content.Context
 import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.content.TransferableContent
 import androidx.compose.foundation.content.consume
 
-internal data class IncomingAttachmentSource(
-    val uri: Uri,
-    val clipMimeHint: String? = null,
-    val permissionRetainer: Any? = null,
-    val providerMimeProbe: ProviderMimeProbe? = null,
-)
+internal data class ReceivedClip(val mimeHint: String?, val permissionRetainer: Any?)
+
+internal data class IncomingAttachmentSource(val uri: Uri, val clip: ReceivedClip? = null)
 
 internal data class ClipDataPartition(
     val attachments: List<IncomingAttachmentSource>,
@@ -29,12 +25,12 @@ internal data class ReceivedContentPartition(
 
 @OptIn(ExperimentalFoundationApi::class)
 internal fun partitionReceivedContent(
-    context: Context,
+    packageName: String,
     content: TransferableContent,
 ): ReceivedContentPartition {
     val partition =
         partitionReceivedClipData(
-            context = context,
+            packageName = packageName,
             clipData = content.clipEntry.clipData,
             permissionRetainer = content.platformTransferableContent,
         )
@@ -45,16 +41,15 @@ internal fun partitionReceivedContent(
 }
 
 internal fun partitionReceivedClipData(
-    context: Context,
+    packageName: String,
     clipData: ClipData,
     permissionRetainer: Any? = null,
 ): ClipDataPartition {
     val itemCount = clipData.itemCount
     if (itemCount <= 0) return ClipDataPartition(emptyList(), emptySet())
 
-    val resolver = context.contentResolver
-    val uriPolicy = SharedContentUriPolicy(context)
-    val accepted = mutableListOf<Pair<Uri, ProviderMimeProbe>>()
+    // Compose needs the text remainder now. The draft read validates candidates before use.
+    val candidates = mutableListOf<Uri>()
     val consumedItemIndices = mutableSetOf<Int>()
     var hasClipText = false
     var hasOtherNonTextItem = false
@@ -63,59 +58,25 @@ internal fun partitionReceivedClipData(
         val item = clipData.getItemAt(index)
         if (item.hasAnyClipText()) hasClipText = true
         val uri = item.uri
-        if (uri == null || item.intent != null || !uriPolicy.allows(uri)) {
+        if (uri == null || item.intent != null || !uri.isExternalContentCandidate(packageName)) {
             if (uri != null || item.intent != null) hasOtherNonTextItem = true
             continue
         }
 
-        val rawType =
-            try {
-                resolver.getType(uri)
-            } catch (_: SecurityException) {
-                hasOtherNonTextItem = true
-                continue
-            } catch (_: IllegalArgumentException) {
-                hasOtherNonTextItem = true
-                continue
-            }
-
-        var streamTypes: List<String>? = null
-        if (rawType.isCursorMimeType()) {
-            val probedStreamTypes =
-                try {
-                    resolver.getStreamTypes(uri, "*/*").orEmpty()
-                } catch (_: SecurityException) {
-                    emptyArray()
-                } catch (_: IllegalArgumentException) {
-                    emptyArray()
-                }
-            if (probedStreamTypes.none { it.toConcreteMimeType() != null }) {
-                hasOtherNonTextItem = true
-                continue
-            }
-            streamTypes = probedStreamTypes.toList()
-        }
-
-        accepted += uri to ProviderMimeProbe(rawType, streamTypes)
+        candidates += uri
         if (!item.hasDistinctPlainText(uri)) {
             consumedItemIndices += index
         }
     }
 
-    if (accepted.isEmpty()) return ClipDataPartition(emptyList(), emptySet())
+    if (candidates.isEmpty()) return ClipDataPartition(emptyList(), emptySet())
 
     val clipMimeHint =
-        if (accepted.size == 1 && !hasOtherNonTextItem) {
+        if (candidates.size == 1 && !hasOtherNonTextItem) {
             resolveClipDescriptionMimeHint(clipData.description, hasClipText)
         } else null
-    val attachments = accepted.map { (uri, providerMimeProbe) ->
-        IncomingAttachmentSource(
-            uri = uri,
-            clipMimeHint = clipMimeHint,
-            permissionRetainer = permissionRetainer,
-            providerMimeProbe = providerMimeProbe,
-        )
-    }
+    val clip = ReceivedClip(clipMimeHint, permissionRetainer)
+    val attachments = candidates.map { IncomingAttachmentSource(it, clip) }
     return ClipDataPartition(attachments, consumedItemIndices)
 }
 

@@ -7,6 +7,7 @@ import ai.okou.android.chat.dropPdf
 import ai.okou.android.chat.focusedInputConnection
 import android.content.ClipData
 import android.net.Uri
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.core.view.inputmethod.InputConnectionCompat
 import org.junit.Assert.assertEquals
@@ -20,6 +21,24 @@ import org.robolectric.annotation.GraphicsMode
 @Config(application = ComposerReceiveContentApplication::class)
 internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture() {
     private val providers = mutableMapOf<Uri, AttachmentMetadataProvider>()
+
+    @Test
+    fun pastingAnImageWithACaptionInsertsTextOnceAndKeepsLaterTyping() {
+        val image = registerExternalFile("com.external.ui.paste", "captioned.png")
+        val input = openFocusedInput()
+        val clip =
+            ClipData(
+                "photo",
+                arrayOf("text/plain", "image/png"),
+                ClipData.Item("Notes", null, image),
+            )
+        compose.activity.clipboardManager().setPrimaryClip(clip)
+        input.performSemanticsAction(SemanticsActions.PasteText)
+        input.performTextInput("!")
+        awaitUploadedAttachment("captioned.png")
+        assertEquals("Notes!", draftText())
+        assertProviderCalls(image)
+    }
 
     @Test
     fun imeCommitContentAttachesExternalImageAndRejectsUnsafeUri() {

@@ -33,7 +33,11 @@ fun ownProviderAuthorities(context: Context): Set<String> =
         emptySet()
     }
 
-/** Use for one synchronous delivery. URI grants and MIME types still vary by path. */
+/** Local filter only. Check provider ownership with SharedContentUriPolicy before any read. */
+fun Uri.isExternalContentCandidate(packageName: String): Boolean =
+    externalContentAuthority(packageName) != null
+
+/** Use for one delivery or read batch. URI grants and MIME types still vary by path. */
 class SharedContentUriPolicy(private val context: Context) {
     private val ownAuthorities by
         lazy(LazyThreadSafetyMode.NONE) { ownProviderAuthorities(context) }

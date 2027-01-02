@@ -114,6 +114,38 @@ class IncomingShareTest {
     }
 
     @Test
+    @Config(shadows = [ShareUriPermissionsShadow::class])
+    fun multipleShareForwardsOnlyHeldGrantsAndDoesNotReplayOnRecreation() {
+        val files =
+            arrayListOf(
+                Uri.parse("content://com.external.files/denied.pdf"),
+                Uri.parse("content://com.external.files/granted.pdf"),
+                Uri.parse("content://10@com.external.files/cross-user.pdf"),
+            )
+        val intent =
+            sendIntent("application/pdf", Intent.ACTION_SEND_MULTIPLE) {
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, files)
+            }
+        val entry = Robolectric.buildActivity(ShareEntryActivity::class.java, intent).create()
+        val forwarded = checkNotNull(shadowOf(entry.get()).nextStartedActivity)
+        entry.destroy()
+        val share = app.incomingShares.pending.value.single()
+        assertEquals(files, share.uris)
+        val clip = checkNotNull(forwarded.clipData)
+        assertEquals(1, clip.itemCount)
+        assertEquals(files[1], clip.getItemAt(0).uri)
+        assertTrue(forwarded.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+        assertEquals(share, app.incomingShares.consume(share.id))
+
+        val restored =
+            Robolectric.buildActivity(ShareEntryActivity::class.java, intent)
+                .create(android.os.Bundle())
+        assertTrue(app.incomingShares.pending.value.isEmpty())
+        assertNull(shadowOf(restored.get()).nextStartedActivity)
+        restored.destroy()
+    }
+
+    @Test
     fun inboxQueuesInArrivalOrderConsumesIdempotentlyByIdAndClearsAll() {
         val inbox = IncomingShareInbox()
         val first = IncomingShare(id = "share-1", text = "first")

@@ -43,7 +43,7 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
         ) { composer, uri ->
             composer.open(ComposerTarget())
             assertTrue(composer.canStageAttachments)
-            val incoming = listOf(IncomingAttachmentSource(uri, clipMimeHint = "image/png"))
+            val incoming = listOf(IncomingAttachmentSource(uri, ReceivedClip("image/png", null)))
             composer.addAttachmentSources("new:", "new:", incoming)
         }
 
@@ -58,34 +58,5 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
         advanceUntilIdle()
 
         assertTrue(composer.uiState.value.attachments(ComposerTarget()).isEmpty())
-    }
-
-    private fun meta(
-        suffix: String,
-        type: String? = null,
-        streamTypes: Array<String>? = null,
-        displayName: String? = null,
-        size: Long? = null,
-        path: String = "1",
-        clipMimeHint: String? = null,
-        failure: RuntimeException? = null,
-    ): DraftChatAttachment {
-        val uri = metadataUri(suffix, type, displayName, path, streamTypes, size, failure)
-        return app.contentResolver.attachmentMetadata(uri, clipMimeHint)
-    }
-
-    private fun metadataUri(
-        suffix: String,
-        type: String?,
-        displayName: String?,
-        path: String = "1",
-        streamTypes: Array<String>? = null,
-        size: Long? = null,
-        failure: RuntimeException? = null,
-    ): Uri {
-        val authority = "com.external.meta.$suffix"
-        val provider = AttachmentMetadataProvider(type, displayName, size, streamTypes, failure)
-        registerStubProvider(authority, provider)
-        return Uri.parse("content://$authority/$path")
     }
 }

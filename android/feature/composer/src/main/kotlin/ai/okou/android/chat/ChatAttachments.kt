@@ -230,12 +230,8 @@ internal fun sniffStagedImageMimeType(file: File): String? {
     return if (isSvgDocument(file)) "image/svg+xml" else null
 }
 
-internal data class ProviderMimeProbe(
-    val rawType: String?,
-    val streamTypes: List<String>? = null,
-)
-
 internal data class ResolvedAttachmentMetadata(
+    val source: IncomingAttachmentSource,
     val attachment: DraftChatAttachment,
     val sniffStagedImage: Boolean = false,
 )
@@ -261,29 +257,28 @@ internal fun finalizeStagedAttachment(
     )
 }
 
-internal fun ContentResolver.attachmentMetadata(
-    uri: Uri,
-    clipMimeHint: String? = null,
-): DraftChatAttachment = resolveAttachmentMetadata(uri, clipMimeHint).attachment
-
 internal fun ContentResolver.resolveAttachmentMetadata(
-    uri: Uri,
-    clipMimeHint: String? = null,
-    providerMimeProbe: ProviderMimeProbe? = null,
-): ResolvedAttachmentMetadata {
+    source: IncomingAttachmentSource,
+): ResolvedAttachmentMetadata? {
+    val uri = source.uri
     var filename = uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
     var size: Long? = null
-    var rawType: String? = providerMimeProbe?.rawType
+    var rawType: String? = null
     var resolvedType: String? = null
     var failure: AttachmentFailure? = null
     try {
-        if (providerMimeProbe == null) {
-            rawType = getType(uri)
-        }
+        rawType = getType(uri)
         resolvedType = rawType.toSpecificMimeType()
         if (resolvedType == null) {
-            val streams = providerMimeProbe?.streamTypes ?: getStreamTypes(uri, "*/*")?.asList()
-            resolvedType = streams?.firstNotNullOfOrNull { it.toSpecificMimeType() }
+            val streams = getStreamTypes(uri, "*/*").orEmpty()
+            // A clipboard database row is only a file if the provider offers a concrete stream.
+            if (
+                source.clip != null &&
+                    rawType.isCursorMimeType() &&
+                    streams.none { it.toConcreteMimeType() != null }
+            )
+                return null
+            resolvedType = streams.firstNotNullOfOrNull { it.toSpecificMimeType() }
         }
         query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
             ?.use { cursor ->
@@ -318,12 +313,14 @@ internal fun ContentResolver.resolveAttachmentMetadata(
     fun String.matchesWildcardFamily(): Boolean =
         wildcardFamily == null || startsWith("$wildcardFamily/", ignoreCase = true)
 
-    val specificClipHint = clipMimeHint.toSpecificMimeType()?.takeIf { it.matchesWildcardFamily() }
+    val specificClipHint =
+        source.clip?.mimeHint.toSpecificMimeType()?.takeIf { it.matchesWildcardFamily() }
     val authoritativeMime = resolvedType ?: specificClipHint
     val extensionMime = mimeTypeFromFilename(filename)?.takeIf { it.matchesWildcardFamily() }
     val contentType = authoritativeMime ?: extensionMime ?: FALLBACK_BINARY_MIME_TYPE
     val normalizedName = normalizeAttachmentFilename(filename, contentType)
     return ResolvedAttachmentMetadata(
+        source = source,
         attachment =
             DraftChatAttachment(
                 UUID.randomUUID().toString(),

@@ -6,10 +6,8 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.scopeHash
 import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.share.isAllowedSharedUri
-import ai.okou.android.share.ownProviderAuthorities
+import ai.okou.android.share.SharedContentUriPolicy
 import android.content.Context
-import android.net.Uri
 import android.os.SystemClock
 import java.io.File
 import java.io.IOException
@@ -25,7 +23,9 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -108,22 +108,13 @@ class ComposerJournalStore(
                 scopeHash(listOf(identity.workspaceStorageKey(), identity.authorizationScope)),
             )
 
-    internal suspend fun readAttachmentMetadata(uris: List<Uri>) =
-        readAttachmentMetadataSources(uris.map { IncomingAttachmentSource(it) }).map {
-            it.first.uri to it.second.attachment
-        }
-
     internal suspend fun readAttachmentMetadataSources(sources: List<IncomingAttachmentSource>) =
         withContext(dispatcher) {
-            val ownAuthorities = ownProviderAuthorities(application)
-            sources.mapNotNull {
-                if (!isAllowedSharedUri(application, it.uri, ownAuthorities)) return@mapNotNull null
-                it to
-                    contentResolver.resolveAttachmentMetadata(
-                        it.uri,
-                        it.clipMimeHint,
-                        it.providerMimeProbe,
-                    )
+            val policy = SharedContentUriPolicy(application)
+            sources.mapNotNull { source ->
+                currentCoroutineContext().ensureActive()
+                if (!policy.allows(source.uri)) return@mapNotNull null
+                contentResolver.resolveAttachmentMetadata(source)
             }
         }
 
