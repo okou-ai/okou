@@ -90,6 +90,10 @@ class CaptureScenario {
             lateinit var model: ChatComposerModel
             scenario.onActivity {
                 activity = it
+                // Share forwarding changes MainActivity's intent. ActivityScenario only tracks
+                // lifecycle events that still match its original launcher intent during close.
+                val launchIntent = it.intent
+                onCleanup { instrumentation.runOnMainSync { activity.intent = launchIntent } }
                 model =
                     checkNotNull(
                             ViewModelProvider(it)[SessionModel::class.java].uiState.value.ready,
