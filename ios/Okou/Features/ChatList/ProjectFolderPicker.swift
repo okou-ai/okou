@@ -58,7 +58,7 @@ struct ProjectComputerPicker: View {
     List {
       switch directory {
       case .loading: OkouLoadingRow("\(computerText("Loading computers…"))")
-      case .hasError: ComputerLoadError(resources: resources)
+      case .hasError: ComputerLoadError(resources: resources, title: "Couldn’t load computers")
       case .hasData(let list):
         let mine = filtered(list.mine)
         let shared = filtered(list.shared)

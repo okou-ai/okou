@@ -55,7 +55,7 @@ struct ComposerAddSheet: View {
               connectorsRow(connectorSelection)
               if canOpenComputers {
                 OkouActionRow(
-                  LocalizedStringResource("Computers", table: "Computers"), icon: "monitor"
+                  LocalizedStringResource("Devices", table: "Computers"), icon: "monitor"
                 ) {
                   choose(.computers)
                 }

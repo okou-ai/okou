@@ -54,7 +54,7 @@ Omit empty groups.
   with [Notifications](notifications.md) and the footer
   `Notifications tell you when a chat finishes. Choose connectors under + in the message composer.`
 - **Connections** pushes [Connectors](connectors.md) (`plug`) and
-  [Computers](computers.md) (`monitor`). Android uses
+  [Devices](computers.md#catalog) (`monitor`) on iOS. Android uses
   [Workspace search](workspace-search.md) for both.
 - **Privacy** offers `Share with AI services` (`share-2`) with disclosure when
   off and a

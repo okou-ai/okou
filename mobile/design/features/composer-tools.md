@@ -23,7 +23,7 @@ Reach workflows by typing [`/`](#slash-workflow-suggestions).
   recent photos and videos with duration badges. Pin `Add N` for multiple
   selections. Follow with `All photos` (`images`), `Scan Document` (`scan-text`)
   when available, `Choose Files` (`folder`) and [Templates](#templates-on-ios)
-  (`layout-grid`). Where supported, add `Connectors` (`plug`) and `Computers`
+  (`layout-grid`). Where supported, add `Connectors` (`plug`) and `Devices`
   (`monitor`). Show `Confirm settings` with a warning for unconfirmed connector
   changes. Use `trash-2` for Clear.
 

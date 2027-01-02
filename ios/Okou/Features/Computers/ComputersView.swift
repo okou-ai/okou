@@ -42,7 +42,7 @@ struct ComputersView: View {
           if let saved, !saved.isEmpty {
             savedRows(saved)
           } else {
-            OkouLoadingRow("\(computerText("Loading computers…"))")
+            OkouLoadingRow("\(computerText("Loading devices…"))")
           }
         case .hasError:
           if let retainedAfterFailure {
@@ -57,9 +57,9 @@ struct ComputersView: View {
             empty()
           } else {
             group(
-              computerText("My computers"), entries: list.ordered(list.mine, recent: order))
+              computerText("My devices"), entries: list.ordered(list.mine, recent: order))
             if snapshot.mine.isEmpty {
-              Button(computerText("Connect a computer")) { guide = true }
+              Button(computerText("Connect device")) { guide = true }
                 .buttonStyle(OkouButtonStyle(isPrimary: false))
             }
             if !snapshot.shared.isEmpty {
@@ -81,7 +81,7 @@ struct ComputersView: View {
       }
     }
     .background(OkouGroupedColor.background)
-    .navigationTitle(computerText("Computers"))
+    .navigationTitle(computerText("Devices"))
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
       ToolbarItem(placement: .topBarTrailing) {
@@ -91,7 +91,7 @@ struct ComputersView: View {
         } label: {
           OkouToolbarIcon("plus")
         }
-        .accessibilityLabel(computerText("Connect a computer"))
+        .accessibilityLabel(computerText("Connect device"))
         .disabled(directory.data == nil)
         .accessibilityIdentifier("computers-add")
       }
@@ -126,7 +126,7 @@ struct ComputersView: View {
   private func savedRows(_ computers: [SavedComputer]) -> some View {
     let order = recent ?? [:]
     let entries = computers.sorted { (order[$0.id] ?? 0) > (order[$1.id] ?? 0) }
-    return group(computerText("My computers"), entries: entries) { entry in
+    return group(computerText("My devices"), entries: entries) { entry in
       ComputerHeader(
         name: entry.displayName,
         picture: ComputerImage(name: entry.displayName, kind: entry.hostKind), chevron: false
@@ -142,13 +142,11 @@ struct ComputersView: View {
   private func empty() -> some View {
     VStack(spacing: OkouSpace.lg) {
       ComputerSetupIllustration()
-      Text(computerText("Connect your first computer"))
+      Text(computerText("Connect your first device"))
         .font(.okou(.title2).weight(.semibold))
-      Text(
-        computerText("View your desktop, use a terminal or let your agent work on your computer.")
-      )
-      .foregroundStyle(OkouColor.mutedForeground)
-      Button(computerText("Connect a computer")) { guide = true }
+      Text(computerText("Connect a device to use its apps and files in a chat."))
+        .foregroundStyle(OkouColor.mutedForeground)
+      Button(computerText("Connect device")) { guide = true }
         .buttonStyle(OkouButtonStyle(isPrimary: true))
     }
     .multilineTextAlignment(.center)
@@ -206,7 +204,7 @@ private struct ComputerRefreshFailure: View {
   var body: some View {
     if !dismissed {
       ChatFeedbackSurface(
-        message: computerText("Couldn’t refresh. Showing the last loaded computers."),
+        message: computerText("Couldn’t refresh. Showing the last loaded devices."),
         icon: "circle-alert", action: {}, dismiss: { dismissed = true }
       )
       .frame(maxWidth: OkouControl.readableWidth)
@@ -218,10 +216,11 @@ private struct ComputerRefreshFailure: View {
 
 struct ComputerLoadError: View {
   let resources: RemoteDeviceResources
+  var title: String.LocalizationValue = "Couldn’t load devices"
 
   var body: some View {
     ContentUnavailableView {
-      Text(computerText("Couldn’t load computers"))
+      Text(computerText(title))
     } actions: {
       Button(computerText("Try again")) { resources.refresh() }
     }
