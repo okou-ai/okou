@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import java.util.concurrent.CountDownLatch
 import kotlinx.serialization.json.*
@@ -99,32 +100,26 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         val draft = "Use /release-c"
         val input = openChat()
         input.performClick().performTextInput(draft)
-        fun chooseRelease() =
-            checkNotNull(
-                awaitLabel("/release-check")
-                    .fetchSemanticsNode()
-                    .config[SemanticsActions.OnClick]
-                    .action,
-            )
-        val choose = chooseRelease()
+        val choose = awaitLabel("/release-check").clickAction()
         val select =
             checkNotNull(input.fetchSemanticsNode().config[SemanticsActions.SetSelection].action)
         onIdle {
             assertTrue(select(draft.indexOf('/'), draft.length, false))
-            choose()
+            assertTrue(choose())
         }
         input.assertIsFocused().assertTextContains(draft)
         input.performTextInputSelection(TextRange(draft.length))
-        val chooseAgain = chooseRelease()
-        tag("dismiss-suggestions").performSemanticsAction(SemanticsActions.OnClick) { dismiss ->
-            assertTrue(dismiss())
-            chooseAgain()
-        }
+        clickBeforeNextFrame(tag("dismiss-suggestions"), awaitLabel("/release-check"))
         input.assertTextContains(draft)
         absentTags(POPUP_TAG)
-        input.performTextReplacement("@project")
+
+        input.performTextReplacement("/release")
+        val previous = awaitLabel("/release-check").clickAction()
+        input.performSemanticsAction(SemanticsActions.SetText) { replace ->
+            assertTrue(replace(AnnotatedString("@project")))
+            assertTrue(previous())
+        }
         waitExists(mentionProjectChat, 8_000)
-        onIdle { chooseAgain() }
         absentTags(POPUP_TAG)
         input.assertIsFocused().assertTextContains("@project")
         assertAllTrue(app.fixture.inputs.isEmpty(), workflows.recentWrites.isEmpty())

@@ -13,7 +13,7 @@ import ai.okou.android.chat.RecoveryResetOutcome as ResetOutcome
 import ai.okou.android.chat.RecoverySelection as Selection
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.*
-import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.*
@@ -543,38 +543,34 @@ internal class ComposerWorkflowBoundaryUiTest : ActivityFileFixture() {
     }
 
     @Test
-    fun aChoiceFromTheQuoteCannotEditTheSameSlashTokenInTheBody() {
-        val catalog = FakeWorkflowCatalog(ComposerWorkflowState(CatalogSnapshot(listOf(review))))
-        val target = ComposerTarget()
-        withWorkflowComposer(catalog, target) { model ->
-            val query = "/rev"
-            val draft = onIdle {
-                model.edit(target, query)
-                assertTrue(model.addFeedback(target, ComposerFeedbackSelection("Excerpt")))
-                checkNotNull(model.uiState.value.draft(target))
-            }
-            val note = tag("composer_quote_note_${draft.feedbackBlocks.single().id}")
-            val body = tag("composer_gap_${draft.textGaps.first().id}")
-            waitTag("composer_feedback_blocks")
-            note.performClick().performTextInput(query)
-            val held =
-                checkNotNull(
-                    awaitLabel("/review")
-                        .fetchSemanticsNode()
-                        .config[SemanticsActions.OnClick]
-                        .action,
-                )
+    fun switchingFromAQuoteToTheSameSlashTokenInTheBodyClearsKeyboardSelection() =
+        compose.withKeyboardInput(recreate = false) {
+            val catalog =
+                FakeWorkflowCatalog(ComposerWorkflowState(CatalogSnapshot(listOf(review))))
+            val target = ComposerTarget()
+            withWorkflowComposer(catalog, target) { model ->
+                val query = "/rev"
+                val draft = onIdle {
+                    model.edit(target, query)
+                    assertTrue(model.addFeedback(target, ComposerFeedbackSelection("Excerpt")))
+                    checkNotNull(model.uiState.value.draft(target))
+                }
+                val note = tag("composer_quote_note_${draft.feedbackBlocks.single().id}")
+                val body = tag("composer_gap_${draft.textGaps.first().id}")
+                waitTag("composer_feedback_blocks")
+                note.performClick().performTextInput(query)
+                waitExists(hasText("/review"))
+                note.press(Key.DirectionDown)
+                text("/review").assertIsSelected()
 
-            body.performClick().performTextInputSelection(TextRange(query.length))
-            body.assertIsFocused()
-            onIdle { held() }
-            note.assertTextContains(query)
-            body.assertTextContains(query)
-            awaitLabel("/review").performClick()
-            body.assertIsFocused().assertTextContains("/review ")
-            note.assertTextContains(query)
+                body.performClick().performTextInputSelection(TextRange(query.length))
+                body.assertIsFocused().assertTextContains(query)
+                note.assertTextContains(query)
+                awaitLabel("/review").assertIsNotSelected().performClick()
+                body.assertIsFocused().assertTextContains("/review ")
+                note.assertTextContains(query)
+            }
         }
-    }
 
     @Test
     fun mixedSlashResultsPreserveOrderInEitherArrivalOrderAndRejectStaleOrUnauthorizedSelection() {
