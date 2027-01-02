@@ -1311,80 +1311,46 @@ test(
   },
 );
 
-async function scalarFlow(type: "text" | "password" | "textarea") {
-  const { action, page } = await browserForm([
-    { key: "first", type: "text", kind: "username", value: "former-account" },
-    {
-      key: "later",
-      type,
-      kind: type === "password" ? "password" : "text",
-      value: "former-value",
-    },
-  ]);
-  const both = await action();
-  expect(
-    (
-      await accept(
-        both.apply([
-          { key: "first", value: "account" },
-          { key: "later", value: "filled" },
-        ]),
-        [200],
-      )
-    ).body.state,
-  ).toBe("succeeded");
-  const later = await action();
-  expect(
-    (await accept(later.apply([{ key: "later", value: "updated" }]), [200]))
-      .body.state,
-  ).toBe("succeeded");
-  const empty = await action();
-  expect((await accept(empty.apply([]), [200])).body.state).toBe("succeeded");
-  expect((await empty.get()).state).toBe("succeeded");
-  return page.events;
-}
-
 test(
-  "browser-059 applies text controls in page order while leaving omitted fields untouched",
+  "browser-059/060/061 fills text, password and textarea in page order and skips omitted fields",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    await expect(scalarFlow("text")).resolves.toStrictEqual([
-      "first:input",
-      "first:change",
-      "later:input",
-      "later:change",
-      "later:input",
-      "later:change",
+    const { action, page } = await browserForm([
+      { key: "account", type: "text", kind: "username" },
+      { key: "secret", type: "password", kind: "password" },
+      { key: "notes", type: "textarea", kind: "text" },
     ]);
-  },
-);
-
-test(
-  "browser-060 applies password controls in page order while leaving omitted fields untouched",
-  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
-    await expect(scalarFlow("password")).resolves.toStrictEqual([
-      "first:input",
-      "first:change",
-      "later:input",
-      "later:change",
-      "later:input",
-      "later:change",
-    ]);
-  },
-);
-
-test(
-  "browser-061 applies textarea controls in page order while leaving omitted fields untouched",
-  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
-    await expect(scalarFlow("textarea")).resolves.toStrictEqual([
-      "first:input",
-      "first:change",
-      "later:input",
-      "later:change",
-      "later:input",
-      "later:change",
+    const form = await action();
+    const filled = await accept(
+      form.apply([
+        { key: "notes", value: "first note" },
+        { key: "secret", value: "synthetic" },
+        { key: "account", value: "Ada" },
+      ]),
+      [200],
+    );
+    expect(filled.body.state).toBe("succeeded");
+    const edit = await action();
+    const updated = await accept(
+      edit.apply([{ key: "notes", value: "second note" }]),
+      [200],
+    );
+    expect(updated.body.state).toBe("succeeded");
+    const empty = await action();
+    expect((await accept(empty.apply([]), [200])).body.state).toBe("succeeded");
+    expect((await empty.get()).state).toBe("succeeded");
+    expect(page.byKey("account").value).toBe("Ada");
+    expect(page.byKey("secret").value).toBe("synthetic");
+    expect(page.byKey("notes").value).toBe("second note");
+    expect(page.events).toStrictEqual([
+      "account:input",
+      "account:change",
+      "secret:input",
+      "secret:change",
+      "notes:input",
+      "notes:change",
+      "notes:input",
+      "notes:change",
     ]);
   },
 );
