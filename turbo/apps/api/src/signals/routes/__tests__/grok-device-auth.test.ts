@@ -998,9 +998,27 @@ test("scoped MCP lists linked Grok models and accounts after sign-in is turned o
   expect(models.structuredContent).toMatchObject({
     models: [
       { model: "auto" },
-      { model: "grok-4.7" },
-      { model: "grok-4.6" },
-      { model: "grok-4.5" },
+      {
+        model: "grok-4.7",
+        subscriptionOptions: {
+          efforts: ["low", "medium", "high", "xhigh"],
+          serviceTier: "priority",
+        },
+      },
+      {
+        model: "grok-4.6",
+        subscriptionOptions: {
+          efforts: ["low", "medium", "high", "xhigh"],
+          serviceTier: null,
+        },
+      },
+      {
+        model: "grok-4.5",
+        subscriptionOptions: {
+          efforts: ["low", "medium", "high"],
+          serviceTier: null,
+        },
+      },
     ],
   });
   await expect(
