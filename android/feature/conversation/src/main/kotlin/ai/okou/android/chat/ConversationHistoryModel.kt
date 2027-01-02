@@ -737,14 +737,10 @@ class ConversationHistoryModel(
                 cost += row.estimatedRetentionCost(limit - cost)
                 if (cost >= limit) break
             }
-            android.os.Trace.beginSection("live:history")
             val transcript = projectHistory(history.checkpoint, allowCreditAdvice)
-            android.os.Trace.endSection()
             ensureActive()
             // Finish the first display on this dispatcher before publishing or retaining it.
-            android.os.Trace.beginSection("live:prepare")
             transcript.savedConversation
-            android.os.Trace.endSection()
             ConfirmedTimeline(thread, history, transcript, cost)
         }
 

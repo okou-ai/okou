@@ -74,7 +74,6 @@ import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -1303,32 +1302,6 @@ fun ConversationRoute(
                                 contentWidth
                                     .fillMaxSize()
                                     .testTag("conversation")
-                                    .drawWithContent {
-                                        if (visibleTimeline.isEmpty()) drawContent()
-                                        else {
-                                            val words =
-                                                output.messages
-                                                    .lastOrNull()
-                                                    ?.blocks
-                                                    ?.firstOrNull()
-                                                    ?.text
-                                                    ?.length ?: 0
-                                            val stage =
-                                                when {
-                                                    previewId != null -> "local"
-                                                    completion != null -> "done"
-                                                    transcript?.pendingInputIds?.isNotEmpty() ==
-                                                        true -> "queued"
-                                                    words > 0 -> "text$words"
-                                                    else -> "prompt"
-                                                }
-                                            android.os.Trace.beginSection(
-                                                "live:draw:$stage:${position.firstVisibleItemIndex}:${position.firstVisibleItemScrollOffset}",
-                                            )
-                                            drawContent()
-                                            android.os.Trace.endSection()
-                                        }
-                                    }
                                     .nestedScroll(scrollAhead)
                                     .focusRequester(timelineFocus)
                                     .focusProperties { canFocus = !showQueue }
@@ -1882,7 +1855,6 @@ internal fun conversationTimeline(
     queuedPosition: Int?,
     completion: ConversationCompletion?,
 ): ConversationTimeline {
-    android.os.Trace.beginSection("live:layout:${content.size}")
     val messages = content.asReversed()
     if (summarizeRun != null) {
         val active = messages.firstOrNull { row ->
@@ -1903,18 +1875,15 @@ internal fun conversationTimeline(
                         messages.getOrNull(index)?.feedbackHeaderPhase == null,
                 summarizeRun,
             )
-        android.os.Trace.endSection()
         return ConversationTimeline(content, activity, index.coerceAtLeast(0))
     }
     if (queuedPosition != null) {
         val queued = ConversationActivityRow(R.string.conversation_run_queued, true, null)
-        android.os.Trace.endSection()
         return ConversationTimeline(content, queued, queuedPosition)
     }
     val index =
         if (completion?.anchorKey == null) 0
         else messages.indexOfFirst { it.key == completion.anchorKey }.coerceAtLeast(0)
-    android.os.Trace.endSection()
     return ConversationTimeline(content, completion, index)
 }
 
