@@ -569,28 +569,33 @@ fun rememberConnectorCatalog(
 ): ConnectorCatalog {
     val probeStart = android.os.Debug.getRuntimeStat("art.gc.bytes-allocated")!!.toLong()
     val probeCpu = android.os.Debug.threadCpuTimeNanos()
+    // Read progress can change the feedback without changing any of the rows.
     val current =
-        remember(
-            scope,
-            filter,
-            query,
-            includePartial,
-            state.browse,
-            state.accountDirectory,
-            state.customConnectors,
-            state.matches,
-        ) {
-            state.connectorCatalog(scope, filter, query, includePartial)
+        state.catalogWithSections(scope, filter, includePartial) { filtered ->
+            remember(
+                scope,
+                filter,
+                query,
+                state.browse.data,
+                filtered?.data,
+                state.connected.data,
+                state.accountDirectory.denied,
+                state.awaitingOverview,
+                state.customConnectors.data,
+            ) {
+                state.connectorDirectorySections(scope, filter?.category, filtered, query)
+            }
         }
     val probeCost = android.os.Debug.threadCpuTimeNanos() - probeCpu
-    val probeBytes = android.os.Debug.getRuntimeStat("art.gc.bytes-allocated")!!.toLong() - probeStart
+    val probeBytes =
+        android.os.Debug.getRuntimeStat("art.gc.bytes-allocated")!!.toLong() - probeStart
     android.os.Trace.beginSection("dir-cost:$probeCost:$probeBytes")
     android.os.Trace.endSection()
     val displayed =
         key(scope, filter, query, includePartial) {
             retainSearchResultsWhileComposing(current, hasPendingInput)
         }
-    if (current === displayed) return current
+    if (current == displayed) return current
     return remember(displayed, current) {
         // A late first hit is still deferred. The held preview cannot establish a zero or total.
         current.copy(
@@ -643,6 +648,7 @@ fun ConnectorCatalogBody(
     onCreateCustom: (() -> Unit)? = null,
     restoreCreateCustomFocus: Boolean = false,
     onCreateCustomFocusRestored: () -> Unit = {},
+    measured: ConnectorCatalog? = null,
 ) {
     val resumed = rememberDestinationResumed()
     SideEffect {
@@ -659,7 +665,7 @@ fun ConnectorCatalogBody(
     }
     val restoreRow = returnFocus.pending?.rowKey
     val catalog =
-        rememberConnectorCatalog(
+        measured ?: rememberConnectorCatalog(
             directory,
             scope,
             filter,
@@ -1088,6 +1094,200 @@ fun ConnectorUiState.connectorCatalog(
     filter: ConnectorBrowseFilter?,
     query: String,
     includePartial: Boolean = false,
+): ConnectorCatalog =
+    catalogWithSections(scope, filter, includePartial) { filtered ->
+        connectorDirectorySections(scope, filter?.category, filtered, query)
+    }
+
+private inline fun ConnectorUiState.catalogWithSections(
+    scope: ConnectorDirectoryScope,
+    filter: ConnectorBrowseFilter?,
+    includePartial: Boolean,
+    sections: (ConnectorRead<ConnectorBrowse>?) -> ConnectorCatalogSections?,
+): ConnectorCatalog {
+    val category = filter?.category
+    val filtered = directoryMatchesRead(scope, filter)
+    val needsOverview =
+        scope != ConnectorDirectoryScope.Custom ||
+            customConnectors.data?.any { !it.integrationManaged } == true
+    val reads =
+        buildList<ConnectorRead<*>> {
+            if (needsOverview) add(connected)
+            if (needsCustomConnectors(scope, category)) add(customConnectors)
+            if (filtered != null) add(filtered)
+            else if (scope == ConnectorDirectoryScope.All) add(browse)
+        }
+    val pending = reads.any { it.data == null && it.failure == null }
+    // Pending custom definitions cannot change resolved built-ins. Only All needs discovery.
+    val builtinsReady =
+        filter == null &&
+            connected.data != null &&
+            (scope == ConnectorDirectoryScope.Connected ||
+                (scope == ConnectorDirectoryScope.All && browse.data != null))
+    return ConnectorCatalog(
+        matches = if (pending && !includePartial && !builtinsReady) null else sections(filtered),
+        hasAllData = reads.all { it.data != null } && (!needsOverview || accountDirectory.complete),
+        pending = pending || (needsOverview && awaitingOverview),
+        failure = reads.mapNotNull { it.failure }.maxOrNull(),
+        startedAt = reads.mapNotNull { it.startedAt }.maxByOrNull { it.elapsedNow() },
+    )
+}
+
+private fun ConnectorUiState.connectorDirectorySections(
+    scope: ConnectorDirectoryScope,
+    category: String?,
+    filtered: ConnectorRead<ConnectorBrowse>?,
+    query: String,
+): ConnectorCatalogSections? {
+    android.os.Trace.beginSection("dir-build")
+    android.os.Trace.endSection()
+    if (scope == ConnectorDirectoryScope.Custom) {
+        val customList = userCustomConnectors ?: return null
+        if (customList.isNotEmpty() && awaitingOverview) return null
+        val rows =
+            customList
+                .map(CustomConnectorDefinition::toConnectorEntry)
+                .filter { matchesConnectedConnector(it, query) }
+                .sortedByName()
+        return ConnectorCatalogSections(
+            connected = emptyList(),
+            custom = emptyList(),
+            discover = rows,
+            discoverHeading = null,
+        )
+    }
+
+    val connectedOnly = scope == ConnectorDirectoryScope.Connected
+    val recommended = scope == ConnectorDirectoryScope.All && filtered == null
+    val catalogRead = filtered ?: browse
+    val serviceEntries = catalogRead.data?.entries
+    if (connectedOnly && (connected.data == null || (filtered != null && serviceEntries == null)))
+        return null
+    val bySlug = serviceEntries.orEmpty().associateBy { it.slug }
+    val custom = if (category == null) userCustomByTarget else null
+    val serverKeywordMatch = !connectedOnly && filtered != null && category == null
+    // Discovery matches services. A saved account can match locally using the full catalog's
+    // branding.
+    val catalog = if (serverKeywordMatch) browse.data?.entries?.associateBy { it.slug } else null
+    val connectedRows =
+        connected.data
+            .orEmpty()
+            .mapNotNull { (target, service) ->
+                val entry =
+                    when (target) {
+                        is ConnectorTarget.Builtin ->
+                            bySlug[target.slug]?.withOverviewIcon(service.entry)
+                                ?: if (category != null || connectedOnly && filtered != null) null
+                                else service.entry ?: catalog?.get(target.slug)
+                        is ConnectorTarget.Custom -> custom?.get(target)?.toConnectorEntry()
+                    } ?: return@mapNotNull null
+                val matched =
+                    (serverKeywordMatch &&
+                        target is ConnectorTarget.Builtin &&
+                        target.slug in bySlug) || matchesConnectedConnector(entry, query)
+                entry.takeIf { matched }
+            }
+            .sortedByName()
+    if (connectedOnly)
+        return ConnectorCatalogSections(connected = connectedRows, discover = emptyList())
+    val connectedTargets = connectedRows.mapTo(mutableSetOf()) { it.target }
+    val unconnectedCustom =
+        if (custom == null || awaitingOverview) emptyList()
+        else
+            custom
+                .mapNotNull { (target, definition) ->
+                    if (target in connectedTargets) return@mapNotNull null
+                    definition.toConnectorEntry().takeIf { query.isBlank() || it.matches(query) }
+                }
+                .sortedByName()
+    val customRows = if (recommended) unconnectedCustom else emptyList()
+    val discoverRows =
+        when {
+            recommended ->
+                serviceEntries
+                    ?.let(::recommendedConnectors)
+                    ?.filterNot { it.target in connectedTargets }
+                    .orEmpty()
+            category == null ->
+                unconnectedCustom +
+                    serviceEntries.orEmpty().filter { it.target !in connectedTargets }
+            else ->
+                serviceEntries.orEmpty().filter {
+                    it.target !in connectedTargets && (query.isEmpty() || it.matches(query))
+                }
+        }
+    val discoverHeading =
+        when {
+            recommended -> R.string.connector_recommended
+            connectedRows.isNotEmpty() -> R.string.connector_discover
+            else -> null
+        }
+    return ConnectorCatalogSections(
+        connected = connectedRows,
+        custom = customRows,
+        discover = discoverRows,
+        discoverHeading = discoverHeading,
+    )
+}
+
+private fun ConnectorUiState.matchesConnectedConnector(
+    entry: ConnectorEntry,
+    query: String,
+): Boolean =
+    query.isEmpty() || entry.matches(query) || accountsFor(entry.target).any { it.matches(query) }
+
+// Normalize once per match. Equal names keep their source order.
+private fun List<ConnectorEntry>.sortedByName(): List<ConnectorEntry> =
+    if (size < 2) this
+    else map { it.name.lowercase(Locale.ROOT) to it }.sortedBy { it.first }.map { it.second }
+
+@Composable
+fun rememberBaselineCatalog(
+    state: ConnectorUiState,
+    scope: ConnectorDirectoryScope,
+    filter: ConnectorBrowseFilter?,
+    query: String,
+    hasPendingInput: Boolean,
+    includePartial: Boolean,
+): ConnectorCatalog {
+    val probeStart = android.os.Debug.getRuntimeStat("art.gc.bytes-allocated")!!.toLong()
+    val probeCpu = android.os.Debug.threadCpuTimeNanos()
+    val current =
+        remember(
+            scope,
+            filter,
+            query,
+            includePartial,
+            state.browse,
+            state.accountDirectory,
+            state.customConnectors,
+            state.matches,
+        ) {
+            state.baselineConnectorCatalog(scope, filter, query, includePartial)
+        }
+    val probeCost = android.os.Debug.threadCpuTimeNanos() - probeCpu
+    val probeBytes = android.os.Debug.getRuntimeStat("art.gc.bytes-allocated")!!.toLong() - probeStart
+    android.os.Trace.beginSection("dir-cost:$probeCost:$probeBytes")
+    android.os.Trace.endSection()
+    val displayed =
+        key(scope, filter, query, includePartial) {
+            retainSearchResultsWhileComposing(current, hasPendingInput)
+        }
+    if (current === displayed) return current
+    return remember(displayed, current) {
+        // A late first hit is still deferred. The held preview cannot establish a zero or total.
+        current.copy(
+            matches = current.sections?.retainVisible(displayed.sections),
+            pending = current.pending || (current.settled && !displayed.settled),
+        )
+    }
+}
+
+fun ConnectorUiState.baselineConnectorCatalog(
+    scope: ConnectorDirectoryScope,
+    filter: ConnectorBrowseFilter?,
+    query: String,
+    includePartial: Boolean = false,
 ): ConnectorCatalog {
     val category = filter?.category
     val customList = userCustomConnectors
@@ -1110,7 +1310,7 @@ fun ConnectorUiState.connectorCatalog(
     return ConnectorCatalog(
         matches =
             if (pending && !includePartial && !builtinsReady) null
-            else connectorDirectorySections(this, scope, category, filtered, query, customList),
+            else baselineDirectorySections(this, scope, category, filtered, query, customList),
         hasAllData = reads.all { it.data != null } && (!needsOverview || accountDirectory.complete),
         pending = pending || (needsOverview && awaitingOverview),
         failure = reads.mapNotNull { it.failure }.maxOrNull(),
@@ -1118,7 +1318,7 @@ fun ConnectorUiState.connectorCatalog(
     )
 }
 
-private fun connectorDirectorySections(
+private fun baselineDirectorySections(
     state: ConnectorUiState,
     scope: ConnectorDirectoryScope,
     category: String?,
@@ -1134,7 +1334,7 @@ private fun connectorDirectorySections(
         val rows =
             customList
                 .map(CustomConnectorDefinition::toConnectorEntry)
-                .filter { matchesConnectedConnector(state, it.target, it, query) }
+                .filter { baselineMatchesConnectedConnector(state, it.target, it, query) }
                 .sortedWith(compareBy { it.name.lowercase(Locale.ROOT) })
         return ConnectorCatalogSections(
             connected = emptyList(),
@@ -1172,7 +1372,7 @@ private fun connectorDirectorySections(
                     (serverKeywordMatch &&
                         target is ConnectorTarget.Builtin &&
                         target.slug in bySlug) ||
-                        matchesConnectedConnector(state, target, entry, query)
+                        baselineMatchesConnectedConnector(state, target, entry, query)
                 entry.takeIf { matched }
             }
             .sortedWith(compareBy { it.name.lowercase(Locale.ROOT) })
@@ -1219,7 +1419,7 @@ private fun connectorDirectorySections(
     )
 }
 
-private fun matchesConnectedConnector(
+private fun baselineMatchesConnectedConnector(
     state: ConnectorUiState,
     target: ConnectorTarget,
     entry: ConnectorEntry,

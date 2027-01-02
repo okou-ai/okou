@@ -48,6 +48,7 @@ class CaptureScenario {
         var y = 0
         var actual: String? = null
         var signalled = false
+        var baseline = false
     }
 
     private fun stages(large: Boolean): List<Stage> {
@@ -161,7 +162,28 @@ class CaptureScenario {
         val list = rememberLazyListState()
         val view = LocalView.current
         val origin = remember { arrayOf(Offset.Zero) }
+        val filter = ConnectorBrowseFilter.of(stage.query, stage.category)
+        val catalog =
+            if (stage.baseline)
+                rememberBaselineCatalog(
+                    stage.state,
+                    ConnectorDirectoryScope.All,
+                    filter,
+                    stage.query,
+                    false,
+                    false,
+                )
+            else
+                rememberConnectorCatalog(
+                    stage.state,
+                    ConnectorDirectoryScope.All,
+                    filter,
+                    stage.query,
+                    false,
+                    false,
+                )
         ConnectorCatalogBody(
+            measured = catalog,
             scope = ConnectorDirectoryScope.All,
             category = stage.category,
             query = stage.query,
@@ -244,8 +266,24 @@ class CaptureScenario {
                     }
                 }
             }
-            fun trial(round: Int, large: Boolean) {
+            fun trial(round: Int, large: Boolean, baseline: Boolean) {
                 val fixture = stages(large)
+                if (round < 0) {
+                    for (step in fixture) for (scope in
+                        ConnectorDirectoryScope.entries) for (partial in listOf(false, true)) {
+                        val active = ConnectorBrowseFilter.of(step.query, step.category)
+                        check(
+                            step.state.baselineConnectorCatalog(
+                                scope,
+                                active,
+                                step.query,
+                                partial,
+                            ) == step.state.connectorCatalog(scope, active, step.query, partial),
+                        ) {
+                            "Catalog mismatch ${step.label} $scope"
+                        }
+                    }
+                }
                 val blank = CountDownLatch(1)
                 instrumentation.runOnMainSync {
                     current.value = null
@@ -257,7 +295,9 @@ class CaptureScenario {
                 }
                 check(blank.await(5, TimeUnit.SECONDS))
                 for (stage in fixture) {
-                    val id = "$round:${if(large) "large" else "normal"}:${stage.label}"
+                    stage.baseline = baseline
+                    val id =
+                        "$round:${if(large) "large" else "normal"}-${if(baseline) "old" else "new"}:${stage.label}"
                     instrumentation.runOnMainSync {
                         mark("dir-input:$id")
                         current.value = stage
@@ -274,12 +314,16 @@ class CaptureScenario {
                     Log.i("CatalogProfile", "Verified $id")
                 }
             }
-            trial(-1, false)
-            trial(-1, true)
+            trial(-1, false, true)
+            trial(-1, false, false)
+            trial(-1, true, true)
+            trial(-1, true, false)
             captureTrace(0) {
-                repeat(6) { round ->
-                    trial(round, round % 2 == 1)
-                    trial(round, round % 2 == 0)
+                repeat(10) { round ->
+                    for (large in listOf(round % 2 == 1, round % 2 == 0)) {
+                        trial(round, large, round % 4 < 2)
+                        trial(round, large, round % 4 >= 2)
+                    }
                 }
             }
             ScreenCapture.takeScreenshot("directory.png")
