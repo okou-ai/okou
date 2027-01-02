@@ -14,7 +14,6 @@ import ai.okou.android.api.generated.ChatActionDecisionVariant2Choice
 import ai.okou.android.api.generated.ChatActionView
 import ai.okou.android.api.generated.ChatActionViewStatus
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.targetUnavailable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -31,18 +30,37 @@ import kotlinx.serialization.json.decodeFromJsonElement
 private val ChatActionView.approveAction
     get() = dialog.actions.find { it.id == "approve" }
 
+internal sealed interface ApprovalResponse {
+    class Received(val view: ChatActionView) : ApprovalResponse
+
+    enum class Loss : ApprovalResponse {
+        Missing,
+        Forbidden,
+        Gone,
+        Mismatched,
+        Session,
+    }
+}
+
+private fun ApiFailure.Http.approvalLoss() =
+    when (status) {
+        403 -> ApprovalResponse.Loss.Forbidden
+        404 -> ApprovalResponse.Loss.Missing
+        410 -> ApprovalResponse.Loss.Gone
+        else -> null
+    }
+
 class ApprovalService(private val transport: ApiTransport, private val verify: suspend () -> Unit) {
     private val api = transport.createService<CanonicalApi>()
 
     internal suspend fun read(id: String): ChatActionView =
         transport.read(api) { getChatAction(it, id, "grouped") }
 
-    /** Returns null when the decision endpoint confirms the action is no longer accessible. */
     internal suspend fun decide(
         view: ChatActionView,
         allow: Boolean,
         duration: String?,
-    ): ChatActionView? {
+    ): ApprovalResponse {
         val decision: ChatActionDecision =
             if (allow) {
                 if (
@@ -68,17 +86,17 @@ class ApprovalService(private val transport: ApiTransport, private val verify: s
                 transport.write(api) { decideChatAction(it, view.actionId, decision) }
             } catch (failure: ApiFailure.Http) {
                 // A verification challenge can leave the underlying request readable.
-                if (failure.targetUnavailable() && failure.code != "REVERIFICATION_REQUIRED")
-                    return null
-                throw failure
+                if (failure.code == "REVERIFICATION_REQUIRED") throw failure
+                return failure.approvalLoss() ?: throw failure
             }
-        return OkouJson.decodeFromJsonElement<ChatActionView>(response)
+        return ApprovalResponse.Received(OkouJson.decodeFromJsonElement<ChatActionView>(response))
     }
 }
 
 enum class ApprovalError {
     LoadFailed,
     RefreshFailed,
+    Expired,
     Unavailable,
     StatusUnknown,
     Changed,
@@ -95,12 +113,16 @@ private constructor(
     private val read: Read,
     private val selected: String? = null,
 ) {
-    private enum class Read {
-        Loading,
-        Ready,
-        Failed,
-        RefreshFailed,
-        Unavailable,
+    private sealed interface Read {
+        data object Loading : Read
+
+        data object Ready : Read
+
+        data object Failed : Read
+
+        data object RefreshFailed : Read
+
+        class Lost(val reason: ApprovalResponse.Loss) : Read
     }
 
     private enum class Decision {
@@ -128,7 +150,9 @@ private constructor(
             Read.Failed ->
                 if (canCheckStatus) ApprovalError.StatusUnknown else ApprovalError.LoadFailed
             Read.RefreshFailed -> ApprovalError.RefreshFailed
-            Read.Unavailable -> ApprovalError.Unavailable
+            is Read.Lost ->
+                if (read.reason == ApprovalResponse.Loss.Missing) ApprovalError.Expired
+                else ApprovalError.Unavailable
             Read.Ready ->
                 when {
                     facts?.changed == true -> ApprovalError.Changed
@@ -186,7 +210,7 @@ private constructor(
 
     internal fun readFailed(conflict: Boolean = false): ApprovalState =
         when {
-            read == Read.Unavailable -> this
+            read is Read.Lost -> this
             busy -> unconfirmed(conflict)
             view != null -> ApprovalState(facts, Read.RefreshFailed, selected)
             else -> ApprovalState(facts, Read.Failed, selected)
@@ -194,7 +218,7 @@ private constructor(
 
     internal fun detached(): ApprovalState? =
         when {
-            read == Read.Unavailable -> this
+            read is Read.Lost -> this
             facts?.decision == Decision.Unconfirmed -> ApprovalState(facts, Read.Loading)
             else -> null
         }
@@ -202,7 +226,7 @@ private constructor(
     internal companion object {
         val Loading = ApprovalState(null, Read.Loading)
 
-        fun unavailable() = ApprovalState(null, Read.Unavailable)
+        fun lost(reason: ApprovalResponse.Loss) = ApprovalState(null, Read.Lost(reason))
     }
 }
 
@@ -385,32 +409,28 @@ class ApprovalModel(
         allow: Boolean,
         duration: String?,
     ): Boolean {
-        val conflict =
+        val result =
             try {
-                val next = service.decide(pending, allow, duration)
-                currentCoroutineContext().ensureActive()
-                if (next == null) {
-                    publish(key, ApprovalState.unavailable())
-                    return false
-                }
-                if (key.matches(next)) {
-                    publish(key, stateFor(key).received(next))
-                    return true
-                }
-                false
+                service.decide(pending, allow, duration)
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (failure: Exception) {
                 currentCoroutineContext().ensureActive()
-                if (failure.isWorkspaceSessionFailure()) {
-                    readFailed(key, failure)
-                    return false
-                }
-                (failure as? ApiFailure.Http)?.status == 409
+                if (failure.isWorkspaceSessionFailure()) readFailed(key, failure)
+                else checkDecision(key, conflict = (failure as? ApiFailure.Http)?.status == 409)
+                return false
             }
 
-        checkDecision(key, conflict)
-        return false
+        currentCoroutineContext().ensureActive()
+        val next =
+            when (result) {
+                is ApprovalResponse.Loss -> ApprovalState.lost(result)
+                is ApprovalResponse.Received ->
+                    if (key.matches(result.view)) stateFor(key).received(result.view)
+                    else ApprovalState.lost(ApprovalResponse.Loss.Mismatched)
+            }
+        publish(key, next)
+        return next.view != null
     }
 
     // The submitted decision owns this check even if its initiating row has left.
@@ -437,7 +457,7 @@ class ApprovalModel(
         val read = reads.getValue(key)
         if (!key.matches(next)) {
             read.takePending()
-            publish(key, ApprovalState.unavailable())
+            publish(key, ApprovalState.lost(ApprovalResponse.Loss.Mismatched))
             return
         }
 
@@ -460,13 +480,16 @@ class ApprovalModel(
     }
 
     private fun readFailed(key: Key, failure: Exception, conflict: Boolean = false) {
-        if (
-            failure is ApiFailure &&
-                (failure.isWorkspaceSessionFailure() || failure.targetUnavailable())
-        ) {
-            publish(key, ApprovalState.unavailable())
-            if (failure.isWorkspaceSessionFailure()) onSessionFailure(failure)
-        } else publish(key, stateFor(key).readFailed(conflict))
+        if (failure is ApiFailure && failure.isWorkspaceSessionFailure()) {
+            publish(key, ApprovalState.lost(ApprovalResponse.Loss.Session))
+            onSessionFailure(failure)
+            return
+        }
+        val loss = (failure as? ApiFailure.Http)?.approvalLoss()
+        publish(
+            key,
+            if (loss != null) ApprovalState.lost(loss) else stateFor(key).readFailed(conflict),
+        )
     }
 
     private fun publish(key: Key, state: ApprovalState) {

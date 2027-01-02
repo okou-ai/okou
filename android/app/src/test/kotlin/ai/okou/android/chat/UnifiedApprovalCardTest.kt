@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.connectors.ConnectorService
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.okouColors
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -413,6 +414,47 @@ internal class UnifiedApprovalCardTest : ApprovalCardTestFixture() {
             assertEquals(2, server.requestCount)
         }
 
+    private fun assertLostApproval(status: String, icon: Int) {
+        compose.waitForCardText(status)
+        waitGone(hasTestTag(ConversationApprovalSheetTag))
+        tag("chat-action-card")
+            .assertIsDisplayed()
+            .assertTextEquals("Approval request", status)
+            .assert(politeLiveRegion)
+            .assertIsNotEnabled()
+            .assertHasNoClickAction()
+        text("Build Mac").assertDoesNotExist()
+        text("Deny").assertDoesNotExist()
+        text("Check status").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(icon, checkNotNull(cards.approvals).Card(id, thread).current.statusIcon)
+        }
+    }
+
+    @Test
+    fun forbiddenDecisionClosesReviewUntilAConfirmedReceiptArrives() =
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(grouped)
+            server.enqueue(errorResponse("FORBIDDEN", "Access revoked", 403))
+            server.enqueueJson(view("remote.access", "[]", "expired"))
+            render(transport)
+            compose.openApproval("chat-action-card")
+            compose.onApprovalText("Deny").performClick()
+            assertLostApproval("Action unavailable", UiR.drawable.okou_ic_circle_alert)
+            server.requireRequest("GET", "/api/chat/actions/$id?details=grouped")
+            server.requireRequest("POST", "/api/chat/actions/$id/decision")
+            assertEquals(2, server.requestCount)
+
+            compose.runOnIdle { check(changes.tryEmit(ChatChanges(resync = true))) }
+            compose.waitForCardText("Expired")
+            tag("chat-action-card").assertIsEnabled().assertTextContains("Details")
+            compose.openApproval("chat-action-card")
+            compose.onApprovalText("Expired").assertIsDisplayed()
+            text("Check status").assertDoesNotExist()
+            text("Deny").assertDoesNotExist()
+            assertEquals(3, server.requestCount)
+        }
+
     @Test
     fun reviewAndDurationSurviveTemporaryFailuresButNotAMissingRequest() =
         withMockApiTransport { server, transport ->
@@ -435,12 +477,7 @@ internal class UnifiedApprovalCardTest : ApprovalCardTestFixture() {
 
             compose.runOnIdle { interactive.value = false }
             compose.runOnIdle { interactive.value = true }
-            compose.waitForCardText("Expired")
-            waitGone(hasTestTag(ConversationApprovalSheetTag))
-            text("Build Mac").assertDoesNotExist()
-            text("Deny").assertDoesNotExist()
-            text("Check status").assertDoesNotExist()
-            tag("chat-action-card").assertIsNotEnabled()
+            assertLostApproval("Expired", UiR.drawable.okou_ic_hourglass)
             compose.runOnIdle { check(changes.tryEmit(ChatChanges(resync = true))) }
             compose.waitForCardText("Verified request")
             tag(ConversationApprovalSheetTag).assertDoesNotExist()
@@ -453,9 +490,7 @@ internal class UnifiedApprovalCardTest : ApprovalCardTestFixture() {
             server.enqueue(errorResponse("NOT_FOUND", "Approval not found", 404))
             server.enqueueJson(grouped)
             compose.onApprovalText("Deny").performClick()
-            compose.waitForCardText("Expired")
-            waitGone(hasTestTag(ConversationApprovalSheetTag))
-            text("Build Mac").assertDoesNotExist()
+            assertLostApproval("Expired", UiR.drawable.okou_ic_hourglass)
             server.requireRequest("POST", "/api/chat/actions/$id/decision")
             assertEquals(7, server.requestCount)
         }

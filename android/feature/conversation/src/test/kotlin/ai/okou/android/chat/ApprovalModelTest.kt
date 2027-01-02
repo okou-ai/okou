@@ -80,6 +80,21 @@ private fun ApprovalModel.mount(action: String = id, source: String? = thread) =
 
 private suspend fun ApprovalModel.Card.awaitView() = state.first { it.view != null }
 
+private val lostTargets =
+    mapOf(
+        403 to ApprovalError.Unavailable,
+        404 to ApprovalError.Expired,
+        410 to ApprovalError.Unavailable,
+    )
+
+private fun ApprovalState.assertLost(expected: ApprovalError) {
+    assertEquals(expected, error)
+    assertNull(view)
+    assertNull(duration)
+    assertFalse(canInteract)
+    assertFalse(canCheckStatus)
+}
+
 /** A matching update lands while the old pending response is still in flight. */
 private class PendingThenDenied(private vararg val earlierReads: MockResponse) : Dispatcher() {
     private val reads = AtomicInteger()
@@ -130,6 +145,21 @@ private class PendingThenDenied(private vararg val earlierReads: MockResponse) :
 }
 
 class ApprovalReadTest {
+    @Test
+    fun onlyMissingApprovalsExpireOnFirstRead() = runTest {
+        for ((status, expected) in lostTargets) {
+            withMockApiTransport { server, transport ->
+                server.enqueue("{}".toJsonResponse(status))
+                val owner = model(transport)
+                val card = owner.mount()
+                val copy = owner.mount()
+                card.state.first { it.error != null }.assertLost(expected)
+                copy.current.assertLost(expected)
+                assertEquals(1, server.requestCount)
+            }
+        }
+    }
+
     @Test
     fun firstReadCannotExposeAnInlineDecisionBeforeTheNewerResult() = runTest {
         for (update in listOf(threadUpdate, resolution)) {
@@ -300,7 +330,7 @@ class ApprovalReadTest {
                 assertFalse(replacement.decide(reviewed, allow = true))
 
                 replacement.refresh()
-                replacement.state.first { it.error == ApprovalError.Unavailable }
+                replacement.state.first { it.error == ApprovalError.Expired }
                 replacement.unmount()
                 val fresh = owner.mount().awaitView()
                 assertNull(fresh.error)
@@ -340,7 +370,7 @@ class ApprovalReadTest {
                 "connector.account" to disconnected,
             )) {
             val state = afterConnectorChange(view(type = type), change)
-            assertEquals(type, ApprovalError.Unavailable, state.error)
+            assertEquals(type, ApprovalError.Expired, state.error)
             assertNull(state.view)
         }
     }
@@ -353,7 +383,7 @@ class ApprovalReadTest {
             afterConnectorChange(request, ChatChanges(connectorSlugs = setOf("calendar")))
         assertNotNull(unrelated.pending)
         val revoked = afterConnectorChange(request, ChatChanges(connectorSlugs = setOf("slack")))
-        assertEquals(ApprovalError.Unavailable, revoked.error)
+        assertEquals(ApprovalError.Expired, revoked.error)
     }
 
     @Test
@@ -425,7 +455,7 @@ class ApprovalReadTest {
 
     @Test
     fun denialAndMissingActionsRetireEveryReviewAndQueuedRefreshUntilRevalidated() = runTest {
-        for (status in listOf(403, 404)) {
+        for ((status, expected) in lostTargets) {
             val denied = RequestBarrier()
             val restored = RequestBarrier()
             val dispatcher =
@@ -456,15 +486,13 @@ class ApprovalReadTest {
                     denied.await()
                     repeat(2) { owner.onChatChanges(ChatChanges(resync = true)) }
                 }
-                val lost = copy.state.first { it.error == ApprovalError.Unavailable }
-                assertNull(lost.view)
-                assertNull(lost.duration)
+                copy.state.first { it.error != null }.assertLost(expected)
                 assertFalse(first.decide(old, allow = false))
                 assertEquals(2, server.requestCount)
                 owner.onChatChanges(ChatChanges(resync = true))
                 restored.run {
                     restored.await()
-                    assertEquals(ApprovalError.Unavailable, first.current.error)
+                    first.current.assertLost(expected)
                 }
                 assertEquals("1h", first.awaitView().duration)
                 assertFalse(copy.decide(old, allow = true))
@@ -522,18 +550,19 @@ class ApprovalReadTest {
 
     @Test
     fun sessionFailureClearsDetailsAndReturnsControlToTheWorkspace() = runTest {
-        withMockApiTransport { server, transport ->
-            server.enqueueJson(view())
-            server.enqueue(errorResponse("UNAUTHORIZED", "Sign in", 401))
-            val failures = mutableListOf<ApiFailure>()
-            val card = model(transport, onSessionFailure = { failures.add(it) }).mount()
-            val old = card.awaitView()
-            card.refresh()
-            val lost = card.state.first { it.error != null }
-            assertNull(lost.view)
-            assertFalse(card.decide(old, allow = true))
-            assertEquals(401, (failures.single() as ApiFailure.Http).status)
-            assertEquals(2, server.requestCount)
+        for (deciding in listOf(false, true)) {
+            withMockApiTransport { server, transport ->
+                server.enqueueJson(view())
+                server.enqueue(errorResponse("UNAUTHORIZED", "Sign in", 401))
+                val failures = mutableListOf<ApiFailure>()
+                val card = model(transport, onSessionFailure = { failures.add(it) }).mount()
+                val old = card.awaitView()
+                if (deciding) assertFalse(card.decide(old, allow = false)) else card.refresh()
+                card.state.first { it.error != null }.assertLost(ApprovalError.Unavailable)
+                assertFalse(card.decide(old, allow = true))
+                assertEquals(401, (failures.single() as ApiFailure.Http).status)
+                assertEquals(2, server.requestCount)
+            }
         }
     }
 }
@@ -713,25 +742,27 @@ class ApprovalModelTest {
         }
 
     @Test
-    fun lostDecisionTargetClearsEveryCopyWithoutAStatusRead() = runTest {
-        for ((code, status) in listOf("NOT_FOUND" to 404, "FORBIDDEN" to 403)) {
+    fun lostTargetsDuringDecisionOrStatusCheckClearEveryCopy() = runTest {
+        for ((status, expected) in lostTargets) {
             withMockApiTransport { server, transport ->
-                server.enqueueJson(view())
-                server.enqueue(errorResponse(code, "Gone", status))
-                server.enqueueJson(view())
-                val owner = model(transport)
-                val card = owner.mount()
-                val copy = owner.mount()
-                card.selectDuration(card.awaitView(), "24h")
-                val reviewed = copy.current
-                assertFalse(card.decide(reviewed, allow = false))
-                assertEquals(ApprovalError.Unavailable, copy.current.error)
-                assertNull(card.current.view)
-                assertNull(copy.current.duration)
-                assertFalse(copy.decide(reviewed, allow = false))
-                server.requireRequest("GET", readPath)
-                server.requireRequest("POST", writePath)
-                assertEquals(2, server.requestCount)
+                for (readback in listOf(false, true)) {
+                    server.enqueueJson(view())
+                    if (readback) server.enqueue("{}".toJsonResponse(503))
+                    server.enqueue(errorResponse("UNAVAILABLE", "Unavailable", status))
+                    val owner = model(transport)
+                    val card = owner.mount()
+                    val copy = owner.mount()
+                    card.selectDuration(card.awaitView(), "24h")
+                    val reviewed = copy.current
+                    assertFalse(card.decide(reviewed, allow = false))
+                    card.current.assertLost(expected)
+                    copy.current.assertLost(expected)
+                    assertFalse(copy.decide(reviewed, allow = false))
+                    server.requireRequest("GET", readPath)
+                    server.requireRequest("POST", writePath)
+                    if (readback) server.requireRequest("GET", readPath)
+                }
+                assertEquals(5, server.requestCount)
             }
         }
     }
@@ -1190,19 +1221,21 @@ class ApprovalModelTest {
     @Test
     fun mismatchedDecisionAndReadbackCannotSupplyAReceipt() = runTest {
         withMockApiTransport { server, transport ->
-            server.enqueueJson(
-                view(),
-                view(action = other, status = "denied"),
-                view(source = other, status = "denied"),
-                view(status = "expired"),
-            )
-            val card = model(transport).mount()
-            card.awaitView()
-            assertFalse(card.decide(card.current, allow = false))
-            assertNull(card.current.view)
-            assertEquals(ApprovalError.Unavailable, card.current.error)
-            card.refresh()
-            assertEquals(ChatActionViewStatus.EXPIRED, card.awaitView().view?.status)
+            for (readback in listOf(false, true)) {
+                server.enqueueJson(view())
+                if (readback) server.enqueueJson("{}", view(source = other, status = "expired"))
+                else server.enqueueJson(view(action = other, status = "denied"))
+                server.enqueueJson(view(status = "expired"))
+                val card = model(transport).mount()
+                assertFalse(card.decide(card.awaitView(), allow = false))
+                card.current.assertLost(ApprovalError.Unavailable)
+                card.refresh()
+                val receipt = card.awaitView()
+                assertEquals(ChatActionViewStatus.EXPIRED, receipt.view?.status)
+                assertNull(receipt.error)
+                assertFalse(receipt.canApprove)
+            }
+            assertEquals(7, server.requestCount)
         }
     }
 
