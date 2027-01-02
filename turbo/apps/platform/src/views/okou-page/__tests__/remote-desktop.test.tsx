@@ -4192,6 +4192,70 @@ test.each([true, false])(
   },
 );
 
+test("generic launch failure does not misreport alreadyExists when refreshed catalog includes the name", async () => {
+  const deviceId = crypto.randomUUID();
+  mockDevice(deviceId, false, true);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const requests: unknown[] = [];
+  arrangeDesktop({
+    ids: [],
+    requests,
+    agent: true,
+    async agentReply(request, publish) {
+      if (request.type === "list") {
+        await publish({
+          type: "agents",
+          canInstall: true,
+          agents: ["codex"],
+          sessions: [],
+        });
+        return;
+      }
+      if (request.type === "start" && "name" in request) {
+        await publish({ type: "unavailable" });
+        await publish({
+          type: "agents",
+          canInstall: true,
+          agents: ["codex"],
+          sessions: [
+            {
+              name: String(request.name),
+              agent: "codex",
+              cwd: "/Users/pw/work",
+              state: "ended",
+              resumable: true,
+            },
+          ],
+        });
+      }
+    },
+  });
+  await setupPage({
+    context,
+    path: `/computers?pnl_type=node&pnl_tool=agent&pnl_deviceId=${deviceId}`,
+  });
+  const panel = await screen.findByRole("region", { name: "Build Mac" });
+  click(await findFastControl("button", "New agent session", panel));
+  const dialog = await screen.findByRole("dialog", {
+    name: "New agent session",
+  });
+  await fill(within(dialog).getByLabelText("Working folder"), "/Users/pw/work");
+  await fill(within(dialog).getByLabelText(/^Session name/), "sea-cdx-home");
+  click(await findFastControl("button", "Start session", dialog));
+
+  await within(panel).findByText(
+    "Couldn’t open the agent session. Check the computer, session name and folder.",
+  );
+  expect(
+    within(panel).queryByText(
+      "A session named “sea-cdx-home” already exists on this computer.",
+    ),
+  ).toBeNull();
+  const editButton = await findFastControl("button", "Edit session", panel);
+  expect(editButton).toBeInTheDocument();
+});
+
 test("unavailable agent session Back to Agent sessions returns to list without reconnecting stream", async () => {
   const deviceId = crypto.randomUUID();
   mockDevice(deviceId, false, true);

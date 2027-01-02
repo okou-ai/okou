@@ -93,6 +93,7 @@ const recordFailure$ = command(
     { get, set },
     name: string | null,
     explicitReason?: AgentUnavailableReason,
+    inferExisting = true,
   ) => {
     set(pending$, null);
     if (!name) {
@@ -101,19 +102,10 @@ const recordFailure$ = command(
     }
     const reason =
       explicitReason ??
-      (hasSessionName(get(catalog.view$).sessions, name)
+      (inferExisting && hasSessionName(get(catalog.view$).sessions, name)
         ? "alreadyExists"
         : undefined);
     set(failed$, { name, reason });
-  },
-);
-
-const reconcileFailureReason$ = command(
-  ({ get, set }, sessions: AgentCatalog["sessions"]) => {
-    const failed = get(failed$);
-    if (failed && !failed.reason && hasSessionName(sessions, failed.name)) {
-      set(failed$, { ...failed, reason: "alreadyExists" });
-    }
   },
 );
 
@@ -201,9 +193,7 @@ const receive$ = command(
                 set(opened$, session.name);
                 return;
               }
-              set(recordFailure$, name);
-            } else {
-              set(reconcileFailureReason$, frame.sessions);
+              set(recordFailure$, name, undefined, false);
             }
             const first = get(phase$) === "connecting";
             set(syncDraftAfterCatalog$, frame.agents, first, checking);

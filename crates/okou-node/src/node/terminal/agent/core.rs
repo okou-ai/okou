@@ -5,7 +5,13 @@ use crate::node::process_group::{DropPolicy, ManagedProcessGroup, SessionSetup};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, io, path::PathBuf, process::Stdio, time::Duration};
+use std::{
+    collections::BTreeMap,
+    io,
+    path::{Path, PathBuf},
+    process::Stdio,
+    time::Duration,
+};
 use tokio::{
     io::AsyncWriteExt,
     process::{ChildStdin, ChildStdout},
@@ -59,18 +65,37 @@ impl Core {
         })
         .await??;
         #[derive(Deserialize)]
+        struct RpcError {
+            code: Option<i64>,
+            message: Option<String>,
+        }
+        #[derive(Deserialize)]
         struct Reply<T> {
             id: u64,
             jsonrpc: String,
             result: Option<T>,
+            error: Option<RpcError>,
         }
         let reply: Reply<T> = serde_json::from_str(&line)?;
         if reply.id != self.id || reply.jsonrpc != "2.0" {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        reply
-            .result
-            .ok_or_else(|| io::Error::other(format!("Herdr Core rejected {method}")))
+        reply.result.ok_or_else(|| {
+            let detail =
+                reply
+                    .error
+                    .as_ref()
+                    .and_then(|err| match (err.code, err.message.as_deref()) {
+                        (Some(code), Some(message)) => Some(format!("{message} (code {code})")),
+                        (None, Some(message)) => Some(message.to_owned()),
+                        (Some(code), None) => Some(format!("code {code}")),
+                        (None, None) => None,
+                    });
+            match detail {
+                Some(detail) => io::Error::other(format!("Herdr Core rejected {method}: {detail}")),
+                None => io::Error::other(format!("Herdr Core rejected {method}")),
+            }
+        })
     }
 
     async fn target(&mut self, name: &str) -> io::Result<String> {
@@ -260,6 +285,43 @@ impl Tools {
         Ok(())
     }
 
+    pub(super) async fn ensure_current_core(&self) -> io::Result<()> {
+        #[derive(Deserialize)]
+        struct Status {
+            pid: u32,
+        }
+        let mut core = Core::connect(self)?;
+        let status: Status = core.call("server.status", json!({})).await?;
+        drop(core);
+        let expected = self.dir.join("herdr-core");
+        let Some(running) = process_executable(status.pid) else {
+            return Ok(());
+        };
+        if !core_executable_needs_restart(&running, &expected) {
+            return Ok(());
+        }
+        tracing::info!(
+            pid = status.pid,
+            running = %running.display(),
+            expected = %expected.display(),
+            "Restarting herdr-core daemon running from replaced executable"
+        );
+        let mut cmd = self.core();
+        cmd.args(["server", "restart"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let mut group =
+            ManagedProcessGroup::spawn(cmd, SessionSetup::NewSession, DropPolicy::KillGroup)?;
+        let exit = timeout(Duration::from_secs(20), group.wait()).await??;
+        if !exit.success() {
+            return Err(io::Error::other(format!(
+                "herdr-core server restart exited with {exit}"
+            )));
+        }
+        Ok(())
+    }
+
     pub(super) async fn launch(
         &self,
         name: &str,
@@ -272,31 +334,22 @@ impl Tools {
         let history = core.history(self).await?;
         let mut launches = history.value.unwrap_or_default();
         let resume = new.is_none();
-        if let Some((agent, cwd)) = new {
+        let launch = if let Some((agent, cwd)) = new {
             if launches.contains_key(name) {
                 return Err(io::ErrorKind::AlreadyExists.into());
             }
-            launches.insert(
-                name.to_owned(),
-                Launch {
-                    agent,
-                    cwd,
-                    native_id: (agent == Agent::Claude).then(Uuid::new_v4),
-                },
-            );
-        }
-        let launch = launches.get(name).ok_or(io::ErrorKind::NotFound)?;
+            Launch {
+                agent,
+                cwd,
+                native_id: (agent == Agent::Claude).then(Uuid::new_v4),
+            }
+        } else {
+            launches.remove(name).ok_or(io::ErrorKind::NotFound)?
+        };
         let argv = launch.argv(self, resume)?;
-        // Reserve the name across Desktop and standalone hosts before starting
-        // the PTY. Core also rejects a launch when this name is already live.
-        if !resume || history.version == 0 {
-            core.call::<Value>(
-                "doc.set",
-                json!({"name":HISTORY,"version":history.version,"value":launches}),
-            )
-            .await?;
-        }
-        let started: Terminal = core
+        // Start the PTY before recording history so a failed launch never
+        // leaves an ended ghost entry squatting the requested session name.
+        let started: Terminal = match core
             .call(
                 "terminal.run",
                 json!({
@@ -305,7 +358,30 @@ impl Tools {
                     "labels":{"okou":name, "agent":launch.agent}
                 }),
             )
+            .await
+        {
+            Ok(started) => started,
+            Err(err) => {
+                if !resume && core.target(name).await.is_ok() {
+                    return Err(io::ErrorKind::AlreadyExists.into());
+                }
+                return Err(err);
+            }
+        };
+        if !resume || history.version == 0 {
+            let (version, mut updated) = if history.version == 0 {
+                (0, launches)
+            } else {
+                let latest = core.history(self).await?;
+                (latest.version, latest.value.unwrap_or_default())
+            };
+            updated.insert(name.to_owned(), launch);
+            core.call::<Value>(
+                "doc.set",
+                json!({"name":HISTORY,"version":version,"value":updated}),
+            )
             .await?;
+        }
         Ok(started.address)
     }
 
@@ -374,4 +450,156 @@ fn previous_launches(root: PathBuf, core: &str) -> io::Result<BTreeMap<String, L
         }
     }
     Ok(result)
+}
+
+#[cfg(target_os = "linux")]
+fn process_executable(pid: u32) -> Option<PathBuf> {
+    std::fs::read_link(format!("/proc/{pid}/exe")).ok()
+}
+
+#[cfg(target_os = "macos")]
+fn process_executable(pid: u32) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStringExt;
+    let pid = libc::c_int::try_from(pid).ok()?;
+    let size = usize::try_from(libc::PROC_PIDPATHINFO_MAXSIZE).ok()?;
+    let mut buf = vec![0u8; size];
+    let capacity = u32::try_from(buf.len()).ok()?;
+    // SAFETY: `buf` is a writable buffer of `capacity` bytes for Darwin's `proc_pidpath`.
+    let len = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr().cast::<libc::c_void>(), capacity) };
+    let len = usize::try_from(len).ok().filter(|&n| n > 0)?;
+    buf.truncate(len);
+    Some(PathBuf::from(std::ffi::OsString::from_vec(buf)))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn process_executable(_pid: u32) -> Option<PathBuf> {
+    None
+}
+
+fn is_okou_bundled_core(path: &Path) -> bool {
+    let parts: Vec<_> = path.iter().filter_map(|p| p.to_str()).collect();
+    parts.ends_with(&["Okou Node.app", "Contents", "Helpers", "herdr-core"])
+        || parts.ends_with(&["Okou.app", "Contents", "Helpers", "herdr-core"])
+        || parts.ends_with(&["okou", "agent-tools", "herdr-core"])
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let (Ok(ma), Ok(mb)) = (std::fs::metadata(a), std::fs::metadata(b)) else {
+        return false;
+    };
+    ma.dev() == mb.dev() && ma.ino() == mb.ino()
+}
+
+fn core_executable_needs_restart(running: &Path, expected: &Path) -> bool {
+    if same_file(running, expected) {
+        return false;
+    }
+    if !running.exists() {
+        return true;
+    }
+    is_okou_bundled_core(running) && is_okou_bundled_core(expected)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn core_executable_needs_restart_detects_deleted_and_replaced_bundles() {
+        let temp = tempfile::tempdir().unwrap();
+        let active = temp
+            .path()
+            .join("Okou Node.app/Contents/Helpers/herdr-core");
+        fs::create_dir_all(active.parent().unwrap()).unwrap();
+        fs::write(&active, "new").unwrap();
+
+        assert!(!core_executable_needs_restart(&active, &active));
+
+        let deleted = temp
+            .path()
+            .join(".tmpwfk5o8/Okou Node.app/Contents/Helpers/herdr-core");
+        assert!(core_executable_needs_restart(&deleted, &active));
+
+        let trashed = temp
+            .path()
+            .join(".Trash/Okou.app/Contents/Helpers/herdr-core");
+        fs::create_dir_all(trashed.parent().unwrap()).unwrap();
+        fs::write(&trashed, "old").unwrap();
+        assert!(core_executable_needs_restart(&trashed, &active));
+
+        let homebrew = temp.path().join("homebrew/bin/herdr-core");
+        fs::create_dir_all(homebrew.parent().unwrap()).unwrap();
+        fs::write(&homebrew, "external").unwrap();
+        assert!(!core_executable_needs_restart(&homebrew, &active));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn ensure_current_core_restarts_daemon_running_from_unlinked_binary() {
+        use crate::node::shell::ShellEnv;
+        use std::{os::unix::fs::PermissionsExt, sync::Arc};
+
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+
+        let sleep_copy = dir.join("stale-core");
+        fs::copy("/bin/sleep", &sleep_copy).unwrap();
+        let mut stale_child = std::process::Command::new(&sleep_copy)
+            .arg("30")
+            .spawn()
+            .unwrap();
+        fs::remove_file(&sleep_copy).unwrap();
+
+        let restart_log = dir.join("restarted");
+        let pid_file = dir.join("pid");
+        let script = dir.join("herdr-core");
+        fs::write(
+            &script,
+            r#"#!/bin/sh
+case "$1" in
+    server)
+        if [ "$2" = "restart" ]; then
+            echo restarted > "$HOME/restarted"
+            exit 0
+        fi
+        exit 1
+        ;;
+    connect)
+        while IFS= read -r request; do
+            printf '{"jsonrpc":"2.0","id":1,"result":{"pid":%s}}\n' "$(/bin/cat "$HOME/pid")"
+        done
+        ;;
+    *) exit 1 ;;
+esac
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+
+        let tools = Tools {
+            dir: dir.to_owned(),
+            shell: Arc::new(ShellEnv {
+                program: "/bin/sh".into(),
+                vars: Some(std::collections::HashMap::from([
+                    ("HOME".into(), dir.display().to_string()),
+                    ("PATH".into(), dir.display().to_string()),
+                ])),
+            }),
+        };
+
+        // Running from a live external binary (our test binary) should not restart.
+        fs::write(&pid_file, std::process::id().to_string()).unwrap();
+        tools.ensure_current_core().await.unwrap();
+        assert!(!restart_log.exists());
+
+        // Running from an unlinked binary must trigger `herdr-core server restart`.
+        fs::write(&pid_file, stale_child.id().to_string()).unwrap();
+        let result = tools.ensure_current_core().await;
+        let _ = stale_child.kill();
+        let _ = stale_child.wait();
+        result.unwrap();
+        assert!(restart_log.exists());
+    }
 }

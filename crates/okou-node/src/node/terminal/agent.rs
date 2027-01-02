@@ -901,6 +901,99 @@ esac
     }
 
     #[tokio::test]
+    async fn failed_terminal_run_does_not_record_history_or_claim_already_exists() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let tools = install_tools(dir);
+        executable(&dir.join("codex"), "#!/bin/sh\nexit 0\n");
+        let project = dir.join("work");
+        fs::create_dir(&project).unwrap();
+        executable(
+            &dir.join("herdr-core"),
+            r#"#!/bin/sh
+case "$1" in
+    connect) ;;
+    *) exit 1 ;;
+esac
+id=0
+while IFS= read -r request; do
+    id=$((id + 1))
+    case "$request" in
+        *'"method":"doc.get"'*)
+            printf '{"jsonrpc":"2.0","id":%s,"result":{"version":1,"value":%s}}\n' "$id" "$(/bin/cat "$HOME/history")"
+            ;;
+        *'"method":"doc.set"'*)
+            echo written > "$HOME/doc-set-called"
+            printf '{"jsonrpc":"2.0","id":%s,"result":{"version":2}}\n' "$id"
+            ;;
+        *'"method":"terminal.list"'*)
+            printf '{"jsonrpc":"2.0","id":%s,"result":{"terminals":%s}}\n' "$id" "$(/bin/cat "$HOME/rows")"
+            ;;
+        *'"method":"terminal.run"'*)
+            printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":"holder binary missing"}}\n' "$id"
+            ;;
+        *'"method":"terminal.get"'*)
+            if [ -f "$HOME/get" ]; then
+                printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$(/bin/cat "$HOME/get")"
+            else
+                printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32004,"message":"not found"}}\n' "$id"
+            fi
+            ;;
+        *) exit 1 ;;
+    esac
+done
+"#,
+        );
+        let err = tools
+            .launch("fresh", Some((Agent::Codex, project.clone())))
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::Other);
+        assert!(err.to_string().contains("holder binary missing"), "{err}");
+        assert!(!dir.join("doc-set-called").exists());
+
+        let directories = crate::directories::DirectoryBrowser::new(dir.to_owned());
+        let agents = Events::default();
+        let (mut client, server) = tokio::io::duplex(65536);
+        let verify = async {
+            write_json(
+                &mut client,
+                &json!({"type":"start","agent":"codex","name":"fresh","cwd":"~/work"}),
+            )
+            .await
+            .unwrap();
+            let failed: Value = read_json(&mut client).await.unwrap();
+            assert_eq!(failed, json!({"type":"unavailable"}));
+            let catalog: Value = read_json(&mut client).await.unwrap();
+            assert_eq!(catalog["type"], "agents");
+            assert_eq!(catalog["sessions"], json!([]));
+            assert!(!dir.join("doc-set-called").exists());
+
+            // When terminal.run fails because a live terminal already holds the name,
+            // report alreadyExists without mutating history.
+            fs::write(dir.join("get"), live("taken", "t1", "idle").to_string()).unwrap();
+            write_json(
+                &mut client,
+                &json!({"type":"start","agent":"codex","name":"taken","cwd":"~/work"}),
+            )
+            .await
+            .unwrap();
+            let duplicate: Value = read_json(&mut client).await.unwrap();
+            assert_eq!(
+                duplicate,
+                json!({"type":"unavailable","reason":"alreadyExists"})
+            );
+            let catalog: Value = read_json(&mut client).await.unwrap();
+            assert_eq!(catalog["type"], "agents");
+            assert!(!dir.join("doc-set-called").exists());
+        };
+        tokio::select! {
+            result = serve_tools(server, &tools, &directories, &agents) => panic!("stream exited: {result:?}"),
+            result = timeout(Duration::from_secs(5), verify) => result.unwrap(),
+        }
+    }
+
+    #[tokio::test]
     async fn large_catalog_keeps_history_and_the_live_session_in_order() {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
