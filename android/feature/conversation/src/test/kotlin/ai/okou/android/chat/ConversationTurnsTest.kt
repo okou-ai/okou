@@ -140,11 +140,39 @@ class ConversationTurnsTest {
         val retried = display(ConversationLocalMessageDisposition.Pending, setOf(queued.id))
         assertFalse(retried.messages[2].message.rejected)
         assertTrue(retried.queue.isEmpty())
-        assertTrue(retried.waitingToStart)
+        assertEquals(1, retried.queuedPosition)
         val revoked = display(ConversationLocalMessageDisposition.Revoked, setOf(queued.id))
         assertEquals(listOf("event-1", "event-2", "event-5"), revoked.ids())
         assertTrue(revoked.queue.isEmpty())
+        assertEquals(0, revoked.queuedPosition)
         assertTrue(rejected.messages[2].message.rejected)
+    }
+
+    @Test
+    fun automationOnlyQueuePlacesActivityWithoutSearchingTheTranscriptAgain() {
+        val task = row(4, "input.automation", promptPayload("Task"), run = null)
+        val transcript = projectEvents(prompt(1), row(2), done(3), task)
+        val saved = transcript.savedConversation
+        val waiting = ConversationActivityRow(R.string.conversation_run_queued, true, null)
+        assertEquals(waiting, saved.timeline.first())
+        assertEquals("event-2", saved.timeline[1].key)
+        val hidden = saved.withChanges(emptyList(), emptyList(), setOf(task.id))
+        assertTrue(hidden.queue.isEmpty())
+        var reads = 0
+        val messages =
+            object : AbstractList<ConversationMessage>() {
+                override val size = hidden.messages.size
+
+                override fun get(index: Int): ConversationMessage {
+                    reads++
+                    return hidden.messages[index]
+                }
+            }
+        val timeline =
+            conversationTimeline(messages, null, hidden.queuedPosition, hidden.completion)
+        assertEquals(waiting, timeline.first())
+        assertEquals(0, reads)
+        assertEquals(saved.timeline, timeline)
     }
 
     @Test
@@ -161,17 +189,8 @@ class ConversationTurnsTest {
         val turns =
             conversationTurns(listOf(assistantMsg("reply", "Answer"), steer, end), emptySet())
         val terminated = setOf(HISTORY_RUN)
-        val settled =
-            conversationTimeline(turns.messages, null, null, false, turns.completion, null)
-        val queued =
-            conversationTimeline(
-                turns.messages,
-                R.string.conversation_run_queued,
-                null,
-                false,
-                null,
-                null,
-            )
+        val settled = conversationTimeline(turns.messages, null, null, turns.completion)
+        val queued = conversationTimeline(turns.messages, null, 0, turns.completion)
         fun anchors(timeline: ConversationTimeline) =
             timeline.filter { timeline.usageRunId(it, terminated) != null }.map { it.key }
 
@@ -224,7 +243,7 @@ class ConversationTurnsTest {
         assertEquals("live", before.messages.last().key)
         assertEquals(listOf("live", "stream", "local"), display.messages.takeLast(3).map { it.key })
         assertEquals("reply-0", display.messages[1].key)
-        assertTrue(display.waitingToStart)
+        assertEquals(0, display.queuedPosition)
         assertEquals(0, earlierReads)
     }
 

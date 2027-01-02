@@ -81,7 +81,8 @@ data class ConversationContent(
     val messages: List<ConversationMessage>,
     val queue: List<ConversationMessage>,
     val completion: ConversationCompletion?,
-    val waitingToStart: Boolean,
+    /** Position from the newest row. A waiting automation without a prompt sits at the end. */
+    val queuedPosition: Int?,
 )
 
 private fun ConversationTurns.content(followupKey: String?) =
@@ -89,7 +90,7 @@ private fun ConversationTurns.content(followupKey: String?) =
         messages,
         emptyList(),
         completion?.copy(followupKey = followupKey),
-        waitingToStart = false,
+        queuedPosition = null,
     )
 
 /** A stable, delivered input fixes the previous turn's duration even when later inputs change. */
@@ -105,14 +106,14 @@ internal class SavedConversation(private val transcript: HistoryTranscript) {
             emptyList(),
             emptySet(),
         )
+    val summarizeRun =
+        transcript.activeRunId.takeIf { transcript.execution == HistoryExecution.Running }
     val timeline =
         conversationTimeline(
             content.messages,
-            activity = null,
-            activeMessage = null,
-            replying = false,
-            completion = content.completion,
-            summarizeRun = null,
+            summarizeRun,
+            content.queuedPosition,
+            content.completion,
         )
 
     private val localStart: TurnStart
@@ -271,7 +272,14 @@ private fun groupConversation(
                     }
             }
             ?.copy(followupKey = transcript?.followupKey?.takeIf { local.isEmpty() }),
-        automationWaiting || promptWaiting,
+        // Unclaimed prompts are always in the regrouped tail. Its reverse indices stay valid
+        // when earlier rows are attached, including after a rejection or revocation.
+        if (automationWaiting || promptWaiting)
+            turns.messages
+                .asReversed()
+                .indexOfFirst { it.message.isUnclaimedPrompt() }
+                .coerceAtLeast(0)
+        else null,
     )
 }
 

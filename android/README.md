@@ -248,13 +248,14 @@ history dispatcher prepares display turns for each confirmed revision,
 including live runs and queued inputs. Local previews and new output blocks
 reuse earlier rows up to a delivered prompt that starts a run. An earlier
 unclaimed prompt or retained partial reply can extend the range to regroup.
-Later text updates overlay the same rows. The timeline reads them in reverse
-with an activity or completion row. Visible action rows identify the runs
-eligible for usage lookup. A revisit can display retained rows before Room
-or network work. If a background sync changed the history, the reader reloads the
-committed rows. When opening a chat during its warm write, the reader also
-checks for the commit alongside the foreground request, so an offline
-refresh can still show the new rows.
+Later text updates overlay the same rows. Grouping locates the queue status
+from the newest message, so adding earlier rows leaves its position intact.
+The timeline reads the rows in reverse with an activity or completion row.
+Visible action rows identify the runs eligible for usage lookup. A revisit can
+display retained rows before Room or network work. If a background sync
+changed the history, the reader reloads the committed rows. When opening a
+chat during its warm write, the reader also checks for the commit alongside
+the foreground request, so an offline refresh can still show the new rows.
 Each request uses the cursor of its own checkpoint. Cached display alone
 never marks the conversation read.
 Room stores thread authorization, event format, paired cursor and confirmation

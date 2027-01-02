@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 
@@ -41,18 +40,21 @@ internal fun List<ConversationTimelineRow>.structuralTimeline(): List<Conversati
     (this as? ConversationTimeline)?.base ?: this
 
 @Composable
-fun rememberConversationTimeline(
-    content: List<ConversationMessage>,
-    @StringRes activity: Int?,
-    activeMessage: ConversationMessage?,
-    replying: Boolean,
-    completion: ConversationCompletion?,
+internal fun rememberConversationTimeline(
+    presentation: ConversationContent?,
     summarizeRun: String?,
-): List<ConversationTimelineRow> {
+    saved: SavedConversation?,
+): ConversationTimeline {
+    val content = presentation?.messages.orEmpty()
+    // Hiding an automation changes the queue alone. A confirmed stop can change the run.
+    if (saved != null && content === saved.content.messages && summarizeRun == saved.summarizeRun)
+        return saved.timeline
     val rows = content.structuralMessages()
+    val queuedPosition = presentation?.queuedPosition
+    val completion = presentation?.completion
     val layout =
-        remember(rows, activity, activeMessage?.key, replying, completion, summarizeRun) {
-            conversationTimeline(rows, activity, activeMessage, replying, completion, summarizeRun)
+        remember(rows, summarizeRun, queuedPosition, completion) {
+            conversationTimeline(rows, summarizeRun, queuedPosition, completion)
         }
     if (content !is StreamingRows) return layout
     return remember(layout, content) { layout.withText(content) }
