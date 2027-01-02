@@ -89,6 +89,27 @@ function findDevicePresenceTarget(
   })?.presence;
 }
 
+function createPresenceSettleDeadline(waitMs: number | undefined) {
+  const overdue$ = state(false);
+  const wait$ = command(
+    async ({ set }, ms: number, signal: AbortSignal): Promise<void> => {
+      set(overdue$, false);
+      await delay(ms, { signal });
+      signal.throwIfAborted();
+      set(overdue$, true);
+    },
+  );
+  const start$ = command(({ set }, signal: AbortSignal) => {
+    if (waitMs !== undefined) {
+      detach(set(wait$, waitMs, signal), Reason.Daemon, "presence settle wait");
+    }
+  });
+  const reset$ = command(({ set }) => {
+    set(overdue$, false);
+  });
+  return { overdue$, start$, reset$ };
+}
+
 /**
  * Independent Ably Presence pool owned by one device list surface (e.g. the
  * Device sidebar, Computers page, or Computers panel). Subscribes only while
@@ -102,16 +123,7 @@ export function createDevicePresenceScope(options?: {
     new Map(),
   );
   const suspended$ = state(false);
-  const overdue$ = state(false);
-
-  const waitForSettle$ = command(
-    async ({ set }, waitMs: number, signal: AbortSignal): Promise<void> => {
-      set(overdue$, false);
-      await delay(waitMs, { signal });
-      signal.throwIfAborted();
-      set(overdue$, true);
-    },
-  );
+  const deadline = createPresenceSettleDeadline(options?.settleTimeoutMs);
 
   const syncWatchers$ = command(
     (
@@ -189,7 +201,7 @@ export function createDevicePresenceScope(options?: {
 
   const clear$ = command(({ get, set }) => {
     set(suspended$, false);
-    set(overdue$, false);
+    set(deadline.reset$);
     set(snapshot$, new Map());
     for (const watcher of get(watchers$).values()) {
       set(watcher.cleanup$);
@@ -202,13 +214,7 @@ export function createDevicePresenceScope(options?: {
       return;
     }
     set(suspended$, document.hidden);
-    if (options?.settleTimeoutMs !== undefined) {
-      detach(
-        set(waitForSettle$, options.settleTimeoutMs, signal),
-        Reason.Daemon,
-        "presence settle wait",
-      );
-    }
+    set(deadline.start$, signal);
     signal.addEventListener(
       "abort",
       () => {
@@ -236,7 +242,7 @@ export function createDevicePresenceScope(options?: {
 
   /** Every listed device has a first answer, so a row does not change state on arrival. */
   const settled$ = computed((get) => {
-    if (get(overdue$)) {
+    if (get(deadline.overdue$)) {
       return true;
     }
     const watchers = get(watchers$);
