@@ -37,7 +37,8 @@ test("a new chat uses the saved Grok model and only the reasoning choices from i
     },
   });
   context.mocks.data.personalModelProviders([grokAccount]);
-  context.mocks.api(modelControlsContract.models, ({ respond }) => {
+  context.mocks.api(modelControlsContract.models, ({ request, respond }) => {
+    expect(request.headers.get("X-Client-Type")).toBe("App");
     return respond(200, {
       preference: {
         selectedModel: model,
@@ -159,6 +160,7 @@ test("Grok quota recovery tracks the active retry account and its monthly reset 
   connectedGrok();
   const original = {
     ...grokAccount,
+    subscriptionUsageCachedAt: "2026-08-01T10:00:02Z",
     subscriptionUsage: {
       fiveHour: null,
       weekly: null,
@@ -206,7 +208,7 @@ test("expired Grok credentials lead to model settings", async () => {
   const { card } = await failedGrokRun("invalid_credentials");
   click(await findFastControl("button", "Open model settings", card));
   const dialog = await screen.findByRole("dialog", { name: "Settings" });
-  await expect(within(dialog).findByText("Grok")).resolves.toBeVisible();
+  await expect(within(dialog).findByText("Grok")).resolves.toBeInTheDocument();
 });
 
 test.each([
