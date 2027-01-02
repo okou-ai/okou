@@ -7,6 +7,7 @@ import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
 import ai.okou.android.remotedevices.RemoteDeviceItem
 import ai.okou.android.remotedevices.RemoteDeviceReadFailure
 import ai.okou.android.remotedevices.SavedComputer
+import ai.okou.android.remotedevices.rememberComputersCatalogSections
 import ai.okou.android.runWithManualClock
 import ai.okou.android.state.*
 import androidx.compose.foundation.layout.*
@@ -94,7 +95,7 @@ internal abstract class WorkspaceSearchScreenTestFixture : ActivityComposeFixtur
         remote: () -> WorkspaceSearchResults? = { null },
         workflowResults: () -> SearchRead<SearchWorkflowHit>? = { null },
         connectorResults: SearchRead<SearchConnectorHit>? = null,
-        computerResults: () -> SearchRead<SearchComputerHit>? = { null },
+        computerResults: @Composable () -> SearchRead<SearchComputerHit>? = { null },
         recentlyOpened: () -> List<String> = { emptyList() },
         restoreResultFocus: () -> Boolean = { true },
         onOpenMessage: (SearchMessageHit) -> Unit = {},
@@ -228,19 +229,23 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
                 savedComputers = listOf(ten, SavedComputer("other", "Office"), two, top),
                 directoryRefreshing = true,
             )
-        var results by mutableStateOf(state.searchCatalog("lab"))
-        assertEquals(
-            ready(
-                listOf(SearchComputerHit(top), SearchComputerHit(two), SearchComputerHit(ten)),
-                refresh = SearchRefresh.Reading,
-            ),
-            results,
-        )
-        assertEquals(SearchRead.Loading, state.searchCatalog("Missing"))
+        var directory by mutableStateOf(state)
+        val search = ChatSearchState("lab")
+        lateinit var results: SearchRead<SearchComputerHit>
         var opened: String? = null
         setSearchContent(
-            ChatSearchState("lab"),
-            computerResults = { results },
+            search,
+            computerResults = {
+                val sections =
+                    rememberComputersCatalogSections(
+                        directory,
+                        ComputersDirectoryScope.All,
+                        search.keyword,
+                    )
+                val current = directory.searchCatalog(sections)
+                SideEffect { results = current }
+                current
+            },
             onOpenComputer = { opened = it.id },
             width = { 320.dp },
             fontScale = { 1.5f },
@@ -250,13 +255,22 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
                 text(it.displayName, useUnmergedTree = true).displayedBounds().top
             }
         val positions = titlePositions()
+        compose.runOnIdle {
+            assertEquals(
+                ready(
+                    listOf(SearchComputerHit(top), SearchComputerHit(two), SearchComputerHit(ten)),
+                    refresh = SearchRefresh.Reading,
+                ),
+                results,
+            )
+        }
         clickableText(top.displayName).assertDoesNotExist()
         clickableText(two.displayName).assertDoesNotExist()
         assertSearchCount("Computers", null)
         val finished = state.copy(directoryRefreshing = false)
         compose.runOnIdle {
             val live = state.savedComputers.map { RemoteDeviceItem(it.id, it.displayName) }
-            results = finished.copy(devices = live).searchCatalog("lab")
+            directory = finished.copy(devices = live)
         }
         assertSearchCount("Computers", 3)
         assertEquals(positions, titlePositions())
@@ -265,16 +279,19 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
             .assertTextContains("No connection", substring = true)
             .performClick()
         assertEquals(two.id, opened)
-        assertEquals(
-            ready<SearchComputerHit>(),
-            finished.copy(devices = emptyList()).searchCatalog("lab"),
-        )
-        assertEquals(
-            SearchRead.AccessLost,
-            finished
-                .copy(directoryFailure = RemoteDeviceReadFailure.Unavailable)
-                .searchCatalog("lab"),
-        )
+        compose.runOnIdle { directory = finished.copy(devices = emptyList()) }
+        text(two.displayName).assertDoesNotExist()
+        assertSearchCount("Computers", null)
+        compose.runOnIdle {
+            assertEquals(ready<SearchComputerHit>(), results)
+            directory = finished.copy(directoryFailure = RemoteDeviceReadFailure.Unavailable)
+        }
+        compose.runOnIdle {
+            assertEquals(SearchRead.AccessLost, results)
+            directory = state
+            search.restoreQuery("Missing")
+        }
+        compose.runOnIdle { assertEquals(SearchRead.Loading, results) }
     }
 
     @Test

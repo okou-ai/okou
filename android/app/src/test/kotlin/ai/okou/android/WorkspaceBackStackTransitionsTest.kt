@@ -41,15 +41,15 @@ internal class WorkspaceBackStackTransitionsTest {
 
     @Test
     fun computerSearchCatalogReportsLoadingFailedAndAccessLost() {
-        val actual = RemoteDeviceDirectoryUiState(directoryRefreshing = true).searchCatalog("mac")
+        val actual = RemoteDeviceDirectoryUiState(directoryRefreshing = true).searchCatalog(null)
         assertEquals(SearchRead.Loading, actual)
         val actualValue =
             RemoteDeviceDirectoryUiState(directoryFailure = RemoteDeviceReadFailure.Transient)
-                .searchCatalog("mac")
+                .searchCatalog(null)
         assertEquals(SearchRead.Failed, actualValue)
         val observed =
             RemoteDeviceDirectoryUiState(directoryFailure = RemoteDeviceReadFailure.Unavailable)
-                .searchCatalog("mac")
+                .searchCatalog(null)
         assertEquals(SearchRead.AccessLost, observed)
     }
 }
