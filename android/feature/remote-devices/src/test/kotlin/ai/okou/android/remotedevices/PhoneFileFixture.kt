@@ -12,9 +12,14 @@ import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.DocumentsProvider
+import android.system.Os
+import android.system.OsConstants
+import android.system.StructStat
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import java.io.File
+import java.io.FileDescriptor
 import java.io.FileNotFoundException
+import java.io.FileOutputStream
 import java.nio.file.Files
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -31,7 +36,10 @@ import org.junit.Assert.*
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowContentResolver
+import org.robolectric.shadows.ShadowParcelFileDescriptor
+import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 @Implements(ContentResolver::class)
 class CountingDocumentResolver : ShadowContentResolver() {
@@ -48,6 +56,45 @@ class CountingDocumentResolver : ShadowContentResolver() {
     override fun releasePersistableUriPermission(uri: Uri, modeFlags: Int) {
         super.releasePersistableUriPermission(uri, modeFlags)
         afterRelease?.invoke(uri, modeFlags)
+    }
+}
+
+@Implements(Os::class)
+class ControlledFstatOs {
+    companion object {
+        var nextStat: (() -> StructStat)? = null
+
+        @JvmStatic
+        @Implementation
+        fun fstat(fd: FileDescriptor): StructStat =
+            nextStat?.invoke()
+                ?: Shadow.directlyOn(
+                    Os::class.java,
+                    "fstat",
+                    ClassParameter.from(FileDescriptor::class.java, fd),
+                )
+
+        @JvmStatic
+        @Implementation
+        fun ftruncate(fd: FileDescriptor, length: Long) {
+            FileOutputStream(fd).channel.truncate(length)
+        }
+
+        @JvmStatic
+        @Implementation
+        fun lseek(fd: FileDescriptor, offset: Long, whence: Int): Long {
+            require(whence == OsConstants.SEEK_SET)
+            return FileOutputStream(fd).channel.position(offset).position()
+        }
+    }
+}
+
+@Implements(ParcelFileDescriptor::class)
+class DetachableParcelFileDescriptor : ShadowParcelFileDescriptor() {
+    @Implementation
+    fun detachFd(): Int {
+        close()
+        return 0
     }
 }
 

@@ -84,19 +84,21 @@ private fun fileMimeType(name: String): String {
     return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
 }
 
-/** Match Rust FileVersion::token() (SHA-256 over 7 little-endian 64-bit stat fields). */
+/**
+ * Opaque Android SAF file version token (SHA-256 over 5 little-endian 64-bit stat fields: dev, ino,
+ * size, mtime sec/nsec). Omits st_ctim because Android MediaProvider updates inode quota and xattr
+ * metadata asynchronously on reads after a write.
+ */
 internal fun fileVersionToken(stat: StructStat): String? {
     if (!OsConstants.S_ISREG(stat.st_mode)) return null
     val bytes =
-        ByteBuffer.allocate(56)
+        ByteBuffer.allocate(40)
             .order(ByteOrder.LITTLE_ENDIAN)
             .putLong(stat.st_dev)
             .putLong(stat.st_ino)
             .putLong(stat.st_size)
             .putLong(stat.st_mtim.tv_sec)
             .putLong(stat.st_mtim.tv_nsec)
-            .putLong(stat.st_ctim.tv_sec)
-            .putLong(stat.st_ctim.tv_nsec)
             .array()
     val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
     val hex = StringBuilder(digest.size * 2)

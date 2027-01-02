@@ -62,43 +62,45 @@ internal class PhoneFileRulesTest {
     }
 
     @Test
-    fun fileVersionTokenMatchesRustSha256Layout() {
-        val regular =
+    fun fileVersionTokenIgnoresCtimeAndDetectsIdentitySizeOrMtimeChanges() {
+        fun stat(
+            dev: Long = 1L,
+            ino: Long = 2L,
+            mode: Int = OsConstants.S_IFREG or 0b110100100,
+            size: Long = 5L,
+            mtimeSec: Long = 1725000000L,
+            mtimeNsec: Long = 123456789L,
+            ctimeSec: Long = 1725000001L,
+            ctimeNsec: Long = 987654321L,
+        ) =
             StructStat(
-                1L, // st_dev
-                2L, // st_ino
-                OsConstants.S_IFREG or 0b110100100, // st_mode
-                1L, // st_nlink
-                0, // st_uid
-                0, // st_gid
-                0L, // st_rdev
-                5L, // st_size
-                StructTimespec(0L, 0L),
-                StructTimespec(1725000000L, 123456789L),
-                StructTimespec(1725000001L, 987654321L),
-                4096L,
-                8L,
-            )
-        assertEquals(
-            "d5f088f9d770e632987649f7e284dfbf168d69e929402f26daec692e12a940f3",
-            fileVersionToken(regular),
-        )
-        val directory =
-            StructStat(
+                dev,
+                ino,
+                mode,
                 1L,
-                2L,
-                OsConstants.S_IFDIR or 0b111101101,
-                2L,
                 0,
                 0,
                 0L,
-                0L,
+                size,
                 StructTimespec(0L, 0L),
-                StructTimespec(1725000000L, 0L),
-                StructTimespec(1725000000L, 0L),
+                StructTimespec(mtimeSec, mtimeNsec),
+                StructTimespec(ctimeSec, ctimeNsec),
                 4096L,
                 8L,
             )
-        assertNull(fileVersionToken(directory))
+
+        val baseline = fileVersionToken(stat())
+        assertEquals(
+            "6f03105cf24847950fcc8ef5c3299fdf4468a25054e7eb302c355804718bb631",
+            baseline,
+        )
+        assertEquals(baseline, fileVersionToken(stat(ctimeSec = 1725000099L, ctimeNsec = 1L)))
+        assertEquals(baseline, fileVersionToken(stat(ctimeSec = 0L, ctimeNsec = 0L)))
+        assertNotEquals(baseline, fileVersionToken(stat(dev = 9L)))
+        assertNotEquals(baseline, fileVersionToken(stat(ino = 9L)))
+        assertNotEquals(baseline, fileVersionToken(stat(size = 6L)))
+        assertNotEquals(baseline, fileVersionToken(stat(mtimeSec = 1725000002L)))
+        assertNotEquals(baseline, fileVersionToken(stat(mtimeNsec = 123456790L)))
+        assertNull(fileVersionToken(stat(mode = OsConstants.S_IFDIR or 0b111101101, size = 0L)))
     }
 }

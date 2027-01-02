@@ -20,7 +20,7 @@ use okou_node::node::{
     embedded::{Files, Handlers},
     files::{
         self, Backend, ByteRange, Conflict, DirectoryPages, DirectoryResult, Entry, Error,
-        ListingKey, Mutation, Page, Reader, WriteMode, Writer, local::FileVersion,
+        ListingKey, Mutation, Page, Reader, WriteMode, Writer,
     },
     fs_search::provider::ProviderIndex,
     http::{self, Request, Response, ResponseBody},
@@ -438,11 +438,7 @@ impl<T: Operation> Backend for Saf<T> {
         Ok(Document {
             operation: self,
             length: opened.length,
-            version: opened
-                .body
-                .map(serde_json::from_value)
-                .transpose()
-                .map_err(|_| unavailable())?,
+            version: opened.version,
         })
     }
 
@@ -482,7 +478,7 @@ impl<T: Operation> Writer for Saf<T> {
 struct Document<T> {
     operation: Saf<T>,
     length: Option<u64>,
-    version: Option<FileVersion>,
+    version: Option<String>,
 }
 
 impl<T: Operation> Reader for Document<T> {
@@ -491,7 +487,7 @@ impl<T: Operation> Reader for Document<T> {
     }
 
     fn version(&self) -> Option<String> {
-        self.version.as_ref().map(FileVersion::token)
+        self.version.clone()
     }
 
     async fn into_body(self, range: Option<ByteRange>) -> files::Result<ResponseBody> {

@@ -5,7 +5,6 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.system.ErrnoException
 import android.system.OsConstants
-import android.system.StructStat
 import androidx.annotation.Keep
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
@@ -106,20 +105,6 @@ private fun status(error: Exception) =
             }
         }
     }
-
-// These fields stay on the JNI boundary. Only the opaque version leaves the node.
-internal fun fileVersion(stat: StructStat): JsonObject? {
-    if (!OsConstants.S_ISREG(stat.st_mode)) return null
-    return buildJsonObject {
-        put("dev", stat.st_dev)
-        put("ino", stat.st_ino)
-        put("size", stat.st_size)
-        put("mtime", stat.st_mtim.tv_sec)
-        put("mtime_ns", stat.st_mtim.tv_nsec)
-        put("ctime", stat.st_ctim.tv_sec)
-        put("ctime_ns", stat.st_ctim.tv_nsec)
-    }
-}
 
 internal fun phonePath(path: String): List<String> {
     if (path == "/" || path == "~" || path == "~/") return emptyList()
@@ -503,10 +488,10 @@ internal class PhoneFileTransfer(
         // so the provider can also report an error when it closes a reliable pipe.
         trackInput(ParcelFileDescriptor.AutoCloseInputStream(descriptor))
         val stat = statDescriptor(descriptor)
-        val version = stat?.let(::fileVersion)
+        val version = stat?.let(::fileVersionToken)
         val size = if (version != null) stat.st_size else descriptor.statSize.takeIf { it >= 0 }
         remaining = size
-        return reply(200, body = version, length = size)
+        return reply(200, version = version, length = size)
     }
 
     // Rust has resolved the range against this descriptor's size. Position the same
