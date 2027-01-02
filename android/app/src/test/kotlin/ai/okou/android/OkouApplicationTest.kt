@@ -159,7 +159,8 @@ class OkouApplicationTest : AppFilesFixture() {
         val app = createRecordingApp(prefix, isolated, cache, noBackup)
 
         app.onCreate()
-        val expected = if (isolated) emptyList() else listOf("crash", "auth", "push")
+        val expected =
+            if (isolated) emptyList() else listOf("crash", "create auth", "initialize auth", "push")
         assertEquals(expected, app.starts)
         advanceUntilIdle()
 
@@ -206,8 +207,10 @@ class OkouApplicationTest : AppFilesFixture() {
 
         override fun isIsolatedProcess(): Boolean = isolated
 
-        override fun createAuthentication(): Authentication =
-            TestAuthentication().apply { initializeAction = { starts += "auth" } }
+        override fun createAuthentication(): Authentication {
+            starts += "create auth"
+            return TestAuthentication().apply { initializeAction = { starts += "initialize auth" } }
+        }
 
         override fun startCrashReporting() {
             starts += "crash"
