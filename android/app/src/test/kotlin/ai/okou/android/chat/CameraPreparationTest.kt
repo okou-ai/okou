@@ -129,10 +129,8 @@ internal class CameraPreparationTest : ActivityFileFixture() {
     @Test
     fun backReleasesThePickerBeforeSlowStorageFinishesAndKeepsTheNextRequest() =
         withCamera { model ->
-            editor
-                .performClick()
-                .performTextInput("Keep draft")
-                .performTextInputSelection(TextRange(4))
+            editor.performClick().performTextInput("Keep draft")
+            editor.performTextInputSelection(TextRange(4))
             val bounds = add.bounds()
             holdProvider = true
             add.performClick()
