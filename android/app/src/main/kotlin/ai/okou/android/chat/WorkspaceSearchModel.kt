@@ -206,7 +206,7 @@ data class SearchArtifactPage(val hits: List<SearchArtifactHit>, val nextCursor:
 interface WorkspaceSearchService {
     suspend fun searchMessages(keyword: String): List<SearchMessageHit>
 
-    suspend fun searchArtifacts(keyword: String): SearchArtifactPage
+    suspend fun searchArtifacts(query: ArtifactQuery): SearchArtifactPage
 }
 
 internal sealed interface SearchRead<out T> {
@@ -393,9 +393,11 @@ internal constructor(
             debounce = debounce,
             inScope = { it == WorkspaceSearchType.All },
             read = {
-                val page = service.searchArtifacts(keyword)
-                val hits = page.hits.filterNot { it.id in withdrawnArtifacts }.distinctBy { it.id }
-                SearchRead.Ready(hits, page.nextCursor)
+                // Exclude withdrawals before the directory computes the page boundary and cursor.
+                val query =
+                    ArtifactQuery(keyword = keyword, excludedIds = withdrawnArtifacts.toSet())
+                val page = service.searchArtifacts(query)
+                SearchRead.Ready(page.hits.distinctBy { it.id }, page.nextCursor)
             },
         ) { state, read, startedAt ->
             state.copy(

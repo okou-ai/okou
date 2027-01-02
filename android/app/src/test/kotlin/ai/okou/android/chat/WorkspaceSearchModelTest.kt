@@ -146,15 +146,17 @@ class WorkspaceSearchModelTest {
     fun aWithdrawalWinsOverTheOldDirectoryAndALateRefreshCannotReplaceANewQuery() = runTest {
         val removed = SearchArtifactHit("old", "Launch photo", ArtifactKind.Image)
         val kept = SearchArtifactHit("kept", "Launch notes", ArtifactKind.File)
+        val next = SearchArtifactHit("next", "Launch slides", ArtifactKind.Presentation)
         val fresh = SearchArtifactHit("new", "Budget", ArtifactKind.File)
         var hold = false
         var pending: Continuation<SearchArtifactPage>? = null
-        val stale = SearchArtifactPage(listOf(removed, kept), null)
+        val stale = SearchArtifactPage(listOf(removed, kept), "more")
         withModel(
-            artifacts = { keyword ->
+            artifacts = { query ->
                 when {
-                    keyword == "budget" -> SearchArtifactPage(listOf(fresh), null)
+                    query.keyword == "budget" -> SearchArtifactPage(listOf(fresh), null)
                     hold -> suspendCoroutine { pending = it }
+                    removed.id in query.excludedIds -> SearchArtifactPage(listOf(kept, next), null)
                     else -> stale
                 }
             },
@@ -162,18 +164,22 @@ class WorkspaceSearchModelTest {
             try {
                 model.update("launch", WorkspaceSearchType.All, artifactsAvailable = true)
                 advanceAndRun(300)
+                assertEquals(SearchRead.Ready(stale.hits, stale.nextCursor), model.artifacts)
                 model.artifactsUnavailable(setOf(removed.id))
-                val retained = SearchRead.Ready(listOf(kept))
-                assertEquals(retained.copy(refresh = SearchRefresh.Scheduled), model.artifacts)
-                expectCurrent { assertEquals(retained, model.artifacts) }
+                assertEquals(
+                    SearchRead.Ready(listOf(kept), refresh = SearchRefresh.Scheduled),
+                    model.artifacts,
+                )
+                val refilled = SearchRead.Ready(listOf(kept, next))
+                expectCurrent { assertEquals(refilled, model.artifacts) }
                 // A favorites-only publication can still list the withdrawn ID.
                 model.directoryChanged()
-                expectCurrent { assertEquals(retained, model.artifacts) }
+                expectCurrent { assertEquals(refilled, model.artifacts) }
 
                 hold = true
                 model.catalogRefreshed(ArtifactQuery(keyword = "launch"))
                 expectCurrent {
-                    assertEquals(retained.copy(refresh = SearchRefresh.Reading), model.artifacts)
+                    assertEquals(refilled.copy(refresh = SearchRefresh.Reading), model.artifacts)
                 }
                 model.update("budget", WorkspaceSearchType.All, artifactsAvailable = true)
                 assertEquals(SearchRead.Scheduled, model.artifacts)
@@ -272,9 +278,8 @@ class WorkspaceSearchModelTest {
     private suspend fun TestScope.withModel(
         messages: suspend (String) -> List<MessageHit> =
             EmptyWorkspaceSearchService::searchMessages,
-        artifacts: suspend (String) -> SearchArtifactPage = {
-            EmptyWorkspaceSearchService.searchArtifacts(it)
-        },
+        artifacts: suspend (ArtifactQuery) -> SearchArtifactPage =
+            EmptyWorkspaceSearchService::searchArtifacts,
         recents: SearchRecentChatsStore? = null,
         matchesArtifact: (String, String) -> Boolean = { _, _ -> true },
         onFailure: (Exception) -> Unit = { throw it },
@@ -285,7 +290,7 @@ class WorkspaceSearchModelTest {
             object : WorkspaceSearchService {
                 override suspend fun searchMessages(keyword: String) = messages(keyword)
 
-                override suspend fun searchArtifacts(keyword: String) = artifacts(keyword)
+                override suspend fun searchArtifacts(query: ArtifactQuery) = artifacts(query)
             }
         withTestMain(StandardTestDispatcher(testScheduler)) {
             val store = ViewModelStore()

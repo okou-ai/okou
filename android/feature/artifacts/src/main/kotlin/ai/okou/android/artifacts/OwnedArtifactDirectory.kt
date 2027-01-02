@@ -263,7 +263,8 @@ internal class OwnedArtifactDirectory(val snapshot: ArtifactSyncPage) {
                 .filter {
                     (query.chatThreadId == null || query.chatThreadId == it.thread) &&
                         (kind == null || it.item.kind == kind) &&
-                        it.item.title.contains(query.keyword, ignoreCase = true)
+                        it.item.title.contains(query.keyword, ignoreCase = true) &&
+                        it.item.id !in query.excludedIds
                 }
                 .drop(offset)
                 .take(limit + 1)

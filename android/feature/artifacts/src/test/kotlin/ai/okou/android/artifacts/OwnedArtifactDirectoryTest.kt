@@ -64,6 +64,21 @@ class OwnedArtifactDirectoryTest {
     }
 
     @Test
+    fun withdrawalsAreExcludedBeforeFillingThePageAndCheckingForMore() {
+        val directory = OwnedArtifactDirectory(first)
+        val query = ArtifactQuery(keyword = "photo")
+        assertNotNull(directory.page(query, null, 2).nextCursor)
+
+        val removedFirst = directory.page(query.copy(excludedIds = setOf("c")), null, 2)
+        assertEquals(listOf("b", "a"), removedFirst.items.map { it.id })
+        assertNull(removedFirst.nextCursor)
+
+        val removedLast = directory.page(query.copy(excludedIds = setOf("a")), null, 2)
+        assertEquals(listOf("c", "b"), removedLast.items.map { it.id })
+        assertNull(removedLast.nextCursor)
+    }
+
+    @Test
     fun mentionsUseVisibleThreadsAndPrioritizePrefixesBeforeLimiting() {
         val rows =
             listOf("z", "y", "x", "w", "v").map { id ->

@@ -382,8 +382,8 @@ private class CanonicalWorkspaceSearchService(
 ) : WorkspaceSearchService {
     override suspend fun searchMessages(keyword: String) = conversation.searchMessages(keyword)
 
-    override suspend fun searchArtifacts(keyword: String): SearchArtifactPage {
-        val page = artifacts.page(ArtifactQuery(keyword = keyword), cursor = null, limit = 25)
+    override suspend fun searchArtifacts(query: ArtifactQuery): SearchArtifactPage {
+        val page = artifacts.page(query, cursor = null, limit = 25)
         return SearchArtifactPage(
             page.items.map { SearchArtifactHit(it.id, it.title, it.kind, it.thumbnail) },
             page.nextCursor,

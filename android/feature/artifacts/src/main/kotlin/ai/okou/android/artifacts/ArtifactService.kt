@@ -78,6 +78,7 @@ data class ArtifactQuery(
     val filter: ArtifactFilter = ArtifactFilter.All,
     val keyword: String = "",
     val chatThreadId: String? = null,
+    val excludedIds: Set<String> = emptySet(),
 )
 
 data class ArtifactItem(

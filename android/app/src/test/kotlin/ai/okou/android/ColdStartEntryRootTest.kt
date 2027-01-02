@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.api.*
+import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.auth.*
 import ai.okou.android.auth.scopeHash
 import ai.okou.android.chat.SearchArtifactPage
@@ -48,10 +49,10 @@ class ScopedSearchColdStartEntryApplication : FreshWorkspaceAccessApplication() 
         return object : WorkspaceSession by session {
             override val search =
                 object : WorkspaceSearchService by session.search {
-                    override suspend fun searchArtifacts(keyword: String): SearchArtifactPage {
+                    override suspend fun searchArtifacts(query: ArtifactQuery): SearchArtifactPage {
                         artifactSearchStarted.complete(Unit)
                         tokens.token()
-                        return session.search.searchArtifacts(keyword)
+                        return session.search.searchArtifacts(query)
                     }
                 }
         }
