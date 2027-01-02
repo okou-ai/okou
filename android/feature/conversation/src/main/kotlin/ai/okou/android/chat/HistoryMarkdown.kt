@@ -23,10 +23,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import org.commonmark.ext.gfm.tables.TableBlock
 import org.commonmark.node.BlockQuote
@@ -353,7 +351,7 @@ class ReplyMarkdownCache(
     private var totalSourceChars = 0L
 
     // Only the opening, row and follow-up effects on Main coordinate pending parses.
-    private val pending = mutableMapOf<Key, Job>()
+    private val pending = mutableMapOf<Key, CompletableDeferred<ReplyMarkdown?>>()
 
     internal fun canPrepare(key: Key, alongside: Key?): Boolean {
         val chars = retainedChars(key) ?: return false
@@ -374,23 +372,26 @@ class ReplyMarkdownCache(
         parse: () -> ReplyMarkdown,
     ): ReplyMarkdown {
         if (!isCacheable(key, threadId)) return withContext(Dispatchers.Default) { parse() }
-        return coroutineScope {
-            // If the first reader disappears, a remaining reader takes over after cancellation.
-            while (true) {
-                get(key, threadId)?.let {
-                    return@coroutineScope it
-                }
-                val other = pending[key] ?: break
-                other.join()
+        while (true) {
+            get(key, threadId)?.let {
+                return it
             }
-            pending[key] = coroutineContext.job
-            try {
-                val layout = withContext(Dispatchers.Default) { parse() }
-                if (pending[key] === coroutineContext.job) put(key, layout, threadId)
-                layout
-            } finally {
-                pending.remove(key, coroutineContext.job)
+            val other = pending[key] ?: break
+            // A completed layout can outlive its LRU entry, or be too large to store at all.
+            other.await()?.let {
+                return it
             }
+        }
+        val result = CompletableDeferred<ReplyMarkdown?>()
+        pending[key] = result
+        var layout: ReplyMarkdown? = null
+        try {
+            layout = withContext(Dispatchers.Default) { parse() }
+            if (pending[key] === result) put(key, layout, threadId)
+            return layout
+        } finally {
+            // A missing result lets another reader take over. Eviction retires all waiters.
+            if (pending.remove(key, result)) result.complete(layout) else result.cancel()
         }
     }
 

@@ -6,23 +6,106 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.test.assertIsDisplayed
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.*
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
-internal class ReplyPreparationTest : LongReplyFixture() {
-    private val rendering =
-        ReplyRendering(
-            context = ConversationActionContext(CHAT_PERSONAL, chatFormsEnabled = true),
-            interactiveLinks = false,
-            showCode = false,
-            artifactCards = false,
-            inlineImages = false,
-            timeFormat = null,
-            parser = null,
-            actions = null,
-        )
+private val rendering =
+    ReplyRendering(
+        context = ConversationActionContext(CHAT_PERSONAL, chatFormsEnabled = true),
+        interactiveLinks = false,
+        showCode = false,
+        artifactCards = false,
+        inlineImages = false,
+        timeFormat = null,
+        parser = null,
+        actions = null,
+    )
 
+private fun parsed(message: HistoryMessage) =
+    ReplyMarkdown(
+        message.blocks,
+        interactiveLinks = false,
+        actionContext = rendering.context,
+        artifactCards = false,
+        inlineImages = false,
+        messageId = message.id,
+    )
+
+internal class ReplyMarkdownLoadTest {
+    private val answer = testReply(PlanOptionsFence)
+    private val answerKey = rendering.key(ConversationMessage(answer))
+
+    private fun CoroutineScope.startReaders(
+        cache: ReplyMarkdownCache,
+        afterFirstLoad: () -> Unit = {},
+    ): Pair<Deferred<ReplyMarkdown>, Deferred<ReplyMarkdown>> {
+        // Enter both loads on the test dispatcher before the worker can finish.
+        val release = CountDownLatch(1)
+        try {
+            val first =
+                async(start = CoroutineStart.UNDISPATCHED) {
+                    cache
+                        .load(answerKey) {
+                            check(release.await(5, TimeUnit.SECONDS))
+                            parsed(answer)
+                        }
+                        .also { afterFirstLoad() }
+                }
+            val second =
+                async(start = CoroutineStart.UNDISPATCHED) {
+                    cache.load(answerKey) { parsed(answer) }
+                }
+            return first to second
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun concurrentReadersShareAnAnswerThatExceedsTheCacheBudget() = runTest {
+        val cache = ReplyMarkdownCache(maxSourceChars = PlanOptionsFence.length - 1)
+        val (first, second) = startReaders(cache)
+        val layout = second.await()
+        assertSame(first.await(), layout)
+        assertTrue(layout.hasOptionsCard())
+        assertNull(cache.get(answerKey))
+    }
+
+    @Test
+    fun aWaitingReaderKeepsTheAnswerWhenAnotherRowDisplacesIt() = runTest {
+        val cache = ReplyMarkdownCache(maxEntries = 1)
+        val row = testReply("Earlier step", id = "step")
+        val step = rendering.key(ConversationMessage(row))
+        val (first, second) = startReaders(cache) { cache.put(step, parsed(row)) }
+        assertSame(first.await(), second.await())
+        assertNull(cache.get(answerKey))
+        assertNotNull(cache.get(step))
+    }
+
+    @Test
+    fun aWaitingReaderTakesOverWhenTheFirstReaderLeaves() = runTest {
+        val cache = ReplyMarkdownCache()
+        val (first, second) = startReaders(cache)
+        first.cancel()
+        val layout = second.await()
+        assertTrue(layout.hasOptionsCard())
+        assertSame(layout, cache.get(answerKey))
+    }
+
+    @Test
+    fun aWaitingReaderCannotRepopulateAnEvictedChat() = runTest {
+        val cache = ReplyMarkdownCache()
+        val (first, second) = startReaders(cache)
+        cache.evictThreads(setOf(CHAT_PERSONAL))
+        joinAll(first, second)
+        assertTrue(second.isCancelled)
+        assertNull(cache.get(answerKey))
+    }
+}
+
+internal class ReplyPreparationTest : LongReplyFixture() {
     @Test
     fun restoredReplyOpensAtTheSameOffsetOnAMissAndAHit() {
         val cache = ReplyMarkdownCache()
@@ -100,15 +183,7 @@ internal class ReplyPreparationTest : LongReplyFixture() {
     fun aPreparedAnswerCannotRestoreOptionsAfterFormsChangeOrSurviveItsFirstMount() {
         val cache = ReplyMarkdownCache(maxEntries = 1)
         val entry = ConversationMessage(testReply(PlanOptionsFence))
-        val ready =
-            ReplyMarkdown(
-                entry.message.blocks,
-                interactiveLinks = false,
-                actionContext = rendering.context,
-                artifactCards = false,
-                inlineImages = false,
-                messageId = entry.message.id,
-            )
+        val ready = parsed(entry.message)
         cache.put(rendering.key(entry), ready)
         var forms by mutableStateOf(false)
         var shown: ReplyMarkdown? = null
@@ -160,15 +235,7 @@ internal class ReplyPreparationTest : LongReplyFixture() {
                 blocks = original.blocks + textBlocks(PlanOptionsFence),
                 streaming = false,
             )
-        val ready =
-            ReplyMarkdown(
-                final.blocks,
-                interactiveLinks = false,
-                actionContext = rendering.context,
-                artifactCards = false,
-                inlineImages = false,
-                messageId = final.id,
-            )
+        val ready = parsed(final)
         cache.put(rendering.key(ConversationMessage(final)), ready)
         var message by mutableStateOf(original)
         var shown: ReplyMarkdown? = null
