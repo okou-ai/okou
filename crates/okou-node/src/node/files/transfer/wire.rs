@@ -18,7 +18,7 @@ pub const MAX_ENTRIES: usize = 256;
 pub(super) const MAX_WINDOW: usize = 32 * MAX_ENTRIES;
 pub(super) const MAX_DEPTH: usize = 64;
 
-// A short array (including a split at 64 KiB), the end of the tree, or
+// A short array (including a split at 64 KiB), the end of the transfer, or
 // MAX_WINDOW ends a window. No extra round trip or delimiter.
 pub(super) fn more_frames(frame_len: usize, total: usize, open: bool) -> bool {
     frame_len == MAX_ENTRIES && total < MAX_WINDOW && open

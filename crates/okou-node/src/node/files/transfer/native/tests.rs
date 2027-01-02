@@ -461,7 +461,7 @@ async fn directory_open_failure_leaves_no_temporary_access() {
 }
 
 #[tokio::test]
-async fn a_lost_receipt_only_fails_the_receiver_for_an_incomplete_tree() {
+async fn a_lost_receipt_only_fails_the_receiver_for_an_incomplete_transfer() {
     for complete in [true, false] {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("target");
@@ -1734,7 +1734,7 @@ async fn source_link_changed_between_data_batches_rejects_final_commit() {
         .unwrap();
         let drain = async |peer: &mut tokio::io::DuplexStream, size| {
             let dest = native::Destination::inspect(tmp.path().join("copy")).await?;
-            let mut stage = dest.stage(None).await?;
+            let mut stage = dest.stage().await?;
             stream::read_data(peer, &mut stage, size).await
         };
         // Drain batch 0 (first file), receive its commit, then mutate the

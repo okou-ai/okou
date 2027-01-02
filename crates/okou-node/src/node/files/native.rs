@@ -840,7 +840,7 @@ pub(super) struct FileAttributes {
     pub mode: Mode,
 }
 
-pub(super) struct HostUpload {
+struct HostUpload {
     index: Arc<WorkspaceFileIndex>,
     pages: Arc<super::DirectoryPages>,
     started_at: String,
@@ -1060,9 +1060,9 @@ impl Destination {
         )
     }
 
-    pub async fn stage(self, host: Option<HostUpload>) -> Result<Upload> {
+    pub async fn stage(self) -> Result<Upload> {
         let mode = self.mode();
-        tokio::task::spawn_blocking(move || Upload::create(self.directory, self.path, mode, host))
+        tokio::task::spawn_blocking(move || Upload::create(self.directory, self.path, mode, None))
             .await
             .map_err(io::Error::from)?
     }
@@ -1839,7 +1839,7 @@ mod tests {
         let mut stage = Destination::inspect(path.clone())
             .await
             .unwrap()
-            .stage(None)
+            .stage()
             .await
             .unwrap();
         stage.file = Some(
@@ -1903,7 +1903,7 @@ mod tests {
         let mut upload = Destination::inspect(path.clone())
             .await
             .unwrap()
-            .stage(None)
+            .stage()
             .await
             .unwrap();
         upload.write(b"updated").await.unwrap();

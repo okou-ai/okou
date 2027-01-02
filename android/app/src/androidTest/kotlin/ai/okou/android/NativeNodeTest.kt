@@ -30,7 +30,7 @@ class NativeNodeTest {
     @SdkSuppress(minSdkVersion = 29)
     fun transferCommitVerifiesUnchangedFilesAndPublishesNewEntriesViaSaf() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val root = Files.createTempDirectory(context.cacheDir.toPath(), "tree").toFile()
+        val root = Files.createTempDirectory(context.cacheDir.toPath(), "transfer").toFile()
         try {
             val storageAuthority = "com.android.externalstorage.documents"
             val provider = LocalTree(root)

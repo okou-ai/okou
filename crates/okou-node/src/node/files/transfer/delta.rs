@@ -2622,7 +2622,7 @@ mod tests {
             send_stream(src_file, target_len, peer_sig, &mut sender_io),
             apply_stream(
                 &mut receiver_io,
-                || dest.stage(None),
+                || dest.stage(),
                 &sig,
                 Some(basis_file),
                 target_len,
@@ -2681,7 +2681,7 @@ mod tests {
             send_stream(src_file, target_len, peer_sig, &mut sender_io),
             apply_stream(
                 &mut receiver_io,
-                || dest.stage(None),
+                || dest.stage(),
                 &sig,
                 Some(basis_file),
                 target_len,
@@ -2751,7 +2751,7 @@ mod tests {
             send_stream(src_file, base.len() as u64, sig.clone(), &mut sender_io),
             apply_stream(
                 &mut receiver_io,
-                || dest.stage(None),
+                || dest.stage(),
                 &sig,
                 Some(basis_file),
                 base.len() as u64,
@@ -2788,7 +2788,7 @@ mod tests {
             ),
             apply_stream(
                 &mut receiver_io,
-                || dest.stage(None),
+                || dest.stage(),
                 &sig,
                 Some(basis_file),
                 tail_edited.len() as u64,
@@ -2829,7 +2829,7 @@ mod tests {
             ),
             apply_stream(
                 &mut receiver_io,
-                || dest.stage(None),
+                || dest.stage(),
                 &sig,
                 Some(basis_file),
                 reordered.len() as u64,

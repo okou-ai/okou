@@ -34,7 +34,7 @@ internal class PhoneTransferSource(
     private suspend fun SequenceScope<PhoneDocument?>.walk(
         parent: PhoneDocument,
         depth: Int,
-        budget: TreeNameBudget = TreeNameBudget(),
+        budget: TransferNameBudget = TransferNameBudget(),
     ) {
         if (!parent.directory) return
         for (child in tree.transferChildren(parent, budget = budget).values) {

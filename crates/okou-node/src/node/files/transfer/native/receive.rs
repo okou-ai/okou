@@ -938,7 +938,7 @@ async fn stage_single_file(
             )
         }
     };
-    let stage = dest.stage(None).await?;
+    let stage = dest.stage().await?;
     Ok((stage, deferred_parent, deferred_target))
 }
 

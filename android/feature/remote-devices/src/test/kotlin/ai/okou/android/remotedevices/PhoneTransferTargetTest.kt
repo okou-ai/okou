@@ -121,13 +121,13 @@ internal class PhoneTransferTargetTest : PhoneFileFixture() {
             val uri = DocumentsContract.buildTreeDocumentUri(localAuthority, "r")
             val tree = session.owner.tree(uri, CancellationSignal())
             // The parent name costs 49 bytes and the child name costs 51.
-            val budget = TreeNameBudget(100)
+            val budget = TransferNameBudget(100)
             val dir = tree.transferChildren(tree.directory(), budget = budget).getValue("a")
             repeat(2) {
                 val entries = tree.transferChildren(dir, budget = budget.child())
                 assertEquals(setOf("报"), entries.keys)
             }
-            val smaller = TreeNameBudget(99)
+            val smaller = TransferNameBudget(99)
             tree.transferChildren(tree.directory(), budget = smaller)
             assertThrows(IllegalArgumentException::class.java) {
                 tree.transferChildren(dir, budget = smaller.child())

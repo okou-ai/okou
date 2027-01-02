@@ -127,7 +127,7 @@ internal class PhoneFileReadTest : PhoneFileFixture() {
     @Config(shadows = [CountingDocumentResolver::class])
     fun transferWalkReadsOnlyGrantedChildrenAndRejectsAmbiguousOrIncompleteListings() = runTest {
         installProvider()
-        val phone = PhoneFolders({ context }, "tree-read")
+        val phone = PhoneFolders({ context }, "transfer-read")
         val path = "/${phone.addReadOnly(tree)}/Reports"
         phone.activate(Long.MAX_VALUE)
         try {
@@ -170,7 +170,7 @@ internal class PhoneFileReadTest : PhoneFileFixture() {
         val ignore = File(context.cacheDir, "project.gitignore").apply { writeBytes(bytes) }
         installProvider(ignore = ignore)
         File(context.cacheDir, "note.txt").writeText("")
-        val phone = PhoneFolders({ context }, "tree-empty")
+        val phone = PhoneFolders({ context }, "transfer-empty")
         val path = "/${phone.addReadOnly(tree)}"
         phone.activate(Long.MAX_VALUE)
         try {
@@ -193,7 +193,7 @@ internal class PhoneFileReadTest : PhoneFileFixture() {
     @Config(shadows = [StreamingDocumentResolver::class])
     fun unknownLengthTransferSourceMeasuresOnePipeForComparisonAndCopy() = runTest {
         installProvider(listedSize = -1)
-        val phone = PhoneFolders({ context }, "tree-stream")
+        val phone = PhoneFolders({ context }, "transfer-stream")
         val path = "/${phone.addReadOnly(tree)}/Reports/note.txt"
         phone.activate(Long.MAX_VALUE)
         try {

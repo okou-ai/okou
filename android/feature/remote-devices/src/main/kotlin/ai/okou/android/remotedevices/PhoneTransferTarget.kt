@@ -32,7 +32,7 @@ internal class PhoneTransferTarget(
 ) : AutoCloseable {
     private class Directory(
         var document: PhoneDocument?,
-        val budget: TreeNameBudget = TreeNameBudget(),
+        val budget: TransferNameBudget = TransferNameBudget(),
         val createdIn: Pair<Directory, String>? = null,
     ) {
         var entries: Map<String, PhoneDocument>? = null
@@ -55,7 +55,7 @@ internal class PhoneTransferTarget(
     @Volatile private var data: ByteArray? = null
     private var first = true
 
-    // Only one name is needed outside the offered tree. Do not index the entire parent.
+    // Only one name is needed outside the offered directory. Do not index the entire parent.
     private val root =
         if (relative.isEmpty()) parentDocument
         else {

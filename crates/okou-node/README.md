@@ -439,9 +439,9 @@ executable and `--source-dir` to put the source on a separate filesystem.
 Use the same paths and builds for each comparison. The script warms the
 sessions and alternates native and rsync order by direction and trial.
 Use `--runs` to repeat the full trial on fresh destinations. Use `--repeats`
-to measure an unchanged tree several times on the same destination.
+to measure an unchanged directory several times on the same destination.
 
-Each trial starts with a new destination. The full tree and the subset
+Each trial starts with a new destination. The full sample and the subset
 without migration snapshots use tracked regular files, with commit times
 plus 123456789 ns. Only added or changed files get the second revision's
 timestamp. The archive case uses whole seconds, adds rsync checksum mode,
