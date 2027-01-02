@@ -620,8 +620,8 @@ fun ConversationRoute(
                     when {
                         !canPrepare || waitingForPosition -> null
                         jumpRow != null -> jumpRow
-                        !openingTranscript -> null
                         restoredIndex >= 0 -> timeline[restoredIndex]
+                        !openingTranscript -> null
                         else -> timeline.firstOrNull { it is ConversationMessage }
                     }
                 val prepared =
@@ -642,6 +642,17 @@ fun ConversationRoute(
                         (hasContent || missing)
                 val showTimeline = transcriptShown || prepared != null
                 val visibleTimeline = if (showTimeline) timeline else emptyList()
+                // LazyColumn can measure a newly arrived destination before the scroll runs.
+                // A new answer can reuse its turn's key. Keep the previous visible body until
+                // the destination is ready, even as other rows continue to update.
+                val pendingRowKey =
+                    if (transcriptShown && prepared == null) openingRow?.key else null
+                val displayedRow =
+                    if (pendingRowKey != null)
+                        remember(position, pendingRowKey) {
+                            position.visibleRow(pendingRowKey, committed.timeline)
+                        }
+                    else null
                 val ratingModel =
                     model.responseFeedback?.takeIf {
                         thread != null && !missing && remoteAccessVerified
@@ -785,7 +796,8 @@ fun ConversationRoute(
                 val waitingForTimeline = waitingForHistory || (historyAvailable && !showTimeline)
                 if (prepared != null && hasContent && !missing && displayedReply == null) {
                     SideEffect {
-                        displayedReply = prepared
+                        // Cached rows can appear before the saved anchor is in history.
+                        if (!waitingForAnchor) displayedReply = prepared
                         transcriptShown = true
                     }
                 }
@@ -1398,7 +1410,11 @@ fun ConversationRoute(
                                 }
                                 itemsIndexed(visibleTimeline, key = { _, entry -> entry.key }) {
                                     index,
-                                    entry ->
+                                    row ->
+                                    val entry =
+                                        if (row.key == pendingRowKey)
+                                            displayedRow ?: return@itemsIndexed
+                                        else row
                                     val trackSize =
                                         Modifier.animateItem(null, motion.placement, null)
                                             .then(
@@ -2114,6 +2130,15 @@ class ConversationBookkeeping(var timeline: List<ConversationTimelineRow>) {
 
 private fun LazyListState.shows(key: Any): Boolean =
     layoutInfo.visibleItemsInfo.any { it.key == key && it.index >= firstVisibleItemIndex }
+
+private fun LazyListState.visibleRow(
+    key: String,
+    timeline: List<ConversationTimelineRow>,
+): ConversationTimelineRow? {
+    val item = layoutInfo.visibleItemsInfo.firstOrNull { it.key == key } ?: return null
+    // TimelineEnd occupies the first list item.
+    return timeline.getOrNull(item.index - 1)?.takeIf { it.key == key }
+}
 
 /** The newest message at the reading edge. Those after it may still pass behind the composer. */
 private fun LazyListState.firstVisibleMessage(): LazyListItemInfo? =

@@ -12,7 +12,6 @@ import ai.okou.android.api.httpError
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.conversation.R
 import android.os.Looper
-import androidx.activity.ComponentActivity
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -23,11 +22,10 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.AnnotatedString
-import androidx.lifecycle.ViewModelStore
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -36,7 +34,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -44,48 +41,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/**
- * Verifies conversation-owned route, toolbar, local preview, and run-control behaviors using only
- * conversation boundary types (zero chat-list or composer models, UI state, resources, or sibling
- * test fixtures).
- */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
-internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-
-    private val ownerJob = SupervisorJob()
-    private val scope = CoroutineScope(ownerJob + Dispatchers.Main.immediate)
-    private val controlsStore = ViewModelStore()
-    private var historyModel: ConversationHistoryModel? = null
-
-    @After
-    fun close() {
-        val jobs = controlsStore.viewModelScopeJobs() + ownerJob
-        runAllCleanups(
-            {
-                compose.runOnUiThread {
-                    controlsStore.clear()
-                    historyModel?.close()
-                    ownerJob.cancel()
-                }
-            },
-            {
-                compose.waitUntil("isolated conversation owners to finish", 5_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    jobs.all(Job::isCompleted)
-                }
-            },
-        )
-    }
-
+internal class ConversationOpeningTest : IsolatedConversationFixture() {
     @Test
     fun firstFrameShowsLoadingOnAColdOpenAndTheReplyAvatarOnARetainedOpen() {
         val gate = CompletableDeferred<Unit>()
@@ -518,6 +478,161 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
     }
 
     @Test
+    fun aNewlyLoadedLinkTargetWaitsForFormattingBeforeTheListMeasuresIt() =
+        openReplyAfterPreview(linked = true)
+
+    @Test
+    fun aSavedReplyArrivingAfterTheLocalPreviewIsPreparedBeforeRestoringItsOffset() =
+        openReplyAfterPreview(linked = false)
+
+    private fun openReplyAfterPreview(linked: Boolean) {
+        val history = CompletableDeferred<Unit>()
+        val body = "[Guide](https://example.org/guide) " + "Long reply. ".repeat(1600)
+        val reply = testHistoryEvent(eventId(1), 1, payload = """{"content":"$body"}""")
+        val target = if (linked) ConversationFindTarget(reply.id, null) else null
+        val link = target?.let { ConversationLinkPosition(destination = it) }
+        val cache =
+            object : ConversationHistoryCache by FakeConversationHistoryCache() {
+                override suspend fun loadReadingAnchor(threadId: String) =
+                    if (linked) null else ConversationAnchor(reply.id, 16f)
+            }
+        val model =
+            createIsolatedModel(IsolatedConversationService(listOf(reply), history), cache = cache)
+        val preview =
+            ConversationLocalMessage(
+                eventId(2),
+                "Pending message",
+                ConversationLocalMessageDisposition.Pending,
+            )
+        val actions = HeldReplyLinks(compose.runOnUiThread { Thread.currentThread() })
+        val row = "message_${reply.id}"
+        try {
+            compose.runOnUiThread { model.open(testConfirmedChat()) }
+            compose.setOkouContent {
+                CompositionLocalProvider(
+                    LocalReplyMarkdownCache provides rememberReplyMarkdownCache(model),
+                ) {
+                    ConversationRoute(
+                        model,
+                        CHAT_PERSONAL,
+                        EmptyConversationThreadState,
+                        localMessages = listOf(preview),
+                        linkPosition = link,
+                        onLink = { _, _ -> },
+                        externalActions = actions,
+                    )
+                }
+            }
+            awaitLabel(preview.text).assertIsDisplayed()
+            history.complete(Unit)
+            compose.waitUntil("off-main reply formatting to start", 5_000) {
+                actions.entered.isCompleted
+            }
+            text(preview.text).assertIsDisplayed()
+            desc(str(R.string.history_loading)).assertDoesNotExist()
+            unmergedTag(row).assertDoesNotExist()
+            if (target != null) onIdle { assertFalse(target.positioned) }
+        } finally {
+            history.complete(Unit)
+            actions.release.countDown()
+        }
+        if (target != null) waitIdle { target.positioned }
+        awaitMatch(hasTestTag(row), useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(1, actions.classifications.get())
+    }
+
+    @Test
+    fun aNewAnswerInTheSameTurnKeepsTheVisibleBodyUntilTheNewOneIsReady() {
+        val first = testHistoryEvent(eventId(1), 1, payload = """{"content":"First reply"}""")
+        val body = "[Guide](https://example.org/guide) " + "Long reply. ".repeat(1600)
+        val answer = testHistoryEvent(eventId(2), 2, payload = """{"content":"$body"}""")
+        val service = IsolatedConversationService(listOf(first))
+        val model = createIsolatedModel(service)
+        val target = ConversationFindTarget(answer.id, null)
+        var link by mutableStateOf<ConversationLinkPosition?>(null)
+        val actions = HeldReplyLinks(compose.runOnUiThread { Thread.currentThread() })
+        try {
+            compose.runOnUiThread { model.open(testConfirmedChat()) }
+            compose.setOkouContent {
+                CompositionLocalProvider(
+                    LocalReplyMarkdownCache provides rememberReplyMarkdownCache(model),
+                ) {
+                    ConversationRoute(
+                        model,
+                        CHAT_PERSONAL,
+                        EmptyConversationThreadState,
+                        linkPosition = link,
+                        onLink = { _, _ -> },
+                        externalActions = actions,
+                    )
+                }
+            }
+            awaitLabel("First reply").assertIsDisplayed()
+            onIdle {
+                service.events += answer
+                model.open(testConfirmedChat(), refreshIfSame = true)
+                link = ConversationLinkPosition(destination = target)
+            }
+            compose.waitUntil("off-main reply formatting to start", 5_000) {
+                actions.entered.isCompleted
+            }
+            text("First reply").assertIsDisplayed()
+            unmergedTag("message_${answer.id}").assertDoesNotExist()
+            onIdle { assertFalse(target.positioned) }
+        } finally {
+            actions.release.countDown()
+        }
+        waitIdle { target.positioned }
+        unmergedTag("message_${answer.id}").assertIsDisplayed()
+        assertEquals(1, actions.classifications.get())
+    }
+
+    private fun linkRendering(actions: ConversationExternalActions) =
+        ReplyRendering(
+            context = ConversationActionContext(CHAT_PERSONAL),
+            interactiveLinks = true,
+            showCode = false,
+            artifactCards = false,
+            inlineImages = false,
+            timeFormat = null,
+            parser = null,
+            actions = actions,
+        )
+
+    private class HeldReplyLinks(private val main: Thread) : ConversationExternalActions {
+        val classifications = AtomicInteger()
+        val entered = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        override val cacheKey: Any
+            get() = this
+
+        override fun classifyUrl(
+            destination: PlatformUrlCandidate,
+            context: ConversationActionContext,
+        ): ConversationActionBlock? {
+            check(Thread.currentThread() !== main) {
+                "Opening the reply parsed the link again on Main"
+            }
+            classifications.incrementAndGet()
+            entered.complete(Unit)
+            check(release.await(5, TimeUnit.SECONDS))
+            return null
+        }
+
+        @Composable
+        override fun Card(
+            action: ConversationActionBlock.External,
+            messageBlock: String,
+            focusPrefix: String,
+            links: ConversationLinkActions?,
+            modifier: Modifier,
+            inlineText: @Composable () -> Unit,
+        ) = inlineText()
+    }
+}
+
+internal class ConversationBoundaryIsolationTest : IsolatedConversationFixture() {
+    @Test
     fun retryLoadsMissingHistoryWithoutHidingThePendingMessage() {
         val service = TestHistoryService(rowsRead = { _, _ -> throw httpError(400) })
         // The retry can fail again before Compose draws a loading frame.
@@ -886,8 +1001,38 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
         awaitLabel("Saved reply").assertIsDisplayed()
         text("Partial reply").assertDoesNotExist()
     }
+}
 
-    private fun createIsolatedModel(
+/**
+ * Verifies conversation-owned route, toolbar, local preview, and run-control behaviors using only
+ * conversation boundary types (zero chat-list or composer models, UI state, resources, or sibling
+ * test fixtures).
+ */
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
+internal abstract class IsolatedConversationFixture : ActivityComposeFixture() {
+    private val ownerJob = SupervisorJob()
+    protected val scope = CoroutineScope(ownerJob + Dispatchers.Main.immediate)
+    private var historyModel: ConversationHistoryModel? = null
+
+    @After
+    fun close() {
+        runAllCleanups(
+            {
+                compose.runOnUiThread {
+                    historyModel?.close()
+                    ownerJob.cancel()
+                }
+            },
+            {
+                compose.waitUntil("isolated conversation owners to finish", 5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    ownerJob.isCompleted
+                }
+            },
+        )
+    }
+
+    protected fun createIsolatedModel(
         service: ConversationHistoryService,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
         markRead: suspend (String, HistoryConfirmation) -> Boolean = { _, _ -> true },
@@ -913,58 +1058,15 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
         return model
     }
 
-    private fun str(id: Int): String = compose.activity.getString(id)
+    protected fun str(id: Int): String = compose.activity.getString(id)
 
-    private fun eventId(sequence: Int) =
+    protected fun eventId(sequence: Int) =
         "bbbbbbbb-bbbb-4bbb-8bbb-${sequence.toString().padStart(12, '0')}"
 
-    private fun promptPayload(text: String) =
+    protected fun promptPayload(text: String) =
         """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}"""
 
-    private fun linkRendering(actions: ConversationExternalActions) =
-        ReplyRendering(
-            context = ConversationActionContext(CHAT_PERSONAL),
-            interactiveLinks = true,
-            showCode = false,
-            artifactCards = false,
-            inlineImages = false,
-            timeFormat = null,
-            parser = null,
-            actions = actions,
-        )
-
-    private class HeldReplyLinks(private val main: Thread) : ConversationExternalActions {
-        val classifications = AtomicInteger()
-        val entered = CompletableDeferred<Unit>()
-        val release = CountDownLatch(1)
-        override val cacheKey: Any
-            get() = this
-
-        override fun classifyUrl(
-            destination: PlatformUrlCandidate,
-            context: ConversationActionContext,
-        ): ConversationActionBlock? {
-            check(Thread.currentThread() !== main) {
-                "Opening the reply parsed the link again on Main"
-            }
-            classifications.incrementAndGet()
-            entered.complete(Unit)
-            check(release.await(5, TimeUnit.SECONDS))
-            return null
-        }
-
-        @Composable
-        override fun Card(
-            action: ConversationActionBlock.External,
-            messageBlock: String,
-            focusPrefix: String,
-            links: ConversationLinkActions?,
-            modifier: Modifier,
-            inlineText: @Composable () -> Unit,
-        ) = inlineText()
-    }
-
-    private class IsolatedConversationService(
+    protected class IsolatedConversationService(
         initialEvents: List<HistoryEvent>,
         private val liveGate: CompletableDeferred<Unit>? = null,
         private val suggestedFollowup: ConversationFollowup? = null,
