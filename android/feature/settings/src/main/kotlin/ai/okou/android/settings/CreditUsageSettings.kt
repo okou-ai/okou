@@ -262,7 +262,10 @@ class CreditUsageSettings(
         if (active) {
             refreshActive()
         } else {
-            stopForegroundReads()
+            myRead.pause()
+            teamRead.pause()
+            pageRead.cancel()
+            clearRefreshFailures()
         }
     }
 
@@ -409,11 +412,11 @@ class CreditUsageSettings(
 
     fun hide() {
         visible = false
-        stopForegroundReads()
+        cancelReads()
+        clearRefreshFailures()
     }
 
-    private fun stopForegroundReads() {
-        cancelReads(keepScheduledRetry = visible)
+    private fun clearRefreshFailures() {
         mutable.update {
             it.copy(
                 myData = it.myData.copy(refreshFailure = null),
@@ -495,13 +498,13 @@ class CreditUsageSettings(
             loadMoreFailed = false,
         )
 
-    private fun cancelReads(keepScheduledRetry: Boolean = false) {
-        cancelMyRead(keepScheduledRetry)
-        teamRead.cancel(keepScheduledRetry)
+    private fun cancelReads() {
+        cancelMyRead()
+        teamRead.cancel()
     }
 
-    private fun cancelMyRead(keepScheduledRetry: Boolean = false) {
-        myRead.cancel(keepScheduledRetry)
+    private fun cancelMyRead() {
+        myRead.cancel()
         pageRead.cancel()
     }
 

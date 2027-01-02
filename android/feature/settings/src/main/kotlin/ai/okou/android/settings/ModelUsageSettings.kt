@@ -121,7 +121,8 @@ class ModelUsageSettings(
         if (active) {
             reader.join()
         } else {
-            stopForegroundReads()
+            reader.pause()
+            clearRefreshFailure()
         }
     }
 
@@ -162,11 +163,11 @@ class ModelUsageSettings(
 
     fun hide() {
         visible = false
-        stopForegroundReads()
+        reader.cancel()
+        clearRefreshFailure()
     }
 
-    private fun stopForegroundReads() {
-        reader.cancel(keepScheduledRetry = visible)
+    private fun clearRefreshFailure() {
         mutable.update { it.copy(data = it.data.copy(refreshFailure = null)) }
     }
 

@@ -134,6 +134,38 @@ internal class CreditUsageRefreshTest {
     }
 
     @Test
+    fun changingRangeWhilePausedGivesTheNewQueryItsOwnRetryBudget() = runTest {
+        val yesterday = ModelUsageRange.Yesterday
+        val queries = mutableListOf<Pair<ModelUsageRange, Long>>()
+        records.respond = { range, _, page, size ->
+            queries += range to currentTime
+            if (queries.size < 4) throw httpError(429, retryAfter = 9)
+            pageOf(null, listOf(range.name), page, size)
+        }
+        val model = showUsage(records)
+        advanceTimeBy(1_000)
+        model.setForeground(false)
+        advanceTimeBy(10_000)
+        model.selectRange(yesterday)
+        advanceTimeBy(1_000)
+        assertEquals(listOf(ModelUsageRange.Today to 0L), queries)
+
+        model.setForeground(true)
+        advanceTimeBy(18_000)
+        runCurrent()
+        assertEquals(
+            listOf(
+                ModelUsageRange.Today to 0L,
+                yesterday to 12_000L,
+                yesterday to 21_000L,
+                yesterday to 30_000L,
+            ),
+            queries,
+        )
+        assertEquals(yesterday.name, model.state.value.myData.value!!.rows.single().threadId)
+    }
+
+    @Test
     fun denialOnTheSecondPageClearsTheWholeRangeAndItsCache() = runTest {
         val model = loadThreePages()
         records.beforeResponse = { if (it == 2) throw httpError(403) }
