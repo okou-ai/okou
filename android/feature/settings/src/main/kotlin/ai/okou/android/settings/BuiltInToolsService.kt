@@ -46,7 +46,10 @@ interface BuiltInToolsService {
 
     suspend fun imageModel(): String?
 
-    suspend fun selectImageModel(id: String): String?
+    suspend fun selectImageModel(
+        onAttemptFailed: () -> Unit = {},
+        prepare: () -> String?,
+    ): String?
 
     suspend fun paidImageModelsAvailable(): Boolean
 }
@@ -83,14 +86,17 @@ internal constructor(
         return preference.selectedExpandedImageModel ?: preference.selectedImageModel
     }
 
-    override suspend fun selectImageModel(id: String): String? {
-        val model =
-            Json.decodeFromJsonElement<UpdateImageModelPreferenceSelectedImageModel>(
-                JsonPrimitive(id),
-            )
+    override suspend fun selectImageModel(
+        onAttemptFailed: () -> Unit,
+        prepare: () -> String?,
+    ): String? {
         val preference =
-            transport.write(api) {
-                updateImageModelPreference(it, UpdateImageModelPreference(model))
+            transport.writeModelPreference(api, onAttemptFailed, prepare) { token, id ->
+                val model =
+                    Json.decodeFromJsonElement<UpdateImageModelPreferenceSelectedImageModel>(
+                        JsonPrimitive(id),
+                    )
+                updateImageModelPreference(token, UpdateImageModelPreference(model))
             }
         return preference.selectedExpandedImageModel ?: preference.selectedImageModel
     }

@@ -523,7 +523,11 @@ internal abstract class BuiltInToolsSettingsFixture {
 
         override suspend fun paidImageModelsAvailable() = paidModelsOverride?.invoke() ?: paidModels
 
-        override suspend fun selectImageModel(id: String): String {
+        override suspend fun selectImageModel(
+            onAttemptFailed: () -> Unit,
+            prepare: () -> String?,
+        ): String {
+            val id = checkNotNull(prepare())
             imageWrites += id
             return selectImageOverride?.invoke(id) ?: applyImageModel(id)
         }

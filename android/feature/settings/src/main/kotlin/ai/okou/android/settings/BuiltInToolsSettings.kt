@@ -41,7 +41,12 @@ private val disabledToolsSerializer = SetSerializer(String.serializer())
 
 data class PendingToolChoice(val enabled: Boolean, val visit: Long)
 
-data class PendingImageChoice(val id: String, val visit: Long)
+/** Selecting the same model again creates a distinct edit. */
+class PendingImageChoice
+internal constructor(internal val option: ImageToolOption, val visit: Long) {
+    val id: String
+        get() = option.id
+}
 
 data class BuiltInToolsState(
     val catalog: SettingsRead<List<DataToolFamily>> = SettingsRead(),
@@ -52,6 +57,7 @@ data class BuiltInToolsState(
     val paidImageModelsAvailable: Boolean? = null,
     val imagePlanUnavailable: Boolean = false,
     val pendingImage: PendingImageChoice? = null,
+    internal val inFlightImage: PendingImageChoice? = null,
     val savingTools: Map<String, PendingToolChoice> = emptyMap(),
 ) {
     val displayedImage: String?
@@ -191,7 +197,7 @@ class BuiltInToolsSettings(
                     }
                 }
                 readPreferenceAfterWrites(
-                    writing = { it.pendingImage != null },
+                    writing = { it.pendingImage != null || it.inFlightImage != null },
                     revision = { imageRevision },
                 ) {
                     imagePreferenceRead.takePending()
@@ -221,18 +227,22 @@ class BuiltInToolsSettings(
             canRead = ::canRead,
             read = service::paidImageModelsAvailable,
             onSuccess = { allowed ->
-                mutable.update {
-                    it.copy(paidImageModelsAvailable = allowed, imagePlanUnavailable = false)
-                }
+                reconcileImage(
+                    state.value.copy(
+                        paidImageModelsAvailable = allowed,
+                        imagePlanUnavailable = false,
+                    ),
+                )
             },
             onFailure = { _, denied ->
-                mutable.update {
-                    it.copy(
+                val current = state.value
+                reconcileImage(
+                    current.copy(
                         paidImageModelsAvailable =
-                            if (denied) null else it.paidImageModelsAvailable,
+                            if (denied) null else current.paidImageModelsAvailable,
                         imagePlanUnavailable = true,
-                    )
-                }
+                    ),
+                )
             },
             onSessionFailure = ::reportSessionFailure,
         )
@@ -459,36 +469,89 @@ class BuiltInToolsSettings(
                 !current.canChooseImage(option)
         )
             return
-        val choice = PendingImageChoice(id, visit)
+        val choice = PendingImageChoice(option, visit)
         imageRevision++
         mutable.update { it.copy(pendingImage = choice) }
-        if (current.pendingImage == null) {
-            val job =
-                scope.launch(start = CoroutineStart.LAZY) {
-                    try {
-                        saveImage(id)
-                    } finally {
-                        if (imageSaveJob === currentCoroutineContext()[Job]) imageSaveJob = null
+        startImageSave()
+    }
+
+    private fun startImageSave() {
+        if (imageSaveJob != null || state.value.pendingImage == null || !authorized()) return
+        val job =
+            scope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    saveImage()
+                } finally {
+                    if (imageSaveJob === currentCoroutineContext()[Job]) {
+                        imageSaveJob = null
+                        // A newer choice may have replaced this one during token lookup.
+                        startImageSave()
                     }
                 }
-            imageSaveJob = job
-            job.start()
+            }
+        imageSaveJob = job
+        job.start()
+    }
+
+    private fun reconcileImage(next: BuiltInToolsState): PendingImageChoice? {
+        val choice = next.pendingImage
+        // A plan change can withdraw an unsent edit, but cannot revoke an outstanding receipt.
+        if (
+            choice != null && choice !== next.inFlightImage && !next.canChooseImage(choice.option)
+        ) {
+            mutable.value = next.copy(pendingImage = null)
+            if (choice.visit == visit) notice(SettingsNotice.ImageModelSaveFailed)
+            return null
+        }
+        mutable.value = next
+        return choice
+    }
+
+    private fun prepareImage(choice: PendingImageChoice): String? {
+        if (!authorized() || reconcileImage(state.value) !== choice) return null
+        mutable.update { it.copy(inFlightImage = choice) }
+        return choice.id
+    }
+
+    private fun finishImageAttempt(choice: PendingImageChoice) {
+        val current = state.value
+        if (current.inFlightImage === choice) reconcileImage(current.copy(inFlightImage = null))
+    }
+
+    private suspend fun dispatchImage(choice: PendingImageChoice): String {
+        try {
+            val response =
+                service.selectImageModel(onAttemptFailed = { finishImageAttempt(choice) }) {
+                    prepareImage(choice)
+                }
+            return currentImageToolModel(response) ?: defaultImageToolModel
+        } catch (cancelled: CancellationException) {
+            // Cancellation is not proof of non-execution. Only a newer edit can follow.
+            mutable.update { current ->
+                current.copy(
+                    pendingImage = current.pendingImage.takeUnless { it === choice },
+                    inFlightImage = current.inFlightImage.takeUnless { it === choice },
+                )
+            }
+            throw cancelled
         }
     }
 
-    private suspend fun saveImage(first: String) {
-        var attempted = first
+    private suspend fun saveImage() {
         var hasUnresolvedWrite = false
         while (authorized()) {
+            val attempted = state.value.pendingImage ?: return
             val write =
                 attemptCoalescedWrite(
                     canWrite = authorized,
-                    isSuperseded = { state.value.pendingImage?.id != attempted },
-                    awaitSuperseded = { state.first { it.pendingImage?.id != attempted } },
-                    onError = ::reportSessionFailure,
+                    isSuperseded = { state.value.pendingImage !== attempted },
+                    awaitSuperseded = { state.first { it.pendingImage !== attempted } },
+                    onError = {
+                        finishImageAttempt(attempted)
+                        reportSessionFailure(it)
+                    },
                 ) {
-                    currentImageToolModel(service.selectImageModel(attempted))
-                        ?: defaultImageToolModel
+                    dispatchImage(attempted)
                 }
             if (write == null || !authorized()) {
                 clearPendingImage()
@@ -516,33 +579,35 @@ class BuiltInToolsSettings(
                 return
             }
             val current = state.value
-            val latest = checkNotNull(current.pendingImage)
+            val latest = current.pendingImage
             val saved = confirmed ?: current.confirmedImage
-            val followUp = latest.id != attempted && (hasUnresolvedWrite || latest.id != saved)
+            val followUp =
+                latest != null && latest !== attempted && (hasUnresolvedWrite || latest.id != saved)
             imageRevision++
             mutable.update {
                 it.copy(
                     confirmedImage = saved,
                     pendingImage = latest.takeIf { followUp },
+                    inFlightImage = null,
                 )
             }
             if (confirmed != null) cacheImage(confirmed)
+            if (latest == null) return
             if (!followUp) {
                 val failed =
                     (write is CoalescedWriteAttempt.Rejected ||
-                        write is CoalescedWriteAttempt.Unresolved) && latest.id == attempted
+                        write is CoalescedWriteAttempt.Unresolved) && latest === attempted
                 if (latest.visit == visit && (failed || latest.id != saved)) {
                     notice(SettingsNotice.ImageModelSaveFailed)
                 }
                 return
             }
-            attempted = latest.id
         }
         clearPendingImage()
     }
 
     private fun clearPendingImage() {
-        mutable.update { if (it.pendingImage != null) it.copy(pendingImage = null) else it }
+        mutable.update { it.copy(pendingImage = null, inFlightImage = null) }
     }
 
     fun evictCatalog(unavailable: Boolean = false) {
@@ -565,8 +630,7 @@ class BuiltInToolsSettings(
         val retiringImage = imageSaveJob
         imageSaveJob = null
         mutable.update {
-            if (it.savingTools.isEmpty() && it.pendingImage == null) it
-            else it.copy(savingTools = emptyMap(), pendingImage = null)
+            it.copy(savingTools = emptyMap(), pendingImage = null, inFlightImage = null)
         }
         retiringTools.forEach(Job::cancel)
         retiringImage?.cancel()

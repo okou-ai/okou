@@ -601,9 +601,10 @@ internal class BuiltInToolsCatalogCacheTest : SettingsModelTestFixture() {
                         return snapshot
                     }
 
-                    override suspend fun selectImageModel(id: String) = id.also {
-                        image = it
-                    }
+                    override suspend fun selectImageModel(
+                        onAttemptFailed: () -> Unit,
+                        prepare: () -> String?,
+                    ) = checkNotNull(prepare()).also { image = it }
                 }
             val tools = observedTools(api, service, invalidations)
             runStep { tools.show() }
@@ -688,7 +689,10 @@ internal class BuiltInToolsCatalogCacheTest : SettingsModelTestFixture() {
 
         override suspend fun imageModel(): String? = "gpt-image-2"
 
-        override suspend fun selectImageModel(id: String): String = id
+        override suspend fun selectImageModel(
+            onAttemptFailed: () -> Unit,
+            prepare: () -> String?,
+        ): String = checkNotNull(prepare())
 
         override suspend fun paidImageModelsAvailable() = true
     }

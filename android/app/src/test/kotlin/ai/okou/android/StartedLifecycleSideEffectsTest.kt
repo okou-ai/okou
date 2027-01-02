@@ -78,7 +78,10 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                 override suspend fun imageModel(): String? =
                     null.also { toolsReads.incrementAndGet() }
 
-                override suspend fun selectImageModel(id: String) = id
+                override suspend fun selectImageModel(
+                    onAttemptFailed: () -> Unit,
+                    prepare: () -> String?,
+                ) = checkNotNull(prepare())
 
                 override suspend fun paidImageModelsAvailable() =
                     true.also { toolsReads.incrementAndGet() }

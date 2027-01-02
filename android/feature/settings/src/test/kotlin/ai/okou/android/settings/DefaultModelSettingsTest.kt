@@ -108,25 +108,8 @@ internal class DefaultModelTokenTest : DefaultModelSettingsTestFixture() {
 
     @Test fun renewalStillSendsAReconnectableChoice() = checkTokenWait(renew = true, remove = false)
 
-    private class GatedTokens : WorkspaceTokenProvider {
-        val held = SuspendGate()
-        val holdLookup = AtomicBoolean(false)
-        @Volatile private var current = "fixture-token"
-
-        override suspend fun token(): String {
-            if (holdLookup.getAndSet(false)) held.hold()
-            return current
-        }
-
-        override suspend fun renew(rejectedToken: String): String {
-            held.hold()
-            current = "renewed-token"
-            return current
-        }
-    }
-
     private fun checkTokenWait(renew: Boolean, remove: Boolean) {
-        val tokens = GatedTokens()
+        val tokens = GatedModelTokens()
         val fixture = DefaultModelApiFixture(MockApiCommands())
         val attempts = CopyOnWriteArrayList<JsonElement>()
         fixture.commands.interceptCommandPath(PREF_PATH, "PUT") {
@@ -175,7 +158,7 @@ internal class DefaultModelTokenTest : DefaultModelSettingsTestFixture() {
         checkRenewedRetry(restrict = false)
 
     private fun checkRenewedRetry(restrict: Boolean) {
-        val tokens = GatedTokens()
+        val tokens = GatedModelTokens()
         val fixture = DefaultModelApiFixture(MockApiCommands())
         val attempts = CopyOnWriteArrayList<JsonObject>()
         fixture.commands.interceptCommandPath(PREF_PATH, "PUT") {
