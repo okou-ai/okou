@@ -96,7 +96,8 @@ test("a member losing chat access after review cannot change an account grant", 
   await user.click(card.getByText("Review"));
   const modal = within(await screen.findByRole("dialog"));
   await user.click(modal.getByText(/1 hour/i));
-  await card.findByText("Unable to load this request.");
+  await card.findByText("Expired");
+  expect(card.queryByText("Check status")).toBeNull();
   expect(screen.queryByText(title)).toBeNull();
   expect(card.queryByText("Review")).toBeNull();
   expect(writes).toBe(1);

@@ -14,6 +14,7 @@ struct ChatApprovalCard: View {
   @State private var selected: String?
   @State private var presented = false
   @State private var busy = false
+  @State private var expired = false
   @State private var errorMessage: String?
 
   private struct Decision {
@@ -82,13 +83,17 @@ struct ChatApprovalCard: View {
             subtitle: view.dialog.details.first, status: String(localized: "Connect"))
         }
         .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
+      } else if expired {
+        ChatCardSummary(
+          title: String(localized: "Approval request", table: "Approval"),
+          icon: "hourglass", subtitle: nil, status: String(localized: "Expired"))
       } else {
         reviewButton
       }
     }
     .task(id: loadsState) { if loadsState { await refresh() } }
     .onChange(of: scenePhase) { _, phase in
-      if phase == .active, loadsState, !busy,
+      if phase == .active, loadsState, !busy, !expired,
         view == nil || view?.status == "pending"
       {
         Task { await refresh(onReturn: true) }
@@ -230,6 +235,7 @@ struct ChatApprovalCard: View {
       let current = try await api.read()
       try Task.checkCancellation()
       if onReturn && (busy || (view != nil && view?.status != "pending")) { return }
+      expired = false
       errorMessage = nil
       view = current
       if let selected, current.approval?.durations?.contains(selected) != true {
@@ -244,7 +250,13 @@ struct ChatApprovalCard: View {
       guard !Task.isCancelled else { return }
       if onReturn && (busy || (view != nil && view?.status != "pending")) { return }
       view = nil
-      errorMessage = String(localized: "Unable to load this request.", table: "Approval")
+      if (error as? APIClientError)?.statusCode == 404 {
+        expired = true
+        errorMessage = nil
+      } else {
+        expired = false
+        errorMessage = String(localized: "Unable to load this request.", table: "Approval")
+      }
     }
   }
 

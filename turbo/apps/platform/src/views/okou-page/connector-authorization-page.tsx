@@ -246,7 +246,7 @@ export function ConnectorRecoveryPage({
       })}
       description={t(($) => {
         return approval
-          ? $.chat.approval.unavailable
+          ? $.chat.approval.expired
           : $.connectors.callback.oauthRecovery;
       })}
     >
