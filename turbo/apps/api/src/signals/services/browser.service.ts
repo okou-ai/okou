@@ -51,6 +51,7 @@ import {
 import type { BrowserServiceError } from "./browser-error";
 import {
   BrowserUseProviderError,
+  BrowserUseTimeoutError,
   BrowserUseWindowHealthTimeoutError,
   browserUseWindowExists,
   browserUseNativeConnection,
@@ -153,6 +154,9 @@ function errorResult(
   L.warn("Managed browser provider request failed", {
     operation: context.operation,
     ...(context.instanceId ? { instanceId: context.instanceId } : {}),
+    ...(error instanceof BrowserUseTimeoutError && error.phase
+      ? { phase: error.phase }
+      : {}),
     ...check,
     errorCode: error.code,
     mappedHttpStatus: error.status,

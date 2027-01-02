@@ -63,6 +63,7 @@ struct State {
     observer: Option<Readiness>,
     worker: Option<String>,
     worker_target: Option<String>,
+    worker_lost: bool,
     sequence: Option<(String, u64)>,
     bootstrap: Vec<NativeEvent>,
     hello_failure: Option<ExtensionFailureReason>,
@@ -76,6 +77,7 @@ impl Default for State {
             observer: None,
             worker: None,
             worker_target: None,
+            worker_lost: false,
             sequence: None,
             bootstrap: Vec::new(),
             hello_failure: None,
@@ -348,7 +350,7 @@ impl ExtensionClient {
                 self.set_stage(ExtensionStartupStage::WaitWorker);
                 let outcome = loop {
                     {
-                        let state = self.lock();
+                        let mut state = self.lock();
                         if state
                             .observer
                             .as_ref()
@@ -359,10 +361,17 @@ impl ExtensionClient {
                         if let Some(worker) = state.worker_target.as_ref() {
                             break WaitOutcome::Worker(worker.clone());
                         }
+                        // A running worker can disappear before triggerAction replies.
+                        // Share the single recovery with a failed worker attach.
+                        if wake_sent && state.worker_lost && !worker_recovered {
+                            worker_recovered = true;
+                            wake_sent = false;
+                        }
                         if !wake_sent {
                             if let Some(tab) =
                                 targets.iter().find(|target| target.target_type() == "tab")
                             {
+                                state.worker_lost = false;
                                 break WaitOutcome::NeedWake(tab.target_id().to_owned());
                             }
                             if state.observer.is_none() {
@@ -551,20 +560,26 @@ impl ExtensionClient {
                 && method == Some("ServiceWorker.workerVersionUpdated")
                 && let Some(versions) = params.get("versions").and_then(Value::as_array)
             {
-                let mut matched = false;
+                let mut lost = false;
                 let mut running = None;
                 for version in versions.iter().filter_map(Value::as_object) {
-                    if text_field(version, "scriptURL").is_some_and(|url| self.worker_url(url)) {
-                        matched = true;
-                        if text_field(version, "runningStatus") == Some("running")
-                            && let Some(target_id) =
-                                text_field(version, "targetId").filter(|id| !id.is_empty())
-                        {
-                            running = Some(target_id.to_owned());
-                        }
+                    if !text_field(version, "scriptURL").is_some_and(|url| self.worker_url(url)) {
+                        continue;
+                    }
+                    let target = text_field(version, "targetId").filter(|id| !id.is_empty());
+                    if text_field(version, "runningStatus") == Some("running")
+                        && let Some(id) = target
+                    {
+                        running = Some(id.to_owned());
+                    } else if let Some(current) = state.worker_target.as_deref()
+                        && target.is_none_or(|id| id == current)
+                    {
+                        // A stopped update for an older target can arrive separately.
+                        lost = true;
                     }
                 }
-                if matched {
+                if running.is_some() || lost {
+                    state.worker_lost = running.is_none();
                     state.worker_target = running;
                     self.changed.notify_one();
                 }
@@ -598,6 +613,7 @@ impl ExtensionClient {
             } else {
                 // Before attaching to a worker, target turnover stays inside the
                 // bounded readiness phase so we can observe/wake a fresh worker.
+                state.worker_lost = true;
                 state.worker_target = None;
                 self.changed.notify_one();
                 None

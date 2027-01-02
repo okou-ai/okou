@@ -334,6 +334,20 @@ export class BrowserUseProviderError extends Error {
   }
 }
 
+type BrowserUseTimeoutPhase =
+  | BrowserUseCdpPreflightPhase
+  | "find-provider"
+  | "adopt-window"
+  | "create-window"
+  | "restore-tabs";
+
+export class BrowserUseTimeoutError extends BrowserUseProviderError {
+  constructor(readonly phase?: BrowserUseTimeoutPhase) {
+    super(503, "BROWSER_USE_TIMEOUT", "Managed browser check timed out");
+    this.name = "BrowserUseTimeoutError";
+  }
+}
+
 export class BrowserUseWindowHealthTimeoutError extends BrowserUseProviderError {
   constructor(
     readonly phase: BrowserUseWindowHealthError["phase"],
@@ -777,13 +791,12 @@ async function withProviderError<T>(
     readonly code: string;
     readonly message: string;
     readonly preserveProviderError?: boolean;
-    readonly abortOnSuccess?: boolean;
   },
   operation: () => Promise<T>,
 ): Promise<T> {
   const result = await settleIncludingAbort(operation);
+  signal.throwIfAborted();
   if (!result.ok) {
-    signal.throwIfAborted();
     if (
       error.preserveProviderError &&
       result.error instanceof BrowserUseProviderError
@@ -791,9 +804,6 @@ async function withProviderError<T>(
       throw result.error;
     }
     throw new BrowserUseProviderError(502, error.code, error.message);
-  }
-  if (error.abortOnSuccess !== false) {
-    signal.throwIfAborted();
   }
   return result.value;
 }
@@ -829,6 +839,7 @@ async function withBrowserUseSessionSocket<T>(
 ): Promise<T> {
   const connectTimeout = deadlineAfter(BROWSER_USE_CDP_REQUEST_TIMEOUT_MS);
   let connected = false;
+  let timeoutPhase: BrowserUseCdpPreflightPhase | undefined;
   const result = await settleIncludingAbort(
     withBrowserUseCdpSocket(
       cdpUrl,
@@ -837,17 +848,15 @@ async function withBrowserUseSessionSocket<T>(
         connected = true;
         return await operation(socket, connectionSignal);
       },
-      undefined,
+      (phase) => {
+        timeoutPhase = phase;
+      },
       AbortSignal.any([signal, connectTimeout]),
     ),
   );
   signal.throwIfAborted();
   if (!connected && connectTimeout.aborted) {
-    throw new BrowserUseProviderError(
-      503,
-      "BROWSER_USE_TIMEOUT",
-      "Managed browser check timed out",
-    );
+    throw new BrowserUseTimeoutError(timeoutPhase);
   }
   if (!result.ok) {
     throw result.error;
@@ -1139,33 +1148,39 @@ async function restoreTabUrlsOnSocket(
       preserveProviderError: true,
     },
     async () => {
-      await withBrowserUseCdpDeadline(signal, async (deadline) => {
-        const stepSignal = AbortSignal.any([deadline, connectionSignal]);
-        await withBrowserUseBridgeOnSocket(
-          socket,
-          runtimeId,
-          stepSignal,
-          stepSignal,
-          async (client) => {
-            if (!(await nativeBrowserWindow(client, window.primaryWindowId))) {
-              throw new Error("The Browser restore window is unavailable");
-            }
-            for (const url of restorable) {
-              const created = await client.call("createTab", {
-                windowId: window.primaryWindowId,
-                url,
-                active: false,
-              });
-              const tab = browserUseNativeTabSchema.parse(created.value);
-              if (tab.windowId !== window.primaryWindowId) {
-                throw new Error(
-                  "The Browser could not confirm restored tab placement",
-                );
+      await withBrowserUseCdpDeadline(
+        signal,
+        async (deadline) => {
+          const stepSignal = AbortSignal.any([deadline, connectionSignal]);
+          await withBrowserUseBridgeOnSocket(
+            socket,
+            runtimeId,
+            stepSignal,
+            stepSignal,
+            async (client) => {
+              if (
+                !(await nativeBrowserWindow(client, window.primaryWindowId))
+              ) {
+                throw new Error("The Browser restore window is unavailable");
               }
-            }
-          },
-        );
-      });
+              for (const url of restorable) {
+                const created = await client.call("createTab", {
+                  windowId: window.primaryWindowId,
+                  url,
+                  active: false,
+                });
+                const tab = browserUseNativeTabSchema.parse(created.value);
+                if (tab.windowId !== window.primaryWindowId) {
+                  throw new Error(
+                    "The Browser could not confirm restored tab placement",
+                  );
+                }
+              }
+            },
+          );
+        },
+        "restore-tabs",
+      );
     },
   );
   // The restored URLs are ready; blank-seed cleanup cannot undo that result.
@@ -1210,39 +1225,21 @@ export async function prepareManagedBrowserUseWindow(
 ): Promise<PreparedBrowserUseWindow> {
   const restorable = restorableBrowserUseTabUrls(args.tabUrls);
   let candidate: BrowserUseWindowCandidate | undefined;
-  let connected = false;
   const result = await settleIncludingAbort(
     withBrowserUseSessionSocket(
       args.cdpUrl,
       signal,
       async (socket, connectionSignal) => {
-        connected = true;
-        const created = args.initial
-          ? await withBrowserUseCdpDeadline(signal, (deadline) => {
-              return adoptInitialWindowOnSocket(
-                socket,
-                AbortSignal.any([deadline, connectionSignal]),
-              );
-            })
-          : await withProviderError(
-              signal,
-              {
-                code: "BROWSER_USE_WINDOW_CREATION_UNCERTAIN",
-                message:
-                  "Managed Browser window creation could not be confirmed",
-                preserveProviderError: true,
-                abortOnSuccess: false,
-              },
-              () => {
-                return withBrowserUseCdpDeadline(signal, (deadline) => {
-                  return createWindowOnSocket(
-                    socket,
-                    args.initialDisplay,
-                    AbortSignal.any([deadline, connectionSignal]),
-                  );
-                });
-              },
-            );
+        const created = await withBrowserUseCdpDeadline(
+          signal,
+          (deadline) => {
+            const stepSignal = AbortSignal.any([deadline, connectionSignal]);
+            return args.initial
+              ? adoptInitialWindowOnSocket(socket, stepSignal)
+              : createWindowOnSocket(socket, args.initialDisplay, stepSignal);
+          },
+          args.initial ? "adopt-window" : "create-window",
+        );
         candidate = created;
         signal.throwIfAborted();
         if (args.initialDisplay) {
@@ -1308,7 +1305,7 @@ export async function prepareManagedBrowserUseWindow(
   }
   const error =
     !signal.aborted &&
-    !connected &&
+    !candidate &&
     !args.initial &&
     !(result.error instanceof BrowserUseProviderError)
       ? new BrowserUseProviderError(
@@ -1353,11 +1350,7 @@ function nativeWindowHealthFailure(
   error: unknown,
 ): BrowserUseWindowHealth {
   if (error instanceof DOMException && error.name === "TimeoutError") {
-    error = new BrowserUseProviderError(
-      503,
-      "BROWSER_USE_TIMEOUT",
-      "Managed browser check timed out",
-    );
+    error = new BrowserUseTimeoutError();
   }
   if (
     error instanceof BrowserUseProviderError &&
@@ -1518,6 +1511,7 @@ async function observeBrowserUseCdpPhase<T>(
 async function withBrowserUseCdpDeadline<T>(
   signal: AbortSignal,
   operation: (cdpSignal: AbortSignal) => Promise<T>,
+  phase?: BrowserUseTimeoutPhase,
 ): Promise<T> {
   const timeoutSignal = deadlineAfter(BROWSER_USE_CDP_REQUEST_TIMEOUT_MS);
   const result = await settleIncludingAbort(
@@ -1525,11 +1519,7 @@ async function withBrowserUseCdpDeadline<T>(
   );
   signal.throwIfAborted();
   if (timeoutSignal.aborted) {
-    throw new BrowserUseProviderError(
-      503,
-      "BROWSER_USE_TIMEOUT",
-      "Managed browser check timed out",
-    );
+    throw new BrowserUseTimeoutError(phase);
   }
   if (!result.ok) {
     throw result.error;
@@ -3949,19 +3939,23 @@ export async function findBrowserUseSession(
   providerSessionId: string,
   signal: AbortSignal,
 ): Promise<BrowserUseSession | null> {
-  return await withBrowserUseCdpDeadline(signal, async (deadline) => {
-    return await findBrowserUseById(
-      {
-        path: `/browsers/${encodeURIComponent(providerSessionId)}`,
-        expectedId: providerSessionId,
-        parse: parseBrowserUseSession,
-        mismatchMessage:
-          "Managed browser provider returned a different session",
-        passSignalToFetch: true,
-      },
-      deadline,
-    );
-  });
+  return await withBrowserUseCdpDeadline(
+    signal,
+    async (deadline) => {
+      return await findBrowserUseById(
+        {
+          path: `/browsers/${encodeURIComponent(providerSessionId)}`,
+          expectedId: providerSessionId,
+          parse: parseBrowserUseSession,
+          mismatchMessage:
+            "Managed browser provider returned a different session",
+          passSignalToFetch: true,
+        },
+        deadline,
+      );
+    },
+    "find-provider",
+  );
 }
 
 export async function getBrowserUseSession(

@@ -842,15 +842,12 @@ impl Browser {
                     return;
                 }
                 if self.wake {
-                    self.ready = true;
                     if !self.targets.contains_key(&self.worker_id) {
                         let id = self.worker_id.clone();
                         let url = format!("chrome-extension://{RUNTIME_ID}/background.js");
                         self.put(&id, "service_worker", &url, -1, -1, None);
                     }
-                    for session in self.readiness.clone() {
-                        self.readiness_event(&session, true);
-                    }
+                    self.set_worker_running(true);
                 }
                 self.reply(&command, json!({}));
             }
@@ -1002,6 +999,13 @@ impl Browser {
             }
         }
         self.reply(command, json!({}));
+    }
+
+    pub fn set_worker_running(&mut self, running: bool) {
+        self.ready = running;
+        for session in self.readiness.clone() {
+            self.readiness_event(&session, running);
+        }
     }
 
     fn readiness_event(&mut self, session: &str, ready: bool) {
