@@ -73,18 +73,6 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-enum class SessionStage {
-    Restoring,
-    InitializationFailed,
-    SignIn,
-    ChooseWorkspace,
-    LoadingWorkspace,
-    Ready,
-    Unavailable,
-    AccessRemoved,
-    UpdateRequired,
-}
-
 data class ReadyWorkspace(
     val identity: WorkspaceIdentity,
     val organization: Organization,
@@ -192,6 +180,9 @@ data class SessionUiState(
     val signingOut: Boolean = false,
     internal val webSessionScope: AuthenticatedWebSessionScope? = null,
 )
+
+internal val SessionUiState.choices: EntryWorkspaces
+    get() = EntryWorkspaces(memberships, invitations, canCreateWorkspace)
 
 // A transient entry error can change the screen while the same read keeps retrying.
 internal val SessionUiState.canHandleChatLaunch: Boolean
@@ -1695,9 +1686,6 @@ class SessionModel(
             reconcile(confirmed, force = true)
         }
     }
-
-    private val SessionUiState.choices: EntryWorkspaces
-        get() = EntryWorkspaces(memberships, invitations, canCreateWorkspace)
 
     private fun SessionUiState.withChoices(choices: EntryWorkspaces): SessionUiState =
         copy(

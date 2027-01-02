@@ -13,6 +13,7 @@ import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.feature.foryou.R as ForYouR
 import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
 import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.feature.workspaceselection.R as SelectionR
 import ai.okou.android.foryou.ForYouService
 import ai.okou.android.preferences.*
 import ai.okou.android.remotedevices.CloudComputersUsage
@@ -284,7 +285,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         assertNotEnabled(text("Appearance"), text("Language"), text("Time zone"))
         val creditBalance = text("Credit balance").assertIsEnabled()
         val creditBounds = creditBalance.bounds()
-        val preparing = text(str(R.string.auth_preparing_workspace)).assertIsDisplayed()
+        val preparing = text(str(SelectionR.string.auth_preparing_workspace)).assertIsDisplayed()
         assertMissing("Workspace A")
         text("Subscriptions").assertIsEnabled()
         assertExists(text("English"), partialText("UTC"))
@@ -419,7 +420,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         complete(auth = true)
         awaitCachedRow()
         onIdle { app.organizationResponse.completeExceptionally(httpError(403, "FORBIDDEN")) }
-        text(str(R.string.auth_access_removed)).assertIsDisplayed()
+        text(str(SelectionR.string.auth_access_removed)).assertIsDisplayed()
         assertMissing(tag("chat_list"), text(CACHED_CHAT), desc("Settings"))
     }
 
@@ -435,13 +436,19 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         }
         await { sessionState().stage == SessionStage.LoadingWorkspace && sessionState().working }
         text(CACHED_CHAT).assertIsDisplayed()
-        assertMissing(str(R.string.auth_unavailable), str(R.string.auth_access_removed))
+        assertMissing(
+            str(SelectionR.string.auth_unavailable),
+            str(SelectionR.string.auth_access_removed),
+        )
         onIdle { retryAuth.complete(Unit) }
         await { sessionState().opening is OpeningWorkspace.Authorized }
         onIdle { app.organizationResponse.completeExceptionally(httpError(403)) }
         await { sessionState().stage == SessionStage.Unavailable && !sessionState().working }
         text(CACHED_CHAT).assertIsDisplayed()
-        assertMissing(str(R.string.auth_access_removed), str(R.string.auth_unavailable))
+        assertMissing(
+            str(SelectionR.string.auth_access_removed),
+            str(SelectionR.string.auth_unavailable),
+        )
     }
 
     @Test
@@ -454,9 +461,9 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
             firstAuth.completeExceptionally(httpError(400, "BAD_REQUEST"))
         }
         await { sessionState().stage == SessionStage.Unavailable && sessionState().opening == null }
-        text(str(R.string.auth_unavailable)).assertIsDisplayed()
+        text(str(SelectionR.string.auth_unavailable)).assertIsDisplayed()
         val retry = text(str(UiR.string.okou_retry)).assertIsDisplayed()
-        val signOut = text(str(R.string.auth_sign_out)).assertIsDisplayed()
+        val signOut = text(str(SelectionR.string.auth_sign_out)).assertIsDisplayed()
         assertTrue(retry.bounds().bottom <= signOut.bounds().top)
         complete(auth = true, org = true, prefs = true, list = true)
         retry.performClick()
@@ -610,7 +617,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
 
     private fun denyAuth() {
         onIdle { app.authorizationResponse.completeExceptionally(ApiFailure.Unauthenticated()) }
-        text(str(R.string.auth_access_removed)).assertIsDisplayed()
+        text(str(SelectionR.string.auth_access_removed)).assertIsDisplayed()
     }
 
     private fun assertDraftState(

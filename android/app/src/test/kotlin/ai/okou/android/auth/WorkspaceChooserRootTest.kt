@@ -2,7 +2,7 @@ package ai.okou.android.auth
 
 import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.designsystem.foundations.OkouDarkColors
+import ai.okou.android.feature.workspaceselection.R as SelectionR
 import androidx.compose.runtime.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -80,7 +80,8 @@ internal class WorkspaceChooserRootTest : MainActivityFixture() {
             val targetLabel = unmergedText(TARGET_WORKSPACE)
             val initialBounds = targetLabel.bounds()
             target.assertIsFocused().press(Key.Enter)
-            val matcher = hasContentDescription(label(R.string.auth_switch_workspace_pending))
+            val matcher =
+                hasContentDescription(label(SelectionR.string.auth_switch_workspace_pending))
             compose.waitUntilExactlyOneExists(matcher, 5_000)
             current.assertIsSelected().assertIsNotEnabled()
             target.assertIsNotSelected().assertIsNotEnabled()
@@ -88,7 +89,8 @@ internal class WorkspaceChooserRootTest : MainActivityFixture() {
             val expectedLeft = initialBounds.right - initialBounds.left
             assertEquals(expectedLeft, pendingBounds.right - pendingBounds.left)
             allowFailure.complete(Unit)
-            awaitLabel(label(R.string.auth_switch_workspace_failed), 5_000).assertIsDisplayed()
+            awaitLabel(label(SelectionR.string.auth_switch_workspace_failed), 5_000)
+                .assertIsDisplayed()
             option("Workspace 47").assertIsNotDisplayed()
             current.assertIsSelected()
             target.assertIsFocused().press(Key.Enter)
@@ -122,8 +124,8 @@ internal class WorkspaceChooserRootTest : MainActivityFixture() {
                 authentication.canCreateWorkspaceValue = true
             }
             avatar.clickAndExpect { waitText("Joined Team") }
-            text(label(R.string.auth_join_workspace)).assertIsDisplayed()
-            text(label(R.string.auth_create_workspace)).assertIsDisplayed()
+            text(label(SelectionR.string.auth_join_workspace)).assertIsDisplayed()
+            text(label(SelectionR.string.auth_create_workspace)).assertIsDisplayed()
             var failJoin = true
             compose.runOnIdle {
                 authentication.acceptInvitationAction = { session, id ->
@@ -132,11 +134,12 @@ internal class WorkspaceChooserRootTest : MainActivityFixture() {
                 }
             }
             text("Joined Team").performClick()
-            waitText(label(R.string.auth_join_workspace_failed))
+            waitText(label(SelectionR.string.auth_join_workspace_failed))
             compose.runOnIdle { failJoin = false }
             text("Joined Team").performClick()
             waitAvatar("Joined Team").performClick()
-            awaitMatch(hasText(label(R.string.auth_create_workspace)), 5_000).performClick()
+            awaitMatch(hasText(label(SelectionR.string.auth_create_workspace)), 5_000)
+                .performClick()
             waitAvatar(label(R.string.auth_default_workspace_name))
         } finally {
             compose.runOnUiThread {
@@ -172,48 +175,4 @@ internal class WorkspaceChooserRootTest : MainActivityFixture() {
 
     private fun SemanticsNodeInteraction.focusAndEnter() =
         performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused().press(Key.Enter)
-}
-
-@Config(qualifiers = "en-rUS")
-internal class WorkspaceChooserRefreshTest : ContentComposeFixture() {
-    @Test
-    fun openChooserRefreshesOnceAndEnablesJoinWhenWorkspaceBecomesReady() {
-        val workspaces = listOf(WorkspaceMembership("org-a", CURRENT_WORKSPACE, "org:member"))
-        val invitation = WorkspaceInvitation("inv", "org-b", "New Team", "org:member")
-        var canSwitch by mutableStateOf(false)
-        var generation by mutableIntStateOf(1)
-        val openedGenerations = mutableListOf<Int>()
-        compose.setContent {
-            val currentGeneration = generation
-            OkouTheme(dark = true) {
-                WorkspaceChooser(
-                    currentId = "org-a",
-                    memberships = workspaces,
-                    invitations = listOf(invitation),
-                    workspaceSwitch = null,
-                    canSwitch = canSwitch,
-                    chooseWorkspace = {},
-                    dismiss = {},
-                    onOpen = { openedGenerations += currentGeneration },
-                )
-            }
-        }
-        val join = unmergedText("Join")
-        assertEquals(
-            OkouDarkColors.scheme.onSurface.copy(alpha = 0.38f),
-            join.textLayoutResult().layoutInput.style.color,
-        )
-        compose.runOnIdle { assertEquals(emptyList<Int>(), openedGenerations) }
-        compose.runOnIdle {
-            generation = 2
-            canSwitch = true
-        }
-        assertEquals(
-            OkouDarkColors.tokens.brandTextHover,
-            join.textLayoutResult().layoutInput.style.color,
-        )
-        compose.runOnIdle { assertEquals(listOf(2), openedGenerations) }
-        compose.runOnIdle { generation = 3 }
-        compose.runOnIdle { assertEquals(listOf(2), openedGenerations) }
-    }
 }

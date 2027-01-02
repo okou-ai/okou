@@ -1,8 +1,8 @@
 package ai.okou.android.settings
 
 import ai.okou.android.*
-import ai.okou.android.R
 import ai.okou.android.auth.*
+import ai.okou.android.feature.workspaceselection.R as SelectionR
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -292,7 +292,7 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
             onIdle { setMode(InputMode.Keyboard) }
             node(hasText("Sign out") and hasAnyAncestor(isDialog())).performClick()
             waitGone(hasText("Sign out of Okou?"), 5_000)
-            awaitLabel(app.getString(R.string.auth_sign_out_failed), 5_000)
+            awaitLabel(app.getString(SelectionR.string.auth_sign_out_failed), 5_000)
             text("Sign out").performScrollTo().assertIsNotFocused()
         }
     }

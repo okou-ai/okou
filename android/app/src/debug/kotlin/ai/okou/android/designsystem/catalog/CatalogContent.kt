@@ -2,7 +2,6 @@ package ai.okou.android.designsystem.catalog
 
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
-import ai.okou.android.R as AppR
 import ai.okou.android.chat.ConversationCodeActions
 import ai.okou.android.chat.ConversationCodeBody
 import ai.okou.android.chat.ConversationLinkActions
@@ -26,6 +25,7 @@ import ai.okou.android.designsystem.components.content.OkouPreviewState
 import ai.okou.android.designsystem.components.content.OkouResultCard
 import ai.okou.android.designsystem.components.content.OkouResultTile
 import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.feature.workspaceselection.R as SelectionR
 import ai.okou.android.state.rememberSavedBoolean
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -263,7 +263,7 @@ private fun ColumnScope.ResultStyles() {
         ) {
             OkouResultTile(
                 OkouPreviewState.Image(
-                    painterResource(AppR.drawable.avatar_texture_loop_orange_amber),
+                    painterResource(SelectionR.drawable.okou_avatar_texture_loop_orange_amber),
                 ),
             )
             OkouResultCard(
@@ -287,9 +287,9 @@ internal fun CatalogImageStack(modifier: Modifier = Modifier) {
 
 private val StackPictures =
     listOf(
-        AppR.drawable.avatar_texture_loop_orange_amber,
-        AppR.drawable.avatar_texture_drop_lightblue_blue,
-        AppR.drawable.avatar_texture_stripe_teal_pine,
+        SelectionR.drawable.okou_avatar_texture_loop_orange_amber,
+        SelectionR.drawable.okou_avatar_texture_drop_lightblue_blue,
+        SelectionR.drawable.okou_avatar_texture_stripe_teal_pine,
     )
 
 /** Gives the sample's link the color and target a message's has; the catalog opens nothing. */
