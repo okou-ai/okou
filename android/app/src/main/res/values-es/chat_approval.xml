@@ -11,6 +11,8 @@
     <string name="chat_approval_cancelled">Cancelada</string>
     <string name="chat_approval_unavailable">Solicitud no disponible.</string>
     <string name="chat_approval_failed">Decisión sin confirmar. Consulta el estado.</string>
+    <string name="chat_approval_verification_failed">No se pudo verificar tu identidad. Inténtalo de nuevo.</string>
+    <string name="chat_approval_not_sent">No se pudo enviar tu decisión. Inténtalo de nuevo.</string>
     <string name="chat_approval_check">Ver estado</string>
     <string name="chat_approval_reset">Usar 1 reinicio</string>
     <string name="chat_approval_changed">Las opciones han cambiado. Revísalas.</string>

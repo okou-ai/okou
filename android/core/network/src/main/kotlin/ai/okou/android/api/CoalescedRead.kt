@@ -67,6 +67,11 @@ class CoalescedRead<T : Any>(
         if (running) resumeRetry() else start()
     }
 
+    /** Wait for outstanding reads, including coalesced updates, without starting a new request. */
+    suspend fun awaitIdle() {
+        while (running) job?.join()
+    }
+
     /**
      * Consume queued demand when dispatch was delayed (e.g. waiting for a permit), or transfer it
      * to an operation that is about to cancel this read.

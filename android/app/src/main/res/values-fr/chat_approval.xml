@@ -11,6 +11,8 @@
     <string name="chat_approval_cancelled">Annulée</string>
     <string name="chat_approval_unavailable">Demande indisponible.</string>
     <string name="chat_approval_failed">Décision non confirmée. Vérifiez le statut.</string>
+    <string name="chat_approval_verification_failed">Impossible de vérifier votre identité. Réessayez.</string>
+    <string name="chat_approval_not_sent">Impossible d’envoyer votre décision. Réessayez.</string>
     <string name="chat_approval_check">Vérifier le statut</string>
     <string name="chat_approval_reset">Utiliser 1 réinitialisation</string>
     <string name="chat_approval_changed">Options modifiées. Vérifiez-les.</string>
