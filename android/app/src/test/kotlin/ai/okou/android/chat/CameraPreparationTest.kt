@@ -247,11 +247,15 @@ internal class CameraPreparationTest : ActivityFileFixture() {
 
     @Test
     fun lateCancellationFromAnAbandonedWorkspaceCannotConsumeANewerPhoto() = withCamera { model ->
+        editor.performClick().performTextInput("Keep draft")
         clickThrough(add, camera)
         waitMainIdle { registry.launches.size == 1 }
         val old = registry.launches.single().first
+        val abandoned = captures.single()
         onIdle { clear = true }
-        waitMainIdle { captures.isEmpty() }
+        waitMainNode(hasTestTag("message_input") and isFocused())
+        waitMainIdle("Discard the abandoned capture") { !abandoned.exists() }
+        assertTrue(captures.isEmpty())
         onIdle { clear = false }
         clickThrough(add, camera)
         waitMainIdle { registry.launches.size == 2 }

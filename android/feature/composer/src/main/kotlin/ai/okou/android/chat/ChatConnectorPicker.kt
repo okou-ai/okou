@@ -59,8 +59,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -164,6 +167,10 @@ internal fun ChatConnectorOptionsButton(
     val templates = composer.templates?.takeIf { target.suggestionId == null }
     val canBrowseTemplates = templates != null && templateEnabled
     val summary = visualization?.summary()
+    val label =
+        stringResource(
+            if (preparingCamera) R.string.chat_attachment_camera else R.string.chat_options_open,
+        )
     IconButton(
         onClick = onOpen,
         enabled =
@@ -180,18 +187,21 @@ internal fun ChatConnectorOptionsButton(
             Modifier.focusRequester(buttonFocus)
                 .size(48.dp)
                 .testTag("chat-options-button")
-                .semantics { if (summary != null) stateDescription = summary },
+                .semantics {
+                    contentDescription = label
+                    if (preparingCamera) progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+                    else if (summary != null) stateDescription = summary
+                },
     ) {
         if (preparingCamera) {
-            val camera = stringResource(R.string.chat_attachment_camera)
             OkouCircularProgressIndicator(
-                Modifier.size(OkouIconSize.toolbar).semantics { contentDescription = camera },
+                Modifier.size(OkouIconSize.toolbar).clearAndSetSemantics {},
                 strokeWidth = 2.dp,
             )
         } else {
             Icon(
                 painterResource(UiR.drawable.okou_ic_add),
-                stringResource(R.string.chat_options_open),
+                contentDescription = null,
                 modifier = Modifier.size(OkouIconSize.toolbar),
             )
         }

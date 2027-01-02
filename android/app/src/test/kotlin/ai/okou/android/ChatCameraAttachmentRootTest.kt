@@ -186,7 +186,8 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
     }
 
     private fun launchCameraFromOptions() {
-        clickThrough(tag("chat-options-button"), tag("chat-options-camera"))
+        tag("chat-options-button").performClick()
+        tag("chat-options-camera").assertDisplayedAndEnabled().performClick()
     }
 
     private fun outputUriOf(intent: Intent): Uri =
@@ -289,9 +290,10 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
         }
         withNewChatScenario { scenario ->
             completeOnExit(signOutGate) {
-                launchCameraFromOptions()
                 lateinit var origin: MainActivity
                 scenario.onActivity { origin = it }
+                waitMainIdle { readyComposer(origin) != null }
+                launchCameraFromOptions()
                 val requestCode = origin.awaitCamera()
                 assertEquals(1, captureDirCount())
                 scenario.onActivity { activity ->
