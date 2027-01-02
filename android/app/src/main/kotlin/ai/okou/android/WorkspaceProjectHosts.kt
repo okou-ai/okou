@@ -163,7 +163,7 @@ internal fun WorkspaceChatListPane(
         }
     key(shareEpoch) {
         ChatListScreen(
-            presentation,
+            ai.okou.android.chat.InboxProbe.show(presentation),
             rememberChatDraftIds(list.threads, composerInput, list.draftListReadOrder),
             onOpenChat,
             onOpenProvisionalChat,
