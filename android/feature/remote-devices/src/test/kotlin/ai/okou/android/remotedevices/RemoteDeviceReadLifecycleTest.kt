@@ -1,5 +1,6 @@
 package ai.okou.android.remotedevices
 
+import ai.okou.android.api.ReadRetryPause
 import ai.okou.android.api.httpError
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -20,7 +21,7 @@ internal class RemoteDeviceReadLifecycleTest : RemoteDeviceDirectoryFixture() {
 
     private fun TestScope.rateLimit(requests: MutableList<Long>): Nothing {
         requests += currentTime
-        throw httpError(429, retryAfter = 9)
+        throw httpError(429, retryAfter = ReadRetryPause.retryAfterSeconds)
     }
 
     private fun TestScope.openRateLimitedCatalog(h: Harness) {
@@ -37,30 +38,39 @@ internal class RemoteDeviceReadLifecycleTest : RemoteDeviceDirectoryFixture() {
     }
 
     @Test
-    fun quickReturnKeepsTheDeadlineAndRemainingAttempts() = runHarness { h ->
-        openRateLimitedCatalog(h)
-        advanceTimeBy(1_000)
+    fun visibleReadsKeepTheirRetryAfterDeadlineAndBudgetAcrossPause() {
+        ReadRetryPause.cases.forEach(::checkVisibleReadsAcrossPause)
+    }
+
+    private fun checkVisibleReadsAcrossPause(case: ReadRetryPause) = runHarness { h ->
+        val device = ownedDevice()
+        val requests = List(4) { mutableListOf<Long>() }
+        val (devices, usage, versions, members) = requests
+        h.service.releasesHandler = { rateLimit(versions) }
+        openWith(h, device)
+        h.service.orgMembersHandler = { rateLimit(members) }
+        openSharingPanel(h, device)
+        h.service.listDevicesHandler = { rateLimit(devices) }
+        h.service.cloudUsageHandler = { rateLimit(usage) }
+        resync(h)
+
+        advanceTimeBy(case.pauseAtMillis)
         h.model.foregroundChanged(false)
         resync(h)
-        advanceTimeBy(1_000)
+        advanceTimeBy(case.resumeAtMillis - case.pauseAtMillis)
+        val beforePause = case.expectedAttemptsMillis.filter { it < case.pauseAtMillis }
+        for (times in requests) assertEquals(beforePause, times)
         runStep { h.model.foregroundChanged(true) }
         advanceUntilIdle()
 
-        assertCatalogRequests(0, 9_000, 18_000)
+        for (times in requests) assertEquals(case.expectedAttemptsMillis, times)
         assertEquals(RemoteDeviceReadFailure.Transient, h.ui.directoryFailure)
         assertTrue(h.ui.cloudFailed)
-    }
-
-    @Test
-    fun retriesDoNotDispatchWhileBackgrounded() = runHarness { h ->
-        openRateLimitedCatalog(h)
-        h.model.foregroundChanged(false)
-        advanceTimeBy(10_000)
-        assertCatalogRequests(0)
-
-        runStep { h.model.foregroundChanged(true) }
-        assertCatalogRequests(0, 10_000)
-        h.model.setOpen(false)
+        assertTrue(h.ui.orgMembersFailed)
+        assertFalse(h.ui.directoryRefreshing)
+        assertFalse(h.ui.cloudRefreshing)
+        assertFalse(h.ui.orgMembersLoading)
+        assertEquals(listOf(device), h.ui.devices)
     }
 
     @Test

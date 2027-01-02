@@ -2,6 +2,7 @@ package ai.okou.android.connectors
 
 import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.ReadRetryPause
 import ai.okou.android.api.httpError
 import ai.okou.android.connectors.ConnectorAccountPolicyChoice as PolicyChoice
 import ai.okou.android.connectors.ConnectorTarget as Target
@@ -31,7 +32,11 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
     }
 
     @Test
-    fun visibleReadsKeepTheirRetryAfterDeadlineAndBudgetAcrossPause() = runTest {
+    fun visibleReadsKeepTheirRetryAfterDeadlineAndBudgetAcrossPause() {
+        ReadRetryPause.cases.forEach(::checkVisibleReadsAcrossPause)
+    }
+
+    private fun checkVisibleReadsAcrossPause(case: ReadRetryPause) = runTest {
         val changes = MutableSharedFlow<Unit>()
         val main = StandardTestDispatcher(testScheduler)
         withMainModel(
@@ -46,20 +51,21 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             val attempts = mutableListOf<Long>()
             fixture.onToken = {
                 attempts += currentTime
-                throw httpError(429, retryAfter = 9)
+                throw httpError(429, retryAfter = ReadRetryPause.retryAfterSeconds)
             }
             model.pauseAndResume()
             model.setFilter(ConnectorBrowseFilter(null, "email"))
             model.showPermissions()
             model.prepareDisconnect(CONNECTOR_CALENDAR_PRIMARY)
-            advanceTimeBy(1_000)
+            advanceTimeBy(case.pauseAtMillis)
             model.pause()
+            val beforePause = attempts.toList()
             // A confirmed write can arrive while both permission reads are waiting in background.
             changes.emit(Unit)
-            advanceTimeBy(1_000)
+            advanceTimeBy(case.resumeAtMillis - case.pauseAtMillis)
+            assertEquals(beforePause, attempts)
             model.resume()
-            advanceTimeBy(16_000)
-            runCurrent()
+            advanceUntilIdle()
 
             val state = model.uiState.value
             val reads =
@@ -73,8 +79,9 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                     state.permissions,
                     state.permissionGrants,
                 )
-            val budget = listOf(0L, 9_000L, 18_000L)
-            assertEquals(budget.flatMap { time -> List(reads.size + 1) { time } }, attempts)
+            val expected =
+                case.expectedAttemptsMillis.flatMap { time -> List(reads.size + 1) { time } }
+            assertEquals(expected, attempts)
             for (read in reads) {
                 assertEquals(ConnectorReadFailure.Sustained, read.failure)
                 assertNull(read.startedAt)
@@ -88,30 +95,79 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
     }
 
     @Test
-    fun backgroundExpirySkipsDispatchAndClosingRetiresTheNextWait() = runTest {
+    fun changingFilterAndServiceWhilePausedStartsOnlyTheNewReadsOnReturn() =
+        withThrottledOverview { model, attempts ->
+            model.select(calendarTarget)
+            model.setFilter(ConnectorBrowseFilter(null, "email"))
+            advanceTimeBy(1_000)
+            model.pause()
+            model.select(slackTarget)
+            val filter = ConnectorBrowseFilter(null, "communication")
+            model.setFilter(filter)
+            advanceTimeBy(1_000)
+            model.resume()
+            model.invalidateRealtime(emptySet(), accountAccessChanged = false, resync = true)
+            runCurrent()
+
+            // Only search, detail and accounts changed. The overview is still waiting.
+            assertEquals(listOf(2_000L, 2_000L, 2_000L), attempts.filter { it > 0 })
+            advanceUntilIdle()
+            val state = model.uiState.value
+            assertEquals(slackTarget, state.target)
+            assertEquals(filter, state.matches?.filter)
+            assertEquals(ConnectorReadFailure.Sustained, state.matches?.entries?.failure)
+            assertEquals(ConnectorReadFailure.Sustained, state.detail.failure)
+            assertEquals(ConnectorReadFailure.Sustained, state.accounts.failure)
+            assertEquals(ConnectorReadFailure.Sustained, state.connected.failure)
+        }
+
+    @Test
+    fun losingAccessWhilePausedRetiresTheReadOnReturn() {
+        var authorized = true
+        withThrottledOverview({ authorized }) { model, attempts ->
+            advanceTimeBy(1_000)
+            model.pause()
+            authorized = false
+            model.resume()
+            advanceUntilIdle()
+            assertEquals(listOf(0L), attempts)
+            assertNull(model.uiState.value.connected.startedAt)
+        }
+    }
+
+    private fun withThrottledOverview(
+        authorized: () -> Boolean = { true },
+        check: TestScope.(ConnectorModel, List<Long>) -> Unit,
+    ) = runTest {
         val main = StandardTestDispatcher(testScheduler)
-        withMainModel(main, transportDispatcher = main) { fixture, model ->
+        withMainModel(main, transportDispatcher = main, isAuthorized = authorized) { fixture, model
+            ->
             val attempts = mutableListOf<Long>()
             fixture.onToken = {
                 attempts += currentTime
-                throw httpError(429, retryAfter = 9)
+                throw httpError(429, retryAfter = ReadRetryPause.retryAfterSeconds)
             }
             model.setOpen(true, loadBrowse = false)
+            check(model, attempts)
+        }
+    }
+
+    @Test
+    fun closingRetiresAnOverdueRetryAndReopeningGetsAFreshBudget() =
+        withThrottledOverview { model, attempts ->
             advanceTimeBy(1_000)
             model.pause()
             advanceTimeBy(9_000)
             assertEquals(listOf(0L), attempts)
-            assertNull(model.uiState.value.connected.startedAt)
-
-            model.resume()
-            advanceTimeBy(1_000)
+            assertNotNull(model.uiState.value.connected.startedAt)
             model.setOpen(false)
             assertNull(model.uiState.value.connected.startedAt)
+            advanceTimeBy(1_000)
             model.setOpen(true, loadBrowse = false)
-            runCurrent()
-            assertEquals(listOf(0L, 10_000L, 11_000L), attempts)
+            model.resume()
+            advanceUntilIdle()
+            assertEquals(listOf(0L, 11_000L, 20_000L, 29_000L), attempts)
         }
-    }
 
     @Test
     fun resyncDuringLastFailureWaitsForANewEventToRecover() =

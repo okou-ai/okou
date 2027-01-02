@@ -811,7 +811,19 @@ class ConnectorModel(
     }
 
     private fun pauseReads() {
-        cancelReads(keepScheduledRetry = open)
+        if (open && authorized()) {
+            browseRead.pause()
+            customConnectorsRead.pause()
+            connectedRead.pause()
+            inspectionRead.pause()
+            matchesRead.pause()
+            detailRead.pause()
+            accountsRead.pause()
+            permissions.pauseReads()
+            impactRead.pause()
+        } else {
+            cancelReads()
+        }
         authorization.pauseVerification()
         customAuthorization.pause()
     }
@@ -842,11 +854,15 @@ class ConnectorModel(
 
     private fun refreshVisible() {
         if (!foreground) return
-        refreshDirectory()
-        refreshMatches()
-        refreshDetail()
-        if (permissions.requested) permissions.refresh()
-        refreshImpact()
+        if (authorized()) {
+            refreshDirectory()
+            refreshMatches()
+            refreshDetail()
+            if (permissions.requested) permissions.refresh()
+            refreshImpact()
+        } else {
+            cancelReads()
+        }
         authorization.refreshPendingVerification()
         customAuthorization.resume()
     }
@@ -1914,16 +1930,16 @@ class ConnectorModel(
 
     fun dismissAction() = authorization.dismissAction()
 
-    private fun invalidateConnectionReads(keepScheduledRetry: Boolean = false) {
-        cancelDetailReads(keepScheduledRetry)
-        invalidateDirectoryConnectionReads(keepScheduledRetry)
+    private fun invalidateConnectionReads() {
+        cancelDetailReads()
+        invalidateDirectoryConnectionReads()
     }
 
-    private fun invalidateDirectoryConnectionReads(keepScheduledRetry: Boolean = false) {
-        browseRead.cancel(keepScheduledRetry)
-        customConnectorsRead.cancel(keepScheduledRetry)
-        connectedRead.cancel(keepScheduledRetry)
-        inspectionRead.cancel(keepScheduledRetry)
+    private fun invalidateDirectoryConnectionReads() {
+        browseRead.cancel()
+        customConnectorsRead.cancel()
+        connectedRead.cancel()
+        inspectionRead.cancel()
     }
 
     private fun pauseAccountReads() {
@@ -1943,16 +1959,16 @@ class ConnectorModel(
         deferredAccountsTarget = null
     }
 
-    private fun cancelReads(keepScheduledRetry: Boolean = false) {
-        invalidateConnectionReads(keepScheduledRetry)
-        matchesRead.cancel(keepScheduledRetry)
-        permissions.cancelReads(keepScheduledRetry)
-        impactRead.cancel(keepScheduledRetry)
+    private fun cancelReads() {
+        invalidateConnectionReads()
+        matchesRead.cancel()
+        permissions.cancelReads()
+        impactRead.cancel()
     }
 
-    private fun cancelDetailReads(keepScheduledRetry: Boolean = false) {
-        detailRead.cancel(keepScheduledRetry)
-        accountsRead.cancel(keepScheduledRetry)
+    private fun cancelDetailReads() {
+        detailRead.cancel()
+        accountsRead.cancel()
     }
 
     private fun replaceAccount(

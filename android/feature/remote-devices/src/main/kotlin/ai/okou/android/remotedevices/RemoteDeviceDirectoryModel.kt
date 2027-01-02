@@ -717,7 +717,7 @@ class RemoteDeviceDirectoryModel(
         if (!this.catalogOpen && mutableState.value.setup != null) dismissComputerSetup()
         if (!open || folderPickerOnly) retireEditor()
         if (!open) {
-            cancelActiveReads()
+            stopActiveReads()
             mutableState.update { it.copy(detailFeedback = emptyList()) }
             recheckInteractiveSessions()
             return
@@ -748,8 +748,8 @@ class RemoteDeviceDirectoryModel(
         if (resumed) phone?.checkSession()
         if (foreground == resumed) return
         foregroundFlow.value = resumed
-        if (!open || !resumed) {
-            cancelActiveReads(keepScheduledRetry = open)
+        if (!canLoad()) {
+            stopActiveReads()
             recheckInteractiveSessions()
             return
         }
@@ -1160,11 +1160,11 @@ class RemoteDeviceDirectoryModel(
         }
     }
 
-    private fun cancelActiveReads(keepScheduledRetry: Boolean = false) {
-        directoryRead.cancel(keepScheduledRetry)
-        cloudRead.cancel(keepScheduledRetry)
-        releasesRead.cancel(keepScheduledRetry)
-        orgMembersRead.cancel(keepScheduledRetry)
+    private fun stopActiveReads() {
+        val paused = open && authorized()
+        for (read in listOf(directoryRead, cloudRead, releasesRead, orgMembersRead)) {
+            if (paused) read.pause() else read.cancel()
+        }
         clearPresenceProbes()
         mutableState.update {
             val cleaned =
