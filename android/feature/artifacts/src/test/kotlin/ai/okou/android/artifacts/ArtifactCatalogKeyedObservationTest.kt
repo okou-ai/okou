@@ -247,6 +247,12 @@ class ArtifactCatalogKeyedObservationTest {
 
     private fun ArtifactCatalogState.itemIds() = page?.items?.map { it.id }
 
+    private suspend fun CatalogHarness.installPagedFiles(newest: Int = 50): List<String> {
+        val ids = (newest downTo 10).map { "art-$it" }
+        api.installDirectory(*ids.map { directoryFile(chatA, it) }.toTypedArray())
+        return ids
+    }
+
     private fun ArtifactPreviewState?.textContent() = (this?.content as? ArtifactContent.Text)?.text
 
     @Test
@@ -368,6 +374,39 @@ class ArtifactCatalogKeyedObservationTest {
                 assertNull(model.saveResult.value)
             }
         }
+
+    @Test
+    fun returningRetriesOnlyTheFailedTailAndKeepsLoadedRows() = withKeyedCatalog {
+        val ids = installPagedFiles()
+        openCatalog(qAll)
+        val before = catalog(qAll)
+        assertEquals(ids.take(40), before.itemIds())
+        model.onCatalogEdgeFailure(qAll, ArtifactProblem.Temporary)
+        assertEquals(ArtifactCatalogFailure.More, catalog(qAll).failedRead)
+        assertEquals(before.page, catalog(qAll).page)
+
+        // A new head entry moves the last loaded row into the retried page.
+        installPagedFiles(newest = 51)
+        pauseResume()
+        val recovered = awaitCatalog(qAll, clear = true)
+        assertEquals(ids, recovered.itemIds())
+        assertNull(recovered.page?.nextCursor)
+    }
+
+    @Test
+    fun switchingToFilteredResultsRetiresThePendingAppendAndItsFailure() = withKeyedCatalog {
+        val ids = installPagedFiles()
+        openCatalog(qAll)
+        model.loadNext()
+        assertEquals(ArtifactCatalogRead.More, catalog(qAll).reading)
+        val filtered = Query(ArtifactFilter.Files, keyword = "art-10")
+        model.query(filtered)
+        model.onCatalogEdgeFailure(qAll, ArtifactProblem.Temporary)
+        val results = awaitCatalog(filtered)
+        assertEquals(listOf("art-10"), results.itemIds())
+        assertNull(results.failedRead)
+        assertEquals(ids.take(40), catalog(qAll).itemIds())
+    }
 
     @Test
     fun reenteringHubOnDifferentFilterClearsExpiredPreviousCatalogForMountedObserver() {
