@@ -92,6 +92,54 @@ fn grok_restore_requires_a_bound_conversation_at_the_managed_path() {
 }
 
 #[test]
+fn grok_resume_checks_later_prompts_and_preserves_image_tool_results() {
+    let home = tempfile::tempdir().unwrap();
+    let path = ".grok/okou-session.jsonl";
+    let header = json!({"sessionId": ID});
+    let first = json!({"type":"user","prompt_index":0,"content":[{"type":"text","text":"first"}]});
+    let reply = json!({"type":"assistant","content":"reply"});
+    let call = json!({"type":"assistant","content":"","tool_calls":[{"id":"read","name":"read_file","arguments":"{}"}]});
+    let history = |index: Value, content: Value, images: Value| {
+        let question =
+            json!({"type":"user","prompt_index":index,"content":[{"type":"text","text":"read"}]});
+        let tool =
+            json!({"type":"tool_result","tool_call_id":"read","content":content,"images":images});
+        format!("{header}\n{first}\n{reply}\n{question}\n{call}\n{tool}\n{reply}\n")
+    };
+    let url = format!("data:image/png;base64,{}", "A".repeat(32768));
+    let valid = history(
+        json!(0),
+        json!("Read image file"),
+        json!([{"type":"image","url":url}]),
+    );
+    write(&home, path, valid.as_bytes());
+    check_copy(
+        &home,
+        &SessionSource::Grok(ID.into()),
+        path,
+        valid.as_bytes(),
+    );
+    let cold = tempfile::tempdir().unwrap();
+    for damaged in [
+        history(json!("bad"), json!("ok"), json!([])),
+        history(json!(0), json!([{"type":"text","text":"ok"}]), json!([])),
+        history(json!(0), json!("ok"), json!([{"type":"image","url":42}])),
+        history(json!(0), json!("ok"), Value::Null),
+    ] {
+        write(&home, path, damaged.as_bytes());
+        assert!(grok::open(home.path()).is_err());
+        let bytes = compress(&tar_bytes(
+            path,
+            damaged.as_bytes(),
+            0o600,
+            tar::EntryType::Regular,
+            1,
+        ));
+        assert_miss(cold.path(), &bytes, bytes.len() as u64, "grok");
+    }
+}
+
+#[test]
 fn restore_rejects_invalid_files_and_incomplete_or_extra_frames_before_publication() {
     use tar::EntryType::{Regular, Symlink};
     let home = tempfile::tempdir().unwrap();

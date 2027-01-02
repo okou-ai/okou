@@ -54,6 +54,7 @@ fn conversation(input: &mut impl BufRead) -> io::Result<()> {
             &[
                 "type",
                 "content",
+                "images",
                 "model_id",
                 "prompt_index",
                 "tool_calls",
@@ -88,7 +89,8 @@ fn conversation(input: &mut impl BufRead) -> io::Result<()> {
                 }
                 pending.is_empty()
             }
-            (Some("tool_result"), Some(Field::StringLen(_) | Field::Kind(ValueType::Array))) => {
+            // The saved format keeps image blocks alongside the string result.
+            (Some("tool_result"), Some(Field::StringLen(_))) => {
                 let id = record
                     .get("tool_call_id")
                     .and_then(Field::text)
