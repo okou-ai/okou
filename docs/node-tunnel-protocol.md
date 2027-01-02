@@ -93,6 +93,19 @@ when the WebSocket closes cleanly. If the V3 control stream ends first, the
 session ends and any download still waiting for its own FIN is interrupted.
 A local reset cancels both halves even when the data socket is blocked.
 
+After the dial, the bridge can send a best-effort WebSocket close with
+private code `4001`. Both socket types can report `connection_closed` for
+a lost QUIC connection. The bridge control socket can report `session_ended`
+when the resident session is cancelled. A stream socket can report
+`stream_reset` when the peer resets the QUIC receive direction or
+`forward_failed` for another forwarding failure. The bridge never waits
+for a blocked socket to deliver a diagnostic.
+
+These labels identify interruptions only. The reader accepts only the
+listed reasons for that socket and code. Without one, it can describe
+the observed socket closure or session abort. A queued FIN still completes
+the download. Close details never authorize a retry or replace FIN.
+
 Each download starts with 16 frame credits. The adapter pauses
 QUIC reads at zero. After consuming eight nonempty frames the browser sends
 the JSON string `"ack:<stream UUID>"` on the control socket to replenish eight

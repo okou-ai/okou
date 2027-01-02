@@ -261,7 +261,7 @@ it.each(["bridge", "caller"])(
   },
 );
 
-async function openSessionStream() {
+async function openSessionStream(target = "svc:resources") {
   const { Socket, grant, connect } = installBridge();
   const signal = new AbortController().signal;
   using loopback = await probeBridge(signal);
@@ -282,13 +282,78 @@ async function openSessionStream() {
   );
   const { session } = await connect(loopback, signal);
   const controlStream = Socket.data;
-  const stream = await session.openStream("svc:resources");
+  const stream = await session.openStream(target);
   return {
     session,
+    bridge: Socket.control,
+    data: Socket.data,
     controlStream,
     reading: stream.readable.getReader().read(),
   };
 }
+
+it.each([
+  ["bridge", "session_ended"],
+  ["bridge", "connection_closed"],
+  ["data", "connection_closed"],
+  ["data", "stream_reset"],
+  ["data", "forward_failed"],
+] as const)(
+  "identifies a %s interruption from the node (%s)",
+  async (socket, cause) => {
+    const connection = await openSessionStream("svc:terminal");
+    connection[socket].peerClose(4001, cause);
+    connection.session.close();
+    await expect(connection.reading).rejects.toMatchObject({
+      code: "internal",
+      diagnostics: { service: "svc:terminal", cause },
+    });
+  },
+);
+
+it.each([
+  ["data", 4001, "private peer detail", "stream_closed"],
+  ["data", 4001, "session_ended", "stream_closed"],
+  ["bridge", 4001, "stream_reset", "bridge_closed"],
+  ["data", 4000, "ticket_expired", "stream_closed"],
+  ["bridge", 1000, "connection_closed", "bridge_closed"],
+] as const)(
+  "ignores untrusted close details on %s (%i, %s)",
+  async (socket, code, reason, cause) => {
+    const connection = await openSessionStream("svc:private-target");
+    connection[socket].peerClose(code, reason);
+    await expect(connection.reading).rejects.toMatchObject({
+      message: "Local stream closed before FIN",
+      diagnostics: { service: "unknown", cause },
+    });
+    connection.session.close();
+  },
+);
+
+it("keeps the first socket loss when the bridge closes before the read resumes", async () => {
+  const { data, bridge, reading } = await openSessionStream();
+  data.onerror?.();
+  bridge.peerClose(4001, "connection_closed");
+  await expect(reading).rejects.toMatchObject({
+    diagnostics: { service: "svc:resources", cause: "stream_disconnected" },
+  });
+});
+
+it("identifies a rejected frame without recording its contents", async () => {
+  const { data, session, reading } = await openSessionStream("svc:fs");
+  data.receive(new ArrayBuffer(64 * 1024 + 1));
+  await expect(reading).rejects.toMatchObject({
+    diagnostics: { service: "svc:fs", cause: "stream_frame_rejected" },
+  });
+  session.close();
+});
+
+it("drains a queued FIN before processing a bridge interruption", async () => {
+  const { data, bridge, reading } = await openSessionStream();
+  data.receive(new ArrayBuffer(0));
+  bridge.peerClose(4001, "session_ended");
+  await expect(reading).resolves.toMatchObject({ done: true });
+});
 
 it.each(["disconnect", "FIN"])(
   "reports an interrupted service download when the session control stream ends (%s)",
@@ -299,6 +364,7 @@ it.each(["disconnect", "FIN"])(
     await expect(reading).rejects.toMatchObject({
       name: "NodeTunnelError",
       code: "internal",
+      diagnostics: { service: "svc:resources", cause: "session_aborted" },
     });
   },
 );

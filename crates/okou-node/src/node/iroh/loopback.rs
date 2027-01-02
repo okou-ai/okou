@@ -1,13 +1,12 @@
 //! Chrome adapter. The first socket owns one dial and carries cancellations
 //! even when a data socket is blocked on flow control. No local frames go on QUIC.
 use std::collections::HashMap;
-use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use futures_util::{SinkExt, StreamExt, stream::FuturesUnordered};
-use iroh::endpoint::{Connection, VarInt};
+use futures_util::{FutureExt, Sink, SinkExt, StreamExt, stream::FuturesUnordered};
+use iroh::endpoint::{Connection, ReadError, VarInt, WriteError};
 use iroh::{TransportAddr, Watcher};
 use serde::Deserialize;
 use serde_json::json;
@@ -273,6 +272,15 @@ impl StreamControl {
     }
 }
 
+// Only report fixed reasons. Never hold a session or a reset behind a blocked socket.
+fn interrupt(ws: &mut (impl Sink<Message> + Unpin), reason: &'static str) {
+    let close = Message::Close(Some(CloseFrame {
+        code: CloseCode::Library(4001),
+        reason: reason.into(),
+    }));
+    let _ = ws.send(close).now_or_never();
+}
+
 async fn serve(
     mut ws: Socket,
     endpoint: &iroh::Endpoint,
@@ -295,8 +303,14 @@ async fn serve(
         let mut active = HashMap::<Uuid, Arc<StreamControl>>::new();
         loop {
             tokio::select! {
-                _ = revoke.cancelled() => break,
-                _ = conn.closed() => break,
+                _ = revoke.cancelled() => {
+                    interrupt(&mut ws, "session_ended");
+                    break;
+                }
+                _ = conn.closed() => {
+                    interrupt(&mut ws, "connection_closed");
+                    break;
+                }
                 command = read::<String>(&mut ws) => {
                     let Some(command) = command else { break };
                     if command == "stats" {
@@ -340,23 +354,28 @@ async fn forward(
     {
         return id;
     }
-    let Some(Ok((mut send, mut recv))) = control.cancel.run_until_cancelled(conn.open_bi()).await
-    else {
-        return id;
+    let (mut send, mut recv) = match control.cancel.run_until_cancelled(conn.open_bi()).await {
+        Some(Ok(pair)) => pair,
+        Some(Err(_)) => {
+            interrupt(&mut ws, "connection_closed");
+            return id;
+        }
+        None => return id,
     };
     let (mut sink, mut source) = ws.split();
     let upload = async {
         while let Some(Ok(Message::Binary(bytes))) = source.next().await {
             if bytes.is_empty() {
-                return send.finish().map_err(io::Error::other);
+                return send.finish().map_err(|_| "forward_failed");
             }
             match send.write_all(&bytes).await {
                 Ok(()) => {}
-                Err(iroh::endpoint::WriteError::Stopped(_)) => return Ok(()),
-                Err(error) => return Err(io::Error::other(error)),
+                Err(WriteError::Stopped(_)) => return Ok(()),
+                Err(WriteError::ConnectionLost(_)) => return Err("connection_closed"),
+                Err(_) => return Err("forward_failed"),
             }
         }
-        Err(io::ErrorKind::UnexpectedEof.into())
+        Err("forward_failed")
     };
     let download = async {
         // Coalesce available QUIC packets without waiting for the buffer to fill.
@@ -368,32 +387,37 @@ async fn forward(
                 .window
                 .acquire()
                 .await
-                .map_err(io::Error::other)?
+                .map_err(|_| "forward_failed")?
                 .forget();
-            let Some(n) = recv.read(&mut buf).await.map_err(io::Error::other)? else {
-                break;
+            let n = match recv.read(&mut buf).await {
+                Ok(Some(n)) => n,
+                Ok(None) => break,
+                Err(ReadError::Reset(_)) => return Err("stream_reset"),
+                Err(ReadError::ConnectionLost(_)) => return Err("connection_closed"),
+                Err(_) => return Err("forward_failed"),
             };
-            let chunk = buf.get(..n).ok_or(io::ErrorKind::InvalidData)?;
+            let chunk = buf.get(..n).ok_or("forward_failed")?;
             sink.send(Message::Binary(bytes::Bytes::copy_from_slice(chunk)))
                 .await
-                .map_err(io::Error::other)?;
+                .map_err(|_| "forward_failed")?;
         }
         sink.send(Message::Binary(Default::default()))
             .await
-            .map_err(io::Error::other)
+            .map_err(|_| "forward_failed")
     };
-    if matches!(
-        control
-            .cancel
-            .run_until_cancelled(async { tokio::try_join!(upload, download) })
-            .await,
-        Some(Ok(_))
-    ) {
+    let result = control
+        .cancel
+        .run_until_cancelled(async { tokio::try_join!(upload, download) })
+        .await;
+    if let Some(Ok(_)) = result {
         let _ = sink.close().await;
     } else {
         let code = VarInt::from_u32(1);
         let _ = send.reset(code);
         let _ = recv.stop(code);
+        if let Some(Err(reason)) = result {
+            interrupt(&mut sink, reason);
+        }
     }
     id
 }
@@ -574,6 +598,75 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn bridge_reports_session_end_or_connection_loss_without_peer_text() {
+        for reason in ["session_ended", "connection_closed"] {
+            let (host, client, conn, remote) = test_pair().await;
+            let (mut commands, bridge) =
+                sockets("https://app.okou.ai", "/v3/window").await.unwrap();
+            let stop = CancellationToken::new();
+            let server = serve(bridge, &client, conn, Sessions::default(), stop.clone());
+            let exchange = async {
+                read::<serde_json::Value>(&mut commands).await.unwrap();
+                if reason == "session_ended" {
+                    stop.cancel();
+                } else {
+                    remote.close(VarInt::from_u32(42), b"private peer detail");
+                }
+                assert_eq!(
+                    commands.next().await.unwrap().unwrap(),
+                    Message::Close(Some(CloseFrame {
+                        code: CloseCode::Library(4001),
+                        reason: reason.into(),
+                    }))
+                );
+            };
+            timeout(HANDSHAKE, async { tokio::join!(server, exchange) })
+                .await
+                .unwrap();
+            client.close().await;
+            host.close().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn peer_reset_interrupts_the_download_after_a_partial_reply() {
+        let (host, client, conn, remote) = test_pair().await;
+        let (mut ws, socket) = sockets("https://app.okou.ai", "/v3/window").await.unwrap();
+        let pump = forward(
+            &conn,
+            socket,
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Arc::new(StreamControl::new()),
+        );
+        let exchange = async {
+            read::<serde_json::Value>(&mut ws).await.unwrap();
+            ws.send(Message::binary(b"request".as_slice()))
+                .await
+                .unwrap();
+            let (mut reply, _input) = remote.accept_bi().await.unwrap();
+            reply.write_all(b"x").await.unwrap();
+            assert_eq!(
+                ws.next().await.unwrap().unwrap(),
+                Message::binary(b"x".as_slice())
+            );
+            reply.reset(VarInt::from_u32(42)).unwrap();
+            assert_eq!(
+                ws.next().await.unwrap().unwrap(),
+                Message::Close(Some(CloseFrame {
+                    code: CloseCode::Library(4001),
+                    reason: "stream_reset".into(),
+                }))
+            );
+        };
+        timeout(HANDSHAKE, async { tokio::join!(pump, exchange) })
+            .await
+            .unwrap();
+        client.close().await;
+        host.close().await;
+    }
+
+    #[tokio::test]
     async fn upload_fin_still_allows_a_reply() {
         let (host, client, conn, remote) = test_pair().await;
         let (mut ws, socket) = sockets("https://app.okou.ai", "/v3/window").await.unwrap();
@@ -639,7 +732,7 @@ mod tests {
         .expect("first loopback bind should succeed");
         assert_eq!(
             TcpListener::bind(&addr).await.unwrap_err().kind(),
-            io::ErrorKind::AddrInUse
+            std::io::ErrorKind::AddrInUse
         );
 
         first_stop.cancel();
