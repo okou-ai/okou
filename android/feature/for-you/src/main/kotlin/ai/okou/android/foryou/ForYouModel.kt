@@ -507,9 +507,9 @@ class ForYouModel(
                 else -> cardActionsVisible
             }
         if (!actionVisible) return
-        // Keep the interrupted refresh pending until this action settles.
+        // Hold a scheduled retry until the action settles, preserving its deadline and budget.
         refreshAfterAction = deck.running
-        deck.cancel()
+        deck.pause()
         mutable.value = state.copy(pendingAction = action, feedbackOpen = false, notice = null)
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {

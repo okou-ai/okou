@@ -378,6 +378,39 @@ internal class ForYouQueuedRefreshTest : ForYouReadFixture() {
     }
 
     @Test
+    fun openingDirectionAcrossPauseKeepsTheDeckDeadlineAndBudget() {
+        for (readyAt in listOf(2_000L, 11_000L)) {
+            check { service, model ->
+                seedDeck(service, model, "live")
+                val times = mutableListOf<Long>()
+                service.cardsRead = {
+                    times += currentTime
+                    throw httpError(429, retryAfter = 9)
+                }
+                val target = CompletableDeferred<ChatThreadMetadata?>()
+                service.sourceRead = { target.await() }
+                cancelAll(target) {
+                    runStep { model.refresh() }
+                    runStep { model.act("live", Action.OpenDirection) }
+                    advanceAndRun(1_000)
+                    model.foreground(false)
+                    advanceAndRun(1_000)
+                    runStep { model.foreground(true) }
+                    advanceAndRun(readyAt - currentTime)
+                    assertTrue(model.state.value.busy)
+                    assertEquals(listOf(0L), times)
+                    resolve(target, ChatThreadMetadata("custom", "Target"))
+                    advanceAndRun(27_000)
+                    val retryAt = maxOf(9_000L, readyAt)
+                    assertEquals(listOf(0L, retryAt, retryAt + 9_000), times)
+                    assertEquals("live", model.state.value.direction?.cardId)
+                    assertNotNull(model.state.value.refreshFailure)
+                }
+            }
+        }
+    }
+
+    @Test
     fun pausedRefreshDoesNotReplayTheFrontCardMarkOrInterruptFeedback() = check { service, model ->
         seedDeck(service, model, "live", "next", unread = 2L)
         runStep { model.shown("live") }
