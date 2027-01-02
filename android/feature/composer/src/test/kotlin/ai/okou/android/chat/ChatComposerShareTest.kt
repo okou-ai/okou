@@ -488,12 +488,12 @@ internal class ChatComposerDeferredAttachmentTest : ChatComposerModelTestFixture
     }
 
     @Test
-    fun removingAReplacementTargetWhileReadingCannotRestoreIt() {
+    fun removingAReplacementTargetLetsTheTextSendBeforeTheReadReturns() {
         val gate = StorageGate()
         check(storageDispatcher = gate::wrap) { service, store, create ->
             val uploads = mutableListOf<String>()
             service.enableAttachments { uploads += it.filename }
-            val composer = openIdle(create)
+            val composer = openIdle(create, text = "Keep this")
             composer.addAttachments(
                 existing.key,
                 existing.key,
@@ -514,11 +514,50 @@ internal class ChatComposerDeferredAttachmentTest : ChatComposerModelTestFixture
                     }
                 },
             ) {
+                assertFalse(composer.canSend())
                 runStep { composer.removeAttachment(old.key) }
+                assertTrue(composer.canSend())
+                assertEquals("Keep this", composer.uiState.value.entry(existing).text)
             }
             advanceUntilIdle()
             assertTrue(composer.uiState.value.attachments(existing).isEmpty())
             assertEquals(listOf("old.txt"), uploads)
+        }
+    }
+
+    @Test
+    fun replacingAFileReleasesOtherPicksForThatRowButKeepsTheNextFile() {
+        val gate = StorageGate()
+        check(storageDispatcher = gate::wrap) { service, store, create ->
+            service.enableAttachments()
+            val composer = openIdle(create)
+            val authority = "com.external.receive.reselect"
+            val old = Uri.parse("content://$authority/old.txt")
+            val provider = AttachmentMetadataProvider("text/plain", null, null)
+            registerStubProvider(authority, provider)
+            provider.failure = SecurityException("Permission revoked")
+            settleAfter { composer.addAttachments(existing.key, existing.key, listOf(old)) }
+            val row = composer.attachments(existing).single()
+            assertEquals(AttachmentFailure.SourceUnavailable, row.failure)
+
+            fun pick(name: String, replacing: String?) =
+                composer.addAttachments(
+                    existing.key,
+                    existing.key,
+                    listOf(store.registerAttachment(name)),
+                    replacing,
+                )
+
+            // Both picks target the same failed row before either result is applied.
+            pick("first.txt", row.key)
+            val expected = listOf("first.txt", "extra.txt")
+            gate.holdingNextRead(start = { pick("obsolete.txt", row.key) }) {
+                runStep { pick("extra.txt", null) }
+                assertEquals(expected, composer.attachments(existing).map { it.filename })
+            }
+            val ready = composer.uiState.first { it.canSend(existing) }
+            assertEquals(expected, ready.attachments(existing).map { it.filename })
+            assertTrue(ready.attachments(existing).all { it.reference != null })
         }
     }
 

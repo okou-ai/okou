@@ -126,7 +126,7 @@ internal class ChatComposerOwner(
 
     private class UnsentReset(val previous: ComposerRecovery?, val prepared: ComposerRecovery)
 
-    private class PendingRead(val input: DraftInput, val job: Job)
+    private class PendingRead(val input: DraftInput, val job: Job, val replacing: String?)
 
     private val mutable = MutableStateFlow(ComposerState())
     val uiState = mutable.asStateFlow()
@@ -956,13 +956,14 @@ internal class ChatComposerOwner(
     private fun launchAttachmentRead(
         input: DraftInput,
         scope: CoroutineScope = localScope,
+        replacing: String? = null,
         block: suspend (AttachmentRead) -> Unit,
     ) {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val job = checkNotNull(currentCoroutineContext()[Job])
             val read = AttachmentRead()
             input.bind(mutable.value.journal)
-            reads[read] = PendingRead(input, job)
+            reads[read] = PendingRead(input, job, replacing)
             if (scope === localScope) retainLocalWork(job)
             try {
                 mutable.value = mutable.value.copy(readingAttachmentKeys = readingKeys())
@@ -994,9 +995,17 @@ internal class ChatComposerOwner(
         attachmentUploads.discardAll(draft.attachments)
     }
 
-    private fun cancelAttachmentReads(key: String) {
-        // Detach the whole selection before cancellation can wake another read for this draft.
-        val pending = reads.filterValues { it.input.key == key }
+    private fun cancelAttachmentReads(key: String) = cancelAttachmentReads { it.input.key == key }
+
+    private fun discardAttachment(key: String, applied: DraftInput? = null) {
+        attachmentUploads.discard(key)
+        // A removed or replaced row cannot receive another pick. Let later selections proceed.
+        cancelAttachmentReads { it.replacing == key && it.input !== applied }
+    }
+
+    private fun cancelAttachmentReads(matches: (PendingRead) -> Boolean) {
+        // Detach all discarded reads before cancellation can wake the next one.
+        val pending = reads.filterValues(matches)
         if (pending.isEmpty()) return
         reads.keys.removeAll(pending.keys)
         pending.values.forEach {
@@ -1043,7 +1052,7 @@ internal class ChatComposerOwner(
             return selection.close()
         if (incoming.isEmpty()) return selection.close()
         val scope = if (preparingLocal) localScope else connection.scope
-        launchAttachmentRead(selection, scope) { read ->
+        launchAttachmentRead(selection, scope, replacing) { read ->
             restoreJournal()
             restoring?.join()
             if (!preparingLocal && !connection.current()) return@launchAttachmentRead
@@ -1076,7 +1085,7 @@ internal class ChatComposerOwner(
                 connection.takeIf { it.canUseRemote() }
                     ?: connections.firstOrNull { it.canUseRemote() }
             putAttachments(remote, key, draft, attachments, selection)
-            replacing?.let(attachmentUploads::discard)
+            if (replacing != null) discardAttachment(replacing, selection)
             selected.forEach(attachmentUploads::stage)
         }
     }
@@ -1235,7 +1244,7 @@ internal class ChatComposerOwner(
             draft.withoutFilePart(key),
             draft.attachments.filterNot { it.key == key },
         )
-        attachmentUploads.discard(key)
+        discardAttachment(key)
     }
 
     private fun attachment(key: String) =
