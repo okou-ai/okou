@@ -8,17 +8,12 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.ScrollableState
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -26,7 +21,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -40,7 +34,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -172,57 +165,43 @@ fun OkouAvatar(
     playback: ReplyAvatarPlayback? = null,
     contentDescription: String? = null,
 ) {
-    val host = remember { AvatarHost() }
-    if (playback != null) {
-        DisposableEffect(playback) {
-            if (host.visible) playback.visibility(host, true)
-            onDispose { playback.visibility(host, false) }
+    val visibility =
+        if (playback == null) Modifier
+        else {
+            val host = remember { AvatarHost() }
+            DisposableEffect(playback) {
+                if (host.visible) playback.visibility(host, true)
+                onDispose { playback.visibility(host, false) }
+            }
+            Modifier.onVisibilityChanged(minFractionVisible = 0.01f) { visible ->
+                host.visible = visible
+                playback.visibility(host, visible)
+            }
         }
-    } else {
-        SideEffect { host.visible = false }
-    }
-
-    Box(
+    val texture = painterResource(R.drawable.okou_avatar_texture)
+    val expression =
+        if (playback == null && still != R.drawable.okou_ic_idle_avatar) painterResource(still)
+        else null
+    val pose = remember { AvatarIdlePose() }
+    Canvas(
         modifier
             .size(size)
-            .then(
-                if (playback == null) Modifier
-                else
-                    Modifier.onVisibilityChanged(minFractionVisible = 0.01f) { visible ->
-                        host.visible = visible
-                        playback.visibility(host, visible)
-                    },
-            )
+            .then(visibility)
             .clip(RoundedCornerShape(size * AvatarCornerRatio))
             .then(
                 if (contentDescription == null) Modifier
                 else Modifier.semantics { this.contentDescription = contentDescription },
             ),
     ) {
-        Image(
-            painterResource(R.drawable.okou_avatar_texture),
-            null,
-            Modifier.matchParentSize(),
-            contentScale = ContentScale.FillBounds,
-        )
-        if (playback != null) {
-            val pose = remember { AvatarIdlePose() }
-            Canvas(Modifier.matchParentSize()) {
-                val width = this.size.width * AvatarArtworkScale
-                val height = this.size.height * AvatarArtworkScale
-                translate(
-                    left = this.size.width * AvatarArtworkLeft,
-                    top = this.size.height * AvatarArtworkTop,
-                ) {
-                    drawOkouIdleAvatar(playback.progress, pose, Size(width, height))
-                }
-            }
-        } else {
-            val artwork =
-                Modifier.wrapContentSize(Alignment.TopStart, unbounded = true)
-                    .offset(size * AvatarArtworkLeft, size * AvatarArtworkTop)
-                    .size(size * AvatarArtworkScale)
-            Image(painterResource(still), null, artwork)
+        with(texture) { draw(this@Canvas.size) }
+        val artwork = this.size * AvatarArtworkScale
+        translate(
+            left = this.size.width * AvatarArtworkLeft,
+            top = this.size.height * AvatarArtworkTop,
+        ) {
+            // Older replies share the moving avatar's paths at rest, without a frame subscription.
+            if (expression == null) drawOkouIdleAvatar(playback?.progress ?: 0f, pose, artwork)
+            else with(expression) { draw(artwork) }
         }
     }
 }

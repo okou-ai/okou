@@ -482,8 +482,10 @@ fun ConversationRoute(
                         originalSharePosition = null
                     }
                 }
-                val runningRows = if (summarizeRun != null) setOf(TimelineActivity) else emptySet()
-                val runningFrame = rememberRunningWaveFrame(position, runningRows)
+                val runningFrame =
+                    if (summarizeRun != null)
+                        rememberRunningWaveFrame(position, setOf(TimelineActivity))
+                    else null
                 val scope = rememberCoroutineScope()
                 var initialReadingPosition by
                     remember(linkPosition, returningCode) {
