@@ -145,14 +145,7 @@ export const developerClients = ["codex", "claude", "cursor", "t3"] as const;
 export type DeveloperClient = (typeof developerClients)[number];
 type DeveloperGoal = "remote" | "apps";
 export type DeveloperStage =
-  | "cloud"
-  | "theme"
-  | "goals"
-  | "who"
-  | "mcp"
-  | "device"
-  | "prompt"
-  | "apps";
+  "cloud" | "theme" | "goals" | "who" | "mcp" | "device" | "prompt" | "apps";
 
 const GUIDE_PARAMS = [
   "devCloud",

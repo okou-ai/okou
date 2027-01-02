@@ -170,9 +170,7 @@ test("a free member claims the cloud computer with Antigravity, customizes theme
     name: "What would you like to do first?",
   });
   expect(screen.getByText("Control another computer")).toBeInTheDocument();
-  expect(
-    screen.getByText("Use my apps in a coding agent"),
-  ).toBeInTheDocument();
+  expect(screen.getByText("Use my apps in a coding agent")).toBeInTheDocument();
   expect(screen.queryByText("Check on my agents")).not.toBeInTheDocument();
   click(await findAction("button", "Skip"));
   await screen.findByRole("textbox", { name: "Message" });
@@ -180,7 +178,10 @@ test("a free member claims the cloud computer with Antigravity, customizes theme
 });
 
 test("a coding agent gets a prompt for the only online computer and survives a full reload via URL params", async () => {
-  const rows = mockComputers({ "Studio Mac": "online", "Old laptop": "offline" });
+  const rows = mockComputers({
+    "Studio Mac": "online",
+    "Old laptop": "offline",
+  });
   const clipboard = context.mocks.browser.clipboardWriteText();
   await start();
   await screen.findByRole("heading", { name: "Choose your workspace theme" });

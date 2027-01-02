@@ -1,8 +1,5 @@
 import { modelsV2Contract } from "@okouai/api-contracts/client/models";
-import {
-  developerPanel$,
-  isBuilderFlowParam,
-} from "./developer-guide.ts";
+import { developerPanel$, isBuilderFlowParam } from "./developer-guide.ts";
 import { onboardingCompleteContract } from "@okouai/api-contracts/client/onboarding";
 import { orgContract } from "@okouai/api-contracts/client/org-routes";
 import { platformRealtimeTokenContract } from "@okouai/api-contracts/client/realtime";

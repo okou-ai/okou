@@ -22,7 +22,7 @@ import { TaskScene } from "./developer-guide-visual.tsx";
 const THEME_OPTIONS: readonly ThemePreference[] = ["light", "dark", "system"];
 
 const terminalSample = Object.freeze({
-  title: "~/okou — zsh",
+  shell: "zsh",
   directory: "~/okou",
   branch: "main",
   command: "git diff",
@@ -70,7 +70,7 @@ function LiveTerminalPreview() {
           style={{ backgroundColor: palette.green }}
         />
         <span className="ml-2 truncate text-[11px] opacity-60">
-          {terminalSample.title}
+          {terminalSample.directory} — {terminalSample.shell}
         </span>
       </div>
       <div className="grid gap-1 px-4 py-3.5">
@@ -157,10 +157,7 @@ export function DeveloperThemeStep() {
                   aria-pressed={currentMode === value}
                   disabled={modeSaving}
                   onClick={() => {
-                    detach(
-                      updateTheme(value, pageSignal),
-                      Reason.DomCallback,
-                    );
+                    detach(updateTheme(value, pageSignal), Reason.DomCallback);
                   }}
                   className="group/theme flex min-w-0 flex-col items-center gap-1.5 outline-none transition-[scale] duration-150 ease-out motion-safe:active:scale-97"
                 >
