@@ -167,6 +167,49 @@ final class DesktopApprovalTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(changed, .changed)
   }
 
+  private final class RefreshRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var flags: [Bool] = []
+
+    func record(_ value: Bool) {
+      lock.withLock { flags.append(value) }
+    }
+
+    var values: [Bool] {
+      lock.withLock { flags }
+    }
+  }
+
+  func testSubmitChoiceForwardsForceRefreshToken() async throws {
+    let actionId = "f0000000-0000-4000-a000-000000000906"
+    let recorder = RefreshRecorder()
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [ApprovalURLProtocol.self]
+    let session = URLSession(configuration: config)
+    defer { session.invalidateAndCancel() }
+    let api = APIClient(
+      baseURL: URL(string: "https://api.example.test")!, version: "1.72.9", session: session)
+    let client = DesktopApprovalClient(api: api) { forceRefresh in
+      recorder.record(forceRefresh)
+      return forceRefresh ? "fresh-token" : "cached-token"
+    }
+
+    ApprovalURLProtocol.setHandler { _ in
+      (403, Data(#"{"error":{"code":"REVERIFICATION_REQUIRED","message":"Verify"}}"#.utf8))
+    }
+    let initial = try await client.submitChoice(actionId: actionId, choice: "approve")
+    XCTAssertEqual(initial, .reverificationRequired)
+
+    ApprovalURLProtocol.setHandler { request in
+      XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fresh-token")
+      return (202, Data(#"{"url":"https://app.okou.ai/authorize/refreshed"}"#.utf8))
+    }
+    let retried = try await client.submitChoice(
+      actionId: actionId, choice: "approve", forceRefreshToken: true)
+    XCTAssertEqual(retried, .handoff(URL(string: "https://app.okou.ai/authorize/refreshed")!))
+    XCTAssertEqual(recorder.values, [false, true])
+  }
+
   func testWebOnlyAndHandoffRoutingClassification() {
     for webType in [
       "email.review", "drive.upload", "mcp.elicitation",

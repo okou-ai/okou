@@ -260,7 +260,8 @@ final class DesktopApprovalPopup {
           try await self.reverify(identity)
           try Task.checkCancellation()
           result = try await client.submitChoice(
-            actionId: actionId, choice: choice, duration: duration, reviewedPolicy: reviewedPolicy)
+            actionId: actionId, choice: choice, duration: duration, reviewedPolicy: reviewedPolicy,
+            forceRefreshToken: true)
           try Task.checkCancellation()
         }
         guard self.owner == identity, session.validateApprovalSession(identity) else { return }

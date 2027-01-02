@@ -355,7 +355,8 @@ public struct DesktopApprovalClient: Sendable {
   }
 
   public func submitChoice(
-    actionId: String, choice: String, duration: String? = nil, reviewedPolicy: String? = nil
+    actionId: String, choice: String, duration: String? = nil, reviewedPolicy: String? = nil,
+    forceRefreshToken: Bool = false
   ) async throws -> DesktopApprovalDecisionResult {
     let id = actionId.lowercased()
     guard UUID(uuidString: id) != nil else { return .expired }
@@ -367,8 +368,10 @@ public struct DesktopApprovalClient: Sendable {
       payload["reviewedPolicy"] = .string(reviewedPolicy)
     }
     let route = ApiRoute(method: "POST", path: "/api/chat/actions/\(id)/decision")
+    let tokenProvider = self.tokenProvider
     let response = try await api.authenticatedRequest(
-      route, body: .object(payload), timeout: 15, tokenProvider: tokenProvider)
+      route, body: .object(payload), timeout: 15,
+      tokenProvider: { force in try await tokenProvider(force || forceRefreshToken) })
     switch response.status {
     case 200:
       let view = try response.decode(DesktopApprovalView.self)
