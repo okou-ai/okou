@@ -251,7 +251,7 @@ function openFileStream(socket: Socket, tunnel: CliTunnel) {
   });
   socket.once("close", cleanup);
 
-  if (socket.destroyed || !socket.writable) {
+  if (socket.destroyed || !socket.writable || socket.readableEnded) {
     cleanup();
     socket.destroy();
     return;

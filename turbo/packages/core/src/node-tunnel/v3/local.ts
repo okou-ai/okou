@@ -130,7 +130,10 @@ async function localIrohChannel(socket: Socket, control: Writable) {
         }
       },
       close() {
-        if (socket.destroyed) return;
+        if (socket.destroyed || socket.writableFinished) return;
+        if (!socket.writable && !socket.writableEnded) {
+          throw new Error("Local stream socket closed");
+        }
         return new Promise<void>((resolve, reject) => {
           const cleanup = () => {
             socket.off("finish", onFinish);
@@ -153,7 +156,9 @@ async function localIrohChannel(socket: Socket, control: Writable) {
           socket.once("finish", onFinish);
           socket.once("error", onError);
           socket.once("close", onClose);
-          socket.end(Buffer.alloc(4));
+          if (!socket.writableEnded) {
+            socket.end(Buffer.alloc(4));
+          }
         });
       },
       abort,

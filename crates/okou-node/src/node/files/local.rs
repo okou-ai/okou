@@ -345,7 +345,6 @@ fn apply_preserved_mode(
 #[cfg(not(target_os = "android"))]
 #[derive(Default)]
 pub(super) struct DirPublishCache {
-    no_inherited_acl: OnceLock<bool>,
     // Verified `(st_uid, st_gid, Mode)` of a fresh `0o600` stage in this directory.
     stage_template: OnceLock<(u32, u32, Mode)>,
     // Bitset of exact `0o000..=0o777` modes already verified via `fchmod` + `fstat`.
@@ -565,41 +564,16 @@ fn preserve_access_tree(
                 acl => require_no_acl(acl)?,
             }
         }
-        let stage_no_acl = dir_cache.and_then(|c| c.no_inherited_acl.get().copied());
-        if stage_no_acl != Some(true) {
-            match require_no_acl(rustix::fs::fgetxattr_query(
-                stage,
-                "system.posix_acl_access",
-            )) {
-                Ok(()) => {
-                    if let Some(cache) = dir_cache {
-                        let _ = cache.no_inherited_acl.set(true);
-                    }
-                }
-                Err(Error::Unsupported) => {
-                    if let Some(cache) = dir_cache {
-                        let _ = cache.no_inherited_acl.set(false);
-                    }
-                    return Err(Error::Unsupported);
-                }
-                Err(err) => return Err(err),
-            }
-        }
+        require_no_acl(rustix::fs::fgetxattr_query(
+            stage,
+            "system.posix_acl_access",
+        ))?;
     }
 
     #[cfg(target_os = "macos")]
     {
         let _ = target;
-        let stage_no_acl = match dir_cache.and_then(|c| c.no_inherited_acl.get().copied()) {
-            Some(cached) => cached,
-            None => {
-                let clear = has_no_acl(stage);
-                if let Some(cache) = dir_cache {
-                    let _ = cache.no_inherited_acl.set(clear);
-                }
-                clear
-            }
-        };
+        let stage_no_acl = has_no_acl(stage);
         let target_no_acl = basis_no_acl || has_no_acl_at(dir, destination);
         if !(target_no_acl && stage_no_acl) {
             copy_acl_from_at(dir, destination, stage, true)?;
@@ -1101,7 +1075,6 @@ mod publication_tests {
             assert_eq!(target.metadata().unwrap().mode() & 0o777, mode);
         }
         assert!(cache.stage_template.get().is_some());
-        assert_eq!(cache.no_inherited_acl.get(), Some(&true));
         assert!(cache.is_mode_verified(Mode::from_raw_mode(0o644)));
         assert!(cache.is_mode_verified(Mode::from_raw_mode(0o755)));
 
