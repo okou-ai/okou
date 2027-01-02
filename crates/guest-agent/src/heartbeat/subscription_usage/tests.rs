@@ -10,6 +10,12 @@ use tokio_util::sync::CancellationToken;
 
 #[tokio::test]
 async fn heartbeat_skips_account_checks_for_five_minutes_after_a_grant() {
+    for framework in [Framework::Codex, Framework::Grok] {
+        assert_refresh_interval(framework).await;
+    }
+}
+
+async fn assert_refresh_interval(framework: Framework) {
     let server = MockServer::start_async().await;
     let (sent, mut requests) = tokio::sync::mpsc::unbounded_channel::<Value>();
     server.mock(|_, then| {
@@ -41,9 +47,9 @@ async fn heartbeat_skips_account_checks_for_five_minutes_after_a_grant() {
             &url,
             "test",
             interval,
-            Some(Framework::Codex),
-            |framework| {
-                assert_eq!(framework, Framework::Codex);
+            Some(framework),
+            |requested| {
+                assert_eq!(requested, framework);
                 let done = finished.clone();
                 async move { done.cancel() }
             },
@@ -204,6 +210,65 @@ async fn guest_reads_match_the_shipped_cli_captures() {
         batch.sort_by(|a, b| a["url"].as_str().cmp(&b["url"].as_str()));
     }
     assert_eq!(*actual, requests);
+}
+
+#[tokio::test]
+async fn grok_matches_the_stdio_profile_and_credit_requests_once() {
+    let server = MockServer::start_async().await;
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let recorded = calls.clone();
+    server.mock(|_, then| {
+        then.respond_with(move |req| {
+            recorded.lock().unwrap().push(captured(req));
+            HttpMockResponse::builder()
+                .status(200)
+                .body(r#"{"userId":"native-user"}"#)
+                .build()
+        });
+    });
+    fetch_with_connector(Framework::Grok, loopback(*server.address()))
+        .await
+        .unwrap();
+    // Captured from the pinned grok agent stdio billing operation. Transport
+    // encodings are omitted because the profile is read as plain JSON.
+    let mut headers = json!({
+        "accept": "*/*",
+        "authorization": format!("Bearer {}", placeholders::GROK_ACCESS_TOKEN),
+        "x-xai-token-auth": "xai-grok-cli",
+        "x-grok-client-version": env!("GROK_VERSION"),
+        "x-grok-client-mode": "stdio",
+        "user-agent": format!("grok-shell/{} (linux; {})", env!("GROK_VERSION"), std::env::consts::ARCH),
+    });
+    let profile = json!({
+        "method": "GET", "url": "https://cli-chat-proxy.grok.com/v1/user?include=coding_data_team",
+        "headers": headers, "body": null,
+    });
+    headers["x-userid"] = json!("native-user");
+    let billing = json!({
+        "method": "GET", "url": "https://cli-chat-proxy.grok.com/v1/billing?format=credits",
+        "headers": headers, "body": null,
+    });
+    assert_eq!(*calls.lock().unwrap(), [profile, billing]);
+}
+
+#[tokio::test]
+async fn grok_does_not_query_quota_without_a_profile() {
+    for body in [
+        r#"{}"#,
+        r#"{"userId":""}"#,
+        r#"{"userId":"wrong\r\nvalue"}"#,
+    ] {
+        let server = MockServer::start_async().await;
+        let requests = server.mock(|_, then| {
+            then.status(200).body(body);
+        });
+        assert!(
+            fetch_with_connector(Framework::Grok, loopback(*server.address()))
+                .await
+                .is_err()
+        );
+        requests.assert_calls_async(1).await;
+    }
 }
 
 #[tokio::test]

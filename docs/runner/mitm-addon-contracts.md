@@ -1095,6 +1095,15 @@ by the firewall, then verify that the proxy injected all required credentials.
 The API independently checks quota reports against the account bound to the
 active Run.
 
+Match the exact quota request, including its query string, against both the
+original and forwarded URL. A profile lookup can supply a routing ID but
+cannot establish account ownership. Neither read contributes inference tokens.
+
+Grok subscription records use the same retained response identity as the
+Run totals. A replay of the same provider response ID within that Run counts
+once. Keep a complete usage event observed before a stream interruption and
+leave unsupported counters absent.
+
 ## Model usage provider and long-context tier
 
 A registry sandbox entry carries `modelUsageProvider` (the `usage_pricing`

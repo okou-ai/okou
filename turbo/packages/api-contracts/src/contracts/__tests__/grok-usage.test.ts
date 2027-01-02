@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { grokUsageAt, grokUsageReportSchema } from "../grok-usage";
+import {
+  grokBillingResponseSchema,
+  grokUsageAt,
+  grokUsageReportSchema,
+} from "../grok-usage";
 import { modelProviderSubscriptionUsageSchema } from "../model-providers";
 import { personalModelProvidersMainContract } from "../personal-model-providers";
 
@@ -32,6 +36,53 @@ function readAccount(input: unknown, nowMs = observedAt.getTime()) {
 }
 
 describe("Grok account usage", () => {
+  it.each([
+    ["WEEKLY", "weekly", 42.5, "2026-06-08T00:00:00Z"],
+    ["MONTHLY", "monthly", 100, "2026-07-01T00:00:00Z"],
+  ] as const)(
+    "matches the native %s credit view to the CLI account summary",
+    (type, period, usedPercent, resetsAt) => {
+      const billing = grokBillingResponseSchema.parse({
+        subscription_tier: "SuperGrok",
+        config: {
+          creditUsagePercent: usedPercent,
+          currentPeriod: { type, start: "2026-06-01T00:00:00Z", end: resetsAt },
+          billingPeriodEnd: "2026-08-01T00:00:00Z",
+          monthlyLimit: { val: 1000 },
+          history: [{ onDemandUsed: { val: 500 } }],
+        },
+      });
+      expect(billing).toStrictEqual(
+        grokUsageReportSchema.parse({
+          status: "ok",
+          plan: "SuperGrok",
+          period,
+          usedPercent,
+          resetsAt,
+        }),
+      );
+    },
+  );
+
+  it("does not infer a balance from the invoice, an unscoped percentage or an unknown period", () => {
+    for (const config of [
+      { billingPeriodEnd: "2026-08-01T00:00:00Z", monthlyLimit: { val: 0 } },
+      { creditUsagePercent: 100 },
+      { creditUsagePercent: 100, currentPeriod: { type: "DAILY" } },
+      { creditUsagePercent: 110, currentPeriod: { type: "WEEKLY" } },
+    ]) {
+      expect(grokBillingResponseSchema.safeParse({ config }).success).toBe(
+        false,
+      );
+    }
+    const partial = grokBillingResponseSchema.parse({
+      config: { currentPeriod: { type: "MONTHLY" } },
+    });
+    expect(partial.subscriptionUsage?.monthly?.remainingPercent).toBeNull();
+    expect(partial.planType).toBeNull();
+    expect(partial.resetAt).toBeNull();
+  });
+
   it("keeps the CLI's weekly allowance and capture time across a stale list read", () => {
     // The account example from Grok CLI 2.0.31, with unrelated billing data.
     const account = readAccount(
