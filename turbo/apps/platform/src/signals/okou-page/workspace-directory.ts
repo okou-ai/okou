@@ -1,9 +1,7 @@
 import { createDevicePresenceScope } from "../computer-presence.ts";
 import { agentLauncher } from "../agent-launcher.ts";
-import { customOverview$ } from "./connector-overview.ts";
 import { localConnectorAccounts$ } from "../connector-directory.ts";
 import type { ConnectorDirectoryRow } from "@okouai/api-contracts/contracts/connector-sync";
-import { connectorAccountTargetKey } from "@okouai/api-contracts/validators/connector-accounts";
 import { command, computed } from "ccstate";
 import { isIntegrationManagedCustomConnector } from "@okouai/api-contracts/validators/custom-connectors";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
@@ -286,17 +284,7 @@ export const setupWorkspaceSidebar$ = command(
   },
 );
 
-// Read custom display identities in one request. Builtin accounts come solely
-// from the synced connector directory.
-export const directoryAccounts$ = computed(async (get) => {
-  const body = await get(customOverview$);
-  return new Map(
-    body.map(({ target, accounts }) => {
-      return [connectorAccountTargetKey(target), accounts];
-    }),
-  );
-});
-
+// Builtin accounts come solely from the synced connector directory.
 export const builtinDirectoryAccounts$ = computed(async (get) => {
   const localAccounts = (await get(localConnectorAccounts$)) ?? [];
   const groups = new Map<string, ConnectorDirectoryRow[]>();
@@ -320,11 +308,18 @@ export const sidebarConnectorList$ = computed(async (get) => {
   if (get(directoryFilter$) !== "attention") {
     return get(sidebarBuiltins$);
   }
-  const connectors = await get(checkedDefaults$);
+  const [connectors, accounts] = await Promise.all([
+    get(checkedDefaults$),
+    get(builtinDirectoryAccounts$),
+  ]);
   return connectors.filter((connector) => {
     return (
       connector.connectionStatus === "reconnect-required" ||
-      connector.scopeMismatch
+      connector.scopeMismatch ||
+      // The rows mark any account that stopped working, so list those too.
+      accounts.get("builtin:" + connector.slug)?.some((account) => {
+        return account.needsReconnect;
+      })
     );
   });
 });

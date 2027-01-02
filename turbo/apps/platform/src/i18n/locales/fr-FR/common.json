@@ -4511,6 +4511,7 @@
     "history": "Sessions d’agent terminées",
     "home": {
       "all": "Tout voir",
+      "empty": "Aucune session d’agent",
       "explore": "Explorer les fonctions",
       "failed": "Non synchronisé",
       "hide": "Masquer les fonctions",

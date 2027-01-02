@@ -1,10 +1,11 @@
 import { Separator } from "@base-ui/react/separator";
-import { AgentEmpty, AgentShortcuts } from "./agent-launcher.tsx";
+import { AgentNoResults, AgentShortcuts } from "./agent-launcher.tsx";
 import {
   agentSearch$,
   pendingAgentHosts$,
   searchAgents$,
   sidebarAgentSessions$,
+  sidebarAgentsEmpty$,
   verifyCatalog$,
 } from "../../signals/agent-catalog.ts";
 import type { AgentSessionSignals } from "../../signals/agent-device.ts";
@@ -46,7 +47,7 @@ import {
   useSet,
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Button, cn, Skeleton, TooltipHint } from "@okouai/ui";
+import { Button, cn, Skeleton } from "@okouai/ui";
 import { ApiError } from "../../lib/api-error.ts";
 import type { RemoteDeviceRow } from "@okouai/api-contracts/contracts/remote-device-sync";
 import {
@@ -56,6 +57,7 @@ import {
   LockKeyholeOpen,
   ShieldCheck,
   Smartphone,
+  Star,
 } from "lucide-react";
 import { ComputerPresenceBadge } from "./computer-identity.tsx";
 import { controlPolicy } from "../../signals/remote-devices.ts";
@@ -72,10 +74,16 @@ import {
 } from "./workspace-connector-actions.tsx";
 import {
   DirectoryGroupHeader,
+  DirectoryLineRow,
   DirectoryRow,
+  DirectoryRowSkeleton,
   DirectorySkeleton,
+  RowDetail,
 } from "./workspace-directory-row.tsx";
-import { ArtifactCatalogRowActions } from "../artifacts-page/artifact-catalog-row-actions.tsx";
+import {
+  ArtifactCatalogRowActions,
+  useArtifactFavorited,
+} from "../artifacts-page/artifact-catalog-row-actions.tsx";
 import type { CatalogRow } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { ArtifactDeleteDialog } from "./artifact-deletion.tsx";
@@ -91,6 +99,7 @@ import {
 } from "../../signals/remote-device-directory.ts";
 import {
   displayCalendarDayFormat$,
+  monthDayFormat$,
   monthDayTimeFormat$,
   timeFormat$,
 } from "../../signals/locale-formatters.ts";
@@ -126,9 +135,9 @@ import {
   useDeviceRow,
   matchesRemoteDevice,
   useDeviceOnline,
-  ownedSidebarScope,
   pendingOwnedDevice,
   sharingIconForScope,
+  sharingScopeLabel,
 } from "./remote-device-directory.tsx";
 
 function DirectoryScroll({ children }: { readonly children: ReactNode }) {
@@ -328,41 +337,82 @@ function useDeviceGrant(
   row: ReturnType<typeof useDeviceRow>,
 ) {
   const { t } = useTranslation();
+  const clock = useGet(timeFormat$);
+  const dayAndClock = useGet(monthDayTimeFormat$);
   if (!row.allowed) {
     return;
   }
   const until = device.services
     ? controlPolicy(device.services, row.time)?.expiresAt
     : device.accessExpiresAt;
-  const label = until
-    ? remoteDeviceAccessUntilText(until)
-    : t(($) => {
-        return $.remoteDevices.alwaysAllowed;
-      });
   const permission = t(($) => {
     return $.remoteDevices.agentAccess;
   });
+  if (!until) {
+    const label = t(($) => {
+      return $.remoteDevices.alwaysAllowed;
+    });
+    return { label, full: permission + " · " + label };
+  }
+  const end = new Date(until);
+  const endsToday = end.toDateString() === new Date(row.time).toDateString();
   return {
-    description: permission + " · " + label,
-    icon: (
-      <TooltipHint
-        key={until}
-        role="tooltip"
-        side="right"
-        delay={200}
-        render={
-          <span
-            className="inline-flex shrink-0 text-nav-copy-muted"
-            role="img"
-            aria-label={permission}
-          >
-            <LockKeyholeOpen aria-hidden />
-          </span>
-        }
-      >
-        {label}
-      </TooltipHint>
+    label: t(
+      ($) => {
+        return $.remoteDevices.accessUntil;
+      },
+      { time: (endsToday ? clock : dayAndClock).format(end) },
     ),
+    full: permission + " · " + remoteDeviceAccessUntilText(until),
+  };
+}
+
+/** What a device row says under the name, and in full on its card. */
+function useDeviceDetail(
+  device: RemoteDirectoryDevice,
+  row: ReturnType<typeof useDeviceRow>,
+  presence: string | undefined,
+) {
+  const grant = useDeviceGrant(device, row);
+  const scope = device.sharedWithMe ? undefined : device.sharing?.scope;
+  const ScopeIcon =
+    scope && scope !== "private" ? sharingIconForScope(scope) : undefined;
+  return {
+    description:
+      [presence, grant?.full].filter(Boolean).join(" · ") || undefined,
+    detail: (presence || grant) && (
+      <span className="flex items-center gap-1">
+        {presence && <span className="shrink-0">{presence}</span>}
+        {presence && grant && <span aria-hidden>·</span>}
+        {grant && (
+          <>
+            <LockKeyholeOpen className="size-3! shrink-0" aria-hidden />
+            <span className="min-w-0 truncate">{grant.label}</span>
+          </>
+        )}
+      </span>
+    ),
+    // Only me is the default and goes without saying.
+    detailEnd: ScopeIcon && <ScopeIcon className="size-3.5!" aria-hidden />,
+    details: (
+      <>
+        {presence && <RowDetail>{presence}</RowDetail>}
+        {grant && (
+          <RowDetail>
+            <LockKeyholeOpen aria-hidden />
+            {grant.full}
+          </RowDetail>
+        )}
+        {ScopeIcon && scope && (
+          <RowDetail>
+            <ScopeIcon aria-hidden />
+            {sharingScopeLabel(scope)}
+          </RowDetail>
+        )}
+      </>
+    ),
+    // The icon has no words of its own.
+    hasMore: Boolean(ScopeIcon),
   };
 }
 
@@ -372,26 +422,6 @@ export function useOpenDevice() {
   return (resource: DirectoryResource) => {
     detach(open(resource, signal), Reason.DomCallback);
   };
-}
-
-function PendingScopeBadge({
-  entry,
-}: {
-  readonly entry: Pick<RemoteDeviceRow, "hostKind" | "sharing">;
-}) {
-  const scope = ownedSidebarScope(entry);
-  const Icon = scope && sharingIconForScope(scope);
-  if (!Icon) {
-    return null;
-  }
-  return (
-    <span
-      aria-hidden
-      className="inline-flex size-7 shrink-0 items-center justify-center text-muted-foreground"
-    >
-      <Icon className="size-3.5" />
-    </span>
-  );
 }
 
 function useOwnedPresenceText(
@@ -447,10 +477,10 @@ function OwnedDeviceRow({
   const params = useGet(panelSearchParams$);
   const collapsed = useGet(panelCollapsed$);
   const row = useDeviceRow(device, now());
-  const grant = useDeviceGrant(device, row);
   const online = status === true;
   const offline = Boolean(live) && (!paired || status === false);
   const presence = useOwnedPresenceText(paired, online, offline);
+  const { detail, ...summary } = useDeviceDetail(device, row, presence);
   if (!matchesOwnedFilter(filter, live, online, offline)) {
     return null;
   }
@@ -458,24 +488,17 @@ function OwnedDeviceRow({
     (paired?.kind ?? entry.hostKind) === "android" ? Smartphone : Laptop;
   return (
     <DirectoryRow
+      {...summary}
       id={`remote-device-${entry.id}`}
-      icon={
-        <span className="grid size-5 shrink-0 text-nav-copy" title={presence}>
-          <Icon className="col-start-1 row-start-1 self-center" aria-hidden />
-          {live && status !== null && <ComputerPresenceBadge online={online} />}
-        </span>
+      icon={<Icon className="text-nav-copy" aria-hidden />}
+      badge={
+        live && status !== null && <ComputerPresenceBadge online={online} />
       }
       title={entry.displayName}
-      description={
-        [presence, grant?.description].filter(Boolean).join(" · ") || undefined
-      }
-      titlePrefix={live ? grant?.icon : undefined}
+      // Presence arrives after the name. Hold its line, so the name stays put.
+      detail={detail ?? ""}
       actions={
-        live ? (
-          <DeviceOptions device={live} row={row} surface="sidebar" />
-        ) : (
-          <PendingScopeBadge entry={entry} />
-        )
+        live && <DeviceOptions device={live} row={row} surface="sidebar" />
       }
       selected={
         !collapsed &&
@@ -505,29 +528,25 @@ function SharedDeviceRow({
   const params = useGet(panelSearchParams$);
   const collapsed = useGet(panelCollapsed$);
   const row = useDeviceRow(device, now());
-  const grant = useDeviceGrant(device, row);
+  const summary = useDeviceDetail(
+    device,
+    row,
+    paired
+      ? undefined
+      : t(($) => {
+          return $.appShell.sidebar.workspace.unpaired;
+        }),
+  );
   if (filter === "unpaired" && device.connections.length > 0) {
     return null;
   }
   const Icon = paired?.kind === "android" ? Smartphone : Laptop;
-  const presence = !paired
-    ? t(($) => {
-        return $.appShell.sidebar.workspace.unpaired;
-      })
-    : undefined;
   return (
     <DirectoryRow
+      {...summary}
       id={`remote-device-${device.id}`}
-      icon={
-        <span className="grid size-5 shrink-0 text-nav-copy" title={presence}>
-          <Icon className="col-start-1 row-start-1 self-center" aria-hidden />
-        </span>
-      }
+      icon={<Icon className="text-nav-copy" aria-hidden />}
       title={device.displayName}
-      description={
-        [presence, grant?.description].filter(Boolean).join(" · ") || undefined
-      }
-      titlePrefix={grant?.icon}
       actions={<DeviceOptions device={device} row={row} surface="sidebar" />}
       selected={
         !collapsed &&
@@ -576,15 +595,7 @@ function SharedDevicesSection({
             <Skeleton className="h-2.5 w-20" />
           </div>
           {["w-1/2", "w-2/3"].map((width) => {
-            return (
-              <div
-                key={width}
-                className="flex h-8 items-center gap-2 px-2 pointer-coarse:h-11"
-              >
-                <Skeleton className="size-5" />
-                <Skeleton className={cn("h-3", width)} />
-              </div>
-            );
+            return <DirectoryRowSkeleton key={width} width={width} />;
           })}
         </SidebarList>
       </div>
@@ -752,11 +763,14 @@ function ArtifactRow({
   artifact,
   entry,
   time,
+  fullTime,
   selected,
 }: {
   readonly artifact: ArtifactSummary;
   readonly entry: CatalogRow;
+  /** Leaves out what the row's group already says. */
   readonly time: string;
+  readonly fullTime: string;
   readonly selected: boolean;
   readonly open: (resource: DirectoryResource) => void;
 }) {
@@ -765,9 +779,13 @@ function ArtifactRow({
     covers.state === "hasData" ? covers.data[artifact.id] : undefined;
   const kind = artifactGalleryKind(artifact);
   const label = useArtifactKindLabel(kind);
+  const star = useArtifactFavorited(entry) && (
+    <Star className="size-3! shrink-0 fill-current" aria-hidden />
+  );
   return (
     <DirectoryRow
       artifact
+      file={artifact.kind === "file"}
       icon={
         <>
           {cover && (
@@ -788,10 +806,20 @@ function ArtifactRow({
         </>
       }
       title={artifact.title}
-      subtitle={
-        <>
-          {label} · {time}
-        </>
+      description={label + " · " + fullTime}
+      detail={
+        <span className="flex items-center gap-1">
+          {star}
+          <span className="min-w-0 truncate">
+            {label} · {time}
+          </span>
+        </span>
+      }
+      details={
+        <RowDetail>
+          {star}
+          {label} · {fullTime}
+        </RowDetail>
       }
       selected={selected}
       actions={
@@ -834,6 +862,7 @@ function ArtifactRows() {
   const calendar = useLastResolved(displayCalendarDayFormat$);
   const formatter = useGet(monthDayTimeFormat$);
   const clock = useGet(timeFormat$);
+  const dayOnly = useGet(monthDayFormat$);
   if (list.state === "hasError") {
     return <DirectoryUnavailable />;
   }
@@ -876,7 +905,8 @@ function ArtifactRows() {
         entry={entry}
         artifact={artifact}
         selected={!collapsed && artifact.id === selected}
-        time={(day === today ? clock : formatter).format(date)}
+        time={(period === "earlier" ? dayOnly : clock).format(date)}
+        fullTime={formatter.format(date)}
       />,
     );
     groups.set(label, rows);
@@ -922,7 +952,7 @@ function AgentRow({ session }: { readonly session: AgentSessionSignals }) {
     .filter(Boolean)
     .join(" · ");
   return (
-    <DirectoryRow
+    <DirectoryLineRow
       icon={<AgentIcon agent={row.agent} />}
       title={row.name}
       description={details}
@@ -933,14 +963,36 @@ function AgentRow({ session }: { readonly session: AgentSessionSignals }) {
   );
 }
 
-function AgentRows() {
+/** One line, so an unused list does not push the devices down. */
+function AgentsEmptyLine({ searching }: { readonly searching: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <div
+      className={cn(SIDEBAR_INSET_CLASS, "flex min-h-0 flex-1 items-center")}
+    >
+      <p role="status" className="truncate px-2 text-xs text-nav-copy-muted">
+        {t(($) => {
+          return searching
+            ? $.localAgent.home.noResults
+            : $.localAgent.home.empty;
+        })}
+      </p>
+    </div>
+  );
+}
+
+function AgentRows({ empty }: { readonly empty: boolean }) {
   const { t } = useTranslation();
   const sessions = useGet(sidebarAgentSessions$);
   const pending = useGet(pendingAgentHosts$);
+  const searching = useGet(agentSearch$).trim() !== "";
   const verify = useSet(verifyCatalog$);
   const signal = useViewSignal();
   if (!sessions.length && !pending.length) {
-    return <AgentEmpty />;
+    if (empty) {
+      return <AgentsEmptyLine searching={searching} />;
+    }
+    return searching ? <AgentNoResults /> : null;
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -1145,6 +1197,11 @@ function DevicesAndAgentsDirectory({
   const splitRef = useSet(sidebarAgentsSplitRef$);
   const rows = useGet(sidebarAgentsRows$);
   const maxRows = useGet(sidebarAgentsMaxRows$);
+  const empty = useGet(sidebarAgentsEmpty$);
+  const pending = useGet(pendingAgentHosts$).length;
+  // Without sessions the list only fits what it says: a line for each computer
+  // that is still syncing, or a single line.
+  const lines = empty ? Math.min(Math.max(pending, 1), rows) : rows;
   return (
     <div ref={splitRef} className="flex min-h-0 flex-1 flex-col">
       <section
@@ -1155,19 +1212,23 @@ function DevicesAndAgentsDirectory({
         className="ph-no-capture flex shrink-0 flex-col"
       >
         <AgentsSearchBar />
-        {rows > 0 && (
+        {lines > 0 && (
           <div
             data-sidebar-agents-list=""
             className="flex shrink-0 flex-col overflow-hidden"
             style={{
-              height: `${rows * SIDEBAR_AGENT_ROW_HEIGHT + SIDEBAR_AGENT_LIST_PADDING}px`,
+              height: `${lines * SIDEBAR_AGENT_ROW_HEIGHT + SIDEBAR_AGENT_LIST_PADDING}px`,
             }}
           >
-            <AgentRows />
+            <AgentRows empty={empty} />
           </div>
         )}
       </section>
-      <AgentsDivider rows={rows} maxRows={maxRows} />
+      {empty ? (
+        <div className="h-px shrink-0 bg-divider" />
+      ) : (
+        <AgentsDivider rows={rows} maxRows={maxRows} />
+      )}
       <section
         data-sidebar-devices=""
         aria-label={t(($) => {

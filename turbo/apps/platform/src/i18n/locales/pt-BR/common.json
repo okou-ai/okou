@@ -4511,6 +4511,7 @@
     "history": "Sessões de agentes encerradas",
     "home": {
       "all": "Ver tudo",
+      "empty": "Nenhuma sessão de agente",
       "explore": "Explorar recursos",
       "failed": "Não sincronizado",
       "hide": "Ocultar recursos",

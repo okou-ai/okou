@@ -4454,6 +4454,7 @@
     "history": "Sesi agen yang berakhir",
     "home": {
       "all": "Lihat semua",
+      "empty": "Tidak ada sesi agen",
       "explore": "Jelajahi fitur",
       "failed": "Belum disinkronkan",
       "hide": "Sembunyikan fitur",

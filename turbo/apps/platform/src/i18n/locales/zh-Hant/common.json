@@ -4454,6 +4454,7 @@
     "history": "已結束的 Agent 工作階段",
     "home": {
       "all": "查看全部",
+      "empty": "沒有 Agent 工作階段",
       "explore": "探索功能",
       "failed": "尚未同步",
       "hide": "收起功能",

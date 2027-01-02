@@ -4471,6 +4471,7 @@
     "history": "Ended agent sessions",
     "home": {
       "all": "View all",
+      "empty": "No agent sessions",
       "explore": "Explore features",
       "failed": "Not synced",
       "hide": "Hide features",

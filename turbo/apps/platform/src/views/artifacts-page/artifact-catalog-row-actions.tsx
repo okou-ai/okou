@@ -1,5 +1,5 @@
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
-import { DropdownMenuItem } from "@okouai/ui";
+import { cn, DropdownMenuItem } from "@okouai/ui";
 import type { CatalogRow } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
 import { localFavorites$ } from "../../signals/artifacts-page/owned-artifacts.ts";
 import { readOwnedFavorite$ } from "../../signals/artifact-deletion.ts";
@@ -19,6 +19,14 @@ import {
 import { ArtifactMoreMenu } from "../okou-page/artifact-deletion.tsx";
 import { Link } from "../router/link.tsx";
 
+export function useArtifactFavorited(entry: CatalogRow) {
+  const favorites = useLastResolved(localFavorites$);
+  return (
+    entry.favoritedAt !== undefined ||
+    (entry.hasFavoriteStatus ? favorites?.has(entry.artifact.id) : undefined)
+  );
+}
+
 /** Favorites verify ownership before exposing the owner-scoped catalog actions. */
 export function ArtifactCatalogRowActions({
   artifact,
@@ -30,11 +38,8 @@ export function ArtifactCatalogRowActions({
   readonly entry: CatalogRow;
 }) {
   const { t } = useTranslation();
-  const favorites = useLastResolved(localFavorites$);
   const fromFavorites = entry.favoritedAt !== undefined;
-  const favorited =
-    fromFavorites ||
-    (entry.hasFavoriteStatus ? favorites?.has(artifact.id) : undefined);
+  const favorited = useArtifactFavorited(entry);
   const viewSignal = useViewSignal();
   const [detail, readOwner] = useLoadableSet(readOwnedFavorite$);
   const addToChat = useSet(addCatalogArtifactToChat$);
@@ -50,12 +55,17 @@ export function ArtifactCatalogRowActions({
     : artifact.sourceChatThread?.id;
 
   return (
-    <div className="inline-flex items-center gap-1">
+    <div
+      className={cn("inline-flex items-center", workspace ? "gap-0" : "gap-1")}
+    >
       {favorited !== undefined && (
-        <ArtifactFavoriteButton
-          artifactId={artifact.id}
-          favorited={favorited}
-        />
+        // A touch row has room for one 44px target; its menu has the same item.
+        <span className={cn("contents", workspace && "pointer-coarse:hidden")}>
+          <ArtifactFavoriteButton
+            artifactId={artifact.id}
+            favorited={favorited}
+          />
+        </span>
       )}
       <ArtifactMoreMenu
         origin={workspace ? "workspace" : "row"}

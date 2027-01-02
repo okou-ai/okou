@@ -3048,6 +3048,25 @@ test("the Agent sidebar follows the first list and later status on the same subs
   expect(requests).toStrictEqual([{ type: "list" }]);
 });
 
+test("the Agent sidebar is one line until a session exists and keeps its size while the tab reads it again", async () => {
+  const { id, setActive } = agentComputers([liveAgent("atlas", "web")]);
+  setActive([]);
+  await openAgentSidebar();
+  await screen.findByText("No agent sessions");
+  const resize = { name: "Resize agent sessions" };
+  expect(screen.queryByRole("separator", resize)).toBeNull();
+  setActive([id]);
+  await findFastControl("button", "atlas");
+  expect(screen.getByRole("separator", resize)).toBeInTheDocument();
+  const visibility = context.mocks.browser.visibilityState("visible");
+  visibility.changeTo("hidden");
+  await waitFor(() => {
+    expect(queryFastControl("button", "atlas")).toBeNull();
+  });
+  expect(screen.getByRole("separator", resize)).toBeInTheDocument();
+  expect(screen.queryByText("No agent sessions")).toBeNull();
+});
+
 test("the Agent menu opens the correct computer for identically named sessions", async () => {
   const { other } = agentComputers(
     [liveAgent("build", "api")],

@@ -4471,6 +4471,7 @@
     "history": "Beendete Agent-Sitzungen",
     "home": {
       "all": "Alle anzeigen",
+      "empty": "Keine Agent-Sitzungen",
       "explore": "Funktionen entdecken",
       "failed": "Nicht synchronisiert",
       "hide": "Ausblenden",

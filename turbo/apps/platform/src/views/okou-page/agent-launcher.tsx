@@ -22,11 +22,7 @@ import {
   Skeleton,
 } from "@okouai/ui";
 import { agentLauncher } from "../../signals/agent-launcher.ts";
-import {
-  agentSearch$,
-  catalogHosts,
-  searchAgents$,
-} from "../../signals/agent-catalog.ts";
+import { catalogHosts, searchAgents$ } from "../../signals/agent-catalog.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ownedComputerCatalog$ } from "../../signals/remote-device-directory.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -67,41 +63,28 @@ export function AgentShortcuts() {
   );
 }
 
-export function AgentEmpty() {
+export function AgentNoResults() {
   const { t } = useTranslation();
   const search = useSet(searchAgents$);
-  const query = useGet(agentSearch$);
-  if (query.trim()) {
-    return (
-      <div className="flex flex-col items-center gap-1.5 px-3 py-3 text-center text-xs text-muted-foreground">
-        <p role="status">
-          {t(($) => {
-            return $.localAgent.home.noResults;
-          })}
-        </p>
-        <Button
-          size="xs"
-          variant="outline"
-          onClick={() => {
-            return search("");
-          }}
-        >
-          {t(($) => {
-            return $.artifacts.library.clearSearch;
-          })}
-        </Button>
-      </div>
-    );
-  }
   return (
-    <p
-      role="status"
-      className="px-3 py-3 text-center text-xs text-muted-foreground"
-    >
-      {t(($) => {
-        return $.localAgent.empty;
-      })}
-    </p>
+    <div className="flex flex-col items-center gap-1.5 px-3 py-3 text-center text-xs text-muted-foreground">
+      <p role="status">
+        {t(($) => {
+          return $.localAgent.home.noResults;
+        })}
+      </p>
+      <Button
+        size="xs"
+        variant="outline"
+        onClick={() => {
+          return search("");
+        }}
+      >
+        {t(($) => {
+          return $.artifacts.library.clearSearch;
+        })}
+      </Button>
+    </div>
   );
 }
 
