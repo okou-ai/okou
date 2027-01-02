@@ -11,15 +11,13 @@ import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isTransientApiFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.rerunWhileRetriesRemain
-import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.state.SettingsDestination
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -139,8 +137,9 @@ class CreditBalanceSettings(
     private val orgMembersSnapshots =
         TimedLruSnapshots<Unit, List<WorkspaceMemberProfile>>(capacity = 1, clock = clock)
 
+    private var foreground = true
     private val visible: SettingsDestination?
-        get() = mutable.value.destination
+        get() = mutable.value.destination.takeIf { foreground }
 
     private var inAdminMemberSection = false
     private var restoreJob: Job? = null
@@ -299,16 +298,34 @@ class CreditBalanceSettings(
             },
         )
 
-    fun visible(destination: SettingsDestination?) {
-        if (visible == destination) return
-        mutable.update { it.clearNotices(destination) }
+    fun visible(destination: SettingsDestination?, foreground: Boolean = true) {
+        val changedPage = mutable.value.destination != destination
+        if (!changedPage && this.foreground == foreground) return
+        this.foreground = foreground
+        if (changedPage) mutable.update { it.clearNotices(destination) }
         if (destination !in creditBalanceDestinations) usagePackRead.cancel()
         if (destination != SettingsDestination.CreditBalance) workspaceCreditsRead.cancel()
         if (destination !in adminMemberDestinations) {
             if (destination != null) inAdminMemberSection = false
             orgMembersRead.cancel()
             cancelRoleCheck()
-        } else if (!inAdminMemberSection) {
+            return
+        }
+        if (!authorized()) {
+            synchronizeAfterSessionFailure()
+            return
+        }
+        if (!foreground) {
+            // Retain the wait, never a grant issued before the pause.
+            billingRevision++
+            usagePackRead.pause()
+            val check = roleCheck
+            check?.reader?.pause()
+            if (check?.holds(workspaceCreditsRead) != true) workspaceCreditsRead.pause()
+            if (check?.holds(orgMembersRead) != true) orgMembersRead.pause()
+            return
+        }
+        if (!inAdminMemberSection) {
             inAdminMemberSection = true
             hydrateAdminMemoryCaches()
         }
@@ -464,18 +481,20 @@ class CreditBalanceSettings(
         val dismissedAtStart = mutable.value.dismissedOrder
         refreshUsagePack(dismissedAtStart)
         refreshWorkspaceCredits(dismissedAtStart)
-        if (
-            !orgMembersRead.running &&
-                (visible == SettingsDestination.MemberCreditBalances ||
-                    visible == SettingsDestination.CreditUsage)
+        if (orgMembersRead.running) {
+            orgMembersRead.join()
+        } else if (
+            visible == SettingsDestination.MemberCreditBalances ||
+                visible == SettingsDestination.CreditUsage
         ) {
             refreshOrgMembers(dismissedAtStart)
         }
+        roleCheck?.reader?.takeIf { it.running }?.join()
     }
 
     private fun refreshUsagePack(dismissedAtStart: Long?) {
-        if (!canReadUsagePack() || usagePackRead.running) return
-        usagePackDismissedOrder = dismissedAtStart
+        if (!canReadUsagePack()) return
+        if (!usagePackRead.running) usagePackDismissedOrder = dismissedAtStart
         usagePackRead.join()
     }
 
@@ -527,9 +546,9 @@ class CreditBalanceSettings(
     }
 
     private fun refreshWorkspaceCredits(dismissedAtStart: Long?) {
-        if (!canReadWorkspaceCredits() || workspaceCreditsRead.running) return
+        if (!canReadWorkspaceCredits()) return
         membersRequested = !orgMembersRead.running
-        workspaceDismissedOrder = dismissedAtStart
+        if (!workspaceCreditsRead.running) workspaceDismissedOrder = dismissedAtStart
         workspaceCreditsRead.join()
     }
 
@@ -599,7 +618,7 @@ class CreditBalanceSettings(
                 read = {
                     if (recheckOnRetry || grant?.revision != billingRevision) {
                         val check = checkRole(dataRetries + roleRetries, previous = grant)
-                        val error = check.result.await()
+                        val error = check.await(request)
                         currentCoroutineContext().ensureActive()
                         if (!canRead()) return@CoalescedRead null
                         // An exhausted lookup settles queued demand. Only a successful grant
@@ -641,7 +660,7 @@ class CreditBalanceSettings(
     }
 
     private fun cancelRoleCheck() {
-        roleCheck?.result?.cancel()
+        roleCheck?.reader?.cancel()
         roleCheck = null
     }
 
@@ -652,7 +671,7 @@ class CreditBalanceSettings(
         if (current != null && current !== previous) return current
         val check = RoleCheck(spent)
         roleCheck = check
-        check.result.start()
+        check.reader.join()
         return check
     }
 
@@ -665,39 +684,44 @@ class CreditBalanceSettings(
         var retries = 0
             private set
 
-        val result: Deferred<Exception?> =
-            scope.async(start = CoroutineStart.LAZY) {
-                var admin = false
-                val failure =
-                    retryBoundedRead<Exception>(
-                        canRead = ::canReadOrgMembers,
-                        retryDelay = { error, index ->
-                            // A resync that arrived during a failed lookup still needs a current
-                            // answer. It can use only the remaining attempts of this check.
-                            val invalidated =
-                                revision != billingRevision && !error.isAuthorizationLostFailure()
-                            if (invalidated || error.isTransientApiFailure()) {
-                                boundedRetryDelayMillis(spent + index, error)?.also { retries++ }
-                            } else null
-                        },
-                    ) {
-                        try {
-                            admin = readCurrentRole()
-                            null
-                        } catch (error: Exception) {
-                            error
-                        }
-                    }
-                currentCoroutineContext().ensureActive()
-                if (canReadOrgMembers()) {
-                    when {
-                        failure == null -> publishWorkspaceRole(admin)
-                        failure.isWorkspaceSessionFailure() -> onSessionFailure(failure)
-                        failure.isAccessDeniedFailure() -> revokeAdminAccess()
-                    }
-                }
-                failure
+        private val waiters = mutableSetOf<CoalescedRead<*>>()
+        val result = CompletableDeferred<Exception?>()
+        val reader =
+            CoalescedRead(
+                scope = scope,
+                canRead = ::canReadOrgMembers,
+                read = ::readCurrentRole,
+                retryDelay = { error, index ->
+                    // A resync during a failed lookup can use only the remaining attempts.
+                    val invalidated =
+                        revision != billingRevision && !error.isAuthorizationLostFailure()
+                    if (invalidated || error.isTransientApiFailure()) {
+                        boundedRetryDelayMillis(spent + index, error)?.also { retries++ }
+                    } else null
+                },
+                onSuccess = { admin ->
+                    publishWorkspaceRole(admin)
+                    result.complete(null)
+                },
+                onSessionFailure = onSessionFailure,
+                onFailure = { error, denied ->
+                    if (denied && !error.isWorkspaceSessionFailure()) revokeAdminAccess()
+                    result.complete(error)
+                },
+                onFinish = { result.cancel() },
+            )
+
+        // Waiting for a shared role retry is part of the caller's original data budget.
+        fun holds(request: CoalescedRead<*>) = reader.running && request in waiters
+
+        suspend fun await(request: CoalescedRead<*>): Exception? {
+            waiters += request
+            try {
+                return result.await()
+            } finally {
+                waiters -= request
             }
+        }
 
         private suspend fun readCurrentRole(): Boolean {
             // A resync can invalidate a grant while the lookup is in flight.

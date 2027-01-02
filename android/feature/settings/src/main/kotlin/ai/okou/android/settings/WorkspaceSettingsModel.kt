@@ -541,6 +541,7 @@ class WorkspaceSettingsModel(
         // A paused page and an exit both have no active destination. Retire the wait even
         // when leaving a page that was already paused.
         if (destination != SettingsDestination.ModelAccounts) accountsRead.cancel()
+        creditBalance.visible(destination, foreground)
         val active = destination.takeIf { foreground }
         if (visible == active) return
         visible = active
@@ -557,7 +558,6 @@ class WorkspaceSettingsModel(
             accountsRefreshAfterWrite = false
             if (destination == SettingsDestination.ModelAccounts) accountsRead.pause()
         }
-        creditBalance.visible(active)
         if (!restored && restore == null && active == SettingsDestination.ModelAccounts) {
             val job =
                 viewModelScope.launch(start = CoroutineStart.LAZY) {
