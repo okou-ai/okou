@@ -102,6 +102,7 @@ internal class ArtifactApiFixture(
         MockResponse().setBody(Buffer().write(imageBody ?: sampleImage()))
     }
     @Volatile var workspaceId = api.identity.workspaceId
+    @Volatile var catalogThreads: Map<String, String> = emptyMap()
     @Volatile var removedCatalogIds: Set<String> = emptySet()
     @Volatile var favoriteIds: Set<String> = emptySet()
     @Volatile var editorIds: Set<String> = emptySet()
@@ -264,7 +265,8 @@ internal class ArtifactApiFixture(
                     buildJsonObject {
                         put(
                             "threadId",
-                            if (item == image) JsonNull else JsonPrimitive(CHAT_PERSONAL),
+                            if (item == image) JsonNull
+                            else JsonPrimitive(catalogThreads[item.id] ?: CHAT_PERSONAL),
                         )
                         put("artifact", wire(item))
                     }

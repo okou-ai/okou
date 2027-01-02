@@ -225,7 +225,6 @@ internal class OwnedArtifactDirectory(val snapshot: ArtifactSyncPage) {
                 it.item.id,
                 it.item.title,
                 checkNotNull(it.thread),
-                visibleThreads[it.thread],
                 snapshot.throughSeq,
             )
         }

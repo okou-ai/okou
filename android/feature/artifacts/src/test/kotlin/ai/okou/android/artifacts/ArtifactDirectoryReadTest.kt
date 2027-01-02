@@ -128,9 +128,10 @@ class ArtifactDirectoryReadTest {
                     }
                 val mentions =
                     async(start = CoroutineStart.UNDISPATCHED) {
-                        service.mentionCandidates("photo") {
-                            ArtifactMentionContext(mapOf(TEST_CHAT_PERSONAL to "Personal"))
-                        }
+                        service.mentionCandidates(
+                            "photo",
+                            ArtifactMentionContext(setOf(TEST_CHAT_PERSONAL)),
+                        )
                     }
                 val notes = fileRow(otherId, "Notes")
                 val last = RequestBarrier()
@@ -161,10 +162,10 @@ class ArtifactDirectoryReadTest {
                         listOf("Notes", "Photo"),
                         list.await().items.map { it.title }.sorted(),
                     )
-                    assertEquals("Personal", mentions.await().single().sourceChatTitle)
+                    assertEquals(TEST_CHAT_PERSONAL, mentions.await().single().sourceThreadId)
                     assertTrue(
                         service
-                            .mentionCandidates("photo") { ArtifactMentionContext(emptyMap()) }
+                            .mentionCandidates("photo", ArtifactMentionContext(emptySet()))
                             .isEmpty(),
                     )
                     val stale = runCatching { service.page(ArtifactQuery(), "old-server-cursor") }
@@ -436,18 +437,18 @@ class ArtifactDirectoryReadTest {
                         assertSame(
                             offline,
                             runCatching {
-                                service.mentionCandidates("") {
-                                    ArtifactMentionContext(emptyMap())
-                                }
+                                service.mentionCandidates("", ArtifactMentionContext(emptySet()))
                             }
                                 .exceptionOrNull(),
                         )
                         // A pending startup draft must keep using the local directory.
                         assertTrue(
                             service
-                                .mentionCandidates("photo", localOnly = true) {
-                                    ArtifactMentionContext(emptyMap())
-                                }
+                                .mentionCandidates(
+                                    "photo",
+                                    ArtifactMentionContext(emptySet()),
+                                    localOnly = true,
+                                )
                                 .isEmpty(),
                         )
                     }

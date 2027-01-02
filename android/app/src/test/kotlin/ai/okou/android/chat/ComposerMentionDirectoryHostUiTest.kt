@@ -22,13 +22,20 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.AnnotatedString
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -309,6 +316,107 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
     }
 
     @Test
+    fun hidingTheFirstOfFourMatchesRejectsItsTapAndFillsTheVacancyWithoutAnEdit() {
+        ChatListApiFixture().use { api ->
+            val files = ArtifactApiFixture(api, includeCoverlessSite = true)
+            files.catalogThreads = mapOf(files.coverlessSite.id to CHAT_IN_PROJECT)
+            files.install()
+            assertTrue(runBlocking { api.refreshArtifactDirectory() })
+            val first = testConfirmedChat(CHAT_IN_PROJECT, "First")
+            val other = testConfirmedChat(CHAT_PERSONAL, "Other")
+            val chats = MutableStateFlow(ChatListUiState(confirmedThreads = listOf(first, other)))
+            val target = ComposerTarget()
+            withDraftComposer(mentionSource = api.artifactMentions(chats)) { model ->
+                openComposerField(model, target)
+                waitMainIdle { model.uiState.value.journal != null }
+                val input = tag("message_input")
+                input.performClick().performTextInput("@launch")
+                val preview = "${files.coverlessSite.title}, Artifact · First"
+                val slides = "${files.slides.title}, Artifact · Other"
+                val summary = "${files.summary.title}, Artifact · Other"
+                val site = "${files.site.title}, Artifact · Other"
+                waitDesc(preview)
+                waitDesc(slides)
+                waitDesc(summary)
+                desc(site).assertDoesNotExist()
+                val queued = desc(preview).clickAction()
+                onIdle {
+                    chats.value =
+                        ChatListUiState(confirmedThreads = listOf(first.copy(hidden = true), other))
+                    assertTrue(queued())
+                }
+
+                waitGone(hasContentDescription(preview))
+                waitDesc(site)
+                waitDesc(slides)
+                waitDesc(summary)
+                input.assertIsFocused().assertTextContains("@launch")
+                desc(site).performClick()
+                assertEquals(
+                    ComposerMentionTarget.Artifact(files.site.id, files.site.title),
+                    model.uiState.value.mentions(target).single().target,
+                )
+            }
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun artifactSearchReusesSourcesAndOnlyRepeatsWhenRankingInputsChange() = runTest {
+        ChatListApiFixture().use { api ->
+            val files = ArtifactApiFixture(api)
+            files.install()
+            assertTrue(api.refreshArtifactDirectory())
+            val source = testConfirmedChat(CHAT_PERSONAL, "Original")
+            val other = testConfirmedChat(CHAT_IN_PROJECT, "Other", CHAT_PROJECT)
+            val rows = CountingMentionChats(listOf(source, other))
+            val chats = MutableStateFlow(ChatListUiState(confirmedThreads = rows))
+            val directory =
+                chats.composerMentionDirectory(
+                    api.service.artifacts,
+                    dispatcher = StandardTestDispatcher(testScheduler),
+                )
+            val visit =
+                directory.observe(
+                    MentionDestination(null, DraftSendDestination(CHAT_PROJECT), false),
+                )
+            visit.updates.launchIn(backgroundScope)
+            val search = checkNotNull(visit.initial.artifacts)
+            val hits = search.reads("Product", false).first().load()
+            val reads = rows.reads
+            assertEquals(
+                listOf(files.summary.id),
+                search.reads("summary", false).first().load().map { it.target.artifactId },
+            )
+            assertEquals(reads, rows.reads)
+            var unranked = 0
+            var ranked = 0
+            search.reads("Product", false).onEach { unranked++ }.launchIn(backgroundScope)
+            search.reads("Product", true).onEach { ranked++ }.launchIn(backgroundScope)
+            runCurrent()
+            assertEquals(1, chats.subscriptionCount.value)
+            fun update(vararg threads: ConfirmedChat) {
+                chats.value = ChatListUiState(confirmedThreads = threads.toList())
+                runCurrent()
+            }
+            update(other, source)
+            val renamed = source.copy(title = "Renamed")
+            update(other, renamed)
+            assertEquals("Renamed", hits.first().currentSource()?.title)
+            assertEquals(1, unranked)
+            assertEquals(1, ranked)
+
+            update(other, renamed.copy(projectId = CHAT_PROJECT))
+            assertEquals(1, unranked)
+            assertEquals(2, ranked)
+            update(other)
+            assertNull(hits.first().currentSource())
+            assertEquals(2, unranked)
+            assertEquals(3, ranked)
+        }
+    }
+
+    @Test
     fun artifactsFollowSourceVisibilityAndDirectoryRemovalWithoutAnotherEdit() {
         ChatListApiFixture().use { api ->
             val files = ArtifactApiFixture(api)
@@ -392,8 +500,10 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
         var injectedBeforeCollection = false
         val directory =
             object : ComposerMentionDirectory by rawDirectory {
-                override fun observe(): ComposerMentionCatalogObservation {
-                    val base = rawDirectory.observe()
+                override fun observe(
+                    destination: MentionDestination,
+                ): ComposerMentionCatalogObservation {
+                    val base = rawDirectory.observe(destination)
                     if (!injectedBeforeCollection) {
                         injectedBeforeCollection = true
                         // Mutate after initial read and before collection starts.

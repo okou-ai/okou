@@ -13,6 +13,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 internal class ComposerMentionResourceTest {
+    private val destination = MentionDestination(null, DraftSendDestination(), false)
+
     private fun <T> TestScope.whileCollecting(
         events: MutableList<T>,
         source: () -> Flow<T>,
@@ -37,7 +39,7 @@ internal class ComposerMentionResourceTest {
         val directory = listState.composerMentionDirectory()
 
         assertEquals(0, listState.subscriptionCount.value)
-        val observation = directory.observe()
+        val observation = directory.observe(destination)
         val initialCandidates = ComposerMentionSource(observation.initial.local).candidates("")
         assertEquals((1..6).map { "Thread $it" }, initialCandidates.map { it.target.title })
         assertEquals(6, initialRows.reads)
@@ -87,7 +89,7 @@ internal class ComposerMentionResourceTest {
                 chatRow(uuid(5), "Istanbul"),
             )
         val state = MutableStateFlow(ChatListUiState(confirmedThreads = rows))
-        val observation = state.composerMentionDirectory().observe()
+        val observation = state.composerMentionDirectory().observe(destination)
         val source = ComposerMentionSource(observation.initial.local)
         val expected = listOf("Istanbul", "Visit Istanbul")
         assertEquals(expected, source.candidates("IST").map { it.target.title })

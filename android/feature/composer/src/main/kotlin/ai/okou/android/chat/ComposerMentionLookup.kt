@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.rememberDestinationResumed
@@ -12,18 +11,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 data class MentionDestination(
     val threadId: String?,
@@ -40,6 +38,7 @@ fun ComposerEntry.mentionDestination(target: ComposerTarget) =
 
 data class ComposerMentionCatalog(
     val local: ComposerMentionLocalCatalog = ListComposerMentionLocalCatalog(),
+    val artifacts: ComposerArtifactSearch? = null,
 )
 
 // A visible source can be untitled. A missing source withdraws the artifact.
@@ -50,13 +49,22 @@ class ComposerArtifactMention(
     val currentSource: () -> ComposerArtifactSource?,
 )
 
+fun interface MentionRead<T> {
+    suspend fun load(): T
+}
+
+class ComposerArtifactSearch(
+    val invalidations: Flow<Unit>,
+    val reads: (query: String, ranked: Boolean) -> Flow<MentionRead<List<ComposerArtifactMention>>>,
+)
+
 class ComposerMentionCatalogObservation(
     val initial: ComposerMentionCatalog,
     val updates: Flow<ComposerMentionCatalog>,
 )
 
 interface ComposerMentionDirectory {
-    fun observe(): ComposerMentionCatalogObservation
+    fun observe(destination: MentionDestination): ComposerMentionCatalogObservation
 
     fun containsChat(target: ComposerMentionTarget.Chat): Boolean
 }
@@ -69,10 +77,6 @@ class ComposerMentions(
     val sessionFailure: (Exception) -> Unit,
     val chromeProfiles: ComposerChromeProfiles? = null,
     val rankArtifacts: Flow<Boolean> = emptyFlow(),
-    val artifactInvalidations: Flow<Unit> = emptyFlow(),
-    val loadArtifacts:
-        (suspend (String, MentionDestination, Boolean) -> List<ComposerArtifactMention>)? =
-        null,
 )
 
 internal class MentionChoices(
@@ -88,39 +92,53 @@ internal class MentionLookup<T>(
     private val scope: CoroutineScope,
     private val authorized: () -> Boolean,
     sessionFailure: (Exception) -> Unit,
-    read: suspend () -> T,
+    private val reads: Flow<MentionRead<T>>,
 ) : State<MentionSnapshot<T>?> {
+    constructor(
+        scope: CoroutineScope,
+        authorized: () -> Boolean,
+        sessionFailure: (Exception) -> Unit,
+        read: MentionRead<T>,
+    ) : this(scope, authorized, sessionFailure, flowOf(read))
+
     override var value by mutableStateOf<MentionSnapshot<T>?>(null)
         private set
 
     private var subscription: Job? = null
+    private var current: MentionRead<T>? = null
     private val request: CoalescedRead<MentionSnapshot<T>> =
         CoalescedRead(
             scope = scope,
-            canRead = { subscription != null && authorized() },
-            read = { MentionSnapshot(Result.success(read())) },
+            canRead = { current != null && authorized() },
+            read = { MentionSnapshot(Result.success(checkNotNull(current).load())) },
             onSuccess = { if (!request.pending) value = it },
             onFailure = { error, _ -> value = MentionSnapshot(Result.failure(error)) },
             onSessionFailure = sessionFailure,
         )
 
     fun resume(invalidations: Flow<Unit>) {
-        // Device changes have no replay. Subscribe before dispatch, even before the next frame.
         subscription =
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                invalidations.collect {
-                    value = null
-                    request.refresh()
+                // Device changes have no replay. Subscribe before dispatch.
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    invalidations.collect {
+                        value = null
+                        request.refresh()
+                    }
+                }
+                // A new search scope can leave other rows selectable while it refills.
+                reads.collect { read ->
+                    val first = current == null
+                    current = read
+                    if (first) request.join() else request.refresh()
                 }
             }
-        request.join()
     }
-
-    fun refresh() = request.refresh()
 
     fun pause() {
         subscription?.cancel()
         subscription = null
+        current = null
         request.cancel(keepScheduledRetry = authorized())
         value = null
     }
@@ -131,11 +149,18 @@ internal fun <T> mentionRead(
     invalidations: Flow<Unit>,
     authorized: () -> Boolean,
     sessionFailure: (Exception) -> Unit,
-    read: suspend () -> T,
-): MentionLookup<T> {
+    read: MentionRead<T>,
+): State<MentionSnapshot<T>?> =
+    mentionRead(invalidations) { scope -> MentionLookup(scope, authorized, sessionFailure, read) }
+
+@Composable
+private fun <T> mentionRead(
+    invalidations: Flow<Unit>,
+    create: (CoroutineScope) -> MentionLookup<T>,
+): State<MentionSnapshot<T>?> {
     // The caller keys this scope by lookup. Leaving the token cancels even a parked retry.
     val scope = rememberCoroutineScope()
-    val lookup = remember { MentionLookup(scope, authorized, sessionFailure, read) }
+    val lookup = remember { create(scope) }
     if (LocalDestinationInteractive.current) {
         LifecycleResumeEffect(lookup, invalidations) {
             lookup.resume(invalidations)
@@ -156,7 +181,7 @@ internal fun currentComposerMentionSource(
         val model = editor.model
         val target = editor.target
         val inputs = checkNotNull(model.mentionSource)
-        val observation = remember(inputs.directory) { inputs.directory.observe() }
+        val observation = remember(inputs.directory) { inputs.directory.observe(destination) }
         val catalog by
             observation.updates.collectAsStateWithLifecycle(initialValue = observation.initial)
         val local = catalog.local
@@ -173,37 +198,17 @@ internal fun currentComposerMentionSource(
                 }
             }
         val results =
-            inputs.loadArtifacts
-                ?.takeIf { local.canSearchArtifacts && query.length <= 500 }
+            catalog.artifacts
+                ?.takeIf { query.length <= 500 }
                 ?.let { search ->
                     val ranked by
                         inputs.rankArtifacts.collectAsStateWithLifecycle(initialValue = false)
-                    key(query, ranked) {
-                        val lookup =
-                            mentionRead(
-                                inputs.artifactInvalidations,
-                                inputs.authorized,
-                                inputs.sessionFailure,
-                            ) {
-                                if (!ranked) delay(180)
-                                search(query, destination, ranked)
-                            }
-                        // A cached list can be missing the owner of a matching artifact.
-                        // Keep valid choices available while refilling from the new catalog.
-                        LaunchedWhileInteractive(lookup) {
-                            var previous = local
-                            snapshotFlow { catalog.local }
-                                .collect { current ->
-                                    if (current === previous) return@collect
-                                    val changed =
-                                        withContext(Dispatchers.Default) {
-                                            !current.hasSameArtifactSources(previous)
-                                        }
-                                    previous = current
-                                    if (changed) lookup.refresh()
-                                }
+                    key(query, ranked, search) {
+                        mentionRead(search.invalidations) { scope ->
+                            val reads =
+                                search.reads(query, ranked).onStart { if (!ranked) delay(180) }
+                            MentionLookup(scope, inputs.authorized, inputs.sessionFailure, reads)
                         }
-                        lookup
                     }
                 }
         val deviceSnapshot = devices?.value

@@ -21,6 +21,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.services.storage.TestStorage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -50,8 +51,8 @@ class CaptureScenario {
     ) {
         val mentions = inputs(api, MutableStateFlow(ChatListUiState(confirmedThreads = rows)))
         val destination = MentionDestination(null, DraftSendDestination(CHAT_PROJECT), false)
-        val search = checkNotNull(mentions.loadArtifacts)
-        suspend fun read(query: String) = search(query, destination, ranked)
+        val search = checkNotNull(mentions.directory.observe(destination).initial.artifacts)
+        suspend fun read(query: String) = search.reads(query, ranked).first().load()
 
         val edits = listOf("", "p", "pr", "pro", "prox", "pro", "pr", "p")
         val coldBytes = stat("bytes-allocated")

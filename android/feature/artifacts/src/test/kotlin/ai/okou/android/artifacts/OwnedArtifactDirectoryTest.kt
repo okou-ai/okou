@@ -51,13 +51,13 @@ class OwnedArtifactDirectoryTest {
         val directory = OwnedArtifactDirectory(first.copy(upserts = rows + row("other", "hidden")))
         assertEquals(
             listOf("v", "z", "y"),
-            directory.mentions("NOTES", ArtifactMentionContext(mapOf("thread" to null))).map {
+            directory.mentions("NOTES", ArtifactMentionContext(setOf("thread"))).map {
                 it.id
             },
         )
         assertEquals(
             emptyList<ArtifactMentionItem>(),
-            directory.mentions("Photo", ArtifactMentionContext(mapOf("thread" to null))),
+            directory.mentions("Photo", ArtifactMentionContext(setOf("thread"))),
         )
     }
 
@@ -116,7 +116,7 @@ class OwnedArtifactDirectoryTest {
                 ),
             )
         val directory = OwnedArtifactDirectory(first.copy(upserts = rows))
-        val chats = mapOf("here" to "Current", "team" to "Team", "other" to null)
+        val chats = setOf("here", "team", "other")
         val ranking =
             ArtifactMentionContext(
                 chats,

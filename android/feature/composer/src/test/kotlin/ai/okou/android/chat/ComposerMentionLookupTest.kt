@@ -4,6 +4,7 @@ import ai.okou.android.api.httpError
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
@@ -83,6 +84,42 @@ internal class ComposerMentionLookupTest {
         runCurrent()
         assertEquals("current", lookup.value?.result?.getOrThrow())
         lookup.pause()
+    }
+
+    @Test
+    fun sourceChangesKeepTheLastChoicesUntilTheLatestReadFinishes() = runTest {
+        val sources = MutableStateFlow(MentionRead { listOf("B", "C") })
+        val revisions = MutableSharedFlow<Unit>()
+        val lookup = MentionLookup(this, { true }, { throw it }, sources)
+        val pending = CompletableDeferred<List<String>>()
+        var latest = CompletableDeferred<List<String>>()
+        lookup.resume(revisions)
+        try {
+            runCurrent()
+            val original = checkNotNull(lookup.value)
+            sources.value = MentionRead { pending.await() }
+            runCurrent()
+            assertSame(original, lookup.value)
+            sources.value = MentionRead { latest.await() }
+            runCurrent()
+            pending.complete(listOf("B", "C", "obsolete"))
+            runCurrent()
+            assertSame(original, lookup.value)
+            latest.complete(listOf("B", "C", "D"))
+            runCurrent()
+            assertEquals(listOf("B", "C", "D"), lookup.value?.result?.getOrThrow())
+
+            // A new artifact revision retires all rows immediately.
+            latest = CompletableDeferred()
+            revisions.emit(Unit)
+            runCurrent()
+            assertNull(lookup.value)
+            latest.complete(listOf("D"))
+            runCurrent()
+            assertEquals(listOf("D"), lookup.value?.result?.getOrThrow())
+        } finally {
+            lookup.pause()
+        }
     }
 
     @Test

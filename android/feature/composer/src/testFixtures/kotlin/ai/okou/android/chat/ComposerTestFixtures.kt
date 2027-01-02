@@ -281,7 +281,7 @@ val DefaultComposerFixtureIdentity =
 
 fun emptyComposerMentionDirectory(): ComposerMentionDirectory =
     object : ComposerMentionDirectory {
-        override fun observe() =
+        override fun observe(destination: MentionDestination) =
             ComposerMentionCatalogObservation(
                 initial = ComposerMentionCatalog(),
                 updates = emptyFlow(),
