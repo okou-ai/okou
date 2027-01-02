@@ -3,6 +3,7 @@
 import contextlib
 import json
 import os
+import re
 import ssl
 import subprocess
 import tempfile
@@ -308,6 +309,55 @@ def exercise(root, server, account, model):
     assert result.returncode != 0 and not server.models
 
 
+def exercise_skills(root, server):
+    home = root / "skill-home"
+    server.account = "skill-test"
+    server.model = "grok-4.7"
+    server.tool_turn = None
+    server.answer = "done"
+    version = subprocess.check_output(["grok", "--version"], text=True).split()[1]
+    proxy = f"http://127.0.0.1:{server.server_port}"
+    cases = [
+        ("foo--bar", "double", " #123 --keep-value a--b"),
+        ("foo-bar", "single", '\n\nAutomation event\nType: schedule\n\nEvent data:\n{"id":"a--b"}'),
+        ("demo--review", "unique", " #456"),
+    ]
+    skills = home / ".agents/skills"
+    for name, marker, _ in cases:
+        folder = skills / name
+        folder.mkdir(parents=True)
+        (folder / "SKILL.md").write_text(
+            f"---\nname: {name}\ndescription: Test skill\n---\n\n"
+            f"Body {marker} [$ARGUMENTS] [notes](notes.txt)\n"
+        )
+        (folder / "notes.txt").write_text(marker)
+    for name, marker, args in cases:
+        server.chat = []
+        env = guest_env(
+            home,
+            marker,
+            {"prompt": f"/{name}{args}"},
+            {
+                "OKOU_GROK_MODEL": server.model,
+                "OKOU_GROK_VERSION": version,
+                "SSL_CERT_FILE": str(root / "cert.pem"),
+                "HTTPS_PROXY": proxy,
+                "HTTP_PROXY": proxy,
+            },
+        )
+        subprocess.run(
+            ["guest-agent"], env={**env, "CLI_AGENT_TYPE": "grok"}, check=True, timeout=15,
+        )
+        assert len(server.chat) == 1
+        text = server.chat[0]["messages"][-1]["content"]
+        assert f"Body {marker} [{args.strip()}]" in text
+        skill = Path(re.search(r'<skill name="[^"]+" path="([^"]+)"', text)[1])
+        assert skill.resolve() == skills / name / "SKILL.md"
+        notes = Path(re.search(r"\[notes\]\(([^)]+)\)", text)[1])
+        assert notes.resolve() == skills / name / "notes.txt"
+        assert notes.read_text() == marker
+
+
 def exercise_primary(root, server):
     server.account = "primary"
     server.model = "grok-4.7"
@@ -527,4 +577,5 @@ with (
     exercise(root, server, "first", "grok-4.7")
     exercise(root, server, "second", "grok-4.6")
     exercise_primary(root, server)
+    exercise_skills(root, server)
     server.shutdown()

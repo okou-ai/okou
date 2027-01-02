@@ -121,12 +121,13 @@ for line in sys.stdin:
         (home / "prompted").touch()
         assert params["sessionId"] == session
         if first is not None:
-            assert params["prompt"][0]["text"] == "Follow up"
             if mode == "cancel-steer":
+                assert params["prompt"][0]["text"] == "Follow up"
                 (home / "queued").touch()
                 continue
             # Grok queues the request but writes it only after the preceding turn.
             assert mode == "steer"
+            assert params["prompt"][0]["text"] == "/user:demo-review #123 --keep-value a--b"
             text(11, "First")
             complete(first)
         record(type="user", prompt_index=0, content=params["prompt"])
