@@ -374,6 +374,7 @@ pub async fn build_endpoint(
         .secret_key(identity.secret_key())
         .clear_address_lookup()
         .relay_mode(relay_mode)
+        .proxy_from_env()
         .ca_tls_config(relay_ca_tls_config())
         .transport_config(quic_transport_config());
 
