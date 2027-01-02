@@ -74,7 +74,6 @@ import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -309,7 +308,6 @@ fun ConversationRoute(
                         builtInCards?.optionsActions.textFor(it.threadId, chatFormsEnabled)
                     }
                 }
-            SideEffect { if (interactive) dayOutput = model.output }
             val output = controls?.output ?: model.output.state.collectAsStateWithLifecycle().value
             val thread = state.thread?.takeIf { historyAvailable && it.id == threadId }
             val missing = historyAvailable && state.phase == HistoryPhase.Missing
@@ -589,11 +587,9 @@ fun ConversationRoute(
                 val restoredIndex =
                     remember(restoredAnchor, structuralTimeline) {
                         restoredAnchor?.let { anchor ->
-                            dayProbe("anchor") {
-                                structuralTimeline.indexOfFirst {
-                                    it is ConversationMessage &&
-                                        (it.key == anchor.eventId || it.includes(anchor.eventId))
-                                }
+                            structuralTimeline.indexOfFirst {
+                                it is ConversationMessage &&
+                                    (it.key == anchor.eventId || it.includes(anchor.eventId))
                             }
                         } ?: -1
                     }
@@ -1325,42 +1321,15 @@ fun ConversationRoute(
                             LocalMarkdownTextMeasurer provides tableTextMeasurer,
                         ) {
                             val dates = rememberLocalActivityDates()
-                            val prior = remember { dayBaseline }
-                            val oldLabels =
-                                if (prior)
-                                    rememberConversationDayLabels(
-                                        content,
-                                        incomingTimeline,
-                                        visibleTimeline,
-                                        dates,
-                                    )
-                                else null
                             val days =
-                                if (prior) null
-                                else
-                                    remember(structuralTimeline, dates) {
-                                        dayProbe("init") {
-                                            ConversationDays(structuralTimeline, dates)
-                                        }
-                                    }
+                                remember(structuralTimeline, dates) {
+                                    ConversationDays(structuralTimeline, dates)
+                                }
                             val pageGround = MaterialTheme.colorScheme.background
                             LazyColumn(
                                 contentWidth
                                     .fillMaxSize()
                                     .testTag("conversation")
-                                    .drawWithContent {
-                                        val phase =
-                                            if (visibleTimeline.isNotEmpty()) {
-                                                "draw:${position.firstVisibleItemIndex}:${position.firstVisibleItemScrollOffset}"
-                                            } else if (waitingForTimeline) "skeleton" else "blank"
-                                        android.os.Trace.beginSection("entry:$phase")
-                                        drawContent()
-                                        android.os.Trace.endSection()
-                                        android.os.Trace.beginSection(
-                                            "entry:cpu-out:${android.os.Debug.threadCpuTimeNanos()}",
-                                        )
-                                        android.os.Trace.endSection()
-                                    }
                                     .nestedScroll(scrollAhead)
                                     .focusRequester(timelineFocus)
                                     .focusProperties { canFocus = !showQueue }
@@ -1500,11 +1469,7 @@ fun ConversationRoute(
                                         is ConversationMessage -> {
                                             val entryKey = entry.key
                                             val dayLabel =
-                                                if (days == null) oldLabels?.get(entryKey)
-                                                else
-                                                    remember(days, index) {
-                                                        dayProbe("item") { days.labelAt(index) }
-                                                    }
+                                                remember(days, index) { days.labelAt(index) }
                                             val awaitingFind by
                                                 rememberUpdatedState(awaitingFindPosition)
                                             val beforeEarlierRepliesResize =
