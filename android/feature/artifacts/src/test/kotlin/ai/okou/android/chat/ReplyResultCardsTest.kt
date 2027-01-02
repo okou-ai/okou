@@ -8,6 +8,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -16,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.job
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -50,6 +52,8 @@ internal class ReplyResultCardsTest : ArtifactPreviewFixture() {
             }
             withFixtureScope(Dispatchers.Main.immediate) { scope ->
                 val images = InlineArtifactImages(api.artifacts, scope, ::artifactProblem)
+                // The gate keeps a started read alive even before the server counts its request.
+                val reads = scope.coroutineContext.job
                 val reader = actions.copy(images = images)
                 val bare = card(ref, ref)
                 var result by mutableStateOf(bare)
@@ -58,19 +62,24 @@ internal class ReplyResultCardsTest : ArtifactPreviewFixture() {
                     setThemedContent {
                         ScopedEntryLifecycleOwner(lifecycle) {
                             Column(Modifier.height(160.dp).verticalScroll(rememberScrollState())) {
-                                Spacer(Modifier.height(200.dp))
+                                // onVisibilityChanged uses the window, even when the column clips.
+                                val windowHeight = LocalWindowInfo.current.containerDpSize.height
+                                Spacer(Modifier.height(windowHeight))
                                 RemainingReplyArtifacts(listOf(result), "turn", reader)
                             }
                         }
                     }
                     text(ref).assertIsNotDisplayed()
+                    assertTrue("Read started outside the window", reads.children.none())
                     updateAndSettle { lifecycle = Lifecycle.State.STARTED }
                     text(ref).performScrollTo().assertIsDisplayed()
+                    assertTrue("Read started while paused", reads.children.none())
                     assertEquals(0, api.server.requestCount)
                     val height = text(ref).getUnclippedBoundsInRoot().height
 
                     updateAndSettle { lifecycle = Lifecycle.State.RESUMED }
                     compose.waitUntil(5_000) { gate.started.count == 0L }
+                    api.server.requireRequest("GET", "/api/artifact-references/$ref")
                     text(ref).performClick()
                     assertEquals(bare.link to bare.turnFocusKey("turn"), opened)
                     gate.release.countDown()
