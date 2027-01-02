@@ -198,24 +198,29 @@ internal class BuiltInToolsSettingsTest : BuiltInToolsSettingsFixture() {
 
 internal class BuiltInToolsRetryTest : BuiltInToolsSettingsFixture() {
     @Test
-    fun resumingBeforeRetryAfterKeepsTheDeadlineAndBudgetForEveryRead() =
-        toolsTest(open = false) {
-            val attempts = showThrottled()
-            val started = checkNotNull(ui.catalog.initialReadStartedAt)
-            advance(500)
-            settings.setForeground(false)
-            advance(500)
-            showAndRun()
-            val resumed = ui.catalog.initialReadStartedAt
+    fun foregroundPausesKeepTheDeadlineAndBudgetForEveryRead() {
+        for (case in ReadRetryPause.cases) {
+            toolsTest(open = false) {
+                val attempts = showThrottled()
+                val started = checkNotNull(ui.catalog.initialReadStartedAt)
+                advance(case.pauseAtMillis)
+                settings.setForeground(false)
+                val beforePause = attempts.map { it.toList() }
+                advance(case.resumeAtMillis - case.pauseAtMillis)
+                assertEquals(beforePause, attempts)
+                assertSame(started, ui.catalog.initialReadStartedAt)
 
-            advance(24_000)
-            assertEquals(List(4) { listOf(0L, 8_000L, 16_000L) }, attempts)
-            assertSame(started, resumed)
-            assertTrue(ui.catalog.initialFailure)
-            assertTrue(ui.preferencesUnavailable)
-            assertTrue(ui.imageUnavailable)
-            assertTrue(ui.imagePlanUnavailable)
+                showAndRun()
+                advance(case.expectedAttemptsMillis.last() - case.resumeAtMillis)
+                assertTrue(ui.catalog.initialFailure)
+                assertTrue(ui.preferencesUnavailable)
+                assertTrue(ui.imageUnavailable)
+                assertTrue(ui.imagePlanUnavailable)
+                advance(20_000)
+                attempts.forEach { assertEquals(case.expectedAttemptsMillis, it) }
+            }
         }
+    }
 
     @Test
     fun retriesDueWhilePausedWaitForForegroundRecovery() =
@@ -223,19 +228,24 @@ internal class BuiltInToolsRetryTest : BuiltInToolsSettingsFixture() {
             val attempts = showThrottled()
             advance(500)
             settings.setForeground(false)
-            advance(8_000)
+            advance(10_000)
+            settings.invalidateBilling()
             assertEquals(List(4) { listOf(0L) }, attempts)
-            assertNull(ui.catalog.initialReadStartedAt)
             showAfterRecovery()
         }
 
     @Test
-    fun leavingThePausedPageDiscardsItsScheduledRetries() =
+    fun leavingThePausedPageGivesTheNextVisitAFreshBudget() =
         toolsTest(open = false) {
-            showThrottled()
+            val attempts = showThrottled()
+            advance(1_000)
             settings.setForeground(false)
-            settings.hidePage()
-            showAfterRecovery()
+            settings.leaveSettings()
+            assertNull(ui.catalog.initialReadStartedAt)
+            showAndRun()
+            advance(30_000)
+            assertEquals(List(4) { listOf(0L, 1_000L, 10_000L, 19_000L) }, attempts)
+            assertTrue(ui.catalog.initialFailure)
         }
 
     private fun ToolsEnv.showThrottled(): List<List<Long>> {
@@ -245,11 +255,11 @@ internal class BuiltInToolsRetryTest : BuiltInToolsSettingsFixture() {
         val plan = mutableListOf<Long>()
         fun reject(attempts: MutableList<Long>): Nothing {
             attempts += testScheduler.currentTime
-            throw httpError(429, retryAfter = 8)
+            throw httpError(429, retryAfter = ReadRetryPause.retryAfterSeconds)
         }
         fixture.catalogOverride = {
             catalog += testScheduler.currentTime
-            throw HttpRejection(429, "8", null)
+            throw HttpRejection(429, ReadRetryPause.retryAfterSeconds.toString(), null)
         }
         fixture.disabledToolsOverride = { reject(disabled) }
         fixture.imageModelOverride = { reject(image) }

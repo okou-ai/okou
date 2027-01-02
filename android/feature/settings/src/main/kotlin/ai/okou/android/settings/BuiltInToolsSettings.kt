@@ -237,6 +237,8 @@ class BuiltInToolsSettings(
             onSessionFailure = ::reportSessionFailure,
         )
 
+    private val reads = listOf(catalogRead, toolPreferencesRead, imagePreferenceRead, imagePlanRead)
+
     fun show(foreground: Boolean = true) {
         if (visible) {
             if (this.foreground != foreground) setForeground(foreground)
@@ -262,13 +264,13 @@ class BuiltInToolsSettings(
         if (active) {
             refresh()
         } else {
-            cancelReads(keepScheduledRetry = true)
+            stopReads(pause = authorized())
         }
     }
 
     fun hidePage() {
         visible = false
-        cancelReads()
+        stopReads()
     }
 
     fun leaveSettings() {
@@ -278,10 +280,7 @@ class BuiltInToolsSettings(
 
     fun refresh() {
         if (!canRead()) return
-        catalogRead.refresh()
-        toolPreferencesRead.refresh()
-        imagePreferenceRead.refresh()
-        imagePlanRead.refresh()
+        reads.forEach { it.refresh() }
     }
 
     fun invalidateBilling() {
@@ -292,11 +291,8 @@ class BuiltInToolsSettings(
         imagePreferenceRead.refresh()
     }
 
-    private fun cancelReads(keepScheduledRetry: Boolean = false) {
-        catalogRead.cancel(keepScheduledRetry)
-        toolPreferencesRead.cancel(keepScheduledRetry)
-        imagePreferenceRead.cancel(keepScheduledRetry)
-        imagePlanRead.cancel(keepScheduledRetry)
+    private fun stopReads(pause: Boolean = false) {
+        reads.forEach { if (pause) it.pause() else it.cancel() }
         state.value.catalog.refreshFailure?.let(::dismissCatalogFailure)
     }
 
@@ -559,7 +555,7 @@ class BuiltInToolsSettings(
 
     fun synchronizeAfterSessionFailure() {
         if (authorized()) return
-        cancelReads()
+        stopReads()
         val retiringTools = toolSaveJobs.values.toList()
         toolSaveJobs.clear()
         val retiringImage = imageSaveJob
