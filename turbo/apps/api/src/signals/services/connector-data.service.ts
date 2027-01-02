@@ -1745,7 +1745,8 @@ export const prepareBuiltinConnectorTokenConnection$ = command(
   ): Promise<PreparedBuiltinConnectorTokenConnection> => {
     if (
       args.userInfo === null &&
-      args.runtimeMethod.connectorSlug !== "expensify"
+      args.runtimeMethod.connectorSlug !== "expensify" &&
+      args.runtimeMethod.connectorSlug !== "x-ads-mcp"
     ) {
       throw new Error("This connector requires an external account identity");
     }
