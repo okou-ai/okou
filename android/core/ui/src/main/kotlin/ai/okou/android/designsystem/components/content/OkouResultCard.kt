@@ -45,6 +45,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -147,10 +148,11 @@ private fun CoverContent(state: OkouPreviewState, shape: OkouCoverShape, loading
 @Composable
 fun OkouPicturePlaceholder(
     state: OkouPreviewState.Placeholder,
+    modifier: Modifier = Modifier,
     illustrationWidth: Dp = 96.dp,
 ) {
     Column(
-        Modifier.fillMaxSize().padding(OkouSpace.sm),
+        modifier.fillMaxSize().padding(OkouSpace.sm),
         verticalArrangement = Arrangement.spacedBy(OkouSpace.sm, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -168,7 +170,10 @@ fun OkouPicturePlaceholder(
         if (state.label != null) {
             Text(
                 state.label,
-                style = OkouEmptyStateDefaults.descriptionStyle,
+                style =
+                    if (state.illustration == null) MaterialTheme.typography.bodySmall
+                    else OkouEmptyStateDefaults.descriptionStyle,
+                textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -216,6 +221,7 @@ fun OkouResultTile(
     modifier: Modifier = Modifier,
     isVideo: Boolean = false,
     loadingLabel: String? = null,
+    isStacked: Boolean = false,
 ) {
     val okou = LocalOkouColors.current
     val outline = RoundedCornerShape(OkouRadius.chat)
@@ -239,7 +245,13 @@ fun OkouResultTile(
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Fit,
                 )
-            is OkouPreviewState.Placeholder -> OkouPicturePlaceholder(state)
+            is OkouPreviewState.Placeholder ->
+                OkouPicturePlaceholder(
+                    state,
+                    if (isStacked && state.label != null)
+                        Modifier.padding(bottom = imageStackBadgeHeight())
+                    else Modifier,
+                )
         }
         if (isVideo && state is OkouPreviewState.Image) OkouPlayMark()
     }

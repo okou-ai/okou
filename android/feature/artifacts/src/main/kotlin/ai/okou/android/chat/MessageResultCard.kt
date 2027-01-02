@@ -184,7 +184,7 @@ private fun CardResult(
                 cover?.status == MessageCoverStatus.Failed ->
                     OkouPreviewState.Placeholder(
                         UiR.drawable.okou_ic_file_warning,
-                        stringResource(MediaR.string.artifact_preview_unavailable),
+                        stringResource(MediaR.string.chat_attachment_preview_unavailable),
                     )
                 else -> OkouPreviewState.Placeholder(result.kind.icon)
             },
@@ -249,7 +249,7 @@ internal fun rememberPictureState(
         else ->
             OkouPreviewState.Placeholder(
                 kind.icon,
-                stringResource(MediaR.string.artifact_preview_unavailable),
+                stringResource(MediaR.string.chat_attachment_preview_unavailable),
             )
     }
 }

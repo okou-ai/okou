@@ -25,10 +25,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 
 /**
  * iOS `OkouActionTile`: the square at the head of a sideways media strip (Camera) — its 20 dp glyph
@@ -115,6 +117,13 @@ fun OkouImageStack(
             }
         }
     }
+}
+
+/** The count sits inside the same bottom inset as the placeholder. Keep its row clear. */
+@Composable
+internal fun imageStackBadgeHeight(): Dp {
+    val line = with(LocalDensity.current) { MaterialTheme.typography.labelMedium.lineHeight.toDp() }
+    return maxOf(line, OkouIconSize.accessory) + OkouSpace.xs * 2
 }
 
 private const val ImageStackScrim = 0.75f

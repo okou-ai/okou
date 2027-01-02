@@ -106,7 +106,9 @@ independently of cover availability.
 On Android center the paper-and-clip illustration and a short explanation in
 a document frame with no cover. Use a muted status mark for failed reads or
 lost access. Keep a failed media tile recognizable by its kind and explain
-the missing preview. Keep artwork decorative and the viewer reachable.
+the missing preview. Use the short attachment status in Footnote and keep
+it above the image count, including at large text sizes. Keep artwork
+decorative and the viewer reachable.
 
 ### Deliverables
 
