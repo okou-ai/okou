@@ -1,4 +1,4 @@
-"""Only instrument this ephemeral Debug capture. baseline.txt comes from a23fc25f."""
+"""Only instrument this ephemeral Debug capture. baseline.txt uses the ff0d9501 layout and Options functions."""
 from pathlib import Path
 import os
 import shutil

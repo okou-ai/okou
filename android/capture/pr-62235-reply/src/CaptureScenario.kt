@@ -49,7 +49,21 @@ private object Artifacts : ConversationArtifactPresentation, ConversationArtifac
 
     override fun parseArtifact(destination: String) =
         if (destination.startsWith("/artifacts/"))
-            MarkdownArtifactMatch(destination, "Report", destination, false, false)
+            MarkdownArtifactMatch(
+                destination,
+                "Report",
+                { title ->
+                    ReplyArtifact(
+                        destination,
+                        title,
+                        destination,
+                        ai.okou.android.artifacts.ArtifactKind.File,
+                        "Report",
+                    )
+                },
+                false,
+                false,
+            )
         else null
 
     override fun withRestoreKey(key: String?) = this
@@ -68,7 +82,7 @@ private object Artifacts : ConversationArtifactPresentation, ConversationArtifac
 
     @Composable
     override fun RemainingArtifacts(
-        cards: List<ConversationReplyArtifact>,
+        cards: List<ReplyArtifact>,
         turnKey: String,
         modifier: Modifier,
     ) {

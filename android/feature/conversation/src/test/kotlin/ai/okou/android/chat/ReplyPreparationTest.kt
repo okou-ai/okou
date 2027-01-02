@@ -84,7 +84,9 @@ internal class ReplyPreparationTest : LongReplyFixture() {
         val finished = CompletableDeferred<Unit>()
         val parser =
             object : ConversationArtifactParser {
-                override fun parseArtifact(destination: String): MarkdownArtifactMatch? {
+                override fun parseArtifact(
+                    destination: String,
+                ): MarkdownArtifactMatch<ReplyArtifact>? {
                     check(Thread.currentThread() !== main)
                     entered.complete(Unit)
                     try {
