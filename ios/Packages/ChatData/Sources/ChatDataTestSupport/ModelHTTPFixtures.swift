@@ -19,6 +19,16 @@ public enum ModelHTTPFixtures {
     {"id":"codex-model","name":"Codex Example","shortName":"Codex","provider":"codex","efforts":["low","medium","high","xhigh","max"],"defaultEffort":"medium","tiers":["priority"],"fastMultiplier":3.75},
     {"id":"claude-model","name":"Claude Example","shortName":"Claude","provider":"claude","efforts":["low","medium","high","extra","max"],"defaultEffort":"high"}]}
     """
+  public static let grokPreference = """
+    {"selectedModel":"grok-4.7","serviceTier":"priority","modelSettings":{"grok-4.7":{"effort":"xhigh"}},"selectedImageModel":null}
+    """
+  public static let grokModels = """
+    {"preference":\(grokPreference),"providerClis":{"grok":{"name":"Grok Build","version":"2.0.31"}},"models":[
+    {"id":"auto","name":"Okou","shortName":"Okou","provider":"built-in"},
+    {"id":"grok-4.7","name":"Grok 4.7","shortName":"4.7","provider":"grok","efforts":["low","medium","high","xhigh"],"defaultEffort":"high","tiers":["priority"]},
+    {"id":"grok-4.6","name":"Grok 4.6","shortName":"4.6","provider":"grok","efforts":["low","medium","high","xhigh"],"defaultEffort":"high"},
+    {"id":"grok-4.5","name":"Grok 4.5","shortName":"4.5","provider":"grok","efforts":["low","medium","high"],"defaultEffort":"high"}]}
+    """
   public static let metadata = ChatHTTPResponse.threadMetadata(
     id: threadID, selectedModel: "codex-model", modelSettings: ["codex-model": ["effort": "max"]]
   ).body

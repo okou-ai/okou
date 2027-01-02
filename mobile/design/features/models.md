@@ -55,10 +55,13 @@ attention. Preserve half height when pushing `Chat models` from
 `Model settings` and scroll to the selection. Show `Okou credits` for built-in
 choices and the cost note in the speed menu. Use the same provider mark in the
 composer, model list and Subscriptions, including Grok. Use catalog names,
-versions, effort choices and defaults. Keep Fast specific to eligible Codex
-models. A restricted model is disabled. A model needing reconnection can open
-sign-in but cannot be used for a send or saved as a new default. Omit unknown
-providers and unsupported routes.
+versions, effort choices and defaults. Offer `Standard` and `Fast` when the
+selected subscription model advertises `priority`. Grok 4.7 uses one model
+entry with independent speed and effort choices. Grok 4.6 and 4.5 have no
+speed menu. Use the generic Fast note for Grok and reserve the ChatGPT
+multiplier for Codex. A restricted model is disabled. A model needing
+reconnection can open sign-in but cannot be used for a send or saved as a
+new default. Omit unknown providers and unsupported routes.
 
 `Done` commits the full draft, closes with a selection haptic on success and
 retains edits with the error above the button on failure. Close or swipe to

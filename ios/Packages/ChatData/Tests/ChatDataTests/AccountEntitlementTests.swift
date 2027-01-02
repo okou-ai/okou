@@ -187,7 +187,42 @@ final class AccountEntitlementTests: XCTestCase {
     XCTAssertEqual(expired.observedAt, try Date("2026-12-31T23:00:00Z", strategy: .iso8601))
   }
 
-  func testGrokDefaultAndConversationUseOnlyCatalogEffortsAndNoCodexSpeed() async throws {
+  func testGrokFastUsesTheAdvertisedTierForPreferencesAndChatEdits() async throws {
+    let trace = RequestEvidence()
+    let api = trace.server { request in
+      switch (request.httpMethod, request.url?.path) {
+      case ("GET", "/api/v2/models"):
+        return .init(body: ModelHTTPFixtures.grokModels)
+      case ("PUT", "/api/user-model-preference"):
+        return .init(body: ModelHTTPFixtures.grokPreference)
+      case ("POST", "/api/chat-threads/\(fixtureThread)/model-selection"):
+        return .init(status: 204, body: "")
+      default: return try ModelHTTPFixtures.response(request)
+      }
+    }
+    let service = ChatModelService(client: api.client)
+    let catalog = try await service.load()
+    let fast = catalog.defaultSelection
+    XCTAssertEqual(fast.model, "grok-4.7")
+    XCTAssertEqual(fast.serviceTier, "priority")
+    XCTAssertNil(catalog.fastMultiplier(fast.model))
+    XCTAssertNil(catalog.resolved(.init(model: fast.model, serviceTier: "ultrafast")).serviceTier)
+
+    let effort = catalog.requestedEffort(for: fast)
+    _ = try await service.saveDefault(fast, effort: effort)
+    let preference = try XCTUnwrap(trace.all.last).fields()
+    XCTAssertEqual(preference["selectedModel"]?.string, "grok-4.7")
+    XCTAssertEqual(preference["serviceTier"]?.string, "priority")
+    XCTAssertEqual(preference["modelSettingsPatch"]?["effort"]?.string, "xhigh")
+
+    try await service.save(fast, effort: effort, threadID: fixtureThread)
+    let edit = try XCTUnwrap(trace.all.last).fields()
+    XCTAssertEqual(edit["model"]?.string, "grok-4.7")
+    XCTAssertEqual(edit["codexServiceTier"]?.string, "fast")
+    XCTAssertEqual(edit["reasoningEffort"]?.string, "xhigh")
+  }
+
+  func testGrokWithoutAnAdvertisedTierClearsSavedFastAndKeepsEffort() async throws {
     let trace = RequestEvidence()
     let api = trace.server { request in
       switch request.url?.path {
@@ -236,7 +271,9 @@ final class AccountEntitlementTests: XCTestCase {
                "modelSettings":{"grok-4.7":{"effort":"retired"}}}
               """,
             subscriptions: [
-              .init(model: "grok-4.7", providerType: "grok", availability: availability)
+              .init(
+                model: "grok-4.7", providerType: "grok", serviceTier: "priority",
+                availability: availability)
             ])
         }
         try request.require("POST", "/api/chat-threads")
@@ -247,7 +284,7 @@ final class AccountEntitlementTests: XCTestCase {
         let fields = try XCTUnwrap(trace.all.last).fields()
         XCTAssertEqual(fields["model"]?.string, "grok-4.7")
         XCTAssertNil(fields["reasoningEffort"]?.string)
-        XCTAssertNil(fields["serviceTier"]?.string)
+        XCTAssertEqual(fields["serviceTier"]?.string, "priority")
       } else {
         do {
           _ = try await api.commands.createThread()
