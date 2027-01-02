@@ -21,10 +21,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 
 internal fun WorkspaceRealtime.startSyncFrontier(
@@ -72,10 +70,11 @@ internal constructor(
         current.set(CompletableDeferred())
         scope
             .launch {
-                merge(
-                        foreground.filter { it }.map { Unit },
-                        changes.filter { it.resync }.map { Unit },
-                    )
+                // Both sources must keep draining into one pending refresh while a read is busy.
+                channelFlow {
+                    launch { foreground.collect { if (it) send(Unit) } }
+                    changes.collect { if (it.resync) send(Unit) }
+                }
                     .conflate()
                     .collect {
                         val previous = current.get() ?: return@collect
