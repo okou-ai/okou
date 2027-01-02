@@ -60,7 +60,7 @@ class HttpTransportTest {
         }
 
     @Test
-    fun cancellingAStreamWhileItsBodyIsIncompleteClosesTheOwnedRead() = runTest {
+    fun cancellingAnArchiveWhileItsBodyIsIncompleteClosesTheStreamingRead() = runTest {
         val entered = CompletableDeferred<Unit>()
         val exited = CompletableDeferred<Unit>()
         MockWebServer().use { server ->
@@ -68,7 +68,7 @@ class HttpTransportTest {
             server.start()
             SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                 val request = async {
-                    transfers.download(server.url("/archive")) { stream ->
+                    transfers.downloadArchive(server.url("/archive").toString()) { stream ->
                         assertEquals('x'.code, stream.read())
                         entered.complete(Unit)
                         try {

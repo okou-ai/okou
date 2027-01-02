@@ -30,14 +30,52 @@ class ChatSyncTransportIntegrationTest {
 
     @Test
     fun signedArchive401DoesNotInvalidateTheWorkspace() = runChatApiTest { fixture ->
-        fixture.archive = { MockResponse().setResponseCode(401) }
+        fixture.archive = { MockResponse().setResponseCode(401).setHeader("Retry-After", "30") }
         val rejected =
             expectFailure<SignedTransferHttpException> {
                 fixture.service.chatList.chatArchive(fixture.server.url("/archive").toString())
             }
         assertEquals(401, rejected.status)
+        assertEquals(30L, rejected.retryAfterSeconds)
         assertFalse(rejected.isWorkspaceSessionFailure())
         assertNull(rejected.boundedTransportRetryDelayMillis(0))
+    }
+
+    @Test
+    fun artifactRefreshConsumesOnlyItsPairFromOneWorkspaceResponse() = runChatApiTest { fixture ->
+        val session = fixture.service
+        val service = session.artifacts
+        assertTrue(service.refreshDirectory("user-a", "org-a") { true })
+        val current = """{"action":"upToDate","headSeq":0}"""
+        val url = fixture.server.url("/archive?signature=private")
+        fixture.interceptCommandPath("/api/sync/frontier") {
+            """{
+                "userId":"user-a","orgId":"org-a",
+                "chatThreads":$current,"projects":$current,
+                "artifacts":{"action":"snapshot","headSeq":5,"url":"$url","hasTail":false},
+                "artifactFavorites":$current,
+                "connectorAccounts":$current,"connectorPermissions":$current,"devices":$current
+            }"""
+                .toJsonResponse()
+        }
+        fixture.archive = {
+            """{"userId":"user-a","orgId":"org-a","throughSeq":5,"rows":[]}""".toJsonResponse()
+        }
+        val response =
+            session.readSyncFrontier(SyncFrontierCursors(artifacts = 0, artifactFavorites = 0))
+        session.syncFrontierStore.publish(response)
+        assertTrue(service.refreshDirectory("user-a", "org-a") { true })
+        assertEquals(response.projects, session.chatList.takeProjectsFrontier())
+        assertTrue(service.refreshDirectory("user-a", "org-a") { true })
+
+        fixture.server.requireRequest("GET", "/api/artifacts/sync?favoritesSince=-1")
+        fixture.server.requireRequest("GET", "/api/sync/frontier?artifacts=0&artifactFavorites=0")
+        val archive = fixture.server.requireRequest("GET", "/archive?signature=private")
+        assertNull(archive.getHeader("Authorization"))
+        assertNull(archive.getHeader("Cookie"))
+        assertNull(archive.getHeader("X-Client-Type"))
+        fixture.server.requireRequest("GET", "/api/artifacts/sync?since=5&favoritesSince=0")
+        assertEquals(4, fixture.server.requestCount)
     }
 
     @Test

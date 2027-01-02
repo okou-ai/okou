@@ -1140,7 +1140,8 @@ and any UI hierarchy and emulator diagnostics captured during the run.
   from confirmed events in server order before grouping events by run for display.
 - `:feature:artifacts` restores, validates, refreshes and saves one directory
   for the library, chat resources and search. The app supplies the workspace
-  lease's snapshot, owns the observer lifetime and notifies those consumers.
+  lease's snapshot and the paired artifact and favorite sync decision, owns
+  the observer lifetime and notifies those consumers.
 - `:feature:authenticated-web` owns the [signed-in web surface](../docs/android/android-development.md#authenticated-in-app-webview).
   Run `:feature:authenticated-web:testDebugUnitTest` for policy and rendering.
   Activity, workspace authorization and routing tests run in `:app:testDebugUnitTest`.
@@ -1162,8 +1163,9 @@ and any UI hierarchy and emulator diagnostics captured during the run.
   connector reviews, and applies distribution policy.
 - `:feature:chat-list` owns chat and project list requests and reconciles read
   receipts with unread indicators. The workspace supplies its API and signed transfer
-  clients. History shares the list's read writer and the `:core:chat` archive download
-  path.
+  clients. History shares the list's read writer. Chat lists, projects, history
+  and artifacts stream signed archives through `:core:network` and decode them
+  in their own readers.
 - `:feature:home-screen` owns `HomeScreenSync`, which ranks confirmed chats for
   dynamic shortcuts and the Status & Chats widget and orders publication after
   privacy clears. The feature serializes widget reads, publication, push updates

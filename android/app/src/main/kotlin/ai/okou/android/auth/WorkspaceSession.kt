@@ -14,8 +14,10 @@ import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.RelatedCommunicatingChatsItemsItemStatus
 import ai.okou.android.api.generated.RelatedCreatedChatsItemsItemStatus
 import ai.okou.android.api.generated.SyncFrontierResponse
+import ai.okou.android.api.generated.SyncFrontierStreamAction
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactService
+import ai.okou.android.artifacts.ArtifactSyncDecision
 import ai.okou.android.artifacts.ArtifactWorkspaceResources
 import ai.okou.android.artifacts.ChatUploadGrant
 import ai.okou.android.artifacts.RelatedChatResource
@@ -284,6 +286,17 @@ class CanonicalWorkspaceSession(
 
     private val artifactWorkspaceResources =
         object : ArtifactWorkspaceResources {
+            override suspend fun takeSyncDecision(): ArtifactSyncDecision? {
+                val (artifacts, favorites) = syncFrontierStore.takeArtifacts() ?: return null
+                val snapshot = artifacts.takeIf { it.action == SyncFrontierStreamAction.SNAPSHOT }
+                return ArtifactSyncDecision(
+                    artifactsCurrent = artifacts.action == SyncFrontierStreamAction.UPTODATE,
+                    favoritesCurrent = favorites.action == SyncFrontierStreamAction.UPTODATE,
+                    snapshotUrl = snapshot?.url,
+                    snapshotHasTail = snapshot?.hasTail,
+                )
+            }
+
             override suspend fun relatedChats(
                 threadId: String,
                 communicating: Boolean,
@@ -334,7 +347,6 @@ class CanonicalWorkspaceSession(
             parseMarkdown = { text ->
                 ArtifactMarkdownDocument(text) { markdownTimeFormat(imageContext()) }
             },
-            frontier = syncFrontierStore,
         )
 
     override val composer =

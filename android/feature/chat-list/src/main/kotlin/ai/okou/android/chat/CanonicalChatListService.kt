@@ -37,7 +37,7 @@ class CanonicalChatListService(
 
     @OptIn(ExperimentalSerializationApi::class)
     private suspend inline fun <reified T> archive(url: String): T =
-        transfers.downloadChatArchive(url) { OkouJson.decodeFromStream<T>(it) }
+        transfers.downloadArchive(url) { OkouJson.decodeFromStream<T>(it) }
 
     override suspend fun markRead(threadId: String, throughEventId: String?) =
         api.markRead(threadId, throughEventId)
