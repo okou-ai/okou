@@ -386,8 +386,9 @@ internal fun ChatConnectorOptionsButton(
                     takePhoto =
                         takePhoto?.let {
                             {
-                                it()
+                                // Even a fast failure checks that the editor is uncovered.
                                 close()
+                                it()
                             }
                         },
                     pickPhotos =
