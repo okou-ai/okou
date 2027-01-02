@@ -541,8 +541,8 @@ export interface ChatAttachment {
   };
 }
 
-// 3x target for the h-9 w-9 (36x36) composer media chip thumbnail.
-const COMPOSER_THUMBNAIL_SIZE = { width: 120, height: 120 } as const;
+// 3x target for the 80px `AttachmentMedia` tile.
+const COMPOSER_THUMBNAIL_SIZE = { width: 240, height: 240 } as const;
 
 function createComposerAttachmentPreview(
   url: string,

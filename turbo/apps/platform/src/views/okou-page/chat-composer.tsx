@@ -49,6 +49,9 @@ import type { UserTemplateKind } from "@okouai/api-contracts/contracts/user-temp
 import type { BuiltinPresentationTemplateItem as PresentationTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import {
+  AttachmentPill,
+  AttachmentRemove,
+  AttachmentRow,
   TabsContent,
   ElapsedTime,
   getShortcutLabel,
@@ -148,11 +151,7 @@ import {
   useConnectProvider,
 } from "./subscription-linking.tsx";
 import { mediaQuoteThumbnailUrl } from "../../lib/media-quote.ts";
-import {
-  AttachmentChips,
-  COMPOSER_ITEM_CHIP_CLASS,
-  COMPOSER_ITEM_REMOVE_BUTTON_CLASS,
-} from "./attachment-chips.tsx";
+import { ComposerAttachmentRow } from "./attachment-chips.tsx";
 import { VoiceMessagePlayer } from "./voice-message-player.tsx";
 import { ComposerModelPanel } from "./components/composer-model-panel.tsx";
 import {
@@ -3700,7 +3699,13 @@ function ComposerFileInput({ signals }: { signals: ComposerSignals }) {
   );
 }
 
-function ComposerVoiceDraft({ signals }: { signals: ComposerSignals }) {
+function ComposerVoiceDraft({
+  signals,
+  compact,
+}: {
+  signals: ComposerSignals;
+  compact: boolean;
+}) {
   const voicePlayer = useGet(signals.draft.voicePlayer$);
   const voiceClipIds = useGet(signals.draft.voiceClipIds$);
   const clearVoiceClips = useSet(signals.draft.clearVoiceClips$);
@@ -3717,34 +3722,36 @@ function ComposerVoiceDraft({ signals }: { signals: ComposerSignals }) {
       className="grid grid-rows-[1fr] transition-[grid-template-rows,opacity] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] motion-safe:starting:grid-rows-[0fr] motion-safe:starting:opacity-0"
     >
       <div className="min-h-0 overflow-hidden">
-        {/* 16px on top as well as at the start, matching the card corner. */}
-        <div className="flex flex-wrap items-center gap-2 px-(--composer-content-inset,1rem) pt-(--composer-content-inset,1rem)">
-          <div className={COMPOSER_ITEM_CHIP_CLASS}>
+        <AttachmentRow compact={compact}>
+          <AttachmentPill>
             <VoiceMessagePlayer
               key={voiceClipIds.join(",")}
               player={voicePlayer}
               variant="composer"
             />
-            <IconTooltipButton
-              type="button"
+            <AttachmentRemove
+              on="pill"
               onClick={() => {
                 detach(clearVoiceClips(viewSignal), Reason.DomCallback);
               }}
-              className={COMPOSER_ITEM_REMOVE_BUTTON_CLASS}
               aria-label={t(($) => {
                 return $.chat.voice.removeDraft;
               })}
-            >
-              <X size={14} aria-hidden />
-            </IconTooltipButton>
-          </div>
-        </div>
+            />
+          </AttachmentPill>
+        </AttachmentRow>
       </div>
     </div>
   );
 }
 
-function ComposerQuotedMedia({ signals }: { signals: ComposerSignals }) {
+function ComposerQuotedMedia({
+  signals,
+  compact,
+}: {
+  signals: ComposerSignals;
+  compact: boolean;
+}) {
   const quotedMedia = useGet(signals.draft.quotedMedia$);
   const removeQuotedMedia = useSet(signals.draft.removeQuotedMedia$);
   const rootSignal = useGet(rootSignal$);
@@ -3754,10 +3761,7 @@ function ComposerQuotedMedia({ signals }: { signals: ComposerSignals }) {
     return null;
   }
   return (
-    <div
-      data-composer-quoted-media=""
-      className="flex flex-wrap gap-2 px-(--composer-content-inset,1rem) pt-(--composer-content-inset,1rem) empty:hidden"
-    >
+    <AttachmentRow data-composer-quoted-media="" compact={compact}>
       {quotedMedia.map((item) => {
         const thumb = mediaQuoteThumbnailUrl(item);
         const Icon =
@@ -3767,14 +3771,8 @@ function ComposerQuotedMedia({ signals }: { signals: ComposerSignals }) {
               ? Video
               : ImageIcon;
         return (
-          <div
-            key={item.url}
-            className={cn(
-              COMPOSER_ITEM_CHIP_CLASS,
-              "motion-safe:transition-[opacity,scale,colors] motion-safe:duration-150 motion-safe:ease-out motion-safe:starting:scale-95 motion-safe:starting:opacity-0",
-            )}
-          >
-            <span className="flex min-w-0 items-center gap-1.5 pl-0.5 pr-0.5">
+          <AttachmentPill key={item.url}>
+            <span className="flex min-w-0 items-center gap-1.5 pl-1">
               <span className="relative flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted text-muted-foreground">
                 <Icon className="size-3.5" aria-hidden />
                 {thumb ? (
@@ -3793,32 +3791,35 @@ function ComposerQuotedMedia({ signals }: { signals: ComposerSignals }) {
                 {item.label}
               </span>
             </span>
-            <IconTooltipButton
-              type="button"
+            <AttachmentRemove
+              on="pill"
               onClick={() => {
                 detach(
                   removeQuotedMedia(item.url, rootSignal),
                   Reason.DomCallback,
                 );
               }}
-              className={COMPOSER_ITEM_REMOVE_BUTTON_CLASS}
               aria-label={t(
                 ($) => {
                   return $.artifacts.attachments.remove;
                 },
                 { filename: item.label },
               )}
-            >
-              <X size={14} aria-hidden />
-            </IconTooltipButton>
-          </div>
+            />
+          </AttachmentPill>
         );
       })}
-    </div>
+    </AttachmentRow>
   );
 }
 
-function ComposerAttachments({ signals }: { signals: ComposerSignals }) {
+function ComposerAttachments({
+  signals,
+  compact,
+}: {
+  signals: ComposerSignals;
+  compact: boolean;
+}) {
   const attachments = useGet(signals.draft.attachments$);
   const removeAttachment = useSet(signals.draft.removeAttachment$);
   const retryAttachment = useSet(signals.draft.retryAttachment$);
@@ -3829,8 +3830,9 @@ function ComposerAttachments({ signals }: { signals: ComposerSignals }) {
     return null;
   }
   return (
-    <AttachmentChips
+    <ComposerAttachmentRow
       attachments={attachments}
+      compact={compact}
       onRetry={(attachment) => {
         detach(
           retryAttachment(attachment, rootSignal, viewSignal),
@@ -4072,7 +4074,8 @@ function ComposerCard({
     layout,
   );
   // An in-card composer has a 12px radius, too tight for a round button.
-  const round = useGet(composerRoundControls$) && layout !== "card";
+  const compact = layout === "card";
+  const round = useGet(composerRoundControls$) && !compact;
 
   return (
     <Card
@@ -4082,10 +4085,10 @@ function ComposerCard({
         "z-10",
         "[@media(display-mode:standalone)]:[[data-chat-composer]_&]:scroll-mb-4",
         // In a card the composer is an in-card surface and takes its radius.
-        layout === "card" &&
+        compact &&
           "rounded-surface-compact [&_.ProseMirror_p]:pl-0 [&_[data-feedback-item]]:min-h-0",
         // The Add icon is drawn 10px inside its button, which sits 8px from
-        // the card. The message and its attachments start on the same line.
+        // the card. The message starts on the same line.
         round && "[--composer-content-inset:--spacing(4.5)]",
         dragOver && "outline outline-2 outline-blue-400/60",
       )}
@@ -4143,9 +4146,9 @@ function ComposerCard({
           ref={actions.bind}
           className={cn("flex flex-col", layoutHeightClassNames.shell)}
         >
-          <ComposerVoiceDraft signals={signals} />
-          <ComposerAttachments signals={signals} />
-          <ComposerQuotedMedia signals={signals} />
+          <ComposerVoiceDraft signals={signals} compact={compact} />
+          <ComposerAttachments signals={signals} compact={compact} />
+          <ComposerQuotedMedia signals={signals} compact={compact} />
           <ComposerInputSlot
             signals={signals}
             actions={actions}
