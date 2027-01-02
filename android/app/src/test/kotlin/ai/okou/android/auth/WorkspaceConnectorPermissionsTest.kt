@@ -1,11 +1,19 @@
 package ai.okou.android.auth
 
 import ai.okou.android.*
+import ai.okou.android.api.SyncFrontierCursors
+import ai.okou.android.api.generated.SyncFrontierStream
+import ai.okou.android.api.generated.SyncFrontierStreamAction
+import ai.okou.android.cache.AuthorizedSnapshotFile
+import ai.okou.android.cache.WorkspaceSnapshot
 import ai.okou.android.chat.*
 import ai.okou.android.connectors.*
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -14,6 +22,86 @@ import org.junit.Test
 class WorkspaceConnectorPermissionsTest : SessionModelTestFixture() {
     private val calendar = "读取日历与日程"
     private val jobs = mutableListOf<Job>()
+
+    @Test
+    fun workspaceConsumesOnlyTheConnectorPairAndRefreshesForAPermissionDelta() =
+        runChatApiTest { api ->
+            api.interceptCommandPath("/api/connector-sync") { request ->
+                if (request.requestUrl?.queryParameter("accountsSince") != null)
+                    return@interceptCommandPath httpStatusResponse(404)
+                """
+                    {"userId":"user-a","orgId":"org-a",
+                     "accounts":{"throughSeq":2,"reset":true,"deletes":[],"upserts":[]},
+                     "permissions":{"throughSeq":7,"reset":true,"deletes":[],"upserts":[]}}
+                """
+                    .toJsonResponse()
+            }
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val cache =
+                WorkspaceSnapshot(
+                    AuthorizedSnapshotFile(
+                        temporary.root,
+                        "connectors.json",
+                        "connectors",
+                        "member",
+                    ) {},
+                    dispatcher,
+                    Mutex(),
+                )
+            val changes = MutableSharedFlow<ChatChanges>()
+            val session = api.service
+            val frontier = session.syncFrontierStore
+            withTestMain(dispatcher) {
+                val model =
+                    workspaceConnectorModel(
+                        session.connectors,
+                        api.identity.userId,
+                        api.identity.workspaceId,
+                        cache,
+                        changes,
+                        MutableStateFlow(true),
+                        authorized = { true },
+                        onFailure = { throw it },
+                    )
+                try {
+                    model.uiState.first { it.connected.data != null }
+                    api.server.requireRequest("GET", "/api/connector-sync")
+                    val response =
+                        session.readSyncFrontier(
+                            SyncFrontierCursors(connectorAccounts = 2, connectorPermissions = 7),
+                        )
+                    api.server.requireRequest(
+                        "GET",
+                        "/api/sync/frontier?connectorAccounts=2&connectorPermissions=7",
+                    )
+                    val current =
+                        response.copy(
+                            connectorAccounts =
+                                SyncFrontierStream(SyncFrontierStreamAction.UPTODATE, 2),
+                            connectorPermissions =
+                                SyncFrontierStream(SyncFrontierStreamAction.UPTODATE, 7),
+                        )
+                    frontier.publish(current)
+                    runStep { changes.emit(ChatChanges(resync = true)) }
+                    assertNull(frontier.takeConnectors())
+                    assertEquals(current.projects, frontier.takeProjects())
+
+                    frontier.publish(
+                        current.copy(connectorPermissions = response.connectorPermissions),
+                    )
+                    runStep { changes.emit(ChatChanges(resync = true)) }
+                    assertNull(frontier.takeConnectors())
+                    model.uiState.first { it.connected.data == null }
+                    api.server.requireRequest(
+                        "GET",
+                        "/api/connector-sync?accountsSince=2&permissionsSince=7",
+                    )
+                    assertEquals(3, api.server.requestCount)
+                } finally {
+                    model.viewModelScope.cancel()
+                }
+            }
+        }
 
     @Test
     fun revocationAdvancesOnlyPermissionsWithoutReadingOnlineGrants() =

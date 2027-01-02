@@ -45,6 +45,7 @@ import ai.okou.android.chat.WorkspaceFileSearch
 import ai.okou.android.chat.WorkspaceSearchService
 import ai.okou.android.chat.markdownTimeFormat
 import ai.okou.android.connectors.ConnectorService
+import ai.okou.android.connectors.ConnectorSyncDecision
 import ai.okou.android.instructions.PersonalInstructionsService
 import ai.okou.android.preferences.MemberLocale
 import ai.okou.android.preferences.MemberPreferencesService
@@ -194,7 +195,15 @@ class CanonicalWorkspaceSession(
         )
     }
 
-    override val connectors = ConnectorService(transport, api::reverify, syncFrontierStore)
+    override val connectors =
+        ConnectorService(transport, api::reverify) {
+            syncFrontierStore.takeConnectors()?.let { (accounts, permissions) ->
+                ConnectorSyncDecision(
+                    accountsCurrent = accounts.action == SyncFrontierStreamAction.UPTODATE,
+                    permissionsCurrent = permissions.action == SyncFrontierStreamAction.UPTODATE,
+                )
+            }
+        }
     override val workflowService = WorkflowService(transport)
     override val conversationActions =
         WorkspaceConversationActionService(

@@ -1,8 +1,6 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.SyncFrontierStore
-import ai.okou.android.api.generated.SyncFrontierStreamAction
 import ai.okou.android.api.generated.connectors.ConnectorSyncPage
 import ai.okou.android.api.generated.connectors.ConnectorSyncPagePermissionsUpsertsItemAction
 import ai.okou.android.cache.WorkspaceSnapshot
@@ -29,9 +27,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+data class ConnectorSyncDecision(val accountsCurrent: Boolean, val permissionsCurrent: Boolean)
+
 /** The workspace owns one serial refresh loop. A write during a read wakes the next pass. */
 internal class ConnectorDirectory(
-    private val frontier: SyncFrontierStore? = null,
+    private val takeSyncDecision: suspend () -> ConnectorSyncDecision? = { null },
     private val read: suspend (Long?, Long?) -> ConnectorSyncPage,
 ) {
     private val revision = MutableStateFlow(0L)
@@ -172,14 +172,14 @@ internal class ConnectorDirectory(
         orgId: String,
         canInstall: () -> Boolean,
     ): ConnectorSyncPage? {
-        val decision = frontier?.takeConnectors()
+        val decision = takeSyncDecision()
         val base = saved?.takeIf { it.userId == userId && it.orgId == orgId }
         val rejection = accountRejection.value
         if (
             rejection == null &&
                 decision != null &&
-                decision.first.action == SyncFrontierStreamAction.UPTODATE &&
-                decision.second.action == SyncFrontierStreamAction.UPTODATE &&
+                decision.accountsCurrent &&
+                decision.permissionsCurrent &&
                 base != null &&
                 loadedRevision == revision.value
         ) {
