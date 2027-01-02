@@ -131,6 +131,51 @@ private class PendingThenDenied(private vararg val earlierReads: MockResponse) :
 
 class ApprovalReadTest {
     @Test
+    fun firstReadCannotExposeAnInlineDecisionBeforeTheNewerResult() = runTest {
+        for (update in listOf(threadUpdate, resolution)) {
+            val responses = PendingThenDenied()
+            withMockApiTransport(dispatcher = responses) { server, transport ->
+                val owner = model(transport)
+                responses.checkWhilePending(owner, owner.mount(), update)
+                repeat(2) { server.requireRequest("GET", readPath) }
+                assertEquals(2, server.requestCount)
+            }
+        }
+    }
+
+    @Test
+    fun staleRevalidationCannotRestoreAccessAfterRecycling() = runTest {
+        val responses = PendingThenDenied("{}".toJsonResponse(403))
+        withMockApiTransport(dispatcher = responses) { server, transport ->
+            val owner = model(transport)
+            val first = owner.mount()
+            first.state.first { it.error == ApprovalError.Unavailable }
+            first.unmount()
+            responses.checkWhilePending(owner, owner.mount())
+            repeat(3) { server.requireRequest("GET", readPath) }
+            assertEquals(3, server.requestCount)
+        }
+    }
+
+    @Test
+    fun remountingAnUnconfirmedRequestWaitsForTheNewerResult() = runTest {
+        val pending = inlineApproval().toJsonResponse()
+        val responses = PendingThenDenied(pending, pending)
+        withMockApiTransport(dispatcher = responses) { server, transport ->
+            val owner = model(transport)
+            val first = owner.mount()
+            assertFalse(first.decide(first.awaitView(), allow = true))
+            assertEquals(ApprovalError.Failed, first.current.error)
+            first.unmount()
+            responses.checkWhilePending(owner, owner.mount())
+            server.requireRequest("GET", readPath)
+            server.requireRequest("POST", writePath)
+            repeat(3) { server.requireRequest("GET", readPath) }
+            assertEquals(5, server.requestCount)
+        }
+    }
+
+    @Test
     fun resolutionRefreshesOnlyTheMatchingActionAcrossCopiesWithoutAMessage() = runTest {
         withMockApiTransport { server, transport ->
             server.enqueueJson(
@@ -185,51 +230,6 @@ class ApprovalReadTest {
             }
             repeat(2) { server.requireRequest("GET", readPath) }
             assertEquals(2, server.requestCount)
-        }
-    }
-
-    @Test
-    fun firstReadCannotExposeAnInlineDecisionBeforeTheNewerResult() = runTest {
-        for (update in listOf(threadUpdate, resolution)) {
-            val responses = PendingThenDenied()
-            withMockApiTransport(dispatcher = responses) { server, transport ->
-                val owner = model(transport)
-                responses.checkWhilePending(owner, owner.mount(), update)
-                repeat(2) { server.requireRequest("GET", readPath) }
-                assertEquals(2, server.requestCount)
-            }
-        }
-    }
-
-    @Test
-    fun staleRevalidationCannotRestoreAccessAfterRecycling() = runTest {
-        val responses = PendingThenDenied("{}".toJsonResponse(403))
-        withMockApiTransport(dispatcher = responses) { server, transport ->
-            val owner = model(transport)
-            val first = owner.mount()
-            first.state.first { it.error == ApprovalError.Unavailable }
-            first.unmount()
-            responses.checkWhilePending(owner, owner.mount())
-            repeat(3) { server.requireRequest("GET", readPath) }
-            assertEquals(3, server.requestCount)
-        }
-    }
-
-    @Test
-    fun remountingAnUnconfirmedRequestWaitsForTheNewerResult() = runTest {
-        val pending = inlineApproval().toJsonResponse()
-        val responses = PendingThenDenied(pending, pending)
-        withMockApiTransport(dispatcher = responses) { server, transport ->
-            val owner = model(transport)
-            val first = owner.mount()
-            assertFalse(first.decide(first.awaitView(), allow = true))
-            assertEquals(ApprovalError.Failed, first.current.error)
-            first.unmount()
-            responses.checkWhilePending(owner, owner.mount())
-            server.requireRequest("GET", readPath)
-            server.requireRequest("POST", writePath)
-            repeat(3) { server.requireRequest("GET", readPath) }
-            assertEquals(5, server.requestCount)
         }
     }
 
