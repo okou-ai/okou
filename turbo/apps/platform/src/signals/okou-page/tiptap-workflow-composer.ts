@@ -408,7 +408,7 @@ const INLINE_TEMPLATE_CHIP_CLASS = inlineReferenceVariants({
 });
 
 const INLINE_TEMPLATE_NAME_ZONE_CLASS =
-  "flex h-full min-w-0 items-center gap-1.5 px-2 text-foreground";
+  "flex h-full min-w-0 items-center gap-1 px-1.5 text-foreground";
 
 interface ChatThreadMentionAttributes {
   readonly threadId: string;
@@ -465,7 +465,7 @@ function createInlineReferenceNodeView(
   dom.contentEditable = "false";
   dom.style.outline = "none";
   dom.style.userSelect = "none";
-  const icon = createComposerIcon(13, 1.7, iconPaths);
+  const icon = createComposerIcon(12, 1.7, iconPaths);
   icon.setAttribute("class", "shrink-0 text-selected-foreground");
   const title = document.createElement("span");
   title.className = "min-w-0 select-none truncate";
@@ -1155,18 +1155,17 @@ function createInlineTemplateNodeView(node: ProseMirrorNode): NodeView {
   const name = document.createElement("span");
   name.className = INLINE_TEMPLATE_NAME_ZONE_CLASS;
   // The template was chosen from a grid of covers, so the chip leads with that
-  // cover. 18px inside this
-  // 28px chip keeps the cover at the proportion the block template-attachment
-  // chip above uses: a 20px cover inside its 32px chip.
+  // cover. 16px inside this 22px chip keeps vertical clearance inside the
+  // 24px line-box footprint.
   const glyph = document.createElement("span");
   glyph.className =
-    "flex size-[18px] shrink-0 items-center justify-center overflow-hidden " +
+    "flex size-4 shrink-0 items-center justify-center overflow-hidden " +
     "rounded-[3px]";
   const cover = document.createElement("img");
   cover.alt = "";
   cover.className = "h-full w-full object-cover";
   // Mirrors the sent-message template chip's SwatchBook when no cover exists.
-  const icon = createComposerIcon(13, 1.7, [
+  const icon = createComposerIcon(12, 1.7, [
     "M11 17a4 4 0 0 1-8 0V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2Z",
     "M16.7 13H19a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H7",
     "M 7 17h.01",

@@ -61,9 +61,9 @@ function AgentSessionReference({
       })}
     >
       {session ? (
-        <LiveAgentSessionIcon session={session} size={14} />
+        <LiveAgentSessionIcon session={session} size={12} />
       ) : (
-        <Bot size={14} aria-hidden />
+        <Bot size={12} aria-hidden />
       )}
       {device && connection && (
         <LocalFolderStatusDot
@@ -80,7 +80,7 @@ function AgentSessionReference({
       )}
       {connection && (
         <ChevronDown
-          size={13}
+          size={12}
           className="group-data-[popup-open]:rotate-180"
           aria-hidden
         />
@@ -132,9 +132,9 @@ function ComputerDeviceReference({
       })}
     >
       {connection?.kind === "android" ? (
-        <Smartphone size={14} aria-hidden />
+        <Smartphone size={12} aria-hidden />
       ) : (
-        <Laptop size={14} aria-hidden />
+        <Laptop size={12} aria-hidden />
       )}
       {device && connection && (
         <LocalFolderStatusDot
@@ -156,7 +156,7 @@ function ComputerDeviceReference({
       })}
       {connection && (
         <ChevronDown
-          size={13}
+          size={12}
           className="group-data-[popup-open]:rotate-180"
           aria-hidden
         />

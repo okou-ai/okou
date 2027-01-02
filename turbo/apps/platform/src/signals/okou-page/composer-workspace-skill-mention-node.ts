@@ -61,7 +61,7 @@ export function createWorkspaceSkillMentionNode() {
           class: inlineReferenceVariants({
             selectable: true,
             className:
-              "max-w-full select-none whitespace-nowrap text-brand-text",
+              "max-w-full select-none whitespace-nowrap font-mono text-brand-text",
           }),
         },
         workspaceSkillMentionText(node),

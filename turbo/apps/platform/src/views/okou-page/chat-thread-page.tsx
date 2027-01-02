@@ -147,7 +147,6 @@ import {
   LazySpinner,
   ThinkingMessages,
   buttonVariants,
-  inlineReferenceVariants,
   surfaceVariants,
   toggleFilterClassName,
   toggleFilterRestClassName,
@@ -5220,7 +5219,7 @@ function UserMessageTemplateReference({
         aria-description={label}
         className={STRUCTURED_INLINE_REFERENCE_CLASS}
       >
-        <SwatchBook size={13} className="shrink-0 text-selected-foreground" />
+        <SwatchBook size={12} className="shrink-0 text-selected-foreground" />
         <span className="min-w-0 truncate">{part.titleSnapshot}</span>
       </span>
     </span>
@@ -5239,7 +5238,7 @@ function UserMessageArtifactReference({
         className={STRUCTURED_INLINE_REFERENCE_CLASS}
       >
         <Package
-          size={13}
+          size={12}
           className="shrink-0 text-selected-foreground"
           aria-hidden="true"
         />
@@ -5510,23 +5509,24 @@ function UserMessageInlinePart({
     }
     case "workspace_file": {
       return (
-        <span
-          className={inlineReferenceVariants({
-            className: "font-mono",
-          })}
-        >
-          @{part.path}
+        <span className={STRUCTURED_INLINE_REFERENCE_CONTAINER_CLASS}>
+          <span className={cn(STRUCTURED_INLINE_REFERENCE_CLASS, "font-mono")}>
+            <span className="min-w-0 truncate">@{part.path}</span>
+          </span>
         </span>
       );
     }
     case "workspace_skill": {
       return (
-        <span
-          className={inlineReferenceVariants({
-            className: "font-mono text-brand-text",
-          })}
-        >
-          /{part.name}
+        <span className={STRUCTURED_INLINE_REFERENCE_CONTAINER_CLASS}>
+          <span
+            className={cn(
+              STRUCTURED_INLINE_REFERENCE_CLASS,
+              "font-mono text-brand-text",
+            )}
+          >
+            <span className="min-w-0 truncate">/{part.name}</span>
+          </span>
         </span>
       );
     }
