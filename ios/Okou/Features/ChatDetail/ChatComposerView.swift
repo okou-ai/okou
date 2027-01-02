@@ -179,6 +179,11 @@ private struct ChatComposerContent: View {
     else { return nil }
     return sendTransition?.composerAnimation ?? .easeInOut(duration: 0.22)
   }
+  /// The tasks, the tray and the card unfold with the greeting above them.
+  private var taskAnimation: Animation? {
+    guard focusAnimation != nil else { return nil }
+    return sendTransition?.composerAnimation ?? OkouMotion.disclosure
+  }
   /// A draft keeps the open layout after the keyboard closes; collapsing it cut the text to
   /// one truncated line under the controls. Voice input opens it too, and the model sheet
   /// keeps it open while the keyboard is down under the sheet.
@@ -222,9 +227,9 @@ private struct ChatComposerContent: View {
     }
     .animation(focusAnimation, value: isFocused)
     .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: voiceActive)
-    .animation(focusAnimation, value: mode)
-    .animation(focusAnimation, value: offersTasks)
-    .animation(focusAnimation, value: current.draft.document.templates)
+    .animation(taskAnimation, value: mode)
+    .animation(taskAnimation, value: offersTasks)
+    .animation(taskAnimation, value: current.draft.document.templates)
     .background {
       // A picker or active voice input can hide the keyboard. Only the uncovered direction editor
       // owns dismissal, and only after an interactive hide has actually finished.

@@ -74,6 +74,9 @@ Choosing one never sends it.
 - **Choosing:** a cover in the tray selects at once and folds the tray. A cover
   in the full list opens its preview with `Use this template`. Keep the keyboard
   as it was.
+- **Motion:** the pills, tray, card, input and the greeting above them unfold
+  together with [disclosure](../shared/motion.md#shared-mobile-motion-tokens)
+  timing. The greeting never jumps to its new place.
 - **Selected card:** show cover, name and kind above the composer. Tap to
   preview, change the theme or `Change template`; `circle-x` removes it. The
   task stays in a new chat and leaves with its template elsewhere.
