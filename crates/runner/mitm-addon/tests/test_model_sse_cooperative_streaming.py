@@ -152,9 +152,25 @@ async def test_large_fragments_checkpoint_before_reaching_later_usage(real_flow,
     assert mitm_addon.response(flow) is None
 
 
-@pytest.mark.parametrize("protocol", ["anthropic", "responses"])
-@pytest.mark.parametrize("interrupted", [False, True])
-@pytest.mark.parametrize("corrupt", [False, True])
+@pytest.mark.parametrize(
+    ("protocol", "interrupted", "corrupt"),
+    [
+        ("anthropic", False, False),
+        ("anthropic", False, True),
+        ("anthropic", True, False),
+        ("anthropic", True, True),
+        ("responses", False, False),
+        ("responses", False, True),
+        ("responses", True, False),
+        ("responses", True, True),
+        ("chat", False, False),
+        ("chat", False, True),
+        ("chat", True, False),
+        ("google", False, False),
+        ("google", False, True),
+        ("google", True, False),
+    ],
+)
 async def test_terminal_hooks_join_pending_usage_and_preserve_decode_error_policy(
     real_flow, tmp_path, usage_webhook_api, protocol, interrupted, corrupt
 ):

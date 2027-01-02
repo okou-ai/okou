@@ -48,9 +48,9 @@ def _compressed_fairness_body(repetitions: int, terminated: bool) -> bytes:
     [
         pytest.param(250_000, True, "gzip", 64 * 1024, id="64k-gzip-newline-accepted"),
         pytest.param(250_000, False, "", None, id="whole-identity-eof-accepted"),
-        pytest.param(250_000, True, "", 64 * 1024, id="64k-identity-newline-accepted"),
-        pytest.param(350_000, True, "gzip", 64 * 1024, id="64k-gzip-newline-over-budget"),
-        pytest.param(350_000, False, "gzip", None, id="whole-gzip-eof-over-budget"),
+        pytest.param(250_000, True, "", None, id="whole-identity-newline-accepted"),
+        pytest.param(350_000, True, "gzip", None, id="whole-gzip-newline-over-budget"),
+        pytest.param(350_000, False, "gzip", 64 * 1024, id="64k-gzip-eof-over-budget"),
         pytest.param(350_000, False, "", 64 * 1024, id="64k-identity-eof-over-budget"),
     ],
 )

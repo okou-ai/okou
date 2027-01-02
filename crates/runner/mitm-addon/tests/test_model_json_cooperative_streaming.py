@@ -32,8 +32,8 @@ def _inline_delivery(sync_usage_executor):
     [
         ("anthropic", "gzip", True),
         ("responses", "gzip", True),
-        ("chat", "gzip", False),
-        ("google", "gzip", False),
+        ("chat", "gzip", True),
+        ("google", "gzip", True),
         ("anthropic", "deflate", False),
         ("responses", "deflate", True),
     ],

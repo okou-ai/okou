@@ -412,6 +412,7 @@ async def test_native_read_loop_waits_for_inspection_and_hook_completion(
         ("cooperative-drain", "model-sse"),
         ("cooperative-drain", "model-json"),
         ("paused-hook", "x"),
+        ("socket-read", "x"),
         ("socket-read", "model-json"),
         ("socket-read", "model-sse"),
     ],
