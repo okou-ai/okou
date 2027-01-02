@@ -109,9 +109,9 @@ private fun paragraphs(count: Int) =
         "**Item $it**. One paragraph with a [reference](https://example.org/$it) and *a note* about the current plan.\n\n"
     }
 
-private val earlier =
+private fun folded(segments: Int) =
     (1..16).map {
-        message("folded$it", paragraphs(3) + "[Report $it](/artifacts/report-$it)")
+        message("folded$it", paragraphs(segments) + "[Report $it](/artifacts/report-$it)")
     }
 
 private fun mark(name: String) {
@@ -130,6 +130,7 @@ private class Trial(
     var atBottom = false
     val drawn = CompletableDeferred<Unit>()
     val tapped = CompletableDeferred<Unit>()
+    val resolved = CompletableDeferred<Unit>()
 }
 
 @RunWith(AndroidJUnit4::class)
@@ -158,8 +159,8 @@ class CaptureScenario {
             }
             val cfg =
                 """
-                buffers { size_kb: 98304 fill_policy: RING_BUFFER }
-                duration_ms: 210000
+                buffers { size_kb: 163840 fill_policy: RING_BUFFER }
+                duration_ms: 400000
                 data_sources { config { name: "linux.ftrace" ftrace_config {
                     atrace_apps: "$pkg" atrace_categories: "gfx" atrace_categories: "view"
                 } } }
@@ -177,7 +178,7 @@ class CaptureScenario {
                 activity.setContent { Replies(activity, frames, resume) }
             }
             runBlocking {
-                withTimeout(180_000L) {
+                withTimeout(360_000L) {
                     repeat(4) {
                         val name = frames.receive()
                         ScreenCapture.takeScreenshot(name)
@@ -231,12 +232,16 @@ private fun Replies(activity: ComponentActivity, frames: Channel<String>, resume
             }
             repeat(8) { withFrameNanos {} }
             val long = paragraphs(115)
+            val large = paragraphs(175)
             val cases =
                 listOf(
                     "short" to row(SHORT),
                     "long" to row(long + "Last **paragraph**."),
                     "medium" to row(paragraphs(41) + "End."),
-                    "folded" to row(SHORT, earlier),
+                    "folded" to row(SHORT, folded(3)),
+                    "large" to row(large + "Last **paragraph**."),
+                    "largecard" to row(large + FENCE),
+                    "largefolded" to row(SHORT, folded(11)),
                     "word" to row("Compare the available options.\n\n$SHORT"),
                     "card" to row("Please choose.\n\n$FENCE"),
                     "rich" to row(long + FENCE),
@@ -245,10 +250,10 @@ private fun Replies(activity: ComponentActivity, frames: Channel<String>, resume
             var cookie = 0
             var group = 0
             val variants = listOf("before", "after")
-            repeat(33) { sequence ->
-                val capture = sequence == 32
+            repeat(25) { sequence ->
+                val capture = sequence == 24
                 for ((name, entry) in if (sequence % 2 == 0) cases else cases.reversed()) {
-                    if (capture && name !in listOf("long", "card")) continue
+                    if (capture && name !in listOf("large", "card")) continue
                     for (variant in
                         if ((sequence / 2) % 2 == 0) variants else variants.reversed()) {
                         oldPath = variant == "before"
@@ -280,7 +285,10 @@ private fun Replies(activity: ComponentActivity, frames: Channel<String>, resume
                                     cache,
                                     updated,
                                     ++cookie,
-                                    name == "rich" || name == "card" || phase == "finish",
+                                    name == "rich" ||
+                                        name == "largecard" ||
+                                        name == "card" ||
+                                        phase == "finish",
                                 )
                             val initial = allocated()
                             withFrameNanos {
@@ -298,13 +306,14 @@ private fun Replies(activity: ComponentActivity, frames: Channel<String>, resume
                             withTimeout(4000L) {
                                 t.tapped.await()
                                 t.drawn.await()
+                                t.resolved.await()
                             }
                             mark("Allocated/${allocated() - initial}")
                             mark("Cache/${cache.counts()}")
                             Trace.endAsyncSection(t.name, t.index)
                             if (capture) {
                                 repeat(6) { withFrameNanos {} }
-                                frames.send("$name-$variant.png")
+                                frames.send("${if (name == "large") "long" else name}-$variant.png")
                                 resume.receive()
                             }
                             if (name != "stream" || phase == "finish") active = null
@@ -347,8 +356,16 @@ private fun Body(trial: Trial, height: Int) {
             waiting = preparingOpeningReply(entry, config)
         }
     }
-    if (answer != null) check(answer == trial.options)
-    val ready = !waiting && answer != null
+    if (answer != null) {
+        check(answer == trial.options)
+        SideEffect {
+            if (!trial.resolved.isCompleted) {
+                mark("OptionsResolved")
+                trial.resolved.complete(Unit)
+            }
+        }
+    }
+    val ready = !waiting
     val position = androidx.compose.foundation.lazy.rememberLazyListState()
     val bottom = remember { java.util.concurrent.atomic.AtomicInteger(-1) }
     LazyColumn(
