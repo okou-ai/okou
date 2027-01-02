@@ -1167,10 +1167,11 @@ function registerConnectTools(
             install:
               "curl -fsSL https://node.okou.ai | sh -s -- --install-only",
             steps: [
+              "okou-node requires outbound network access and access to ~/.okou-dialers. In restricted shell sandboxes (such as Antigravity, Claude Code, or Codex), run okou-node commands outside the sandbox.",
               "Choose an online device with remote_list. If access is ask, use remote_request_access and show the returned link. Check remote_list with the returned actionId. Wait while pending and stop on denial.",
               "Run okou-node connect NAME locally. Supply its challenge to remote_connect along with deviceId and service. Use a different name for each device and service.",
-              "Pass the returned permit on stdin to okou-node connect NAME --authorize. No login, host enrollment or personal API token is required.",
-              "Use okou-node COMMAND NAME. Control supports exec, jobs, logs, kill, upload, download, fs, terminal, desktop, browser, agent and resources when granted. Network supports pipe. Run okou-node COMMAND --help for arguments.",
+              String.raw`Pipe the returned permit directly on stdin without writing it to disk: printf '%s\n' "$PERMIT" | okou-node connect NAME --authorize. No login, host enrollment or personal API token is required.`,
+              "Use okou-node COMMAND NAME (for example: okou-node exec NAME 'uname -a', okou-node fs NAME list ., okou-node agent NAME ls, okou-node resources NAME). Control supports exec, jobs, logs, kill, upload, download, fs, terminal, desktop, browser, agent and resources when granted. Network supports pipe. Run okou-node COMMAND --help for arguments.",
               "Run okou-node connections to inspect access and okou-node disconnect NAME to end it. Reconnect after expiry. Never replay an interrupted write.",
             ],
           }),
