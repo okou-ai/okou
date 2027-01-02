@@ -706,7 +706,7 @@ test("sidebar-mac-shortcut-001 Command-B collapses the open chat list from the f
   expect(editor).toHaveFocus();
   await user.keyboard("{Meta>}b{/Meta}");
   await expect(findAction("button", "Show chat list")).resolves.toBeVisible();
-  expect(hide).not.toBeInTheDocument();
+  expect(hide.closest("[inert]")).not.toBeNull();
   const visibleLists = screen
     .queryAllByLabelText("Chat threads")
     .filter((list) => {

@@ -80,12 +80,14 @@ test("Starting with the chat list open exposes Show and its Mac shortcut only af
   await user.click(editor);
   await user.keyboard("{Meta>}b{/Meta}");
   const show = await screen.findByLabelText("Show chat list");
-  expect(screen.queryByTestId("chat-list-column")).toBeNull();
+  expect(
+    screen.getByTestId("chat-list-column").closest("[inert]"),
+  ).not.toBeNull();
   await user.hover(show);
   await expect(
     screen.findByRole("tooltip", { name: /Show chat list.*⌘B/ }),
   ).resolves.toBeVisible();
   await user.keyboard("{Meta>}b{/Meta}");
-  await screen.findByTestId("chat-list-column");
+  expect(screen.getByTestId("chat-list-column").closest("[inert]")).toBeNull();
   expect(screen.queryByLabelText("Show chat list")).toBeNull();
 });

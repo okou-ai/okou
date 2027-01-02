@@ -49,7 +49,6 @@ import {
   storedChatListHidden$,
 } from "../../signals/okou-page/unified-chat-workspace.ts";
 import { mobileChatViewport$ } from "../../signals/okou-page/pwa-navigation.ts";
-import { Collapsible } from "@base-ui/react/collapsible";
 
 import {
   WorkspaceInset,
@@ -255,8 +254,7 @@ function Sidebar({
     );
   }
   return (
-    <Collapsible.Root
-      open={!hidden}
+    <div
       className={cn(
         "min-h-0 shrink-0",
         unified && "relative",
@@ -280,28 +278,19 @@ function Sidebar({
           )}
         />
       ) : null}
-      <Collapsible.Panel
-        render={(props, state) => {
-          return (
-            <div
-              {...props}
-              data-sidebar-layout-owner="chat-list"
-              data-sidebar-layout-resizing={resizing ? "true" : undefined}
-              data-sidebar-layout-starting={
-                state.transitionStatus === "starting" ? "" : undefined
-              }
-            />
-          );
-        }}
+      <div
+        data-sidebar-layout-owner="chat-list"
+        data-sidebar-layout-resizing={resizing ? "true" : undefined}
         inert={hidden}
+        aria-hidden={hidden || undefined}
         className={cn(
-          "flex overflow-hidden w-full md:w-[var(--chat-list-width)] md:data-[starting-style]:w-0 md:data-[ending-style]:w-0",
-          // Keep the full-width list against the moving seam. Base UI resets
-          // justify-content for a frame when reopening mid-transition.
-          titlebar && "flex-row-reverse",
+          "flex overflow-hidden w-full",
+          hidden ? "md:w-0 md:invisible" : "md:w-[var(--chat-list-width)]",
+          // Keep the full-width list anchored to the moving seam as it folds.
+          titlebar && "justify-end",
           resizing
             ? "transition-none"
-            : "motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-out",
+            : "motion-safe:transition-[width,visibility] motion-safe:duration-200 motion-safe:ease-out",
         )}
         style={
           {
@@ -314,9 +303,9 @@ function Sidebar({
         }
       >
         {children}
-      </Collapsible.Panel>
+      </div>
       <LeftResizeSeam />
-    </Collapsible.Root>
+    </div>
   );
 }
 

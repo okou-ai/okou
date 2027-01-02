@@ -7,10 +7,8 @@ import {
   panelQuery,
   panelSearchParams$,
 } from "../route.ts";
-import { toolPanel$ } from "./tool-panel.ts";
 import { attachmentPanelId } from "./attachment-panel.ts";
 import { galleryImageId } from "./image-gallery.ts";
-import { imagePanelCanvas, imageLocation$ } from "./image-panel.ts";
 import { panelParams } from "./panel-location.ts";
 
 import { projects$ } from "../projects/projects.ts";
@@ -34,7 +32,6 @@ import {
   restoreChatLayoutScroll$,
   restoreNarrowPanelScroll$,
 } from "./chat-layout.ts";
-import { artifactCatalogSidebar } from "../artifacts-page/artifact-catalog-instance.ts";
 import { shellDocumentAttributesRef$ } from "../theme.ts";
 import type { TabStripMotion } from "../browser/tab-strip.ts";
 import { createThreadPanelLayoutMotion } from "./workspace-panel-motion.ts";
@@ -49,17 +46,9 @@ import {
 /** Geometry is acknowledged by its hosts, independently of remote connections. */
 const syncSidebarViewport$ = command(
   ({ get, set }, motion: TabStripMotion | null): void => {
-    if (get(imageLocation$)) {
-      set(imagePanelCanvas.syncLayout$);
-    }
-    const active = get(toolPanel$);
-    if (active && get(active.panel.target$)?.type === "artifact") {
-      set(active.panel.imageCanvas.syncLayout$);
-    } else {
-      const viewer = get(browserPanel$);
-      if (viewer) {
-        set(viewer.browser.syncLayout$, motion);
-      }
+    const viewer = get(browserPanel$);
+    if (viewer) {
+      set(viewer.browser.syncLayout$, motion);
     }
   },
 );
@@ -74,17 +63,12 @@ const prepareChatListLayout$ = command(({ get, set }, targetWidth: number) => {
 /** Synchronize workspace resources after the initiating command has awaited paint. */
 const synchronizeWorkspaceLayout$ = command(
   async (
-    { get, set },
+    { set },
     preparation: object | undefined,
     signal: AbortSignal,
   ): Promise<void> => {
     signal.throwIfAborted();
     set(panelMotion.commit$, preparation);
-    const artifactOpen = get(artifactCatalogSidebar.open$);
-    signal.throwIfAborted();
-    if (artifactOpen) {
-      set(artifactCatalogSidebar.imageCanvas.syncLayout$);
-    }
     await set(restoreChatLayoutScroll$, signal);
   },
 );

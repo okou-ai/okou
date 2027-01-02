@@ -96,16 +96,7 @@ export function createThreadPanelLayoutMotion(
     }
     // Resolving styles materializes replacement CSS transitions, including
     // cancel followed by a new run. One terminal event cannot unlock the row.
-    const moving =
-      !resizing &&
-      (approachingTarget ||
-        nativeMotion ||
-        owners.some((element) => {
-          return (
-            element.dataset.sidebarLayoutStarting !== undefined &&
-            canTransitionWidth(element)
-          );
-        }));
+    const moving = !resizing && (approachingTarget || nativeMotion);
     const panel = owners.find((element) => {
       return element.dataset.sidebarLayoutOwner === "panel";
     });
