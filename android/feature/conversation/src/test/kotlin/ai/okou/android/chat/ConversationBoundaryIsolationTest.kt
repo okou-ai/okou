@@ -610,6 +610,10 @@ internal class ConversationDisclosureTest : IsolatedConversationFixture() {
     fun openingTheSummaryKeepsTheCachedFirstStepWhileWaitingForTheSecond() =
         expandWithAnotherStep(linked = false, check = StepCheck.FirstCached)
 
+    @Test
+    fun jumpingToThePendingSecondStepKeepsTheCachedFirstStep() =
+        expandWithAnotherStep(linked = true, check = StepCheck.FirstCached)
+
     private enum class StepCheck {
         InFlight,
         SecondCached,
@@ -644,7 +648,8 @@ internal class ConversationDisclosureTest : IsolatedConversationFixture() {
         val actions = HeldReplyLinks(compose.runOnUiThread { Thread.currentThread() }, guideUrl)
         val firstKey =
             linkRendering(actions).key(ConversationMessage(testReply(firstText, id = first.id)))
-        val target = ConversationFindTarget(first.id, "0")
+        val jumpToSecond = linked && check == StepCheck.FirstCached
+        val target = ConversationFindTarget(if (jumpToSecond) eventId(3) else first.id, "0")
         var link by mutableStateOf<ConversationLinkPosition?>(null)
         try {
             compose.runOnUiThread { model.open(testConfirmedChat()) }
@@ -683,8 +688,14 @@ internal class ConversationDisclosureTest : IsolatedConversationFixture() {
             actions.release.countDown()
         }
         if (linked) waitIdle { target.positioned }
-        awaitLabel("First step").assertIsDisplayed()
-        unmergedTag("message_${eventId(3)}").assertExists()
+        val second = unmergedTag("message_${eventId(3)}")
+        if (jumpToSecond) {
+            second.assertIsDisplayed()
+            text("First step").assertExists()
+        } else {
+            awaitLabel("First step").assertIsDisplayed()
+            second.assertExists()
+        }
         if (check == StepCheck.FirstCached) {
             // The mounted step no longer holds the evicted layout for another opening.
             onIdle { assertNull(cache.firstLayout(firstKey, CHAT_PERSONAL)) }

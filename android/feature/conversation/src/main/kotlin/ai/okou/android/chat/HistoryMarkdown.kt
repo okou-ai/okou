@@ -367,7 +367,7 @@ class ReplyMarkdownCache(
         }
     }
 
-    internal fun opening(input: Key, alongside: Key? = null): OpeningBody? {
+    private fun opening(input: Key, alongside: Key? = null): OpeningBody? {
         val chars = retainedChars(input) ?: return null
         // The combined budget limits starting new work, never sharing an existing parse.
         val answerChars = alongside?.let { retainedChars(it) }
@@ -377,13 +377,33 @@ class ReplyMarkdownCache(
         return OpeningBody(input, prepare)
     }
 
+    internal fun openingReply(
+        entry: ConversationMessage,
+        rendering: ReplyRendering,
+        linkedStep: HistoryMessage?,
+    ): OpeningReply {
+        val answer = rendering.key(entry)
+        val bodies = mutableListOf<OpeningBody>()
+        opening(answer)?.let(bodies::add)
+        // A jump waits for its target before the disclosure even mounts. Hold the other
+        // steps now so finishing the target cannot evict them in the meantime.
+        if (linkedStep != null) {
+            for (step in entry.work) {
+                val input = rendering.key(entry, step)
+                if (step.id == linkedStep.id) opening(input, alongside = answer)?.let(bodies::add)
+                else bodies += OpeningBody(input, prepare = false)
+            }
+        }
+        return OpeningReply(bodies)
+    }
+
     // If any step must wait, reserve the whole group before an Options load can displace a hit.
     // A later load can also join an empty slot. Expansion itself starts no background work.
     internal fun openingWork(entry: ConversationMessage, rendering: ReplyRendering): OpeningReply {
         if (active.isEmpty()) return OpeningReply.Immediate
         val inputs = entry.work.map { rendering.key(entry, it) }
         if (inputs.none { active[it]?.pending != null }) return OpeningReply.Immediate
-        return OpeningReply(inputs.mapTo(mutableListOf()) { OpeningBody(it, prepare = false) })
+        return OpeningReply(inputs.map { OpeningBody(it, prepare = false) })
     }
 
     internal fun firstLayout(key: Key, threadId: String?): ReplyMarkdown? =
@@ -641,35 +661,39 @@ private fun List<HistoryBlock>.hasMarkdownTime() = any {
 }
 
 /** One display holds its layouts until their first committed mount or the display is abandoned. */
-internal class OpeningReply(private val bodies: MutableList<ReplyMarkdownCache.OpeningBody>) {
+internal class OpeningReply(bodies: List<ReplyMarkdownCache.OpeningBody>) {
+    private val unmounted = bodies.associateByTo(mutableMapOf()) { it.input.messageId }
+
     @Composable
     fun RetainEffect() {
-        if (bodies.isEmpty()) return
+        if (unmounted.isEmpty()) return
         DisposableEffect(this) {
-            bodies.forEach { it.retain() }
-            onDispose { bodies.forEach { it.release() } }
+            unmounted.values.forEach { it.retain() }
+            onDispose { unmounted.values.forEach { it.release() } }
         }
     }
 
     @Composable
     fun PreparationEffect(rendering: ReplyRendering) {
         RetainEffect()
-        bodies.forEach { it.ParseEffect(rendering) }
+        unmounted.values.forEach { it.ParseEffect(rendering) }
     }
 
     val waiting
-        get() = bodies.any { it.waiting }
+        get() = unmounted.values.any { it.waiting }
+
+    fun waitingFor(message: HistoryMessage?) = unmounted[message?.id]?.waiting == true
 
     @Composable
     fun layout(input: ReplyMarkdownCache.Key): ReplyMarkdown? {
         // The answer and a linked step can mount in different frames.
-        val body = bodies.firstOrNull { it.input.messageId == input.messageId } ?: return null
-        SideEffect { if (bodies.remove(body)) body.release() }
+        val body = unmounted[input.messageId] ?: return null
+        SideEffect { unmounted.remove(input.messageId)?.release() }
         return if (body.input == input) body.layout else null
     }
 
     companion object {
-        val Immediate = OpeningReply(mutableListOf())
+        val Immediate = OpeningReply(emptyList())
     }
 }
 
@@ -690,20 +714,13 @@ internal fun rememberOpeningReply(
             ?: remember(cache, entry, rendering, linkedStep) {
                 if (entry == null || entry.message.role != HistoryRole.Assistant)
                     OpeningReply.Immediate
-                else {
-                    val answer = rendering.key(entry)
-                    val bodies = mutableListOf<ReplyMarkdownCache.OpeningBody>()
-                    cache.opening(answer)?.let(bodies::add)
-                    if (linkedStep != null) {
-                        cache
-                            .opening(rendering.key(entry, linkedStep), alongside = answer)
-                            ?.let(bodies::add)
-                    }
-                    OpeningReply(bodies)
-                }
+                else cache.openingReply(entry, rendering, linkedStep)
             }
     opening.PreparationEffect(rendering)
-    return opening.takeIf { displayed != null || !it.waiting }
+    // Only the answer and destination gate positioning. The disclosure waits for the group.
+    return opening.takeIf {
+        displayed != null || !it.waitingFor(entry?.message) && !it.waitingFor(linkedStep)
+    }
 }
 
 private class OptionsCheck(
