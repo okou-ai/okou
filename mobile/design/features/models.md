@@ -39,7 +39,9 @@ Switching models resets `Speed` to `Standard` and restores the prior supported
 when `Okou` is selected and confirmed as the sole choice. While choices are
 unknown, show the last confirmed default, disable the entry and announce
 failure. Explain `Okou chooses an available model` and put the Fast note below
-the card.
+the card. In both the default and chat pickers, group Grok models under the
+Grok mark and CLI label only when returned in the catalog. Use each model’s
+availability, effort and speed options.
 
 Save changes immediately with the panel open. Keep the pending selection
 visible. Revert only failed edits with feedback in the panel or at the source.
@@ -66,8 +68,10 @@ eligible providers and `Manage subscriptions`.
 
 Open from [Settings](settings.md#settings-layout), failed-reply recovery or
 `Manage subscriptions`. Group personal accounts in ChatGPT, Claude and Google
-AI order with a `20` monochrome mark per provider. Keep linked accounts
-manageable even when new connections are disabled.
+AI order with a `20` monochrome mark per provider. On Android, append Grok.
+Hide Grok’s connection entry when new connections are disabled. Keep linked
+accounts visible for switching, reconnection and removal. When email is absent,
+use the verified account label if available.
 
 ### Account cards
 
@@ -113,6 +117,10 @@ sign-in.
   or reconnecting, stop waiting for approval, hide any code and show
   `This subscription is unavailable in your current region.`
   Offer `Try again` on Android or `Start again` on iOS.
+- **Grok** on Android uses the same selectable device code and browser handoff
+  as ChatGPT. Keep the session while visiting the browser, respect updated
+  polling intervals and stop on denial or expiry. Dismissing sign-in cancels
+  the session. Discard the code on a workspace change.
 - **Claude** asks for an authorization code. Android also accepts a final
   redirect URL for Google AI. On Android retain and focus rejected input with
   supporting error text, offer `Restart sign-in` for Claude and show browser
@@ -137,6 +145,9 @@ and value in `OnSurface` normally, warning orange at `<= 25%` remaining, and
   reset. Count down by minute within a day, using `Resets soon` in the final
   minute. Otherwise show weekday and time or a later date. Drop expired windows
   on refresh.
+- On Android, show the reported Grok `Weekly limit` or `Monthly limit` and
+  next reset. Keep the last confirmed data visible while refreshing. Show
+  the observation time even when a percentage is unavailable.
 - Show `Updated …` once below observed windows. Follow with any available
   provider credits in
   [read-only cards](../shared/components.md#read-only-detail-cards).

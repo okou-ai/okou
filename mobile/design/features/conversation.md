@@ -282,7 +282,7 @@ without replacing the draft.
 | Sandbox DNS unavailable or Codex temporarily unavailable | Explain the temporary problem and offer `Try again` in the same chat with the same model. |
 | Model rate limit, timeout, provider error or interruption | Explain the condition. Offer `Try again` or `Switch model`. |
 | Model restricted or unavailable | Offer `Switch model` and enable `Try again` after saving an eligible replacement. |
-| Model account limit | Show the account, known renewal times and eligible reset count. Offer `Switch model`, an eligible [Codex reset](models.md#usage-resets) or `Continue` for Google AI without a paid reset. |
+| Model account limit | Show the account, known renewal times and eligible reset count. On Android, match the failed model’s provider when known. For Grok, show the active account and exhausted weekly or monthly reset times only while the selected provider still matches. Offer `Switch model`, an eligible [Codex reset](models.md#usage-resets) or `Continue` for Google AI without a paid reset. |
 | Provider quota exhausted or credentials expired | Explain why. Offer `Open Subscriptions` (`Open model settings` on iOS). Back restores chat and draft. |
 | Insufficient Okou credits | Show the known balance and `Open Credit balance`. On iOS use `Out of credits` with `Check credits` to refresh. Follow [billing restrictions](conversation-approvals.md#billing-and-link-wallet-handoffs). |
 | Claude terms required | Offer [`Open Claude`](../shared/layout-and-navigation.md#external-links). |

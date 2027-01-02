@@ -248,6 +248,6 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
     ): String {
         val emailJson = email?.let { """"$it"""" } ?: "null"
         val workspaceJson = workspaceName?.let { """"$it"""" } ?: "null"
-        return """{"subscriptions":[{"id":"$id","type":"codex-oauth-token","framework":"codex","isActive":true,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","accountEmail":$emailJson,"workspaceName":$workspaceJson,"subscriptionResetCredits":$credits,"subscriptionUsage":{"fiveHour":{"usedPercent":100,"remainingPercent":0,"resetAt":"2026-11-18T00:00:00.000Z","windowSeconds":18000},"weekly":null},"needsReconnect":false,"lastRefreshErrorCode":null}]}"""
+        return """{"modelProviders":[{"id":"$id","type":"codex-oauth-token","framework":"codex","isActive":true,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","accountEmail":$emailJson,"workspaceName":$workspaceJson,"subscriptionResetCredits":$credits,"subscriptionUsage":{"fiveHour":{"usedPercent":100,"remainingPercent":0,"resetAt":"2026-11-18T00:00:00.000Z","windowSeconds":18000},"weekly":null},"needsReconnect":false,"lastRefreshErrorCode":null}]}"""
     }
 }

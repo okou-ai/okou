@@ -23,6 +23,12 @@ class AssistantRecoveryTest {
             framework = ModelAccountFramework.CLAUDE_CODE,
         )
     private val google = codex.copy(id = "google", type = ModelAccountType.ANTIGRAVITY)
+    private val grok =
+        codex.copy(
+            id = "grok",
+            type = ModelAccountType.GROK,
+            framework = ModelAccountFramework.GROK,
+        )
     private val shortReset = "2026-12-02T12:00:00.000+08:00"
     private val weekReset = "2026-12-08T00:00:00Z"
     private val opusReset = "2026-12-09T01:00:00Z"
@@ -120,6 +126,7 @@ class AssistantRecoveryTest {
                 ModelProvider.CODEX to codex,
                 ModelProvider.CLAUDE to claude,
                 ModelProvider.ANTIGRAVITY to google,
+                ModelProvider.GROK to grok,
             )) {
             val model = catalog(provider).recoveryModel("selected")
             val other = if (account == codex) claude else codex
@@ -149,9 +156,15 @@ class AssistantRecoveryTest {
                 codex.copy(framework = claude.framework),
                 claude.copy(framework = codex.framework),
                 google.copy(framework = claude.framework),
+                grok.copy(framework = codex.framework),
             )
         for (provider in
-            listOf(ModelProvider.CODEX, ModelProvider.CLAUDE, ModelProvider.ANTIGRAVITY)) {
+            listOf(
+                ModelProvider.CODEX,
+                ModelProvider.CLAUDE,
+                ModelProvider.ANTIGRAVITY,
+                ModelProvider.GROK,
+            )) {
             val model = catalog(provider).recoveryModel("selected")
             val result = service.recoveryUsage(model, provider, QuotaPeriod.Week, null)
             assertEquals(

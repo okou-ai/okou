@@ -40,6 +40,10 @@ private fun googleSession(token: String = "g", expiresIn: Int = 60) =
     """{"sessionToken":"$token","type":"antigravity","status":"pending","expiresIn":$expiresIn,"browserUrl":"https://accounts.example/start"}"""
         .toJsonResponse()
 
+private fun grokSession() =
+    """{"sessionToken":"grok-session","expiresIn":60,"interval":2,"verificationCode":"TEST-CODE","browserUrl":"https://accounts.example/grok"}"""
+        .toJsonResponse()
+
 private suspend fun ModelAccountAccess.awaitLink(phase: LinkPhase) =
     prompt.first { it is AccountPrompt.Link && it.phase == phase } as AccountPrompt.Link
 
@@ -91,6 +95,93 @@ class ModelAccountAccessTest {
         val expected = Json.parseToJsonElement(body)
         assertEquals(expected, Json.parseToJsonElement(request.body.readUtf8()))
     }
+
+    @Test
+    fun grokApprovesAfterTheServerExtendsThePollInterval() = withAccess { server, access ->
+        access.connect(ModelAccountProvider.Grok, null)
+        assertNull(access.prompt.value)
+        state =
+            state.copy(
+                conversationOptions = SettingsRead(ConversationSwitches(grokSubscription = true)),
+            )
+        server.enqueue(grokSession())
+        server.enqueueJson("""{"status":"pending","interval":7}""", """{"status":"complete"}""")
+        access.connect(ModelAccountProvider.Grok, null)
+        val session = checkNotNull(access.awaitLink(LinkPhase.Waiting).session)
+        assertEquals("https://accounts.example/grok", session.browserUrl.toString())
+        assertEquals("TEST-CODE", session.verificationCode)
+        access.prompt.first { it == null }
+        assertEquals(9_000L, testScheduler.currentTime)
+        server.expectPost("grok/device-auth/sessions", """{"scope":"personal","mode":"add"}""")
+        repeat(2) {
+            server.expectPost(
+                "grok/device-auth/sessions/complete",
+                """{"sessionToken":"grok-session"}""",
+            )
+        }
+        assertEquals(listOf<String?>(null), changes)
+    }
+
+    @Test
+    fun grokReconnectAndCancelTargetTheLinkedAccountWithAddDisabled() =
+        withAccess { server, access ->
+            val account =
+                google.copy(type = ModelAccountType.GROK, framework = ModelAccountFramework.GROK)
+            access.refreshAccounts(google.copy(id = "other"), account)
+            server.enqueue(grokSession())
+            server.enqueueJson("""{"status":"cancelled"}""")
+            access.connect(ModelAccountProvider.Grok, account.id)
+            access.awaitLink(LinkPhase.Waiting)
+            access.dismiss()
+            runCurrent()
+            server.expectPost(
+                "grok/device-auth/sessions",
+                """{"scope":"personal","mode":"reconnect","modelProviderId":"${account.id}"}""",
+            )
+            server.expectPost(
+                "grok/device-auth/sessions/cancel",
+                """{"sessionToken":"grok-session"}""",
+            )
+            advanceUntilIdle()
+            assertEquals(2, server.requestCount)
+            assertNull(access.prompt.value)
+            assertTrue(changes.isEmpty())
+        }
+
+    @Test
+    fun grokExpiredAndDeniedApprovalsRetireTheCodeWithoutConnecting() =
+        withAccess { server, access ->
+            state =
+                state.copy(
+                    conversationOptions =
+                        SettingsRead(ConversationSwitches(grokSubscription = true)),
+                )
+            for ((code, phase) in
+                listOf(
+                    "GROK_SIGN_IN_EXPIRED" to LinkPhase.Expired,
+                    "GROK_SIGN_IN_DENIED" to LinkPhase.Failed,
+                )) {
+                server.enqueue(grokSession())
+                server.enqueue(
+                    """{"error":{"code":"$code","message":"Sign-in ended"}}""".toJsonResponse(400),
+                )
+                server.enqueueJson("""{"status":"cancelled"}""")
+                access.connect(ModelAccountProvider.Grok, null)
+                assertNull(access.awaitLink(phase).session)
+                runCurrent()
+                server.requireRequest("POST", "/api/model-providers/grok/device-auth/sessions")
+                server.requireRequest(
+                    "POST",
+                    "/api/model-providers/grok/device-auth/sessions/complete",
+                )
+                server.expectPost(
+                    "grok/device-auth/sessions/cancel",
+                    """{"sessionToken":"grok-session"}""",
+                )
+                access.dismiss()
+            }
+            assertTrue(changes.isEmpty())
+        }
 
     @Test
     fun codexRegionRestrictionExplainsWhySignInStopped() = withAccess { server, access ->
@@ -362,6 +453,7 @@ internal class ModelAccountRefreshTest {
 
     private fun accountReply(request: RecordedRequest) =
         when (request.path) {
+            "/api/feature-switches/enabled" -> """{"enabled":[]}""".toJsonResponse()
             "/api/me/model-provider-accounts/${google.id}" -> MockResponse().setResponseCode(204)
             "/api/model-providers/antigravity/device-auth/sessions" -> googleSession()
             "/api/model-providers/antigravity/device-auth/sessions/complete" ->

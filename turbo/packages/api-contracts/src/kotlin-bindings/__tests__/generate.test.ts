@@ -491,15 +491,17 @@ describe("selected Kotlin wire generation", () => {
     expect(settingsApi).toContain('@DELETE("/api/feature-switches")');
     expect(settingsApi).toContain('@GET("/api/preferences/morning-brief")');
     expect(settingsApi).toContain('@GET("/api/feed/sources")');
-    expect(settingsApi).toContain('@GET("/api/me/3rd-party-subscriptions")');
-    expect(settingsApi).toContain('@GET("/api/me/subscriptions/{id}")');
+    expect(settingsApi).toContain('@GET("/api/me/model-providers")');
+    expect(settingsApi).toContain(
+      '@POST("/api/model-providers/grok/device-auth/sessions/complete")',
+    );
     expect(settingsApi).toContain('@GET("/api/billing/status")');
     expect(settingsApi).toContain('@GET("/api/billing/usage-pack-credits")');
     expect(settingsApi).toContain('@GET("/api/usage/subscription-tokens")');
     expect(settingsApi).toContain('@GET("/api/usage/record")');
     expect(settingsApi).toContain('@GET("/api/usage/members")');
     expect(settingsApi).toContain(
-      '@POST("/api/me/model-provider-accounts/{id}/activate")',
+      '@PUT("/api/me/model-provider-accounts/{id}/active")',
     );
     expect(settingsApi).toContain(
       '@POST("/api/me/model-provider-accounts/{id}/subscription-reset")',
@@ -516,9 +518,7 @@ describe("selected Kotlin wire generation", () => {
     expect(settingsModels).toContain("data class UserPreferences(");
     expect(settingsModels).toContain("data class PersonalInstructions(");
     expect(settingsModels).toContain("data class DeletedFeatureSwitches(");
-    expect(settingsModels).toContain(
-      "data class RecoverySubscriptionsSubscriptionsItem(",
-    );
+    expect(settingsModels).toContain("data class PersonalModelAccount(");
     expect(settingsModels).not.toContain("data object CanonicalTrue");
     expect(settingsModels).not.toContain(
       "sealed interface CanonicalOptional<out T>",

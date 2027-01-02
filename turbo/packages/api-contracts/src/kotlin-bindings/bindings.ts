@@ -90,7 +90,6 @@ import { featureSwitchesContract } from "../contracts/feature-switches";
 import { feedContract } from "../contracts/feed";
 import { morningBriefPreferenceContract } from "../contracts/morning-brief-preference";
 import { proactiveSuggestionsContract } from "../contracts/proactive-suggestions";
-import { thirdPartySubscriptionsMainContract } from "../contracts/third-party-subscriptions";
 import {
   billingStatusContract,
   billingUsagePackCreditsContract,
@@ -117,12 +116,17 @@ import { chatRelationsContract } from "../contracts/chat-relations";
 import { artifactDownloadsContract } from "../contracts/artifact-downloads";
 import { artifactReferencesContract } from "../contracts/artifact-references";
 import { hostContract } from "../contracts/host";
+import {
+  modelProviderResponseSchema,
+  modelProviderSubscriptionUsageWindowSchema,
+} from "../contracts/model-providers";
+import { grokDeviceAuthContract } from "../contracts/grok-device-auth";
 import { codexDeviceAuthContract } from "../contracts/codex-device-auth";
 import { claudeCodeDeviceAuthContract } from "../contracts/claude-code-device-auth";
 import { antigravityDeviceAuthContract } from "../contracts/antigravity-device-auth";
 import {
   personalModelProviderAccountsByIdContract,
-  personalSubscriptionsContract,
+  personalModelProvidersMainContract,
 } from "../contracts/personal-model-providers";
 import { connectedConnectorsContract } from "../contracts/connected-connectors";
 import {
@@ -495,6 +499,7 @@ const accountAuthBindings = [
   ["Codex", codexDeviceAuthContract],
   ["Claude", claudeCodeDeviceAuthContract],
   ["GoogleAi", antigravityDeviceAuthContract],
+  ["Grok", grokDeviceAuthContract],
 ] as const;
 
 const accountAuthRoutes = accountAuthBindings.flatMap(
@@ -1075,15 +1080,9 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   },
   {
     domain: "settings",
-    name: "recoverySubscriptions",
-    response: "RecoverySubscriptions",
-    route: thirdPartySubscriptionsMainContract.list,
-  },
-  {
-    domain: "settings",
-    name: "personalSubscription",
-    response: "RecoverySubscriptionsSubscriptionsItem",
-    route: personalSubscriptionsContract.get,
+    name: "personalModelAccounts",
+    response: "PersonalModelAccounts",
+    route: personalModelProvidersMainContract.list,
   },
   {
     domain: "settings",
@@ -1126,8 +1125,8 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     domain: "settings",
     name: "activateModelAccount",
     request: "ActivateModelAccountRequest",
-    response: "ActivatedModelAccount",
-    route: personalModelProviderAccountsByIdContract.activate,
+    response: "Unit",
+    route: personalModelProviderAccountsByIdContract.select,
   },
   {
     domain: "settings",
@@ -1935,7 +1934,12 @@ const accountAuthTypes = accountAuthRoutes.flatMap(
                   schema.options[0].shape.status,
                   schema.options[1].shape.status,
                 ]),
-                errorMessage: schema.options[0].shape.errorMessage.optional(),
+                ...("interval" in schema.options[0].shape
+                  ? { interval: schema.options[0].shape.interval.optional() }
+                  : {
+                      errorMessage:
+                        schema.options[0].shape.errorMessage.optional(),
+                    }),
               })
             : "provider" in schema.shape
               ? object({ status: schema.shape.status })
@@ -2901,16 +2905,23 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   },
   {
     domain: "settings",
-    name: "RecoverySubscriptionsSubscriptionsItem",
-    schema: personalSubscriptionsContract.get.responses[200],
+    name: "AccountQuotaWindow",
+    schema: modelProviderSubscriptionUsageWindowSchema,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    domain: "settings",
+    name: "PersonalModelAccount",
+    schema: modelProviderResponseSchema,
     direction: "output",
     preserveOptionalNullable: ["subscriptionCredits"],
     reusableOutput: true,
   },
   {
     domain: "settings",
-    name: "RecoverySubscriptions",
-    schema: thirdPartySubscriptionsMainContract.list.responses[200],
+    name: "PersonalModelAccounts",
+    schema: personalModelProvidersMainContract.list.responses[200],
     direction: "output",
   },
   {
@@ -2946,19 +2957,8 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   {
     domain: "settings",
     name: "ActivateModelAccountRequest",
-    schema: personalModelProviderAccountsByIdContract.activate.body,
+    schema: personalModelProviderAccountsByIdContract.select.body,
     direction: "input",
-  },
-  {
-    domain: "settings",
-    name: "ActivatedModelAccount",
-    schema: personalModelProviderAccountsByIdContract.activate.responses[200],
-    readSchema:
-      personalModelProviderAccountsByIdContract.activate.responses[200].pick({
-        id: true,
-        isActive: true,
-      }),
-    direction: "output",
   },
   {
     domain: "settings",

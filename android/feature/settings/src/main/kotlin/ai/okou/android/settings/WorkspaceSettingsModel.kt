@@ -45,6 +45,7 @@ enum class ModelAccountProvider {
     ChatGPT,
     Claude,
     GoogleAi,
+    Grok,
 }
 
 val ModelAccountSubscription.provider: ModelAccountProvider?
@@ -53,6 +54,7 @@ val ModelAccountSubscription.provider: ModelAccountProvider?
             ModelAccountType.CODEX_OAUTH_TOKEN -> ModelAccountProvider.ChatGPT
             ModelAccountType.CLAUDE_CODE_OAUTH_TOKEN -> ModelAccountProvider.Claude
             ModelAccountType.ANTIGRAVITY -> ModelAccountProvider.GoogleAi
+            ModelAccountType.GROK -> ModelAccountProvider.Grok
             ModelAccountType.OPENROUTER_CODEX,
             ModelAccountType.BUILT_IN -> null
         }
@@ -85,6 +87,7 @@ data class ConversationSwitches(
     val chatForms: Boolean = false,
     val workflowAsSkills: Boolean = false,
     val hideChatReplyAvatar: Boolean = false,
+    val grokSubscription: Boolean = false,
 )
 
 private val conversationSwitchKeys =
@@ -94,6 +97,7 @@ private val conversationSwitchKeys =
         "chatForms",
         "workflowAsSkills",
         "hideChatReplyAvatar",
+        "_grokSubscription",
     )
 
 private fun conversationSwitches(enabled: Set<String>) =
@@ -103,6 +107,7 @@ private fun conversationSwitches(enabled: Set<String>) =
         chatForms = "chatForms" in enabled,
         workflowAsSkills = "workflowAsSkills" in enabled,
         hideChatReplyAvatar = "hideChatReplyAvatar" in enabled,
+        grokSubscription = "_grokSubscription" in enabled,
     )
 
 private val switchVisibleDestinations =
@@ -110,6 +115,7 @@ private val switchVisibleDestinations =
         SettingsDestination.Overview,
         SettingsDestination.Instructions,
         SettingsDestination.ModelUsage,
+        SettingsDestination.ModelAccounts,
         SettingsDestination.DeveloperOptions,
         SettingsDestination.FeatureSwitches,
     )
@@ -252,7 +258,8 @@ class WorkspaceSettingsModel(
     private var visible: SettingsDestination? = null
     private var conversationVisible = false
 
-    private var settingsDebugObserved = false
+    private val settingsDebugObserved: Boolean
+        get() = visible in switchVisibleDestinations
 
     private val debugObserved: Boolean
         get() = settingsDebugObserved || conversationVisible
@@ -502,6 +509,8 @@ class WorkspaceSettingsModel(
                                     switches["workflowAsSkills"] ?: base.workflowAsSkills,
                                 hideChatReplyAvatar =
                                     switches["hideChatReplyAvatar"] ?: base.hideChatReplyAvatar,
+                                grokSubscription =
+                                    switches["_grokSubscription"] ?: base.grokSubscription,
                             )
                         if (current.value == next && !current.unavailable && !current.refreshing) {
                             return@collect
@@ -527,19 +536,18 @@ class WorkspaceSettingsModel(
 
     fun visible(
         destination: SettingsDestination?,
-        fromSettings: Boolean = false,
         foreground: Boolean = true,
     ) {
         // A paused page and an exit both have no active destination. Retire the wait even
         // when leaving a page that was already paused.
         if (destination != SettingsDestination.ModelAccounts) accountsRead.cancel()
         val active = destination.takeIf { foreground }
-        val observeSwitches =
-            active in switchVisibleDestinations ||
-                (active == SettingsDestination.ModelAccounts && fromSettings)
-        if (visible == active && settingsDebugObserved == observeSwitches) return
+        if (visible == active) return
         visible = active
-        settingsDebugObserved = observeSwitches
+        // Direct entry from chat can reuse the switches already read for this visit.
+        if (active == SettingsDestination.ModelAccounts && conversationDebugRefreshedForVisit) {
+            settingsDebugRefreshedForVisit = true
+        }
         if (active == null) {
             mutable.update { it.copy(actionFailures = emptyList()) }
         }
@@ -780,14 +788,11 @@ class WorkspaceSettingsModel(
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 try {
-                    val reply =
-                        retryUnexecutedWrite(canWrite = authorized) {
-                            service.activateModelAccount(accountId)
-                        }
+                    retryUnexecutedWrite(canWrite = authorized) {
+                        service.activateModelAccount(accountId)
+                    }
                     currentCoroutineContext().ensureActive()
                     if (!authorized()) return@launch
-                    if (reply.id != accountId || reply.isActive != true)
-                        throw ApiFailure.IncompatibleResponse()
                     mutable.update { latest ->
                         latest.copy(
                             accounts =

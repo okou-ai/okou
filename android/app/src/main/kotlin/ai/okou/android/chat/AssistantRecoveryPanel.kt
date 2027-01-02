@@ -391,14 +391,17 @@ internal fun RecoveryInformation(data: FailureRecoveryData) {
                 add(RecoveryFact(stringResource(SettingsR.string.recovery_reset_time), it))
             }
         }
-        data.usage.account?.subscriptionResetCredits?.let {
-            add(
-                RecoveryFact(
-                    stringResource(SettingsR.string.settings_account_reset_available),
-                    integer.format(it),
-                ),
-            )
-        }
+        data.usage.account
+            ?.takeIf { data.usage.canResetAccount }
+            ?.subscriptionResetCredits
+            ?.let {
+                add(
+                    RecoveryFact(
+                        stringResource(SettingsR.string.settings_account_reset_available),
+                        integer.format(it),
+                    ),
+                )
+            }
         data.billing?.let {
             add(RecoveryFact(stringResource(R.string.recovery_billing), balance.format(it.credits)))
         }

@@ -217,7 +217,6 @@ fun WorkspaceSettingsVisibility(
     model: WorkspaceSettingsModel?,
     destination: SettingsDestination?,
     settingsMounted: () -> Boolean = { false },
-    fromSettings: Boolean = false,
 ) {
     if (model == null) return
     val activity = LocalActivity.current
@@ -260,7 +259,7 @@ fun WorkspaceSettingsVisibility(
             }
         }
         SideEffect {
-            model.visible(destination, fromSettings = fromSettings, foreground = foreground)
+            model.visible(destination, foreground = foreground)
         }
     } else if (pendingExitReset.value) {
         // Observe mounted Settings scenes only while a deferred exit reset is pending so normal
@@ -718,6 +717,7 @@ internal val ModelAccountProvider.title: Int
             ModelAccountProvider.ChatGPT -> R.string.settings_account_provider_chatgpt
             ModelAccountProvider.Claude -> R.string.settings_account_provider_claude
             ModelAccountProvider.GoogleAi -> R.string.settings_account_provider_google_ai
+            ModelAccountProvider.Grok -> R.string.settings_account_provider_grok
         }
 
 @Composable
@@ -776,7 +776,7 @@ internal fun ColumnScope.ModelAccounts(
                     state.accounts.initialReadStartedAt,
                     preparing = waitingForWorkspace,
                 )
-            ModelAccountProvider.entries.forEach { provider ->
+            ModelAccountProvider.entries.filter(state::additionEnabled).forEach { provider ->
                 SettingsSection(
                     stringResource(provider.title),
                     leading = { ModelAccountProviderIcon(provider) },
@@ -789,6 +789,8 @@ internal fun ColumnScope.ModelAccounts(
             val groups = accounts.groupBy { it.provider }
             for (provider in ModelAccountProvider.entries) {
                 val group = groups[provider].orEmpty()
+                val additionEnabled = state.additionEnabled(provider)
+                if (group.isEmpty() && !additionEnabled) continue
                 val providerName = stringResource(provider.title)
                 // iOS Subscriptions: one card per account under the provider's heading, the
                 // provider's Connect row in a card of its own after them.
@@ -838,16 +840,17 @@ internal fun ColumnScope.ModelAccounts(
                                 }
                             }
                         }
-                        SettingsGroup {
-                            ConnectModelAccountRow(
-                                provider = providerName,
-                                atLimit = group.size >= MODEL_ACCOUNT_LIMIT_PER_PROVIDER,
-                                enabled = accountActionsEnabled,
-                                holdFocusReturn = accountPromptOpen,
-                            ) {
-                                connectAccount(provider, null)
+                        if (additionEnabled)
+                            SettingsGroup {
+                                ConnectModelAccountRow(
+                                    provider = providerName,
+                                    atLimit = group.size >= MODEL_ACCOUNT_LIMIT_PER_PROVIDER,
+                                    enabled = accountActionsEnabled,
+                                    holdFocusReturn = accountPromptOpen,
+                                ) {
+                                    connectAccount(provider, null)
+                                }
                             }
-                        }
                     }
                 }
             }
@@ -1061,7 +1064,7 @@ private fun ModelAccountRow(
                 }
             }
             val observedAt = account.subscriptionUsageCachedAt?.let { Instant.parseOrNull(it) }
-            if (observedAt != null && quotas.isNotEmpty()) {
+            if (observedAt != null) {
                 SettingsDetailStatus(
                     formatRelativeDateTime(
                         observedAt,
@@ -1177,6 +1180,7 @@ fun modelAccountQuotaLabel(quota: ModelAccountQuota): String {
     if (quota.period == QuotaPeriod.ModelWeek && modelLabel != null) {
         return stringResource(R.string.settings_model_weekly_quota, modelLabel)
     }
+    if (quota.period == QuotaPeriod.Month) return stringResource(R.string.settings_monthly_quota)
     val seconds = quota.windowSeconds
     val isWeekly = quota.period == QuotaPeriod.Week || quota.period == QuotaPeriod.ModelWeek
     return when {

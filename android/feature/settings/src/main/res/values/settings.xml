@@ -33,6 +33,7 @@
     <string name="settings_account_provider_chatgpt" translatable="false">ChatGPT</string>
     <string name="settings_account_provider_claude" translatable="false">Claude</string>
     <string name="settings_account_provider_google_ai" translatable="false">Google AI</string>
+    <string name="settings_account_provider_grok" translatable="false">Grok</string>
     <string name="settings_accounts_update_failed">Couldn’t refresh subscriptions. Showing the last loaded accounts.</string>
     <string name="settings_accounts_empty">No subscriptions connected</string>
     <string name="settings_accounts_empty_help">Connect a subscription to view its usage and choose an account.</string>
@@ -50,7 +51,7 @@
     <string name="settings_account_open">Open %1$s</string>
     <string name="settings_account_restart">Restart sign-in</string>
     <string name="settings_account_starting">Starting sign-in…</string>
-    <string name="settings_account_device_help">Copy this code, open ChatGPT and enter it to sign in. Return here after approving access.</string>
+    <string name="settings_account_device_help">Copy this code, open %1$s and enter it to sign in. Return here after approving access.</string>
     <string name="settings_account_claude_help">Sign in to Claude and approve access. Copy the authorization code and paste it here.</string>
     <string name="settings_account_google_help">Sign in to Google. Copy the full address of the final page and paste it here, even if the page fails to load.</string>
     <string name="settings_account_code">Authorization code</string>
@@ -78,6 +79,7 @@
     <string name="settings_minute_quota">%1$d-minute limit</string>
     <string name="settings_day_quota">%1$d-day limit</string>
     <string name="settings_weekly_quota">Weekly limit</string>
+    <string name="settings_monthly_quota">Monthly limit</string>
     <string name="settings_model_weekly_quota">%1$s weekly limit</string>
     <string name="settings_quota_unavailable">Usage unavailable</string>
     <string name="settings_quota_remaining">%1$s remaining</string>

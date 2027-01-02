@@ -7,7 +7,6 @@ import ai.okou.android.SettingsApiFixture.Companion as Acct
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.httpError
-import ai.okou.android.settings.ModelAccountActivation as Activation
 import ai.okou.android.settings.ModelAccountType as SubType
 import ai.okou.android.settings.QuotaPeriod as Period
 import ai.okou.android.settings.SettingsNotice as Notice
@@ -63,6 +62,75 @@ internal class WorkspaceSettingsModelTest : SettingsModelTestFixture() {
             runStep { release.complete(Unit) }
             assertNotSame(failed.refreshFailure, checkNotNull(m.accts.refreshFailure))
         }
+
+    @Test
+    fun grokCodeSurvivesBrowserReturnButCannotFollowTheWorkspace() =
+        withSettingsApi({ enabledFeatureSwitches = listOf("_grokSubscription") }) { api, fixture ->
+            val start = "/api/model-providers/grok/device-auth/sessions"
+            fixture.commands.interceptCommandPath(start) {
+                """{"sessionToken":"session","expiresIn":120,"interval":5,"verificationCode":"TEST","browserUrl":"https://accounts.example/verify"}"""
+                    .toJsonResponse()
+            }
+            val polls = java.util.concurrent.atomic.AtomicInteger()
+            fixture.commands.interceptCommandPath("$start/complete") {
+                polls.incrementAndGet()
+                """{"status":"complete"}""".toJsonResponse()
+            }
+            val store = newStore()
+            val model = settings(api, store = store)
+            model.visible(Dest.ModelAccounts)
+            model.await { it.canAdd(ModelAccountProvider.Grok) }
+            model.accountAccess.connect(ModelAccountProvider.Grok, null)
+            val waiting =
+                model.accountAccess.prompt.first { it is AccountPrompt.Link && it.session != null }
+            model.visible(Dest.ModelAccounts, foreground = false)
+            advanceTimeBy(1_000)
+            model.visible(Dest.ModelAccounts, foreground = true)
+            assertSame(waiting, model.accountAccess.prompt.value)
+            store.clear()
+            val next = settings(api, identity = api.identity.copy(workspaceId = "other"))
+            next.openAccounts()
+            advanceTimeBy(120_000)
+            assertNull(next.accountAccess.prompt.value)
+            assertEquals(0, polls.get())
+        }
+
+    @Test
+    fun grokSelectionAndCachedQuotaStayScopedToTheProvider() = withSettingsApi { api, fixture ->
+        val monthly =
+            """{"usedPercent":25,"remainingPercent":75,"resetAt":"2030-02-01T00:00:00Z","windowSeconds":null}"""
+        fun account(id: String, active: Boolean, window: String) =
+            """{"id":"$id","isActive":$active,"type":"grok","framework":"grok","accountLabel":"Member $id","planType":"SuperGrok","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-02-01T00:00:00Z","subscriptionUsage":{"fiveHour":null,"weekly":null,"monthly":$window},"subscriptionUsageCachedAt":"2026-02-01T00:00:00Z","needsReconnect":false,"lastRefreshErrorCode":null}"""
+        val codex =
+            """{"id":"codex","isActive":true,"type":"codex-oauth-token","framework":"codex","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z","needsReconnect":false,"lastRefreshErrorCode":null}"""
+        fixture.commands.interceptCommandPath("/api/me/model-providers") {
+            """{"modelProviders":[$codex,${account("a",true,monthly)},${account("b",false,"null")}]}"""
+                .toJsonResponse()
+        }
+        val cache = settingsCache()
+        val store = newStore()
+        val model = settings(api, store = store, cache = cache)
+        val initial = model.openAccounts()
+        val accounts = checkNotNull(initial.accounts.value)
+        assertFalse(initial.canAdd(ModelAccountProvider.Grok))
+        assertEquals("Member a", accounts[1].visibleName)
+        assertEquals("SuperGrok", accounts[1].planType)
+        val quota = accounts[1].quotas().single()
+        assertEquals(Period.Month, quota.period)
+        assertEquals(75.0, quota.remaining)
+        assertEquals("2030-02-01T00:00:00Z", quota.resetAt.toString())
+        assertTrue(accounts[2].quotas().isEmpty())
+        assertNull(accounts[1].availableResetCredits())
+        model.activate("b")
+        val switched = model.await { it.accounts.value?.last()?.isActive == true }
+        assertEquals(
+            listOf("codex", "b"),
+            switched.accounts.value.orEmpty().filter { it.isActive == true }.map { it.id },
+        )
+        assertEquals(listOf("b"), fixture.activations.toList())
+        store.clear()
+        assertCached(api, ModelAccountSubscriptions(emptyList()), cache, switched.accounts.value)
+    }
 
     @Test
     fun linkedGoogleAiAccountsExposeTheirQuotasAndSupportSwitching() =
@@ -184,7 +252,7 @@ internal class WorkspaceSettingsModelTest : SettingsModelTestFixture() {
                     return api.service.recoverySubscriptions()
                 }
 
-                override suspend fun activateModelAccount(accountId: String): Activation {
+                override suspend fun activateModelAccount(accountId: String) {
                     activationGate.hold()
                     return api.service.activateModelAccount(accountId)
                 }
@@ -280,7 +348,7 @@ internal class WorkspaceSettingsModelTest : SettingsModelTestFixture() {
             val m = settings(api, service = service, realtimeInvalidations = invalidations)
             val defaults = m.defaultModel
             fun navigate(page: Dest?) {
-                m.visible(page, fromSettings = true)
+                m.visible(page)
                 defaults.showSettings(page)
             }
 
@@ -398,7 +466,7 @@ internal class WorkspaceSettingsModelTest : SettingsModelTestFixture() {
                         }
                     }
 
-                    override suspend fun activateModelAccount(accountId: String): Activation {
+                    override suspend fun activateModelAccount(accountId: String) {
                         activateGate.hold()
                         return api.service.activateModelAccount(accountId)
                     }

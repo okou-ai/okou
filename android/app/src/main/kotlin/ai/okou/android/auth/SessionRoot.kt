@@ -420,15 +420,11 @@ internal fun SessionRoot(
                                             actionsEnabled = ready != null,
                                         )
                                     },
-                                    settingsVisibility = {
-                                        destination,
-                                        settingsMounted,
-                                        fromSettings ->
+                                    settingsVisibility = { destination, settingsMounted ->
                                         WorkspaceSettingsVisibility(
                                             settingsModel,
                                             destination,
                                             settingsMounted,
-                                            fromSettings = fromSettings,
                                         )
                                         LaunchedEffect(destination) {
                                             settingsReturn.reconcile(destination)

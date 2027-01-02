@@ -31,23 +31,27 @@ class SettingsServiceTest {
                 USAGE_PACK_JSON,
                 BILLING_JSON,
                 BILLING_JSON,
-                """{"subscriptions":[$SUBSCRIPTION_JSON]}""",
-                SUBSCRIPTION_JSON,
+                """{"modelProviders":[$SUBSCRIPTION_JSON]}""",
                 USAGE_JSON,
                 CREDIT_USAGE_RECORD_JSON,
                 CREDIT_USAGE_MEMBERS_JSON,
-                """{"id":"acct-1","isActive":true}""",
-                """{"outcome":"reset"}""",
             )
+            server.enqueue(MockResponse().setResponseCode(204))
+            server.enqueueJson("""{"outcome":"reset"}""")
 
             val catalog = service.userModels()
             assertEquals("gpt-5", catalog.preference.selectedModel)
-            assertEquals(ModelProvider.CODEX, catalog.models.single().provider)
-            assertEquals(
-                "Codex 1.4.0",
-                catalog.providerLabels[catalog.models.single().provider.key],
-            )
-            assertEquals(ModelEffort.HIGH, catalog.models.single().defaultEffort)
+            val (codex, grok) = catalog.models
+            assertEquals(ModelProvider.CODEX, codex.provider)
+            assertEquals("Codex 1.4.0", catalog.providerLabels[codex.provider.key])
+            assertEquals(ModelEffort.HIGH, codex.defaultEffort)
+            assertEquals(ModelProvider.GROK, grok.provider)
+            val choice = checkNotNull(catalog.modelOptions().selectableChoice(grok.id))
+            assertEquals("Grok 2.0.31", choice.providerLabel)
+            assertEquals(listOf(ModelEffort.LOW, ModelEffort.HIGH), choice.efforts)
+            assertEquals(ModelEffort.LOW, choice.defaultEffort)
+            assertFalse(choice.supportsFast)
+            assertFalse(choice.supportsUltrafast)
 
             val savedModel =
                 service.updateDefaultModelPreference(
@@ -100,9 +104,7 @@ class SettingsServiceTest {
             assertEquals("acct-1", subs.subscriptions.single().id)
             assertEquals(ModelAccountType.CODEX_OAUTH_TOKEN, subs.subscriptions.single().type)
 
-            val personalSub = service.personalSubscription("acct-1")
-            assertEquals("acct-1", personalSub.id)
-            assertTrue(personalSub.subscriptionCredits is CanonicalOptional.Present)
+            assertTrue(subs.subscriptions.single().subscriptionCredits is CanonicalOptional.Present)
 
             val usage = service.subscriptionTokenUsage(ModelUsageRange.Last7Days, "UTC")
             assertEquals(ModelUsageGranularity.DAY, usage.granularity)
@@ -117,9 +119,7 @@ class SettingsServiceTest {
             assertEquals("user-1", membersUsage.members.single().userId)
             assertEquals(12.5, membersUsage.members.single().creditsCharged, 0.001)
 
-            val activated = service.activateModelAccount("acct-1")
-            assertEquals("acct-1", activated.id)
-            assertEquals(true, activated.isActive)
+            service.activateModelAccount("acct-1")
 
             val reset = service.resetSubscription("acct-1", "idem-1")
             assertEquals(ResetOutcome.RESET, reset.outcome)
@@ -139,12 +139,11 @@ class SettingsServiceTest {
                 "GET /api/billing/usage-pack-credits",
                 "GET /api/billing/status",
                 "GET /api/billing/status",
-                "GET /api/me/3rd-party-subscriptions",
-                "GET /api/me/subscriptions/acct-1",
+                "GET /api/me/model-providers",
                 "GET /api/usage/subscription-tokens?range=7d&tz=UTC",
                 "GET /api/usage/record?page=1&pageSize=20&scope=mine&range=today&tz=UTC",
                 "GET /api/usage/members?range=billingPeriod&tz=UTC",
-                "POST /api/me/model-provider-accounts/acct-1/activate",
+                "PUT /api/me/model-provider-accounts/acct-1/active",
                 "POST /api/me/model-provider-accounts/acct-1/subscription-reset",
             )
         }
@@ -204,7 +203,7 @@ class SettingsServiceTest {
             """{"selectedModel":"gpt-5","serviceTier":"priority","modelSettings":{"gpt-5":{"effort":"high"}},"selectedImageModel":"gpt-image-2"}"""
 
         private const val USER_MODELS_JSON =
-            """{"preference":$DEFAULT_MODEL_PREF_JSON,"providerClis":{"codex":{"name":"Codex","version":"1.4.0"}},"models":[{"id":"gpt-5","name":"GPT-5","provider":"codex","shortName":"GPT-5","availability":"available","efforts":["low","high"],"defaultEffort":"high","tiers":["priority"],"fastMultiplier":2.0},{"id":"grok-4.7","name":"Grok 4.7","shortName":"4.7","provider":"grok"}]}"""
+            """{"preference":$DEFAULT_MODEL_PREF_JSON,"providerClis":{"codex":{"name":"Codex","version":"1.4.0"},"grok":{"name":"Grok","version":"2.0.31"}},"models":[{"id":"gpt-5","name":"GPT-5","provider":"codex","shortName":"GPT-5","availability":"available","efforts":["low","high"],"defaultEffort":"high","tiers":["priority"],"fastMultiplier":2.0},{"id":"grok-4.7","name":"Grok 4.7","shortName":"4.7","provider":"grok","efforts":["low","high"],"defaultEffort":"low"}]}"""
 
         private const val USAGE_PACK_JSON =
             """{"totalCredits":500,"purchasedCredits":400,"bonusCredits":100,"creditGrants":[{"id":"g1","grantType":"purchased","amount":400,"remaining":400,"createdAt":"2026-12-01T00:00:00Z","expiresAt":"2027-01-01T00:00:00Z"}],"hasUsagePack":true,"memberCredits":[{"memberId":"member-1","totalCredits":500,"purchasedCredits":400,"bonusCredits":100,"creditGrants":[]}]}"""
