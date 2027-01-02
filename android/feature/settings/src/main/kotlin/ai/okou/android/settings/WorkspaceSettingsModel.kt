@@ -312,12 +312,16 @@ class WorkspaceSettingsModel(
             clock = clock,
         )
 
-    private fun markUsageSubscriptionTokensDisabled() {
-        if (!authorized()) return
+    private fun retireConversationSwitchReads() {
         conversationOptionsRead.cancel()
         debugRestore?.cancel()
         debugRestore = null
         debugRestored = true
+    }
+
+    private fun markUsageSubscriptionTokensDisabled() {
+        if (!authorized()) return
+        retireConversationSwitchReads()
         val current = mutable.value.conversationOptions.value ?: ConversationSwitches()
         val updated = current.copy(usageSubscriptionTokens = false)
         val confirmed = ConfirmedSetting(updated, nowMillis())
@@ -335,10 +339,7 @@ class WorkspaceSettingsModel(
 
     private fun applyFeatureSwitchStates(effective: Map<String, Boolean>) {
         if (!authorized()) return
-        conversationOptionsRead.cancel()
-        debugRestore?.cancel()
-        debugRestore = null
-        debugRestored = true
+        retireConversationSwitchReads()
         if (switchDestination != null) settingsDebugRefreshedForVisit = true
         if (conversationVisible) conversationDebugRefreshedForVisit = true
         val confirmed =
@@ -391,20 +392,7 @@ class WorkspaceSettingsModel(
                 )
                 markSwitchesRefreshed()
             },
-            onFailure = { _, denied ->
-                if (denied) {
-                    cache?.save(
-                        identity,
-                        WorkspaceSettingsResource.ConversationSwitches.cacheKey,
-                        ConversationSwitches.serializer(),
-                        null,
-                    )
-                }
-                publishConversationOptions(
-                    mutable.value.conversationOptions.failedRead(denied) { null },
-                )
-                markSwitchesRefreshed()
-            },
+            onFailure = { _, denied -> failConversationSwitches(denied) },
             onSessionFailure = ::reportSessionFailure,
             onFinish = {
                 publishConversationOptions(mutable.value.conversationOptions.withoutActiveRead())
@@ -485,23 +473,35 @@ class WorkspaceSettingsModel(
         }
         workspaceFeatureSwitches?.let { shared ->
             viewModelScope.launch {
+                var lastDenial = 0L
                 shared.snapshot
                     .map { snapshot ->
-                        conversationSwitchKeys.associateWith { snapshot[it] }
+                        snapshot.denialVersion to
+                            conversationSwitchKeys.associateWith { snapshot[it] }
                     }
                     .distinctUntilChanged()
-                    .collect { switches ->
+                    .collect { (denialVersion, switches) ->
                         val debug = switches["_debug"]
                         val usage = switches["usageSubscriptionTokens"]
-                        if (!canReadConversationSwitches() || conversationOptionsRead.running) {
+                        val revoked = denialVersion != lastDenial
+                        if (revoked) {
+                            if (!authorized()) return@collect
+                            lastDenial = denialVersion
+                            // Mail or the composer can lose access while Settings is offscreen.
+                            retireConversationSwitchReads()
+                        } else if (
+                            !canReadConversationSwitches() || conversationOptionsRead.running
+                        ) {
+                            return@collect
+                        }
+                        val current = mutable.value.conversationOptions
+                        val previous = current.value.takeUnless { revoked }
+                        if (previous == null && (debug == null || usage == null)) {
+                            if (revoked) failConversationSwitches(denied = true)
                             return@collect
                         }
                         if (switches.values.all { it == null }) return@collect
-                        val current = mutable.value.conversationOptions
-                        if (current.value == null && (debug == null || usage == null)) {
-                            return@collect
-                        }
-                        val base = current.value ?: ConversationSwitches()
+                        val base = previous ?: ConversationSwitches()
                         val next =
                             ConversationSwitches(
                                 debug = debug ?: base.debug,
@@ -690,6 +690,19 @@ class WorkspaceSettingsModel(
         val settingsNeedsRefresh = settingsDebugObserved && !settingsDebugRefreshedForVisit
         val conversationNeedsRefresh = conversationVisible && !conversationDebugRefreshedForVisit
         if (settingsNeedsRefresh || conversationNeedsRefresh) conversationOptionsRead.join()
+    }
+
+    private fun failConversationSwitches(denied: Boolean) {
+        if (denied) {
+            cache?.save(
+                identity,
+                WorkspaceSettingsResource.ConversationSwitches.cacheKey,
+                ConversationSwitches.serializer(),
+                null,
+            )
+        }
+        publishConversationOptions(mutable.value.conversationOptions.failedRead(denied) { null })
+        if (switchesForeground) markSwitchesRefreshed()
     }
 
     private fun markSwitchesRefreshed() {

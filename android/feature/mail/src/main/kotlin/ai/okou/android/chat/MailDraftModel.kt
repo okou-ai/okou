@@ -240,7 +240,15 @@ class MailDraftModel(
     }
 
     // A detail read can lose authorization while another member awaits approval.
-    private class BatchReservation(val id: String) {
+    private inner class BatchReservation(val id: String) {
+        private val denialVersion = featureSwitches.snapshot.value.denialVersion
+        val canReviewGmail: Boolean
+            get() {
+                val switches = featureSwitches.snapshot.value
+                return switches.denialVersion == denialVersion &&
+                    switches[GoogleRemediation] == true
+            }
+
         var authorizationLost = false
             private set
 
@@ -524,6 +532,7 @@ class MailDraftModel(
     private class GmailRead(val draft: MailDraft, val job: Job)
 
     private val reviewedSend = GmailReviewedSend(service::get, ::submitReviewed)
+    private var gmailDenialVersion = featureSwitches.snapshot.value.denialVersion
     internal val gmailReviews = reviewedSend.reviews
     private val gmailReads = mutableMapOf<String, GmailRead>()
     private val openReviews = mutableSetOf<String>()
@@ -543,8 +552,10 @@ class MailDraftModel(
         mutableBatchReviews.update { it - saved.batchId }
     }
 
-    internal fun chooseGmail(review: GmailReview, choice: GmailChoice) =
+    internal fun chooseGmail(review: GmailReview, choice: GmailChoice) {
+        if (featureSwitches.snapshot.value.denialVersion != gmailDenialVersion) return
         reviewedSend.choose(review, choice)
+    }
 
     private var nextBatchResultId = 0L
 
@@ -569,10 +580,11 @@ class MailDraftModel(
         }
         scope.launch {
             featureSwitches.snapshot
-                .map { it[GoogleRemediation] }
+                .map { it.denialVersion to it[GoogleRemediation] }
                 .distinctUntilChanged()
-                .collect {
-                    if (it == false) {
+                .collect { (denialVersion, enabled) ->
+                    if (denialVersion != gmailDenialVersion || enabled == false) {
+                        gmailDenialVersion = denialVersion
                         cancelAllGmailReads()
                         reviewedSend.stop()
                         forgetInterruptedReview()
@@ -2764,7 +2776,7 @@ class MailDraftModel(
                                 batchReviewGeneration(batchId) != generation ||
                                     reservation.authorizationLost ||
                                     rateLimited ||
-                                    featureSwitches.snapshot.value[GoogleRemediation] != true
+                                    !reservation.canReviewGmail
                             ) {
                                 break
                             }
@@ -3001,7 +3013,7 @@ class MailDraftModel(
         if (
             batchReviewGeneration(batchId) != generation ||
                 reservation.authorizationLost ||
-                featureSwitches.snapshot.value[GoogleRemediation] != true
+                !reservation.canReviewGmail
         )
             return MailDraftBatchSendResult(id, MailDraftBatchSendOutcome.NOT_STARTED)
         if (member == null || !member.isAvailable) {
@@ -3033,7 +3045,8 @@ class MailDraftModel(
                 null ->
                     if (
                         batchReviewGeneration(batchId) != generation ||
-                            reservation.authorizationLost
+                            reservation.authorizationLost ||
+                            !reservation.canReviewGmail
                     )
                         MailDraftBatchSendOutcome.NOT_STARTED
                     else MailDraftBatchSendOutcome.SKIPPED
@@ -3371,6 +3384,23 @@ class MailDraftModel(
         if (drafts.takePending(id) && allowPendingRefresh) onDraftChanged(id)
     }
 
+    private suspend fun gmailReviewRequired(id: String): Boolean? {
+        featureSwitches.snapshot.value[GoogleRemediation]?.let {
+            return it
+        }
+        return try {
+            GoogleRemediation in featureSwitches.read()
+        } catch (error: ApiFailure) {
+            currentCoroutineContext().ensureActive()
+            if (error.isWorkspaceSessionFailure()) throw error
+            // A failed policy check blocks this send without revoking the draft itself.
+            val reason = if (error.isMailRateLimited()) Error.RateLimited else Error.WriteRejected
+            updateFailedDraft(id) { it.copy(error = reason) }
+            updateAllBatchMemberReviews(id) { it.copy(error = reason) }
+            null
+        }
+    }
+
     private fun mutate(id: String, reviewed: MailDraft, sending: Boolean) {
         val current = detailForAction(id) ?: return
         val allowed = if (sending) current.canSend else current.canDelete
@@ -3382,6 +3412,7 @@ class MailDraftModel(
         )
             return
         if (sending || reviewed.gmailReview != null) openReviews += id
+        val denialVersion = featureSwitches.snapshot.value.denialVersion
         val writing = if (sending) Write.Send else Write.Delete
         beginWrites(listOf(id), writing)
         val write = activeWrites.getValue(id)
@@ -3409,11 +3440,15 @@ class MailDraftModel(
                     return@launch
                 }
                 if (sending || fresh.gmailReview != null) {
+                    if (
+                        fresh.provider == MailDraftProvider.GMAIL &&
+                            featureSwitches.snapshot.value.denialVersion != denialVersion
+                    )
+                        return@launch
                     gmailReview =
                         fresh.gmailReview != null ||
                             fresh.provider == MailDraftProvider.GMAIL &&
-                                (featureSwitches.snapshot.value[GoogleRemediation]
-                                    ?: (GoogleRemediation in featureSwitches.read()))
+                                (gmailReviewRequired(id) ?: return@launch)
                     if (!write.approved || gmailReview && id !in openReviews) return@launch
                     if (gmailReview && fresh.gmailMessageId.isNullOrBlank()) {
                         put(id, Entry(fresh, Error.ReviewChanged, writing = writing))

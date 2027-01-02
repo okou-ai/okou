@@ -1,21 +1,25 @@
 package ai.okou.android.auth
 
+import ai.okou.android.api.isAccessDeniedFailure
+import ai.okou.android.api.isWorkspaceSessionFailure
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.job
 
 data class FeatureSwitchSnapshot(
     val full: Set<String>? = null,
     val known: Map<String, Boolean> = emptyMap(),
+    // A collector can miss the unknown snapshot if access returns before it resumes.
+    val denialVersion: Long = 0,
 ) {
     operator fun get(key: String): Boolean? = known[key] ?: full?.let { key in it }
 }
@@ -47,42 +51,7 @@ class WorkspaceFeatureSwitches(
                     pendingMutations.clear()
                     waiters = 1
                     viewModelScope
-                        .async(start = CoroutineStart.LAZY) {
-                            val job = coroutineContext[Job]
-                            try {
-                                val result = readEnabled()
-                                val resolved =
-                                    synchronized(lock) {
-                                        if (inFlight !== job) {
-                                            throw CancellationException(
-                                                "Feature switch read superseded",
-                                            )
-                                        }
-                                        if (!authorized()) {
-                                            pendingMutations.clear()
-                                            result
-                                        } else {
-                                            val merged = merge(result, pendingMutations)
-                                            pendingMutations.clear()
-                                            mutable.value = FeatureSwitchSnapshot(full = merged)
-                                            merged
-                                        }
-                                    }
-                                Result.success(resolved)
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (error: Exception) {
-                                Result.failure(error)
-                            } finally {
-                                synchronized(lock) {
-                                    if (inFlight === job) {
-                                        inFlight = null
-                                        waiters = 0
-                                        pendingMutations.clear()
-                                    }
-                                }
-                            }
-                        }
+                        .async(start = CoroutineStart.LAZY) { readAndPublish() }
                         .also { inFlight = it }
                 }
             }
@@ -105,6 +74,46 @@ class WorkspaceFeatureSwitches(
         }
     }
 
+    private suspend fun readAndPublish(): Result<Set<String>> {
+        val owner = currentCoroutineContext().job
+        try {
+            val result =
+                try {
+                    Result.success(readEnabled())
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Result.failure(error)
+                }
+            synchronized(lock) {
+                if (inFlight !== owner)
+                    throw CancellationException("Feature switch read superseded")
+                if (!authorized()) return result
+                val enabled = result.getOrElse { error ->
+                    if (error.isAccessDeniedFailure() && !error.isWorkspaceSessionFailure()) {
+                        mutable.value =
+                            FeatureSwitchSnapshot(
+                                known = pendingMutations.toMap(),
+                                denialVersion = mutable.value.denialVersion + 1,
+                            )
+                    }
+                    return result
+                }
+                val merged = merge(enabled, pendingMutations)
+                mutable.value = mutable.value.copy(full = merged, known = emptyMap())
+                return Result.success(merged)
+            }
+        } finally {
+            synchronized(lock) {
+                if (inFlight === owner) {
+                    inFlight = null
+                    waiters = 0
+                    pendingMutations.clear()
+                }
+            }
+        }
+    }
+
     fun applyEffective(effective: Map<String, Boolean>) {
         if (effective.isEmpty()) return
         synchronized(lock) {
@@ -112,26 +121,14 @@ class WorkspaceFeatureSwitches(
             if (inFlight?.isInFlight() == true) pendingMutations.putAll(effective)
             val current = mutable.value
             mutable.value =
-                FeatureSwitchSnapshot(
+                current.copy(
                     full = current.full?.let { merge(it, effective) },
                     known = if (current.full == null) current.known + effective else emptyMap(),
                 )
         }
     }
 
-    fun markDisabled(key: String) {
-        synchronized(lock) {
-            if (!authorized()) return
-            if (inFlight?.isInFlight() == true) pendingMutations[key] = false
-            val current = mutable.value
-            mutable.value =
-                FeatureSwitchSnapshot(
-                    full = current.full?.minus(key),
-                    known =
-                        if (current.full == null) current.known + (key to false) else emptyMap(),
-                )
-        }
-    }
+    fun markDisabled(key: String) = applyEffective(mapOf(key to false))
 
     override fun onCleared() {
         synchronized(lock) {

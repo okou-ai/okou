@@ -65,11 +65,17 @@ class ComposerChromeProfilePicker(
         // observation normally and retires its subscriptions, even after publishing choices.
         launch(Dispatchers.Main.immediate) {
             val request = coroutineContext.job
+            val denialVersion = switches.snapshot.value.denialVersion
             var expiresAt: Instant? = null
 
             fun current(): Boolean {
                 val deadline = expiresAt
-                return request.isActive && isEnabledNow() && (deadline == null || now() < deadline)
+                val snapshot = switches.snapshot.value
+                return request.isActive &&
+                    authorized() &&
+                    snapshot[ChromeExtensionSwitch] == true &&
+                    snapshot.denialVersion == denialVersion &&
+                    (deadline == null || now() < deadline)
             }
 
             fun invalidate() {
@@ -89,7 +95,7 @@ class ComposerChromeProfilePicker(
             // Device changes have no replay. Both subscriptions must precede Loading and lookup.
             launch(start = CoroutineStart.UNDISPATCHED) { invalidations.collect { invalidate() } }
             launch(start = CoroutineStart.UNDISPATCHED) {
-                enabled.collect { if (!it) invalidate() }
+                switches.snapshot.collect { if (!current()) invalidate() }
             }
             request.ensureActive()
             send(ComposerChromeProfileRead.Loading)
