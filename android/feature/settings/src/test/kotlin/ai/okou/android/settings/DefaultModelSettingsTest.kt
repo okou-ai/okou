@@ -174,14 +174,29 @@ internal class DefaultModelSaveEligibilityTest : DefaultModelSettingsTestFixture
 
     @Test
     fun temporaryEvictionKeepsTheExplicitModelAndValidatedEffort() =
-        checkRetry(fastUltra.copy(serviceTier = null), refresh = null)
+        checkRetry(fastUltra.copy(serviceTier = null), evict = true)
+
+    @Test
+    fun evictionDoesNotRestoreAnUnsupportedEffortOnRetry() =
+        checkRetry(DefaultModelPreferenceUpdate(GPT, null), evict = true) {
+            gptUltraAvailable = false
+        }
+
+    @Test
+    fun restoredEffortRemainsValidThroughEviction() =
+        checkRetry(fastUltra.copy(serviceTier = null), evict = true, restore = true) {
+            gptUltraAvailable = false
+        }
 
     private fun checkRetry(
         retry: DefaultModelPreferenceUpdate,
-        refresh: (DefaultModelApiFixture.() -> Unit)?,
+        evict: Boolean = false,
+        restore: Boolean = false,
+        refresh: (DefaultModelApiFixture.() -> Unit)? = null,
     ) = withDefaultModel { api, fixture ->
         fixture.gptUltraAvailable = true
-        var catalog = api.service.userModels()
+        val initial = api.service.userModels()
+        var catalog = initial
         val refreshed = refresh?.let { change ->
             fixture.change()
             api.service.userModels()
@@ -202,11 +217,15 @@ internal class DefaultModelSaveEligibilityTest : DefaultModelSettingsTestFixture
             m.fast(true)
         }
         advanceTimeBy(1_000)
-        if (refreshed == null) m.evictCatalogOptions()
-        else {
+        if (refreshed != null) {
             catalog = refreshed
             runStep { m.invalidateRealtime(true) }
         }
+        if (restore) {
+            catalog = initial
+            runStep { m.invalidateRealtime(true) }
+        }
+        if (evict) m.evictCatalogOptions()
         advanceAndRun(8_000)
         val saved = m.awaitSettled()
         assertEquals(listOf(0L to fastUltra, 9_000L to retry), writes)

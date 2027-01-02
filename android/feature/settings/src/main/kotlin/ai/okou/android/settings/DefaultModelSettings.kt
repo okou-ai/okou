@@ -44,11 +44,12 @@ internal constructor(
             selectedModel?.let { id -> pendingEfforts[id]?.let { ModelSettingsPatch(id, it) } },
         )
 
-    internal fun withSupportedOptions(choice: DefaultModelChoice?): DefaultModelSave {
-        val tier = request.serviceTier?.takeIf { choice?.supportsFast == true }
-        // Eviction can leave the catalog unknown while a replacement read is in flight.
-        val unsupported =
-            request.modelSettingsPatch?.takeIf { choice != null && it.effort !in choice.efforts }
+    internal fun withSupportedOptions(
+        supportsFast: Boolean,
+        supportsEffort: Boolean,
+    ): DefaultModelSave {
+        val tier = request.serviceTier?.takeIf { supportsFast }
+        val unsupported = request.modelSettingsPatch?.takeUnless { supportsEffort }
         if (tier == request.serviceTier && unsupported == null) return this
         return DefaultModelSave(
             request.selectedModel,
@@ -129,10 +130,6 @@ class DefaultModelSettings(
         AccountChange,
     }
 
-    private class SaveAttempt(var save: DefaultModelSave) {
-        var excludedEdit: DefaultModelSave? = null
-    }
-
     private class CatalogResult(val response: UserModelCatalog, val savesAtStart: Long)
 
     private val catalogRead =
@@ -163,7 +160,8 @@ class DefaultModelSettings(
     private var composerOptionsVisible = false
     private var conversationVisible = false
     private var saving: Job? = null
-    private var inFlight: SaveAttempt? = null
+    private var inFlight: DefaultModelPreferenceUpdate? = null
+    private var exclusionAtEviction: Exclusion? = null
 
     private val restore = scope.launch {
         if (!authorized()) return@launch
@@ -241,7 +239,8 @@ class DefaultModelSettings(
             if (choice != null && effort != null) existingEfforts + (choice.id to effort)
             else existingEfforts
         val tier = if (fast) ModelServiceTier.PRIORITY else null
-        val save = DefaultModelSave(choice?.id, tier, nextEfforts).withSupportedOptions(choice)
+        val edit = DefaultModelSave(choice?.id, tier, nextEfforts)
+        val save = edit.validated(current.options) ?: return
         mutable.value = current.copy(save = save, saveFeedback = null)
         synchronizeSaves()
     }
@@ -476,78 +475,87 @@ class DefaultModelSettings(
 
     private fun canSave(): Boolean = authorized() && mutable.value.pending != null
 
+    private enum class Exclusion {
+        Model,
+        Effort,
+    }
+
     private fun DefaultModelState.rollBackSave() =
         copy(save = null, saveFeedback = FeedbackReceipt(DefaultModelNotice.SaveRolledBack))
 
-    private fun DefaultModelState.excludesPendingModel(): Boolean {
-        val id = pending?.selectedModel ?: return false
-        return options != null && options.selectableChoice(id) == null
+    private fun DefaultModelSave.exclusion(choice: DefaultModelChoice?): Exclusion? {
+        if (request.selectedModel == null) return null
+        if (choice == null) return Exclusion.Model
+        val patch = request.modelSettingsPatch ?: return null
+        return if (patch.effort in choice.efforts) null else Exclusion.Effort
     }
 
-    private fun DefaultModelState.reconcileSave(): DefaultModelState {
-        val edit = save ?: return this
-        if (options == null) return this
-        val excluded = excludesPendingModel()
-        val attempt = inFlight
-        if (attempt?.save?.request == edit.request) {
-            // Wait for this receipt. Eviction alone cannot undo a confirmed exclusion.
-            attempt.excludedEdit = edit.takeIf { excluded }
-            return this
-        }
-        return if (excluded) rollBackSave() else this
+    private fun DefaultModelState.exclusion(): Exclusion? {
+        val edit = save ?: return null
+        val catalog = options ?: return exclusionAtEviction
+        return edit.exclusion(catalog.selectableChoice(selectedModel))
     }
+
+    private fun DefaultModelSave.validated(options: DefaultModelOptions?): DefaultModelSave? {
+        val choice = options?.selectableChoice(request.selectedModel)
+        val excluded = if (options == null) exclusionAtEviction else exclusion(choice)
+        if (excluded == Exclusion.Model) return null
+        return withSupportedOptions(
+            supportsFast = choice?.supportsFast == true,
+            supportsEffort = excluded != Exclusion.Effort,
+        )
+    }
+
+    private fun DefaultModelState.reconcileSave(): DefaultModelState =
+        if (pending != inFlight && exclusion() == Exclusion.Model) rollBackSave() else this
 
     private suspend fun savePreferences() {
         val callerJob = currentCoroutineContext()[Job]
         while (canSave()) {
-            val attempt = SaveAttempt(mutable.value.save ?: break)
+            var save = mutable.value.save ?: break
             val outcome =
                 attemptCoalescedWrite<Unit>(
                     canWrite = authorized,
-                    isSuperseded = { mutable.value.save !== attempt.save },
-                    awaitSuperseded = { state.first { it.save !== attempt.save } },
+                    isSuperseded = { mutable.value.save !== save },
+                    awaitSuperseded = { state.first { it.save !== save } },
                     onError = { error ->
                         reportCatalogError(error, callerJob)
-                        val current = mutable.value
-                        if (current.save != null && current.save === attempt.excludedEdit)
-                            mutable.value = current.rollBackSave()
+                        mutable.value = mutable.value.reconcileSave()
                     },
                 ) {
                     val current = mutable.value
-                    val save = attempt.save
                     if (!authorized() || current.save !== save) return@attemptCoalescedWrite
                     // The catalog can change while this save is queued or waiting to retry.
-                    if (current.excludesPendingModel()) {
+                    val supported = save.validated(current.options)
+                    if (supported == null) {
                         mutable.value = current.rollBackSave()
                         return@attemptCoalescedWrite
                     }
-                    val supported = save.withSupportedOptions(current.selected)
                     if (supported !== save) {
-                        attempt.save = supported
-                        mutable.value = current.copy(save = supported)
+                        save = supported
+                        mutable.value = current.copy(save = save)
                     }
-                    dispatch(attempt)
+                    dispatch(save.request)
                 }
             if (
                 outcome is CoalescedWriteAttempt.Rejected ||
                     outcome is CoalescedWriteAttempt.Unresolved
             ) {
                 val current = mutable.value
-                if (current.save === attempt.save) mutable.value = current.rollBackSave()
+                if (current.save === save) mutable.value = current.rollBackSave()
             }
         }
         synchronizeAfterSessionFailure(callerJob)
     }
 
-    private suspend fun dispatch(attempt: SaveAttempt) {
-        val request = attempt.save.request
-        inFlight = attempt
+    private suspend fun dispatch(request: DefaultModelPreferenceUpdate) {
+        inFlight = request
         try {
             val response = service.updateDefaultModelPreference(request)
             currentCoroutineContext().ensureActive()
             if (authorized()) applySaveResponse(request, response)
         } finally {
-            if (inFlight === attempt) inFlight = null
+            if (inFlight === request) inFlight = null
         }
     }
 
@@ -615,6 +623,8 @@ class DefaultModelSettings(
         }
         cancelReads()
         val current = mutable.value
+        // Preserve only the confirmed restriction for this edit, never the evicted catalog.
+        exclusionAtEviction = if (evictRecord) null else current.exclusion()
         mutable.value =
             current.copy(
                 record = if (evictRecord) null else current.record,
