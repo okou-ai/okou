@@ -664,3 +664,77 @@ test("a Grok-only member stays linked in Me when additions are off", async () =>
     within(models).getByText(grokAccount.accountEmail),
   ).toBeInTheDocument();
 });
+
+test.each([
+  {
+    usageLabel: "Grok usage",
+    groupLabel: "Grok",
+    account: {
+      ...grokAccount,
+      planType: "Pro",
+      subscriptionUsageCachedAt: "2026-12-01T09:00:00Z",
+    },
+    usage: {
+      fiveHour: null,
+      weekly: null,
+      monthly: { ...usageWindow(71.5, 0), windowSeconds: null },
+    },
+    period: /Month remaining/u,
+  },
+  {
+    usageLabel: "ChatGPT usage",
+    groupLabel: "ChatGPT (Codex)",
+    account: personalAccount("ChatGPT"),
+    usage: {
+      fiveHour: usageWindow(90, 18_000),
+      weekly: usageWindow(71.5, 604_800),
+    },
+    period: /Week remaining/u,
+  },
+])(
+  "$usageLabel keeps keyboard focus when a new observation identifies the period",
+  async ({ usageLabel, groupLabel, account, usage, period }) => {
+    context.mocks.data.personalModelProviders([account]);
+    await setupPage({
+      context,
+      path: "/me",
+      featureSwitches: {
+        [FeatureSwitchKey.SubscriptionLinkingEntry]: true,
+        [FeatureSwitchKey.GrokSubscription]: false,
+        [FeatureSwitchKey.WorkspaceMode]: true,
+      },
+    });
+    const user = userEvent.setup();
+    const entry = await findAction("button", usageLabel);
+    entry.focus();
+    await user.keyboard("{Enter}");
+    const group = await screen.findByRole("region", { name: groupLabel });
+    await user.click(within(group).getByText("Unknown"));
+    await screen.findByRole("dialog", { name: "Unknown" });
+
+    const observedAt = "2026-12-01T10:00:00Z";
+    context.mocks.data.personalModelProviders([
+      {
+        ...account,
+        subscriptionUsageCachedAt: observedAt,
+        subscriptionUsage: usage,
+      },
+    ]);
+    context.mocks.ably.trigger("runModelsChanged");
+    const details = await screen.findByRole("dialog", { name: period });
+    expect(within(details).getByText(/^Updated at /u)).toHaveAttribute(
+      "datetime",
+      observedAt,
+    );
+    expect(details).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(
+      within(group).getByLabelText(period, { selector: "button" }),
+    ).toHaveFocus();
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(entry).toHaveFocus();
+    });
+    expect(within(entry).getByText("71.5% left")).toBeInTheDocument();
+  },
+);

@@ -1028,10 +1028,8 @@ test("Models shows unknown until Codex reports a balance, including a real zero"
   expect(group.getAllByText("Unknown")).toHaveLength(1);
   const user = userEvent.setup({ delay: null });
   await user.hover(row.getByText("Unknown"));
-  const hint = await screen.findByText(
-    "Usage updates when you use this account.",
-  );
-  expect(hint).toBeInTheDocument();
+  const hint = "Usage updates when you use this account.";
+  await expect(screen.findByText(hint)).resolves.toBeInTheDocument();
 
   context.mocks.data.personalModelProviders([
     {
@@ -1043,7 +1041,12 @@ test("Models shows unknown until Codex reports a balance, including a real zero"
   context.mocks.ably.trigger("runModelsChanged");
   await row.findByText("0%");
   expect(row.queryByText("Unknown")).toBeNull();
-  expect(hint).not.toBeInTheDocument();
+  expect(screen.queryByText(hint)).toBeNull();
+  const details = screen.getByRole("dialog", { name: /Week remaining/u });
+  expect(within(details).getByText(/^Updated at /u)).toHaveAttribute(
+    "datetime",
+    march,
+  );
   expect(
     row.getByRole("progressbar", { name: /Week remaining/u }),
   ).toHaveAttribute("aria-valuenow", "0");
