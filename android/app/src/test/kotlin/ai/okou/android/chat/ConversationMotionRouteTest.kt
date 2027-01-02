@@ -124,6 +124,33 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         assertAvatarAnimates()
     }
 
+    @Test
+    fun onlyTheLatestReplyMovesAndReducedMotionKeepsBothAvatarsAtRest() =
+        compose.runWithManualClock {
+            scale.floatValue = 0f
+            open(2)
+            fun replyAvatar(sequence: Int) =
+                compose.onNode(
+                    hasTestTag("conversation_reply_avatar") and
+                        hasAnyAncestor(hasTestTag("message_${eventId(sequence)}")),
+                    useUnmergedTree = true,
+                )
+            val previous = replyAvatar(1).assertIsDisplayed()
+            val latest = replyAvatar(2).assertIsDisplayed()
+            val previousRest = avatarPixels(previous)
+            val latestRest = avatarPixels(latest)
+
+            updateAndSettle { scale.floatValue = 1f }
+            nextFrameAndSettle()
+            assertAvatarAnimates(latest)
+            assertArrayEquals(previousRest, avatarPixels(previous))
+
+            updateAndSettle { scale.floatValue = 0f }
+            nextFrameAndSettle()
+            assertArrayEquals(latestRest, checkAvatarMotion(latest, moving = false))
+            assertArrayEquals(previousRest, avatarPixels(previous))
+        }
+
     private fun avatar() = tag("conversation_reply_avatar")
 
     private fun label(@StringRes id: Int) = text(compose.activity.getString(id))

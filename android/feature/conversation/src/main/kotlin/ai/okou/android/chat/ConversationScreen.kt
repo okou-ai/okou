@@ -482,8 +482,10 @@ fun ConversationRoute(
                         originalSharePosition = null
                     }
                 }
-                val runningRows = if (summarizeRun != null) setOf(TimelineActivity) else emptySet()
-                val runningFrame = rememberRunningWaveFrame(position, runningRows)
+                val runningFrame =
+                    if (summarizeRun != null)
+                        rememberRunningWaveFrame(position, setOf(TimelineActivity))
+                    else null
                 val scope = rememberCoroutineScope()
                 var initialReadingPosition by
                     remember(linkPosition, returningCode) {
@@ -1287,6 +1289,10 @@ fun ConversationRoute(
                             LocalConversationBrowserUnavailable provides browserUnavailable,
                             LocalConversationOverlayEpoch provides overlayDismissEpoch,
                             LocalShowReplyAvatars provides showReplyAvatars,
+                            LocalReplyAvatarPainters provides
+                                if (showReplyAvatars && visibleTimeline.isNotEmpty())
+                                    rememberReplyAvatarPainters()
+                                else null,
                             LocalHtmlViewport provides htmlViewport,
                             LocalMarkdownScrollAhead provides scrollAhead,
                             LocalMarkdownTableWidthCache provides tableWidthCache,

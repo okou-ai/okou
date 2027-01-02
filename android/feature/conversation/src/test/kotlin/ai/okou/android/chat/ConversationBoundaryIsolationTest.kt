@@ -83,7 +83,13 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
     fun firstFrameShowsLoadingOnAColdOpenAndTheReplyAvatarOnARetainedOpen() {
         val gate = CompletableDeferred<Unit>()
         val reply = testHistoryEvent(eventId(1), 1, payload = """{"content":"Saved reply"}""")
-        val model = createIsolatedModel(IsolatedConversationService(listOf(reply), gate))
+        val completed = testHistoryEvent(eventId(2), 2, type = "run.completed", payload = "null")
+        val read = CompletableDeferred<HistoryConfirmation>()
+        val model =
+            createIsolatedModel(
+                IsolatedConversationService(listOf(reply, completed), gate),
+                markRead = { _, confirmation -> read.complete(confirmation) },
+            )
         var mounted by mutableStateOf(true)
         val loading = desc(str(R.string.history_loading))
         val avatar = unmergedTag("conversation_reply_avatar")
@@ -96,12 +102,14 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
                 }
                 loading.assertIsDisplayed()
                 avatar.assertDoesNotExist()
+                assertFalse(read.isCompleted)
             }
         } finally {
             gate.complete(Unit)
         }
         awaitLabel("Saved reply").assertIsDisplayed()
         avatar.assertIsDisplayed()
+        waitIdle("visible reply acknowledged", 5_000) { read.isCompleted }
         onIdle { mounted = false }
         compose.waitForIdle()
         compose.runWithManualClock {
