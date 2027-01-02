@@ -162,7 +162,7 @@ function mockWorkTools() {
     (
       [
         ["notion", "Notion", true],
-        ["meta-ads", "Meta Ads", false],
+        ["google-drive", "Google Drive", false],
         ["hubspot", "HubSpot", false],
       ] as const
     ).map(([slug, label, hasAccount]) => {
@@ -184,9 +184,9 @@ test("Work picks an industry and its tools on one page, and Back returns to the 
   await expect(findAction("button", "Continue")).resolves.toBeDisabled();
   expect(queryAction("button", "Software & apps")).toBeNull();
 
-  click(await findPick("Marketing & content"));
+  click(await findPick("Design & creative"));
   await expect(
-    findAction("button", "Connect Meta Ads"),
+    findAction("button", "Connect Google Drive"),
   ).resolves.toBeInTheDocument();
   expect(queryAction("button", "Connect HubSpot")).toBeNull();
   await expect(findAction("button", "Skip")).resolves.toBeEnabled();
@@ -199,7 +199,7 @@ test("Work picks an industry and its tools on one page, and Back returns to the 
   await expect(
     findAction("button", "Connect HubSpot"),
   ).resolves.toBeInTheDocument();
-  expect(queryAction("button", "Connect Meta Ads")).toBeNull();
+  expect(queryAction("button", "Connect Google Drive")).toBeNull();
   await expect(
     findAction("button", "Manage Notion access"),
   ).resolves.toBeInTheDocument();
@@ -216,7 +216,7 @@ test("progress saved on the earlier industry step resumes on the combined page",
     step: "industry",
     answers: {
       flow: "source_first",
-      industry: "marketing",
+      industry: "design",
       experienced: null,
       provider: null,
       startingPromptDraft: "",
@@ -228,10 +228,10 @@ test("progress saved on the earlier industry step resumes on the combined page",
   });
   await start("/onboarding");
   await expect(
-    findAction("button", "Connect Meta Ads"),
+    findAction("button", "Connect Google Drive"),
   ).resolves.toBeInTheDocument();
   expect(location.pathname).toBe("/onboarding/sources");
-  await expect(findPick("Marketing & content")).resolves.toHaveAttribute(
+  await expect(findPick("Design & creative")).resolves.toHaveAttribute(
     "aria-pressed",
     "true",
   );
