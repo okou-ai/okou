@@ -43,7 +43,7 @@ async fn grok_recovers_automatic_misses_and_requires_the_selected_identity() -> 
 }
 
 #[tokio::test]
-async fn grok_queues_follow_ups_and_delivers_cancellation() -> TestResult {
+async fn grok_queues_skill_follow_ups_and_delivers_cancellation() -> TestResult {
     for mode in ["steer", "cancel", "cancel-steer"] {
         exercise(mode).await?;
     }
@@ -70,6 +70,14 @@ async fn exercise(mode: &str) -> TestResult {
     let grok = dir.join("grok");
     fs::create_dir_all(home.join(".grok"))?;
     fs::write(home.join(".grok/AGENTS.md"), "managed rule")?;
+    let follow_up = if mode == "steer" {
+        let skill = home.join(".agents/skills/demo--review");
+        fs::create_dir_all(&skill)?;
+        fs::write(skill.join("SKILL.md"), "Review $ARGUMENTS")?;
+        "/demo--review #123 --keep-value a--b"
+    } else {
+        "Follow up"
+    };
     let transcript = home.join(".grok/okou-session.jsonl");
     let previous = format!(
         "{{\"sessionId\":\"{PREVIOUS}\"}}\n{}\n{}\n",
@@ -157,7 +165,7 @@ async fn exercise(mode: &str) -> TestResult {
                 token.cancel();
             } else {
                 let frame =
-                    guest_contracts::active_input::encode_active_input(FOLLOW_UP, "Follow up")?;
+                    guest_contracts::active_input::encode_active_input(FOLLOW_UP, follow_up)?;
                 for _ in 0..2 {
                     assert_eq!(
                         controller.handle_control_payload(&frame),

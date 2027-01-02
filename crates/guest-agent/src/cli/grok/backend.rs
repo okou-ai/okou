@@ -11,6 +11,7 @@ use guest_telemetry::log_warn;
 use serde_json::{Value, json};
 
 use super::events::{Messages, failure, rpc_failure};
+use super::skills::SkillCommands;
 use crate::active_input::{ActiveInputFrame, ActiveInputWriter};
 use crate::cli::acp::{
     self, AcpClient, AcpConfig, AcpError, AcpIncoming, EventSink, prompt_params,
@@ -33,7 +34,7 @@ fn launch(
     runtime: &CliRuntimeConfig<'_>,
     model: &str,
     containment: Option<&WorkloadContainment>,
-) -> Result<AcpConfig, AgentError> {
+) -> Result<(AcpConfig, SkillCommands), AgentError> {
     let home = user_env_value(runtime.user_env, "GROK_HOME");
     if home.is_empty() || model.trim().is_empty() {
         return Err(AgentError::Execution(
@@ -41,6 +42,7 @@ fn launch(
         ));
     }
     super::write_tool_policy(runtime, Path::new(home), containment.is_some())?;
+    let skills = SkillCommands::prepare(Path::new(runtime.home_dir.as_ref()), Path::new(home))?;
     let binary = "/usr/local/bin/grok";
     #[cfg(feature = "test-support")]
     let binary = runtime.test_acp_cli_path.unwrap_or(binary);
@@ -57,7 +59,7 @@ fn launch(
     args.push("stdio".into());
     let mut values = child_env::values_for_runtime(runtime);
     values.push(("GROK_MEMORY".into(), "0".into()));
-    Ok(AcpConfig {
+    let config = AcpConfig {
         binary: binary.into(),
         args,
         child_env_values: acp::child_env_values(
@@ -66,7 +68,8 @@ fn launch(
         )?,
         current_dir: CANONICAL_WORKING_DIR.into(),
         workload_containment: containment.cloned(),
-    })
+    };
+    Ok((config, skills))
 }
 
 pub(in crate::cli) async fn execute(
@@ -77,7 +80,7 @@ pub(in crate::cli) async fn execute(
     runtime: &CliRuntimeConfig<'_>,
 ) -> Result<CliExecutionResult, AgentError> {
     let model = user_env_value(runtime.user_env, "OKOU_GROK_MODEL");
-    let config = launch(runtime, model, controls.workload_containment)?;
+    let (config, skills) = launch(runtime, model, controls.workload_containment)?;
     let mut rules = super::rules(runtime, &config.current_dir)?;
     #[cfg(target_os = "linux")]
     let previous = super::history::load(runtime).await?;
@@ -96,6 +99,7 @@ pub(in crate::cli) async fn execute(
     }
     let mut session = Session {
         client: AcpClient::spawn(config)?,
+        skills,
         passive_voice: runtime.passive_voice,
         messages: Messages::new(model, &runtime.run_id, output),
         #[cfg(target_os = "linux")]
@@ -167,6 +171,7 @@ pub(in crate::cli) async fn execute(
 
 struct Session<'a> {
     client: AcpClient,
+    skills: SkillCommands,
     passive_voice: Option<&'a PassiveVoice>,
     messages: Messages<'a>,
     #[cfg(target_os = "linux")]
@@ -272,6 +277,16 @@ impl Session<'_> {
         })
     }
 
+    async fn send_prompt(&mut self, text: &str) -> Result<i64, AcpError> {
+        let prompt = self.skills.resolve(text);
+        self.client
+            .send_request(
+                "session/prompt",
+                prompt_params(&self.messages.session, &prompt),
+            )
+            .await
+    }
+
     async fn turns(
         &mut self,
         model: &str,
@@ -282,12 +297,7 @@ impl Session<'_> {
     ) -> Result<Option<CliFailureDiagnostic>, TurnError> {
         let id = self.start(model, rules).await?;
         sink.ingest(self.messages.start(id)).await?;
-        self.client
-            .send_request(
-                "session/prompt",
-                prompt_params(&self.messages.session, prompt),
-            )
-            .await?;
+        self.send_prompt(prompt).await?;
         let mut accepting = true;
         loop {
             let frame = if !self.client.has_pending_requests() {
@@ -329,14 +339,7 @@ impl Session<'_> {
                 }
             };
             input.mark_writing(&frame.uuid);
-            let sent = self
-                .client
-                .send_request(
-                    "session/prompt",
-                    prompt_params(&self.messages.session, &frame.text),
-                )
-                .await;
-            let id = match sent {
+            let id = match self.send_prompt(&frame.text).await {
                 Ok(id) => id,
                 Err(error) => {
                     input.mark_backend_failed(&frame);
