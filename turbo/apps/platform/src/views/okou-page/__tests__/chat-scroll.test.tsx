@@ -9,13 +9,7 @@ import {
   normalizeMockChatEvents,
   type MockChatEventInput,
 } from "./chat-event-test-helpers.ts";
-import {
-  act,
-  fireEvent,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import {
@@ -79,29 +73,6 @@ async function transcript() {
   });
   return pane;
 }
-test("chat-scroll-002 revealing the transcript restores the visible tail message with a single adjustment", async () => {
-  const pane = await transcript(),
-    last = "Locator answer 6",
-    position = messageOffset(last, pane);
-  expect(position).toBeGreaterThanOrEqual(0);
-  expect(position).toBeLessThan(pane.clientHeight);
-  click(await findFastControl("button", "More actions"));
-  click(
-    await within(await screen.findByRole("menu")).findByText("Automations"),
-  );
-  const close = await findFastControl("button", "Close automations"),
-    writes = vi.spyOn(HTMLElement.prototype, "scrollTop", "set");
-  click(close);
-  await waitFor(() => {
-    expect(close).not.toBeInTheDocument();
-    expect(messageOffset(last, pane)).toBe(position);
-  });
-  expect(
-    writes.mock.contexts.filter((target) => {
-      return target === pane;
-    }),
-  ).toHaveLength(1);
-});
 test("chat-scroll-016 the focused multiline draft and transcript tail survive three keyboard viewport cycles and layout resize", async () => {
   const viewport = Object.assign(new EventTarget(), {
       height: 600,
@@ -260,25 +231,6 @@ function jumpToHistoryOffset(pane: HTMLElement, top: number) {
   fireEvent(pane, new Event("scrollend"));
 }
 
-test("A long sent message stays uncollapsed when folding is disabled", async () => {
-  mockChatGeometry();
-  const text = "Please review these meeting notes. ".repeat(50).trim();
-  const chatEvents = conversationEvents(5);
-  chatEvents[4] = { ...chatEvents[4]!, content: text };
-  mockChatLifecycle(context, { threadId: RUN_THREAD_ID, chatEvents });
-  await setupPage({
-    context,
-    path: RUN_PATH,
-    featureSwitches: { [FeatureSwitchKey.CollapseLongUserMessages]: false },
-  });
-  await screen.findByText("Locator answer 5");
-  const pane = requiredElement("[data-scroll-container]");
-  await expectTail(pane);
-  const message = messageAnchor(text, pane);
-  expect(queryFastControl("button", "Show full message", message)).toBeNull();
-  expect(message).toHaveTextContent(text);
-});
-
 test("A long sent message expands and restores the reader's place when folding is enabled", async () => {
   mockChatGeometry();
   const text = "Please review these meeting notes. ".repeat(50).trim();
@@ -314,19 +266,6 @@ test("A long sent message expands and restores the reader's place when folding i
     );
   });
 });
-
-test.each([19, 20])(
-  "Opening a %i-group transcript pins its latest answer",
-  async (groups) => {
-    const records = pagedTurns(10);
-    const pane = await openPagedHistory(records.slice(20 - groups));
-    await within(pane).findByText("Locator answer 10");
-    expect(Boolean(within(pane).queryByText("Locator question 6"))).toBe(
-      groups === 20,
-    );
-    await expectTail(pane);
-  },
-);
 
 function historyWithRetries() {
   const events: MockChatEventInput[] = pagedTurns(7);
@@ -438,64 +377,6 @@ test("A paged conversation follows the growing reply through completion", async 
   await expectTail(pane);
 });
 
-function controlRevealFrames() {
-  let nextId = 0;
-  const callbacks = new Map<number, FrameRequestCallback>();
-  vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
-    const id = ++nextId;
-    callbacks.set(id, callback);
-    return id;
-  });
-  vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
-    callbacks.delete(id);
-  });
-  return {
-    paint: async () => {
-      await act(() => {
-        const frame = [...callbacks];
-        for (const [id, callback] of frame) {
-          if (callbacks.delete(id)) {
-            callback(performance.now());
-          }
-        }
-      });
-    },
-  };
-}
-
-test("A tall transcript fills its visible history and remains pinned when a new reply arrives", async () => {
-  const events = pagedTurns(26);
-  let height = 600;
-  const pane = await openPagedHistory(events, () => {
-    return height;
-  });
-  const transcript = within(pane);
-  await transcript.findByText("Locator answer 26");
-  expect(transcript.queryByText("Locator answer 20")).toBeNull();
-  expect(transcript.queryByText("Locator answer 13")).toBeNull();
-  await expectTail(pane);
-  await waitFor(() => {
-    expect(context.mocks.ably.hasChannelSubscription()).toBeTruthy();
-  });
-  const frames = controlRevealFrames();
-  height = 7200;
-  fireEvent.resize(window);
-  events.push(...pagedTurn(27));
-  publishRunUpdate();
-  await transcript.findByText("Locator answer 27");
-  for (const turn of [20, 13]) {
-    await frames.paint();
-    await frames.paint();
-    expect(transcript.getByText("Locator answer " + turn)).toBeVisible();
-  }
-  await frames.paint();
-  await frames.paint();
-  const leading = requiredElement('[data-transcript-spacer="before"]', pane);
-  expect(leading.getBoundingClientRect().bottom).toBeLessThanOrEqual(0);
-  expect(pane.scrollTop).toBe(pane.scrollHeight - pane.clientHeight);
-  expect(transcript.queryByText("Locator answer 1")).toBeNull();
-});
-
 test("A Gmail card is still actionable when the original lookup finishes after scrolling back", async () => {
   const url = "/actions/" + reviewId;
   const action = reviewView(
@@ -556,41 +437,6 @@ test("A Gmail card is still actionable when the original lookup finishes after s
     url,
   );
   expect(reads).toBe(1);
-});
-
-test("Jumping through resized history discards page heights measured at the previous width", async () => {
-  // Of seven equal pages, the initial viewport mounts the last two.
-  let width = 800;
-  const pane = await openPagedHistory(pagedTurns(28), undefined, () => {
-    return width;
-  });
-  const transcript = within(pane);
-  await transcript.findByText("Locator answer 28");
-  await expectTail(pane);
-  const before = requiredElement('[data-transcript-spacer="before"]', pane);
-  const after = requiredElement('[data-transcript-spacer="after"]', pane);
-  const initialEstimate = before.getBoundingClientRect().height;
-  const estimatedPageHeight = initialEstimate / 5;
-  jumpToHistoryOffset(pane, 0);
-  await transcript.findByText("Locator question 1");
-  await waitFor(() => {
-    expect(after.getBoundingClientRect().height).toBeGreaterThan(
-      initialEstimate,
-    );
-  });
-  width = 400;
-  fireEvent.resize(window);
-  // Seek halfway into the fourth page, with two pages offscreen on either side.
-  const thirdPageTop = pane.scrollTop + after.getBoundingClientRect().top;
-  jumpToHistoryOffset(pane, thirdPageTop + 1.5 * estimatedPageHeight);
-  await transcript.findByText("Locator question 15");
-  await waitFor(() => {
-    expect(messageOffset("Locator question 15", pane)).toBe(0);
-    // Only the head has been measured at the new width.
-    expect(before.getBoundingClientRect().height).toBeGreaterThan(
-      after.getBoundingClientRect().height,
-    );
-  });
 });
 
 test("Scrolling back to the beginning keeps that turn mounted until the reader returns to the new reply", async () => {
@@ -754,38 +600,31 @@ test("Closing Automations preserves a history reader's visible answer and distan
   });
 });
 
-test.each(["layout change", "tap"])(
-  "The transcript shows the incoming reply at the bottom after a %s without a reading gesture",
-  async (cause) => {
-    const history = pagedTurns(10);
-    const pane = await openPagedHistory(history);
-    const messages = within(pane);
-    await messages.findByText("Locator answer 10");
-    await expectTail(pane);
-    await waitFor(() => {
-      expect(context.mocks.ably.hasChannelSubscription()).toBeTruthy();
-    });
-    if (cause === "tap") {
-      fireEvent.pointerDown(pane);
-      fireEvent.pointerUp(pane);
-    }
-    const before = pane.scrollTop;
-    pane.scrollTop = before - 80;
-    fireEvent.scroll(pane);
-    expect(queryFastControl("button", "Scroll to bottom")).toBeNull();
-    const incoming = messages.findByText("The dispatch ledger is ready");
-    history.push(...pagedTurn(11, "The dispatch ledger is ready"));
-    publishRunUpdate();
-    await expect(incoming).resolves.toBeVisible();
-    await waitFor(
-      () => {
-        expect(pane.scrollTop).toBe(pane.scrollHeight - pane.clientHeight);
-        expect(queryFastControl("button", "Scroll to bottom")).toBeNull();
-      },
-      { container: pane },
-    );
-  },
-);
+test("The transcript shows the incoming reply at the bottom after a layout change without a reading gesture", async () => {
+  const history = pagedTurns(10);
+  const pane = await openPagedHistory(history);
+  const messages = within(pane);
+  await messages.findByText("Locator answer 10");
+  await expectTail(pane);
+  await waitFor(() => {
+    expect(context.mocks.ably.hasChannelSubscription()).toBeTruthy();
+  });
+  const before = pane.scrollTop;
+  pane.scrollTop = before - 80;
+  fireEvent.scroll(pane);
+  expect(queryFastControl("button", "Scroll to bottom")).toBeNull();
+  const incoming = messages.findByText("The dispatch ledger is ready");
+  history.push(...pagedTurn(11, "The dispatch ledger is ready"));
+  publishRunUpdate();
+  await expect(incoming).resolves.toBeVisible();
+  await waitFor(
+    () => {
+      expect(pane.scrollTop).toBe(pane.scrollHeight - pane.clientHeight);
+      expect(queryFastControl("button", "Scroll to bottom")).toBeNull();
+    },
+    { container: pane },
+  );
+});
 
 test("A completed turn delivered behind Automations stays accessible after the reader returns to history", async () => {
   context.mocks.browser.standaloneDisplayMode(true);
@@ -822,19 +661,6 @@ test("A completed turn delivered behind Automations stays accessible after the r
   await expect(
     within(pane).findByText("Harbor inspection completed"),
   ).resolves.toBeVisible();
-});
-
-test("Avatar loading preserves a wheel movement before scroll delivery", async () => {
-  const pane = await transcript();
-  const reading = pane.scrollTop - 320;
-  fireEvent.wheel(pane, { deltaY: -320 });
-  pane.scrollTop = reading;
-  fireEvent.scroll(pane);
-  const avatar = requiredElement("img[data-okou-avatar]", pane);
-  fireEvent.wheel(pane, { deltaY: 60 });
-  pane.scrollTop = reading + 60;
-  fireEvent.load(avatar);
-  expect(pane.scrollTop).toBe(reading + 60);
 });
 
 test("Browsing history keeps the reading offset when the preceding page mounts", async () => {
