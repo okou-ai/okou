@@ -294,7 +294,11 @@ internal fun AssistantRecoveryPanel(
                         onClick = { composer.recover(target, data.selection.failureId) },
                         enabled = recoveryEnabled,
                         treatment = OkouActionTreatment.Outline,
-                        layoutLabels = listOf(retryLabel, workingLabel),
+                        // Only siblings need stable widths when the working label changes.
+                        layoutLabels =
+                            if (data.classification.canChangeModel || resetButtonVisible)
+                                listOf(retryLabel, workingLabel)
+                            else emptyList(),
                         pending = preparing,
                     )
                 }

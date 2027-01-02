@@ -175,6 +175,7 @@ fun ConversationActionNote(
     announced: Boolean = error,
     tone: ConversationNoteTone =
         if (error) ConversationNoteTone.Error else ConversationNoteTone.Muted,
+    style: TextStyle = ChatCardDefaults.detailStyle(),
 ) {
     val okou = LocalOkouColors.current
     Text(
@@ -185,7 +186,7 @@ fun ConversationActionNote(
                     if (announced) Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                     else Modifier,
                 ),
-        style = ChatCardDefaults.detailStyle(),
+        style = style,
         color =
             when (tone) {
                 ConversationNoteTone.Muted -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -197,12 +198,16 @@ fun ConversationActionNote(
 }
 
 @Composable
-fun ConversationActionNote(note: ActionStatusNote) {
+fun ConversationActionNote(
+    note: ActionStatusNote,
+    style: TextStyle = ChatCardDefaults.detailStyle(),
+) {
     ConversationActionNote(
         stringResource(note.labelRes),
         error = note.error,
         announced = true,
         tone = note.tone,
+        style = style,
     )
 }
 

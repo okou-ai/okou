@@ -208,9 +208,13 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
 
             val warning = "Couldn’t finish recovery. Check the original operation before retrying."
             compose.waitForCardText(warning)
-            val notice = text(warning).assert(politeLiveRegion).displayedBounds()
-            val action = node(retry).displayedBounds()
-            assertTrue(notice.right <= action.left)
+            val notice = text(warning).assert(politeLiveRegion)
+            val action = node(retry)
+            assertTrue(notice.displayedBounds().right <= action.displayedBounds().left)
+            for (element in listOf(notice, action)) {
+                val semantics = element.fetchSemanticsNode()
+                assertEquals(semantics.size.height.toFloat(), semantics.boundsInRoot.height, 1f)
+            }
             assertEquals(frame, card.bounds())
             assertTrue(harness.remote.inputs.isEmpty())
         }

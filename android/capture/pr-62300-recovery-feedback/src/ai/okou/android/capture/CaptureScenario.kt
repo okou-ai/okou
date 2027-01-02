@@ -200,7 +200,6 @@ class CaptureScenario {
                     "Continue",
                     onClick = { failed = true },
                     treatment = OkouActionTreatment.Outline,
-                    layoutLabels = listOf("Continue", stringResource(AppR.string.recovery_working)),
                 )
             }
         }

@@ -316,7 +316,8 @@ Use one row for a single action, two for a model switch plus retry or billing
 information, and three for usage limits or legacy errors that may offer reset.
 On Android place account details above the bottom actions when they fit.
 Show a new recovery notice before the actions, even after scrolling. In a
-single row at standard text sizes, place it beside the retry button.
+single row at standard text sizes, place the error in Footnote beside
+the retry button. Size that button to its visible label.
 When space runs out, put account details after the actions and scroll the
 recovery area without moving the reason or the next message.
 Preserve the separate confirmation before using a reset credit.

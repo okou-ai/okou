@@ -1454,10 +1454,15 @@ private fun RecoveryArea(
     actions: (@Composable () -> Unit)?,
 ) {
     val scroll = key(notice) { rememberScrollState() }
-    val inline = singleRow && notice != null && ChatCardDefaults.detailLines() == 1
+    val inline = singleRow && notice?.error == true && ChatCardDefaults.detailLines() == 1
     Layout(
         content = {
-            Column { if (notice != null) ConversationActionNote(notice) }
+            Column {
+                if (notice != null) {
+                    if (inline) ConversationActionNote(notice, MaterialTheme.typography.bodySmall)
+                    else ConversationActionNote(notice)
+                }
+            }
             Column { information?.invoke() }
             Column { actions?.invoke() }
         },
@@ -1465,10 +1470,13 @@ private fun RecoveryArea(
     ) { children, constraints ->
         val loose = constraints.copy(minHeight = 0)
         val info = children[1].measure(loose)
+        val controls = children[2]
         val buttons =
-            children[2].measure(
-                if (inline) loose.copy(minWidth = 0, maxWidth = loose.maxWidth * 2 / 5) else loose,
-            )
+            if (inline) {
+                val width =
+                    minOf(controls.maxIntrinsicWidth(constraints.minHeight), loose.maxWidth / 2)
+                controls.measure(loose.copy(minWidth = width, maxWidth = width))
+            } else controls.measure(loose)
         if (inline && buttons.height > 0) {
             val width = (loose.maxWidth - buttons.width - OkouSpace.md.roundToPx()).coerceAtLeast(0)
             val status = children[0].measure(loose.copy(minWidth = width, maxWidth = width))
