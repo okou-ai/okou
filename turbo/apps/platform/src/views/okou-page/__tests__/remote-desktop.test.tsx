@@ -6482,7 +6482,11 @@ test.each([
     expect(location.pathname).toBe("/");
     expect(
       Object.fromEntries(new URLSearchParams(location.search)),
-    ).toMatchObject(expectedParams(deviceId, shellId));
+    ).toMatchObject({
+      ...expectedParams(deviceId, shellId),
+      pnl_fullscreen: "1",
+    });
+    await findFastControl("button", "Exit fullscreen", panel);
     await verify(panel, requests, shellId);
   },
 );

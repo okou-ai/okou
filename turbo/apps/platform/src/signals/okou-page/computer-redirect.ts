@@ -14,7 +14,12 @@ function computerRedirectPanel(
   const session = search.get("session") || undefined;
   switch (tool) {
     case "desktop": {
-      return panelParams({ type: "node", deviceId, tool: "desktop" });
+      return panelParams({
+        type: "node",
+        deviceId,
+        tool: "desktop",
+        fullscreen: "1",
+      });
     }
     case "terminal": {
       return panelParams({
@@ -22,6 +27,7 @@ function computerRedirectPanel(
         deviceId,
         tool: "terminal",
         sessionId: uuid().safeParse(session).data,
+        fullscreen: "1",
       });
     }
     case "agent": {
@@ -30,10 +36,11 @@ function computerRedirectPanel(
         deviceId,
         tool: "agent",
         agentSession: session,
+        fullscreen: "1",
       });
     }
     default: {
-      return panelParams({ type: "node", deviceId });
+      return panelParams({ type: "node", deviceId, fullscreen: "1" });
     }
   }
 }
