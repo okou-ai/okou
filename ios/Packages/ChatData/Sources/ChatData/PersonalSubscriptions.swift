@@ -70,18 +70,17 @@ public struct PersonalSubscription: Decodable, Identifiable, Sendable {
     public let kind: UsageWindowKind
     public let window: Window
   }
-  public var usageWindows: [UsageWindow] {
+  private var usageWindows: [UsageWindow] {
     let weekly = subscriptionUsage?.weekly
     var windows: [UsageWindow] = []
     if let fiveHour = subscriptionUsage?.fiveHour {
-      let exhausted = weekly?.remaining.map { $0 <= 0 } == true
       windows.append(
         UsageWindow(
           id: "fiveHour",
           kind: .fiveHour,
           window: Window(
-            usedPercent: exhausted ? 100 : fiveHour.usedPercent,
-            remainingPercent: exhausted ? 0 : fiveHour.remainingPercent,
+            usedPercent: fiveHour.usedPercent,
+            remainingPercent: fiveHour.remainingPercent,
             resetAt: fiveHour.resetAt ?? weekly?.resetAt, windowSeconds: fiveHour.windowSeconds)))
     }
     if let weekly { windows.append(UsageWindow(id: "week", kind: .weekly, window: weekly)) }
@@ -90,12 +89,11 @@ public struct PersonalSubscription: Decodable, Identifiable, Sendable {
     }
     return windows
   }
-  public var modelUsageWindows: [UsageWindow] {
+  private var modelUsageWindows: [UsageWindow] {
     guard let rawWindows = subscriptionUsage?.modelWindows, !rawWindows.isEmpty else {
       return []
     }
     let weekly = subscriptionUsage?.weekly
-    let exhausted = weekly?.remaining.map { $0 <= 0 } == true
     var seenKeys: Set<String> = []
     var windows: [UsageWindow] = []
     for model in rawWindows {
@@ -103,8 +101,8 @@ public struct PersonalSubscription: Decodable, Identifiable, Sendable {
       let label = model.label.trimmingCharacters(in: .whitespacesAndNewlines)
       guard !key.isEmpty, !label.isEmpty, seenKeys.insert(key).inserted else { continue }
       let window = Window(
-        usedPercent: exhausted ? 100 : model.usedPercent,
-        remainingPercent: exhausted ? 0 : model.remainingPercent,
+        usedPercent: model.usedPercent,
+        remainingPercent: model.remainingPercent,
         resetAt: model.resetAt ?? weekly?.resetAt,
         windowSeconds: model.windowSeconds)
       guard window.remaining != nil || window.resetAt != nil else { continue }
@@ -112,14 +110,28 @@ public struct PersonalSubscription: Decodable, Identifiable, Sendable {
     }
     return windows
   }
-  public var displayUsageWindows: [UsageWindow] { usageWindows + modelUsageWindows }
+  public var observedWindows: [UsageWindow] { usageWindows + modelUsageWindows }
   public var observedAt: Date? {
     subscriptionUsageCachedAt ?? subscriptionUsageBeforeReset?.observedAt
   }
 
   /// Re-evaluate a confirmed snapshot at the reset boundary, even before the next refresh.
   public func currentUsageWindows(at date: Date) -> [UsageWindow] {
-    displayUsageWindows.filter { $0.window.resetAt.map { $0 > date } ?? true }
+    let live = observedWindows.filter { $0.window.resetAt.map { $0 > date } ?? true }
+    guard live.contains(where: { $0.kind == .weekly && $0.window.remaining == 0 }) else {
+      return live
+    }
+    return live.map { usage in
+      switch usage.kind {
+      case .weekly, .monthly: return usage
+      case .fiveHour, .model:
+        return UsageWindow(
+          id: usage.id, kind: usage.kind,
+          window: Window(
+            usedPercent: 100, remainingPercent: 0, resetAt: usage.window.resetAt,
+            windowSeconds: usage.window.windowSeconds))
+      }
+    }
   }
   public var limitingUsage: UsageWindow? {
     usageWindows.reduce(nil) { current, candidate in

@@ -128,8 +128,9 @@ sign-in.
 - **Grok** uses the same selectable device code and browser handoff as
   ChatGPT. Keep the code available on return while approval is pending.
   Dismissing sign-in cancels the session. Clear the code on completion,
-  cancellation, failure, expiry or workspace change. On denial or expiry,
-  offer `Try again` on Android or `Start again` on iOS.
+  cancellation, failure, expiry or workspace change. On Android, offer
+  `Try again` on denial or expiry. On iOS, offer `Start again` on failure
+  or expiry.
 - **Claude** asks for an authorization code. Android also accepts a final
   redirect URL for Google AI. On Android retain and focus rejected input with
   supporting error text, offer `Restart sign-in` for Claude and show browser
@@ -228,10 +229,11 @@ Replace both chart and breakdown with
 - Check restricted and reconnectable choices, effort restoration and Fast cost
   labels.
 - Check independent defaults and drafts, dismissal and failed save recovery.
-- Verify account selection, identity changes, limits, reconnect and disconnect.
+- Verify account selection, identity changes, reconnect and disconnect with
+  new connections enabled and disabled.
 - Check accessible feedback for expired and rejected codes. Verify that a
   regional restriction shows the reason even before a code is issued.
-- Distinguish missing, depleted and reset allowances and confirm a single reset
-  cost.
+- Distinguish missing, stale and depleted weekly or monthly allowances.
+  Confirm the single reset cost for eligible accounts.
 - Verify filters, keyboard chart navigation, RTL, large type and removal of
   access.

@@ -212,7 +212,7 @@ private struct PersonalSubscriptionsContent: View {
     if meters.isEmpty {
       VStack(alignment: .leading, spacing: OkouSpace.two) {
         if windows.isEmpty
-          && (account.subscriptionUsageBeforeReset != nil || !account.displayUsageWindows.isEmpty)
+          && (account.subscriptionUsageBeforeReset != nil || !account.observedWindows.isEmpty)
         {
           Text("Usage out of date").foregroundStyle(OkouColor.mutedForeground)
         } else {

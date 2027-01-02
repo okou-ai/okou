@@ -206,7 +206,7 @@ final class PersonalSubscriptionTests: XCTestCase {
     XCTAssertEqual(store.accounts.first?.isActive, true)
   }
 
-  func testLeavingTheWorkspaceCancelsALateDeviceSessionWithoutRestoringTheCode() async throws {
+  func testLeavingTheWorkspaceCancelsALateDeviceSessionWithoutRestoringTheCode() async {
     let path = Self.sessions
     let started = expectation(description: "The sign-in request reached the provider")
     let cancelled = expectation(description: "The late sign-in was cancelled")
@@ -235,7 +235,8 @@ final class PersonalSubscriptionTests: XCTestCase {
     let models = ChatModelStore(client: http.client, didFail: { XCTFail("\($0)") })
     await models.load()
     let store = models.subscriptions
-    _ = try await store.readAccounts(force: true)
+    await store.refresh(force: true)
+    XCTAssertFalse(store.accounts.isEmpty)
     store.start(type: .grok)
     await fulfillment(of: [started], timeout: 3)
     models.close()

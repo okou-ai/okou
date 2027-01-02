@@ -125,6 +125,29 @@ final class AccountEntitlementTests: XCTestCase {
     }
   }
 
+  func testOnlyALiveWeeklyLimitCapsOtherWindowsDuringRefresh() async throws {
+    let api = ChatHTTPFixture.api { request in
+      try request.require("GET", "/api/me/model-providers")
+      return .init(
+        body: """
+          {"modelProviders":[{"id":"\(fixtureRun)","type":"claude-code-oauth-token",
+            "isActive":true,"needsReconnect":false,"subscriptionUsage":{
+              "fiveHour":{"remainingPercent":80,"resetAt":"2027-01-02T02:00:00Z"},
+              "weekly":{"remainingPercent":0,"resetAt":"2027-01-02T01:00:00Z"},
+              "modelWindows":[{"key":"opus","label":"Opus","remainingPercent":35,
+                "resetAt":"2027-01-03T01:00:00Z"}]}}]}
+          """)
+    }
+    let accounts = try await PersonalSubscriptionService(client: api.client).list()
+    let account = try XCTUnwrap(accounts.first)
+    let reset = try Date("2027-01-02T01:00:00Z", strategy: .iso8601)
+    let limited = account.currentUsageWindows(at: reset.addingTimeInterval(-1))
+    XCTAssertEqual(limited.map(\.window.remaining), [0, 0, 0])
+    let live = account.currentUsageWindows(at: reset)
+    XCTAssertEqual(live.map(\.kind), [.fiveHour, .model("Opus")])
+    XCTAssertEqual(live.map(\.window.remaining), [80, 35])
+  }
+
   func testGrokUsageFollowsTheReportedPeriodAndObservationAcrossReset() async throws {
     let api = ChatHTTPFixture.api { request in
       try request.require("GET", "/api/me/model-providers")
