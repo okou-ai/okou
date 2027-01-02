@@ -98,8 +98,7 @@ internal abstract class DefaultModelSettingsTestFixture {
 }
 
 internal class DefaultModelTokenTest : DefaultModelSettingsTestFixture() {
-    @Test
-    fun removalDuringTokenRenewalWithdrawsTheRejectedChoice() = checkTokenWait(remove = true)
+    @Test fun removalDuringTokenRenewalWithdrawsTheRejectedChoice() = checkTokenWait(remove = true)
 
     @Test fun renewalStillSendsAReconnectableChoice() = checkTokenWait(remove = false)
 
