@@ -180,8 +180,8 @@ private class WorkspaceMentionLocalCatalog(
 internal fun composerMentionSource(chats: List<ConfirmedChat>): ComposerMentionSource =
     ComposerMentionSource(WorkspaceMentionLocalCatalog(chats))
 
-private fun List<ConfirmedChat>.containsVisibleChat(id: String, title: String?) = any {
-    it.hidden != true && it.id == id && it.title == title
+private fun List<ConfirmedChat>.visibleChat(id: String) = firstOrNull {
+    it.id == id && it.hidden != true
 }
 
 internal fun StateFlow<ChatListUiState>.composerMentionDirectory(): ComposerMentionDirectory =
@@ -208,7 +208,7 @@ internal fun StateFlow<ChatListUiState>.composerMentionDirectory(): ComposerMent
 
         override fun containsChat(target: ComposerMentionTarget.Chat): Boolean =
             target.isValidMention() &&
-                value.confirmedThreads.containsVisibleChat(target.threadId, target.titleSnapshot)
+                value.confirmedThreads.visibleChat(target.threadId)?.title == target.titleSnapshot
     }
 
 internal fun ConfirmedProject.skillProject() = SkillProject(id, deviceId, path)
@@ -275,17 +275,19 @@ internal fun composerMentions(
                         }
                         .mapNotNull { match ->
                             val target = ComposerMentionTarget.Artifact(match.id, match.title)
-                            if (target.isValidMention())
-                                ComposerArtifactMention(target, match.sourceChatTitle) {
-                                    val latest = chats.value.confirmedThreads
-                                    service.isCurrentMention(match) &&
-                                        (latest === threads ||
-                                            latest.containsVisibleChat(
-                                                match.sourceThreadId,
-                                                match.sourceChatTitle,
-                                            ))
+                            if (!target.isValidMention()) return@mapNotNull null
+                            val original = ComposerArtifactSource(match.sourceChatTitle)
+                            ComposerArtifactMention(target) {
+                                val latest = chats.value.confirmedThreads
+                                when {
+                                    !service.isCurrentMention(match) -> null
+                                    latest === threads -> original
+                                    else ->
+                                        latest.visibleChat(match.sourceThreadId)?.let {
+                                            ComposerArtifactSource(it.title)
+                                        }
                                 }
-                            else null
+                            }
                         }
                 }
             },

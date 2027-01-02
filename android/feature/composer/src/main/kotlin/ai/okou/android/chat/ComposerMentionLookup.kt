@@ -38,10 +38,12 @@ data class ComposerMentionCatalog(
     val local: ComposerMentionLocalCatalog = ListComposerMentionLocalCatalog(),
 )
 
-data class ComposerArtifactMention(
+// A visible source can be untitled. A missing source withdraws the artifact.
+data class ComposerArtifactSource(val title: String?)
+
+class ComposerArtifactMention(
     val target: ComposerMentionTarget.Artifact,
-    val sourceChat: String?,
-    val current: () -> Boolean,
+    val currentSource: () -> ComposerArtifactSource?,
 )
 
 class ComposerMentionCatalogObservation(
@@ -72,7 +74,7 @@ class ComposerMentions(
 internal class MentionChoices(
     val source: ComposerMentionSource,
     val candidates: List<MentionCandidate>,
-    val accepts: (ComposerMentionTarget) -> Boolean,
+    val accepts: (MentionCandidate) -> Boolean,
 )
 
 // A replacement with identical rows still retires the previous keyboard selection.
@@ -187,12 +189,16 @@ internal fun currentComposerMentionSource(
         val source =
             remember(local, deviceSnapshot, artifactSnapshot, results != null) {
                 val matches =
-                    artifactSnapshot?.result?.getOrNull().orEmpty().filter { it.current() }
+                    artifactSnapshot?.result?.getOrNull().orEmpty().mapNotNull { match ->
+                        val sourceChat = match.currentSource() ?: return@mapNotNull null
+                        match.target to sourceChat.title
+                    }
                 ComposerMentionSource(
                     local = local,
                     computers = deviceSnapshot?.result?.getOrNull().orEmpty(),
-                    artifacts = matches.map { it.target },
-                    sourceChats = matches.associate { it.target.artifactId to it.sourceChat },
+                    artifacts = matches.map { it.first },
+                    sourceChats =
+                        matches.associate { (artifact, title) -> artifact.artifactId to title },
                     loading =
                         (devices != null && deviceSnapshot == null) ||
                             (results != null && artifactSnapshot == null),
@@ -204,7 +210,8 @@ internal fun currentComposerMentionSource(
         val ranked = remember(source, needle) { source.rankedCandidates(needle, chats) }
         val candidates =
             if (workspace.candidates.isEmpty()) ranked else ranked + workspace.candidates
-        MentionChoices(source.copy(workspace = workspace), candidates) { item ->
+        MentionChoices(source.copy(workspace = workspace), candidates) { candidate ->
+            val item = candidate.target
             resumed &&
                 inputs.authorized() &&
                 candidates.any { it.target === item } &&
@@ -217,10 +224,11 @@ internal fun currentComposerMentionSource(
                     is ComposerMentionTarget.Artifact ->
                         results?.value === artifactSnapshot &&
                             artifactSnapshot?.result?.getOrNull()?.any {
-                                it.target == item && it.current()
+                                it.target == item &&
+                                    it.currentSource() ==
+                                        ComposerArtifactSource(candidate.sourceChat)
                             } == true
                     is ComposerMentionTarget.Chat -> inputs.directory.containsChat(item)
-                    else -> false
                 }
         }
     }

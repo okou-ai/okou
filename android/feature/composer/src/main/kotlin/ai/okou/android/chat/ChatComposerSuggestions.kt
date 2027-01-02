@@ -514,7 +514,7 @@ private fun handleSuggestionKeyEvent(
             Key.Enter,
             Key.NumPadEnter -> {
                 val item = mentionCandidates.getOrNull(index) ?: return false
-                if (mentionChoices.accepts(item.target)) onChooseMention(item.target, mentionToken)
+                if (mentionChoices.accepts(item)) onChooseMention(item.target, mentionToken)
             }
             Key.DirectionDown,
             Key.DirectionUp -> {
@@ -592,7 +592,7 @@ private fun ComposerSuggestionPopupOverlay(
                         interactive = interactive,
                     ) {
                         if (currentMentions?.accepts(it) == true) {
-                            onChooseMention(it, suggestion.token)
+                            onChooseMention(it.target, suggestion.token)
                         }
                     }
             }

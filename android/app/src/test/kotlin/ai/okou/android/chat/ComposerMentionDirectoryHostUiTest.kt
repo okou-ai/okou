@@ -229,8 +229,17 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
                 assertTrue(runBlocking { api.refreshArtifactDirectory() })
                 val summary = "${files.summary.title}, Artifact · Source"
                 waitDesc(summary)
+                val beforeRename = desc(summary).clickAction()
+                onIdle {
+                    chats.value =
+                        ChatListUiState(confirmedThreads = listOf(source.copy(title = "Renamed")))
+                    assertTrue(beforeRename())
+                }
+                val renamed = "${files.summary.title}, Artifact · Renamed"
+                waitGone(hasContentDescription(summary))
+                waitDesc(renamed)
                 input.assertIsFocused().assertTextContains("@Product")
-                desc(summary).performClick()
+                desc(renamed).performClick()
                 assertEquals(
                     ComposerMentionTarget.Artifact(files.summary.id, files.summary.title),
                     model.uiState.value.mentions(target).single().target,
@@ -256,7 +265,12 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
                 val input = tag("message_input")
                 input.performClick().performTextInput("@Product")
                 waitExists(hasText("No references available"))
+                chats.value =
+                    ChatListUiState(confirmedThreads = listOf(source.copy(title = null), local))
+                val untitled = "${files.summary.title}, Artifact"
+                waitDesc(untitled)
                 chats.value = visible
+                waitGone(hasContentDescription(untitled))
                 val summary = "${files.summary.title}, Artifact · Source"
                 val site = "${files.site.title}, Artifact · Source"
                 waitDesc(summary)

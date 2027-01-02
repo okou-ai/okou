@@ -113,11 +113,12 @@ internal fun ComposerMentionPickerContent(
             picker.position,
             null,
             focusableRows = true,
-            select = { item ->
+            select = { candidate ->
                 val queryReady =
                     picker.committedQuery.trim() == query &&
-                        (item !is ComposerMentionTarget.WorkspaceFile || !picker.hasPendingInput)
-                if (queryReady && choices.accepts(item)) select(item)
+                        (candidate.target !is ComposerMentionTarget.WorkspaceFile ||
+                            !picker.hasPendingInput)
+                if (queryReady && choices.accepts(candidate)) select(candidate.target)
             },
         )
     }
@@ -131,7 +132,7 @@ fun ComposerMentionRows(
     highlighted: ComposerMentionTarget?,
     focusableRows: Boolean,
     interactive: Boolean = true,
-    select: (ComposerMentionTarget) -> Unit,
+    select: (MentionCandidate) -> Unit,
 ) {
     val status =
         when {
@@ -177,7 +178,7 @@ private fun MentionRow(
     highlighted: Boolean,
     focusable: Boolean,
     interactive: Boolean,
-    select: (ComposerMentionTarget) -> Unit,
+    select: (MentionCandidate) -> Unit,
 ) {
     val target = candidate.target
     val path = target is ComposerMentionTarget.WorkspaceFile
@@ -230,7 +231,7 @@ private fun MentionRow(
                         indication = settingsRowRipple,
                         role = Role.Button,
                     ) {
-                        select(target)
+                        select(candidate)
                     }
                 } else Modifier,
             )
