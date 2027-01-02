@@ -4,10 +4,14 @@ public enum PersonalSubscriptionType: String, CaseIterable, Sendable, Identifiab
   case codex = "codex-oauth-token"
   case claude = "claude-code-oauth-token"
   case antigravity = "antigravity"
+  case grok
   public var id: String { rawValue }
   public var supportsDeviceAuth: Bool { self != .antigravity }
-  public static var deviceAuthCases: [PersonalSubscriptionType] {
-    allCases.filter(\.supportsDeviceAuth)
+  public static func connectionOptions(for features: SidebarFeatureSwitches) -> [Self] {
+    guard features.canLinkSubscriptions else { return [] }
+    return allCases.filter {
+      $0.supportsDeviceAuth && ($0 != .grok || features.isEnabled("_grokSubscription"))
+    }
   }
 }
 
@@ -16,11 +20,13 @@ public struct PersonalSubscription: Decodable, Identifiable, Sendable {
   public let type: String
   public let isActive: Bool?
   public let accountEmail: String?
+  public let accountLabel: String?
   public let workspaceName: String?
   public let planType: String?
   public let needsReconnect: Bool
   public let lastRefreshErrorCode: String?
   public let subscriptionUsage: Usage?
+  public let subscriptionUsageBeforeReset: Usage?
   public let subscriptionUsageCachedAt: Date?
   public let subscriptionResetPeriod: String?
   public let subscriptionNextResetAt: Date?
@@ -31,7 +37,9 @@ public struct PersonalSubscription: Decodable, Identifiable, Sendable {
   public struct Usage: Decodable, Sendable {
     public let fiveHour: Window?
     public let weekly: Window?
+    public let monthly: Window?
     public let modelWindows: [ModelWindow]?
+    public let observedAt: Date?
   }
   public struct Window: Decodable, Sendable {
     public let usedPercent: Double?
@@ -54,6 +62,7 @@ public struct PersonalSubscription: Decodable, Identifiable, Sendable {
   public enum UsageWindowKind: Equatable, Sendable {
     case fiveHour
     case weekly
+    case monthly
     case model(String)
   }
   public struct UsageWindow: Identifiable, Sendable {
@@ -76,6 +85,9 @@ public struct PersonalSubscription: Decodable, Identifiable, Sendable {
             resetAt: fiveHour.resetAt ?? weekly?.resetAt, windowSeconds: fiveHour.windowSeconds)))
     }
     if let weekly { windows.append(UsageWindow(id: "week", kind: .weekly, window: weekly)) }
+    if let monthly = subscriptionUsage?.monthly {
+      windows.append(UsageWindow(id: "month", kind: .monthly, window: monthly))
+    }
     return windows
   }
   public var modelUsageWindows: [UsageWindow] {
@@ -101,6 +113,14 @@ public struct PersonalSubscription: Decodable, Identifiable, Sendable {
     return windows
   }
   public var displayUsageWindows: [UsageWindow] { usageWindows + modelUsageWindows }
+  public var observedAt: Date? {
+    subscriptionUsageCachedAt ?? subscriptionUsageBeforeReset?.observedAt
+  }
+
+  /// Re-evaluate a confirmed snapshot at the reset boundary, even before the next refresh.
+  public func currentUsageWindows(at date: Date) -> [UsageWindow] {
+    displayUsageWindows.filter { $0.window.resetAt.map { $0 > date } ?? true }
+  }
   public var limitingUsage: UsageWindow? {
     usageWindows.reduce(nil) { current, candidate in
       guard let remaining = candidate.window.remaining else { return current ?? candidate }
@@ -122,19 +142,20 @@ public struct SubscriptionAuthSession: Decodable, Sendable {
 public struct SubscriptionAuthCompletion: Decodable, Sendable {
   public let status: String
   public let errorMessage: String?
+  public let interval: Int?
 }
 
 public struct PersonalSubscriptionService: Sendable {
   private let client: APIClient
   public init(client: APIClient) { self.client = client }
   public func list() async throws -> [PersonalSubscription] {
-    struct Response: Decodable, Sendable { let subscriptions: [PersonalSubscription] }
-    let response: Response = try await client.request("/api/me/3rd-party-subscriptions")
-    return response.subscriptions
+    struct Response: Decodable, Sendable { let modelProviders: [PersonalSubscription] }
+    let response: Response = try await client.request("/api/me/model-providers")
+    return response.modelProviders
   }
   public func activate(id: String) async throws {
     try await client.data(
-      "/api/me/model-provider-accounts/\(id)/activate", method: "POST", body: Data("{}".utf8))
+      "/api/me/model-provider-accounts/\(id)/active", method: "PUT", body: Data("{}".utf8))
   }
   public func disconnect(id: String) async throws {
     try await client.data("/api/me/model-provider-accounts/\(id)", method: "DELETE")
@@ -156,6 +177,9 @@ public struct PersonalSubscriptionService: Sendable {
     case .codex:
       return try await client.request(
         "/api/model-providers/codex/device-auth/sessions", method: "POST", body: data)
+    case .grok:
+      return try await client.request(
+        "/api/model-providers/grok/device-auth/sessions", method: "POST", body: data)
     case .claude:
       return try await client.request(
         "/api/model-providers/claude-code/device-auth/sessions", method: "POST", body: data)
@@ -167,12 +191,15 @@ public struct PersonalSubscriptionService: Sendable {
     async throws -> SubscriptionAuthCompletion
   {
     var body = ["sessionToken": token]
-    body["authorizationCode"] = code
+    if type == .claude { body["authorizationCode"] = code }
     let data = try JSONEncoder().encode(body)
     switch type {
     case .codex:
       return try await client.request(
         "/api/model-providers/codex/device-auth/sessions/complete", method: "POST", body: data)
+    case .grok:
+      return try await client.request(
+        "/api/model-providers/grok/device-auth/sessions/complete", method: "POST", body: data)
     case .claude:
       return try await client.request(
         "/api/model-providers/claude-code/device-auth/sessions/complete",
@@ -187,6 +214,9 @@ public struct PersonalSubscriptionService: Sendable {
     case .codex:
       try await client.data(
         "/api/model-providers/codex/device-auth/sessions/cancel", method: "POST", body: body)
+    case .grok:
+      try await client.data(
+        "/api/model-providers/grok/device-auth/sessions/cancel", method: "POST", body: body)
     case .claude:
       try await client.data(
         "/api/model-providers/claude-code/device-auth/sessions/cancel", method: "POST", body: body)

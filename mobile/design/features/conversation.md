@@ -291,6 +291,12 @@ without replacing the draft.
 | Claude or Google verification | Explain provider verification. For Google open Antigravity with the same account. Avoid automatic retry. |
 | Other failures including internal sign-in errors | `This run couldn’t finish` and `Send “continue” here to ask Okou to pick up where it left off.` Omit recovery buttons. |
 
+On iOS the failure event has no subscription account ID. Label the current
+account as `Active subscription` for the next attempt. In recovery, use
+`Manage subscriptions` to let the user choose the account to reconnect or
+switch. For Grok show known future renewal times and offer model switching
+without a paid reset.
+
 Use the [conversation resource card](conversation-cards.md#conversation-resource-cards)
 surface and header geometry (aligning the muted `16dp` glyph to the title’s
 first line on Android) with a

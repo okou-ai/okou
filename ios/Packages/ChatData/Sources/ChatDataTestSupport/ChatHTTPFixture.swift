@@ -396,6 +396,7 @@ public func userModelsResponse(
     case "claude-code-oauth-token": provider = "claude"
     case "codex-oauth-token": provider = "codex"
     case "antigravity": provider = "antigravity"
+    case "grok": provider = "grok"
     default: provider = "built-in"
     }
     let availability =

@@ -36,6 +36,7 @@ final class PersonalSubscriptionStore {
   static let idleMutation = Computed { _ in Mutation.idle }
   let resources: PersonalSubscriptionResources
   let authorization: PersonalSubscriptionAuthorization
+  let connectionOptions: Computed<[PersonalSubscriptionType]>
   var stateStore: CCState.Store { resources.store }
   private let service: PersonalSubscriptionService
   private let didFail: @MainActor (Error) -> Void
@@ -52,7 +53,8 @@ final class PersonalSubscriptionStore {
   private var closed = false
 
   init(
-    client: APIClient, stateStore: CCState.Store = CCState.Store(),
+    client: APIClient, stateStore: CCState.Store,
+    features: Computed<WorkspaceFeatureSwitches.Confirmed>,
     authNow: @escaping @Sendable () -> Date = { Date() },
     authSleep: @escaping @Sendable (Duration) async throws -> Void = {
       try await Task.sleep(for: $0)
@@ -60,6 +62,10 @@ final class PersonalSubscriptionStore {
     didFail: @escaping @MainActor (Error) -> Void
   ) {
     service = PersonalSubscriptionService(client: client)
+    connectionOptions = Computed { get in
+      guard let switches = try get(features).switches else { return [] }
+      return PersonalSubscriptionType.connectionOptions(for: switches)
+    }
     resources = PersonalSubscriptionResources(
       store: stateStore, service: service, now: authNow, didFail: didFail)
     authorization = PersonalSubscriptionAuthorization(

@@ -103,7 +103,7 @@ final class PersonalSubscriptionAuthorization {
     self?.begin(type: target.type, accountID: target.accountID)
   }
   private lazy var retryCommand = Command<Void, Void> { [weak self] _ in self?.retryFlow() }
-  private lazy var cancelCommand = Command<Void, Void> { [weak self] _ in _ = self?.cancelFlow() }
+  private lazy var cancelCommand = Command<Void, Void> { [weak self] _ in _ = self?.endFlow(.idle) }
   private lazy var submitCommand: Command<Task<Void, Error>, Void> =
     asyncCommand { [weak self] _, _ in
       await self?.submitCode()
@@ -124,7 +124,7 @@ final class PersonalSubscriptionAuthorization {
   }
   private func begin(type: PersonalSubscriptionType, accountID: String? = nil) {
     guard !closed, type.supportsDeviceAuth else { return }
-    cancelFlow()
+    endFlow(.idle)
     authType = type
     authAccountID = accountID
     phase = .starting
@@ -145,34 +145,38 @@ final class PersonalSubscriptionAuthorization {
         session = result
         browserURL = result.browserUrl
         verificationCode = result.verificationCode
-        expiresAt = authNow().addingTimeInterval(TimeInterval(result.expiresIn))
+        let expiry = authNow().addingTimeInterval(TimeInterval(result.expiresIn))
+        expiresAt = expiry
         phase = .pending
+        var delay = result.interval ?? result.expiresIn
         while !closed, authRevision == request {
-          let delay = type == .codex ? max(1, result.interval ?? 1) : 1
-          try await authSleep(.seconds(delay))
+          try await authSleep(.seconds(min(Double(delay), expiry.timeIntervalSince(authNow()))))
           guard authRevision == request, !closed else { return }
-          if let expiresAt, authNow() >= expiresAt {
-            await expire(type: type, token: result.sessionToken, request: request)
+          if authNow() >= expiry {
+            endFlow(.expired)
             return
           }
-          if type == .codex {
-            let result = try await service.complete(type: type, token: result.sessionToken)
-            guard authRevision == request, !closed else { return }
-            if result.status == "complete" {
-              await complete(request: request)
-              return
-            }
-            guard result.status == "pending" else { throw APIClientError.invalidResponse }
-            authError = result.errorMessage
+          guard result.verificationCode != nil else { continue }
+          let approval = try await service.complete(type: type, token: result.sessionToken)
+          guard authRevision == request, !closed else { return }
+          if approval.status == "complete" {
+            await complete(request: request)
+            return
           }
+          guard approval.status == "pending" else { throw APIClientError.invalidResponse }
+          delay = approval.interval ?? delay
+          authError = approval.errorMessage
         }
       } catch is CancellationError {
       } catch {
         guard authRevision == request, !closed else { return }
+        if (error as? APIClientError)?.serverCode == "GROK_SIGN_IN_EXPIRED" {
+          clearSecrets()
+          phase = .expired
+          return
+        }
+        endFlow(.failed)
         authError = ChatRequestFailure.message(for: error)
-        phase = .failed
-        if let session { await cancelRemote(type: type, token: session.sessionToken) }
-        clearSecrets()
         didFail(error)
       }
     }
@@ -187,7 +191,7 @@ final class PersonalSubscriptionAuthorization {
     else { return }
     let request = authRevision
     guard expiresAt.map({ authNow() < $0 }) == true else {
-      await expire(type: .claude, token: session.sessionToken, request: request)
+      endFlow(.expired)
       return
     }
     phase = .completing
@@ -216,15 +220,9 @@ final class PersonalSubscriptionAuthorization {
     clearSecrets()
     await didComplete?()
   }
-  private func expire(type: PersonalSubscriptionType, token: String, request: UUID) async {
-    guard authRevision == request, !closed else { return }
-    authRevision = UUID()
-    phase = .expired
-    clearSecrets()
-    await cancelRemote(type: type, token: token)
-  }
+  /// Retry keeps the target. The old session's cancellation must outlive its polling task.
   @discardableResult
-  private func cancelFlow() -> Task<Void, Never>? {
+  private func endFlow(_ finalPhase: Phase) -> Task<Void, Never>? {
     let oldSession = session
     let oldType = authType
     let previous = authRevision
@@ -233,9 +231,11 @@ final class PersonalSubscriptionAuthorization {
     if let flowTask { finishingFlows[previous] = flowTask }
     if phase != .starting { flowTask?.cancel() }
     flowTask = nil
-    phase = .idle
-    authType = nil
-    authAccountID = nil
+    phase = finalPhase
+    if finalPhase == .idle {
+      authType = nil
+      authAccountID = nil
+    }
     authError = nil
     clearSecrets()
     if let oldSession, let oldType {
@@ -262,10 +262,8 @@ final class PersonalSubscriptionAuthorization {
     } catch let error as APIClientError where error.statusCode == 404 {
       // The remote authorization is already absent.
     } catch {
-      if !closed {
-        self.authError = ChatRequestFailure.message(for: error)
-        didFail(error)
-      }
+      // Cleanup can finish after another sign-in starts. It owns no presentation state.
+      if !closed { didFail(error) }
     }
   }
   @discardableResult
@@ -276,7 +274,7 @@ final class PersonalSubscriptionAuthorization {
     let remote = Array(remoteCancellations.values)
     finishingFlows.removeAll()
     remoteCancellations.removeAll()
-    let cancellation = cancelFlow()
+    let cancellation = endFlow(.idle)
     return Task {
       for task in pending { await task.value }
       for task in remote { await task.value }
