@@ -127,6 +127,7 @@ internal fun ViewModelStore.workspaceEntries(
             searchRecents,
             authorized,
             onFailure,
+            matchesArtifact = owner.artifacts::matchesSearch,
             onCatalogDenied = chatArtifacts::evictDeniedCatalogs,
         )
     }

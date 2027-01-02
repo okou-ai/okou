@@ -36,6 +36,7 @@ import androidx.lifecycle.viewModelScope
 import java.io.IOException
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -267,6 +268,7 @@ internal constructor(
     private val recents: SearchRecentChatsStore?,
     private val authorized: () -> Boolean,
     private val onFailure: (Exception) -> Unit,
+    private val matchesArtifact: (id: String, keyword: String) -> Boolean,
     private val onCatalogDenied: (() -> Unit)? = null,
 ) : ViewModel(), ArtifactCatalogSearch {
     private val mutable = MutableStateFlow(WorkspaceSearchResults())
@@ -276,6 +278,8 @@ internal constructor(
             .catch { error -> if (error !is IOException) throw error }
             .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     private val searches = mutableMapOf<WorkspaceSearchType, Job>()
+    // An individual withdrawal can reach Search before the directory is replaced.
+    private val withdrawnArtifacts = mutableSetOf<String>()
     private val visibleType = MutableStateFlow<WorkspaceSearchType?>(null)
 
     internal fun opened(chat: ConfirmedChat) {
@@ -301,6 +305,7 @@ internal constructor(
         if (mutable.value.keyword != keyword) {
             searches.values.forEach { it.cancel() }
             searches.clear()
+            withdrawnArtifacts.clear()
             mutable.value = WorkspaceSearchResults(keyword)
         }
         if (!artifactsAvailable) clearArtifacts(SearchRead.Scheduled)
@@ -329,16 +334,14 @@ internal constructor(
     }
 
     fun directoryChanged() {
-        catalogRefreshed(ArtifactQuery(keyword = mutable.value.keyword))
+        // A favorites-only publication may still contain a previously withdrawn match.
+        withdrawnArtifacts.retainAll { matchesArtifact(it, mutable.value.keyword) }
+        refreshArtifacts()
     }
 
     override fun catalogRefreshed(query: ArtifactQuery) {
-        val keyword = mutable.value.keyword
-        if (query != ArtifactQuery(keyword = keyword) || WorkspaceSearchType.Artifacts !in searches)
-            return
         // A directory refresh can span multiple pages. All needs its own first page and cursor.
-        clearArtifacts(SearchRead.Scheduled)
-        if (visibleType.value == WorkspaceSearchType.All) requestArtifacts(keyword, retry = false)
+        if (query == ArtifactQuery(keyword = mutable.value.keyword)) refreshArtifacts()
     }
 
     override fun evictDeniedArtifacts() {
@@ -346,32 +349,53 @@ internal constructor(
     }
 
     override fun artifactsUnavailable(ids: Set<String>) {
+        if (WorkspaceSearchType.Artifacts !in searches) return
+        withdrawnArtifacts += ids
+        refreshArtifacts()
+    }
+
+    private fun refreshArtifacts() {
         val current = mutable.value
         val read = current.artifacts
+        // A new keyword still has its original typing deadline and will read the latest directory.
+        if (read == SearchRead.Scheduled) return
+        searches.remove(WorkspaceSearchType.Artifacts)?.cancel() ?: return
         if (read is SearchRead.Ready) {
-            mutable.value =
-                current.copy(artifacts = read.copy(rows = read.rows.filterNot { it.id in ids }))
+            val retained =
+                read.rows.filter {
+                    it.id !in withdrawnArtifacts && matchesArtifact(it.id, current.keyword)
+                }
+            if (retained.size != read.rows.size) {
+                mutable.value =
+                    current.copy(
+                        artifacts = SearchRead.Ready(retained, refresh = SearchRefresh.Scheduled),
+                        artifactsReadStartedAt = null,
+                    )
+            }
         }
-        if (searches[WorkspaceSearchType.Artifacts]?.isActive == true) {
-            searches.remove(WorkspaceSearchType.Artifacts)?.cancel()
-            if (visibleType.value == WorkspaceSearchType.All)
-                requestArtifacts(current.keyword, retry = false)
-        }
+        requestArtifacts(current.keyword, debounce = false)
     }
 
     private fun clearArtifacts(result: SearchRead<Nothing>) {
         searches.remove(WorkspaceSearchType.Artifacts)?.cancel()
+        withdrawnArtifacts.clear()
         mutable.value = mutable.value.copy(artifacts = result, artifactsReadStartedAt = null)
     }
 
-    private fun requestArtifacts(keyword: String, retry: Boolean) {
+    private fun requestArtifacts(
+        keyword: String,
+        retry: Boolean = false,
+        debounce: Boolean = true,
+    ) {
         request(
             WorkspaceSearchType.Artifacts,
             refresh = retry && mutable.value.artifacts.hasFailure,
+            debounce = debounce,
             inScope = { it == WorkspaceSearchType.All },
             read = {
                 val page = service.searchArtifacts(keyword)
-                SearchRead.Ready(page.hits.distinctBy { it.id }, page.nextCursor)
+                val hits = page.hits.filterNot { it.id in withdrawnArtifacts }.distinctBy { it.id }
+                SearchRead.Ready(hits, page.nextCursor)
             },
         ) { state, read, startedAt ->
             state.copy(
@@ -384,18 +408,23 @@ internal constructor(
     private fun <T> request(
         type: WorkspaceSearchType,
         refresh: Boolean,
+        debounce: Boolean = true,
         inScope: (WorkspaceSearchType) -> Boolean,
         read: suspend () -> SearchRead.Ready<T>,
         publish: (WorkspaceSearchResults, SearchRead<T>, TimeMark?) -> WorkspaceSearchResults,
     ) {
         if (searches[type]?.let { it.isActive || !refresh } == true) return
         mutable.value = publish(mutable.value, SearchRead.Scheduled, null)
-        searches[type] = viewModelScope.launch {
-            delay(SearchDebounceMillis)
-            readSearch(type, inScope, read) { result, startedAt ->
-                mutable.value = publish(mutable.value, result, startedAt)
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                if (debounce) delay(SearchDebounceMillis)
+                readSearch(type, inScope, read) { result, startedAt ->
+                    mutable.value = publish(mutable.value, result, startedAt)
+                }
             }
-        }
+        // An immediate read may synchronously deny access and remove its own job.
+        searches[type] = job
+        job.start()
     }
 
     private suspend fun <T> readSearch(

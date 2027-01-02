@@ -2,6 +2,7 @@ package ai.okou.android.state
 
 import ai.okou.android.*
 import ai.okou.android.artifacts.ArtifactKind
+import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.chat.*
 import ai.okou.android.chat.WorkspaceSearchResults as Results
 import androidx.compose.foundation.layout.*
@@ -70,7 +71,8 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         val removed = SearchArtifactHit("a", "Release notes", ArtifactKind.File)
         val kept = SearchArtifactHit("b", "Release plan", ArtifactKind.File)
         val added = SearchArtifactHit("c", "Release log", ArtifactKind.File)
-        var hits by mutableStateOf(listOf(removed, kept))
+        var page by mutableStateOf(SearchRead.Ready(listOf(removed, kept), "next"))
+        var preview: ArtifactPreviewVisit? = null
         compose.setContent {
             TestSearchScreen(
                 search = search,
@@ -79,22 +81,34 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
                     Results(
                         keyword = "Release",
                         messages = SearchRead.Ready(emptyList()),
-                        artifacts = SearchRead.Ready(hits),
+                        artifacts = page,
                     ),
-                openArtifact = true,
+                onOpenArtifact = { _, visit -> preview = visit },
             )
         }
         text(removed.title).assertIsDisplayed()
+        assertSearchCount("Artifacts", 2, hasMore = true)
         focusSearchWithIme(ime)
         idle { ime.compose("bu") }
-        idle { hits = listOf(kept, added) }
+        idle { page = SearchRead.Ready(listOf(kept), refresh = SearchRefresh.Reading) }
         assertMissingThenDisplayed(text(removed.title), text(kept.title))
+        assertSearchCount("Artifacts", null)
+        desc("View all Artifacts").assertDoesNotExist()
+        idle { page = SearchRead.Ready(listOf(kept, added)) }
+        assertSearchCount("Artifacts", 1)
         text(added.title).assertDoesNotExist()
         idle {
             assertEquals("Releasebu", search.input.text.toString())
             ime.commit("")
         }
         text(added.title).assertIsDisplayed()
+        assertSearchCount("Artifacts", 2)
+
+        idle { ime.compose("bu") }
+        idle { page = SearchRead.Ready(listOf(kept)) }
+        assertSearchCount("Artifacts", 1)
+        text(kept.title).performClick()
+        idle { assertEquals(listOf(kept.id), checkNotNull(preview).entries.map { it.source }) }
     }
 
     @Test
@@ -133,7 +147,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
                 state = readyChats(chats),
                 search = search,
                 remote = Results("Release", SearchRead.Ready(emptyList()), artifactRead),
-                openArtifact = true,
+                onOpenArtifact = { _, _ -> },
             )
         }
         idle { search.position.requestScrollToItem(0, 8) }
@@ -383,7 +397,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         workspacePreparation: SearchRead<Nothing>? = null,
         workflowResults: SearchRead<SearchWorkflowHit>? = null,
         resolveMessageChats: suspend (Set<String>) -> Set<String> = { it },
-        openArtifact: Boolean = false,
+        onOpenArtifact: ((String, ArtifactPreviewVisit?) -> Unit)? = null,
         onOpenWorkflow: ((SearchWorkflowHit) -> Unit)? = null,
     ) {
         val content: @Composable () -> Unit = {
@@ -396,7 +410,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
                 workflowResults = workflowResults,
                 workspacePreparation = workspacePreparation,
                 onOpenWorkflow = onOpenWorkflow,
-                onOpenArtifact = if (openArtifact) ({ _, _ -> }) else null,
+                onOpenArtifact = onOpenArtifact,
             )
         }
         OkouTheme(false) {

@@ -65,6 +65,131 @@ class WorkspaceSearchModelTest {
     }
 
     @Test
+    fun directoryRefreshKeepsThePageAndDoesNotRestartTypingOrMessageSearch() = runTest {
+        val message = messageHit()
+        val photo = SearchArtifactHit("photo", "Launch photo", ArtifactKind.Image)
+        val original = SearchArtifactPage(listOf(photo), "next")
+        var page = CompletableDeferred(original)
+        withModel(messages = { listOf(message) }, artifacts = { page.await() }) { model ->
+            model.update("launch", WorkspaceSearchType.All, artifactsAvailable = true)
+            advanceAndRun(100)
+            model.directoryChanged()
+            expectAfter(199) { assertEquals(SearchRead.Scheduled, model.artifacts) }
+            val ready = SearchRead.Ready(listOf(photo), "next")
+            expectAfter(1) { assertEquals(ready, model.artifacts) }
+
+            // Favorites-only publications use the same callback and leave All unchanged.
+            page = CompletableDeferred()
+            model.directoryChanged()
+            assertEquals(ready.copy(refresh = SearchRefresh.Scheduled), model.artifacts)
+            expectCurrent {
+                assertEquals(ready.copy(refresh = SearchRefresh.Reading), model.artifacts)
+            }
+            assertEquals(SearchRead.Ready(listOf(message)), model.messages)
+            page.complete(original)
+            expectCurrent { assertEquals(ready, model.artifacts) }
+
+            page = CompletableDeferred(SearchArtifactPage(listOf(photo, photo), null))
+            model.catalogRefreshed(ArtifactQuery(ArtifactFilter.Favorites, "launch"))
+            model.catalogRefreshed(ArtifactQuery(keyword = "other"))
+            model.catalogRefreshed(ArtifactQuery(keyword = "launch", chatThreadId = "thread"))
+            expectCurrent { assertEquals(ready, model.artifacts) }
+            model.catalogRefreshed(ArtifactQuery(keyword = "launch"))
+            expectCurrent { assertEquals(ready.copy(nextCursor = null), model.artifacts) }
+            assertNull(model.results.value.artifactsReadStartedAt)
+        }
+    }
+
+    @Test
+    fun directoryWithdrawalFiltersBeforeThePageReadAndWaitsForAllToReturn() = runTest {
+        val removed = SearchArtifactHit("one", "Launch slides", ArtifactKind.Presentation)
+        val kept = SearchArtifactHit("two", "Launch notes", ArtifactKind.File)
+        val added = SearchArtifactHit("three", "Launch video", ArtifactKind.Video)
+        var directory = listOf(removed, kept)
+        var page = CompletableDeferred(SearchArtifactPage(directory, "next"))
+        withModel(
+            artifacts = { page.await() },
+            matchesArtifact = { id, term ->
+                directory.any { it.id == id && it.title.contains(term, true) }
+            },
+        ) { model ->
+            model.update("launch", WorkspaceSearchType.All, artifactsAvailable = true)
+            advanceAndRun(300)
+            model.update("launch", WorkspaceSearchType.Artifacts, artifactsAvailable = true)
+            directory = listOf(kept, added)
+            page = CompletableDeferred(SearchArtifactPage(directory, null))
+            model.directoryChanged()
+            val retained = SearchRead.Ready(listOf(kept), refresh = SearchRefresh.Scheduled)
+            assertEquals(retained, model.artifacts)
+            expectAfter(300) { assertEquals(retained, model.artifacts) }
+            model.update("launch", WorkspaceSearchType.All, artifactsAvailable = true)
+            expectCurrent { assertEquals(SearchRead.Ready(directory), model.artifacts) }
+
+            directory = emptyList()
+            page = CompletableDeferred()
+            model.directoryChanged()
+            assertEquals(retained.copy(rows = emptyList()), model.artifacts)
+            page.complete(SearchArtifactPage(emptyList(), null))
+            val empty = SearchRead.Ready(emptyList<SearchArtifactHit>())
+            expectCurrent { assertEquals(empty, model.artifacts) }
+            page = CompletableDeferred()
+            model.directoryChanged()
+            expectCurrent {
+                assertEquals(empty.copy(refresh = SearchRefresh.Reading), model.artifacts)
+            }
+            page.completeExceptionally(httpError(403))
+            expectCurrent { assertEquals(SearchRead.AccessLost, model.artifacts) }
+        }
+    }
+
+    @Test
+    fun aWithdrawalWinsOverTheOldDirectoryAndALateRefreshCannotReplaceANewQuery() = runTest {
+        val removed = SearchArtifactHit("old", "Launch photo", ArtifactKind.Image)
+        val kept = SearchArtifactHit("kept", "Launch notes", ArtifactKind.File)
+        val fresh = SearchArtifactHit("new", "Budget", ArtifactKind.File)
+        var hold = false
+        var pending: Continuation<SearchArtifactPage>? = null
+        val stale = SearchArtifactPage(listOf(removed, kept), null)
+        withModel(
+            artifacts = { keyword ->
+                when {
+                    keyword == "budget" -> SearchArtifactPage(listOf(fresh), null)
+                    hold -> suspendCoroutine { pending = it }
+                    else -> stale
+                }
+            },
+        ) { model ->
+            try {
+                model.update("launch", WorkspaceSearchType.All, artifactsAvailable = true)
+                advanceAndRun(300)
+                model.artifactsUnavailable(setOf(removed.id))
+                val retained = SearchRead.Ready(listOf(kept))
+                assertEquals(retained.copy(refresh = SearchRefresh.Scheduled), model.artifacts)
+                expectCurrent { assertEquals(retained, model.artifacts) }
+                // A favorites-only publication can still list the withdrawn ID.
+                model.directoryChanged()
+                expectCurrent { assertEquals(retained, model.artifacts) }
+
+                hold = true
+                model.catalogRefreshed(ArtifactQuery(keyword = "launch"))
+                expectCurrent {
+                    assertEquals(retained.copy(refresh = SearchRefresh.Reading), model.artifacts)
+                }
+                model.update("budget", WorkspaceSearchType.All, artifactsAvailable = true)
+                assertEquals(SearchRead.Scheduled, model.artifacts)
+                expectAfter(299) { assertEquals(SearchRead.Scheduled, model.artifacts) }
+                val current = SearchRead.Ready(listOf(fresh))
+                expectAfter(1) { assertEquals(current, model.artifacts) }
+                checkNotNull(pending).resume(stale)
+                pending = null
+                expectCurrent { assertEquals(current, model.artifacts) }
+            } finally {
+                pending?.resume(stale)
+            }
+        }
+    }
+
+    @Test
     fun catalogDenialRejectsLateArtifactsAndKeepsMessagesUntilAuthorizedReentry() = runTest {
         val message = messageHit()
         val fresh = SearchArtifactHit("new", "Launch notes", ArtifactKind.File)
@@ -151,6 +276,7 @@ class WorkspaceSearchModelTest {
             EmptyWorkspaceSearchService.searchArtifacts(it)
         },
         recents: SearchRecentChatsStore? = null,
+        matchesArtifact: (String, String) -> Boolean = { _, _ -> true },
         onFailure: (Exception) -> Unit = { throw it },
         onCatalogDenied: (() -> Unit)? = null,
         block: suspend TestScope.(SearchModel) -> Unit,
@@ -164,7 +290,15 @@ class WorkspaceSearchModelTest {
         withTestMain(StandardTestDispatcher(testScheduler)) {
             val store = ViewModelStore()
             val searchModel =
-                SearchModel(service, identity, recents, { true }, onFailure, onCatalogDenied)
+                SearchModel(
+                    service,
+                    identity,
+                    recents,
+                    { true },
+                    onFailure,
+                    matchesArtifact,
+                    onCatalogDenied,
+                )
             val model = store.own("search", searchModel)
             try {
                 block(model)

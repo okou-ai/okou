@@ -53,6 +53,7 @@ import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.updateFocusOutline
+import ai.okou.android.visibleSearchRows
 import ai.okou.android.workflowLabel
 import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchControlHeight
@@ -301,15 +302,19 @@ internal fun WorkspaceSearchScreen(
         }
     // A revoked artifact must also disappear from the held count and preview sequence.
     val resultRemote =
-        remember(displayedRemote, remote?.artifacts) {
+        remember(displayedRemote, remote?.artifacts, remote?.artifactsReadStartedAt) {
             val displayed = displayedRemote?.artifacts
             val latest = remote?.artifacts
             if (displayed !is SearchRead.Ready || displayed === latest) displayedRemote
             else {
-                val ids =
-                    (latest as? SearchRead.Ready)?.rows.orEmpty().mapTo(mutableSetOf()) { it.id }
                 displayedRemote.copy(
-                    artifacts = displayed.copy(rows = displayed.rows.filter { it.id in ids }),
+                    artifacts =
+                        if (latest is SearchRead.Ready) {
+                            latest.copy(
+                                rows = displayed.rows.visibleSearchRows(latest.rows) { it.id },
+                            )
+                        } else latest ?: SearchRead.Scheduled,
+                    artifactsReadStartedAt = remote?.artifactsReadStartedAt,
                 )
             }
         }

@@ -177,12 +177,17 @@ internal class OwnedArtifactDirectory(val snapshot: ArtifactSyncPage) {
             .sortedWith(compareByDescending<Entry> { it.createdAt }.thenByDescending { it.item.id })
     }
 
-    private val covers = rows.associate { it.item.catalogImageIdentity to it.item.thumbnail }
+    private val itemsById = rows.associate { it.item.id to it.item }
+
+    fun matchesSearch(id: String, keyword: String): Boolean =
+        itemsById[id]?.title?.contains(keyword, ignoreCase = true) == true
 
     fun coverKey(item: ArtifactItem, url: String): String? {
         // A stable reference URL can resolve to new bytes after an edit.
         val version = item.catalogImageIdentity ?: return null
-        if (item.isOwner != true || covers[version] != url) return null
+        val current = itemsById[item.id] ?: return null
+        if (item.isOwner != true || current.updatedAt != item.updatedAt || current.thumbnail != url)
+            return null
         return "owned-cover:${snapshot.userId}:${snapshot.orgId}:$version:$url"
     }
 
