@@ -192,8 +192,10 @@ def report_http(flow: http.HTTPFlow, *, latency_ms: int, interrupted: bool = Fal
         return
     flow.metadata[_HTTP_REPORTED] = True
     values = flow.metadata.get(metadata_keys.MODEL_PROVIDER_USAGE) or {}
-    if flow.metadata[_ATTRIBUTION]["provider_type"] == "grok" and (
-        not _identifier(values.get("model")) or not run_usage.claim_subscription_response(flow)
+    if (
+        values.get("message_id")
+        and _identifier(values.get("model"))
+        and not run_usage.claim_subscription_response(flow)
     ):
         return
     effort = flow.metadata.get(_REQUEST_EFFORT)

@@ -4,6 +4,7 @@ import asyncio
 import json
 import time
 
+import pytest
 from mitmproxy import http
 from mitmproxy.flow import Error
 
@@ -59,8 +60,25 @@ def _registration(tmp_path):
     )
 
 
+@pytest.fixture
+def rows(monkeypatch):
+    records = []
+    write = subscription_usage.addon_process_logging.write_addon_pipe_record
+
+    def capture(record):
+        if record.startswith(subscription_usage.PREFIX):
+            records.append(json.loads(record.removeprefix(subscription_usage.PREFIX)))
+        else:
+            write(record)
+
+    monkeypatch.setattr(
+        subscription_usage.addon_process_logging, "write_addon_pipe_record", capture
+    )
+    return records
+
+
 async def test_first_request_after_reuse_and_refresh_are_bound_to_the_current_run(
-    tmp_path, real_flow, headers, mitm_ctx
+    tmp_path, real_flow, headers, mitm_ctx, rows
 ):
     registry, catalog = _registration(tmp_path)
     endpoint = FakeAuthEndpoint()
@@ -115,6 +133,12 @@ async def test_first_request_after_reuse_and_refresh_are_bound_to_the_current_ru
             mitm_addon.response(flow)
             assert flow.response.status_code == status
 
+    [denied_usage] = rows
+    assert denied_usage["status_code"] == 401
+    assert denied_usage["subscription_account_id"] == "account-a"
+    assert denied_usage["model"] is None
+    assert denied_usage["input_tokens"] is None
+    assert denied_usage["output_tokens"] is None
     assert [r.headers["authorization"] for r in endpoint.requests] == [
         "Bearer host-a",
         "Bearer host-a",
@@ -134,17 +158,8 @@ async def test_first_request_after_reuse_and_refresh_are_bound_to_the_current_ru
 
 
 async def test_grok_run_and_subscription_totals_count_each_response_once(
-    tmp_path, real_flow, headers, mitm_ctx, control, monkeypatch
+    tmp_path, real_flow, headers, mitm_ctx, control, rows
 ):
-    rows = []
-
-    def capture(record):
-        if record.startswith(subscription_usage.PREFIX):
-            rows.append(json.loads(record.removeprefix(subscription_usage.PREFIX)))
-
-    monkeypatch.setattr(
-        subscription_usage.addon_process_logging, "write_addon_pipe_record", capture
-    )
     registry, catalog = _registration(tmp_path)
     endpoint = FakeAuthEndpoint()
     for run in ("a", "b"):
@@ -184,12 +199,22 @@ async def test_grok_run_and_subscription_totals_count_each_response_once(
         json_response(billing, {"config": {"creditUsagePercent": 75}})
         assert await asyncio.to_thread(endpoint.wait_for_request_count, 2)
         assert endpoint.requests[1].json_body()["accountId"] == "account-a"
+        assert not rows
         # A total alone cannot establish an input/output partition.
         json_response(
             await request("/v1/responses"),
             {"id": "unknown", "model": "grok-4.6", "usage": {"total_tokens": 100}},
         )
-        assert not rows
+        [unknown] = rows
+        assert all(
+            unknown[field] is None
+            for field in (
+                "input_tokens",
+                "output_tokens",
+                "cache_read_tokens",
+                "cache_write_tokens",
+            )
+        )
         assert read_usage(control, "a")["observedResponses"] == 0
 
         body = {
@@ -230,13 +255,13 @@ async def test_grok_run_and_subscription_totals_count_each_response_once(
     assert "missing_usage" in first["reasons"]
     assert read_usage(control, "b")["totals"]["total"] == 57
     assert [
-        (row["run_id"], row["model"], row["input_tokens"], row["output_tokens"]) for row in rows
+        (row["run_id"], row["model"], row["input_tokens"], row["output_tokens"]) for row in rows[1:]
     ] == [
         ("a", "grok-4.6", 30, 7),
         ("b", "grok-4.6", 30, 7),
         ("a", "grok-4.7", 10, 4),
     ]
-    assert [row["cache_read_tokens"] for row in rows] == [20, 20, 2]
+    assert [row["cache_read_tokens"] for row in rows[1:]] == [20, 20, 2]
     for row in rows:
         assert row["provider_type"] == "grok"
         assert row["user_id"] == "user-" + row["run_id"]

@@ -136,12 +136,32 @@ export const PARITY_STATIC_RESPONSES = new Map([
       ],
     },
   ],
+  [
+    "GET https://cli-chat-proxy.grok.com/v1/billing",
+    {
+      config: {
+        creditUsagePercent: 42.5,
+        currentPeriod: {
+          type: "WEEKLY",
+          start: "2099-01-01T00:00:00Z",
+          end: "2099-01-08T00:00:00Z",
+        },
+      },
+    },
+  ],
 ]);
 
-// Auxiliary endpoints required by `agy usage --json` during its own eligibility
-// check before printing quota JSON. Kept separate from PARITY_STATIC_RESPONSES
-// so the API MSW harness never registers them.
+// Only the CLIs use these during startup and eligibility checks. Keep them
+// separate from PARITY_STATIC_RESPONSES so the API MSW harness skips them.
 export const CLI_PREREQUISITE_RESPONSES = new Map([
+  [
+    "GET https://cli-chat-proxy.grok.com/v1/user",
+    { userId: "parity-grok-user", email: "parity@example.com" },
+  ],
+  [
+    "GET https://cli-chat-proxy.grok.com/v1/settings",
+    { allow_access: true, subscription_tier: "supergrok" },
+  ],
   [
     "GET https://www.googleapis.com/oauth2/v2/userinfo",
     { email: "parity@example.com" },
@@ -220,6 +240,10 @@ export async function readCliVersions() {
         ...process.env,
         AGY_CLI_DISABLE_AUTO_UPDATE: "true",
       }),
+      grok: parseVersionOutput("grok", ["--version"], {
+        ...process.env,
+        GROK_DISABLE_AUTOUPDATER: "1",
+      }),
     },
   };
 }
@@ -238,7 +262,7 @@ async function createLoopbackTlsMaterial(dir) {
       "basicConstraints=critical,CA:FALSE",
       "keyUsage=critical,digitalSignature,keyEncipherment",
       "extendedKeyUsage=serverAuth",
-      "subjectAltName=DNS:chatgpt.com,DNS:api.anthropic.com,DNS:daily-cloudcode-pa.googleapis.com,DNS:cloudcode-pa.googleapis.com,DNS:oauth2.googleapis.com,DNS:www.googleapis.com,DNS:localhost,IP:127.0.0.1",
+      "subjectAltName=DNS:chatgpt.com,DNS:api.anthropic.com,DNS:daily-cloudcode-pa.googleapis.com,DNS:cloudcode-pa.googleapis.com,DNS:oauth2.googleapis.com,DNS:www.googleapis.com,DNS:cli-chat-proxy.grok.com,DNS:localhost,IP:127.0.0.1",
     ].join("\n"),
     "utf8",
   );
@@ -707,6 +731,66 @@ async function captureCodexCliRequests(proxy, tlsMaterial, clientInfo, signal) {
   }
 }
 
+async function captureGrokCliRequests(proxy, tlsMaterial, version, signal) {
+  const home = await mkdtemp(join(tlsMaterial.dir, "grok-"));
+  const issuer = "https://auth.x.ai";
+  const clientId = `okou-${version}`;
+  await writeFile(
+    join(home, "auth.json"),
+    JSON.stringify({
+      [`${issuer}::${clientId}`]: {
+        key: "parity-grok-access-token",
+        auth_mode: "oidc",
+        user_id: "",
+        create_time: "1970-01-01T00:00:00Z",
+        oidc_issuer: issuer,
+        oidc_client_id: clientId,
+        expires_at: "2099-01-01T00:00:00Z",
+      },
+    }),
+    { mode: 0o600 },
+  );
+  const child = spawn("grok", ["agent", "--no-leader", "stdio"], {
+    cwd: home,
+    env: {
+      PATH: process.env.PATH,
+      HOME: home,
+      GROK_HOME: home,
+      GROK_OIDC_ISSUER: issuer,
+      GROK_OIDC_CLIENT_ID: clientId,
+      GROK_DISABLE_AUTOUPDATER: "1",
+      HTTPS_PROXY: proxy.proxyUrl,
+      HTTP_PROXY: proxy.proxyUrl,
+      SSL_CERT_FILE: tlsMaterial.caCertPath,
+    },
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  const client = createCliRpcClient(child, signal);
+  try {
+    await client.rpc(1, "initialize", {
+      protocolVersion: 1,
+      clientCapabilities: {},
+    });
+    const session = await client.rpc(2, "session/new", {
+      cwd: home,
+      mcpServers: [],
+    });
+    const { result } = await client.rpc(3, "_x.ai/billing", {
+      sessionId: session.result.sessionId,
+    });
+    assert.deepEqual(
+      result.config,
+      PARITY_STATIC_RESPONSES.get(
+        "GET https://cli-chat-proxy.grok.com/v1/billing",
+      ).config,
+    );
+    return proxy.takeCaptured();
+  } finally {
+    client.close();
+    await stopChild(child);
+  }
+}
+
 async function captureClaudeCliRequests(proxy, tlsMaterial, signal) {
   const home = await mkdtemp(join(tlsMaterial.dir, "claude-"));
   const claudeDir = join(home, ".claude");
@@ -920,6 +1004,19 @@ export async function captureShippedCliUsageRequests(signal) {
       tlsMaterial,
       signal,
     );
-    return { pinned, codexCliRaw, codexGuestRaw, claudeCliRaw, agyCliRaw };
+    const grokCliRaw = await captureGrokCliRequests(
+      proxy,
+      tlsMaterial,
+      pinned.grokVersion,
+      signal,
+    );
+    return {
+      pinned,
+      codexCliRaw,
+      codexGuestRaw,
+      claudeCliRaw,
+      agyCliRaw,
+      grokCliRaw,
+    };
   });
 }

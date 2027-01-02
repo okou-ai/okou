@@ -501,13 +501,15 @@ def observe_terminal_http(flow: http.HTTPFlow, *, interrupted: bool = False) -> 
 
 
 def claim_subscription_response(flow: http.HTTPFlow) -> bool:
-    """Report one observed logical response even if an HTTP retry replays it."""
+    """Suppress only known replays. Run history is optional for attribution."""
     with _lock:
         state = _state(flow, include_finished=True)
         if state is None or state.response_key is None:
-            return False
+            return True
         key = state.response_key
-        if key not in state.run.responses or key in state.run.subscription_reports:
+        if key not in state.run.responses:
+            return True
+        if key in state.run.subscription_reports:
             return False
         state.run.subscription_reports.add(key)
         return True

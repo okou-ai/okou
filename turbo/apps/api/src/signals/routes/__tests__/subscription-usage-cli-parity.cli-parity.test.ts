@@ -130,28 +130,47 @@ describe("subscription usage CLI wire parity", () => {
       `Expected claude --version to match ${pinned.claudeCodeVersion}, got: ${installed.claude}`,
     ).toBeTruthy();
     expect(installed.agy).toBe(pinned.agyVersion);
+    expect(
+      installed.grok.startsWith(`grok ${pinned.grokVersion} (`),
+    ).toBeTruthy();
   });
 
   it(
     "matches Guest usage and API profile and consume requests to the shipped CLIs and makes no API quota reads",
     { timeout: 60_000 },
     async () => {
-      const { pinned, codexCliRaw, codexGuestRaw, claudeCliRaw, agyCliRaw } =
-        await captureShippedCliUsageRequests(context.signal);
+      const {
+        pinned,
+        codexCliRaw,
+        codexGuestRaw,
+        claudeCliRaw,
+        agyCliRaw,
+        grokCliRaw,
+      } = await captureShippedCliUsageRequests(context.signal);
 
-      // The Guest HTTP test compares its loopback capture to the same five
+      // The Guest HTTP test compares its loopback capture to the same
       // records. Include every matching CLI request, even repeated AGY calls.
-      const guestCliRecords = [...claudeCliRaw, ...codexGuestRaw, ...agyCliRaw];
+      const guestCliRecords = [
+        ...claudeCliRaw,
+        ...codexGuestRaw,
+        ...agyCliRaw,
+        ...grokCliRaw,
+      ];
       for (const request of guestRequests) {
         const expected = {
           ...request,
-          headers: {
-            ...request.headers,
-            "user-agent": request.headers["user-agent"]
-              .replace("parity-claude-version", pinned.claudeCodeVersion)
-              .replace("parity-codex-version", pinned.codexCliVersion)
-              .replace("parity-agy-version", pinned.agyVersion),
-          },
+          headers: Object.fromEntries(
+            Object.entries(request.headers).map(([name, value]) => {
+              return [
+                name,
+                value
+                  .replace("parity-claude-version", pinned.claudeCodeVersion)
+                  .replace("parity-codex-version", pinned.codexCliVersion)
+                  .replace("parity-agy-version", pinned.agyVersion)
+                  .replace("parity-grok-version", pinned.grokVersion),
+              ];
+            }),
+          ),
         };
         const matches = findCaptured(
           guestCliRecords,

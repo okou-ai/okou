@@ -44,6 +44,7 @@ export function readCliVersions(): Promise<{
     readonly codex: string;
     readonly claude: string;
     readonly agy: string;
+    readonly grok: string;
   };
 }>;
 
@@ -53,6 +54,7 @@ export function captureShippedCliUsageRequests(signal: AbortSignal): Promise<{
   readonly codexGuestRaw: readonly CapturedWireRequest[];
   readonly claudeCliRaw: readonly CapturedWireRequest[];
   readonly agyCliRaw: readonly CapturedWireRequest[];
+  readonly grokCliRaw: readonly CapturedWireRequest[];
 }>;
 
 export function normalizeWireRequest(
