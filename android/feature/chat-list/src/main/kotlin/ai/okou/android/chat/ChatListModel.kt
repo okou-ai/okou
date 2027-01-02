@@ -360,11 +360,16 @@ fun ChatListUiState.unreadChatIds(): Set<String> {
     }
 }
 
-fun ChatListUiState.projectUnreadChatIds(
-    unreadIds: Set<String> = unreadChatIds(),
-): Set<String> {
+fun ChatListUiState.projectUnreadChatIds(): Set<String> {
+    val unreadIds = unreadChatIds()
     if (unreadIds.isEmpty()) return unreadIds
-    val cutoffs = projectUnreadCutoffs()
+    return projectUnreadChatIds(unreadIds, projectUnreadCutoffs())
+}
+
+internal fun ChatListUiState.projectUnreadChatIds(
+    unreadIds: Set<String>,
+    cutoffs: Map<String, Long>,
+): Set<String> {
     if (projectList.archivingProjectId == null && cutoffs.isEmpty()) return unreadIds
     val result = unreadIds.toMutableSet()
     // Replay emits one row per ID. A retained unread also resolves a candidate.
@@ -377,7 +382,7 @@ fun ChatListUiState.projectUnreadChatIds(
     return result
 }
 
-private fun ChatListUiState.projectUnreadCutoffs(): Map<String, Long> {
+internal fun ChatListUiState.projectUnreadCutoffs(): Map<String, Long> {
     if (projects.none { it.lastArchivedAt != null }) return emptyMap()
     return buildMap {
         for (project in projects) {

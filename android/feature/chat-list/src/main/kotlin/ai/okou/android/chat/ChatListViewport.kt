@@ -15,10 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.SubcomposeLayout
@@ -29,7 +25,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import kotlinx.coroutines.flow.first
 
 internal val ChatListRowShape = RoundedCornerShape(8.dp)
 
@@ -46,7 +41,6 @@ internal fun ChatListViewport(
     modifier: Modifier,
     listState: LazyListState,
     contentInset: Dp,
-    contentChangeKey: Any?,
     newChatEnabled: Boolean,
     newChat: () -> Unit,
     openProjectCreation: (() -> Unit)?,
@@ -106,7 +100,6 @@ internal fun ChatListViewport(
             } else null
         val rows =
             subcompose(ListLayer.Rows) {
-                    KeepLazyListEndInView(listState, reserve, height, short, contentChangeKey)
                     // One row rests open at a time; scrolling the list closes it.
                     ProvideSwipeRowGroup(listState) {
                         content(height.toDp(), reserve, inline)
@@ -120,27 +113,6 @@ internal fun ChatListViewport(
             floating?.placeRelative((bounds.maxWidth - floating.width) / 2, actionTop)
             feedbackLayer.placeRelative((bounds.maxWidth - feedbackLayer.width) / 2, feedbackTop)
         }
-    }
-}
-
-@Composable
-internal fun KeepLazyListEndInView(
-    listState: LazyListState,
-    vararg layoutChanges: Any?,
-    lastItemIndex: Int? = null,
-) {
-    // Lazy item keys retain older reading positions. Capture the end before the new layout.
-    val followEnd =
-        remember(listState, lastItemIndex, *layoutChanges) {
-            listState.canScrollBackward && !listState.canScrollForward
-        }
-    LaunchedEffect(listState, lastItemIndex, *layoutChanges) {
-        if (!followEnd) return@LaunchedEffect
-        if (lastItemIndex != null) {
-            snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > lastItemIndex }
-        }
-        val index = lastItemIndex ?: (listState.layoutInfo.totalItemsCount - 1)
-        if (!listState.isScrollInProgress && index >= 0) listState.requestScrollToItem(index)
     }
 }
 

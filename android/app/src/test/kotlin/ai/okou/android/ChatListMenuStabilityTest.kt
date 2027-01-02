@@ -47,6 +47,27 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
     }
 
     @Test
+    fun pendingGroupsReorderWhileAnotherChatIsLeavingTheInbox() {
+        val latest = ProvisionalChat("latest", "a")
+        val other = ProvisionalChat("other", "b")
+        val earlier = ProvisionalChat("earlier", "a")
+        val initial =
+            networkList(chat(MENU_CHAT_A, "Leaving"))
+                .withUpdates(acceptedNewChats = listOf(latest, other, earlier))
+        val state = showProjectList(initial, ChatRowAction.Archive)
+        assertTrue(boundsOf(earlier.threadId).top < boundsOf(other.threadId).top)
+        val height = onIdle { requireVisibleItem(MENU_CHAT_A).size }
+        compose.runWithManualClock {
+            chatNode(MENU_CHAT_A).swipeLeft()
+            advance(64)
+            state.update { withUpdates(acceptedNewChats = listOf(other, earlier)) }
+            advance(64)
+            onIdle { assertTrue(requireVisibleItem(MENU_CHAT_A).size in 1 until height) }
+            assertTrue(boundsOf(other.threadId).top < boundsOf(earlier.threadId).top)
+        }
+    }
+
+    @Test
     fun archivingAPinPreservesOrClosesTheSeparator() {
         assertPinnedArchiveMotion(remainingPin = pin(title = "Remaining pin"))
         assertPinnedArchiveMotion(remainingPin = null)
