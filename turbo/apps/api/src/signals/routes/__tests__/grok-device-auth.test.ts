@@ -19,6 +19,7 @@ import {
   personalModelProvidersMainContract,
 } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
+import { webhookSubscriptionUsageContract } from "@okouai/api-contracts/contracts/webhooks";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
@@ -46,10 +47,12 @@ import { modelCatalogRoutes } from "../model-catalog";
 import { modelsV2Routes } from "../models";
 import { runModelsRoutes } from "../run-models";
 import { userModelPreferenceRoutes } from "../user-model-preference";
+import { webhooksSubscriptionUsageRoutes } from "../webhooks-subscription-usage";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { captureAblyPublications } from "./helpers/ably-publications";
 import { createBddApi } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { setPaidToolDisabled } from "./helpers/paid-tools";
@@ -62,6 +65,7 @@ const context = testContext();
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 const add = { headers, body: { scope: "personal", mode: "add" } } as const;
 const issuer = "https://auth.x.ai/oauth2";
+const settingsUrl = "https://cli-chat-proxy.grok.com/v1/settings";
 const code = Object.freeze({
   user_code: "TEST-CODE",
   device_code: "private-device-code",
@@ -96,6 +100,9 @@ function setup() {
   const lookups: (string | null)[] = [];
   const upstream = { subject: "first", errors: [] as string[] };
   server.use(
+    http.get(settingsUrl, () => {
+      return HttpResponse.json({ allow_access: true });
+    }),
     http.post(issuer + "/device/code", async ({ request }) => {
       requests.push(new URLSearchParams(await request.text()));
       return HttpResponse.json(code);
@@ -456,6 +463,84 @@ test("only a linked Grok account adds its models without changing the Claude pre
   expect(disconnected.providerClis).toStrictEqual(models.providerClis);
 });
 
+test("keeps the Grok tier across a settings outage only for the same verified account", async () => {
+  const fixture = setup();
+  const subject = randomUUID();
+  const requests: (string | null)[] = [];
+  server.use(
+    http.get(settingsUrl, ({ request }) => {
+      requests.push(request.headers.get("authorization"));
+      return requests.length === 1
+        ? HttpResponse.json({
+            subscription_tier: "supergrok",
+            internal: "private-settings",
+            config: { currentPeriod: { type: "WEEKLY" } },
+          })
+        : HttpResponse.json({ subscription_tier: "error" }, { status: 503 });
+    }),
+  );
+  await fixture.toggle(true);
+  await fixture.connect(subject);
+  const [linked] = await fixture.list();
+  if (!linked) {
+    throw new Error("Expected a linked Grok account");
+  }
+  expect(linked).toMatchObject({
+    planType: "supergrok",
+    subscriptionUsage: null,
+    subscriptionUsageCachedAt: null,
+  });
+  expect(JSON.stringify(linked)).not.toMatch(/private-settings|test-access/);
+  await fixture.toggle(false);
+  await fixture.connect(subject, linked.id);
+  await expect(fixture.list()).resolves.toMatchObject([
+    { id: linked.id, planType: "supergrok", needsReconnect: false },
+  ]);
+  await fixture.connect(randomUUID(), linked.id);
+  await expect(fixture.list()).resolves.toMatchObject([
+    { planType: null, needsReconnect: false },
+  ]);
+  expect(requests).toStrictEqual([
+    "Bearer test-access",
+    "Bearer test-access",
+    "Bearer test-access",
+  ]);
+});
+
+test("a late Grok settings response cannot undo a newer reconnect", async () => {
+  const fixture = setup();
+  const subject = randomUUID();
+  const started = createDeferredPromise<void>(context.signal);
+  const release = createDeferredPromise<void>(context.signal);
+  server.use(
+    http.get(
+      settingsUrl,
+      async () => {
+        started.resolve();
+        await release.promise;
+        return HttpResponse.json({ subscription_tier: "stale" });
+      },
+      { once: true },
+    ),
+    http.get(settingsUrl, () => {
+      return HttpResponse.json({ subscription_tier: "current" });
+    }),
+  );
+  await fixture.toggle(true);
+  const connecting = fixture.connect(subject);
+  await started.promise;
+  const [account] = await fixture.list();
+  if (!account) {
+    throw new Error("Expected a linked Grok account");
+  }
+  await fixture.connect(subject, account.id);
+  release.resolve();
+  await connecting;
+  await expect(fixture.list()).resolves.toMatchObject([
+    { id: account.id, planType: "current", subscriptionUsageCachedAt: null },
+  ]);
+});
+
 function prepareGrokChat() {
   mockSecretKmsHttp();
   const fixture = setup();
@@ -470,11 +555,209 @@ function prepareGrokChat() {
     await runs.api.configureRunnerGroup();
     await runs.api.grantProEntitlement(actor, { stripeTransport: "http" });
     await fixture.toggle(true);
-    await fixture.connect("member");
+    await fixture.connect(randomUUID());
     await fixture.toggle(false);
   }
   return { actor, fixture, runs, owner, provision };
 }
+
+async function startGrokUsageRun() {
+  const { actor, fixture, runs, owner, provision } = prepareGrokChat();
+  await provision();
+  const [account] = await fixture.list();
+  if (!account) {
+    throw new Error("Expected a linked Grok account");
+  }
+  const { runId } = await runs.sendChatRun(actor, {
+    model: "grok-4.7",
+    prompt: "Check subscription",
+  });
+  const execution = await owner.executionInput(runId);
+  const auth = { authorization: `Bearer ${execution.sandboxToken}` };
+  const usage = setupApp({ context, routes: webhooksSubscriptionUsageRoutes })(
+    webhookSubscriptionUsageContract,
+  );
+  const webhooks = createWebhookCallbackApi(context);
+  const authorization = `Bearer ${execution.firewallToken}`;
+  return {
+    fixture,
+    account,
+    async report(body: object, observedAtMs = now(), accountId = account.id) {
+      const response = await accept(
+        usage.publish({
+          headers: { authorization },
+          body: {
+            accountId,
+            endpoint: "grok_usage",
+            observedAtMs,
+            httpStatus: 200,
+            responseBody: JSON.stringify(body),
+          },
+        }),
+        [200],
+      );
+      return response.body.status;
+    },
+    async throttle() {
+      await accept(
+        usage.publish({
+          headers: { authorization, "x-upstream-retry-after": "600" },
+          body: {
+            accountId: account.id,
+            endpoint: "grok_usage",
+            observedAtMs: now(),
+            httpStatus: 429,
+          },
+        }),
+        [200],
+      );
+    },
+    async heartbeat() {
+      const response = await webhooks.requestAgentHeartbeat(
+        { runId, checkSubscriptionUsage: true },
+        auth,
+        [200],
+      );
+      return response.body;
+    },
+    complete() {
+      return runs.completeChatRunOk(runId, auth);
+    },
+  };
+}
+
+test("a Grok Run can end after settings without consuming a quota refresh", async () => {
+  const { fixture, report, heartbeat, complete } = await startGrokUsageRun();
+  await expect(report({ subscription_tier: "supergrok" })).resolves.toBe(
+    "published",
+  );
+  await expect(heartbeat()).resolves.toStrictEqual({
+    ok: true,
+    fetchSubscriptionUsage: true,
+  });
+  await complete();
+  await expect(fixture.list()).resolves.toMatchObject([
+    {
+      planType: "supergrok",
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+    },
+  ]);
+});
+
+test("receiving a Grok tier preserves the quota backoff deadline", async () => {
+  const { report, heartbeat, throttle } = await startGrokUsageRun();
+  const base = now();
+  await throttle();
+  mockNow(base + 599_999);
+  await expect(report({ subscription_tier: "supergrok" })).resolves.toBe(
+    "published",
+  );
+  await expect(heartbeat()).resolves.toStrictEqual({ ok: true });
+  mockNow(base + 600_000);
+  await expect(heartbeat()).resolves.toStrictEqual({
+    ok: true,
+    fetchSubscriptionUsage: true,
+  });
+});
+
+test("orders Grok plans and credits independently and keeps the original refresh deadline", async () => {
+  const { fixture, report, heartbeat } = await startGrokUsageRun();
+  const base = now();
+  const end = new Date(base + 86_400_000).toISOString();
+  const config = {
+    creditUsagePercent: 42.5,
+    currentPeriod: { type: "WEEKLY", end },
+  };
+  mockNow(base + 3000);
+  await expect(
+    report({ subscription_tier: "initial" }, base + 1000),
+  ).resolves.toBe("published");
+  await expect(report({ config })).resolves.toBe("published");
+  const quota = {
+    subscriptionUsageCachedAt: new Date(base + 3000).toISOString(),
+    subscriptionUsage: { weekly: { remainingPercent: 57.5 } },
+    subscriptionNextResetAt: end,
+    subscriptionResetPeriod: "weekly",
+  };
+  await expect(fixture.list()).resolves.toMatchObject([
+    { ...quota, planType: "initial" },
+  ]);
+  await expect(
+    report({ subscription_tier: "changed" }, base + 2000),
+  ).resolves.toBe("published");
+  await expect(
+    report({ subscription_tier: "older" }, base + 1000),
+  ).resolves.toBe("ignored");
+  await expect(fixture.list()).resolves.toMatchObject([
+    { ...quota, planType: "changed" },
+  ]);
+  mockNow(base + 10_000);
+  await expect(report({ subscription_tier: "next", config: {} })).resolves.toBe(
+    "published",
+  );
+  await expect(fixture.list()).resolves.toMatchObject([
+    { ...quota, planType: "next" },
+  ]);
+  mockNow(base + 302_999);
+  await expect(heartbeat()).resolves.toStrictEqual({ ok: true });
+  mockNow(base + 303_000);
+  await expect(heartbeat()).resolves.toStrictEqual({
+    ok: true,
+    fetchSubscriptionUsage: true,
+  });
+  await expect(
+    report(
+      {
+        subscription_tier: "old",
+        config: { ...config, creditUsagePercent: 80 },
+      },
+      base + 9000,
+    ),
+  ).resolves.toBe("published");
+  await expect(fixture.list()).resolves.toMatchObject([
+    {
+      planType: "next",
+      subscriptionUsage: { weekly: { remainingPercent: 20 } },
+    },
+  ]);
+  await expect(report({ subscription_tier: "  ", config })).resolves.toBe(
+    "published",
+  );
+  await expect(fixture.list()).resolves.toMatchObject([
+    {
+      planType: "next",
+      subscriptionUsage: { weekly: { remainingPercent: 57.5 } },
+    },
+  ]);
+});
+
+test("a Grok Run updates only its captured account across switches and reconnects", async () => {
+  const { fixture, report, account } = await startGrokUsageRun();
+  await fixture.toggle(true);
+  await fixture.connect(randomUUID());
+  const [, other] = await fixture.list();
+  if (!other) {
+    throw new Error("Expected a second Grok account");
+  }
+  await accept(
+    fixture.accounts.select({ headers, params: { id: other.id }, body: {} }),
+    [204],
+  );
+  const tier = { subscription_tier: "captured" };
+  await expect(report(tier, now(), other.id)).resolves.toBe("ignored");
+  await expect(report(tier)).resolves.toBe("published");
+  await expect(fixture.list()).resolves.toMatchObject([
+    { id: other.id, planType: null },
+    { id: account.id, planType: "captured" },
+  ]);
+  await fixture.connect(randomUUID(), account.id);
+  await expect(report({ subscription_tier: "late" })).resolves.toBe("ignored");
+  await expect(fixture.list()).resolves.toMatchObject([
+    { planType: null },
+    { planType: null },
+  ]);
+});
 
 test("uses native Grok search only while paid web search is disabled", async () => {
   const { actor, runs, owner, provision } = prepareGrokChat();

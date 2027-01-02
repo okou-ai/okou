@@ -1109,8 +1109,10 @@ active Run.
 Match the exact quota request, including its query string, against both the
 original and forwarded URL. When a probe requires a profile lookup for a
 routing ID, honor `Retry-After` on either step. Keep the Grok profile body
-out of usage reports. It cannot establish account ownership. Neither read
-contributes inference tokens.
+out of usage reports. It cannot establish account ownership. For the exact
+authenticated Grok settings GET, forward only a nonempty `subscription_tier`
+from a successful response. Settings cannot reserve a quota refresh or
+delay one through `Retry-After`. Account reads contribute no inference tokens.
 
 Grok uses the same HTTP subscription reporting as Claude Code, Codex and
 Antigravity. Report each authenticated inference flow once, independently

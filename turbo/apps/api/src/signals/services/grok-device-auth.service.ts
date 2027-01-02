@@ -8,9 +8,14 @@ import {
   providerUnavailable,
 } from "../../lib/error";
 import { now } from "../../lib/time";
-import { settle } from "../utils";
+import { bestEffort, settle } from "../utils";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
-import { pollGrokCode, requestGrokCode } from "./grok-oauth";
+import {
+  pollGrokCode,
+  readGrokSignInPlan,
+  requestGrokCode,
+} from "./grok-oauth";
+import { publishGrokSignInPlan$ } from "./runner-subscription-usage.service";
 import { storePersonalAccount$ } from "./model-provider-account.service";
 import {
   type AccountSelection,
@@ -198,6 +203,17 @@ export const completeGrokDeviceAuth$ = command(
         signal,
       );
       return publication;
+    }
+    // The grant is committed. Optional display metadata cannot fail sign-in.
+    const plan = await readGrokSignInPlan(
+      result.value.secretValues.GROK_ACCESS_TOKEN,
+      signal,
+    );
+    if (plan) {
+      await bestEffort(
+        set(publishGrokSignInPlan$, publication.account, plan, signal),
+        signal,
+      );
     }
     return { status: 200 as const, body: { status: "complete" as const } };
   },

@@ -6,9 +6,9 @@ unambiguous account-bound credentials injected by this proxy, and posts a
 bounded best-effort webhook to ``POST /api/webhooks/subscription-usage`` using
 the host-only ``firewallToken``.
 
-MITM performs no provider-specific schema parsing: it decodes up to
-``MAX_DECODED_BYTES``, validates a UTF-8 JSON object compacting to at most
-``MAX_COMPACT_JSON_BYTES``, and forwards the raw compact JSON string to the API.
+MITM decodes up to ``MAX_DECODED_BYTES`` and forwards a compact UTF-8 JSON
+object of at most ``MAX_COMPACT_JSON_BYTES``. Grok settings are private.
+Only the subscription tier leaves the host for that request.
 Raw response bytes are discarded immediately on overflow, release, or finalization.
 """
 
@@ -62,6 +62,7 @@ class _TargetSpec:
     optional_body_statuses: frozenset[int]
     status_only_statuses: frozenset[int]
     query: str = ""
+    tier_only: bool = False
 
 
 _TARGETS_BY_FIREWALL: dict[str, tuple[_TargetSpec, ...]] = {
@@ -106,12 +107,14 @@ _TARGETS_BY_FIREWALL: dict[str, tuple[_TargetSpec, ...]] = {
             path=path,
             query=query,
             endpoint="grok_usage",
+            tier_only=path == "/v1/settings",
             body_statuses=body_statuses,
             optional_body_statuses=frozenset(),
             status_only_statuses=frozenset(),
         )
-        # Both reads can throttle the probe. Never collect the profile body.
+        # Only the profile and billing reads can throttle the quota probe.
         for path, query, body_statuses in (
+            ("/v1/settings", "", frozenset({_HTTP_STATUS_OK})),
             ("/v1/user", "include=coding_data_team", frozenset()),
             ("/v1/billing", "format=credits", frozenset({_HTTP_STATUS_OK})),
         )
@@ -285,7 +288,7 @@ def _reject_constant(_value: str) -> object:
     raise ValueError("non-finite JSON constant")
 
 
-def _compact_json_object(raw_bytes: bytes) -> str | None:
+def _compact_json_object(raw_bytes: bytes, *, tier_only: bool) -> str | None:
     try:
         parsed: object = json.loads(
             raw_bytes.decode("utf-8"),
@@ -293,6 +296,11 @@ def _compact_json_object(raw_bytes: bytes) -> str | None:
         )
         if not isinstance(parsed, dict):
             return None
+        if tier_only:
+            tier = parsed.get("subscription_tier")
+            if not isinstance(tier, str) or not tier.strip():
+                return None
+            parsed = {"subscription_tier": tier}
         compact = json.dumps(parsed, separators=(",", ":"), allow_nan=False)
     except TypeError, ValueError, OverflowError, UnicodeDecodeError, RecursionError:
         return None
@@ -369,6 +377,8 @@ def finalize_response(flow: http.HTTPFlow) -> None:
         response_body: str | None = None
         retry_after: str | None = None
         if status_code == _HTTP_STATUS_TOO_MANY_REQUESTS:
+            if state.target.tier_only:
+                return
             # Send only the provider's retry hint. The API owns parsing and
             # backoff limits. Older API versions ignore this header.
             values = flow.response.headers.get_all("retry-after")
@@ -384,7 +394,9 @@ def finalize_response(flow: http.HTTPFlow) -> None:
         elif status_code in state.target.body_statuses:
             decoded_bytes = state.capture.finish_bytes(flow.response)
             if decoded_bytes is not None:
-                response_body = _compact_json_object(decoded_bytes)
+                response_body = _compact_json_object(
+                    decoded_bytes, tier_only=state.target.tier_only
+                )
             if response_body is None and status_code not in state.target.optional_body_statuses:
                 return
         elif status_code not in state.target.status_only_statuses:

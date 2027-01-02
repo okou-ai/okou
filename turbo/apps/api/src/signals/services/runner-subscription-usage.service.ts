@@ -1,4 +1,8 @@
-import { grokBillingResponseSchema } from "@okouai/api-contracts/contracts/grok-usage";
+import {
+  grokBillingResponseSchema,
+  grokSettingsResponseSchema,
+  type GrokUsageReport,
+} from "@okouai/api-contracts/contracts/grok-usage";
 import { whisper } from "@okouai/api-contracts/contracts/inner-voice";
 import type {
   WebhookSubscriptionUsageRequest,
@@ -65,6 +69,9 @@ import {
 
 const L = logger("runner-subscription-usage.service");
 
+const grokObservationSchema = grokBillingResponseSchema.or(
+  grokSettingsResponseSchema,
+);
 const GUEST_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 const MAX_OBSERVATION_AGE_MS = 5 * 60 * 1000;
 const MAX_FUTURE_CLOCK_SKEW_MS = 60_000;
@@ -369,7 +376,7 @@ function parsePublishedWebhook(
 ): ParsedUsageObservation | null {
   switch (endpoint) {
     case "grok_usage": {
-      const grokUsage = grokBillingResponseSchema.safeParse(
+      const grokUsage = grokObservationSchema.safeParse(
         safeJsonParse(responseBody),
       ).data;
       return grokUsage ? { kind: "published", observedAtMs, grokUsage } : null;
@@ -747,6 +754,42 @@ const persistUsageObservation$ = command(
     }
 
     return { status: "ignored" };
+  },
+);
+
+export const publishGrokSignInPlan$ = command(
+  async (
+    { set },
+    account: AccountRow,
+    grokUsage: GrokUsageReport,
+    signal: AbortSignal,
+  ) => {
+    const scope = {
+      orgId: account.orgId,
+      userId: account.userId,
+      accountId: account.id,
+      providerType: "grok",
+    } as const;
+    const initial = await set(reloadSubscription$, scope, signal);
+    if (
+      !initial ||
+      initial.binding.externalAccountId !== account.externalAccountId
+    ) {
+      return;
+    }
+    // Bind this observation to the sign-in that supplied the token. A slow
+    // settings response cannot supersede a later reconnect or Run report.
+    const observedAtMs = account.updatedAt.getTime();
+    await set(
+      persistUsageObservation$,
+      {
+        scope,
+        initial,
+        parsed: { kind: "published", grokUsage, observedAtMs },
+        nowMs: now(),
+      },
+      signal,
+    );
   },
 );
 
