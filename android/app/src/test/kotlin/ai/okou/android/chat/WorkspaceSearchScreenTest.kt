@@ -272,6 +272,34 @@ internal class WorkspaceTitleSearchTest : WorkspaceSearchScreenTestFixture() {
     }
 
     @Test
+    fun typingMoreFiltersSettledHitsImmediatelyButBackspaceAndNewTitlesWidenTheSearch() {
+        val search = ChatSearchState("Launch")
+        val chats = listOf(confirmedChat("plan"), confirmedChat("day", "Launch day")) + inbox
+        var list by mutableStateOf(chatState(chats))
+        compose.setOkouContent {
+            WorkspaceSearchScreen(list, search, titleDispatcher = worker, onOpen = {})
+        }
+        finishLatest()
+        assertSearchCount("Chats", 2)
+        onIdle { search.restoreQuery("Launch p") }
+        assertDisplayedWithout("Launch plan", "Launch day")
+        assertSearchCount("Chats", 1)
+        onIdle { search.restoreQuery("Launch px") }
+        assertDisplayedWithout("No results", "Launch plan")
+        onIdle { search.restoreQuery("Launch") }
+        assertMissing("No results")
+        finishLatest()
+        assertDisplayed("Launch plan", "Launch day")
+        onIdle {
+            list = chatState(chats + confirmedChat("new", "Launch pad"))
+            search.restoreQuery("Launch p")
+        }
+        finishLatest()
+        assertDisplayedWithout("Launch pad", "Launch day")
+        assertSearchCount("Chats", 2)
+    }
+
+    @Test
     fun composingKeepsAuthorizedMatchesAndRemovesWithdrawnRowsBeforeRefreshCompletes() {
         val search = ChatSearchState("Launch")
         val ime = TestImeController()

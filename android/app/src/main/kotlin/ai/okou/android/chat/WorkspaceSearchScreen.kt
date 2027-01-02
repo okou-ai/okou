@@ -497,8 +497,10 @@ private fun SearchTypes(
 // At 300 titles, edits took similar UI CPU to a 48-title inbox on API 35. Avoid an extra frame.
 private const val InlineTitleLimit = 300
 
-private class TitleSearch {
-    var lastMatches: List<ConfirmedChat> = emptyList()
+private class LastTitleSearch {
+    var source: List<ConfirmedChat>? = null
+    var keyword = ""
+    var rows: List<ConfirmedChat> = emptyList()
 }
 
 @Composable
@@ -521,28 +523,37 @@ private fun rememberSearchChats(
     }
     if (!showChats) return null
 
-    // All and Chats share one scan. A list refresh may reuse hits, a new query or owner may not.
-    val query = remember(search, keyword, untitled) { TitleSearch() }
-    val matches =
-        remember(query, threads) {
-            mutableStateOf(
-                if (threads.size <= InlineTitleLimit) matchingChatTitles(threads, keyword, untitled)
-                else null,
-            )
+    // Extending a settled query can only narrow its hits on the same inbox.
+    val last = remember(search, untitled) { LastTitleSearch() }
+    val (candidates, matches) =
+        remember(last, keyword, threads) {
+            val candidates =
+                if (last.source === threads && keyword.startsWith(last.keyword)) last.rows
+                else threads
+            val immediate =
+                if (candidates.size <= InlineTitleLimit) {
+                    matchingChatTitles(candidates, keyword, untitled)
+                } else null
+            candidates to mutableStateOf(immediate)
         }
     val ready = matches.value
     if (ready != null) {
-        SideEffect { query.lastMatches = ready }
+        SideEffect {
+            last.source = threads
+            last.keyword = keyword
+            last.rows = ready
+        }
         return SearchRead.Ready(ready)
     }
     LaunchedEffect(matches, dispatcher) {
         matches.value =
             withContext(dispatcher) {
-                matchingChatTitles(threads, keyword, untitled) { ensureActive() }
+                matchingChatTitles(candidates, keyword, untitled) { ensureActive() }
             }
     }
     return remember(matches) {
-        val retained = retainedChatTitles(query.lastMatches, threads)
+        val retained =
+            if (last.keyword == keyword) retainedChatTitles(last.rows, threads) else emptyList()
         if (retained.isEmpty()) SearchRead.Loading
         else SearchRead.Ready(retained, refresh = SearchRefresh.Reading)
     }
