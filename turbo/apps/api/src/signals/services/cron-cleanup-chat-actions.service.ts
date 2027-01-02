@@ -33,20 +33,18 @@ export const cleanupChatActions$ = command(
       if (!candidates.length) {
         break;
       }
-      const removed = await db
-        .delete(chatActionRequests)
-        .where(
-          and(
-            inArray(
-              chatActionRequests.id,
-              candidates.map((row) => {
-                return row.id;
-              }),
-            ),
-            lt(chatActionRequests.createdAt, cutoff),
-            lt(chatActionRequests.expiresAt, current),
+      const removed = await db.delete(chatActionRequests).where(
+        and(
+          inArray(
+            chatActionRequests.id,
+            candidates.map((row) => {
+              return row.id;
+            }),
           ),
-        );
+          lt(chatActionRequests.createdAt, cutoff),
+          lt(chatActionRequests.expiresAt, current),
+        ),
+      );
       signal.throwIfAborted();
       deleted += removed.rowCount ?? 0;
       if (candidates.length < CLEANUP_BATCH_SIZE) {

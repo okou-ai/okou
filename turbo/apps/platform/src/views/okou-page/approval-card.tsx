@@ -430,10 +430,7 @@ function useApprovalView(signals: ChatActionSignals) {
   return load;
 }
 
-function useApprovalDescription(
-  view: ChatActionView | null,
-  expired: boolean,
-) {
+function useApprovalDescription(view: ChatActionView | null, expired: boolean) {
   const { t } = useTranslation();
   const labels = {
     approved: t(($) => {

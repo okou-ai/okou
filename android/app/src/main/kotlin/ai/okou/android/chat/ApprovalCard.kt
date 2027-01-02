@@ -164,8 +164,7 @@ private val ApprovalState.errorNote
             ApprovalError.LoadFailed -> ActionStatusNote(UiR.string.chat_list_first_load_failed)
             ApprovalError.RefreshFailed ->
                 ActionStatusNote(CardsR.string.conversation_action_check_failed)
-            ApprovalError.Unavailable ->
-                ActionStatusNote(R.string.chat_approval_expired)
+            ApprovalError.Unavailable -> ActionStatusNote(R.string.chat_approval_expired)
             ApprovalError.StatusUnknown -> ActionStatusNote(R.string.chat_approval_unavailable)
             ApprovalError.Changed -> ActionStatusNote(R.string.chat_approval_changed, error = true)
             ApprovalError.Failed -> ActionStatusNote(R.string.chat_approval_failed, error = true)
