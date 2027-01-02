@@ -44,11 +44,6 @@ impl Agent {
     }
 }
 
-pub(in crate::node) enum Client {
-    Web,
-    Cli,
-}
-
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 enum Request {
@@ -73,8 +68,6 @@ enum Request {
     Input {
         id: Uuid,
         data: String,
-        #[serde(default)]
-        ack: bool,
     },
     Resize {
         id: Uuid,
@@ -180,17 +173,6 @@ impl Tools {
     }
 }
 
-// Herdr Core 0.1.23 uses base 30 after a nonzero decimal digit.
-fn local_address(value: &str) -> bool {
-    let Some(id) = value.strip_prefix('t') else {
-        return false;
-    };
-    id.starts_with(|c: char| matches!(c, '1'..='9'))
-        && id
-            .bytes()
-            .all(|c| b"0123456789bcdfghjkmnpqrstvwxyz".contains(&c))
-}
-
 #[derive(Clone, PartialEq, Serialize)]
 struct Entry {
     #[serde(skip)]
@@ -204,7 +186,6 @@ struct Entry {
 
 #[derive(Default)]
 struct Catalog {
-    can_install: bool,
     agents: Vec<Agent>,
     sessions: Vec<Entry>,
 }
@@ -228,7 +209,7 @@ impl Catalog {
         // Reserve the larger, final envelope on every frame. Measure encoded
         // bytes so escaped paths and multi-byte characters count correctly.
         let last = |sessions| CatalogFrame::Agents {
-            can_install: self.can_install,
+            can_install: true,
             agents: &self.agents,
             sessions,
         };
@@ -320,9 +301,7 @@ enum Change {
 struct Viewer {
     id: Uuid,
     master: AsyncFd<File>,
-    attachment: ManagedProcessGroup,
-    drain_on_close: bool,
-    address: String,
+    _attachment: ManagedProcessGroup,
 }
 
 impl Tools {
@@ -337,36 +316,21 @@ impl Tools {
         Ok(Viewer {
             id: Uuid::new_v4(),
             master,
-            attachment,
-            drain_on_close: false,
-            address,
+            _attachment: attachment,
         })
     }
 }
 
 impl Viewer {
-    async fn snapshot(
-        &self,
-        tools: &Tools,
-        client: &Client,
-        name: &str,
-        out: &mut (impl AsyncWrite + Unpin),
-    ) -> io::Result<()> {
-        // Core repaints the browser directly. A one-shot CLI read stops at
-        // the byte boundary, before the interactive attach finishes probing.
-        let screen = match client {
-            Client::Web => String::new(),
-            Client::Cli => tools.read(&self.address).await?,
-        };
+    async fn snapshot(&self, name: &str, out: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
         write_json(
             out,
             &json!({
-                "type":"snapshot", "id":self.id, "name":name, "bytes":screen.len(),
+                "type":"snapshot", "id":self.id, "name":name, "bytes":0,
                 "cols":vt100::Parser::DEFAULT_COLS, "rows":vt100::Parser::DEFAULT_ROWS,
             }),
         )
-        .await?;
-        output(out, screen.as_bytes()).await
+        .await
     }
 
     async fn write(
@@ -395,16 +359,6 @@ impl Viewer {
             }
             data = data.get(n..).ok_or(io::ErrorKind::InvalidData)?;
         }
-        Ok(())
-    }
-
-    // A one-shot client closes immediately after inputQueued. Put Core's
-    // documented detach key behind the accepted bytes and drain the PTY so
-    // the helper can deliver them before its process group is dropped.
-    async fn detach(mut self, buffer: &mut [u8]) -> io::Result<()> {
-        self.write(b"\x1c", buffer, &mut tokio::io::sink()).await?;
-        while !read_output(Some(&self), buffer).await?.is_empty() {}
-        self.attachment.wait().await?;
         Ok(())
     }
 }
@@ -461,7 +415,6 @@ async fn change_session(
 pub(in crate::node) async fn serve(
     io: impl AsyncRead + AsyncWrite + Unpin,
     ctx: &NodeContext,
-    client: Client,
 ) -> io::Result<()> {
     let _activity = ctx
         .updates
@@ -471,7 +424,7 @@ pub(in crate::node) async fn serve(
         dir: agent_tools::tools().ok_or(io::ErrorKind::Unsupported)?,
         shell: ctx.shell_env().await,
     };
-    serve_tools(io, &tools, &ctx.directories, &ctx.agent_events, client).await
+    serve_tools(io, &tools, &ctx.directories, &ctx.agent_events).await
 }
 
 async fn serve_tools(
@@ -479,16 +432,12 @@ async fn serve_tools(
     tools: &Tools,
     directories: &crate::directories::DirectoryBrowser,
     events: &Events,
-    client: Client,
 ) -> io::Result<()> {
     let (mut reader, mut out) = tokio::io::split(io);
     let mut viewer: Option<Viewer> = None;
     let mut changes = events.subscribe();
     let mut buffer = [0u8; 8192];
-    let mut catalog = Catalog {
-        can_install: matches!(client, Client::Web),
-        ..Catalog::default()
-    };
+    let mut catalog = Catalog::default();
     // Poll the command with the stream so a disconnect drops its process group.
     let mut install = FuturesUnordered::new();
     let mut watching = false;
@@ -500,15 +449,7 @@ async fn serve_tools(
             tokio::select! {
                 request = &mut request => match request {
                     Ok(action) => break action,
-                    Err(error) => {
-                        if error.kind() == io::ErrorKind::UnexpectedEof
-                            && let Some(current) = viewer.take()
-                            && current.drain_on_close
-                        {
-                            timeout(Duration::from_secs(5), current.detach(&mut buffer)).await??;
-                        }
-                        return Err(error);
-                    }
+                    Err(error) => return Err(error),
                 },
                 Some(result) = install.next() => {
                     catalog.agents = tools.installed();
@@ -538,7 +479,7 @@ async fn serve_tools(
             }
         };
         match action {
-            Request::Input { id, data, ack } => {
+            Request::Input { id, data } => {
                 if let Some(current) = &mut viewer
                     && current.id == id
                 {
@@ -547,11 +488,6 @@ async fn serve_tools(
                         current.write(data.as_bytes(), &mut buffer, &mut out),
                     )
                     .await??;
-                    current.drain_on_close |= ack;
-                    if ack {
-                        write_json(&mut out, &json!({"type":"inputQueued","accepted":true}))
-                            .await?;
-                    }
                 }
             }
             Request::Resize { id, cols, rows } => {
@@ -563,9 +499,6 @@ async fn serve_tools(
                 }
             }
             Request::Install { agent } => {
-                if !catalog.can_install {
-                    return Err(io::ErrorKind::PermissionDenied.into());
-                }
                 // An installResult has no request id. Other streams run independently.
                 if !install.is_empty() {
                     return Err(io::ErrorKind::InvalidInput.into());
@@ -584,7 +517,7 @@ async fn serve_tools(
                 viewer = None;
                 match change_session(tools, directories, other).await {
                     Ok(Some((name, next))) => {
-                        next.snapshot(tools, &client, &name, &mut out).await?;
+                        next.snapshot(&name, &mut out).await?;
                         viewer = Some(next);
                     }
                     Ok(None) => write_json(&mut out, &json!({"type":"stopped"})).await?,
@@ -762,10 +695,8 @@ done
                     drop(writer);
                     assert_eq!(client.read(&mut [0]).await.unwrap(), 0);
                 };
-                let (result, ()) = tokio::join!(
-                    serve_tools(server, &tools, &directories, &events, Client::Web),
-                    watch
-                );
+                let (result, ()) =
+                    tokio::join!(serve_tools(server, &tools, &directories, &events), watch);
                 assert_eq!(result.unwrap_err().kind(), io::ErrorKind::BrokenPipe);
             }
         };
@@ -836,7 +767,7 @@ CLI
             }
         };
         tokio::select! {
-            result = serve_tools(server, &tools, &directories, &agents, Client::Web) => panic!("stream exited: {result:?}"),
+            result = serve_tools(server, &tools, &directories, &agents) => panic!("stream exited: {result:?}"),
             result = timeout(Duration::from_secs(5),verify) => result.unwrap(),
         }
     }
@@ -870,7 +801,7 @@ esac
                 assert_eq!(receive(&mut client, "installResult").await["success"], true);
             };
             tokio::select! {
-                result = serve_tools(server, &tools, &directories, &events, Client::Web) => panic!("stream exited: {result:?}"),
+                result = serve_tools(server, &tools, &directories, &events) => panic!("stream exited: {result:?}"),
                 () = verify => {}
             }
         };
@@ -882,34 +813,44 @@ esac
     }
 
     #[tokio::test]
-    async fn cli_session_access_does_not_grant_agent_install() {
-        let temp = tempfile::tempdir().unwrap();
-        let tools = install_tools(temp.path());
-        let directories = crate::directories::DirectoryBrowser::new(temp.path().to_owned());
-        let agents = Events::default();
-        let (mut client, server) = tokio::io::duplex(65536);
-        write_json(&mut client, &json!({"type":"install","agent":"codex"}))
-            .await
-            .unwrap();
-        let err = serve_tools(server, &tools, &directories, &agents, Client::Cli)
-            .await
-            .unwrap_err();
-        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
-    }
-
-    #[tokio::test]
-    async fn resolve_live_names_to_local_core_addresses() {
+    async fn resolves_herdr_core_terminals_without_okou_label_or_keep_restrictions() {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
         let tools = install_tools(dir);
-        let mut row = live("fix-login", "t1b", "idle");
-        row["labels"] = json!({"agent":"codex","kantutani":Uuid::new_v4()});
-        fs::write(dir.join("get"), row.to_string()).unwrap();
-        assert_eq!(tools.target("fix-login").await.unwrap(), "t1b");
-        assert!(tools.target("absent").await.is_err());
-        for invalid in ["t", "t0", "t1a", "t1l", "box/t7", "--help", "name"] {
-            assert!(!local_address(invalid));
-        }
+        let kept_unlabeled = json!({
+            "name": "DirectRun",
+            "address": "t1b",
+            "cwd": "/project",
+            "state": "live",
+            "keep": true,
+            "status": {"state": "blocked"},
+            "argv": ["claude", "--resume"],
+            "labels": {}
+        });
+        let unnamed = json!({
+            "address": "t2c",
+            "cwd": "/other",
+            "state": "live",
+            "keep": false,
+            "status": {"state": "idle"},
+            "argv": ["agy", "--no-server"],
+            "labels": {}
+        });
+        fs::write(
+            dir.join("rows"),
+            json!([kept_unlabeled, unnamed]).to_string(),
+        )
+        .unwrap();
+        fs::write(dir.join("get"), kept_unlabeled.to_string()).unwrap();
+
+        assert_eq!(tools.target("t1b").await.unwrap(), "t1b");
+        assert_eq!(tools.target("DirectRun").await.unwrap(), "t1b");
+        let sessions = tools.sessions().await.unwrap();
+        assert_eq!(sessions.len(), 2);
+        assert_eq!(sessions[0].name, "DirectRun");
+        assert_eq!(sessions[0].state, "blocked");
+        assert_eq!(sessions[1].name, "t2c");
+        assert_eq!(sessions[1].state, "idle");
     }
 
     #[tokio::test]
@@ -954,7 +895,7 @@ esac
             assert_eq!(catalog["type"], "agents");
         };
         tokio::select! {
-            result = serve_tools(server, &tools, &directories, &agents, Client::Web) => panic!("stream exited: {result:?}"),
+            result = serve_tools(server, &tools, &directories, &agents) => panic!("stream exited: {result:?}"),
             result = timeout(Duration::from_secs(5), verify) => result.unwrap(),
         }
     }
@@ -1010,7 +951,7 @@ esac
             assert_eq!(sessions[502]["state"], "idle");
         };
         tokio::select! {
-            result = serve_tools(server, &tools, &directories, &agents, Client::Web) => panic!("stream exited: {result:?}"),
+            result = serve_tools(server, &tools, &directories, &agents) => panic!("stream exited: {result:?}"),
             result = timeout(Duration::from_secs(5),verify) => result.unwrap(),
         }
     }
@@ -1093,7 +1034,7 @@ read -r more
         };
         tokio::select! {
             result = presence::observe_tools(&agents, &tools, |_| {}) => panic!("monitor exited: {result:?}"),
-            result = serve_tools(server, &tools, &directories, &agents, Client::Web) => panic!("stream exited: {result:?}"),
+            result = serve_tools(server, &tools, &directories, &agents) => panic!("stream exited: {result:?}"),
             result = timeout(Duration::from_secs(5),verify) => result.unwrap(),
         }
     }
@@ -1154,7 +1095,7 @@ done
             dir: dir.clone(),
             shell: shell.clone(),
         };
-        let serve_client = |stream| serve_tools(stream, &tools, &directories, &agents, Client::Web);
+        let serve_client = |stream| serve_tools(stream, &tools, &directories, &agents);
         let (mut a, server_a) = tokio::io::duplex(65536);
         let (mut b, server_b) = tokio::io::duplex(65536);
         let (mut peer, peer_stream) = tokio::io::duplex(65536);
@@ -1176,8 +1117,7 @@ done
                 .await
                 .unwrap();
             let external = receive(&mut peer, "snapshot").await;
-            let initial = displayed(&mut peer, "shared-ready").await;
-            assert_eq!(external["bytes"], initial.len());
+            displayed(&mut peer, "shared-ready").await;
             send(&mut peer, &external, "peer\r").await;
             displayed(&mut a, "seen-peer").await;
             send(&mut a, &first, "early\r").await;
@@ -1217,29 +1157,6 @@ done
             );
             send(&mut b, &second, "alone\r").await;
             displayed(&mut b, "seen-alone").await;
-            // The one-shot CLI exits as soon as the host acknowledges input.
-            let (mut once, stream) = tokio::io::duplex(65536);
-            let send_once = async {
-                write_json(&mut once, &json!({"type":"attach","name":"pair"}))
-                    .await
-                    .unwrap();
-                let view = receive(&mut once, "snapshot").await;
-                displayed(&mut once, "seen-alone").await;
-                write_json(
-                    &mut once,
-                    &json!({"type":"input","id":view["id"],"data":"quick\r","ack":true}),
-                )
-                .await
-                .unwrap();
-                assert_eq!(receive(&mut once, "inputQueued").await["accepted"], true);
-                drop(once);
-            };
-            let (result, ()) = tokio::join!(
-                serve_tools(stream, &tools, &directories, &agents, Client::Cli),
-                send_once
-            );
-            assert_eq!(result.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
-            displayed(&mut b, "seen-quick").await;
             write_json(&mut b, &json!({"type":"stop","name":"pair"}))
                 .await
                 .unwrap();
@@ -1249,7 +1166,7 @@ done
         let exercise = async {
             tokio::select! {
                 result = presence::observe_tools(&agents, &tools, |_| {}) => panic!("monitor exited: {result:?}"),
-                result = serve_tools(peer_stream, &tools, &directories, &peer_host, Client::Cli) =>
+                result = serve_tools(peer_stream, &tools, &directories, &peer_host) =>
                     panic!("independent stream exited: {result:?}"),
                 result = serve_client(server_b) => panic!("second stream exited: {result:?}"),
                 _ = async {
@@ -1356,7 +1273,7 @@ exec cat
                 }
             };
             tokio::select! {
-                result = serve_tools(server, &tools, &directories, &events, Client::Web) => panic!("stream exited: {result:?}"),
+                result = serve_tools(server, &tools, &directories, &events) => panic!("stream exited: {result:?}"),
                 () = verify => {}
             }
         };
@@ -1465,7 +1382,7 @@ while read -r line; do printf 'reply-%s\n' "$line"; done
                     }
                 };
                 tokio::select! {
-                    result = serve_tools(server, &tools, &directories, &agents, Client::Web)=>panic!("stream exited: {result:?}"),
+                    result = serve_tools(server, &tools, &directories, &agents)=>panic!("stream exited: {result:?}"),
                     ()=verify=>{},
                 }
             }

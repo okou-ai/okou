@@ -19,7 +19,6 @@ pub const SCOPE_META: &str = "svc:meta";
 pub const SCOPE_FS: &str = "svc:fs";
 pub const SCOPE_EXEC: &str = "svc:exec";
 pub const SCOPE_AGENT_PTY: &str = "svc:agent-pty";
-pub const SCOPE_AGENT_SESSIONS: &str = "svc:agent-sessions";
 pub const SCOPE_TERMINAL: &str = "svc:terminal";
 pub const SCOPE_SCREEN: &str = "svc:screen";
 pub const SCOPE_CHROME: &str = "svc:chrome";
@@ -46,7 +45,6 @@ impl Service {
             (Self::Control, "chrome") => Some(SCOPE_CHROME),
             (Self::Control, "chrome-profiles") => Some(SCOPE_CHROME_PROFILES),
             (Self::Control, "agent-pty") => Some(SCOPE_AGENT_PTY),
-            (Self::Control, "agent-sessions") => Some(SCOPE_AGENT_SESSIONS),
             (Self::Control, "exec") => Some(SCOPE_EXEC),
             (Self::Control, "fs") => Some(SCOPE_FS),
             (Self::Control, "resources") => Some(SCOPE_RESOURCES),
@@ -318,11 +316,7 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
                 if scopes.iter().any(|scope| scope == target)
                     || (matches!(
                         target,
-                        SCOPE_AGENT_PTY
-                            | SCOPE_AGENT_SESSIONS
-                            | SCOPE_EXEC
-                            | SCOPE_CHROME
-                            | SCOPE_CHROME_PROFILES
+                        SCOPE_AGENT_PTY | SCOPE_EXEC | SCOPE_CHROME | SCOPE_CHROME_PROFILES
                     ) && payload.owner)
                     || (matches!(target, SCOPE_SCREEN | SCOPE_TERMINAL) && !payload.owner)
                 {

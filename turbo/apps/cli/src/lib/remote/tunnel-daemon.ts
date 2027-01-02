@@ -6,7 +6,11 @@ import {
   type NodeExecChannel,
 } from "@okouai/core/node-tunnel/exec";
 import type { RemoteJobStatus } from "./job";
-import type { DaemonExecEvent, DaemonRequest } from "./daemon";
+import type {
+  DaemonAgentEvent,
+  DaemonExecEvent,
+  DaemonRequest,
+} from "./daemon";
 import { ensurePrivateDir, jobFilePaths, writeJobStatus } from "./paths";
 import type { CliTunnel } from "./tunnel";
 
@@ -181,6 +185,125 @@ export async function handleTunnelExecRequest(
     clientSocket?.end();
   } catch (error) {
     failJob(messageOf(error));
+  }
+}
+
+// Run the bundled herdr-core (falling back to PATH) in the device's login
+// shell so HC_SESSION, HC_SOCKET, and XDG match the Agent panel. Save stdin,
+// stdout, and stderr on fds 3, 4, and 5 so startup scripts cannot consume
+// input or mix greetings into herdr-core output.
+const runHerdrCore = `set -eu
+dir=""
+case "$(/usr/bin/uname -s)" in
+  Linux)
+    shell="\${SHELL:-/bin/sh}"
+    if [ -x "$HOME/.local/share/okou/agent-tools/herdr-core" ]; then
+      dir="$HOME/.local/share/okou/agent-tools"
+    fi ;;
+  Darwin)
+    shell="\${SHELL:-/bin/zsh}"
+    node=$(/bin/ps -ww -p "$PPID" -o comm= 2>/dev/null || true)
+    case "$node" in
+      /*.app/Contents/MacOS/*|/*.app/Contents/Helpers/*)
+        if [ -x "\${node%/*/*}/Helpers/herdr-core" ]; then
+          dir="\${node%/*/*}/Helpers"
+        fi ;;
+    esac ;;
+  *)
+    shell="\${SHELL:-/bin/sh}" ;;
+esac
+if [ -n "$dir" ]; then
+  export OKOU_AGENT_CORE="$dir/herdr-core"
+else
+  export OKOU_AGENT_CORE="herdr-core"
+fi
+exec "$shell" -l -i -c 'exec "$OKOU_AGENT_CORE" "$@" <&3 >&4 2>&5 3<&- 4>&- 5<&-' _ "$@" 3<&0 4>&1 5>&2 </dev/null >/dev/null 2>&1`;
+
+/** Runs native `herdr-core` arguments over `svc:exec` on the Control tunnel. */
+export async function handleTunnelAgentRequest(
+  tunnel: CliTunnel,
+  req: Extract<DaemonRequest, { readonly type: "agent" }>,
+  socket: Socket,
+  initialRest: Buffer,
+): Promise<void> {
+  socket.pause();
+  const controller = new AbortController();
+  const cancel = () => {
+    controller.abort();
+  };
+  socket.once("close", cancel);
+  socket.once("error", cancel);
+
+  let channel: NodeExecChannel;
+  try {
+    channel = await openNodeExec(tunnel.session, {
+      argv: ["/bin/sh", "-c", runHerdrCore, "herdr-core", ...req.args],
+      ...(tunnel.managed ? {} : { reason: "herdr-core" }),
+      ...tunnel.thread,
+      signal: controller.signal,
+    });
+  } catch (error) {
+    socket.off("close", cancel);
+    socket.off("error", cancel);
+    writeLine(socket, {
+      type: "error",
+      message: messageOf(error),
+    } satisfies DaemonAgentEvent);
+    socket.end();
+    return;
+  }
+
+  const forwardStdin = async () => {
+    if (initialRest.byteLength > 0) {
+      await channel.writeStdin(initialRest);
+    }
+    if (!socket.readableEnded) {
+      socket.resume();
+      for await (const chunk of socket.iterator({ destroyOnReturn: false })) {
+        await channel.writeStdin(
+          typeof chunk === "string" ? Buffer.from(chunk) : Buffer.from(chunk),
+        );
+      }
+    }
+    await channel.closeStdin();
+  };
+
+  void forwardStdin().catch(() => {
+    channel.cancel();
+  });
+
+  const forwardOutput = (stream: "stdout" | "stderr") => {
+    return drainOutput(channel[stream], (chunk) => {
+      writeLine(socket, {
+        type: "data",
+        stream,
+        base64: Buffer.from(chunk).toString("base64"),
+      } satisfies DaemonAgentEvent);
+    });
+  };
+
+  try {
+    const [exit] = await Promise.all([
+      channel.exit,
+      forwardOutput("stdout"),
+      forwardOutput("stderr"),
+    ]);
+    writeLine(socket, {
+      type: "exited",
+      code: exit.code,
+      signal: exit.signal,
+    } satisfies DaemonAgentEvent);
+    socket.end();
+  } catch (error) {
+    writeLine(socket, {
+      type: "error",
+      message: messageOf(error),
+    } satisfies DaemonAgentEvent);
+    socket.end();
+  } finally {
+    socket.off("close", cancel);
+    socket.off("error", cancel);
+    channel.cancel();
   }
 }
 

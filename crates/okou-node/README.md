@@ -96,8 +96,9 @@ okou-node desktop mac session end "$SID"
 okou-node browser mac profiles
 okou-node browser mac tabs "$PROFILE_ID"
 okou-node browser mac snapshot "$PROFILE_ID" "$TAB_ID"
-okou-node agent mac list
-okou-node agent mac send "$SESSION_NAME" 'Check the CI result' --enter
+okou-node agent mac ls
+okou-node agent mac send "$SESSION_NAME" 'Check the CI result' --wait --force
+okou-node agent mac keys "$SESSION_NAME" down enter
 okou-node resources mac
 okou-node pipe net open 127.0.0.1:3000
 okou-node pipe net list
@@ -122,7 +123,7 @@ open operation-specific tunnels. The worker renews tickets for active
 streams within the grant lifetime. After expiry, connect again through MCP.
 A disconnect closes local streams and discards job handles and credentials.
 Remote jobs, terminals and Agents can continue running. Use `kill`,
-`terminal close` or `agent stop` before disconnecting to stop them.
+`terminal close` or `agent mac kill <session>` before disconnecting to stop them.
 
 ## Embedded Android host
 

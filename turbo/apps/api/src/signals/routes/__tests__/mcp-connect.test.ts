@@ -607,22 +607,8 @@ test("exchanges a proof-bound permit for agent-only tickets and rejects renewal 
   expect(payload).toMatchObject({ operations: ["exec"], aud: hostId });
   expect(payload).not.toHaveProperty("owner");
   expect(payload).not.toHaveProperty("runId");
-  await accept(
-    ticket.ticket({ body: { ...body, operation: "agent-pty" } }),
-    [200],
-  );
-  const agentRequest = { ...body, operation: "agent-sessions" as const };
-  const agent = await accept(ticket.ticket({ body: agentRequest }), [200]);
-  const agentPayload: unknown = JSON.parse(
-    Buffer.from(agent.body.ticket.split(".")[1] ?? "", "base64url").toString(
-      "utf8",
-    ),
-  );
-  expect(agentPayload).toMatchObject({
-    operations: ["agent-sessions"],
-    aud: hostId,
-  });
-  expect(agentPayload).not.toHaveProperty("owner");
+  const ptyRequest = { ...body, operation: "agent-pty" as const };
+  await accept(ticket.ticket({ body: ptyRequest }), [200]);
   const renew = { ...body, renewEndpoint: grant.body.target.endpointId };
   await accept(ticket.ticket({ body: renew }), [200]);
   await accept(
@@ -638,7 +624,7 @@ test("exchanges a proof-bound permit for agent-only tickets and rejects renewal 
     [204],
   );
   await accept(ticket.ticket({ body: renew }), [403]);
-  await accept(ticket.ticket({ body: agentRequest }), [403]);
+  await accept(ticket.ticket({ body: ptyRequest }), [403]);
   await accept(
     devices.setServiceAccess({
       headers,

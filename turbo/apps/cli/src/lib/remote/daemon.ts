@@ -4,11 +4,6 @@ import { createHash, randomUUID } from "node:crypto";
 import type { NodeTunnelService } from "@okouai/api-contracts/contracts/node-tunnel";
 import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
 import { serveTunnelForward } from "./tunnel-forward";
-import {
-  MAX_AGENT_RESPONSE_BYTES,
-  runAgentAction,
-  type AgentAction,
-} from "./agent";
 import type { RemoteJobStatus } from "./job";
 import { spawn } from "node:child_process";
 import {
@@ -29,6 +24,7 @@ import {
 import { setTimeout as delay } from "node:timers/promises";
 import { openCliTunnel, openThreadTunnel, type CliTunnel } from "./tunnel";
 import {
+  handleTunnelAgentRequest,
   handleTunnelExecRequest,
   handleTunnelRsyncRequest,
 } from "./tunnel-daemon";
@@ -64,7 +60,7 @@ export type DaemonRequest =
   | {
       readonly type: "agent";
       readonly service: "control" | "shared-control";
-      readonly action: AgentAction;
+      readonly args: readonly string[];
     }
   | { readonly type: "resources"; readonly reason: string }
   | {
@@ -89,6 +85,22 @@ export type DaemonRequest =
       readonly type: "rsync";
       readonly args: readonly string[];
       readonly reason?: string;
+    };
+
+export type DaemonAgentEvent =
+  | {
+      readonly type: "data";
+      readonly stream: "stdout" | "stderr";
+      readonly base64: string;
+    }
+  | {
+      readonly type: "exited";
+      readonly code: number | null;
+      readonly signal: string | null;
+    }
+  | {
+      readonly type: "error";
+      readonly message: string;
     };
 
 export type DaemonExecEvent =
@@ -124,6 +136,10 @@ export type DaemonExecEvent =
 const DAEMON_START_TIMEOUT_MS = 95_000;
 const DAEMON_POLL_INTERVAL_MS = 50;
 const DEFAULT_DAEMON_LINE_MAX_BYTES = 256 * 1024;
+
+function isStreamEventRequest(req: DaemonRequest): boolean {
+  return req.type === "exec" || req.type === "agent";
+}
 
 function writeLine(socket: Socket | null, payload: unknown): void {
   if (!socket || socket.destroyed || !socket.writable) return;
@@ -372,7 +388,7 @@ export async function serveRemoteDaemon(
           const message = "Tunnel ticket expired";
           writeLine(
             socket,
-            req.type === "exec"
+            isStreamEventRequest(req)
               ? { type: "error", message }
               : { ok: false, error: message },
           );
@@ -410,20 +426,7 @@ export async function serveRemoteDaemon(
           return;
         }
         if (req.type === "agent" && req.service === service) {
-          const controller = new AbortController();
-          const stop = () => {
-            controller.abort();
-          };
-          socket.once("end", stop);
-          socket.once("close", stop);
-          socket.once("error", stop);
-          const snapshot = await runAgentAction(
-            tunnel,
-            req.action,
-            controller.signal,
-          );
-          writeLine(socket, { ok: true, snapshot });
-          socket.end();
+          await handleTunnelAgentRequest(tunnel, req, socket, rest);
           return;
         }
         if (req.type === "resources" && service === "control") {
@@ -774,16 +777,12 @@ export async function ensureRemoteDaemon(
 
 export async function requestDaemon(
   id: string,
-  req: Extract<DaemonRequest, { type: "resources" | "forward" | "agent" }>,
+  req: Extract<DaemonRequest, { type: "resources" | "forward" }>,
   onReady?: () => void,
 ): Promise<unknown> {
   const path = await ensureRemoteDaemon(
     id,
-    req.type === "agent"
-      ? req.service
-      : req.type === "resources"
-        ? "control"
-        : "network",
+    req.type === "resources" ? "control" : "network",
   );
   const socket = createConnection({ path });
   const stop = () => {
@@ -793,10 +792,7 @@ export async function requestDaemon(
   process.once("SIGTERM", stop);
   try {
     socket.write(JSON.stringify(req) + "\n");
-    const { line } = await parseFirstLine(
-      socket,
-      req.type === "agent" ? MAX_AGENT_RESPONSE_BYTES : undefined,
-    );
+    const { line } = await parseFirstLine(socket);
     const reply = JSON.parse(line) as {
       ok: boolean;
       error?: string;

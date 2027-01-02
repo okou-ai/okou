@@ -345,7 +345,7 @@ const requestAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 type TicketRequest = Infer<typeof mcpDialerContract.ticket.body>;
-type Scope = NodeTunnelService | "svc:agent-pty" | "svc:agent-sessions";
+type Scope = NodeTunnelService | "svc:agent-pty";
 type Access = {
   exp: number;
   userId: string;
@@ -401,8 +401,7 @@ const access$ = command(
       return { error: denied };
     }
     const chrome = scope === "svc:chrome" || scope === "svc:chrome-profiles";
-    const localAgent = scope === "svc:agent-sessions";
-    const terminal = localAgent || scope === "svc:agent-pty";
+    const terminal = scope === "svc:agent-pty";
     if (chrome) {
       const features = await set(
         loadUserFeatureSwitchContext$,

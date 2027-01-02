@@ -1,4 +1,4 @@
-//! Resolve our own helpers without looking up executables in the caller's PATH.
+//! Resolve bundled `herdr-core`, falling back to `PATH`.
 use std::{io, path::PathBuf};
 
 #[cfg(target_os = "macos")]
@@ -16,13 +16,25 @@ fn directory() -> io::Result<PathBuf> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
-pub(crate) fn tools() -> Option<PathBuf> {
+fn has_executable(dir: &std::path::Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
-    let dir = directory().ok()?;
     dir.join("herdr-core")
-        .symlink_metadata()
-        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o100 != 0)
-        .then_some(dir)
+        .metadata()
+        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+fn find_tools(bundled: Option<PathBuf>, path: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    if let Some(dir) = bundled
+        && has_executable(&dir)
+    {
+        return Some(dir);
+    }
+    let path = path?;
+    std::env::split_paths(&path).find(|dir| dir.is_absolute() && has_executable(dir))
+}
+
+pub(crate) fn tools() -> Option<PathBuf> {
+    find_tools(directory().ok(), std::env::var_os("PATH"))
 }
 
 // Replace files atomically before announcing the host.
@@ -103,5 +115,23 @@ fn upgrade_replaces_the_private_tool_bundle() {
             .unwrap()
             .status
             .success()
+    );
+}
+
+#[cfg(test)]
+#[test]
+fn finds_herdr_core_on_path_when_bundled_dir_is_absent() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let temp = tempfile::tempdir().unwrap();
+    let bundled = temp.path().join("missing");
+    let path_bin = temp.path().join("bin");
+    fs::create_dir(&path_bin).unwrap();
+    let core = path_bin.join("herdr-core");
+    fs::write(&core, "#!/bin/sh\nexit 0\n").unwrap();
+    fs::set_permissions(&core, fs::Permissions::from_mode(0o755)).unwrap();
+
+    assert_eq!(
+        find_tools(Some(bundled), Some(path_bin.as_os_str().to_owned())),
+        Some(path_bin)
     );
 }

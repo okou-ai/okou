@@ -1,6 +1,6 @@
 //! Herdr Core owns the live PTYs. Its terminal history expires after a day or
 //! 500 exits, so keep the small, resumable launch records in a Core document.
-use super::{Agent, Entry, Tools, local_address};
+use super::{Agent, Entry, Tools};
 use crate::node::process_group::{DropPolicy, ManagedProcessGroup, SessionSetup};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -74,11 +74,13 @@ impl Core {
     }
 
     async fn target(&mut self, name: &str) -> io::Result<String> {
-        check_name(name)?;
+        if name.is_empty() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         let term: Terminal = self.call("terminal.get", json!({"terminal": name})).await?;
-        term.agent()
-            .filter(|_| term.name.as_deref() == Some(name))
-            .ok_or(io::ErrorKind::NotFound)?;
+        if term.state != "live" {
+            return Err(io::ErrorKind::NotFound.into());
+        }
         Ok(term.address)
     }
 
@@ -106,9 +108,10 @@ struct Terminal {
     address: String,
     name: Option<String>,
     state: String,
-    keep: bool,
+    #[serde(default)]
     argv: Vec<String>,
     cwd: PathBuf,
+    #[serde(default)]
     labels: BTreeMap<String, String>,
     status: Option<Status>,
 }
@@ -118,43 +121,28 @@ struct Status {
     state: String,
 }
 
-fn check_name(name: &str) -> io::Result<()> {
-    if name.len() <= 32
-        && name.starts_with(|c: char| c.is_ascii_lowercase())
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-'))
-        && !local_address(name)
-    {
-        Ok(())
-    } else {
-        Err(io::ErrorKind::InvalidInput.into())
-    }
-}
-
 impl Terminal {
-    // Only expose local coding agents. A kept terminal can turn into a shell.
     fn agent(&self) -> Option<Agent> {
-        let name = self.name.as_deref()?;
-        check_name(name).ok()?;
-        if self.state != "live" || self.keep || !local_address(&self.address) {
+        if self.state != "live" {
             return None;
         }
-        let owned = match self.labels.get("okou") {
-            Some(label) => label == name,
-            None => self
-                .labels
-                .get("kantutani")
-                .is_some_and(|id| id == name || Uuid::parse_str(id).is_ok()),
-        };
-        let agent = match self.labels.get("agent")?.as_str() {
-            "codex" => Agent::Codex,
-            "claude" => Agent::Claude,
-            "antigravity" => Agent::Antigravity,
-            _ => return None,
-        };
-        let binary = std::path::Path::new(self.argv.first()?);
-        (owned && binary.is_absolute() && binary.ends_with(agent.binary())).then_some(agent)
+        if let Some(label) = self.labels.get("agent") {
+            return match label.as_str() {
+                "codex" => Some(Agent::Codex),
+                "claude" => Some(Agent::Claude),
+                "antigravity" => Some(Agent::Antigravity),
+                _ => None,
+            };
+        }
+        let binary = std::path::Path::new(self.argv.first()?)
+            .file_name()?
+            .to_str()?;
+        match binary {
+            "codex" => Some(Agent::Codex),
+            "claude" => Some(Agent::Claude),
+            "agy" => Some(Agent::Antigravity),
+            _ => None,
+        }
     }
 }
 
@@ -233,7 +221,7 @@ impl Tools {
             let Some(agent) = terminal.agent() else {
                 continue;
             };
-            let Some(name) = terminal.name else { continue };
+            let name = terminal.name.unwrap_or_else(|| terminal.address.clone());
             let resumable = agent != Agent::Claude
                 || entries
                     .get(&name)
@@ -272,23 +260,14 @@ impl Tools {
         Ok(())
     }
 
-    pub(super) async fn read(&self, address: &str) -> io::Result<String> {
-        #[derive(Deserialize)]
-        struct Screen {
-            text: String,
-        }
-        let screen: Screen = Core::connect(self)?
-            .call("terminal.read", json!({"terminal":address}))
-            .await?;
-        Ok(screen.text)
-    }
-
     pub(super) async fn launch(
         &self,
         name: &str,
         new: Option<(Agent, PathBuf)>,
     ) -> io::Result<String> {
-        check_name(name)?;
+        if name.is_empty() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         let mut core = Core::connect(self)?;
         let history = core.history(self).await?;
         let mut launches = history.value.unwrap_or_default();
@@ -327,9 +306,6 @@ impl Tools {
                 }),
             )
             .await?;
-        if started.name.as_deref() != Some(name) || started.agent() != Some(launch.agent) {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
         Ok(started.address)
     }
 
@@ -385,7 +361,7 @@ fn previous_launches(root: PathBuf, core: &str) -> io::Result<BTreeMap<String, L
             && record.core_id == core
             && record.launch.cwd.is_absolute()
             && item.file_name() == record.name.as_str()
-            && check_name(&record.name).is_ok()
+            && !record.name.is_empty()
         {
             result.insert(
                 record.name,
