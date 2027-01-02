@@ -25,6 +25,7 @@ final class PersonalSubscriptionAuthorization {
   private let authSleep: @Sendable (Duration) async throws -> Void
   private let didFail: @MainActor (Error) -> Void
   var didComplete: (@MainActor () async -> Void)?
+  var didInterruptCompletion: (@MainActor () async -> Void)?
   private var session: SubscriptionAuthSession?
   private var flowTask: Task<Void, Never>?
   private var finishingFlows: [UUID: Task<Void, Never>] = [:]
@@ -157,6 +158,7 @@ final class PersonalSubscriptionAuthorization {
             return
           }
           guard result.verificationCode != nil else { continue }
+          phase = .completing
           let approval = try await service.complete(type: type, token: result.sessionToken)
           guard authRevision == request, !closed else { return }
           if approval.status == "complete" {
@@ -166,6 +168,7 @@ final class PersonalSubscriptionAuthorization {
           guard approval.status == "pending" else { throw APIClientError.invalidResponse }
           delay = approval.interval ?? delay
           authError = approval.errorMessage
+          phase = .pending
         }
       } catch is CancellationError {
       } catch {
@@ -225,6 +228,7 @@ final class PersonalSubscriptionAuthorization {
   private func endFlow(_ finalPhase: Phase) -> Task<Void, Never>? {
     let oldSession = session
     let oldType = authType
+    let interruptedCompletion = phase == .completing
     let previous = authRevision
     authRevision = UUID()
     // A late start must retain its handle until it can cancel the remote session.
@@ -243,6 +247,8 @@ final class PersonalSubscriptionAuthorization {
       let cleanup = Task {
         defer { remoteCancellations[id] = nil }
         await cancelRemote(type: oldType, token: oldSession.sessionToken)
+        // Cancel also succeeds for a session that linked its account before we got the reply.
+        if interruptedCompletion, !closed { await didInterruptCompletion?() }
       }
       remoteCancellations[id] = cleanup
       return cleanup

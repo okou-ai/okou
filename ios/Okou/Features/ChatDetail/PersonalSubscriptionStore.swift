@@ -73,6 +73,15 @@ final class PersonalSubscriptionStore {
     self.didFail = didFail
     let mutationState = mutationState
     mutationValue = Computed { try $0(mutationState) }
+    authorization.didInterruptCompletion = { [weak self] in
+      guard let self, !closed else { return }
+      // Refresh the shared read without acknowledging another account action.
+      do {
+        try resources.invalidate()
+        _ = try stateStore.get(resources.value)
+      } catch { didFail(error) }
+      await didMutate?()
+    }
     authorization.didComplete = { [weak self] in
       guard let self, !closed else { return }
       do { try await refreshAfterMutation() } catch is CancellationError {} catch {

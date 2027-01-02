@@ -84,6 +84,53 @@ final class PersonalSubscriptionTests: XCTestCase {
     XCTAssertNil(store.browserURL)
   }
 
+  func testDismissingDuringApprovalRefreshesAnAccountAlreadyLinkedByTheServer() async throws {
+    let path = Self.sessions
+    let linked = Mutex(false)
+    let published = expectation(description: "The server linked the account before replying")
+    let approval = HTTPResponseGate()
+    defer { approval.open() }
+    let http = ChatHTTPFixture.api { request in
+      switch (request.httpMethod, request.url?.path) {
+      case ("GET", "/api/feature-switches/enabled"):
+        return .init(body: #"{"enabled":["subscriptionLinkingEntry","_grokSubscription"]}"#)
+      case ("GET", "/api/me/model-providers"):
+        guard linked.withLock({ $0 }) else { return .init(body: #"{"modelProviders":[]}"#) }
+        return .init(
+          body: """
+            {"modelProviders":[{"id":"\(ModelHTTPFixtures.accountID)","type":"grok",
+               "isActive":true,"needsReconnect":false}]}
+            """)
+      case ("POST", path):
+        return .init(
+          body: """
+            {"sessionToken":"grant","browserUrl":"https://auth.example.invalid",
+             "verificationCode":"DEMO-1234","expiresIn":300,"interval":2}
+            """)
+      case ("POST", path + "/complete"):
+        linked.withLock { $0 = true }
+        published.fulfill()
+        await approval.wait()
+        return .init(body: #"{"status":"complete"}"#)
+      case ("POST", path + "/cancel"):
+        return .init(body: #"{"status":"cancelled"}"#)
+      default: return try ModelHTTPFixtures.response(request)
+      }
+    }
+    let store = await subscriptions(http) { _ in }
+    let initial = try await store.readAccounts(force: true)
+    XCTAssertTrue(initial.isEmpty)
+    store.start(type: .grok)
+    await fulfillment(of: [published], timeout: 3)
+    store.cancelAuth()
+    approval.open()
+    try await waitForBusinessResult(watching: store.resources.confirmed, in: store.stateStore) {
+      store.accounts.first?.id == ModelHTTPFixtures.accountID
+    }
+    XCTAssertEqual(store.phase, .idle)
+    XCTAssertNil(store.verificationCode)
+  }
+
   func testReconnectWithAddDisabledExpiresOnReturnAndCanRestartBeforeClosing() async throws {
     let path = Self.sessions
     let now = Mutex(Date())
