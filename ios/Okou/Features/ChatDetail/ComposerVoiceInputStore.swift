@@ -328,6 +328,7 @@ extension ComposerVoiceInputStore {
     owner: UUID
   ) async throws {
     guard generation == owner, composer.canEditVoice else { return }
+    composer.voicePlayback.rememberDuration(duration, for: fileID)
     update { $0.audioUpload = .uploaded(fileID) }
     composer.insertVoiceClip(fileID, recordingID: id)
     guard !composer.hasLocalFailure else {

@@ -23,7 +23,7 @@ final class VoiceClipControl: UIControl {
       oldValue?.detach(self)
       metadata?.cancel()
       metadata = nil
-      duration = nil
+      duration = playback?.cachedDuration(fileIDs)
       render()
       loadDurationIfNeeded()
     }
@@ -40,6 +40,7 @@ final class VoiceClipControl: UIControl {
     self.fileIDs = fileIDs
     self.style = style
     self.playback = playback
+    duration = playback?.cachedDuration(fileIDs)
     self.isCurrent = isCurrent
     bars = Self.barHeights.prefix(style == .full ? Self.barHeights.count : 7).map { _ in UIView() }
     super.init(frame: .zero)
@@ -79,6 +80,10 @@ final class VoiceClipControl: UIControl {
       return
     }
 
+    if duration == nil, let cached = playback?.cachedDuration(fileIDs) {
+      duration = cached
+      render()
+    }
     loadDurationIfNeeded()
   }
 
