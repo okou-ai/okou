@@ -466,6 +466,10 @@ internal fun MarkdownLayout(
     }
 }
 
+// Each lazy slot can emit several rows. Group from the header so appending a
+// row never changes the start of a pinned group.
+private const val RowsPerSlot = 4
+
 // Only its presence matters. Padding and scroll modifiers can translate its position.
 private val EarlierTableRows = HorizontalAlignmentLine(::minOf)
 
@@ -486,6 +490,7 @@ internal fun MarkdownTableRows(
         }
         return
     }
+    val groups = remember(rows) { rows.chunked(RowsPerSlot) }
     val heights =
         remember(
             widths,
@@ -496,19 +501,22 @@ internal fun MarkdownTableRows(
             embeds.renderCard != null,
             embeds.renderImage != null,
         ) {
-            BlockHeights<List<MarkdownCell>>()
+            BlockHeights<List<List<MarkdownCell>>>()
         }
     val items =
-        remember(rows, content) {
+        remember(groups, content) {
             object : LazyLayoutItemProvider {
-                override val itemCount = rows.size
+                override val itemCount = groups.size
 
-                @Composable override fun Item(index: Int, key: Any) = content(index, rows[index])
+                @Composable
+                override fun Item(index: Int, key: Any) {
+                    groups[index].forEachIndexed { offset, row ->
+                        content(index * RowsPerSlot + offset, row)
+                    }
+                }
             }
         }
-    WindowedColumn(rows, items, heights, modifier, demand) { last, gap ->
-        (last + 1) * MarkdownTableVerticalPadding.roundToPx() * 2 >= gap
-    }
+    WindowedColumn(groups, items, heights, modifier, demand)
 }
 
 @Composable
@@ -521,7 +529,7 @@ private fun <T> WindowedColumn(
     media: Map<String, List<MarkdownMediaSpan>> = emptyMap(),
     collapsedInto: IntArray? = null,
     prefetch: TablePrefetch? = null,
-    canReserve: Density.(last: Int, gap: Int) -> Boolean,
+    canReserve: (Density.(last: Int, gap: Int) -> Boolean)? = null,
 ) {
     val scroll = LocalMarkdownScrollAhead.current
     val measured = remember { MeasuredBlocks() }
@@ -552,12 +560,14 @@ private fun <T> WindowedColumn(
         var measuredBelow = 0
         var hasTable = false
         var pageGap = if (request == MarkdownDemand.Pinned) measured.pageGap else 0
+        // Keep a full measured page in a table. Unlike adjacent blocks its
+        // next rows are not prefetched between frames.
         var maxPageGap = plan.maxPageGap
         for (index in blocks.lastIndex - heights.skipped downTo (plan.pinnedFirst ?: 0)) {
             if (plan.measureThrough != null) {
                 val gap = plan.measureThrough - height
                 if (gap <= 0) break
-                if (gap <= maxPageGap) {
+                if (canReserve != null && gap <= maxPageGap) {
                     if (canReserve(index, gap)) {
                         pageGap = gap
                         break
