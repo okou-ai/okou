@@ -19,6 +19,7 @@ object SlashCapture {
         val highlighted = CountDownLatch(1)
         val insertion = CountDownLatch(1)
         @Volatile var first: String? = null
+        var composing: (() -> Boolean)? = null
 
         fun mark(what: String) {
             Trace.beginSection("S:$label:$what")

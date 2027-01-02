@@ -15,6 +15,8 @@ import ai.okou.android.workflows.WorkflowRepository
 import android.os.ParcelFileDescriptor
 import android.os.Trace
 import android.view.KeyEvent
+import android.view.Window
+import android.view.inputmethod.EditorInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.*
@@ -84,6 +86,33 @@ class CaptureScenario {
             text(ChatListR.string.chat_new_message).click()
             editor(enabled = true).click()
             awaitIme(scenario, true)
+            // LatinIME can mark the already committed word anew while the highlight draws.
+            // Finish that native composition before dispatching a navigation key, just as a
+            // committed-text user would. Keep every affected sample identifiable in the trace.
+            lateinit var original: Window.Callback
+            scenario.onActivity { activity ->
+                original = checkNotNull(activity.window.callback)
+                activity.window.callback =
+                    object : Window.Callback by original {
+                        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                            val sample = SlashCapture.sample
+                            if (
+                                event.action == KeyEvent.ACTION_DOWN &&
+                                    (event.keyCode == KeyEvent.KEYCODE_ENTER ||
+                                        event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) &&
+                                    sample?.composing?.invoke() == true
+                            ) {
+                                sample.mark("imeFinish:${event.keyCode}")
+                                val view = checkNotNull(activity.window.decorView.findFocus())
+                                val editor =
+                                    checkNotNull(view.onCreateInputConnection(EditorInfo()))
+                                check(editor.finishComposingText())
+                                check(sample.composing?.invoke() == false)
+                            }
+                            return original.dispatchKeyEvent(event)
+                        }
+                    }
+            }
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
             val cases = listOf("", "review-report-3", "rev", "digest", "rvw", "revz", "aid")
             fun key(code: Int) = instrumentation.sendKeyDownUpSync(code)
@@ -201,6 +230,7 @@ class CaptureScenario {
                     SlashCapture.skills = null
                     SlashCapture.catalog = null
                 }
+                scenario.onActivity { it.window.callback = original }
                 scope.cancel()
             }
         }

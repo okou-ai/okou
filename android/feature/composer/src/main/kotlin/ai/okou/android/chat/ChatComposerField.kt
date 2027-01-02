@@ -1011,6 +1011,7 @@ fun ChatComposerField(
                     sample != null &&
                         event.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN
                 ) {
+                    sample.composing = { editorController.editor.composition != null }
                     sample.mark(
                         "before:${editingEnabled}:${editorController.editor.composition != null}:${suggestions.isOpen}:${editorController === suggestions.ownerController}",
                     )
