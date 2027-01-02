@@ -570,6 +570,16 @@ fun ConversationRoute(
                             }
                     }
                 val pendingFind = readingTarget?.takeUnless { it.positioned }
+                var openingReply by
+                    remember(
+                        LocalReplyMarkdownCache.current,
+                        state.generation,
+                        pendingFind,
+                        hasContent && !missing && shareVisit == null,
+                        rendering,
+                    ) {
+                        mutableStateOf(OpeningReply.Immediate)
+                    }
                 val restored = initialReadingPosition
                 val restoredAnchor = restored?.anchor.takeUnless { positioned }
                 val restoredIndex =
@@ -604,20 +614,25 @@ fun ConversationRoute(
                         restoredIndex >= 0 -> timeline[restoredIndex]
                         else -> timeline.firstOrNull { it is ConversationMessage }
                     }
-                val preparingReply =
-                    preparingOpeningReply(
-                        openingRow as? ConversationMessage,
-                        rendering,
-                        targetMessageId = targetMessageId.takeIf { jumpIndex >= 0 },
-                    )
+                val prepared =
+                    when {
+                        waitingForPosition -> null
+                        transcriptShown -> openingReply
+                        else ->
+                            rememberOpeningReply(
+                                openingRow as? ConversationMessage,
+                                rendering,
+                                targetMessageId = targetMessageId.takeIf { jumpIndex >= 0 },
+                            )
+                    }
                 val canPosition =
                     restored != null &&
                         !positioned &&
-                        !preparingReply &&
+                        prepared != null &&
                         !waitingForAnchor &&
                         !opening.waitingForTarget &&
                         (hasContent || missing)
-                val showTimeline = !waitingForPosition && !preparingReply
+                val showTimeline = prepared != null
                 val visibleTimeline = if (showTimeline) timeline else emptyList()
                 val ratingModel =
                     model.responseFeedback?.takeIf {
@@ -760,8 +775,11 @@ fun ConversationRoute(
                         }
                     }
                 val waitingForTimeline = waitingForHistory || (historyAvailable && !showTimeline)
-                if (showTimeline && hasContent && !missing && !transcriptShown) {
-                    SideEffect { transcriptShown = true }
+                if (prepared != null && hasContent && !missing && !transcriptShown) {
+                    SideEffect {
+                        openingReply = prepared
+                        transcriptShown = true
+                    }
                 }
                 if (canPosition) {
                     if (jumpIndex >= 0) {
@@ -1312,6 +1330,7 @@ fun ConversationRoute(
                             (maxHeight - ConversationPageInset - DefaultTimelineEndClearance)
                                 .coerceAtLeast(0.dp)
                         CompositionLocalProvider(
+                            LocalOpeningReply provides (prepared ?: OpeningReply.Immediate),
                             LocalConversationBrowserUnavailable provides browserUnavailable,
                             LocalConversationOverlayEpoch provides overlayDismissEpoch,
                             LocalShowReplyAvatars provides showReplyAvatars,

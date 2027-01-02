@@ -32,10 +32,13 @@ internal class ReplyPreparationTest : LongReplyFixture() {
         compose.setOkouContent {
             CompositionLocalProvider(LocalReplyMarkdownCache provides cache) {
                 key(visit) {
-                    if (preparingOpeningReply(entry, rendering.copy(context = null))) {
+                    val opening = rememberOpeningReply(entry, rendering.copy(context = null))
+                    if (opening == null) {
                         SideEffect { waiting += visit }
                     } else {
-                        Timeline(entry, remember { LazyListState(1, 8) })
+                        CompositionLocalProvider(LocalOpeningReply provides opening) {
+                            Timeline(entry, remember { LazyListState(1, 8) })
+                        }
                     }
                 }
             }
@@ -64,13 +67,13 @@ internal class ReplyPreparationTest : LongReplyFixture() {
         compose.setContent {
             val cache = active
             CompositionLocalProvider(LocalReplyMarkdownCache provides cache) {
-                if (!preparingOpeningReply(entry, config, step.id)) {
+                if (rememberOpeningReply(entry, config, step.id) != null) {
                     SideEffect { ready = cache }
                 }
             }
         }
-        val answer = config.key(entry.message, entry.work)
-        val target = config.key(step, emptyList())
+        val answer = config.key(entry)
+        val target = config.key(entry, step)
         waitIdle("the answer is ready within the smaller budget") { ready === tight }
         onIdle {
             assertNotNull(tight.get(answer))
@@ -81,7 +84,7 @@ internal class ReplyPreparationTest : LongReplyFixture() {
         onIdle {
             assertNotNull(exact.get(answer))
             assertNotNull(exact.get(target))
-            assertNull(exact.get(config.key(other, emptyList())))
+            assertNull(exact.get(config.key(entry, other)))
             active = stepOnly
         }
         waitIdle("the step fits even though the answer alone exceeds the budget") {
@@ -90,6 +93,61 @@ internal class ReplyPreparationTest : LongReplyFixture() {
         onIdle {
             assertNull(stepOnly.get(answer))
             assertNotNull(stepOnly.get(target))
+        }
+    }
+
+    @Test
+    fun aPreparedAnswerCannotRestoreOptionsAfterFormsChangeOrSurviveItsFirstMount() {
+        val cache = ReplyMarkdownCache(maxEntries = 1)
+        val entry = ConversationMessage(testReply(PlanOptionsFence))
+        val ready =
+            ReplyMarkdown(
+                entry.message.blocks,
+                interactiveLinks = false,
+                actionContext = rendering.context,
+                artifactCards = false,
+                inlineImages = false,
+                messageId = entry.message.id,
+            )
+        cache.put(rendering.key(entry), ready)
+        var forms by mutableStateOf(false)
+        var shown: ReplyMarkdown? = null
+        compose.setContent {
+            CompositionLocalProvider(LocalReplyMarkdownCache provides cache) {
+                val opening = checkNotNull(rememberOpeningReply(entry, rendering))
+                CompositionLocalProvider(LocalOpeningReply provides opening) {
+                    key(forms) {
+                        val (layout, _) =
+                            rememberReplyMarkdown(
+                                entry.message.id,
+                                entry.message.blocks,
+                                emptyList(),
+                                artifacts = null,
+                                interactiveLinks = false,
+                                showCode = false,
+                                requireUrlTerminator = false,
+                                actionContext =
+                                    ConversationActionContext(
+                                        CHAT_PERSONAL,
+                                        chatFormsEnabled = forms,
+                                    ),
+                                beforeParsedLayout = null,
+                            )
+                        SideEffect { shown = layout }
+                    }
+                }
+            }
+        }
+        onIdle {
+            assertTrue(ready.hasOptionsCard())
+            assertFalse(checkNotNull(shown).hasOptionsCard())
+            // The disabled version now occupies the only cache slot.
+            assertNull(cache.get(rendering.key(entry)))
+            forms = true
+        }
+        onIdle {
+            assertTrue(checkNotNull(shown).hasOptionsCard())
+            assertNotSame(ready, shown)
         }
     }
 
@@ -111,7 +169,7 @@ internal class ReplyPreparationTest : LongReplyFixture() {
                 inlineImages = false,
                 messageId = final.id,
             )
-        cache.put(rendering.key(final, emptyList()), ready)
+        cache.put(rendering.key(ConversationMessage(final)), ready)
         var message by mutableStateOf(original)
         var shown: ReplyMarkdown? = null
         val before = mutableListOf<List<HistoryBlock>>()
@@ -137,7 +195,7 @@ internal class ReplyPreparationTest : LongReplyFixture() {
         }
         onIdle {
             assertEquals(original.blocks, shown?.blocks)
-            assertNull(cache.get(rendering.key(original, emptyList())))
+            assertNull(cache.get(rendering.key(ConversationMessage(original))))
             message = final
         }
         waitIdle("the completed revision is displayed") { shown === ready }
@@ -156,7 +214,11 @@ internal class ReplyPreparationTest : LongReplyFixture() {
                     ConversationCompletion(
                         latest.id,
                         null,
-                        replies = listOf(testReply(earlier, id = "work"), latest),
+                        reply =
+                            ConversationMessage(
+                                listOf(latest),
+                                listOf(testReply(earlier, id = "work")),
+                            ),
                     )
                 val hasOptions = rememberHasOptions(completion, rendering)
                 SideEffect { answer = hasOptions }
@@ -211,8 +273,11 @@ internal class ReplyPreparationTest : LongReplyFixture() {
                 CompositionLocalProvider(LocalReplyMarkdownCache provides cache) {
                     val row = if (switched) current else previous
                     val config = if (switched) second else first
-                    if (!preparingOpeningReply(row, config)) {
-                        ConversationMessageRow(row, actionContext = config.context)
+                    val opening = rememberOpeningReply(row, config)
+                    if (opening != null) {
+                        CompositionLocalProvider(LocalOpeningReply provides opening) {
+                            ConversationMessageRow(row, actionContext = config.context)
+                        }
                     }
                 }
             }
@@ -230,7 +295,7 @@ internal class ReplyPreparationTest : LongReplyFixture() {
         }
         compose.waitUntil(5_000) { finished.isCompleted }
         onIdle {
-            assertNull(cache.get(first.key(previous.message, previous.work)))
+            assertNull(cache.get(first.key(previous)))
         }
         text("New chat").assertIsDisplayed()
         text("Private reply").assertDoesNotExist()

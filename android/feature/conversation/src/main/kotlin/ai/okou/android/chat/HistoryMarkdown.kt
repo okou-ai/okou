@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -445,7 +447,10 @@ class ReplyMarkdownCache(
     private fun isCacheable(key: Key, threadId: String?): Boolean =
         !key.requireUrlTerminator &&
             (!key.artifactCards || key.earlier.none { it.streaming }) &&
-            (threadId == null || !isThreadUnavailable(threadId))
+            canRead(threadId)
+
+    internal fun canRead(threadId: String?): Boolean =
+        threadId == null || !isThreadUnavailable(threadId)
 }
 
 private fun ReplyMarkdownCache.Key.estimatedSourceChars(): Long {
@@ -551,50 +556,90 @@ internal data class ReplyRendering(
             externalActionsKey = actions?.cacheKey,
         )
 
-    fun key(message: HistoryMessage, work: List<HistoryMessage>) =
-        key(message.id, message.blocks, work, message.streaming)
+    fun key(entry: ConversationMessage, body: HistoryMessage = entry.message) =
+        key(body.id, body.blocks, entry.earlierFor(body), body.streaming)
 }
 
 private fun List<HistoryBlock>.hasMarkdownTime() = any {
     it.kind == HistoryBlockKind.Text && it.text.mayContainMarkdownTime()
 }
 
-/** Resolve only the opening row. Once mounted, the row owns all its revisions. */
+/** A jump can mount the answer and unfold the requested step in different frames. */
+internal class OpeningReply(
+    private var answer: PreparedBody? = null,
+    private var step: PreparedBody? = null,
+) {
+    @Composable
+    fun layout(input: ReplyMarkdownCache.Key, cache: ReplyMarkdownCache?): ReplyMarkdown? {
+        val body =
+            when (input.messageId) {
+                answer?.input?.messageId -> answer
+                step?.input?.messageId -> step
+                else -> null
+            } ?: return null
+        // Release after the first committed mount, even if the content has since changed.
+        SideEffect {
+            if (answer === body) answer = null
+            if (step === body) step = null
+        }
+        return if (body.input == input && cache?.canRead(input.threadId) == true) body.layout
+        else null
+    }
+
+    companion object {
+        val Immediate = OpeningReply()
+    }
+}
+
+internal class PreparedBody(val input: ReplyMarkdownCache.Key, cached: ReplyMarkdown?) {
+    var layout by mutableStateOf(cached)
+    val waiting
+        get() = layout == null
+}
+
+internal val LocalOpeningReply = compositionLocalOf { OpeningReply.Immediate }
+
+/** Null holds the opening skeleton. Once mounted, each row owns all its revisions. */
 @Composable
-internal fun preparingOpeningReply(
+internal fun rememberOpeningReply(
     entry: ConversationMessage?,
     rendering: ReplyRendering,
     targetMessageId: String? = null,
-): Boolean {
-    val cache = LocalReplyMarkdownCache.current ?: return false
-    if (entry == null || entry.message.role != HistoryRole.Assistant) return false
-    val answer = remember(entry, rendering) { rendering.key(entry.message, entry.work) }
-    val preparingAnswer = cache.preparingLayout(answer, rendering)
-    if (targetMessageId == null || targetMessageId == entry.message.id) return preparingAnswer
-
-    // A jump unfolds the targeted step. Its body uses a separate layout from the answer's footer.
-    val step = entry.work.firstOrNull { it.id == targetMessageId } ?: return preparingAnswer
-    val target = remember(step, rendering) { rendering.key(step, emptyList()) }
-    val preparingStep = cache.preparingLayout(target, rendering, alongside = answer)
-    return preparingAnswer || preparingStep
+): OpeningReply? {
+    val cache = LocalReplyMarkdownCache.current ?: return OpeningReply.Immediate
+    if (entry == null || entry.message.role != HistoryRole.Assistant) return OpeningReply.Immediate
+    val answer = remember(entry, rendering) { rendering.key(entry) }
+    val target =
+        remember(entry, targetMessageId, rendering) {
+            if (targetMessageId == null || targetMessageId == entry.message.id) null
+            else
+                entry.work
+                    .firstOrNull { it.id == targetMessageId }
+                    ?.let { rendering.key(entry, it) }
+        }
+    // Start both before deciding whether to wait. Options can start a short parse while
+    // the other body is still being prepared.
+    val answerBody = cache.rememberPreparedBody(answer, rendering)
+    val step = target?.let { cache.rememberPreparedBody(it, rendering, alongside = answer) }
+    if (answerBody?.waiting == true || step?.waiting == true) return null
+    if (answerBody == null && step == null) return OpeningReply.Immediate
+    return remember(answerBody, step) { OpeningReply(answerBody, step) }
 }
 
 @Composable
-private fun ReplyMarkdownCache.preparingLayout(
+private fun ReplyMarkdownCache.rememberPreparedBody(
     input: ReplyMarkdownCache.Key,
     rendering: ReplyRendering,
     alongside: ReplyMarkdownCache.Key? = null,
-): Boolean {
-    // An Options parse can start while the other body in this turn is being prepared.
-    if (!canPrepare(input, alongside)) return false
-    var waiting by remember(this, input) { mutableStateOf(get(input) == null) }
-    if (waiting) {
+): PreparedBody? {
+    val body = remember(this, input) { PreparedBody(input, get(input)) }
+    if (body.waiting) {
+        if (!canPrepare(input, alongside)) return null
         LaunchedEffect(this, input) {
-            load(input) { input.render(rendering.parser, rendering.actions) }
-            waiting = false
+            body.layout = load(input) { input.render(rendering.parser, rendering.actions) }
         }
     }
-    return waiting
+    return body
 }
 
 private fun List<ReplyMarkdownCache.Key>.readyOptions(
@@ -616,21 +661,18 @@ internal fun rememberHasOptions(
     candidate: ConversationCompletion?,
     rendering: ReplyRendering,
 ): Boolean? {
-    if (candidate == null) return false
+    val entry = candidate?.reply ?: return false
     val cache = LocalReplyMarkdownCache.current
     val inputs =
-        remember(candidate, rendering) {
-            val replies = candidate.replies
-            replies
-                .filter { it.mayHaveOptions() }
-                .map { reply ->
-                    // The last result carries the folded work. Recaps have their own visible rows.
-                    val work =
-                        if (rendering.artifactCards && reply === replies.last())
-                            replies.filter { it !== reply && !it.isWorkflowRecap }
-                        else emptyList()
-                    rendering.key(reply, work)
+        remember(entry, rendering) {
+            buildList {
+                for (step in entry.work) {
+                    if (step.mayHaveOptions()) add(rendering.key(entry, step))
                 }
+                for (result in entry.results) {
+                    if (result.mayHaveOptions()) add(rendering.key(entry, result))
+                }
+            }
         }
     if (inputs.isEmpty()) return false
     var result by
@@ -709,11 +751,13 @@ fun rememberReplyMarkdown(
         readOnlyHtmlPreview,
     ) {
         val earlierMemo = remember { EarlierReplyArtifactsMemo() }
+        val prepared = LocalOpeningReply.current.layout(input, cache)
         rememberCurrentMarkdownLayout(
             input,
             beforeParsedLayout,
             initial = { first ->
-                cache?.get(first, cacheThreadId)
+                prepared
+                    ?: cache?.get(first, cacheThreadId)
                     ?: first.render(artifactParser, externalActions, earlierMemo).also {
                         cache?.put(first, it, cacheThreadId)
                     }

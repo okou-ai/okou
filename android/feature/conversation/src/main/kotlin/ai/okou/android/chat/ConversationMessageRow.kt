@@ -129,6 +129,10 @@ data class ConversationMessage(
     constructor(message: HistoryMessage) : this(listOf(message))
 
     val message = results.last()
+
+    /** Only the final answer discovers footer artifacts in the folded steps. */
+    internal fun earlierFor(body: HistoryMessage) = if (body === message) work else emptyList()
+
     override val key: String
         get() =
             failureEventIds.firstOrNull()
@@ -250,6 +254,7 @@ fun ConversationMessageRow(
                                         Column(Modifier.testTag("message_${earlier.id}")) {
                                             MessageBody(
                                                 earlier,
+                                                earlier = entry.earlierFor(earlier),
                                                 earlierReply = true,
                                                 artifacts = replyActions,
                                                 findHighlight =
@@ -292,7 +297,7 @@ fun ConversationMessageRow(
                                 proseStartInset = ReplyBodyInset,
                                 artifacts = if (last) turnArtifacts else null,
                                 artifactTurnKey = entry.key,
-                                earlier = if (last) entry.work else emptyList(),
+                                earlier = entry.earlierFor(result),
                                 measureFromEnd = if (last) replyHeight else null,
                                 findHighlight = findHighlight?.takeIf { it.messageId == result.id },
                                 links = links,

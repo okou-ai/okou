@@ -31,6 +31,7 @@ import androidx.lifecycle.ViewModelStore
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -232,7 +233,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
     }
 
     @Test
-    fun aLinkIntoFoldedWorkPreparesTheLongTargetBeforeRevealingIt() =
+    fun aFoldedJumpUsesThePreparedReplyEvenWhenAnEarlierStepEvictsIt() =
         openFoldedStep(streamingAnswer = false)
 
     @Test
@@ -244,9 +245,13 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
             "Linked step\\n\\n" +
                 "Earlier work. ".repeat(1200) +
                 "\\n\\n[Guide](https://example.org/step)"
-        val step = testHistoryEvent(eventId(1), 1, payload = """{"content":"$body"}""")
-        val answer = testHistoryEvent(eventId(2), 2, payload = """{"content":"Short answer"}""")
-        val history = if (streamingAnswer) listOf(step) else listOf(step, answer)
+        val first = testHistoryEvent(eventId(1), 1, payload = """{"content":"First step"}""")
+        val step = testHistoryEvent(eventId(2), 2, payload = """{"content":"$body"}""")
+        val answer = testHistoryEvent(eventId(3), 3, payload = """{"content":"Short answer"}""")
+        val history = if (streamingAnswer) listOf(first, step) else listOf(first, step, answer)
+        // Room for the target and any cacheable answer. Unfolding composes the first step
+        // before the target, displacing its prepared layout from the LRU.
+        val cache = ReplyMarkdownCache(maxEntries = if (streamingAnswer) 1 else 2)
         val model = createIsolatedModel(IsolatedConversationService(history))
         val target = ConversationFindTarget(step.id, "0")
         val link = ConversationLinkPosition(destination = target)
@@ -280,9 +285,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
                 }
             }
             compose.setOkouContent {
-                CompositionLocalProvider(
-                    LocalReplyMarkdownCache provides rememberReplyMarkdownCache(model),
-                ) {
+                CompositionLocalProvider(LocalReplyMarkdownCache provides cache) {
                     ConversationRoute(
                         model,
                         CHAT_PERSONAL,
@@ -304,6 +307,8 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
         }
         waitIdle { target.positioned }
         text("Linked step").assertIsDisplayed()
+        text("First step").assertExists()
+        assertEquals(1, actions.classifications.get())
     }
 
     @Test
@@ -357,7 +362,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
                 parser = null,
                 actions = actions,
             )
-        val answerKey = rendering.key(testReply(body, id = answer.id), emptyList())
+        val answerKey = rendering.key(ConversationMessage(testReply(body, id = answer.id)))
         try {
             compose.runOnUiThread { model.open(testConfirmedChat()) }
             compose.setOkouContent {
@@ -835,6 +840,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
         """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}"""
 
     private class HeldReplyLinks(private val main: Thread) : ConversationExternalActions {
+        val classifications = AtomicInteger()
         val entered = CompletableDeferred<Unit>()
         val release = CountDownLatch(1)
         override val cacheKey: Any
@@ -847,6 +853,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
             check(Thread.currentThread() !== main) {
                 "Opening the reply parsed the link again on Main"
             }
+            classifications.incrementAndGet()
             entered.complete(Unit)
             check(release.await(5, TimeUnit.SECONDS))
             return null
