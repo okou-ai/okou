@@ -397,7 +397,7 @@ class MarkdownLayoutTest {
                     }
                 append("| Row $row | $status |\n")
             }
-            append("\nAfter")
+            append("\nNotes\n\nAfter")
         }
         val blocks =
             markdownBlocks(
@@ -472,12 +472,14 @@ class MarkdownLayoutTest {
         val page = compose.runOnIdle { position.layoutInfo.viewportSize.height }
         // A jump longer than the previous table extent must not skip its hidden prefix.
         compose.runOnIdle { position.requestScrollToItem(0, 5 * page) }
+        compose.runOnIdle { assertEquals(5 * page, position.firstVisibleItemScrollOffset) }
         for (fontScale in listOf(1f, 1.6f)) {
             compose.runOnIdle { scale = fontScale }
             val rows = visibleRows()
             assertTrue(rows.isNotEmpty())
             start.assertDoesNotExist()
             end.assertDoesNotExist()
+            compose.onNodeWithText("Row 48").assertDoesNotExist()
             compose.runOnIdle { full = true }
             assertEquals(rows, visibleRows())
             compose.runOnIdle { full = false }
@@ -496,14 +498,25 @@ class MarkdownLayoutTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun appendingRowsToAPinnedTableKeepsTheVisibleRowInPlace() {
-        val position = LazyListState()
-        val source = "| Items |\n| --- |\n" + (1..48).joinToString("\n") { "| Item $it |" }
-        var blocks by mutableStateOf(markdownBlocks(source))
+        // Chat follows the tail at offset zero. Only a reader above it pins a streamed update.
+        val position = LazyListState(0, 32)
+        var source by
+            mutableStateOf(
+                "| Items |\n| --- |\n" + (1..48).joinToString("\n") { "| Item $it |" },
+            )
+        fun pinReply() {
+            val reply = position.layoutInfo.visibleItemsInfo.single { it.index == 0 }
+            position.requestScrollToItem(1, -(reply.offset + reply.size))
+        }
         compose.setContent {
             OkouTheme {
                 val height = with(LocalDensity.current) { 160.dp.roundToPx() }
                 LazyColumn(Modifier.height(160.dp), state = position, reverseLayout = true) {
                     item {
+                        val blocks =
+                            rememberMarkdownLayout(source, beforeUpdate = ::pinReply) {
+                                markdownBlocks(it)
+                            }
                         MarkdownBlocks(
                             blocks,
                             MaterialTheme.typography.bodyLarge,
@@ -525,10 +538,9 @@ class MarkdownLayoutTest {
         }
         val row = compose.onNodeWithText("Item 46")
         val before = row.assertIsDisplayed().getUnclippedBoundsInRoot()
-        compose.runOnIdle {
-            val reply = position.layoutInfo.visibleItemsInfo.single { it.index == 0 }
-            position.requestScrollToItem(1, -(reply.offset + reply.size))
-            blocks = markdownBlocks("$source\n| Item 49 |\n| Item 50 |")
+        compose.runOnIdle { source += "\n| Item 49 |\n| Item 50 |" }
+        compose.waitUntil(5_000) {
+            compose.runOnIdle { position.firstVisibleItemScrollOffset > 32 }
         }
         assertEquals(before, row.assertIsDisplayed().getUnclippedBoundsInRoot())
         compose.onNodeWithText("Items").assertDoesNotExist()
