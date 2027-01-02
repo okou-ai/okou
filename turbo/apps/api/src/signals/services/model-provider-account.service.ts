@@ -31,7 +31,7 @@ import {
   desc,
   eq,
   exists,
-  gte,
+  gt,
   inArray,
   isNull,
   ne,
@@ -532,6 +532,25 @@ function personalAccountIdentityPublicationValue(
     ${sql.join(branches, sql` `)} ELSE ${column} END`;
 }
 
+function hasLiveAccountRun(
+  owner: Pick<AccountRow, "orgId" | "userId">,
+  id: string | typeof modelProviderAccounts.id,
+) {
+  return exists(
+    new QueryBuilder()
+      .select({ id: activeAgentRuns.runId })
+      .from(activeAgentRuns)
+      .where(
+        and(
+          eq(activeAgentRuns.modelProviderId, id),
+          eq(activeAgentRuns.orgId, owner.orgId),
+          eq(activeAgentRuns.userId, owner.userId),
+          inArray(activeAgentRuns.status, ["pending", "running"]),
+        ),
+      ),
+  );
+}
+
 function retainedPersonalAccountPublicationCondition(
   account: AccountRow | null,
 ) {
@@ -541,19 +560,7 @@ function retainedPersonalAccountPublicationCondition(
   return and(
     eq(modelProviderAccounts.id, account.id),
     isNull(modelProviderAccounts.disconnectedAt),
-    exists(
-      new QueryBuilder()
-        .select({ id: activeAgentRuns.runId })
-        .from(activeAgentRuns)
-        .where(
-          and(
-            eq(activeAgentRuns.modelProviderId, account.id),
-            eq(activeAgentRuns.orgId, account.orgId),
-            eq(activeAgentRuns.userId, account.userId),
-            inArray(activeAgentRuns.status, ["pending", "running"]),
-          ),
-        ),
-    ),
+    hasLiveAccountRun(account, account.id),
   );
 }
 
@@ -1114,6 +1121,33 @@ interface AccountSelection {
   readonly id: string;
 }
 
+// A switch and a disconnect can overlap. Decide which account is active in
+// the write statement, after any provider I/O. Both operations take the same
+// row order so neither can lose its target after clearing the active sibling.
+function selectionAccounts(provider: SQL, activationId?: string) {
+  const builder = new QueryBuilder();
+  const account = modelProviderAccounts;
+  // Switching only touches the outgoing and incoming accounts. Disconnect
+  // may need any connected sibling as the replacement.
+  const candidates =
+    activationId === undefined
+      ? undefined
+      : or(eq(account.id, activationId), eq(account.isActive, true));
+  return builder.$with("selection_accounts").as(
+    builder
+      .select({
+        id: account.id,
+        isActive: account.isActive,
+        needsReconnect: account.needsReconnect,
+        createdAt: account.createdAt,
+      })
+      .from(account)
+      .where(and(provider, isNull(account.disconnectedAt), candidates))
+      .orderBy(asc(account.id))
+      .for("no key update"),
+  );
+}
+
 export const activateAccountRow$ = command(
   async (
     { set },
@@ -1131,37 +1165,39 @@ export const activateAccountRow$ = command(
           : PERSONAL_SUBSCRIPTION_PROVIDER_TYPES,
       ),
     );
-    const target = db.$with("activation_target").as(
-      db
-        .select({
-          id: modelProviderAccounts.id,
-          modelProviderId: modelProviderAccounts.modelProviderId,
-        })
-        .from(modelProviderAccounts)
-        .innerJoin(
-          modelProviders,
-          eq(modelProviderAccounts.modelProviderId, modelProviders.id),
-        )
-        .where(eligibleAccount),
+    const provider = db
+      .select({ id: modelProviderAccounts.modelProviderId })
+      .from(modelProviderAccounts)
+      .where(eligibleAccount);
+    const current = selectionAccounts(
+      inArray(modelProviderAccounts.modelProviderId, provider),
+      args.id,
     );
-    const siblings = and(
-      inArray(
-        modelProviderAccounts.modelProviderId,
-        db.select({ id: target.modelProviderId }).from(target),
-      ),
-      eq(modelProviderAccounts.isActive, true),
-      ne(modelProviderAccounts.id, args.id),
-    );
-    const changedAt = nowDate();
-    const deactivated = db
-      .$with("deactivated_accounts")
+    const target = db
+      .$with("activation_target")
       .as(
         db
-          .update(modelProviderAccounts)
-          .set({ isActive: false, updatedAt: changedAt })
-          .where(siblings)
-          .returning({ id: modelProviderAccounts.id }),
+          .select({ id: current.id })
+          .from(current)
+          .where(eq(current.id, args.id)),
       );
+    const siblings = and(eq(current.isActive, true), ne(current.id, args.id));
+    const changedAt = nowDate();
+    const deactivated = db.$with("deactivated_accounts").as(
+      db
+        .update(modelProviderAccounts)
+        .set({ isActive: false, updatedAt: changedAt })
+        .where(
+          and(
+            exists(db.select().from(target)),
+            inArray(
+              modelProviderAccounts.id,
+              db.select({ id: current.id }).from(current).where(siblings),
+            ),
+          ),
+        )
+        .returning({ id: modelProviderAccounts.id }),
+    );
     const activated = db.$with("activated_account").as(
       db
         .update(modelProviderAccounts)
@@ -1169,19 +1205,11 @@ export const activateAccountRow$ = command(
         .where(
           and(
             eligibleAccount,
-            inArray(
-              modelProviderAccounts.modelProviderId,
-              db.select({ id: target.modelProviderId }).from(target),
-            ),
-            // Consume the actual RETURNING before inserting the active index
-            // entry. At most one distinct sibling can be active. If a concurrent
-            // writer changed it, reject instead of adopting a stale switch.
+            exists(db.select().from(target)),
+            // Release the unique active index entry before activating its successor.
             eq(
               db.select({ count: count() }).from(deactivated),
-              db
-                .select({ count: count() })
-                .from(modelProviderAccounts)
-                .where(siblings),
+              db.select({ count: count() }).from(current).where(siblings),
             ),
           ),
         )
@@ -1189,7 +1217,7 @@ export const activateAccountRow$ = command(
     );
     const rows = await withAccountConflict(
       db
-        .with(target, deactivated, activated)
+        .with(current, target, deactivated, activated)
         .select({
           account: alias(modelProviderAccounts, "activated_account"),
           shared: usageColumns(),
@@ -1268,16 +1296,13 @@ function disconnectionIdentityValues(
   };
 }
 
-interface PreparedPersonalAccountDisconnection {
-  readonly orgId: string;
-  readonly userId: string;
+interface PreparedPersonalAccountDisconnection extends PersonalAccountDisconnection {
   readonly providerId: string;
   readonly accounts: readonly AccountRow[];
   readonly identities: ReadonlyMap<
     string,
     PersonalProviderAccountMetadata
   > | null;
-  readonly promoteReplacement: boolean;
 }
 
 function retainedAccountValues(
@@ -1306,30 +1331,21 @@ const commitPersonalAccountDisconnection$ = command(
       return account.id;
     });
     const disconnectedAt = nowDate();
+    const current = selectionAccounts(
+      eq(modelProviderAccounts.modelProviderId, providerId),
+    );
+    const removing = db
+      .select({ id: current.id })
+      .from(current)
+      .where(inArray(current.id, ids));
     const retained = db.$with("retained_accounts").as(
       db
         .update(modelProviderAccounts)
         .set(retainedAccountValues(input, disconnectedAt))
         .where(
           and(
-            inArray(modelProviderAccounts.id, ids),
-            isNull(modelProviderAccounts.disconnectedAt),
-            exists(
-              db
-                .select({ id: activeAgentRuns.runId })
-                .from(activeAgentRuns)
-                .where(
-                  and(
-                    eq(
-                      activeAgentRuns.modelProviderId,
-                      modelProviderAccounts.id,
-                    ),
-                    eq(activeAgentRuns.orgId, input.orgId),
-                    eq(activeAgentRuns.userId, input.userId),
-                    inArray(activeAgentRuns.status, ["pending", "running"]),
-                  ),
-                ),
-            ),
+            inArray(modelProviderAccounts.id, removing),
+            hasLiveAccountRun(input, modelProviderAccounts.id),
           ),
         )
         .returning({ id: modelProviderAccounts.id }),
@@ -1339,8 +1355,7 @@ const commitPersonalAccountDisconnection$ = command(
         .delete(modelProviderAccounts)
         .where(
           and(
-            inArray(modelProviderAccounts.id, ids),
-            isNull(modelProviderAccounts.disconnectedAt),
+            inArray(modelProviderAccounts.id, removing),
             notInArray(
               modelProviderAccounts.id,
               db.select({ id: retained.id }).from(retained),
@@ -1349,26 +1364,39 @@ const commitPersonalAccountDisconnection$ = command(
         )
         .returning({ id: modelProviderAccounts.id }),
     );
+    const removedActive =
+      input.selection.kind === "account"
+        ? exists(
+            db
+              .select()
+              .from(current)
+              .where(
+                and(
+                  eq(current.id, input.selection.id),
+                  eq(current.isActive, true),
+                ),
+              ),
+          )
+        : sql`false`;
     const replacement = db.$with("replacement_account").as(
       db
-        .select({ id: modelProviderAccounts.id })
-        .from(modelProviderAccounts)
+        .select({ id: current.id })
+        .from(current)
         .where(
           and(
-            eq(modelProviderAccounts.modelProviderId, providerId),
-            isNull(modelProviderAccounts.disconnectedAt),
-            notInArray(modelProviderAccounts.id, ids),
+            notInArray(current.id, ids),
+            removedActive,
             // Consume both writes before acquiring the active-account index entry.
-            gte(
+            gt(
               sql`${db.select({ count: count() }).from(retained)} + ${db.select({ count: count() }).from(deleted)}`,
               0,
             ),
           ),
         )
         .orderBy(
-          asc(modelProviderAccounts.needsReconnect),
-          asc(modelProviderAccounts.createdAt),
-          asc(modelProviderAccounts.id),
+          asc(current.needsReconnect),
+          asc(current.createdAt),
+          asc(current.id),
         )
         .limit(1),
     );
@@ -1378,12 +1406,10 @@ const commitPersonalAccountDisconnection$ = command(
         .set({ isActive: true, updatedAt: disconnectedAt })
         .where(
           and(
-            input.promoteReplacement
-              ? inArray(
-                  modelProviderAccounts.id,
-                  db.select({ id: replacement.id }).from(replacement),
-                )
-              : sql`false`,
+            inArray(
+              modelProviderAccounts.id,
+              db.select({ id: replacement.id }).from(replacement),
+            ),
             isNull(modelProviderAccounts.disconnectedAt),
           ),
         )
@@ -1392,7 +1418,7 @@ const commitPersonalAccountDisconnection$ = command(
     const result = await withAccountConflict(
       (async () => {
         await db
-          .with(retained, deleted, replacement, promoted)
+          .with(current, retained, deleted, replacement, promoted)
           .delete(modelProviders)
           .where(
             and(
@@ -1475,13 +1501,10 @@ export const disconnectPersonalModelProviderAccounts$ = command(
     const result = await set(
       commitPersonalAccountDisconnection$,
       {
-        orgId: args.orgId,
-        userId: args.userId,
+        ...args,
         accounts,
         identities,
         providerId,
-        promoteReplacement:
-          args.selection.kind !== "provider" && first.isActive,
       },
       signal,
     );
