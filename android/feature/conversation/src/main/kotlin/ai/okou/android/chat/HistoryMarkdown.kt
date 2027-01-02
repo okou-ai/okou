@@ -381,10 +381,11 @@ class ReplyMarkdownCache(
         entry: ConversationMessage,
         rendering: ReplyRendering,
         linkedStep: HistoryMessage?,
+        visible: ConversationMessage?,
     ): OpeningReply {
         val answer = rendering.key(entry)
         val bodies = mutableListOf<OpeningBody>()
-        opening(answer)?.let(bodies::add)
+        if (visible == null || rendering.key(visible) != answer) opening(answer)?.let(bodies::add)
         // A jump waits for its target before the disclosure even mounts. Hold the other
         // steps now so finishing the target cannot evict them in the meantime.
         if (linkedStep != null) {
@@ -707,14 +708,15 @@ internal fun rememberOpeningReply(
     rendering: ReplyRendering,
     linkedStep: HistoryMessage? = null,
     displayed: OpeningReply? = null,
+    visible: ConversationMessage? = null,
 ): OpeningReply? {
     val cache = LocalReplyMarkdownCache.current ?: return OpeningReply.Immediate
     val opening =
         displayed
-            ?: remember(cache, entry, rendering, linkedStep) {
+            ?: remember(cache, entry, rendering, linkedStep, visible) {
                 if (entry == null || entry.message.role != HistoryRole.Assistant)
                     OpeningReply.Immediate
-                else cache.openingReply(entry, rendering, linkedStep)
+                else cache.openingReply(entry, rendering, linkedStep, visible)
             }
     opening.PreparationEffect(rendering)
     // Only the answer and destination gate positioning. The disclosure waits for the group.

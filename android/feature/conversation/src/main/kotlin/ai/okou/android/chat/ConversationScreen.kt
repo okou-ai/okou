@@ -624,6 +624,16 @@ fun ConversationRoute(
                         !openingTranscript -> null
                         else -> timeline.firstOrNull { it is ConversationMessage }
                     }
+                // Only prepare a new answer. The same turn can already be showing this
+                // answer or an earlier revision, even after its layout left the cache.
+                val displayedRow =
+                    if (transcriptShown && openingRow != null && displayedReply == null)
+                        remember(position, openingRow.key) {
+                                val row = position.visibleRow(openingRow.key, committed.timeline)
+                                derivedStateOf { row?.takeIf { position.shows(it.key) } }
+                            }
+                            .value
+                    else null
                 val prepared =
                     if (waitingForPosition) null
                     else
@@ -632,6 +642,7 @@ fun ConversationRoute(
                             rendering,
                             linkedStep = linkedStep,
                             displayed = displayedReply,
+                            visible = displayedRow as? ConversationMessage,
                         )
                 val canPosition =
                     restored != null &&
@@ -647,12 +658,6 @@ fun ConversationRoute(
                 // the destination is ready, even as other rows continue to update.
                 val pendingRowKey =
                     if (transcriptShown && prepared == null) openingRow?.key else null
-                val displayedRow =
-                    if (pendingRowKey != null)
-                        remember(position, pendingRowKey) {
-                            position.visibleRow(pendingRowKey, committed.timeline)
-                        }
-                    else null
                 val ratingModel =
                     model.responseFeedback?.takeIf {
                         thread != null && !missing && remoteAccessVerified

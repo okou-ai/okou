@@ -611,7 +611,7 @@ internal class ConversationDisclosureTest : IsolatedConversationFixture() {
         expandWithAnotherStep(linked = false, check = StepCheck.FirstCached)
 
     @Test
-    fun jumpingToThePendingSecondStepKeepsTheCachedFirstStep() =
+    fun jumpingToThePendingSecondStepKeepsTheVisibleAnswerAndCachedFirstStep() =
         expandWithAnotherStep(linked = true, check = StepCheck.FirstCached)
 
     private enum class StepCheck {
@@ -621,6 +621,7 @@ internal class ConversationDisclosureTest : IsolatedConversationFixture() {
     }
 
     private fun expandWithAnotherStep(linked: Boolean, check: StepCheck) {
+        val jumpToSecond = linked && check == StepCheck.FirstCached
         val firstText =
             if (check == StepCheck.FirstCached)
                 "First step\n\n[First](https://example.org/options/first)"
@@ -629,6 +630,13 @@ internal class ConversationDisclosureTest : IsolatedConversationFixture() {
             testHistoryEvent(eventId(2), 2, payload = """{"content":${JsonPrimitive(firstText)}}""")
         val guideUrl = "https://example.org/options"
         val body = "[Guide]($guideUrl) " + "Earlier work. ".repeat(1200)
+        // Check the long answer first. Caching the first step then evicts the visible answer.
+        val answer =
+            if (jumpToSecond)
+                "[Answer](https://example.org/options/answer) " +
+                    "Long answer. ".repeat(1300) +
+                    "\n\nEnd of answer"
+            else "Short answer"
         val events =
             listOf(
                 testHistoryEvent(
@@ -639,7 +647,11 @@ internal class ConversationDisclosureTest : IsolatedConversationFixture() {
                 ),
                 first,
                 testHistoryEvent(eventId(3), 3, payload = """{"content":"$body"}"""),
-                testHistoryEvent(eventId(4), 4, payload = """{"content":"Short answer"}"""),
+                testHistoryEvent(
+                    eventId(4),
+                    4,
+                    payload = """{"content":${JsonPrimitive(answer)}}""",
+                ),
                 testHistoryEvent(eventId(5), 5, type = "run.completed", payload = "null"),
             )
         val model = createIsolatedModel(IsolatedConversationService(events))
@@ -648,8 +660,8 @@ internal class ConversationDisclosureTest : IsolatedConversationFixture() {
         val actions = HeldReplyLinks(compose.runOnUiThread { Thread.currentThread() }, guideUrl)
         val firstKey =
             linkRendering(actions).key(ConversationMessage(testReply(firstText, id = first.id)))
-        val jumpToSecond = linked && check == StepCheck.FirstCached
         val target = ConversationFindTarget(if (jumpToSecond) eventId(3) else first.id, "0")
+        val visibleAnswer = if (jumpToSecond) "End of answer" else "Short answer"
         var link by mutableStateOf<ConversationLinkPosition?>(null)
         try {
             compose.runOnUiThread { model.open(testConfirmedChat()) }
@@ -669,7 +681,7 @@ internal class ConversationDisclosureTest : IsolatedConversationFixture() {
             waitIdle("Options to start checking the second step", 5_000) {
                 actions.entered.isCompleted
             }
-            awaitLabel("Short answer").assertIsDisplayed()
+            awaitLabel(visibleAnswer).assertIsDisplayed()
             if (check == StepCheck.FirstCached) onIdle { assertNotNull(cache.get(firstKey)) }
             if (check == StepCheck.SecondCached) {
                 val step = testReply(body, id = eventId(3))
@@ -680,7 +692,7 @@ internal class ConversationDisclosureTest : IsolatedConversationFixture() {
             if (linked) onIdle { link = ConversationLinkPosition(destination = target) }
             else tag("conversation_reply_summary").performClick()
             if (check != StepCheck.SecondCached) {
-                text("Short answer").assertIsDisplayed()
+                text(visibleAnswer).assertIsDisplayed()
                 text("First step").assertDoesNotExist()
                 if (linked) onIdle { assertFalse(target.positioned) }
             }
@@ -700,7 +712,8 @@ internal class ConversationDisclosureTest : IsolatedConversationFixture() {
             // The mounted step no longer holds the evicted layout for another opening.
             onIdle { assertNull(cache.firstLayout(firstKey, CHAT_PERSONAL)) }
         }
-        assertEquals(if (check == StepCheck.FirstCached) 2 else 1, actions.classifications.get())
+        val expectedLinks = listOf(firstText, body, answer).count { "https://" in it }
+        assertEquals(expectedLinks, actions.classifications.get())
     }
 }
 
