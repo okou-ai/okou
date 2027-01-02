@@ -194,6 +194,8 @@ for line in sys.stdin:
             code, data = {
                 "auth": (-32603, {"http_status": 401}),
                 "credits": (-32603, {"http_status": 402}),
+                "restricted": (-32603, {"http_status": 403}),
+                "gateway": (-32603, {"http_status": 502}),
                 "quota": (-32003, {"code": "insufficient_quota", "http_status": 429}),
                 "throttle": (-32003, "HTTP 429"),
                 "server": (-32603, {"http_status": 503}),

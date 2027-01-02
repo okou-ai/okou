@@ -63,8 +63,19 @@ async fn grok_queues_follow_ups_and_delivers_cancellation() -> TestResult {
 async fn grok_requires_compatible_runtime_and_structured_success_even_on_clean_exit() -> TestResult
 {
     for mode in [
-        "old", "model", "auth", "credits", "quota", "throttle", "server", "unknown", "denied",
-        "eof", "event-id",
+        "old",
+        "model",
+        "auth",
+        "credits",
+        "restricted",
+        "quota",
+        "throttle",
+        "gateway",
+        "server",
+        "unknown",
+        "denied",
+        "eof",
+        "event-id",
     ] {
         exercise(mode).await?;
     }
@@ -195,6 +206,17 @@ async fn exercise(mode: &str) -> TestResult {
         })
         .await?;
     controlled?;
+    if let Some(failure) =
+        guest_agent::failure_diagnostics::select_cli_failure(&config, metadata.captured(), &result)
+    {
+        assert_eq!(
+            failure
+                .diagnostic
+                .eligible_for_provider_network_auth_classification(&failure.message),
+            matches!(mode, "model" | "gateway" | "server"),
+            "{mode}: {failure:?}"
+        );
+    }
     let protocol_error = match mode {
         "old" => Some("Unsupported Grok ACP version"),
         "model" => Some("requested model"),
@@ -315,9 +337,10 @@ async fn exercise(mode: &str) -> TestResult {
         let expected = match mode {
             "auth" => Some(FailureReason::InvalidCredentials),
             "credits" => Some(FailureReason::ProviderInsufficientCredits),
+            "restricted" => Some(FailureReason::ProviderModelRestricted),
             "quota" => Some(FailureReason::UsageLimit),
             "throttle" => Some(FailureReason::ProviderRateLimited),
-            "server" => Some(FailureReason::ProviderServerError),
+            "gateway" | "server" => Some(FailureReason::ProviderServerError),
             "denied" => {
                 assert!(diagnostic.message.contains("permission was rejected"));
                 assert_eq!(content(2)["is_error"], true);

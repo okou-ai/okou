@@ -118,6 +118,7 @@ _HTTP_STATUS_BAD_GATEWAY = 502
 _PERSONAL_PROVIDER_RECONNECT_DIAGNOSTICS: dict[tuple[str, str], str] = {
     ("codex-oauth-token", "model-provider:codex-oauth-token"): network_auth.CODEX_RECONNECT,
     ("antigravity", "model-provider:antigravity"): network_auth.ANTIGRAVITY_RECONNECT,
+    ("grok", "model-provider:grok"): network_auth.GROK_RECONNECT,
 }
 AUTH_BASE_FORWARDING_SATURATED_ERROR = "auth_base_forwarding_saturated"
 FIREWALL_AUTH_FETCH_SATURATED_ERROR = network_auth.AUTH_FETCH_SATURATED
@@ -1310,20 +1311,24 @@ def _preflight_firewall_auth(
     return None
 
 
-def _personal_provider_reconnect_diagnostic(
+def _personal_provider_auth_diagnostic(
     exc: FirewallAuthApiError,
     firewall_name: str | None,
 ) -> str | None:
     if (
         exc.status != _HTTP_STATUS_BAD_GATEWAY
         or exc.code != "TOKEN_REFRESH_FAILED"
-        or exc.failure_reason != "reconnect_required"
         or exc.connectors is None
         or len(exc.connectors) != 1
         or firewall_name is None
     ):
         return None
-    return _PERSONAL_PROVIDER_RECONNECT_DIAGNOSTICS.get((exc.connectors[0], firewall_name))
+    owner = (exc.connectors[0], firewall_name)
+    if exc.failure_reason == "reconnect_required":
+        return _PERSONAL_PROVIDER_RECONNECT_DIAGNOSTICS.get(owner)
+    if exc.failure_reason == "upstream_provider" and owner == ("grok", "model-provider:grok"):
+        return network_auth.GROK_REFRESH_FAILED
+    return None
 
 
 def _set_firewall_auth_resolution_failure(
@@ -1434,17 +1439,18 @@ def _set_firewall_auth_resolution_failure(
         return FirewallAuthHandlingResult.LOCAL_RESPONSE
 
     if isinstance(exc, FirewallAuthApiError):
-        reconnect_diagnostic = _personal_provider_reconnect_diagnostic(
+        diagnostic = _personal_provider_auth_diagnostic(
             exc, flow_metadata.firewall_name(flow.metadata)
         )
+        reconnect = diagnostic is not None and exc.failure_reason == "reconnect_required"
         status = exc.status
-        if reconnect_diagnostic is not None and is_antigravity_inference(flow):
+        if reconnect and is_antigravity_inference(flow):
             # AGY retries 502. A confirmed reconnect cannot succeed on another attempt.
             flow.metadata[metadata_keys.FIREWALL_ORIGINAL_STATUS] = status
             status = 424
         log_proxy_entry(
             context.proxy_log_path,
-            "info" if reconnect_diagnostic is not None else "error",
+            "info" if reconnect else "error",
             f"Firewall auth API failed for {context.firewall_base}: {exc.code}",
             type="firewall",
             firewall_base=context.firewall_base,
@@ -1464,9 +1470,8 @@ def _set_firewall_auth_resolution_failure(
             connectors=exc.connectors,
             failure_reason=exc.failure_reason,
             # Personal provider CLIs can drop the structured response during
-            # discovery or bootstrap. Preserve the API-confirmed reconnect
-            # outcome in host diagnostics.
-            diagnostic_error_code=reconnect_diagnostic,
+            # discovery or bootstrap. Keep the decision on the host.
+            diagnostic_error_code=diagnostic,
         )
         return FirewallAuthHandlingResult.LOCAL_RESPONSE
 

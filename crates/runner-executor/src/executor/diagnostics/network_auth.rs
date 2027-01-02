@@ -1,9 +1,7 @@
-//! Restore host-observed personal-provider auth failure classifications
-//! (`ReconnectRequired` and `FirewallAuthFailed`) lost by CLI discovery or
-//! bootstrap failures.
+//! Restore host-observed personal-provider auth decisions lost by the CLI.
 
 use crate::executor::{ExecutionFailure, ExecutionFailureKind};
-use guest_contracts::diagnostics::{AgentFramework, FailureReason};
+use guest_contracts::diagnostics::{AgentFramework, FailureClass, FailureReason};
 use runner_network::proxy::{MitmRunUsage, ProviderAuthFailure};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,17 +29,26 @@ pub(in crate::executor) async fn enrich_provider_network_auth_failure(
     let Ok(Some(snapshot)) = observations.network_snapshot().await else {
         return NetworkAuthEnrichment::Unchanged;
     };
+    let grok_discovery = diagnostic.framework == AgentFramework::Grok
+        && diagnostic.failure_class == FailureClass::CliExecutionError;
     let outcome = match diagnostic.framework {
         AgentFramework::Codex => snapshot.codex,
         AgentFramework::Antigravity => snapshot.antigravity,
-        AgentFramework::ClaudeCode | AgentFramework::Pi | AgentFramework::Grok => {
+        AgentFramework::Grok if grok_discovery => snapshot.grok_models,
+        AgentFramework::Grok => snapshot.grok,
+        AgentFramework::ClaudeCode | AgentFramework::Pi => {
             return NetworkAuthEnrichment::Ineligible;
         }
     };
     let reason = match outcome {
         Some(ProviderAuthFailure::ReconnectRequired) => FailureReason::ReconnectRequired,
         Some(ProviderAuthFailure::FirewallAuthFailed) => FailureReason::FirewallAuthFailed,
-        None => return NetworkAuthEnrichment::Unchanged,
+        Some(ProviderAuthFailure::UpstreamProvider) if grok_discovery => {
+            FailureReason::ProviderServerError
+        }
+        Some(ProviderAuthFailure::UpstreamProvider) | None => {
+            return NetworkAuthEnrichment::Unchanged;
+        }
     };
     diagnostic.failure_reason = Some(reason);
     // Do not attribute host evidence to Guest output.
