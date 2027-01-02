@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
@@ -43,6 +44,22 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+object SwitchProbe {
+    lateinit var input: TextFieldState
+    lateinit var choose: (String?) -> Unit
+    @Volatile var drawn = ""
+    fun mark(value: String) {
+        android.os.Trace.beginSection("row:$value")
+        drawn = value
+        android.os.Trace.endSection()
+    }
+}
+
+private inline fun <T> measured(label: String, block: () -> T): T {
+    android.os.Trace.beginSection("projection:$label")
+    return try { block() } finally { android.os.Trace.endSection() }
+}
 
 @Composable
 fun FeatureSwitchToolbar(
@@ -143,9 +160,11 @@ fun FeatureSwitchContent(
     var query by remember { mutableStateOf("") }
     var maintainer by remember { mutableStateOf<String?>(null) }
     var confirmDebugOff by remember { mutableStateOf(false) }
+    SwitchProbe.input = input
+    SwitchProbe.choose = { maintainer = it }
     ObserveCommittedSearchInput(input) { query = it }
     val catalog = state.catalog.value
-    val maintainers = catalog?.items.orEmpty().map { it.maintainer }.distinct().sorted()
+    val maintainers = measured("maintainers") { catalog?.items.orEmpty().map { it.maintainer }.distinct().sorted() }
     val selectedMaintainer = maintainer.takeIf { it in maintainers }
     val all = stringResource(R.string.settings_feature_switches_all_maintainers)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -226,12 +245,12 @@ fun FeatureSwitchContent(
     }
     val needle = query.trim()
     val filtered =
-        catalog.items.filter { item ->
+        measured("filter") { catalog.items.filter { item ->
             (selectedMaintainer == null || item.maintainer == selectedMaintainer) &&
                 (item.key.contains(needle, ignoreCase = true) ||
                     item.description.contains(needle, ignoreCase = true) ||
                     item.maintainer.contains(needle, ignoreCase = true))
-        }
+        } }
     if (filtered.isEmpty()) {
         ContentEmpty(
             R.string.settings_feature_switches_empty,
@@ -241,7 +260,7 @@ fun FeatureSwitchContent(
     }
     val canChange = actionsEnabled && state.pending == null
     for (stage in FeatureSwitchRolloutStage.entries) {
-        val items = filtered.filter { it.rolloutStage == stage }.sortedBy { it.key.lowercase() }
+        val items = measured("order") { filtered.filter { it.rolloutStage == stage }.sortedBy { it.key.lowercase() } }
         if (items.isEmpty()) continue
         SettingsSection(stringResource(stage.label())) {
             SettingsGroup {
@@ -261,6 +280,13 @@ fun FeatureSwitchContent(
                                         else toggle(item.key, enabled)
                                     }
                                 else null,
+                            modifier = if (item.key == "sample_000") {
+                                val label = "$query/${selectedMaintainer ?: "any"}/${state.pending != null}"
+                                Modifier.drawWithContent {
+                                    drawContent()
+                                    SwitchProbe.mark(label)
+                                }
+                            } else Modifier,
                             supportingText = item.description,
                         )
                     }
