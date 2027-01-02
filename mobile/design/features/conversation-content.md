@@ -243,6 +243,11 @@ minimum (`80`), longest unbreakable word, number, identifier or URL (up to
 Allow ideographs to wrap and distribute spare space proportionally. Scroll
 horizontally only if those minimums exceed the page.
 
+In Android chat, scroll a long table vertically with the reply. Keep the
+same columns and horizontal position as rows enter view. Preserve the
+reading position when the reply grows. Find, selection, keyboard navigation
+and returning from a preview must reach cells beyond the visible rows.
+
 On Android layer Find highlights over row fills. Offer `Copy table` in
 TalkBack on interactive replies, even before first-send confirmation, and in
 Markdown previews. Include headers, empty cells and permitted image descriptions

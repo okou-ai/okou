@@ -69,7 +69,18 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
     @Test
     fun selectAllIncludesEarlierParagraphsOutsideTheInitialViewportInReadingOrder() {
         val paragraphs = (1..12).map { "Paragraph $it" }
-        val reply = assistantReply(paragraphs.joinToString("\n\n"), seqId = 12)
+        checkSelectAllFromEnd(paragraphs.joinToString("\n\n"), paragraphs)
+    }
+
+    @Test
+    fun selectingFromTheLastCellIncludesTheOffscreenHeaderAndEarlierRows() {
+        val rows = (1..32).map { "Item $it" }
+        val source = "| Inventory |\n| --- |\n" + rows.joinToString("\n") { "| $it |" }
+        checkSelectAllFromEnd(source, listOf("Inventory") + rows)
+    }
+
+    private fun checkSelectAllFromEnd(source: String, lines: List<String>) {
+        val reply = assistantReply(source, seqId = 12)
         var selected: Quote? = null
         val toolbar =
             renderWithSelectionToolbar(inputMode = testInputModeManager({ InputMode.Touch })) {
@@ -86,11 +97,11 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                     }
                 }
             }
-        text(paragraphs.first()).assertDoesNotExist()
-        val menu = longClickMenu(toolbar, paragraphs.last())
+        text(lines.first()).assertDoesNotExist()
+        val menu = longClickMenu(toolbar, lines.last())
         val (_, all) = selectAll(toolbar, menu)
         invokeMenuItem(toolbar, all.item(MenuKeys.Quote))
-        assertEquals(paragraphs.joinToString("\n"), selected?.quote)
+        assertEquals(lines.joinToString("\n"), selected?.quote)
     }
 
     @Test

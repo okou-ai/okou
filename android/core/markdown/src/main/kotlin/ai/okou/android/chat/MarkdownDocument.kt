@@ -178,7 +178,12 @@ sealed interface MarkdownBlock {
     data class Table(
         val rows: List<List<MarkdownCell>>,
         val source: MarkdownSource,
-    ) : MarkdownBlock
+    ) : MarkdownBlock {
+        // A short table usually fits in the viewport and its drag buffer. Avoid
+        // a lazy layout per table in replies with many small grids.
+        val windowRows: Boolean
+            get() = rows.size > 16
+    }
 
     data class Code(val source: ConversationCodeSource, val htmlPreview: Boolean = false) :
         MarkdownBlock

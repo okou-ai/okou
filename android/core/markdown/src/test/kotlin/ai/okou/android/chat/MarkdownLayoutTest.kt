@@ -385,6 +385,171 @@ class MarkdownLayoutTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun jumpsThroughATableWithMediaMatchFullLayoutAtBothFontSizes() {
+        val source = buildString {
+            append("Before\n\n| Region | Status |\n| --- | --- |\n")
+            for (row in 1..48) {
+                val status =
+                    when (row) {
+                        45 -> "![Map](https://example.org/map.png)"
+                        47 -> "<https://example.org/chart.png>"
+                        else -> if (row % 4 == 0) "First<br>Second" else "OK"
+                    }
+                append("| Row $row | $status |\n")
+            }
+            append("\nNotes\n\nAfter")
+        }
+        val blocks =
+            markdownBlocks(
+                source,
+                artifactCards = true,
+                inlineImages = true,
+                parseHooks =
+                    MarkdownParseHooks(
+                        parseArtifact = { url ->
+                            if (url.endsWith("chart.png"))
+                                MarkdownArtifactMatch(
+                                    url,
+                                    "Chart",
+                                    card = { it },
+                                    isImage = true,
+                                    mayRenderInlineMedia = false,
+                                )
+                            else null
+                        },
+                    ),
+            )
+        val embeds =
+            MarkdownEmbedSlots(
+                renderCard = { card, _ -> Text(card.payload as String, Modifier.height(52.dp)) },
+                renderImage = { image, _ -> Text(image.description, Modifier.height(76.dp)) },
+            )
+        var scale by mutableFloatStateOf(1f)
+        var full by mutableStateOf(false)
+        val position = LazyListState()
+        compose.setContent {
+            val density = Density(LocalDensity.current.density, scale)
+            CompositionLocalProvider(LocalDensity provides density) {
+                OkouTheme {
+                    val height = with(density) { 220.dp.roundToPx() }
+                    LazyColumn(
+                        Modifier.width(280.dp).height(220.dp),
+                        state = position,
+                        reverseLayout = true,
+                    ) {
+                        item {
+                            MarkdownBlocks(
+                                blocks,
+                                MaterialTheme.typography.bodyLarge,
+                                "table",
+                                embeds = embeds,
+                                measureFromEnd = {
+                                    val offset = position.firstVisibleItemScrollOffset
+                                    if (full) MarkdownDemand.Full(offset)
+                                    else
+                                        MarkdownDemand.Viewport(height, offset, keepNextPage = true)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        fun visibleRows() =
+            compose
+                .onAllNodes(hasText("Row ", substring = true))
+                .fetchSemanticsNodes()
+                .filterNot { it.boundsInRoot.isEmpty }
+                .associate {
+                    it.config[SemanticsProperties.Text].first().text to it.positionInRoot.y
+                }
+        val end = compose.onNodeWithText("After")
+        val initial = end.assertIsDisplayed().getUnclippedBoundsInRoot()
+        compose.onNodeWithText("Chart").assertIsDisplayed()
+        compose.onNodeWithText("Map").assertExists()
+        val start = compose.onNodeWithText("Before")
+        start.assertDoesNotExist()
+        val page = compose.runOnIdle { position.layoutInfo.viewportSize.height }
+        // A jump longer than the previous table extent must not skip its hidden prefix.
+        compose.runOnIdle { position.requestScrollToItem(0, 5 * page) }
+        compose.runOnIdle { assertEquals(5 * page, position.firstVisibleItemScrollOffset) }
+        for (fontScale in listOf(1f, 1.6f)) {
+            compose.runOnIdle { scale = fontScale }
+            val rows = visibleRows()
+            assertTrue(rows.isNotEmpty())
+            start.assertDoesNotExist()
+            end.assertDoesNotExist()
+            compose.onNodeWithText("Row 48").assertDoesNotExist()
+            compose.runOnIdle { full = true }
+            assertEquals(rows, visibleRows())
+            compose.runOnIdle { full = false }
+            assertEquals(rows, visibleRows())
+        }
+        compose.runOnIdle { position.requestScrollToItem(0, 40 * page) }
+        assertEquals(0.dp, start.assertIsDisplayed().getUnclippedBoundsInRoot().top)
+        compose.runOnIdle {
+            assertFalse(position.canScrollForward)
+            scale = 1f
+            position.requestScrollToItem(0)
+        }
+        assertEquals(initial, end.assertIsDisplayed().getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun appendingRowsToAPinnedTableKeepsTheVisibleRowInPlace() {
+        // Chat follows the tail at offset zero. Only a reader above it pins a streamed update.
+        val position = LazyListState(0, 32)
+        var source by
+            mutableStateOf(
+                "| Items |\n| --- |\n" + (1..48).joinToString("\n") { "| Item $it |" },
+            )
+        fun pinReply() {
+            val reply = position.layoutInfo.visibleItemsInfo.single { it.index == 0 }
+            position.requestScrollToItem(1, -(reply.offset + reply.size))
+        }
+        compose.setContent {
+            OkouTheme {
+                val height = with(LocalDensity.current) { 160.dp.roundToPx() }
+                LazyColumn(Modifier.height(160.dp), state = position, reverseLayout = true) {
+                    item {
+                        val blocks =
+                            rememberMarkdownLayout(source, beforeUpdate = ::pinReply) {
+                                markdownBlocks(it)
+                            }
+                        MarkdownBlocks(
+                            blocks,
+                            MaterialTheme.typography.bodyLarge,
+                            "growing",
+                            measureFromEnd = {
+                                if (position.firstVisibleItemIndex == 1) MarkdownDemand.Pinned
+                                else
+                                    MarkdownDemand.Viewport(
+                                        height,
+                                        position.firstVisibleItemScrollOffset,
+                                        true,
+                                    )
+                            },
+                        )
+                    }
+                    item { Spacer(Modifier.height(160.dp)) }
+                }
+            }
+        }
+        val row = compose.onNodeWithText("Item 46")
+        val before = row.assertIsDisplayed().getUnclippedBoundsInRoot()
+        compose.runOnIdle { source += "\n| Item 49 |\n| Item 50 |" }
+        compose.waitUntil(5_000) {
+            compose.runOnIdle { position.firstVisibleItemScrollOffset > 32 }
+        }
+        assertEquals(before, row.assertIsDisplayed().getUnclippedBoundsInRoot())
+        compose.onNodeWithText("Items").assertDoesNotExist()
+        compose.runOnIdle { position.requestScrollToItem(0) }
+        compose.onNodeWithText("Item 50").assertIsDisplayed()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun jumpingBackAndResizingAtDepthPreserveTheVisibleLines() {
         val position = LazyListState()
         val original = (1..64).joinToString("\n\n") { "Line $it" }
