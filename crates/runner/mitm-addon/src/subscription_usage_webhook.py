@@ -97,19 +97,24 @@ _TARGETS_BY_FIREWALL: dict[str, tuple[_TargetSpec, ...]] = {
             ("/backend-api/wham/rate-limit-reset-credits", "codex_reset_credits"),
         )
     ),
-    "model-provider:grok": (
+    "model-provider:grok": tuple(
         _TargetSpec(
             firewall_name="model-provider:grok",
             provider_type="grok",
             method="GET",
             host="cli-chat-proxy.grok.com",
-            path="/v1/billing",
-            query="format=credits",
+            path=path,
+            query=query,
             endpoint="grok_usage",
-            body_statuses=frozenset({_HTTP_STATUS_OK}),
+            body_statuses=body_statuses,
             optional_body_statuses=frozenset(),
             status_only_statuses=frozenset(),
-        ),
+        )
+        # Both reads can throttle the probe. Never collect the profile body.
+        for path, query, body_statuses in (
+            ("/v1/user", "include=coding_data_team", frozenset()),
+            ("/v1/billing", "format=credits", frozenset({_HTTP_STATUS_OK})),
+        )
     ),
     "model-provider:antigravity": (
         _TargetSpec(

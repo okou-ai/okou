@@ -187,9 +187,10 @@ async def test_codex_usage_requires_both_credentials_for_the_run_account() -> No
     assert not await _run_and_capture(flow, sandbox=sandbox)
 
 
-async def test_grok_forwards_only_the_native_credit_query_for_the_bound_account() -> None:
+async def test_grok_forwards_credits_and_honors_backoff_on_both_reads() -> None:
     name = "model-provider:grok"
     host = "cli-chat-proxy.grok.com"
+    profile = f"https://{host}/v1/user?include=coding_data_team"
     billing = f"https://{host}/v1/billing"
     url = f"{billing}?format=credits"
     sandbox = _sandbox(provider_type="grok")
@@ -218,10 +219,20 @@ async def test_grok_forwards_only_the_native_credit_query_for_the_bound_account(
     assert not await observe(context=_sandbox())
     assert not await observe(resolved="OTHER_TOKEN")
     assert not await observe(status_code=401)
-    [(_, _, backoff)] = await observe(status_code=429, headers={"Retry-After": "600"})
-    assert forwarded["x-upstream-retry-after"] == "600"
-    assert backoff["httpStatus"] == 429
-    assert "responseBody" not in backoff
+    assert not await observe(target=profile)
+
+    for target, delay in ((url, "600"), (profile, "900")):
+        [(_, _, backoff)] = await observe(
+            target=target, status_code=429, headers={"Retry-After": delay}
+        )
+        assert forwarded["x-upstream-retry-after"] == delay
+        assert backoff["accountId"] == ACCOUNT_ID
+        assert backoff["endpoint"] == "grok_usage"
+        assert backoff["httpStatus"] == 429
+        assert "responseBody" not in backoff
+    assert not await observe(
+        target=profile, original_url=url, status_code=429, headers={"Retry-After": "900"}
+    )
 
 
 async def test_codex_credit_details_only_forward_the_exact_read() -> None:
