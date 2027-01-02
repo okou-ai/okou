@@ -2,7 +2,9 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.httpError
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -30,12 +32,12 @@ internal class ComposerMentionLookupTest {
                     if (times.size == 3) "stale" else refreshed.await()
                 }
             lookup.resume(changes)
-            advanceTimeBy(1_000)
+            advanceTimeBy(10_000)
             lookup.pause()
-            advanceTimeBy(1_000)
+            advanceTimeBy(10_000)
             lookup.resume(changes)
             advanceUntilIdle()
-            assertEquals(listOf(0L, 9_000L, 18_000L), times)
+            assertEquals(listOf(0L, 9_000L, 20_000L), times)
             changes.emit(Unit)
             last.complete(Unit)
             runCurrent()
@@ -77,6 +79,7 @@ internal class ComposerMentionLookupTest {
         runCurrent()
         assertEquals("before", lookup.value?.result?.getOrThrow())
         lookup.pause()
+        assertNull(lookup.value)
         device = "old"
         lookup.resume(changes)
         runCurrent()
@@ -120,6 +123,29 @@ internal class ComposerMentionLookupTest {
         } finally {
             lookup.pause()
         }
+    }
+
+    @Test
+    fun replacingAPausedQueryStartsWithAFreshBudget() = runTest {
+        val times = mutableListOf<Long>()
+        fun query(scope: CoroutineScope) =
+            MentionLookup<String>(scope, { true }, { throw it }) {
+                times += currentTime
+                throw httpError(429, retryAfter = 9)
+            }
+
+        val previous = query(backgroundScope)
+        previous.resume(emptyFlow())
+        advanceTimeBy(1_000)
+        previous.pause()
+        backgroundScope.cancel()
+        val next = query(this)
+        next.resume(emptyFlow())
+        advanceUntilIdle()
+        assertEquals(listOf(0L, 1_000L, 10_000L, 19_000L), times)
+        assertNull(previous.value)
+        assertTrue(checkNotNull(next.value).result.isFailure)
+        next.pause()
     }
 
     @Test
