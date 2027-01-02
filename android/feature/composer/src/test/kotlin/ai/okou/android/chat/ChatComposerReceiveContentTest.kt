@@ -19,6 +19,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -41,7 +42,7 @@ internal class ChatComposerReceiveContentLockTest : ActivityFileFixture() {
         val secondTarget = ComposerTarget(threadId = "thread-2")
         var activeTarget by mutableStateOf(firstTarget)
         var mounted by mutableStateOf(true)
-        withComposer { model ->
+        withComposer { model, _ ->
             compose.setOkouContent {
                 if (mounted) {
                     ChatComposerField(model = model, target = activeTarget, editorKey = Unit)
@@ -72,14 +73,58 @@ internal class ChatComposerReceiveContentLockTest : ActivityFileFixture() {
         }
     }
 
-    private fun withComposer(withAttachments: Boolean = true, test: (ChatComposerModel) -> Unit) {
+    @Test
+    fun clearingAttachmentsDoesNotStartAQueuedUploadWhenTheActiveUploadsAreCancelled() {
+        var started = 0
+        var cancelled = 0
+        val uploads =
+            stubAttachmentService(
+                upload = { _, _ ->
+                    started++
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        cancelled++
+                    }
+                },
+                save = { _, _, _ -> },
+            )
+        withComposer(FakeDraftComposerService(attachmentService = uploads)) { model, store ->
+            fun add(vararg names: String) = compose.runOnUiThread {
+                model.addAttachments(
+                    model.draftInput(target.key, target.key),
+                    names.map { store.registerAttachment(it) },
+                )
+            }
+
+            compose.runOnUiThread { model.open(target) }
+            waitMainIdle { model.uiState.value.journal != null }
+            add("first.txt", "second.txt")
+            waitMainIdle { started == 2 }
+            add("queued.txt")
+            waitMainIdle {
+                val rows = model.uiState.value.attachments(target)
+                rows.size == 3 && rows.last().staged
+            }
+            // Main.immediate can resume the waiter inside the first cancel() call.
+            compose.runOnUiThread { model.clearAttachments(target) }
+            waitMainIdle { cancelled >= 2 }
+            assertEquals(2, started)
+            assertTrue(model.uiState.value.attachments(target).isEmpty())
+        }
+    }
+
+    private fun withComposer(
+        service: ChatComposerService = FakeDraftComposerService(),
+        test: (ChatComposerModel, ComposerJournalStore) -> Unit,
+    ) {
         val store = ComposerJournalStore(compose.activity, temporary.newFolder())
         try {
             compose.withViewModelStore { owners ->
                 val model = compose.runOnUiThread {
-                    createComposerModel(owners, store, withAttachments)
+                    createComposerModel(owners, store, service)
                 }
-                test(model)
+                test(model, store)
             }
         } finally {
             runBlocking { store.close() }
@@ -135,7 +180,7 @@ internal class ComposerTextControllerTest : AppFilesFixture() {
             val owners = ViewModelStore()
             withTestMain(dispatcher) {
                 try {
-                    val model = createComposerModel(owners, store, withAttachments = true)
+                    val model = createComposerModel(owners, store, FakeDraftComposerService())
                     settleAfter { model.open(target) }
                     assertNotNull(model.uiState.value.journal)
                     test(model)
@@ -153,25 +198,10 @@ internal class ComposerTextControllerTest : AppFilesFixture() {
 private fun createComposerModel(
     owners: ViewModelStore,
     store: ComposerJournalStore,
-    withAttachments: Boolean,
+    service: ChatComposerService,
 ): ChatComposerModel = owners.testModel {
     ChatComposerModel(
-        FakeDraftComposerService(
-            attachmentService =
-                if (!withAttachments) null
-                else
-                    stubAttachmentService(
-                        upload = { _, attachment ->
-                            ChatAttachmentReference(
-                                "id-${attachment.key}",
-                                attachment.filename,
-                                attachment.contentType,
-                                attachment.size,
-                            )
-                        },
-                        save = { _, _, _ -> },
-                    ),
-        ),
+        service,
         store,
         WorkspaceIdentity("https://api.example/", "u", "s", "o"),
         { true },

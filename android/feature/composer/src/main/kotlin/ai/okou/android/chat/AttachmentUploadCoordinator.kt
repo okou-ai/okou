@@ -53,9 +53,16 @@ internal class AttachmentUploadCoordinator(
         start(connection, reset)
     }
 
-    fun discard(key: String) {
+    fun discard(key: String) = cancelAndDelete(key, jobs.remove(workspaceKey to key))
+
+    fun discardAll(attachments: List<DraftChatAttachment>) {
+        // Cancelling a running upload can immediately wake a waiter on the main thread.
+        val removed = attachments.map { it.key to jobs.remove(workspaceKey to it.key) }
+        removed.forEach { (key, work) -> cancelAndDelete(key, work) }
+    }
+
+    private fun cancelAndDelete(key: String, work: Job?) {
         voiceUploads.remove(key)?.discard()
-        val work = jobs.remove(workspaceKey to key)
         work?.cancel()
         setProgress(key, null)
         localScope.launch {

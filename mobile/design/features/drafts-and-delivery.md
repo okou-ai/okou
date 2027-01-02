@@ -146,7 +146,8 @@ without inserting a file's URI as text. Keep editing available while files are
 checked. Add eligible external files to the original draft in selection order.
 A wholly invalid selection leaves the draft and any file being replaced untouched.
 Offer `Clear draft` even when the only input is a file still being checked.
-Clearing the draft discards its pending files. Keep later input and other
+Clearing the draft discards pending files and cancels active uploads. Files
+still waiting for an upload slot must not start. Keep later input and other
 drafts intact.
 
 While the camera opens, show progress in place of `+` without moving the

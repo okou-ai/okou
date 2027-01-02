@@ -168,7 +168,7 @@ internal class ChatComposerOwner(
             publish = ::publishDrafts,
             syncStatus = ::syncStatus,
             restoreCompatibleDraft = ::restoreCompatibleDraft,
-            discardAttachment = attachmentUploads::discard,
+            discardAttachments = attachmentUploads::discardAll,
             report = ::report,
         )
 
@@ -699,7 +699,7 @@ internal class ChatComposerOwner(
                     drafts = drafts,
                 ),
             )
-            skip?.attachments?.forEach { attachmentUploads.discard(it.key) }
+            skip?.attachments?.let(attachmentUploads::discardAll)
         }
         dispatch(op)
         op.job?.join()
@@ -754,7 +754,7 @@ internal class ChatComposerOwner(
                         .withVisualization(target.key, null)
                         .copy(entries = entries, drafts = journal.drafts - target.key),
             )
-        draft.attachments.forEach { attachmentUploads.discard(it.key) }
+        attachmentUploads.discardAll(draft.attachments)
     }
 
     fun finishSuggestion(target: ComposerTarget, retainReceipt: Boolean) {
@@ -772,7 +772,7 @@ internal class ChatComposerOwner(
                 drafts = journal.drafts - target.key,
             ),
         )
-        draft?.attachments?.forEach { attachmentUploads.discard(it.key) }
+        draft?.attachments?.let(attachmentUploads::discardAll)
     }
 
     fun edit(
@@ -980,8 +980,18 @@ internal class ChatComposerOwner(
     fun clearAttachments(connection: Connection, target: ComposerTarget) {
         if (!connection.current()) return
         val state = mutable.value
-        cancelAttachmentReads(state.draftKey(target))
-        state.attachments(target).forEach { removeAttachment(connection, it.key, target.key) }
+        val draftKey = state.draftKey(target)
+        cancelAttachmentReads(draftKey)
+        val draft = state.draft(target) ?: return
+        if (draft.attachments.isEmpty()) return
+        if (draftKey == "new:") state.journal?.followUp?.editedFrom(target.key)
+        putAttachments(
+            connection,
+            draftKey,
+            draft.copy(structuredParts = draft.structuredParts?.withDraftFiles(emptyList())),
+            emptyList(),
+        )
+        attachmentUploads.discardAll(draft.attachments)
     }
 
     private fun cancelAttachmentReads(key: String) {
@@ -1747,7 +1757,7 @@ internal class ChatComposerOwner(
                 drafts = journal.drafts + (draftKey to cleared),
             ),
         )
-        skip?.attachments?.forEach { attachmentUploads.discard(it.key) }
+        skip?.attachments?.let(attachmentUploads::discardAll)
         dispatch(op)
     }
 
