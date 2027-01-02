@@ -349,7 +349,9 @@ internal class ChatComposerDeferredAttachmentTest : ChatComposerModelTestFixture
                     }
                 },
             ) {
+                assertTrue(composer.uiState.value.isReadingAttachments(direction))
                 composer.finishSuggestion(Target(suggestionId = "card"))
+                assertFalse(composer.uiState.value.isReadingAttachments(direction))
             }
             advanceUntilIdle()
             assertTrue(composer.attachments(direction).isEmpty())
@@ -523,6 +525,38 @@ internal class ChatComposerDeferredAttachmentTest : ChatComposerModelTestFixture
             advanceUntilIdle()
             assertTrue(composer.uiState.value.attachments(existing).isEmpty())
             assertEquals(listOf("old.txt"), uploads)
+        }
+    }
+
+    @Test
+    fun refreshingAwayAFileReleasesItsPendingReplacementBeforeTheProviderRuns() {
+        val gate = StorageGate()
+        check(storageDispatcher = gate::wrap) { service, store, create ->
+            service.enableAttachments()
+            val remote = ServerDraftTarget(CHAT_PERSONAL)
+            service.drafts[remote] = plainDraftDocument("", listOf(attachmentRef()))
+            val composer = openIdle(create)
+            val row = composer.attachments().single()
+            val authority = "com.external.receive.refresh"
+            val uri = store.registerAttachment("obsolete.txt", authority = authority)
+            val provider = AttachmentMetadataProvider("text/plain", "obsolete.txt", 5L)
+            registerStubProvider(authority, provider)
+            gate.holdingNextRead(
+                start = {
+                    runStep {
+                        composer.addAttachments(existing.key, existing.key, listOf(uri), row.key)
+                    }
+                },
+            ) {
+                assertFalse(composer.canSend())
+                service.drafts[remote] = plainDraftDocument("Updated elsewhere")
+                runStep { composer.draftChanged(CHAT_PERSONAL) }
+                assertEquals("Updated elsewhere", composer.entry().text)
+                assertTrue(composer.canSend())
+            }
+            advanceUntilIdle()
+            assertEquals(0, provider.getTypeCalls.get())
+            assertTrue(composer.attachments().isEmpty())
         }
     }
 

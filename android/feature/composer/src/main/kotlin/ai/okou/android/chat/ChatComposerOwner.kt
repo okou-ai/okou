@@ -168,7 +168,7 @@ internal class ChatComposerOwner(
             publish = ::publishDrafts,
             syncStatus = ::syncStatus,
             restoreCompatibleDraft = ::restoreCompatibleDraft,
-            discardAttachments = attachmentUploads::discardAll,
+            discardAttachments = ::discardAttachments,
             report = ::report,
         )
 
@@ -699,7 +699,7 @@ internal class ChatComposerOwner(
                     drafts = drafts,
                 ),
             )
-            skip?.attachments?.let(attachmentUploads::discardAll)
+            skip?.attachments?.let(::discardAttachments)
         }
         dispatch(op)
         op.job?.join()
@@ -738,42 +738,37 @@ internal class ChatComposerOwner(
         return target
     }
 
-    fun closeFork(target: ComposerTarget) {
-        cancelAttachmentReads(target.key)
-        val state = mutable.value
-        val journal = state.journal ?: return
-        val draft = journal.drafts[target.key] ?: return
-        // A dispatched first input keeps its frozen request until delivery resolves.
-        val entries =
-            if (journal.entries[target.key]?.pending == null) journal.entries - target.key
-            else journal.entries
-        mutable.value =
-            state.copy(
-                journal =
-                    journal
-                        .withVisualization(target.key, null)
-                        .copy(entries = entries, drafts = journal.drafts - target.key),
-            )
-        attachmentUploads.discardAll(draft.attachments)
-    }
+    fun closeFork(target: ComposerTarget) =
+        discardDraftAttachments(target.key) { journal ->
+            if (target.key !in journal.drafts) return@discardDraftAttachments
+            // A dispatched first input keeps its frozen request until delivery resolves.
+            val entries =
+                if (journal.entries[target.key]?.pending == null) journal.entries - target.key
+                else journal.entries
+            mutable.value =
+                mutable.value.copy(
+                    journal =
+                        journal
+                            .withVisualization(target.key, null)
+                            .copy(entries = entries, drafts = journal.drafts - target.key),
+                )
+        }
 
-    fun finishSuggestion(target: ComposerTarget, retainReceipt: Boolean) {
-        // A file can be the first input, before there is a draft or an entry to remove.
-        cancelAttachmentReads(target.key)
-        val journal = mutable.value.journal ?: return
-        val draft = journal.drafts[target.key]
-        val receipt = journal.entries[target.key]?.takeIf { retainReceipt && it.receipt != null }
-        if (draft == null && target.key !in journal.entries) return
-        replace(
-            journal.copy(
-                entries =
-                    if (receipt == null) journal.entries - target.key
-                    else journal.entries + (target.key to receipt),
-                drafts = journal.drafts - target.key,
-            ),
-        )
-        draft?.attachments?.let(attachmentUploads::discardAll)
-    }
+    fun finishSuggestion(target: ComposerTarget, retainReceipt: Boolean) =
+        discardDraftAttachments(target.key) { journal ->
+            if (target.key !in journal.drafts && target.key !in journal.entries)
+                return@discardDraftAttachments
+            val receipt =
+                journal.entries[target.key]?.takeIf { retainReceipt && it.receipt != null }
+            replace(
+                journal.copy(
+                    entries =
+                        if (receipt == null) journal.entries - target.key
+                        else journal.entries + (target.key to receipt),
+                    drafts = journal.drafts - target.key,
+                ),
+            )
+        }
 
     fun edit(
         connection: Connection,
@@ -980,27 +975,38 @@ internal class ChatComposerOwner(
 
     fun clearAttachments(connection: Connection, target: ComposerTarget) {
         if (!connection.current()) return
-        val state = mutable.value
-        val draftKey = state.draftKey(target)
-        cancelAttachmentReads(draftKey)
-        val draft = state.draft(target) ?: return
-        if (draft.attachments.isEmpty()) return
-        if (draftKey == "new:") state.journal?.followUp?.editedFrom(target.key)
-        putAttachments(
-            connection,
-            draftKey,
-            draft.copy(structuredParts = draft.structuredParts?.withDraftFiles(emptyList())),
-            emptyList(),
-        )
-        attachmentUploads.discardAll(draft.attachments)
+        val draftKey = mutable.value.draftKey(target)
+        discardDraftAttachments(draftKey) { journal ->
+            val draft = journal.drafts[draftKey] ?: return@discardDraftAttachments
+            if (draft.attachments.isEmpty()) return@discardDraftAttachments
+            if (draftKey == "new:") journal.followUp?.editedFrom(target.key)
+            putAttachments(
+                connection,
+                draftKey,
+                draft.copy(structuredParts = draft.structuredParts?.withDraftFiles(emptyList())),
+                emptyList(),
+            )
+        }
     }
 
-    private fun cancelAttachmentReads(key: String) = cancelAttachmentReads { it.input.key == key }
+    private fun discardDraftAttachments(key: String, update: (ComposerJournal) -> Unit) {
+        // The first file can still be resolving before the draft has any rows or even exists.
+        cancelAttachmentReads { it.input.key == key }
+        val journal = mutable.value.journal ?: return
+        val previous = journal.drafts[key]?.attachments.orEmpty()
+        update(journal)
+        discardAttachments(previous)
+    }
 
-    private fun discardAttachment(key: String, applied: DraftInput? = null) {
-        attachmentUploads.discard(key)
-        // A removed or replaced row cannot receive another pick. Let later selections proceed.
-        cancelAttachmentReads { it.replacing == key && it.input !== applied }
+    private fun discardAttachments(attachments: List<DraftChatAttachment>) {
+        if (attachments.isEmpty()) return
+        discardAttachmentRows(attachments.mapTo(mutableSetOf()) { it.key })
+    }
+
+    private fun discardAttachmentRows(keys: Set<String>, applied: DraftInput? = null) {
+        attachmentUploads.discardAll(keys)
+        // Let the selection that replaced a row finish, but release all other picks for it.
+        cancelAttachmentReads { it.replacing in keys && it.input !== applied }
     }
 
     private fun cancelAttachmentReads(matches: (PendingRead) -> Boolean) {
@@ -1088,7 +1094,7 @@ internal class ChatComposerOwner(
                 connection.takeIf { it.canUseRemote() }
                     ?: connections.firstOrNull { it.canUseRemote() }
             putAttachments(remote, key, draft, attachments, selection)
-            if (replacing != null) discardAttachment(replacing, selection)
+            if (replacing != null) discardAttachmentRows(setOf(replacing), selection)
             selected.forEach(attachmentUploads::stage)
         }
     }
@@ -1247,7 +1253,7 @@ internal class ChatComposerOwner(
             draft.withoutFilePart(key),
             draft.attachments.filterNot { it.key == key },
         )
-        discardAttachment(key)
+        discardAttachmentRows(setOf(key))
     }
 
     private fun attachment(key: String) =
@@ -1769,7 +1775,7 @@ internal class ChatComposerOwner(
                 drafts = journal.drafts + (draftKey to cleared),
             ),
         )
-        skip?.attachments?.let(attachmentUploads::discardAll)
+        skip?.attachments?.let(::discardAttachments)
         dispatch(op)
     }
 

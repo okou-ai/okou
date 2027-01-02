@@ -96,5 +96,6 @@ internal fun ChatComposerModel.hasDirectionInput(cardId: String): Boolean {
     val target = ComposerTarget(suggestionId = cardId)
     return state.entry(target).pending != null ||
         state.inlineContent(target).hasContent ||
+        state.isReadingAttachments(target) ||
         state.attachments(target).isNotEmpty()
 }

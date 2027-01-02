@@ -7,7 +7,6 @@ import ai.okou.android.feature.composer.R as ComposerR
 import ai.okou.android.feature.foryou.R as ForYouR
 import ai.okou.android.foryou.*
 import android.view.HapticFeedbackConstants
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.*
@@ -371,20 +370,13 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
     @Config(qualifiers = "en-rUS-w412dp-h800dp")
     fun aTapBesideTheCardFoldsAnEmptyDirectionAwayAndKeepsOneWithWords() {
         openDirection()
-        val input = tag("message_input")
-        val page = compose.onRoot()
-        // Between the header and the card, clear of the card's own surface.
-        val beside =
-            tag("for_you_card_title").fetchSemanticsNode().boundsInRoot.let {
-                Offset(it.left, it.top - with(compose.density) { 32.dp.toPx() })
-            }
         text(FIRST_SUGGESTION_TITLE).performTouchInput { click() }
         input.assertIsDisplayed()
         input.performTextInput("Direction draft")
-        page.performTouchInput { click(beside) }
+        tapBesideCard()
         input.assertIsDisplayed().assertIsNotFocused().assertTextContains("Direction draft")
         input.performTextReplacement("")
-        page.performTouchInput { click(beside) }
+        tapBesideCard()
         input.assertDoesNotExist()
         dockWrite.assertDisplayedAndEnabled()
     }

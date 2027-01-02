@@ -1875,7 +1875,7 @@ fun rememberComposerTargetSlice(
                 if (hasDraft) entry.text else state.openingText(target),
                 chooseDestination && state.firstInputPending,
                 state.canSend(target),
-                readingAttachments = draftKey in state.readingAttachmentKeys.values,
+                readingAttachments = state.isReadingAttachments(target),
                 feedbackCount = draft?.feedbackBlocks?.size ?: 0,
                 editorBlocks = draft?.editorBlocks().orEmpty(),
                 visualization = state.visualization(target),

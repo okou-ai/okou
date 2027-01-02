@@ -95,7 +95,9 @@ present an outside tap preserves the note and on iOS lowers the keyboard.
 - **Android** shows a read-only `Send to` destination chip (`FloatingControl`
   with an `OnSurface` label) for an existing chat and requires a note or mention
   even with uploads (collapsing keeps the draft; `Add to chat` offers camera,
-  photos, files, and `Clear draft`). Preserve the note and attachments on refresh. If a
+  photos, files, and `Clear draft`). With a file attached or still being read,
+  tapping outside hides the keyboard and keeps the editor open, even without
+  a note. Preserve the note and attachments on refresh. If a
   refresh changes the destination or suggestion context before submission,
   require a fresh `Send` tap (and fresh skip-failed-upload confirmation when
   applicable) and keep `Send` disabled until the destination is verified; if the
@@ -185,9 +187,10 @@ Android phones and iOS except expanded iPad. Allow pull-to-refresh on iOS.
   the confirmation is visible after scrolling to the end of a long reminder.
 - Compare draft preparation with immediate send. Verify consent, the
   original destination and a single submission.
-- Check custom direction files and collapse. On Android compare
-  denied access, a deleted chat and a rejected send. A changed suggestion
-  must prompt again before sending without failed uploads.
+- Check custom direction files and collapse. On Android, paste a file without
+  text and tap outside both during and after the read. The editor stays open
+  in both cases. Compare denied access, a deleted chat and a rejected send.
+  A changed suggestion must prompt again before sending without failed uploads.
 - Dismiss a suggestion and acknowledge expiring credits. A failed action
   keeps the card usable.
 - Compare a failed enable with a failed dismissal after enabling. When the

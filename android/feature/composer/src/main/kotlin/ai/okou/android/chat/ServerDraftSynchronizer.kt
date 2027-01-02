@@ -175,7 +175,7 @@ internal class ServerDraftSynchronizer(
                 updated.text.isEmpty() &&
                 !updated.hasContent &&
                 state.value.draftKey(opened) == target.key &&
-                target.key !in state.value.readingAttachmentKeys.values
+                !state.value.isReadingAttachments(opened)
         )
             restoreCompatibleDraft(opened)
         return true
