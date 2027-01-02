@@ -228,6 +228,61 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
     }
 
     @Test
+    fun syncWithinOneGroupKeepsTheScrolledChatWhenRowsArriveOrReorder() {
+        val cached = List(300) { testConfirmedChat("cached-$it") }
+        val incoming = List(200) { testConfirmedChat("incoming-$it") }
+        var state by
+            mutableStateOf(
+                ChatListUiState(
+                    threads = cached,
+                    confirmedAt = 100L,
+                    source = ChatListSource.Cache,
+                    projectList = ProjectListUiState(source = ChatListSource.Network),
+                ),
+            )
+        val list = LazyListState(firstVisibleItemIndex = 41, firstVisibleItemScrollOffset = 12)
+        compose.setOkouContent { TestChatListScreen(state, listState = list) }
+        val anchor = tag("chat_cached-40")
+        val bounds = anchor.displayedBounds()
+
+        fun refresh(rows: List<ConfirmedChat>, expectedIndex: Int) {
+            updateAndSettle { state = state.copy(threads = rows, source = ChatListSource.Network) }
+            assertEquals(expectedIndex, onIdle { list.firstVisibleItemIndex })
+            assertEquals(bounds, anchor.displayedBounds())
+        }
+
+        refresh(incoming + cached, 241)
+        // Recency can change without changing the number of rows or the last chat.
+        refresh(cached.take(200) + incoming + cached.drop(200), 41)
+        refresh(incoming + cached, 241)
+        refresh(cached, 41)
+    }
+
+    @Test
+    fun syncAboveTheEndKeepsTheLastChatInView() {
+        val cached = List(80) { testConfirmedChat("cached-$it") }
+        var state by
+            mutableStateOf(
+                ChatListUiState(
+                    threads = cached,
+                    confirmedAt = 100L,
+                    source = ChatListSource.Cache,
+                    projectList = ProjectListUiState(source = ChatListSource.Network),
+                ),
+            )
+        val list = LazyListState(firstVisibleItemIndex = cached.size)
+        compose.setOkouContent { TestChatListScreen(state, listState = list) }
+        val last = tag("chat_cached-79")
+        val bounds = last.displayedBounds()
+        val incoming = List(200) { testConfirmedChat("incoming-$it") }
+        updateAndSettle {
+            state = state.copy(threads = incoming + cached, source = ChatListSource.Network)
+        }
+        assertEquals(1 + incoming.size + cached.size, onIdle { list.layoutInfo.totalItemsCount })
+        assertEquals(bounds, last.displayedBounds())
+    }
+
+    @Test
     fun scrolledChatStaysInPlaceWhenGroupsReorderBeforeTheirHeadersArrive() {
         val design = confirmedProject("Design", "design")
         val writingRows = List(80) { testConfirmedChat("writing-$it", projectId = "writing") }

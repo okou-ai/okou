@@ -477,16 +477,6 @@ fun ChatListScreen(
             remember(currentGroups, state.projects, swipingRows, exiting) {
                 groupsWithSwipeExits(currentGroupsByProjectId, state.projects, swipingRows, exiting)
             }
-    // Groups without metadata can change order on chat replay alone. A late header can then
-    // collapse its group without changing that order. Headers always precede unresolved groups.
-    val projectLayout =
-        remember(groups, archivedProjectIds) {
-            ProjectLayout(
-                order = groups.map { it.projectId },
-                headerCount = groups.count { it.project != null },
-                archived = archivedProjectIds,
-            )
-        }
     val inboxProjects = remember(state.projects) { state.projects.filter { it.archived != true } }
     val expansion = projectExpansion?.state?.collectAsStateWithLifecycle()?.value
     val savedExpansion = expansion?.expandedIds
@@ -494,8 +484,8 @@ fun ChatListScreen(
         if (expandProjects.isEmpty()) savedExpansion.orEmpty()
         else savedExpansion.orEmpty() + expandProjects
     val previousExpansion =
-        remember(listState, projectExpansion) { PreviousProjects(savedExpansion) }
-    val precedingIds = previousExpansion.value
+        remember(listState, projectExpansion) { ChatListProjectIds(savedExpansion) }
+    val precedingIds = previousExpansion.ids
     val createdProject = (renameFocus as? WorkspaceRenameTarget.Project)?.takeIf { it.newlyCreated }
     val expansionChanged =
         savedExpansion != null &&
@@ -540,7 +530,7 @@ fun ChatListScreen(
             expansionChanged -> projectDisclosure
             else -> snap<Float>()
         }
-    SideEffect { previousExpansion.value = savedExpansion }
+    SideEffect { previousExpansion.ids = savedExpansion }
     val sections =
         remember(groups, expandedProjectIds, pendingByProject) {
             chatListSections(groups, expandedProjectIds, pendingByProject)
@@ -593,21 +583,13 @@ fun ChatListScreen(
                 )
             }
         } else false
-    // Follow changes to refreshed content without turning Project expansion into a scroll action.
-    val lastContentKey =
-        remember(groups, pendingByProject) {
-            groups.asReversed().firstNotNullOfOrNull { group ->
-                group.threads.lastOrNull()?.takeIf { it.pinnedAt == null }?.id
-                    ?: pendingByProject[group.projectId]?.lastOrNull()?.threadId
-                    ?: group.threads.lastOrNull()?.id
-                    ?: group.project?.id?.let(::projectRowKey)
-            }
-        }
     ChatListViewport(
         Modifier.fillMaxSize(),
         listState,
         contentInset = SidebarPageEdge,
-        contentChangeKey = lastContentKey to projectLayout,
+        // Follow refreshed content at the end, independently of project disclosure. Compare
+        // the lists here once instead of passing them through every viewport effect key.
+        contentChangeKey = remember(groups, pendingByProject) { Any() },
         newChatEnabled = newChatEnabled,
         newChat = { newChat(null) },
         openProjectCreation = openProjectCreation,
@@ -617,7 +599,7 @@ fun ChatListScreen(
     ) { _, bottomSpace, inlineControls ->
         // Manual moves already position the moved header and restore focus below.
         if (undoReturnFocus.pending?.revealItemSize == null) {
-            KeepChatListProjectAnchor(listState, projectLayout, expandedProjectIds, sections)
+            SideEffect { listState.keepChatListAnchor(sections) }
         }
         if (swipes.isNotEmpty()) {
             // A frame can request a scroll just before sync changes the lazy item indices.
@@ -981,9 +963,6 @@ fun ChatListScreen(
                         val actionGroup =
                             if (groups === currentGroups) group
                             else currentGroupsByProjectId[group.projectId]
-                        val firstPending = section.pinTail + 1
-                        fun confirmedIndex(index: Int) =
-                            if (index < firstPending) index else index - pending.size
                         @Composable
                         fun LazyItemScope.childModifier(swiping: Boolean): Modifier {
                             val item =
@@ -1004,10 +983,6 @@ fun ChatListScreen(
                         }
                         chatItems(
                             section,
-                            key = { index ->
-                                pending.getOrNull(index - firstPending)?.threadId
-                                    ?: group.threads[confirmedIndex(index)].id
-                            },
                             divider = {
                                 // iOS draws no line between the pins and the rest: the pin on
                                 // each row marks them. The boundary keeps its lazy key, so the
@@ -1024,8 +999,8 @@ fun ChatListScreen(
                                 )
                             },
                         ) { index ->
-                            val provisional = pending.getOrNull(index - firstPending)
-                            val threadIndex = confirmedIndex(index)
+                            val provisional = pending.getOrNull(index - section.firstPending)
+                            val threadIndex = section.confirmedIndex(index)
                             val thread =
                                 if (provisional == null) group.threads[threadIndex] else null
                             val id = provisional?.threadId ?: checkNotNull(thread).id
@@ -1158,15 +1133,14 @@ fun ChatListScreen(
 // Keep a surviving divider in the viewport when the pin above it was the first visible item.
 private fun LazyListScope.chatItems(
     section: ChatListSection,
-    key: (Int) -> String,
     divider: @Composable LazyItemScope.() -> Unit,
     row: @Composable LazyItemScope.(Int) -> Unit,
 ) {
     // Use the same composition for a surviving chat when a divider appears or disappears.
     fun rows(start: Int, end: Int) {
-        items(end - start, key = { key(start + it) }) { row(start + it) }
+        items(end - start, key = { section.childKey(start + it) }) { row(start + it) }
     }
-    val split = section.pinTail + 1
+    val split = section.firstPending
     if (section.dividerKey != null) {
         rows(0, split)
         item(key = section.dividerKey, content = divider)
@@ -1549,13 +1523,7 @@ private suspend fun LazyListState.revealMovedProject(key: String, index: Int, pr
     }
 }
 
-private class PreviousProjects<T>(var value: T)
-
-private data class ProjectLayout(
-    val order: List<String?>,
-    val headerCount: Int,
-    val archived: Set<String>,
-)
+private class ChatListProjectIds(var ids: Set<String>?)
 
 private class RowsShownState {
     var shown = false
@@ -1595,27 +1563,25 @@ internal fun rememberCollapsedProjectActivity(
             collapsedProjectActivity(threads, activeChatIds, unreadChatIds)
         }
 
-@Composable
-private fun KeepChatListProjectAnchor(
-    listState: LazyListState,
-    layout: ProjectLayout,
-    expandedProjectIds: Set<String>,
-    sections: List<ChatListSection>,
-) {
-    // Each filter retains its last measured rows while off screen. Recheck that anchor on
-    // return and when saved expansion arrives, even if the project order still looks the same.
-    val previous =
-        remember(listState, expandedProjectIds) { PreviousProjects<ProjectLayout?>(null) }
-    SideEffect {
-        if (previous.value == layout) return@SideEffect
-        previous.value = layout
-        val first = listState.firstAnchorItem() ?: return@SideEffect
-        val offset = listState.firstVisibleItemScrollOffset
-        val anchor = sections.findScrollAnchor(first.key, offset) ?: return@SideEffect
-        if (anchor.index != first.index || anchor.offset != offset) {
-            listState.requestScrollToItem(anchor.index, anchor.offset)
-        }
-    }
+private fun LazyListState.keepChatListAnchor(sections: List<ChatListSection>) {
+    val first = firstAnchorItem() ?: return
+    // Replay can move a chat beyond Compose's nearby key range even within one group.
+    // Check the measured position first so an unchanged anchor needs no search through chats.
+    if (sections.itemKeyAt(first.index) == first.key) return
+    val anchor = sections.findScrollAnchor(first.key, firstVisibleItemScrollOffset) ?: return
+    requestScrollToItem(anchor.index, anchor.offset)
+}
+
+private val ChatListSection.headerKey: String?
+    get() = if (closesProjects) ProjectsDividerKey else group.project?.let { projectRowKey(it.id) }
+
+private fun List<ChatListSection>.itemKeyAt(index: Int): String? {
+    val section = firstOrNull { index < it.endRow } ?: return null
+    if (index < section.firstChatRow) return section.headerKey
+    val child = index - section.firstChatRow
+    if (section.dividerKey == null || child < section.firstPending) return section.childKey(child)
+    if (child == section.firstPending) return section.dividerKey
+    return section.childKey(child - 1)
 }
 
 private fun LazyListState.firstAnchorItem(): LazyListItemInfo? {
@@ -1643,28 +1609,19 @@ private fun List<ChatListSection>.findScrollAnchor(
     offset: Int,
     allowCollapsedChat: Boolean = true,
 ): ChatListScrollAnchor? {
-    var row = 1 // The stable list header occupies the first lazy item.
     for (section in this) {
-        if (section.closesProjects) {
-            if (key == ProjectsDividerKey) return ChatListScrollAnchor(row, offset)
-            row++
-        }
-        val project = section.group.project
-        val header = row
-        if (project != null) {
-            if (key == projectRowKey(project.id)) return ChatListScrollAnchor(row, offset)
-            row++
-        }
+        if (key == section.headerKey) return ChatListScrollAnchor(section.firstRow, offset)
+        val row = section.firstChatRow
         if (key == section.dividerKey)
-            return ChatListScrollAnchor(row + section.pinTail + 1, offset)
+            return ChatListScrollAnchor(row + section.firstPending, offset)
         val threads = section.group.threads
         val pending = section.provisionalChats
         val threadIndex = threads.indexOfFirst { it.id == key }
         val pendingIndex = pending.indexOfFirst { it.threadId == key }
         if (threadIndex >= 0 || pendingIndex >= 0) {
             if (section.collapsed)
-                return ChatListScrollAnchor(header, 0).takeIf { allowCollapsedChat }
-            val firstPending = section.pinTail + 1
+                return ChatListScrollAnchor(section.firstRow, 0).takeIf { allowCollapsedChat }
+            val firstPending = section.firstPending
             val chatIndex =
                 when {
                     pendingIndex >= 0 -> firstPending + pendingIndex
@@ -1673,7 +1630,6 @@ private fun List<ChatListSection>.findScrollAnchor(
                 }
             return ChatListScrollAnchor(row + section.childItemOffset(chatIndex), offset)
         }
-        row += section.childItemOffset(section.childRowCount)
     }
     return null
 }

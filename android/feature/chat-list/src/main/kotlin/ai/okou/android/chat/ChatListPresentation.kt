@@ -157,14 +157,14 @@ internal fun ChatListGroup?.actionRowIndex(
 
 internal data class ChatListSection(
     val group: ChatListGroup,
+    /** Lazy item index, including the project header or the divider that opens this section. */
     val firstRow: Int,
     val collapsed: Boolean,
     val provisionalChats: List<ProvisionalChat>,
     /** Places the divider before the first chat outside Projects. */
     val closesProjects: Boolean = false,
 ) {
-    val firstChatRow: Int
-        get() = if (group.project == null) firstRow else firstRow + 1
+    val firstChatRow = if (group.project != null || closesProjects) firstRow + 1 else firstRow
 
     val childRowCount: Int
         get() = if (collapsed) 0 else group.threads.size + provisionalChats.size
@@ -174,9 +174,19 @@ internal data class ChatListSection(
 
     // A divider has its own scroll position but does not count as a running indicator row.
     val dividerKey = if (pinTail < 0) null else "pin_divider_${group.projectId}"
+    val firstPending = pinTail + 1
+
+    fun confirmedIndex(index: Int): Int =
+        if (index < firstPending) index else index - provisionalChats.size
+
+    fun childKey(index: Int): String =
+        provisionalChats.getOrNull(index - firstPending)?.threadId
+            ?: group.threads[confirmedIndex(index)].id
 
     fun childItemOffset(rowsBefore: Int): Int =
         if (dividerKey != null && rowsBefore > pinTail) rowsBefore + 1 else rowsBefore
+
+    val endRow = firstChatRow + childItemOffset(childRowCount)
 }
 
 internal fun chatListSections(
@@ -184,19 +194,20 @@ internal fun chatListSections(
     expandedProjectIds: Set<String>,
     provisionalByProject: Map<String?, List<ProvisionalChat>> = emptyMap(),
 ): List<ChatListSection> {
-    var row = 0
-    val sections = groups.map { group ->
+    var row = 1 // The list header always occupies item zero.
+    var inProjects = false
+    return groups.map { group ->
         val collapsed = group.project != null && group.project.id !in expandedProjectIds
         val provisional = provisionalByProject[group.projectId].orEmpty()
-        val section = ChatListSection(group, row, collapsed, provisional)
-        row = section.firstChatRow + section.childRowCount
+        val closesProjects =
+            inProjects &&
+                group.project == null &&
+                (group.threads.isNotEmpty() || provisional.isNotEmpty())
+        if (group.project != null) inProjects = true
+        if (closesProjects) inProjects = false
+        val section = ChatListSection(group, row, collapsed, provisional, closesProjects)
+        row = section.endRow
         section
-    }
-    val closing = sections.indexOfFirst { it.group.project == null && it.childRowCount > 0 }
-    if (closing <= 0) return sections
-    if (sections.subList(0, closing).none { it.group.project != null }) return sections
-    return sections.mapIndexed { index, section ->
-        if (index == closing) section.copy(closesProjects = true) else section
     }
 }
 
