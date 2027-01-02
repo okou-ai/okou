@@ -51,13 +51,14 @@ class BrowserSessionModel(
 
     private val mutable = MutableStateFlow<Map<String, Entry>>(emptyMap())
     val state = mutable.asStateFlow()
-    private val visibleCards = VisibleConversationCards<String>()
+    private val mounted = VisibleConversationCards<String>()
+    private val resumed = VisibleConversationCards<String>()
     private val reads = mutableMapOf<String, CoalescedRead<BrowserSessionSummary>>()
     private val screenshotJobs = ConversationCardTracker<String>(scope)
     private val screenshotEdges = mutableMapOf<String, Int>()
     private val screenshotRequests = mutableMapOf<String, ScreenshotRequest>()
 
-    private fun isVisible(threadId: String): Boolean = threadId in visibleCards
+    private fun isVisible(threadId: String): Boolean = threadId in resumed
 
     fun currentEntry(threadId: String): Entry = mutable.value[threadId] ?: Entry()
 
@@ -66,28 +67,36 @@ class BrowserSessionModel(
 
     fun onChatChanges(changes: ChatChanges) {
         if (!changes.resync && changes.browserSessionThreads.isEmpty()) return
-        for (id in visibleCards.keys) {
+        for (id in resumed.keys) {
             if (changes.resync || id in changes.browserSessionThreads) refresh(id)
         }
     }
 
+    internal fun mount(threadId: String) {
+        mounted.enter(threadId)
+    }
+
+    internal fun unmount(threadId: String) {
+        mounted.leave(threadId)
+        if (threadId in mounted) return
+        reads[threadId]?.cancel()
+        screenshotEdges.remove(threadId)
+        mutable.update { it - threadId }
+    }
+
     fun activate(threadId: String, screenshotWidthPx: Int = 0) {
-        if (visibleCards.enter(threadId)) {
+        if (resumed.enter(threadId)) {
             val edge = screenshotWidthPx.coerceAtMost(2048)
             if (edge > 0) screenshotEdges[threadId] = edge
-            // Retain foreground handoff content without accumulating hidden conversations.
-            val visible = visibleCards.keys
-            mutable.update { entries -> entries.filterKeys(visible::contains) }
-            screenshotEdges.keys.retainAll(visible)
             refresh(threadId)
             syncScreenshot(threadId)
         }
     }
 
     fun deactivate(threadId: String) {
-        visibleCards.leave(threadId)
+        resumed.leave(threadId)
         if (!isVisible(threadId)) {
-            reads[threadId]?.cancel(keepScheduledRetry = true)
+            reads[threadId]?.pause()
             cancelScreenshot(threadId)
         }
     }

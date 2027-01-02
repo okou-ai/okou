@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -50,6 +51,10 @@ fun BrowserSessionCard(
     val waitingForModel = model == null && LocalConversationCardModelsPending.current
     val screenshotWidthPx = remember { intArrayOf(0) }
     if (model != null) {
+        DisposableEffect(model, threadId) {
+            model.mount(threadId)
+            onDispose { model.unmount(threadId) }
+        }
         LifecycleResumeEffect(model, threadId) {
             model.activate(threadId, screenshotWidthPx[0])
             onPauseOrDispose { model.deactivate(threadId) }

@@ -92,32 +92,84 @@ class InputStatusCoalescingModelTest {
     }
 
     @Test
-    fun optionsPauseAndResumeKeepRetryAfterDeadline() = runOptionsModel {
+    fun statusReadsKeepTheDeadlineAndRemainingAttemptsUntilFailure() {
+        checkPause(1_000, 2_000, listOf(0L, 9_000L, 18_000L))
+        checkPause(1_000, 11_000, listOf(0L, 11_000L, 20_000L))
+        checkPause(10_000, 20_000, listOf(0L, 9_000L, 20_000L))
+    }
+
+    private fun checkPause(pauseAt: Long, resumeAt: Long, expected: List<Long>) {
+        runOptionsModel {
+            model.mount(optionsRequest)
+            checkStatusRetry(pauseAt, resumeAt, expected, { model.activate(optionsRequest) }) {
+                model.deactivate(optionsRequest)
+            }
+            val settled = optionsCard()
+            assertEquals(OptionsReadStatus.LoadFailed, settled.readStatus)
+            assertFalse(settled.controlsDisabled)
+        }
+        runElicitationModel {
+            model.mount(formRequest)
+            checkStatusRetry(pauseAt, resumeAt, expected, { model.activate(formRequest) }) {
+                model.deactivate(formRequest)
+            }
+            assertEquals(ElicitationReadStatus.LoadFailed, formCard().readStatus)
+        }
+    }
+
+    private fun ActionModelFixture.checkStatusRetry(
+        pauseAt: Long,
+        resumeAt: Long,
+        expected: List<Long>,
+        activate: () -> Unit,
+        deactivate: () -> Unit,
+    ) {
         val times = mutableListOf<Long>()
         continuation.observe = {
             times += scope.testScheduler.currentTime
             throw httpError(429, retryAfter = 9)
         }
-        runStep { model.activate(optionsRequest) }
-        scope.advanceTimeBy(1_000L)
-        runStep { model.deactivate(optionsRequest) }
-        scope.advanceTimeBy(500L)
-        runStep {
-            history.value =
-                historyWithInput(optionsRequest.threadId, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
+        runStep(activate)
+        scope.advanceTimeBy(pauseAt)
+        runStep(deactivate)
+        scope.advanceAndRun(resumeAt - pauseAt)
+        assertEquals(expected.filter { it < pauseAt }, times)
+        runStep(activate)
+        scope.advanceUntilIdle()
+        assertEquals(expected, times)
+        assertEquals(0, history.subscriptionCount.value)
+    }
+
+    @Test
+    fun onlyLastUnmountRetiresAnOverdueReadAndItsReceiptWatcher() = runOptionsModel {
+        val times = mutableListOf<Long>()
+        continuation.observe = {
+            times += scope.testScheduler.currentTime
+            throw httpError(429, retryAfter = 9)
         }
-        scope.advanceTimeBy(500L)
+        repeat(2) {
+            model.mount(optionsRequest)
+            runStep { model.activate(optionsRequest) }
+        }
+        model.deactivate(optionsRequest)
+        model.unmount(optionsRequest)
+        scope.advanceAndRun(10_000)
+        assertEquals(listOf(0L, 9_000L), times)
+        model.deactivate(optionsRequest)
+        scope.advanceAndRun(10_000)
+        assertTrue(history.subscriptionCount.value > 0)
+        runStep { model.unmount(optionsRequest) }
+        assertEquals(0, history.subscriptionCount.value)
+        model.mount(optionsRequest)
         runStep { model.activate(optionsRequest) }
         scope.advanceUntilIdle()
-
-        assertEquals(listOf(0L, 9_000L, 18_000L), times)
-        val settled = optionsCard()
-        assertEquals(OptionsReadStatus.LoadFailed, settled.readStatus)
-        assertFalse(settled.controlsDisabled)
+        assertEquals(listOf(0L, 9_000L, 20_000L, 29_000L, 38_000L), times)
+        assertEquals(OptionsReadStatus.LoadFailed, optionsCard().readStatus)
     }
 
     @Test
     fun optionsSelectionSurvivesPausedRefreshFailure() = runOptionsModel {
+        model.mount(optionsRequest)
         runStep { model.activate(optionsRequest) }
         model.selectOption(optionsRequest, "warm")
         val times = mutableListOf<Long>()
@@ -128,6 +180,10 @@ class InputStatusCoalescingModelTest {
         runStep { model.onChatChanges(ChatChanges(resync = true)) }
         scope.advanceTimeBy(1_000L)
         runStep { model.deactivate(optionsRequest) }
+        runStep {
+            history.value =
+                historyWithInput(optionsRequest.threadId, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
+        }
         scope.advanceTimeBy(1_000L)
         runStep { model.activate(optionsRequest) }
         scope.advanceUntilIdle()
@@ -181,6 +237,7 @@ class InputStatusCoalescingModelTest {
     @Test
     fun optionsPauseRetiresOnReceiptOrClearAndPreservesUnavailable() {
         runOptionsModel {
+            model.mount(optionsRequest)
             val times = mutableListOf<Long>()
             continuation.observe = {
                 times += scope.testScheduler.currentTime
@@ -199,6 +256,7 @@ class InputStatusCoalescingModelTest {
             }
             scope.advanceAndRun(9_000L)
             assertEquals(listOf(0L), times)
+            assertEquals(0, history.subscriptionCount.value)
             assertEquals(FollowupState.Revoked, optionsCard().followup)
             assertTrue(optionsCard().controlsDisabled)
         }
@@ -241,6 +299,7 @@ class InputStatusCoalescingModelTest {
     @Test
     fun ordinaryQuestionPauseAndResumeKeepRetryAfterDraftAndRetireOnReceiptOrClear() {
         runElicitationModel {
+            model.mount(formRequest)
             activateReady(formRequest)
             assertTrue(model.open(formRequest))
             model.edit(formRequest, "name", JsonPrimitive("Ada"))
@@ -267,6 +326,7 @@ class InputStatusCoalescingModelTest {
             assertEquals("Ada", settled.editor?.textInputs?.get("name")?.state?.text?.toString())
         }
         runElicitationModel {
+            model.mount(formRequest)
             val times = mutableListOf<Long>()
             continuation.observe = {
                 times += scope.testScheduler.currentTime
@@ -280,6 +340,7 @@ class InputStatusCoalescingModelTest {
             }
             scope.advanceAndRun(9_000L)
             assertEquals(listOf(0L), times)
+            assertEquals(0, history.subscriptionCount.value)
             assertEquals(FollowupState.Sent, formCard().entry)
         }
         runElicitationModel {

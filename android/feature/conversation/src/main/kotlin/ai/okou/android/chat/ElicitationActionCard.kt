@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -314,6 +315,10 @@ internal fun chatAnswerLabels() =
 fun ElicitationActionModel.activeCard(
     request: ElicitationActionRequest,
 ): ElicitationCardState {
+    DisposableEffect(this, request) {
+        mount(request)
+        onDispose { unmount(request) }
+    }
     LifecycleResumeEffect(this, request) {
         activate(request)
         onPauseOrDispose { deactivate(request) }

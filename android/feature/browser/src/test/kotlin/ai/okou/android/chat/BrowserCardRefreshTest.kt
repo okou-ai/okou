@@ -96,6 +96,18 @@ class BrowserCardRefreshTest {
             selection: List<PickedBrowserFile>,
         ): Unit = error("Unexpected upload")
 
+        fun mount() {
+            actions.mount(request)
+            sessions?.mount(BROWSER_TEST_THREAD)
+            activate()
+        }
+
+        fun unmount() {
+            actions.unmount(request)
+            sessions?.unmount(BROWSER_TEST_THREAD)
+            scope.runCurrent()
+        }
+
         fun activate() {
             actions.activate(request)
             sessions?.activate(BROWSER_TEST_THREAD)
@@ -171,18 +183,28 @@ class BrowserCardRefreshTest {
     }
 
     @Test
-    fun pauseAndResumeKeepTheOriginalRetryDeadlineAndBudget() = runTest {
+    fun pauseAndResumeKeepTheOriginalRetryDeadlineAndBudget() {
+        checkPause(1_000, 2_000, 0, 9_000, 18_000)
+        checkPause(1_000, 11_000, 0, 11_000, 20_000)
+        checkPause(10_000, 20_000, 0, 9_000, 20_000)
+    }
+
+    private fun checkPause(pauseAt: Long, resumeAt: Long, vararg expected: Long) = runTest {
         val cards = Cards(this, includeSession = true)
         cards.beforeRead = { throw httpError(429, retryAfter = 9) }
-        cards.activate()
-        advanceTimeBy(1_000)
+        cards.mount()
+        advanceTimeBy(pauseAt)
         cards.deactivate()
-        advanceTimeBy(1_000)
+        advanceTimeBy(resumeAt - pauseAt)
+        cards.resync()
+        cards.assertReads(*expected.filter { it < pauseAt }.toLongArray())
         cards.activate()
-        assertEquals(BrowserActionOperation.Reading, cards.entry.operation)
-        assertTrue(cards.session.reading)
+        if (resumeAt < expected.last()) {
+            assertEquals(BrowserActionOperation.Reading, cards.entry.operation)
+            assertTrue(cards.session.reading)
+        }
         advanceUntilIdle()
-        cards.assertReads(0, 9_000, 18_000)
+        cards.assertReads(*expected)
         cards.assertReadFailed()
     }
 
@@ -212,39 +234,64 @@ class BrowserCardRefreshTest {
     }
 
     @Test
-    fun retryExpiresWhileHiddenAndNextActivationReadsImmediately() = runTest {
+    fun lastUnmountRetiresTheWaitAndRemountStartsWithAllAttempts() = runTest {
         val cards = Cards(this, includeSession = true)
-        cards.beforeRead = { if (it == 1) throw httpError(429, retryAfter = 9) }
-        cards.activate()
+        cards.beforeRead = { throw httpError(429, retryAfter = 9) }
+        cards.mount()
+        cards.mount()
         cards.deactivate()
+        cards.unmount()
         advanceTimeBy(10_000)
-        cards.assertReads(0)
+        cards.assertReads(0, 9_000)
+        cards.deactivate()
+        cards.unmount()
         assertNull(cards.actions.currentEntry(cards.request))
-        assertNull(cards.session.summary)
-        assertFalse(cards.session.failed)
-        cards.activate()
-        cards.assertReads(0, 10_000)
-        cards.assertReady()
+        cards.mount()
+        advanceUntilIdle()
+        cards.assertReads(0, 9_000, 10_000, 19_000, 28_000)
+        cards.assertReadFailed()
     }
 
     @Test
     fun inputSettledWhileHiddenDoesNotRetryOnResume() = runTest {
         val cards = Cards(this, BrowserUserActionState.SUCCEEDED)
         val request = cards.request
-        cards.actions.activate(request)
-        runCurrent()
+        cards.mount()
         assertTrue(cards.entry.canContinue)
         val eventId = checkNotNull(cards.entry.followupEventId)
         cards.beforeRead = { throw httpError(429, retryAfter = 9) }
         cards.actions.onChatChanges(ChatChanges(resync = true))
         runCurrent()
-        cards.actions.deactivate(request)
+        cards.deactivate()
+        advanceTimeBy(11_000)
+        assertEquals(BrowserActionOperation.Reading, cards.entry.operation)
         cards.continuation.setReceipt(request.threadId, eventId, FollowupDelivery.Sent)
+        runCurrent()
+        assertNull(cards.entry.operation)
         cards.beforeRead = { error("Unexpected read after the follow-up was delivered") }
-        cards.actions.activate(request)
+        cards.activate()
         advanceUntilIdle()
         assertEquals(FollowupState.Sent, cards.entry.followup)
         assertNull(cards.entry.operation)
+    }
+
+    @Test
+    fun replacingAPausedPromptStartsANewReadForTheSameToken() = runTest {
+        val cards = Cards(this)
+        cards.mount()
+        cards.beforeRead = { if (it == 2) throw httpError(429, retryAfter = 9) }
+        cards.resync()
+        cards.deactivate()
+        advanceTimeBy(11_000)
+        cards.unmount()
+
+        val replacement = cards.request.copy(callbackPrompt = "Continue the updated request")
+        cards.actions.mount(replacement)
+        cards.actions.activate(replacement)
+        advanceUntilIdle()
+        cards.assertReads(0, 0, 11_000)
+        assertTrue(checkNotNull(cards.actions.currentEntry(replacement)).canStart)
+        assertEquals(BrowserActionProblem.Unavailable, cards.entry.problem)
     }
 
     @Test
@@ -337,13 +384,15 @@ class BrowserCardRefreshTest {
         val first = SuspendGate()
         cards.beforeRead = { if (it == 1) first.hold() }
         completeOnExit(first.release) {
-            cards.activate()
-            cards.activate()
+            cards.mount()
+            cards.mount()
             cards.deactivate()
+            cards.unmount()
             cards.resync()
             cards.assertReads(0)
             cards.deactivate()
-            cards.activate()
+            cards.unmount()
+            cards.mount()
             cards.assertReads(0, 0)
             cards.assertReady()
         }

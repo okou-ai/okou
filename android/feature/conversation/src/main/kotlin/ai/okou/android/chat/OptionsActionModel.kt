@@ -83,12 +83,13 @@ class OptionsActionModel(
 
     private val entries = MutableStateFlow<Map<OptionsReceiptKey, Entry>>(emptyMap())
     private val jobs = ConversationCardTracker<OptionsReceiptKey>(scope)
+    private val resumed = VisibleConversationCards<OptionsReceiptKey>()
     private var retired = false
     private val statusReads =
         InputStatusReads<OptionsReceiptKey, ConversationInputObservation>(
             scope = scope,
             history = history,
-            isVisible = jobs::isVisible,
+            isVisible = resumed::contains,
             isEligible = ::canReadStatus,
             read = { key -> continuation.observeInput(key.threadId, key.requestId) },
             onSuccess = { key, observed ->
@@ -112,7 +113,7 @@ class OptionsActionModel(
 
     fun onChatChanges(changes: ChatChanges) {
         if (retired || !changes.resync) return
-        for (key in jobs.visibleKeys) refreshStatus(key)
+        for (key in resumed.keys) refreshStatus(key)
     }
 
     fun currentCard(request: OptionsActionRequest): OptionsCardState {
@@ -151,19 +152,29 @@ class OptionsActionModel(
             .distinctUntilChanged()
     }
 
+    internal fun mount(request: OptionsActionRequest) {
+        jobs.activate(request.receiptKey)
+    }
+
+    internal fun unmount(request: OptionsActionRequest) {
+        val key = request.receiptKey
+        if (jobs.deactivate(key)) {
+            statusReads.cancel(key)
+            prune(key)
+        }
+    }
+
     fun activate(request: OptionsActionRequest) {
         if (retired) return
         val key = request.receiptKey
-        if (jobs.activate(key)) refreshStatus(key)
+        if (resumed.enter(key)) refreshStatus(key)
     }
 
     fun deactivate(request: OptionsActionRequest) {
         if (retired) return
         val key = request.receiptKey
-        if (jobs.deactivate(key)) {
-            statusReads.cancel(key, keepScheduledRetry = true)
-            prune(key)
-        }
+        resumed.leave(key)
+        if (key !in resumed) statusReads.pause(key)
     }
 
     fun selectOption(request: OptionsActionRequest, optionId: String) {

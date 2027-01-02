@@ -188,12 +188,13 @@ class ElicitationActionModel(
     private val mutable = MutableStateFlow(State())
     private val state = mutable.asStateFlow()
     private val cards = ConversationCardTracker<ElicitationReceiptKey>(scope)
+    private val resumed = VisibleConversationCards<ElicitationReceiptKey>()
     private var retired = false
     private val statusReads =
         InputStatusReads<ElicitationReceiptKey, ConversationInputObservation>(
             scope = scope,
             history = history,
-            isVisible = cards::isVisible,
+            isVisible = resumed::contains,
             isEligible = ::canReadStatus,
             read = { key -> continuation.observeInput(key.threadId, key.requestId) },
             onSuccess = { key, observed ->
@@ -224,7 +225,7 @@ class ElicitationActionModel(
 
     fun onChatChanges(changes: ChatChanges) {
         if (retired || !changes.resync) return
-        for (key in cards.visibleKeys) statusReads.refresh(key)
+        for (key in resumed.keys) statusReads.refresh(key)
     }
 
     private fun reconcileRecorded(key: ElicitationReceiptKey): Boolean {
@@ -324,10 +325,22 @@ class ElicitationActionModel(
             .distinctUntilChanged()
     }
 
+    internal fun mount(request: ElicitationActionRequest) {
+        cards.activate(request.receiptKey)
+    }
+
+    internal fun unmount(request: ElicitationActionRequest) {
+        val key = request.receiptKey
+        if (cards.deactivate(key)) {
+            statusReads.cancel(key)
+            prune(key)
+        }
+    }
+
     fun activate(request: ElicitationActionRequest) {
         if (retired) return
         val key = request.receiptKey
-        if (cards.activate(key)) {
+        if (resumed.enter(key)) {
             if (reconcileRecorded(key) || effectiveEntry(key) == FollowupState.Sending) {
                 statusReads.cancel(key)
                 return
@@ -347,10 +360,8 @@ class ElicitationActionModel(
     fun deactivate(request: ElicitationActionRequest) {
         if (retired) return
         val key = request.receiptKey
-        if (cards.deactivate(key)) {
-            statusReads.cancel(key, keepScheduledRetry = true)
-            prune(key)
-        }
+        resumed.leave(key)
+        if (key !in resumed) statusReads.pause(key)
     }
 
     private fun canReadStatus(key: ElicitationReceiptKey): Boolean =
