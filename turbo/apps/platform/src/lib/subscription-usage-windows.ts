@@ -75,7 +75,7 @@ export function fallbackSubscriptionUsage(
   }
 }
 
-export function subscriptionUsageWindows(
+function subscriptionUsageWindows(
   usage: SubscriptionUsage | null | undefined,
 ): readonly {
   readonly kind: SubscriptionPeriod;

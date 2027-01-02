@@ -1,6 +1,5 @@
 import { useGet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { limitingSubscriptionUsageWindow } from "../../lib/subscription-usage-windows.ts";
 import { percentFormat$ } from "../../signals/locale-formatters.ts";
 import type { AccountMenuSubscriptionUsageRow } from "../../signals/okou-page/account-menu-subscriptions.ts";
 import { ProviderIcon } from "./components/settings/provider-icons.tsx";
@@ -18,17 +17,6 @@ function segmentPath(count: number) {
   const x = 16 + 12 * Math.sin(end);
   const y = 16 - 12 * Math.cos(end);
   return `M 17.9 4.2 A 12 12 0 0 1 ${x.toFixed(1)} ${y.toFixed(1)}`;
-}
-
-function remainingPercent(row: AccountMenuSubscriptionUsageRow) {
-  // ChatGPT's popover exposes only the weekly window. Keep the rail aligned.
-  return (
-    limitingSubscriptionUsageWindow(
-      row.type === "codex-oauth-token"
-        ? { fiveHour: null, weekly: row.usage?.weekly ?? null }
-        : row.usage,
-    )?.remainingPercent ?? null
-  );
 }
 
 export function SubscriptionUsageRing({
@@ -69,7 +57,7 @@ export function SubscriptionUsageRing({
                   segment ??
                   (single ? FULL_ARC : index === 0 ? LEFT_ARC : RIGHT_ARC)
                 }
-                remaining={remainingPercent(row)}
+                remaining={row.remainingPercent}
               />
             );
           })}
@@ -89,15 +77,14 @@ export function SubscriptionUsageRing({
       <span id="sidebar-subscription-ring-summary" className="sr-only">
         {rows
           .map((row) => {
-            const remaining = remainingPercent(row);
-            const { label } = row;
+            const { label, remainingPercent: remaining } = row;
             const value =
               remaining === 0
                 ? t(($) => {
                     return $.settings.accountMenu.subscriptions.limitReached;
                   })
                 : remaining === null
-                  ? row.resetPassed
+                  ? row.unavailableReason === "resetPassed"
                     ? t(($) => {
                         return $.settings.models.usage.resetTimePassedTitle;
                       })

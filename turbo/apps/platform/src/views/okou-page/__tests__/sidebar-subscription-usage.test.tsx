@@ -625,6 +625,40 @@ test("The sidebar uses only active accounts even when an older or standby accoun
   );
 });
 
+test("An elapsed ChatGPT week stays visible while the hidden five-hour window is live", async () => {
+  const weeklyReset = "2026-03-10T05:00:00Z";
+  const shortReset = "2026-03-10T07:00:00Z";
+  mockNow(new Date(weeklyReset), context.signal);
+  const fiveHour = quota(3, 5, shortReset);
+  context.mocks.data.personalModelProviders([
+    account(
+      "ChatGPT",
+      { weekly: null, fiveHour },
+      {
+        subscriptionUsageBeforeReset: {
+          observedAt: timestamp,
+          weekly: quota(0, 168, weeklyReset),
+          fiveHour,
+        },
+        subscriptionResetPeriod: "5-hour window",
+        subscriptionNextResetAt: shortReset,
+        subscriptionResetCredits: 1,
+      },
+    ),
+  ]);
+  await visit();
+  const { rail, panel } = await preview(ordinary);
+  expect(rail).toHaveAccessibleDescription("ChatGPT: Reset time passed");
+  const usage = within(panel);
+  expect(usage.getByText("Reset time passed")).toBeInTheDocument();
+  expect(usage.getByText(/^Updated at /u)).toHaveAttribute(
+    "datetime",
+    timestamp,
+  );
+  expect(usage.queryByRole("meter")).toBeNull();
+  expect(findAction("Reset usage", panel)).toBeUndefined();
+});
+
 test("A ChatGPT plan with only a short window reports missing weekly usage without a timestamp", async () => {
   const resetAt = "2026-03-10T09:00:00Z";
   mockNow(new Date(timestamp), context.signal);

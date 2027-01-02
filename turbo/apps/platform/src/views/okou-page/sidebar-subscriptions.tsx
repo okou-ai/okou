@@ -151,20 +151,10 @@ function AccountMenuSubscriptionProviderSection({
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
   const twoDecimalMaxFormat = useGet(twoDecimalMaxFormat$);
-  const isCodex = row.type === "codex-oauth-token";
   const { label } = row;
-  const windows = subscriptionUsageDisplayWindows(row.usage).filter(
-    ({ kind }) => {
-      return !isCodex || kind === "week";
-    },
-  );
-  const weekly = windows.find(({ kind }) => {
-    return kind === "week";
-  });
+  const windows = subscriptionUsageDisplayWindows(row.usage);
   const exhausted =
-    isCodex &&
-    weekly !== undefined &&
-    subscriptionUsageWindowRemainingPercent(weekly.window) === 0;
+    row.type === "codex-oauth-token" && row.remainingPercent === 0;
   const resetCredits = row.resetCredits;
   const canReset =
     exhausted &&
@@ -217,9 +207,7 @@ function AccountMenuSubscriptionProviderSection({
               );
             })}
           </div>
-          {(windows.length > 0 || !row.usage) && (
-            <SubscriptionUsageUpdatedAt compact timestamp={row.usageCachedAt} />
-          )}
+          <SubscriptionUsageUpdatedAt compact timestamp={row.usageCachedAt} />
           {creditBalance !== null && (
             <div className="flex items-center justify-between gap-2">
               <span className="text-muted-foreground">
@@ -255,7 +243,7 @@ function SubscriptionUsageUnavailable({
   readonly row: AccountMenuSubscriptionUsageRow;
 }) {
   const { t } = useTranslation();
-  if (row.resetPassed) {
+  if (row.unavailableReason === "resetPassed") {
     return (
       <span className="text-muted-foreground">
         {t(($) => {
@@ -264,15 +252,9 @@ function SubscriptionUsageUnavailable({
       </span>
     );
   }
-  // Some ChatGPT plans have a short quota but no weekly quota for this menu.
-  const short = row.usage?.fiveHour;
-  const hasShortQuota =
-    row.type === "codex-oauth-token" &&
-    short &&
-    subscriptionUsageWindowRemainingPercent(short) !== null;
   return (
     <span className="text-muted-foreground">
-      {hasShortQuota
+      {row.unavailableReason === "weeklyUnavailable"
         ? t(($) => {
             return $.settings.accountMenu.subscriptions.weeklyUsageUnavailable;
           })
