@@ -156,35 +156,41 @@ export function SubscriptionUsageRings({
     return <span className="text-xs text-muted-foreground">—</span>;
   }
 
-  // Keep the plan trigger mounted when an update identifies its period.
-  // A short limit alongside a week and each model limit have their own triggers.
-  const plan =
-    windows.find((item) => {
-      return item.kind === "week" || item.kind === "month";
-    }) ??
-    windows.find((item) => {
-      return item.kind === "fiveHour";
-    });
+  const long = windows.find((item) => {
+    return item.kind === "week" || item.kind === "month";
+  });
+  const short = windows.find((item) => {
+    return item.kind === "fiveHour";
+  });
   const items = windows.length ? windows : [null];
   return (
     <span className="flex min-w-0 shrink-0 flex-wrap items-center justify-start gap-1.5">
-      {items.map((item) => {
-        const key =
-          !item || item === plan
-            ? "plan"
-            : item.kind === "model"
-              ? `model:${item.key}`
-              : item.kind;
-        return (
-          <SubscriptionUsageRing
-            key={key}
-            account={account}
-            identity={identity}
-            item={item}
-            details={details}
-          />
-        );
-      })}
+      <Popover>
+        {({ payload }) => {
+          // An open Unknown can resolve to a lone 5h limit. Keep following
+          // that period if a week arrives. Otherwise 5h has its own popover.
+          const plan =
+            payload === "fiveHour"
+              ? short
+              : (long ?? (payload === "unknown" ? short : undefined));
+          return items.map((item) => {
+            const ring = (
+              <SubscriptionUsageRing
+                key="plan"
+                account={account}
+                identity={identity}
+                item={item}
+                details={details}
+              />
+            );
+            if (!item || item === plan) {
+              return ring;
+            }
+            const key = item.kind === "model" ? `model:${item.key}` : item.kind;
+            return <Popover key={key}>{ring}</Popover>;
+          });
+        }}
+      </Popover>
     </span>
   );
 }
@@ -284,8 +290,9 @@ function SubscriptionUsageRing({
         })
       : undefined;
   return (
-    <Popover>
+    <>
       <PopoverTrigger
+        payload={item?.kind ?? "unknown"}
         openOnHover
         delay={240}
         closeDelay={180}
@@ -363,7 +370,7 @@ function SubscriptionUsageRing({
           ))
         )}
       </PopoverContent>
-    </Popover>
+    </>
   );
 }
 
