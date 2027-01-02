@@ -632,10 +632,8 @@ export function parseElicitationActionUrlParts(
     encoder.encode(url.href).byteLength > MCP_ELICITATION_MAX_URL_BYTES ||
     rawValue.trim() !== rawValue ||
     hasControlChars(rawValue) ||
-    url.hash !== "" ||
     url.username !== "" ||
     url.password !== "" ||
-    url.searchParams.size !== 2 ||
     !url.pathname.startsWith(`${MCP_ELICITATION_PATH_PREFIX}/`)
   ) {
     return null;

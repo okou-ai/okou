@@ -186,18 +186,6 @@ type BrowserUserActionCardSignalsRegistry = CardSignalsRegistry<
   BrowserUserActionSignals
 >;
 
-function hasExactQuery(url: URL): boolean {
-  const expected = ["threadId", "callbackPrompt"] as const;
-  return (
-    [...url.searchParams.keys()].every((key) => {
-      return expected.includes(key as (typeof expected)[number]);
-    }) &&
-    expected.every((key) => {
-      return url.searchParams.getAll(key).length === 1;
-    })
-  );
-}
-
 function hasValidBrowserUserActionClaims(
   threadId: string,
   context: ChatActionContext | undefined,
@@ -212,12 +200,10 @@ function hasValidBrowserUserActionParts(args: {
   readonly requestToken: string;
   readonly callbackPrompt: string;
   readonly threadId: string;
-  readonly url: URL;
   readonly context: ChatActionContext | undefined;
 }): boolean {
   return (
     REQUEST_TOKEN_PATTERN.test(args.requestToken) &&
-    hasExactQuery(args.url) &&
     hasValidBrowserUserActionClaims(args.threadId, args.context) &&
     args.callbackPrompt.trim() !== "" &&
     args.callbackPrompt.length <= BROWSER_USER_ACTION_MAX_CALLBACK_PROMPT_LENGTH
@@ -239,12 +225,10 @@ export function parseBrowserUserActionUrl(
   const threadId = url.searchParams.get("threadId") ?? "";
   const callbackPrompt = url.searchParams.get("callbackPrompt") ?? "";
   if (
-    url.hash !== "" ||
     !hasValidBrowserUserActionParts({
       requestToken,
       callbackPrompt,
       threadId,
-      url,
       context,
     })
   ) {

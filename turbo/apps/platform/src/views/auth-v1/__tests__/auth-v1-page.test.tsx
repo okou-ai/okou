@@ -674,16 +674,27 @@ test("Signed-out developers keep the onboarding destination through sign-up", as
   expect(formDestination(form).href).toBe(developerTarget);
 });
 
+test("An active session continues to developer onboarding even with tracking query parameters", async () => {
+  const trackedTarget = `${developerTarget}&utm_source=chatgpt.com#start`;
+  await startPage({
+    context,
+    host: appHost,
+    path:
+      "/sign-up?" +
+      new URLSearchParams({
+        redirect_url: trackedTarget,
+        utm_source: "chatgpt.com",
+      }),
+    auth: { user: { id: "member-erin", fullName: "Erin Ward" } },
+  });
+  await waitFor(() => {
+    expect(window.location.href).toBe(trackedTarget);
+  });
+});
+
 test.each([
   ["an ordinary signup", "/sign-up"],
   ["a developer invitation", developerSignup + "&__clerk_ticket=invite-test"],
-  [
-    "a developer link with an extra action",
-    "/sign-up?" +
-      new URLSearchParams({
-        redirect_url: developerTarget + "&skipOnboarding=true",
-      }),
-  ],
   ["an invitation", "/sign-up?__clerk_ticket=invite-test"],
   [
     "a sibling-site return",

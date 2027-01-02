@@ -67,7 +67,12 @@ class BrowserConversationLinksTest {
     }
 
     @Test
-    fun callbacksRequireExactlyOneMatchingThreadAndOneNonblankPromptWithNoFragment() {
+    fun callbacksRequireMatchingThreadAndNonblankPromptAndIgnoreExtraParamsAndFragment() {
+        val request = BrowserUserActionRequest(inputToken, threadId, "Resume + check")
+        assertEquals(
+            request,
+            userAction("$input$callback&utm_source=chatgpt.com#fragment"),
+        )
         for (query in
             listOf(
                 "?threadId=$threadId",
@@ -75,11 +80,6 @@ class BrowserConversationLinksTest {
                 "?threadId=$threadId&callbackPrompt",
                 "?threadId=$threadId&callbackPrompt=+%20",
                 callback.replace(threadId, otherThreadId),
-                "$callback&threadId=$threadId",
-                "$callback&callbackPrompt=Again",
-                "$callback&extra=1",
-                "$callback#fragment",
-                "$callback#",
             )) {
             assertEquals(query, BrowserUserActionLink.Unavailable, userAction(input + query))
         }

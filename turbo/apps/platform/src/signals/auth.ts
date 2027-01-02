@@ -238,7 +238,10 @@ export function readActiveSessionContinuation(entry: URL): URL | null {
   // belong to Clerk's form, even when a session already exists.
   if (
     [...params.keys(), ...hashParams.keys()].some((key) => {
-      return key !== "redirect_url" && key !== "__clerk_db_jwt";
+      return (
+        (key.startsWith("__clerk_") && key !== "__clerk_db_jwt") ||
+        key === "prompt"
+      );
     })
   ) {
     return null;
@@ -247,15 +250,16 @@ export function readActiveSessionContinuation(entry: URL): URL | null {
   if (!url) {
     return null;
   }
+  const flow = url.searchParams.get("flow");
   if (
     url.pathname === ROUTES.onboarding &&
     (url.searchParams.has("prefill") ||
-      ((url.search === "?flow=developer" || url.search === "?flow=builder") &&
-        !url.hash))
+      flow === "developer" ||
+      flow === "builder")
   ) {
     return url;
   }
-  if (url.pathname !== ROUTES.oauthConsent || url.hash) {
+  if (url.pathname !== ROUTES.oauthConsent) {
     return null;
   }
   if (

@@ -128,7 +128,7 @@ describe("mcp-elicitation validators and URL codec", () => {
     expect(parseElicitationActionUrlParts(url, url.href)).toBeNull();
   });
 
-  it("rejects tampered, oversized, extra-query, and hash-bearing URLs", () => {
+  it("ignores extra query parameters and fragments while rejecting oversized URLs", () => {
     const valid = buildElicitationActionUrl({
       origin: "https://app.okou.ai",
       requestId: REQUEST_ID,
@@ -138,13 +138,19 @@ describe("mcp-elicitation validators and URL codec", () => {
 
     expect(
       parseElicitationActionUrlParts(
-        new URL(`${valid}&extra=1`),
-        `${valid}&extra=1`,
+        new URL(`${valid}&utm_source=chatgpt.com`),
+        `${valid}&utm_source=chatgpt.com`,
       ),
-    ).toBeNull();
+    ).toMatchObject({
+      requestId: REQUEST_ID,
+      threadId: THREAD_ID,
+    });
     expect(
       parseElicitationActionUrlParts(new URL(`${valid}#frag`), `${valid}#frag`),
-    ).toBeNull();
+    ).toMatchObject({
+      requestId: REQUEST_ID,
+      threadId: THREAD_ID,
+    });
 
     const oversizedPayload: McpElicitationPayload = {
       v: 1,

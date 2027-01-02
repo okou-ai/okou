@@ -160,11 +160,12 @@ class OptionsActionContractTest {
         val oversizedPreview = "a".repeat(3800)
         val oversizedPayload =
             """{"v":1,"title":"T","options":[{"id":"1","label":"L1","preview":"$oversizedPreview"},{"id":"2","label":"L2","preview":"$oversizedPreview"}],"actions":[{"type":"confirm","label":"Go"}]}"""
+        assertTrue(
+            classifyConversationActionUrl("$link&utm_source=chatgpt.com#hash", context)
+                is ConversationActionBlock.Options,
+        )
         val unavailableCases =
             listOf(
-                "$link&threadId=$CHAT_PERSONAL",
-                "$link&extra=1",
-                "$link#hash",
                 link.replace(OptionsTestId, "not-a-uuid"),
                 link.replace(OptionsTestId, "$OptionsTestId/"),
                 link.replace(encoded, "YR"), // non-canonical base64url

@@ -20,7 +20,7 @@ public struct ChatBrowserUserActionLink: Hashable, Sendable {
       parts.host?.lowercased() == origin.host?.lowercased(),
       (parts.port ?? (parts.scheme == "https" ? 443 : 80))
         == (origin.port ?? (origin.scheme == "https" ? 443 : 80)),
-      parts.user == nil, parts.password == nil, parts.fragment == nil,
+      parts.user == nil, parts.password == nil,
       let expectedThread = UUID(uuidString: threadID)
     else { return nil }
     let path = parts.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: false)
@@ -28,10 +28,6 @@ public struct ChatBrowserUserActionLink: Hashable, Sendable {
     let token = String(path[3])
     guard isValidToken(token) else { return nil }
     let items = parts.percentEncodedQueryItems ?? []
-    let expectedKeys: Set<String> = ["threadId", "callbackPrompt"]
-    guard items.count == 2, items.allSatisfy({ expectedKeys.contains($0.name) }) else {
-      return nil
-    }
     let queryThread =
       items.first(where: { $0.name == "threadId" })?.value?
       .replacingOccurrences(of: "+", with: " ").removingPercentEncoding ?? ""

@@ -155,6 +155,12 @@ class MainActivityLaunchTest {
 
         val prod = appLink("https://app.okou.ai", upper)
         assertEquals(validAttempt, extractConnectorAuthorizationReturn(prod)?.attemptId)
+        assertEquals(
+            validAttempt,
+            extractConnectorAuthorizationReturn(
+                viewIntent("${prod.data}&utm_source=chatgpt.com"),
+            )?.attemptId,
+        )
         val ticket = "a".repeat(43)
         val link = extractConnectorAuthorizationReturn(viewIntent("${prod.data}#ticket=$ticket"))
         assertEquals(validAttempt, link?.attemptId)
@@ -177,6 +183,12 @@ class MainActivityLaunchTest {
         assertEquals(validAttempt, extractConnectorAuthorizationReturn(staging, hosts)?.attemptId)
         val custom = viewIntent("ai.okou.android://connector-authorization/$upper")
         assertEquals(validAttempt, extractConnectorAuthorizationReturn(custom)?.attemptId)
+        assertEquals(
+            validAttempt,
+            extractConnectorAuthorizationReturn(
+                viewIntent("ai.okou.android://connector-authorization/$upper?utm_source=chatgpt.com"),
+            )?.attemptId,
+        )
     }
 
     @Test
@@ -192,7 +204,6 @@ class MainActivityLaunchTest {
                 "https://app.okou.ai:8443/native/connector-authorization?attemptId=$validAttempt&platform=android",
                 "https://user@app.okou.ai/native/connector-authorization?attemptId=$validAttempt&platform=android",
                 "https://app.okou.ai/native/connector-authorization?attemptId=$validAttempt&platform=android#frag",
-                "ai.okou.android://connector-authorization/$validAttempt?code=secret",
                 "ai.okou.android://connector-authorization/$validAttempt/extra",
                 "ai.okou.android://connector-authorization/not-a-uuid",
                 "ai.okou.android://connector-authorization/11111111-2222-0333-8444-555555555555",
