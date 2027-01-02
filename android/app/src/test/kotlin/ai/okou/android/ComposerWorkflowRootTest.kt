@@ -122,10 +122,11 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         }
         input.assertTextContains(draft)
         absentTags(POPUP_TAG)
-        input.performTextReplacement("@Person")
-        waitExists(mentionPersonal, 8_000)
+        input.performTextReplacement("@project")
+        waitExists(mentionProjectChat, 8_000)
+        onIdle { chooseAgain() }
         absentTags(POPUP_TAG)
-        input.assertIsFocused().assertTextContains("@Person")
+        input.assertIsFocused().assertTextContains("@project")
         assertAllTrue(app.fixture.inputs.isEmpty(), workflows.recentWrites.isEmpty())
     }
 
