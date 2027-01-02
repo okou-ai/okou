@@ -351,101 +351,6 @@ function validId(id) {
   );
 }
 
-function isApprovalActionURL(url, origin) {
-  if (!internal(url, origin)) return false;
-  const parsed = new URL(url);
-  if (parsed.search || parsed.hash) return false;
-  const match = /^\/actions\/([^/]+)$/.exec(parsed.pathname);
-  return !!match && validId(match[1]);
-}
-
-function approvalPopupBounds(
-  workArea,
-  size = { width: 420, height: 340 },
-  margin = 16,
-) {
-  const width = Math.min(size.width, Math.max(320, workArea.width - margin * 2));
-  const height = Math.min(
-    size.height,
-    Math.max(220, workArea.height - margin * 2),
-  );
-  const x = Math.max(workArea.x, workArea.x + workArea.width - width - margin);
-  const y = workArea.y + margin;
-  return {
-    x: Math.round(x),
-    y: Math.round(y),
-    width: Math.round(width),
-    height: Math.round(height),
-  };
-}
-
-function approvalRequest(action, value) {
-  if (action === "settled" && validId(value)) {
-    return { action, actionId: value.toLowerCase() };
-  }
-  if (action === "openThread" && validId(value)) {
-    return { action, threadId: value.toLowerCase() };
-  }
-  return null;
-}
-
-// Configure navigation for the floating approval popup without overriding the
-// shared session's permission handlers owned by the main chat window.
-function configureApprovalNavigation(
-  contents,
-  origin,
-  { allowed, preferences, shell, onChildWindow },
-) {
-  const openExternal = (url) => {
-    if (webURL(url)) shell.openExternal(url).catch(() => {});
-  };
-  contents.on("will-navigate", (event) => {
-    if (allowed(event.url)) return;
-    event.preventDefault();
-    if (internal(contents.getURL(), origin)) openExternal(event.url);
-  });
-  contents.on("will-redirect", (event) => {
-    if (event.isMainFrame && !allowed(event.url)) event.preventDefault();
-  });
-  contents.on("will-attach-webview", (event) => event.preventDefault());
-  contents.setWindowOpenHandler(({ url }) => {
-    if (!internal(contents.getURL(), origin)) return { action: "deny" };
-    if (url === "about:blank") {
-      return {
-        action: "allow",
-        overrideBrowserWindowOptions: {
-          width: 640,
-          height: 760,
-          webPreferences: {
-            ...preferences,
-            preload: undefined,
-            additionalArguments: [],
-          },
-        },
-      };
-    }
-    openExternal(url);
-    return { action: "deny" };
-  });
-  contents.on("did-create-window", (popup) => {
-    onChildWindow?.(popup);
-    const child = popup.webContents;
-    const restrict = (event) => {
-      if (
-        event.isMainFrame &&
-        event.url !== "about:blank" &&
-        !secure(event.url)
-      ) {
-        event.preventDefault();
-      }
-    };
-    child.on("will-navigate", restrict);
-    child.on("will-redirect", restrict);
-    child.setWindowOpenHandler(() => ({ action: "deny" }));
-    child.on("will-attach-webview", (event) => event.preventDefault());
-  });
-}
-
 // A return can resolve only the original IPC invocation. Never broadcast a
 // ticket to a new document or treat receiving the URL as proof of success.
 function connectorHandoff(shell) {
@@ -570,17 +475,13 @@ function settingsMenuItem(click) {
 
 module.exports = {
   accountRequest,
-  approvalPopupBounds,
-  approvalRequest,
   connectorHandoff,
   settingsMenuItem,
-  configureApprovalNavigation,
   configureNavigation,
   installAppLinks,
   computerRequest,
   settingRequest,
   canOpenExternal,
-  isApprovalActionURL,
   secure,
   internal,
   trustedFrame,
@@ -593,5 +494,4 @@ module.exports = {
   commandWAction,
   canRefresh,
   isNewVersion,
-  validId,
 };

@@ -12,8 +12,6 @@ enum DesktopEvent: Encodable {
   case connector(id: UUID, result: DesktopConnectorReturn)
   case thread(id: UUID, threadId: String)
   case close(id: UUID)
-  case openApproval(id: UUID, config: DesktopApprovalPopup.Configuration)
-  case closeApproval(id: UUID)
   case quit
   case drained
 }
@@ -44,7 +42,6 @@ public final class NativeDesktop: NSObject {
     case "url":
       if let url = URL(string: value) { controller?.open([url]) }
     case "chat": controller?.receiveChat(value)
-    case "approval": controller?.receiveApproval(value)
     case "chat-navigation-failed":
       // Only fixed navigation phases and failure codes arrive from the main process.
       Logger(subsystem: "ai.okou.desktop", category: "chat").warning(

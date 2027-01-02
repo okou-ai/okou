@@ -104,7 +104,7 @@ final class DesktopModel: ObservableObject {
   let computers = ComputersModel()
   @Published private(set) var computersAvailable = false
   @Published private(set) var approvalPopupAvailable = false
-  var pendingApprovalCount: Int { approvalPopup.pending.count }
+  var pendingApprovalCount: Int { approvalPopup?.pending.count ?? 0 }
   @Published private(set) var windowMode: WindowMode = .status
   @Published var logsSidebarWidth: CGFloat = CGFloat(LogsLayout.defaultSidebarWidth)
   @Published var logsDetailHeight: CGFloat = CGFloat(LogsLayout.defaultDetailHeight)
@@ -124,7 +124,7 @@ final class DesktopModel: ObservableObject {
   let deviceName = Host.current().localizedName ?? ProcessInfo.processInfo.hostName
   private var host: HostRuntime!
   let chat: DesktopChat
-  let approvalPopup: DesktopApprovalPopup
+  private(set) var approvalPopup: DesktopApprovalPopup!
   private var approvalUpdates: ApprovalUpdates?
   private var approvalUpdatesOwner: DesktopSessionIdentity?
   enum ChatPane { case opening, failure, permissions, chrome }
@@ -256,9 +256,6 @@ final class DesktopModel: ObservableObject {
     chat = DesktopChat(
       previewCredential: previewCredential, usePreviewGateway: configuration.isDevelopmentPreview,
       send: send)
-    approvalPopup = DesktopApprovalPopup(
-      previewCredential: previewCredential, usePreviewGateway: configuration.isDevelopmentPreview,
-      send: send)
     api = APIClient(
       baseURL: configuration.apiURL, version: version, previewCredential: previewCredential)
     let installationId = try preferences.installationId
@@ -345,6 +342,16 @@ final class DesktopModel: ObservableObject {
             if !self.busy { await self.startHostIfSupported() }
           }
         }
+      })
+    approvalPopup = DesktopApprovalPopup(
+      api: api,
+      platformUrl: configuration.platformUrl,
+      tokenProvider: { [weak self] forceRefresh in
+        guard let self else { throw CancellationError() }
+        return try await self.sessionToken(forceRefresh: forceRefresh)
+      },
+      reverify: { identity in
+        try await ClerkSessionSource.reverifyAccess(for: identity)
       })
     approvalPopup.onChange = { [weak self] in
       self?.didChange?()
@@ -827,10 +834,7 @@ final class DesktopModel: ObservableObject {
         self.approvalPopup.enqueue(
           approval,
           identity: identity,
-          destinationOrigin: self.configuration.platformUrl,
-          session: self.sessionCoordinator,
-          preferences: self.preferences,
-          chatReady: { [weak self] in self?.chat.ready == true })
+          session: self.sessionCoordinator)
       },
       onResolved: { [weak self] actionId in
         self?.approvalPopup.resolve(actionId: actionId)
@@ -844,18 +848,9 @@ final class DesktopModel: ObservableObject {
     approvalPopup.stop()
   }
 
-  func receiveApproval(_ value: String) {
-    approvalPopup.receive(value)
-  }
-
   func reopenPendingApproval() {
     guard approvalPopupAvailable, let identity = lastSessionIdentity else { return }
-    approvalPopup.reopenPending(
-      identity: identity,
-      destinationOrigin: configuration.platformUrl,
-      session: sessionCoordinator,
-      preferences: preferences,
-      chatReady: { [weak self] in self?.chat.ready == true })
+    approvalPopup.reopenPending(identity: identity, session: sessionCoordinator)
   }
 
   func openThread(id: String) {

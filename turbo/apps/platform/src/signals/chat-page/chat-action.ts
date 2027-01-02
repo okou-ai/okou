@@ -49,7 +49,6 @@ export interface ActionDescriptor {
   readonly actionId: string;
   readonly originalUrl: string;
   readonly threadId?: string;
-  readonly onSettled?: (actionId: string) => void;
 }
 
 export function actionDescriptor(
@@ -508,15 +507,10 @@ function createActionResource(descriptor: ActionDescriptor) {
           // A fast Drive worker can publish the next receipt before the POST returns.
           // Let the pending read refresh instead of caching an older checkpoint.
           if (!view.dialog.driveUpload || response.body.status !== "pending") {
-            const next = validateAction(descriptor, response.body);
-            set(saved$, next);
-            if (next.status !== "pending") {
-              descriptor.onSettled?.(descriptor.actionId);
-            }
+            set(saved$, validateAction(descriptor, response.body));
           }
         } else if (response.status === 404) {
           set(saved$, null);
-          descriptor.onSettled?.(descriptor.actionId);
         }
         return response;
       };

@@ -116,10 +116,6 @@ final class DesktopController: NSObject {
     if !terminating { model.chat.receive(value) }
   }
 
-  func receiveApproval(_ value: String) {
-    if !terminating { model.receiveApproval(value) }
-  }
-
   @objc private func nativeWindowFocused(_ notification: Notification) {
     guard !terminating, notification.object is DesktopWindow else { return }
     if NSApp.mainMenu !== mainMenu { NSApp.mainMenu = mainMenu }

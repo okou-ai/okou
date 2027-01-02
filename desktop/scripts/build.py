@@ -313,7 +313,7 @@ def stage_electron(app, identifier, version, runtime):
     package = json.loads((ROOT / "Chat/package.json").read_text())
     package.update(productName=app.stem, version=version)
     (package_dir / "package.json").write_text(json.dumps(package))
-    for name in ("host.cjs", "main.cjs", "preload.cjs", "approval-preload.cjs", "policy.cjs", "context-menu.cjs", "application-menu.cjs"):
+    for name in ("host.cjs", "main.cjs", "preload.cjs", "policy.cjs", "context-menu.cjs", "application-menu.cjs"):
         shutil.copyfile(ROOT / "Chat" / name, package_dir / name)
 
     # Use the installed Node headers only for the stable C ABI. The app exports
