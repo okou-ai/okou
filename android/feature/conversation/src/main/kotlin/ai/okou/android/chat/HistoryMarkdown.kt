@@ -367,6 +367,11 @@ class ReplyMarkdownCache(
         }
     }
 
+    private fun Load.release(input: Key) {
+        openings--
+        if (openings == 0 && pending == null) active.remove(input, this)
+    }
+
     internal fun opening(input: Key, alongside: Key? = null): OpeningBody? {
         val chars = retainedChars(input) ?: return null
         // The combined budget limits starting new work, never sharing an existing parse.
@@ -376,6 +381,35 @@ class ReplyMarkdownCache(
                 (answerChars == null || maxEntries > 1 && chars + answerChars <= maxSourceChars)
         return OpeningBody(input, prepare)
     }
+
+    // Expanding a turn mounts every folded body. Join any matching worker, including
+    // an Options check for a different step. Never start work or hide a mounted group.
+    @Composable
+    internal fun rememberWorkReady(entry: ConversationMessage, rendering: ReplyRendering): Boolean {
+        var shown by remember { mutableStateOf(false) }
+        if (shown) return true
+        var waiting = false
+        if (active.isNotEmpty()) {
+            for (step in entry.work) {
+                val input = rendering.key(entry, step)
+                val load = active[input] ?: continue
+                if (load.pending != null) waiting = true
+                // Keep completed results across the wait and through the first composition,
+                // even if another step displaces them from the LRU.
+                key(load) {
+                    DisposableEffect(load) {
+                        load.openings++
+                        onDispose { load.release(input) }
+                    }
+                }
+            }
+        }
+        if (!waiting) SideEffect { shown = true }
+        return !waiting
+    }
+
+    internal fun firstLayout(key: Key, threadId: String?): ReplyMarkdown? =
+        active[key]?.layout?.takeIf { canRead(threadId) } ?: get(key, threadId)
 
     internal inner class OpeningBody(val input: Key, private val prepare: Boolean) {
         // Composition can read a hit immediately. Only a committed opening registers interest.
@@ -392,10 +426,7 @@ class ReplyMarkdownCache(
             task.openings++
         }
 
-        fun release() {
-            task.openings--
-            if (task.openings == 0 && task.pending == null) active.remove(input, task)
-        }
+        fun release() = task.release(input)
 
         @Composable
         fun ParseEffect(rendering: ReplyRendering) {
@@ -650,9 +681,6 @@ internal class OpeningReply(
     val waiting
         get() = answer?.waiting == true || step?.waiting == true
 
-    fun waitingForStep(messageId: String?): Boolean =
-        step?.let { it.input.messageId == messageId && it.waiting } == true
-
     @Composable
     fun layout(input: ReplyMarkdownCache.Key): ReplyMarkdown? {
         val body =
@@ -677,6 +705,7 @@ internal class OpeningReply(
 }
 
 internal val LocalOpeningReply = compositionLocalOf { OpeningReply.Immediate }
+internal val LocalReplyRendering = compositionLocalOf<ReplyRendering?> { null }
 
 /** Null delays the first display or a new jump while the current transcript stays visible. */
 @Composable
@@ -831,7 +860,7 @@ fun rememberReplyMarkdown(
             beforeParsedLayout,
             initial = { first ->
                 prepared
-                    ?: cache?.get(first, cacheThreadId)
+                    ?: cache?.firstLayout(first, cacheThreadId)
                     ?: first.render(artifactParser, externalActions, earlierMemo).also {
                         cache?.put(first, it, cacheThreadId)
                     }

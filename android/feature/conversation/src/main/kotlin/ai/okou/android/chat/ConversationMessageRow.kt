@@ -244,7 +244,7 @@ fun ConversationMessageRow(
                     if (work.isNotEmpty() && (expanded || unfolds))
                         WorkDisclosure(
                             expanded,
-                            targetId = findHighlight?.messageId,
+                            entry,
                             animate = unfolds,
                             beforeResize = beforeEarlierRepliesResize,
                             onCollapsed = { unfolds = false },
@@ -480,12 +480,18 @@ private val ReplyLineTouchOverflow = (OkouControl.minimumTarget - ReplyHeaderMin
 @Composable
 private fun WorkDisclosure(
     expanded: Boolean,
-    targetId: String?,
+    entry: ConversationMessage,
     animate: Boolean,
     beforeResize: () -> Unit,
     onCollapsed: () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    val rendering = LocalReplyRendering.current
+    val cache = LocalReplyMarkdownCache.current
+    if (
+        expanded && cache != null && rendering != null && !cache.rememberWorkReady(entry, rendering)
+    )
+        return
     val motion = animate && !rememberReducedMotion()
     val state = remember { MutableTransitionState(expanded && !motion) }
     state.targetState = expanded
@@ -511,7 +517,7 @@ private fun WorkDisclosure(
             else ExitTransition.None,
         label = "Work steps",
     ) {
-        if (!LocalOpeningReply.current.waitingForStep(targetId)) content()
+        content()
     }
 }
 

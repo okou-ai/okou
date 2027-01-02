@@ -1351,6 +1351,7 @@ fun ConversationRoute(
                                 .coerceAtLeast(0.dp)
                         CompositionLocalProvider(
                             LocalOpeningReply provides (prepared ?: OpeningReply.Immediate),
+                            LocalReplyRendering provides rendering.takeIf { shareVisit == null },
                             LocalConversationBrowserUnavailable provides browserUnavailable,
                             LocalConversationOverlayEpoch provides overlayDismissEpoch,
                             LocalShowReplyAvatars provides showReplyAvatars,

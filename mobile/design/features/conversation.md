@@ -141,9 +141,10 @@ sheet opens or closes. Show delivery failures on the affected message.
   the chat is visible, keep the transcript readable while the destination
   is being formatted. Keep an earlier answer in the same turn visible
   until its replacement is ready.
-  When a linked step is still being formatted, keep the answer visible and
-  reveal the step when ready. Never replace a visible reply with a skeleton
-  during an update.
+  Expanding the work summary reveals all steps together. If a step is
+  already being formatted, keep the answer visible until the steps can
+  open together, whether by tapping the summary or following a link.
+  Never replace a visible reply with a skeleton during an update.
   Show the static chat skeleton immediately when needed,
   including the avatar placeholders when enabled. The shared
   first-read delay applies only to the shimmer. Replace the skeleton as soon

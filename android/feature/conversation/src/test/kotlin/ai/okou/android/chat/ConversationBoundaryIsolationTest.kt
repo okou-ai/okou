@@ -587,6 +587,69 @@ internal class ConversationOpeningTest : IsolatedConversationFixture() {
         assertEquals(1, actions.classifications.get())
     }
 
+    @Test
+    fun openingTheSummarySharesTheOptionsParseOfAFoldedReply() =
+        expandWhileCheckingAnotherStep(linked = false)
+
+    @Test
+    fun aJumpToOneStepSharesTheOptionsParseOfAnotherStep() =
+        expandWhileCheckingAnotherStep(linked = true)
+
+    private fun expandWhileCheckingAnotherStep(linked: Boolean) {
+        val first = testHistoryEvent(eventId(2), 2, payload = """{"content":"First step"}""")
+        val body = "[Guide](https://example.org/options) " + "Earlier work. ".repeat(1200)
+        val events =
+            listOf(
+                testHistoryEvent(
+                    eventId(1),
+                    1,
+                    type = "input.prompt",
+                    payload = promptPayload("Question"),
+                ),
+                first,
+                testHistoryEvent(eventId(3), 3, payload = """{"content":"$body"}"""),
+                testHistoryEvent(eventId(4), 4, payload = """{"content":"Short answer"}"""),
+                testHistoryEvent(eventId(5), 5, type = "run.completed", payload = "null"),
+            )
+        val model = createIsolatedModel(IsolatedConversationService(events))
+        // The first step will displace the second from the cache as the group opens.
+        val cache = ReplyMarkdownCache(maxEntries = 1)
+        val actions = HeldReplyLinks(compose.runOnUiThread { Thread.currentThread() })
+        val target = ConversationFindTarget(first.id, "0")
+        var link by mutableStateOf<ConversationLinkPosition?>(null)
+        try {
+            compose.runOnUiThread { model.open(testConfirmedChat()) }
+            compose.setOkouContent {
+                CompositionLocalProvider(LocalReplyMarkdownCache provides cache) {
+                    ConversationRoute(
+                        model,
+                        CHAT_PERSONAL,
+                        EmptyConversationThreadState,
+                        linkPosition = link,
+                        onLink = { _, _ -> },
+                        onFollowup = {},
+                        externalActions = actions,
+                    )
+                }
+            }
+            waitIdle("Options to start checking the second step", 5_000) {
+                actions.entered.isCompleted
+            }
+            awaitLabel("Short answer").assertIsDisplayed()
+            if (linked) onIdle { link = ConversationLinkPosition(destination = target) }
+            else tag("conversation_reply_summary").performClick()
+            text("Short answer").assertIsDisplayed()
+            text("First step").assertDoesNotExist()
+            if (linked) onIdle { assertFalse(target.positioned) }
+        } finally {
+            actions.release.countDown()
+        }
+        if (linked) waitIdle { target.positioned }
+        awaitLabel("First step").assertIsDisplayed()
+        unmergedTag("message_${eventId(3)}").assertExists()
+        assertEquals(1, actions.classifications.get())
+    }
+
     private fun linkRendering(actions: ConversationExternalActions) =
         ReplyRendering(
             context = ConversationActionContext(CHAT_PERSONAL),
