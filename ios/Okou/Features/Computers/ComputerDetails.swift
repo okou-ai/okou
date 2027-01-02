@@ -26,7 +26,7 @@ struct ComputerDetails: View {
   var body: some View {
     Group {
       switch directory {
-      case .loading: OkouLoadingRow("\(computerText("Loading computers…"))")
+      case .loading: OkouLoadingRow("\(computerText("Loading devices…"))")
       case .hasError: ComputerLoadError(resources: resources)
       case .hasData(let snapshot):
         if let entry = snapshot.entry(id) {
@@ -38,7 +38,7 @@ struct ComputerDetails: View {
         }
       }
     }
-    .navigationTitle(computerText("Computer details"))
+    .navigationTitle(computerText("Device details"))
     .navigationBarTitleDisplayMode(.inline)
     .modifier(
       ComputerPresentation(resources: resources, request: $request, onDismiss: resources.refresh))
@@ -120,7 +120,7 @@ struct ComputerDetails: View {
             OkouToolbarIcon("ellipsis")
           }
           .disabled(write?.saving == true)
-          .accessibilityLabel(computerText("Manage computer"))
+          .accessibilityLabel(computerText("Manage device"))
         }
       }
     }

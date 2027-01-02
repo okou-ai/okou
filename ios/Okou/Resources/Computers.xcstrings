@@ -1441,19 +1441,19 @@
         }
       }
     },
-    "Computer details": {
+    "Device details": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "电脑详情"
+            "value": "设备详情"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "電腦詳情"
+            "value": "裝置詳情"
           }
         }
       }
@@ -1475,19 +1475,19 @@
         }
       }
     },
-    "Computers": {
+    "Devices": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "电脑"
+            "value": "设备"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "電腦"
+            "value": "裝置"
           }
         }
       }
@@ -1509,36 +1509,36 @@
         }
       }
     },
-    "Connect a computer": {
+    "Connect device": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "连接电脑"
+            "value": "连接设备"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "連線電腦"
+            "value": "連接裝置"
           }
         }
       }
     },
-    "Connect your first computer": {
+    "Connect your first device": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "连接你的第一台电脑"
+            "value": "连接你的第一台设备"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "連線你的第一臺電腦"
+            "value": "連接你的第一部裝置"
           }
         }
       }
@@ -1906,19 +1906,19 @@
         }
       }
     },
-    "Couldn’t refresh. Showing the last loaded computers.": {
+    "Couldn’t refresh. Showing the last loaded devices.": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法刷新，当前显示上次加载的电脑列表。"
+            "value": "无法刷新，当前显示上次加载的设备列表。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "無法重新整理，目前顯示上次載入的電腦清單。"
+            "value": "無法重新整理，目前顯示上次載入的裝置清單。"
           }
         }
       }
@@ -1936,6 +1936,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "無法載入電腦"
+          }
+        }
+      }
+    },
+    "Couldn’t load devices": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法加载设备"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法載入裝置"
           }
         }
       }
@@ -2620,6 +2637,23 @@
         }
       }
     },
+    "Loading devices…": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在加载设备…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在載入裝置…"
+          }
+        }
+      }
+    },
     "Lock modifier": {
       "extractionState": "manual",
       "localizations": {
@@ -2671,19 +2705,19 @@
         }
       }
     },
-    "Manage computer": {
+    "Manage device": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "管理电脑"
+            "value": "管理设备"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "管理電腦"
+            "value": "管理裝置"
           }
         }
       }
@@ -2735,6 +2769,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "我的電腦"
+          }
+        }
+      }
+    },
+    "My devices": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我的设备"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我的裝置"
           }
         }
       }
@@ -2841,19 +2892,19 @@
         }
       }
     },
-    "No new computer found. Check the workspace and try again.": {
+    "No new device found. Check the workspace and try again.": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没有发现新的电脑。请检查工作区后重试。"
+            "value": "没有发现新设备。请检查工作区后重试。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "沒有發現新的電腦。請檢查工作區後重試。"
+            "value": "沒有發現新裝置。請檢查工作區後重試。"
           }
         }
       }
@@ -2963,19 +3014,19 @@
         }
       }
     },
-    "On Linux, open Okou on the web. Copy and run the Linux command under Connect a device.": {
+    "On the web, open Devices and select Connect device. Copy the Linux command and run it on Linux.": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在 Linux 上打开 Okou 网页版，在「连接设备」中复制 Linux 安装命令并运行。"
+            "value": "在 Okou 网页版的「设备」中选择「连接设备」，复制 Linux 命令并在 Linux 上运行。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "在 Linux 上開啟 Okou 網頁版，在「連線裝置」中複製 Linux 安裝命令並執行。"
+            "value": "在 Okou 網頁版的「裝置」中選擇「連接裝置」，複製 Linux 指令並在 Linux 上執行。"
           }
         }
       }
@@ -4199,19 +4250,19 @@
         }
       }
     },
-    "View your desktop, use a terminal or let your agent work on your computer.": {
+    "Connect a device to use its apps and files in a chat.": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在 iPhone 上查看桌面、打开终端，也可以授权 Agent 使用这台电脑。"
+            "value": "连接设备后，就能在对话中使用上面的应用和文件。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "在 iPhone 上檢視桌面、開啟終端，也可以授權 Agent 使用這臺電腦。"
+            "value": "連接裝置後，就能在對話中使用上面的應用程式和檔案。"
           }
         }
       }

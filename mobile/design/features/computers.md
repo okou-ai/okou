@@ -5,8 +5,8 @@ capacity. [Remote sessions](remote-sessions.md) covers the viewer after launch.
 
 ## Catalog
 
-Show `My computers` above `Shared with me`. Sort each section by recent
-session access, breaking ties by name in natural numeric order.
+Show owned devices above `Shared with me`. Sort each section by recent session
+access, breaking ties by name in natural numeric order.
 
 - **Android** opens the `Computers` category of
   [Workspace search](workspace-search.md). Match display and connection names.
@@ -17,8 +17,10 @@ session access, breaking ties by name in natural numeric order.
   [Okou Cloud Computers](#okou-cloud-computers) in the default view. Offer
   `Show all computers` for `No shared computers` and `Clear search` for
   `No matching computers`.
-- **iOS** opens `Computers` (`monitor`) from Settings or the `+` menu in an
-  active chat composer. Support pull to refresh.
+- **iOS** opens `Devices` (`monitor`) from Settings or the `+` menu in an
+  active chat composer. Use `My devices` for saved and live entries, including
+  linked phones. Keep computer-specific names for the Project folder picker.
+  Support pull to refresh.
 - Use [catalog refresh](../shared/state-and-feedback.md#catalog-memory-cache)
   on return and reflect changes to links, presence and permissions. Check live
   presence only for owned devices while the directory or detail is in use. Show
@@ -27,8 +29,9 @@ session access, breaking ties by name in natural numeric order.
   as the directory, using available names, host types and recent access. Keep
   the scaled status line and chevron space clear until live data supplies
   status and actions. Refresh silently. On a temporary failure retain the
-  cards and show one [refresh notice](../shared/state-and-feedback.md#floating-feedback-and-undo),
-  `Couldn’t refresh. Showing the last loaded computers.`
+  cards and show one [refresh notice](../shared/state-and-feedback.md#floating-feedback-and-undo).
+  Use `Couldn’t refresh. Showing the last loaded devices.` on iOS and
+  `Couldn’t refresh. Showing the last loaded computers.` on Android.
   Even when the saved list of owned computers is empty and up to date,
   wait for live sharing data before showing an empty directory. A confirmed
   response replaces all saved rows, including when empty. Remove saved rows
@@ -38,7 +41,10 @@ session access, breaking ties by name in natural numeric order.
   name matches with room for one status line so titles stay in place when
   status arrives. Wait for the directory before enabling remote actions or
   showing totals, no matches or an empty shared list.
-- When empty, show `Connect your first computer`,
+- When empty on iOS, show `Connect your first device`,
+  `Connect a device to use its apps and files in a chat.`
+  and a primary `Connect device` button.
+- When empty on Android, show `Connect your first computer`,
   `View your desktop, use a terminal or let your agent work on your computer.`
   and a primary `Connect a computer` button.
 
@@ -91,8 +97,8 @@ up to `208 × 144` for Mac or `100` tall for Linux.
   action when appropriate. Disable setup until ready. Open the
   [adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
   and close it on departure or loss of directory access.
-- **iOS** pushes numbered instructions from the trailing `+` or empty-state
-  action. Use a native segmented picker and a grouped card.
+- **iOS** opens `Connect device` from the trailing `+` or empty-state action.
+  Use numbered instructions, a native segmented picker and a grouped card.
 - **Mac** requires Screen Recording and Accessibility in Privacy & Security.
   Repeat the guidance for an offline owned Desktop Mac without assuming a
   missing permission. Android offers a compatible Apple silicon download.
@@ -100,12 +106,13 @@ up to `208 × 144` for Mac or `100` tall for Linux.
   and service startup or foreground use without a user service. Headless hosts
   offer Terminal only. Android uses
   [copyable commands](../shared/components.md#tool-directories-and-actions).
-  iOS directs members to `Connect a device` on the web.
+  iOS directs members to `Connect device` on the web.
 
 `Check connection` finds computers first linked since setup opened. Ignore
 reconnects, Android phones and incoming shares. Keep the action in place while
 checking. Retain instructions with a muted
-`No new computer found. Check the workspace and try again.` or
+`No new device found. Check the workspace and try again.` on iOS,
+`No new computer found. Check the workspace and try again.` on Android or
 `Couldn’t check the connection. Try again.` Offer `Try again` if the initial
 read fails.
 
@@ -138,16 +145,16 @@ Linked devices do not consume cloud capacity.
 
 ## Computer detail
 
-Open `Computer details` on the grouped surface. Center a `112`-wide
-illustration over the Title 3 name, status and
+Use the grouped surface titled `Device details` on iOS or `Computer details`
+on Android. Center a `112`-wide illustration over the Title 3 name, status and
 [session actions](#session-entry). Reserve their loaded positions while
 waiting. Explain unavailable sessions, required updates, offline status or
 missing Mac permissions in a Help card with `Check connection`.
 
 Show `System`, `Client` with version, `Sharing`, and `Last seen` for offline
 owned computers under `Connection details`. Shared computers omit owner
-management, sharing changes and software updates. Hide `Manage computer` when
-empty.
+management, sharing changes and software updates. Hide the menu when empty.
+Label it `Manage device` on iOS and `Manage computer` on Android.
 
 - **Android** opens full-screen or in the right pane with `Select a computer`
   when empty. Keep the menu in the top bar. Place `New chat` and `System usage`

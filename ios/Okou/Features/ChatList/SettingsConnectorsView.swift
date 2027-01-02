@@ -12,7 +12,7 @@ struct SettingsConnectionsSection: View {
     Section {
       row(Text("Connectors"), icon: "plug", action: openConnectors)
       row(
-        Text("Computers", tableName: "Computers"),
+        Text("Devices", tableName: "Computers"),
         icon: "monitor", action: openRemoteDevices)
     } header: {
       Text("Connections").okouSectionHeader()

@@ -28,7 +28,7 @@ Use `All`, `Chats`, `Messages`, `Workflows` and `Artifacts` in that order.
   the keyboard. Fade the [results](../shared/motion.md#in-place-transitions)
   while the field and chips stay in place.
 - **iOS** uses the five categories without a secondary filter. Reach Connectors
-  and Computers from [Settings](settings.md#settings-layout).
+  and Devices from [Settings](settings.md#settings-layout).
 
 ## Blank search
 

@@ -37,7 +37,7 @@ struct ComputerSetup: View {
             step(
               1, computerText("Install Okou Node"),
               computerText(
-                "On Linux, open Okou on the web. Copy and run the Linux command under Connect a device."
+                "On the web, open Devices and select Connect device. Copy the Linux command and run it on Linux."
               ))
             step(
               2, computerText("Sign in from the terminal"),
@@ -81,7 +81,7 @@ struct ComputerSetup: View {
       .frame(maxWidth: .infinity)
     }
     .background(OkouGroupedColor.background)
-    .navigationTitle(computerText("Connect a computer"))
+    .navigationTitle(computerText("Connect device"))
     .navigationBarTitleDisplayMode(.inline)
     .task(id: checking) {
       guard checking else { return }
@@ -94,7 +94,7 @@ struct ComputerSetup: View {
           dismiss()
           return
         }
-        message = computerText("No new computer found. Check the workspace and try again.")
+        message = computerText("No new device found. Check the workspace and try again.")
       } catch {
         guard !Task.isCancelled else { return }
         message = computerText("Couldn’t check the connection. Try again.")
