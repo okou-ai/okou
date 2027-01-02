@@ -70,12 +70,15 @@ internal fun AssistantRecoveryPanel(
         }
     if (read.selection?.threadId != target.threadId || read.selection?.failureId != failure.id) {
         if (resetNewerNotice) {
-            ConversationFailureCard(failure) {
-                RecoveryNote(
-                    stringResource(R.string.recovery_reset_newer_message),
-                    announced = true,
-                )
-            }
+            ConversationFailureCard(
+                failure,
+                information = {
+                    RecoveryNote(
+                        stringResource(R.string.recovery_reset_newer_message),
+                        announced = true,
+                    )
+                },
+            )
         } else {
             ConversationFailureCard(failure)
         }
@@ -93,11 +96,15 @@ internal fun AssistantRecoveryPanel(
             else -> null
         }
     if (destination != null) {
-        ConversationFailureCard(failure) {
-            if (initialClassification.kind == FailureKind.Billing) {
-                RecoveryFirstReadState(read)
-                read.data?.let { RecoveryInformation(it) }
-            }
+        ConversationFailureCard(
+            failure,
+            information = {
+                if (initialClassification.kind == FailureKind.Billing) {
+                    RecoveryFirstReadState(read)
+                    read.data?.let { RecoveryInformation(it) }
+                }
+            },
+        ) {
             ConversationActionButtons {
                 OkouActionButton(
                     label = stringResource(destination.first),
@@ -151,11 +158,11 @@ internal fun AssistantRecoveryPanel(
         }
         return
     }
-    val resolvedData = read.data
+    val data = read.data
     if (
-        resolvedData != null &&
-            !resolvedData.classification.canContinue &&
-            resolvedData.classification.kind != FailureKind.Billing
+        data != null &&
+            !data.classification.canContinue &&
+            data.classification.kind != FailureKind.Billing
     ) {
         ConversationFailureCard(failure)
         return
@@ -171,16 +178,15 @@ internal fun AssistantRecoveryPanel(
     val attemptReset = attempt?.reset
     val unknownReset = attemptReset != null && attempt.outcome == null
     val confirmedReset =
-        resolvedData != null &&
-            attemptReset?.accountId == resolvedData.usage.account?.id &&
+        data != null &&
+            attemptReset?.accountId == data.usage.account?.id &&
             attemptReset != null &&
             attempt.outcome != null &&
             attempt.outcome != RecoveryResetOutcome.NOCREDIT
     val pending = entry.pending
     val hasNewerLocalPending = pending != null && pending.eventId != attempt?.send?.clientEventId
     val resetWithNewerMessage =
-        resetNewerNotice ||
-            (confirmedReset && (resolvedData.hasQueuedMessage || hasNewerLocalPending))
+        resetNewerNotice || (confirmedReset && (data.hasQueuedMessage || hasNewerLocalPending))
     val showActions =
         pending == null &&
             !input.hasRejectedContinuation(attempt) &&
@@ -188,12 +194,12 @@ internal fun AssistantRecoveryPanel(
             !resetWithNewerMessage
     val recoveryEnabled = !busy && !savingModel && !unknownReset && !unresolvedOther
     val recoveryProgress = read.selection?.let(input.recovering::get)
-    val account = resolvedData?.usage?.resetAccount
+    val account = data?.usage?.resetAccount
     val cards = LocalConversationActionCards.current
     val resetOverlayKey = RecoveryResetKey(target, failure.id, account?.id.orEmpty())
     val resetButtonVisible =
-        resolvedData != null &&
-            resolvedData.classification.canContinue &&
+        data != null &&
+            data.classification.canContinue &&
             showActions &&
             (account != null && !confirmedReset || unknownReset)
     val resetEnabled =
@@ -201,8 +207,8 @@ internal fun AssistantRecoveryPanel(
             !savingModel &&
             !unresolvedOther &&
             (!unknownReset ||
-                (resolvedData?.usage?.canResetAccount == true &&
-                    attemptReset.accountId == resolvedData.usage.account?.id))
+                (data?.usage?.canResetAccount == true &&
+                    attemptReset.accountId == data.usage.account?.id))
     val resetFocus =
         if (cards != null && cards.recovery != null && cards.composer != null) {
             rememberCardOverlayFocus(
@@ -215,13 +221,63 @@ internal fun AssistantRecoveryPanel(
     fun changeModel() {
         if (isCurrentFailure()) composer.openModel()
     }
-    ConversationFailureCard(failure) {
-        if (read.data == null && resetWithNewerMessage) {
-            RecoveryNote(stringResource(R.string.recovery_reset_newer_message), announced = true)
-        } else {
-            RecoveryFirstReadState(read)
-        }
-        val data = read.data
+    val showInlineActions = data?.classification?.canContinue == true && showActions
+    ConversationFailureCard(
+        failure,
+        information = {
+            if (data == null && resetWithNewerMessage) {
+                RecoveryNote(
+                    stringResource(R.string.recovery_reset_newer_message),
+                    announced = true,
+                )
+            } else {
+                RecoveryFirstReadState(read)
+            }
+            if (data != null) {
+                val inlineProgressButtonShown =
+                    showInlineActions &&
+                        when (recoveryProgress) {
+                            RecoveryOperationPhase.Preparing -> data.canSend
+                            RecoveryOperationPhase.Resetting,
+                            RecoveryOperationPhase.CheckingReset -> resetButtonVisible
+                            null -> false
+                        }
+                when {
+                    recoveryProgress != null ->
+                        if (!inlineProgressButtonShown) {
+                            RecoveryNote(
+                                stringResource(
+                                    if (recoveryProgress == RecoveryOperationPhase.CheckingReset)
+                                        SettingsR.string.recovery_checking_reset
+                                    else R.string.recovery_working,
+                                ),
+                                announced = true,
+                            )
+                        }
+                    unknownReset || unresolvedOther ->
+                        RecoveryNote(
+                            stringResource(SettingsR.string.recovery_reset_unknown),
+                            announced = true,
+                        )
+                    attempt?.submitted == true ->
+                        RecoveryNote(stringResource(R.string.recovery_submitted), announced = true)
+                    resetWithNewerMessage ->
+                        RecoveryNote(
+                            stringResource(R.string.recovery_reset_newer_message),
+                            announced = true,
+                        )
+                    input.recoveryFailures[target.key] == read.selection ->
+                        RecoveryNote(stringResource(R.string.recovery_failed), error = true)
+                    attempt?.outcome == RecoveryResetOutcome.NOCREDIT ->
+                        RecoveryNote(
+                            stringResource(SettingsR.string.recovery_no_credit),
+                            error = true,
+                        )
+                }
+                RecoveryInformation(data)
+            }
+        },
+    ) {
         if (data == null && showActions && initialClassification.canChangeModel) {
             ConversationActionButtons {
                 OkouActionButton(
@@ -232,121 +288,80 @@ internal fun AssistantRecoveryPanel(
                 )
             }
         }
-        if (data != null) {
-            val showInlineActions = data.classification.canContinue && showActions
-            val inlineProgressButtonShown =
-                showInlineActions &&
-                    when (recoveryProgress) {
-                        RecoveryOperationPhase.Preparing -> data.canSend
-                        RecoveryOperationPhase.Resetting,
-                        RecoveryOperationPhase.CheckingReset -> resetButtonVisible
-                        null -> false
-                    }
-            when {
-                recoveryProgress != null ->
-                    if (!inlineProgressButtonShown) {
-                        RecoveryNote(
-                            stringResource(
-                                if (recoveryProgress == RecoveryOperationPhase.CheckingReset)
-                                    SettingsR.string.recovery_checking_reset
-                                else R.string.recovery_working,
-                            ),
-                            announced = true,
-                        )
-                    }
-                unknownReset || unresolvedOther ->
-                    RecoveryNote(
-                        stringResource(SettingsR.string.recovery_reset_unknown),
-                        announced = true,
+        if (data != null && showInlineActions) {
+            ConversationActionButtons {
+                val workingLabel = stringResource(R.string.recovery_working)
+                if (data.classification.canChangeModel) {
+                    OkouActionButton(
+                        label = stringResource(R.string.recovery_change_model),
+                        onClick = ::changeModel,
+                        enabled = recoveryEnabled,
+                        treatment = OkouActionTreatment.Outline,
                     )
-                attempt?.submitted == true ->
-                    RecoveryNote(stringResource(R.string.recovery_submitted), announced = true)
-                resetWithNewerMessage ->
-                    RecoveryNote(
-                        stringResource(R.string.recovery_reset_newer_message),
-                        announced = true,
-                    )
-                input.recoveryFailures[target.key] == read.selection ->
-                    RecoveryNote(stringResource(R.string.recovery_failed), error = true)
-                attempt?.outcome == RecoveryResetOutcome.NOCREDIT ->
-                    RecoveryNote(stringResource(SettingsR.string.recovery_no_credit), error = true)
-            }
-            if (showInlineActions)
-                ConversationActionButtons {
-                    val workingLabel = stringResource(R.string.recovery_working)
-                    if (data.classification.canChangeModel) {
-                        OkouActionButton(
-                            label = stringResource(R.string.recovery_change_model),
-                            onClick = ::changeModel,
-                            enabled = recoveryEnabled,
-                            treatment = OkouActionTreatment.Outline,
-                        )
-                    }
-                    if (data.canSend) {
-                        val retryLabel =
-                            stringResource(
-                                when (data.classification.kind) {
-                                    FailureKind.Timeout,
-                                    FailureKind.Autonomy,
-                                    FailureKind.OutputLimit ->
-                                        CardsR.string.conversation_action_continue
-                                    else -> UiR.string.okou_retry
-                                },
-                            )
-                        val preparing = recoveryProgress == RecoveryOperationPhase.Preparing
-                        OkouActionButton(
-                            label = if (preparing) workingLabel else retryLabel,
-                            onClick = { composer.recover(target, data.selection.failureId) },
-                            enabled = recoveryEnabled,
-                            treatment = OkouActionTreatment.Outline,
-                            layoutLabels = listOf(retryLabel, workingLabel),
-                            pending = preparing,
-                        )
-                    }
-                    if (resetFocus != null && resetButtonVisible) {
-                        val isCheckRetry =
-                            unknownReset && recoveryProgress != RecoveryOperationPhase.Resetting
-                        val resetIdleLabel =
-                            stringResource(
-                                if (isCheckRetry) SettingsR.string.recovery_reset_retry
-                                else R.string.recovery_reset,
-                            )
-                        val resetPendingLabel =
-                            if (isCheckRetry)
-                                stringResource(SettingsR.string.recovery_checking_reset)
-                            else workingLabel
-                        val pendingReset =
-                            recoveryProgress == RecoveryOperationPhase.Resetting ||
-                                recoveryProgress == RecoveryOperationPhase.CheckingReset
-                        OkouActionButton(
-                            label = if (pendingReset) resetPendingLabel else resetIdleLabel,
-                            onClick = {
-                                if (unknownReset)
-                                    composer.checkRecoveryReset(
-                                        target,
-                                        failure.id,
-                                        attemptReset.idempotencyKey,
-                                    )
-                                else if (account != null && composer.canOpenPanel())
-                                    resetFocus.open(
-                                        ConversationCardOverlay.RecoveryReset(
-                                            key = resetOverlayKey,
-                                            target = target,
-                                            selection = read.selection,
-                                            failureId = failure.id,
-                                            account = account.reviewedRecoveryAccount(),
-                                        ),
-                                    )
-                            },
-                            modifier = resetFocus.modifier,
-                            enabled = resetEnabled,
-                            treatment = OkouActionTreatment.Outline,
-                            layoutLabels = listOf(resetIdleLabel, resetPendingLabel),
-                            pending = pendingReset,
-                        )
-                    }
                 }
-            RecoveryInformation(data)
+                if (data.canSend) {
+                    val retryLabel =
+                        stringResource(
+                            when (data.classification.kind) {
+                                FailureKind.Timeout,
+                                FailureKind.Autonomy,
+                                FailureKind.OutputLimit ->
+                                    CardsR.string.conversation_action_continue
+                                else -> UiR.string.okou_retry
+                            },
+                        )
+                    val preparing = recoveryProgress == RecoveryOperationPhase.Preparing
+                    OkouActionButton(
+                        label = if (preparing) workingLabel else retryLabel,
+                        onClick = { composer.recover(target, data.selection.failureId) },
+                        enabled = recoveryEnabled,
+                        treatment = OkouActionTreatment.Outline,
+                        layoutLabels = listOf(retryLabel, workingLabel),
+                        pending = preparing,
+                    )
+                }
+                if (resetFocus != null && resetButtonVisible) {
+                    val isCheckRetry =
+                        unknownReset && recoveryProgress != RecoveryOperationPhase.Resetting
+                    val resetIdleLabel =
+                        stringResource(
+                            if (isCheckRetry) SettingsR.string.recovery_reset_retry
+                            else R.string.recovery_reset,
+                        )
+                    val resetPendingLabel =
+                        if (isCheckRetry) stringResource(SettingsR.string.recovery_checking_reset)
+                        else workingLabel
+                    val pendingReset =
+                        recoveryProgress == RecoveryOperationPhase.Resetting ||
+                            recoveryProgress == RecoveryOperationPhase.CheckingReset
+                    OkouActionButton(
+                        label = if (pendingReset) resetPendingLabel else resetIdleLabel,
+                        onClick = {
+                            if (unknownReset)
+                                composer.checkRecoveryReset(
+                                    target,
+                                    failure.id,
+                                    attemptReset.idempotencyKey,
+                                )
+                            else if (account != null && composer.canOpenPanel())
+                                resetFocus.open(
+                                    ConversationCardOverlay.RecoveryReset(
+                                        key = resetOverlayKey,
+                                        target = target,
+                                        selection = read.selection,
+                                        failureId = failure.id,
+                                        account = account.reviewedRecoveryAccount(),
+                                    ),
+                                )
+                        },
+                        modifier = resetFocus.modifier,
+                        enabled = resetEnabled,
+                        treatment = OkouActionTreatment.Outline,
+                        layoutLabels = listOf(resetIdleLabel, resetPendingLabel),
+                        pending = pendingReset,
+                    )
+                }
+            }
         }
     }
 }

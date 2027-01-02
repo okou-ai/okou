@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="conversation_browser_no_screenshot">No screenshot yet</string>
     <string name="conversation_browser_session_title">Cloud Browser</string>
     <string name="conversation_browser_session_stopped">Stopped</string>
     <string name="conversation_browser_session_authorization">Authorization required</string>

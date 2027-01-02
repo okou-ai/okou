@@ -18,8 +18,10 @@ viewer, extends the session, or resumes a run.
 - **Android** previews the current chat's session up to `480dp` wide. Use
   `Live · Open viewer`, `Stopped`, `Authorization required`, `Loading browser
   details…` or `Couldn’t load browser details.` Reserve a `16:10` frame under
-  the heading from first display. Use a neutral ground and decorative globe
-  without a picture. Clear the image on loss of access. Otherwise keep the
+  the heading from first display. On a neutral ground show the browser
+  illustration and `No screenshot yet` for a live session with no screenshot.
+  Use a quiet status mark while loading, on failure or when authorization is
+  required. Clear the image on loss of access. Otherwise keep the
   current picture until its replacement loads, including after link expiry. Fade new pictures
   with `press` timing. Show cached or unchanged pictures immediately. A missing
   picture leaves status intact. Open the
@@ -92,8 +94,10 @@ settled.
   closes without deciding. Size inline questions from their
   original choices, write-in field when applicable, two lines of feedback and
   localized actions (including stacked buttons). Use the same space for
-  loading, retry and the receipt. Scroll longer feedback within its space.
-  Keep submitted answers and inaccessible input out of the editing controls.
+  loading, retry and the receipt. Show a delayed placeholder in the choice
+  area during checks. Center the question and confirmed outcome together
+  after settlement. Keep inaccessible content out of the card and submitted
+  answers out of the editing controls. Scroll longer feedback within its space.
 - **iOS** offers `Skip` for questions, `Decline to answer` and `Cancel request`
   for other forms, `Clear selection` for optional single choices and `Check
   status` on uncertain or failed reads. Show formatted date (`YYYY-MM-DD`),
@@ -127,8 +131,9 @@ request links as [unavailable actions](conversation-cards.md#unavailable-actions
 - Show the active Markdown preview on `FieldFill` with `8` corners and `12`
   padding. Return to the top on a switch. On Android show a single-line
   selector and reserve the larger of `92dp` and four scaled body lines for
-  the scrollable Markdown, excluding padding and the note. Keep two lines
-  for feedback and replace the action area in place on settlement. On iOS
+  the scrollable Markdown, excluding padding and the note. Give the preview
+  the two feedback lines when there is no notice. Center short previews
+  vertically and replace the action area in place on settlement. On iOS
   scroll within `320` height. Keep
   HTML literal and nested actions, artifacts and previews inactive. Highlight
   nonblank `{{template variable}}` spans outside code in `TertiaryContainer` /
@@ -177,5 +182,6 @@ and active camera or picker sessions.
   original choices.
 - Verify the Gmail attachment picker stays disabled during sharing, read-only,
   and active picker states and uses the composer multi-file picker.
-- Check both themes, keyboard focus, and reachable pinned actions in a short
-  window.
+- Check both themes, keyboard focus and reachable actions in a short window.
+  Compare the next message through loading, a failed submit and a receipt
+  at 200% text size.

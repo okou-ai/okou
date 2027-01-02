@@ -70,7 +70,7 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         render { ElicitationActionCard(envForm()) }
         awaitTag("elicitation-action-loading")
         val height = tag("elicitation-action-card").getUnclippedBoundsInRoot().height
-        assertMissing("Submit")
+        assertMissing("dev", "prod", "Submit")
         gate.completeExceptionally(httpError(404))
         await("Action unavailable")
         assertDisplayed("Action unavailable")
@@ -105,7 +105,7 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         text("prod").performClick()
         text("Submit").assertIsEnabled().clickAndExpect { awaitSubmitted() }
         assertEquals(height, card.getUnclippedBoundsInRoot().height)
-        assertMissing("Submit")
+        assertMissing("dev", "prod", "Submit")
         onIdle { assertEquals(1, api.writes.size) }
     }
 

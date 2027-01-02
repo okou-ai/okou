@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="conversation_browser_no_screenshot">Belum ada tangkapan layar</string>
     <string name="conversation_browser_session_title">Browser Cloud</string>
     <string name="conversation_browser_session_stopped">Dihentikan</string>
     <string name="conversation_browser_session_authorization">Otorisasi diperlukan</string>

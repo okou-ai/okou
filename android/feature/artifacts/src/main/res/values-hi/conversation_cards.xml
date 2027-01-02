@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="result_no_document_cover">दस्तावेज़ का कवर नहीं है</string>
     <string name="result_preview">%1$s का प्रीव्यू</string>
     <string name="result_load_preview">प्रीव्यू लोड करने के लिए टैप करें</string>
     <string name="result_retry_preview">प्रीव्यू फिर से आज़माएँ</string>

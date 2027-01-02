@@ -4,10 +4,11 @@ import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.ChatCardDefaults
-import ai.okou.android.designsystem.components.content.ChatCardDetails
 import ai.okou.android.designsystem.components.content.ChatCardHeader
 import ai.okou.android.designsystem.components.content.ChatCardSurface
 import ai.okou.android.designsystem.components.statusandfeedback.OkouBannerAction
+import ai.okou.android.designsystem.components.statusandfeedback.OkouEmptyStateDefaults
+import ai.okou.android.designsystem.components.statusandfeedback.OkouEmptyStateMark
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
@@ -19,7 +20,6 @@ import ai.okou.android.rememberReducedMotion
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.updateFocusOutline
-import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -28,16 +28,17 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -45,6 +46,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -84,6 +86,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -92,9 +95,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
@@ -1334,85 +1339,140 @@ private fun RunPausedCard() {
 }
 
 @Composable
-fun ConversationFailureCard(message: HistoryMessage, content: @Composable () -> Unit = {}) {
-    // A recovery read can add controls or account facts long after this reason was rendered.
-    // Derive the space from the saved failure, including when it is already historical.
-    val legacy = message.status == "output.error"
-    val rows =
-        remember(legacy, message.failureReason) {
-            val failure = classifyRunFailure(message.failureReason)
-            when {
-                legacy || failure.kind == FailureKind.Usage -> 3
-                failure.canChangeModel || failure.kind == FailureKind.Billing -> 2
-                failure.canContinue ||
-                    failure.kind == FailureKind.NewChat ||
-                    failure.kind == FailureKind.Settings ||
-                    failure.kind == FailureKind.Terms -> 1
-                else -> 0
-            }
-        }
-    val recovery: @Composable () -> Unit = {
-        if (rows == 0) content()
-        else {
-            val row = ChatCardDefaults.actionRowHeight()
-            val height = OkouSpace.md + row * rows + OkouSpace.sm * (rows - 1)
-            Column(Modifier.fillMaxWidth().height(height).verticalScroll(rememberScrollState())) {
-                content()
-            }
-        }
-    }
-    if (legacy) LegacyFailureCard(message, recovery)
-    else AssistantFailureCard(message.failureReason, recovery)
-}
-
-@Composable
-fun AssistantFailureCard(reason: String?, content: @Composable () -> Unit = {}) {
-    val copy = assistantRunFailureCopy(reason, LocalConversationFinancialAdvice.current)
-    FailureFeedbackCard(
-        copy.title,
-        description = copy.description,
-        resumes = remember(reason) { classifyRunFailure(reason).resumes },
-        content = content,
-    )
-}
-
-@Composable
-fun FailureFeedbackCard(
-    @StringRes title: Int?,
-    modifier: Modifier = Modifier,
-    @StringRes description: Int? = null,
-    testTag: String = "conversation_failure_card",
-    titleText: String? = null,
-    resumes: Boolean = false,
-    content: @Composable () -> Unit = {},
+fun ConversationFailureCard(
+    message: HistoryMessage,
+    information: (@Composable () -> Unit)? = null,
+    actions: (@Composable () -> Unit)? = null,
 ) {
+    val legacy = message.status == "output.error"
+    val failure = remember(message.failureReason) { classifyRunFailure(message.failureReason) }
+    // Size from the saved failure even when the first composition is already historical.
+    val rows =
+        when {
+            legacy || failure.kind == FailureKind.Usage -> 3
+            failure.canChangeModel || failure.kind == FailureKind.Billing -> 2
+            failure.canContinue ||
+                failure.kind == FailureKind.NewChat ||
+                failure.kind == FailureKind.Settings ||
+                failure.kind == FailureKind.Terms -> 1
+            else -> 0
+        }
+    val reserved =
+        if (rows == 0) 0.dp
+        else OkouSpace.md + ChatCardDefaults.actionRowHeight() * rows + OkouSpace.sm * (rows - 1)
+    val copy =
+        if (legacy && message.failureReason == null) null
+        else
+            assistantRunFailureCopy(message.failureReason, LocalConversationFinancialAdvice.current)
+    val title = stringResource(copy?.title ?: R.string.history_run_failed)
+    val hasBody = legacy && message.blocks.isNotEmpty()
+    val description = copy?.description?.takeUnless { hasBody }?.let { stringResource(it) }
+    val resumes =
+        if (legacy)
+            remember(message.blocks) {
+                val error = message.blocks.firstOrNull { it.kind == HistoryBlockKind.Error }?.text
+                error != null && classifyOutputFailure(error, null).resumes
+            }
+        else failure.resumes
     val icon = if (resumes) UiR.drawable.okou_ic_schedule else UiR.drawable.okou_ic_circle_alert
-    val heading = titleText ?: title?.let { stringResource(it) }
-    val details: @Composable ColumnScope.() -> Unit = {
-        if (description != null) Text(stringResource(description))
-    }
-    ConversationActionCard(title = null, modifier = modifier, testTag = testTag) {
-        if (heading != null) ChatCardHeader(heading, icon, details = details)
-        else ChatCardDetails(details)
-        content()
+    val historical = information == null && actions == null
+    val replacement: (@Composable () -> Unit)? =
+        if (historical && rows >= 2 && !hasBody) {
+            { FailureSummary(title, description, failure.kind) }
+        } else null
+
+    ConversationActionCard(title = null, testTag = "conversation_failure_card") {
+        ConversationCardSlot(replacement) {
+            Column(Modifier.fillMaxWidth()) {
+                Column(Modifier.offset(y = if (historical) reserved / 2 else 0.dp)) {
+                    ChatCardHeader(title, icon) { if (description != null) Text(description) }
+                    if (hasBody) {
+                        Column(Modifier.padding(top = OkouSpace.xs)) {
+                            MessageBody(message, compact = true)
+                        }
+                    }
+                }
+                when {
+                    historical -> Spacer(Modifier.height(reserved))
+                    rows == 0 -> {
+                        information?.invoke()
+                        actions?.invoke()
+                    }
+                    else -> RecoveryArea(reserved, information, actions)
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun LegacyFailureCard(message: HistoryMessage, content: @Composable () -> Unit = {}) {
-    val allowCreditGuidance = LocalConversationFinancialAdvice.current
-    val copy = message.failureReason?.let { assistantRunFailureCopy(it, allowCreditGuidance) }
-    val description = copy?.description?.takeIf { message.blocks.isEmpty() }
-    val error = message.blocks.firstOrNull { it.kind == HistoryBlockKind.Error }?.text
-    FailureFeedbackCard(
-        title = copy?.title ?: R.string.history_run_failed,
-        description = description,
-        resumes = remember(error) { error != null && classifyOutputFailure(error, null).resumes },
+private fun FailureSummary(title: String, description: String?, kind: FailureKind) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
-        if (message.blocks.isNotEmpty()) {
-            Column(Modifier.padding(top = 4.dp)) { MessageBody(message, compact = true) }
+        if (kind == FailureKind.Usage) {
+            Image(
+                painterResource(R.drawable.okou_usage_limit),
+                contentDescription = null,
+                modifier = Modifier.size(144.dp, 96.dp),
+            )
+        } else {
+            OkouEmptyStateMark(
+                if (kind == FailureKind.Capacity) UiR.drawable.okou_ic_schedule
+                else UiR.drawable.okou_ic_circle_alert,
+                Modifier.padding(bottom = OkouSpace.lg),
+            )
         }
-        content()
+        Text(
+            title,
+            Modifier.semantics { heading() },
+            style = OkouEmptyStateDefaults.titleStyle,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        if (description != null) {
+            Text(
+                description,
+                Modifier.widthIn(max = OkouControl.emptyStateWidth).padding(top = OkouSpace.xs),
+                style = OkouEmptyStateDefaults.descriptionStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/**
+ * Let the actual localized controls decide whether facts fit above them. On overflow, put actions
+ * first in one scrollable region so a long account cannot bury the controls.
+ */
+@Composable
+private fun RecoveryArea(
+    height: Dp,
+    information: (@Composable () -> Unit)?,
+    actions: (@Composable () -> Unit)?,
+) {
+    Layout(
+        content = {
+            Column { information?.invoke() }
+            Column { actions?.invoke() }
+        },
+        modifier = Modifier.fillMaxWidth().height(height).verticalScroll(rememberScrollState()),
+    ) { children, constraints ->
+        val loose = constraints.copy(minHeight = 0)
+        val info = children[0].measure(loose)
+        val buttons = children[1].measure(loose)
+        val used = info.height + buttons.height
+        val spare = constraints.minHeight - used
+        layout(maxOf(info.width, buttons.width), maxOf(constraints.minHeight, used)) {
+            if (spare >= 0) {
+                info.placeRelative(0, spare / 2)
+                buttons.placeRelative(0, info.height + spare)
+            } else {
+                buttons.placeRelative(0, 0)
+                info.placeRelative(0, buttons.height)
+            }
+        }
     }
 }
 

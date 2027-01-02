@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="result_no_document_cover">문서 표지가 없습니다</string>
     <string name="result_preview">%1$s 미리보기</string>
     <string name="result_load_preview">탭하여 미리보기 불러오기</string>
     <string name="result_retry_preview">미리보기 다시 시도</string>

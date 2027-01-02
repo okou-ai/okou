@@ -94,6 +94,15 @@ fun OptionsActionCard(
                     )
                 }
             }
+            val feedback =
+                when {
+                    state?.followup == FollowupState.Failed ->
+                        followupStatusCopy(state.followup, R.string.options_action_write_failed)
+                    state?.readStatus == OptionsReadStatus.LoadFailed ->
+                        ActionStatusNote(R.string.options_action_read_failed)
+                    else -> null
+                }
+            val extra = if (feedback == null) cardFeedbackHeight() else 0.dp
             val okou = LocalOkouColors.current
             Surface(
                 modifier =
@@ -110,13 +119,17 @@ fun OptionsActionCard(
                                 .height(
                                     with(LocalDensity.current) {
                                         maxOf(
-                                            92.dp,
-                                            messageLineHeight(MaterialTheme.typography.bodyMedium) *
-                                                4,
-                                        )
+                                                92.dp,
+                                                messageLineHeight(
+                                                    MaterialTheme.typography.bodyMedium,
+                                                ) * 4,
+                                            )
+                                            .roundToPx()
+                                            .toDp() + extra
                                     },
                                 )
                                 .verticalScroll(rememberScrollState()),
+                            contentAlignment = Alignment.CenterStart,
                         ) {
                             if (state != null)
                                 OptionsPreviewMarkdown(
@@ -139,15 +152,7 @@ fun OptionsActionCard(
                     }
                 }
             }
-            val note =
-                when {
-                    state?.followup == FollowupState.Failed ->
-                        followupStatusCopy(state.followup, R.string.options_action_write_failed)
-                    state?.readStatus == OptionsReadStatus.LoadFailed ->
-                        ActionStatusNote(R.string.options_action_read_failed)
-                    else -> null
-                }
-            CardFeedback(note)
+            if (feedback != null) CardFeedback(feedback)
             val result: (@Composable () -> Unit)? =
                 when {
                     state == null -> null

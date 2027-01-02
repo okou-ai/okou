@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="result_no_document_cover">暫無文件封面</string>
     <string name="result_preview">預覽 %1$s</string>
     <string name="result_load_preview">點一下以載入預覽</string>
     <string name="result_retry_preview">重試預覽</string>

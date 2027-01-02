@@ -57,7 +57,16 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
         val fontScale = mutableStateOf(1.3f)
         setScaledContent({ fontScale.value }) {
             Box(Modifier.width(width.value)) {
-                AssistantFailureCard("usage_limit") { RecoveryInformation(data) }
+                ConversationFailureCard(
+                    HistoryMessage(
+                        "failed",
+                        "run",
+                        HistoryRole.Assistant,
+                        emptyList(),
+                        failureReason = "usage_limit",
+                    ),
+                    information = { RecoveryInformation(data) },
+                )
             }
         }
         val label = unmergedText("Model account")
@@ -83,6 +92,51 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                 fontScale.value = nextScale
             }
             assertStacked()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h700dp")
+    fun theUsageSummaryTakesThePlaceOfRecoveryWithoutMovingTheNextMessage() {
+        val message =
+            HistoryMessage(
+                "failed",
+                "run",
+                HistoryRole.Assistant,
+                emptyList(),
+                failureReason = "usage_limit",
+            )
+        var historical by mutableStateOf(false)
+        var large by mutableStateOf(false)
+        setScaledContent({ if (large) 2f else 1f }) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (historical) ConversationFailureCard(message)
+                else {
+                    ConversationFailureCard(message, information = { Text("Model account") }) {
+                        ConversationActionButtons { OkouActionButton("Try again", onClick = {}) }
+                    }
+                }
+                Spacer(Modifier.size(8.dp).testTag("after"))
+            }
+        }
+
+        val title = text("Model provider limit reached")
+        val card = tag("conversation_failure_card")
+        val next = tag("after")
+        for (largeType in listOf(false, true)) {
+            onIdle {
+                large = largeType
+                historical = false
+            }
+            val frame = card.bounds()
+            val position = next.bounds().top
+            val heading = title.bounds().top
+            text("Try again").assertIsDisplayed()
+            onIdle { historical = true }
+            assertEquals(frame, card.bounds())
+            assertEquals(position, next.bounds().top)
+            assertTrue(title.bounds().top > heading)
+            assertMissing("Try again", "Model account")
         }
     }
 

@@ -61,6 +61,7 @@ class ConversationApprovalCardTest {
                             ConversationRequestCard(
                                 title = "Email draft",
                                 detail = "Sent",
+                                modifier = Modifier.testTag("mail"),
                                 icon = UiR.drawable.okou_ic_mail,
                             )
                         else -> ConversationRequestFallback { Text("Original link ".repeat(30)) }
@@ -74,6 +75,16 @@ class ConversationApprovalCardTest {
         for (step in 1..3) {
             compose.runOnIdle { phase = step }
             assertEquals(position, next.getUnclippedBoundsInRoot().top)
+            if (step == 2) {
+                val frame = compose.onNodeWithTag("mail").getUnclippedBoundsInRoot()
+                fun bounds(text: String) =
+                    compose.onNodeWithText(text, useUnmergedTree = true).getUnclippedBoundsInRoot()
+                assertEquals(
+                    (bounds("Email draft").top - frame.top).value,
+                    (frame.bottom - bounds("Sent").bottom).value,
+                    1f,
+                )
+            }
         }
     }
 

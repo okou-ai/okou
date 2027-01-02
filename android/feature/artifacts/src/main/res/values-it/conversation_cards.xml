@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="result_no_document_cover">Documento senza copertina</string>
     <string name="result_preview">Anteprima di %1$s</string>
     <string name="result_load_preview">Tocca per caricare l’anteprima</string>
     <string name="result_retry_preview">Riprova anteprima</string>

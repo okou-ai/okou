@@ -10,6 +10,7 @@ import ai.okou.android.artifacts.MessageCoverStatus
 import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.artifacts.parseMessageArtifact
 import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.OkouCoverShape
 import ai.okou.android.designsystem.components.content.OkouPreviewState
 import ai.okou.android.designsystem.components.content.OkouResultCard
@@ -171,6 +172,20 @@ private fun CardResult(
                 coverShape == null -> null
                 cover?.bitmap != null -> rememberPicture(cover.bitmap)
                 cover?.status == MessageCoverStatus.Loading -> OkouPreviewState.Loading
+                cover?.status == MessageCoverStatus.Missing &&
+                    coverShape == OkouCoverShape.Document ->
+                    OkouPreviewState.Placeholder(
+                        result.kind.icon,
+                        stringResource(R.string.result_no_document_cover),
+                        R.drawable.okou_document_placeholder,
+                    )
+                cover?.status == MessageCoverStatus.Denied ->
+                    OkouPreviewState.Placeholder(UiR.drawable.okou_ic_lock)
+                cover?.status == MessageCoverStatus.Failed ->
+                    OkouPreviewState.Placeholder(
+                        UiR.drawable.okou_ic_file_warning,
+                        stringResource(MediaR.string.artifact_preview_unavailable),
+                    )
                 else -> OkouPreviewState.Placeholder(result.kind.icon)
             },
         shape = coverShape ?: OkouCoverShape.Page,
@@ -231,7 +246,11 @@ internal fun rememberPictureState(
     return when {
         bitmap != null -> rememberPicture(bitmap)
         state == null || state.status == InlineImageStatus.Loading -> OkouPreviewState.Loading
-        else -> OkouPreviewState.Placeholder(kind.icon)
+        else ->
+            OkouPreviewState.Placeholder(
+                kind.icon,
+                stringResource(MediaR.string.artifact_preview_unavailable),
+            )
     }
 }
 

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="conversation_browser_no_screenshot">Ancora nessuna schermata</string>
     <string name="conversation_browser_session_title">Browser cloud</string>
     <string name="conversation_browser_session_stopped">Arrestato</string>
     <string name="conversation_browser_session_authorization">Autorizzazione richiesta</string>

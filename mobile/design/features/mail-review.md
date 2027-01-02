@@ -25,9 +25,10 @@ iOS also promotes links in ordinary prose, leaving code and tables intact.
   Pair the title with `Review 1 draft` or `Review N drafts` while all are
   drafts. Then show sent, queued and [bounced](#delivery-failures) counts.
   On Android put the email count below the title and keep progress on a
-  horizontally scrollable line in the [action row](conversation-cards.md#conversation-action-cards).
-  Use that row for single-draft status or a timeout retry. Wrap long status
-  messages and let them scroll within the row, including instructions for
+  horizontally scrollable line aligned with the title. Group single-draft
+  status with the summary. Keep a timeout retry in its own
+  [action row](conversation-cards.md#conversation-action-cards). Wrap long status
+  messages and let them scroll within the card, including instructions for
   uncertain outcomes. Show `X of Y sent` and
   `Queued to send` when all are queued. Otherwise show `N queued` for
   queued mail. On iOS let progress wrap under the title and join nonzero `N sent`, `M queued` and `K not sent`
@@ -258,7 +259,8 @@ regardless of the number of affected recipients. Omit zero counts.
 - Open a draft from a card and a batch. Compare recipient fields, selectable
   body, provider link and reachable actions with large text. On Android, check
   the screen reader label for a slow image and the visible error if it fails.
-- Retry a Gmail timeout and distinguish unavailable mail from a failed read.
+- Retry a Gmail timeout without opening review. Check that unavailable mail
+  hides private details without changing the card height.
 - After a failed Gmail review check on Android, verify the footer message,
   retained selection and fresh confirmation before sending.
 - Compare supported, oversized and missing attachments. A changed attachment
