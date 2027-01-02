@@ -355,7 +355,9 @@ class ReplyMarkdownCache(
 
     internal fun canPrepare(key: Key, alongside: Key?): Boolean {
         val chars = retainedChars(key) ?: return false
-        if (chars < LargeReplyChars && key !in pending) return false
+        // Joining a running parse needs no extra cache slot. The opening keeps its own layout.
+        if (key in pending) return true
+        if (chars < LargeReplyChars) return false
         // Reserve space for the answer only if the cache can actually keep it.
         val answerChars = alongside?.let { retainedChars(it) } ?: return true
         return maxEntries > 1 && chars + answerChars <= maxSourceChars

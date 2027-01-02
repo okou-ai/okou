@@ -316,10 +316,20 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
         openFoldedStepWithOptionsCheck(stepFinishesFirst = false)
 
     @Test
+    fun aFoldedJumpSharesTheRunningOptionsCheckWhenOnlyOneLayoutFits() =
+        openFoldedStepWithOptionsCheck(
+            stepFinishesFirst = false,
+            cache = ReplyMarkdownCache(maxEntries = 1),
+        )
+
+    @Test
     fun aFoldedJumpKeepsTheShortStepWhenOptionsFinishesBeforeTheAnswer() =
         openFoldedStepWithOptionsCheck(stepFinishesFirst = true)
 
-    private fun openFoldedStepWithOptionsCheck(stepFinishesFirst: Boolean) {
+    private fun openFoldedStepWithOptionsCheck(
+        stepFinishesFirst: Boolean,
+        cache: ReplyMarkdownCache = ReplyMarkdownCache(maxEntries = 2),
+    ) {
         val guide = "[Guide](https://example.org/options)"
         val step =
             testHistoryEvent(eventId(3), 3, payload = """{"content":"Linked step\n\n$guide"}""")
@@ -355,8 +365,6 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
                     return links.classifyUrl(destination, context)
                 }
             }
-        // The two prepared bodies fit until the first step unfolds.
-        val cache = ReplyMarkdownCache(maxEntries = 2)
         val rendering =
             ReplyRendering(
                 context = ConversationActionContext(CHAT_PERSONAL),
@@ -405,6 +413,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
         waitIdle { target.positioned }
         text("Linked step").assertIsDisplayed()
         text("First step").assertExists()
+        assertEquals(1, answerLinks.classifications.get())
         assertEquals(1, stepLinks.classifications.get())
     }
 
