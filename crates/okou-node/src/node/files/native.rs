@@ -176,12 +176,7 @@ fn pin_parent(parent: &Path) -> io::Result<fs::File> {
         .open(parent)
 }
 
-pub(super) fn check_active(cancelled: &CancellationToken) -> Result<()> {
-    if cancelled.is_cancelled() {
-        return Err(Error::PermissionDenied);
-    }
-    Ok(())
-}
+pub(super) use super::check_active;
 
 // Dropping a request detaches a blocking task, even if it is still queued.
 // Check on the worker and between steps. Once committed, always retire caches.
@@ -571,11 +566,6 @@ impl WriteDirectory {
         Ok(Arc::new(Self::from_handle(pin_destination(path)?, None)?))
     }
 
-    #[cfg(target_os = "macos")]
-    pub fn dev(&self) -> u64 {
-        self.dev
-    }
-
     pub fn open_existing_child(&self, name: &OsStr) -> Result<Option<(Self, Stat)>> {
         use rustix::{
             fs::{OFlags, fstat, openat},
@@ -718,18 +708,21 @@ impl StagedFile {
         target: &Path,
         mode: WriteMode,
         attributes: Option<FileAttributes>,
+        sync: bool,
         cancelled: &CancellationToken,
     ) -> Result<Option<String>> {
         if let Some(attrs) = &attributes {
             file.set_modified(attrs.modified)?;
         }
-        file.sync_all()?;
+        if sync {
+            file.sync_all()?;
+        }
         check_active(cancelled)?;
         // The wire path must still reach this directory. The temporary name
         // can exceed PATH_MAX when joined to it, even if the target fits.
         check_parent(target, &self.directory)?;
-        // As with PUT replacements, only grant access after syncing the bytes
-        // and checking that the destination directory is still current.
+        // Only grant creation permissions after flushing bytes and verifying
+        // that the destination directory is still current.
         if matches!(mode, WriteMode::Create)
             && let Some(requested) = attributes.map(|a| a.mode)
         {
@@ -747,7 +740,7 @@ impl StagedFile {
         Ok(version)
     }
 
-    fn publish_tree_synced(
+    fn publish_tree(
         mut self,
         file: &fs::File,
         target: &Path,
@@ -756,6 +749,7 @@ impl StagedFile {
         creation_mask: Option<Mode>,
         cancelled: &CancellationToken,
     ) -> Result<()> {
+        file.set_modified(attributes.modified)?;
         check_active(cancelled)?;
         check_parent(target, &self.directory)?;
         if existing.is_none() {
@@ -776,45 +770,6 @@ impl StagedFile {
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
-    fn publish_tree_prepared_synced(
-        mut self,
-        target: &Path,
-        expected: &local::FileVersion,
-        cancelled: &CancellationToken,
-    ) -> Result<()> {
-        check_active(cancelled)?;
-        check_parent(target, &self.directory)?;
-        local::publish_tree_prepared(
-            self.directory.handle.as_fd(),
-            Path::new(&self.name),
-            target,
-            expected,
-        )?;
-        self.published = true;
-        Ok(())
-    }
-
-    fn publish_tree(
-        self,
-        file: &fs::File,
-        target: &Path,
-        existing: Option<&local::FileVersion>,
-        attributes: FileAttributes,
-        creation_mask: Option<Mode>,
-        cancelled: &CancellationToken,
-    ) -> Result<()> {
-        file.set_modified(attributes.modified)?;
-        // On macOS, File::sync_all() calls F_FULLFSYNC (~3–4 ms/file). Tree waves
-        // flush each staged file to APFS with POSIX fsync before rename and issue
-        // one F_FULLFSYNC per destination volume before acknowledging the commit.
-        #[cfg(target_os = "macos")]
-        rustix::fs::fsync(file)?;
-        #[cfg(not(target_os = "macos"))]
-        file.sync_all()?;
-        self.publish_tree_synced(file, target, existing, attributes, creation_mask, cancelled)
-    }
-
     fn publish_into(
         mut self,
         target_dir: &Arc<WriteDirectory>,
@@ -824,7 +779,6 @@ impl StagedFile {
         cancelled: &CancellationToken,
     ) -> Result<()> {
         file.set_modified(attributes.modified)?;
-        file.sync_all()?;
         check_active(cancelled)?;
         check_parent(target, target_dir)?;
         Self::apply_creation_mode(target_dir, file, attributes.mode)?;
@@ -870,7 +824,7 @@ pub(super) struct HostUpload {
 pub(crate) struct Upload {
     host: Option<HostUpload>,
     stage: StagedFile,
-    file: tokio::fs::File,
+    file: Option<tokio::fs::File>,
     mode: WriteMode,
     path: PathBuf,
     written: u64,
@@ -1087,24 +1041,6 @@ impl Destination {
     }
 }
 
-#[cfg(target_os = "linux")]
-fn start_writeback(file: &fs::File) -> io::Result<()> {
-    use std::os::fd::AsRawFd;
-
-    // SAFETY: file owns the descriptor for this call. Zero length covers the
-    // entire file from offset zero. WRITE only starts I/O, never replaces fsync.
-    let rc = unsafe { libc::sync_file_range(file.as_raw_fd(), 0, 0, libc::SYNC_FILE_RANGE_WRITE) };
-    if rc == 0 {
-        return Ok(());
-    }
-    let error = io::Error::last_os_error();
-    match error.raw_os_error() {
-        // The hint can be unavailable on a filesystem or blocked by seccomp.
-        Some(libc::ENOSYS | libc::EOPNOTSUPP | libc::EPERM) => Ok(()),
-        _ => Err(error),
-    }
-}
-
 #[cfg(target_os = "macos")]
 pub(super) fn probe_creation_mask(
     directory: &Arc<WriteDirectory>,
@@ -1116,19 +1052,6 @@ pub(super) fn probe_creation_mask(
     Ok(StagedFile::probe_creation_mask(directory, requested)?)
 }
 
-#[cfg(target_os = "macos")]
-pub(super) fn sync_volumes(
-    directories: Vec<fs::File>,
-    cancelled: &CancellationToken,
-) -> Result<()> {
-    for dir in directories {
-        check_active(cancelled)?;
-        dir.sync_all()?;
-    }
-    Ok(())
-}
-
-pub(super) type BufferedFile = (Destination, FileAttributes, Bytes);
 pub(super) type TouchFile = (Destination, std::time::SystemTime);
 
 pub(super) fn touch_group(
@@ -1141,129 +1064,22 @@ pub(super) fn touch_group(
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
-enum StagedGroupItem {
-    Unnamed {
-        file: fs::File,
-        dest: Destination,
-        attrs: FileAttributes,
-        bytes: Bytes,
-    },
-    Named {
-        // Close the open write descriptor before StagedFile::drop unlinks it.
-        file: fs::File,
-        stage: StagedFile,
-        path: PathBuf,
-        existing: Option<local::FileVersion>,
-        attrs: FileAttributes,
-    },
-}
-
-#[cfg(target_os = "linux")]
-impl StagedGroupItem {
-    fn file(&self) -> &fs::File {
-        match self {
-            Self::Unnamed { file, .. } | Self::Named { file, .. } => file,
-        }
-    }
-}
-
-pub(super) fn publish_group(
-    files: impl ExactSizeIterator<Item = BufferedFile>,
+pub(super) fn publish_buffered(
+    dest: Destination,
+    attrs: FileAttributes,
+    bytes: &[u8],
     creation_mask: Option<Mode>,
     cancelled: &CancellationToken,
 ) -> Result<()> {
+    check_active(cancelled)?;
     #[cfg(target_os = "linux")]
+    if dest.existing.is_none()
+        && let Some(file) = dest.stage_unnamed(bytes, &attrs)?
+        && dest.link_unnamed(file, cancelled)?
     {
-        let grouped = files.len() > 1;
-        let mut staged = Vec::with_capacity(files.len());
-        for (dest, attrs, bytes) in files {
-            check_active(cancelled)?;
-            let item = if dest.existing.is_none()
-                && let Some(file) = dest.stage_unnamed(&bytes, &attrs)?
-            {
-                StagedGroupItem::Unnamed {
-                    file,
-                    dest,
-                    attrs,
-                    bytes,
-                }
-            } else {
-                let existing = dest.existing.as_ref().map(local::FileVersion::from);
-                let (stage, mut file) =
-                    StagedFile::create(dest.directory, Mode::RUSR | Mode::WUSR)?;
-                std::io::Write::write_all(&mut file, &bytes)?;
-                if let Some(old_stat) = dest.existing.as_ref()
-                    && let Err(err) =
-                        local::preserve_access_for_tree(&dest.path, file.as_fd(), old_stat)
-                {
-                    check_parent(&dest.path, &stage.directory)?;
-                    return Err(err);
-                }
-                file.set_modified(attrs.modified)?;
-                StagedGroupItem::Named {
-                    file,
-                    stage,
-                    path: dest.path,
-                    existing,
-                    attrs,
-                }
-            };
-            if grouped {
-                start_writeback(item.file())?;
-            }
-            staged.push(item);
-        }
-        // Finish the group's syncs before links or renames dirty the directories again.
-        for item in &staged {
-            check_active(cancelled)?;
-            item.file().sync_all()?;
-        }
-        for item in staged {
-            match item {
-                StagedGroupItem::Unnamed {
-                    file,
-                    dest,
-                    attrs,
-                    bytes,
-                } => {
-                    if !dest.link_unnamed(file, cancelled)? {
-                        dest.publish_named(&bytes, attrs, creation_mask, cancelled)?;
-                    }
-                }
-                StagedGroupItem::Named {
-                    file,
-                    stage,
-                    path,
-                    existing,
-                    attrs,
-                } => {
-                    if let Some(expected) = existing {
-                        drop(file);
-                        stage.publish_tree_prepared_synced(&path, &expected, cancelled)?;
-                    } else {
-                        stage.publish_tree_synced(
-                            &file,
-                            &path,
-                            None,
-                            attrs,
-                            creation_mask,
-                            cancelled,
-                        )?;
-                    }
-                }
-            }
-        }
-        Ok(())
+        return Ok(());
     }
-    #[cfg(not(target_os = "linux"))]
-    {
-        for (dest, attrs, bytes) in files {
-            check_active(cancelled)?;
-            dest.publish_named(&bytes, attrs, creation_mask, cancelled)?;
-        }
-        Ok(())
-    }
+    dest.publish_named(bytes, attrs, creation_mask, cancelled)
 }
 
 impl Upload {
@@ -1277,7 +1093,7 @@ impl Upload {
         Ok(Self {
             host,
             stage,
-            file: tokio::fs::File::from_std(file),
+            file: Some(tokio::fs::File::from_std(file)),
             mode,
             path,
             written: 0,
@@ -1285,23 +1101,48 @@ impl Upload {
     }
 
     pub(super) async fn write(&mut self, chunk: &[u8]) -> Result<()> {
-        self.file.write_all(chunk).await?;
+        let file = self
+            .file
+            .as_mut()
+            .ok_or_else(|| Error::Internal("Upload file handle unavailable".into()))?;
+        file.write_all(chunk).await?;
         self.written += chunk.len() as u64;
         Ok(())
+    }
+
+    /// Temporarily hand out the underlying `std::fs::File` for double-buffered
+    /// blocking writes while `Upload` keeps ownership of `StagedFile` cleanup.
+    pub(super) async fn take_std_file(&mut self) -> Result<fs::File> {
+        let mut file = self
+            .file
+            .take()
+            .ok_or_else(|| Error::Internal("Upload file handle unavailable".into()))?;
+        file.flush().await?;
+        Ok(file.into_std().await)
+    }
+
+    pub(super) fn restore_std_file(&mut self, file: fs::File, written: u64) {
+        self.file = Some(tokio::fs::File::from_std(file));
+        self.written += written;
     }
 
     pub(super) async fn finish(
         mut self,
         attributes: Option<FileAttributes>,
     ) -> Result<Option<String>> {
+        let sync = attributes.is_none();
+        let mut file = self
+            .file
+            .take()
+            .ok_or_else(|| Error::Internal("Upload file handle unavailable".into()))?;
         // Tokio may defer the final write error until flush.
-        self.file.flush().await?;
-        let file = self.file.into_std().await;
+        file.flush().await?;
+        let file = file.into_std().await;
         run_change(move |cancelled| {
             let parent = (self.stage.directory.dev, self.stage.directory.ino);
             let version = self
                 .stage
-                .publish(&file, &self.path, self.mode, attributes, cancelled)?;
+                .publish(&file, &self.path, self.mode, attributes, sync, cancelled)?;
             let Some(host) = self.host else {
                 return Ok(version);
             };
@@ -1330,8 +1171,12 @@ impl Upload {
         target_dir: Arc<WriteDirectory>,
         attributes: FileAttributes,
     ) -> Result<()> {
-        self.file.flush().await?;
-        let file = self.file.into_std().await;
+        let mut file = self
+            .file
+            .take()
+            .ok_or_else(|| Error::Internal("Upload file handle unavailable".into()))?;
+        file.flush().await?;
+        let file = file.into_std().await;
         run_change(move |cancelled| {
             self.stage
                 .publish_into(&target_dir, &file, &self.path, attributes, cancelled)
@@ -1819,6 +1664,8 @@ mod tests {
         // Model a 0222 umask without changing the mask of concurrent tests.
         upload
             .file
+            .as_ref()
+            .unwrap()
             .set_permissions(fs::Permissions::from_mode(0o400))
             .await
             .unwrap();
@@ -1968,11 +1815,13 @@ mod tests {
             .stage(None)
             .await
             .unwrap();
-        stage.file = tokio::fs::OpenOptions::new()
-            .write(true)
-            .open("/dev/full")
-            .await
-            .unwrap();
+        stage.file = Some(
+            tokio::fs::OpenOptions::new()
+                .write(true)
+                .open("/dev/full")
+                .await
+                .unwrap(),
+        );
         let result = async {
             stage.write(b"data").await?;
             stage
@@ -1998,7 +1847,7 @@ mod tests {
             .await
             .unwrap();
         upload.append(Bytes::from_static(b"new")).await.unwrap();
-        upload.file.flush().await.unwrap();
+        upload.file.as_mut().unwrap().flush().await.unwrap();
 
         // The write succeeded. O_PATH still names the stage but fsync fails with EBADF.
         let stage = fs::OpenOptions::new()
@@ -2006,9 +1855,38 @@ mod tests {
             .custom_flags(libc::O_PATH)
             .open(dir.path().join(&upload.stage.name))
             .unwrap();
-        upload.file = tokio::fs::File::from_std(stage);
+        upload.file = Some(tokio::fs::File::from_std(stage));
         assert!(matches!(upload.commit().await, Err(Error::Internal(_))));
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[tokio::test]
+    async fn tree_single_file_finish_publishes_atomically_without_sync() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("note");
+        fs::write(&path, b"previous").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o750)).unwrap();
+        let old_reader = fs::File::open(&path).unwrap();
+        let modified = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_500);
+        let attrs = FileAttributes {
+            modified,
+            mode: Mode::from_raw_mode(0o644),
+        };
+
+        let mut upload = Destination::inspect(path.clone())
+            .await
+            .unwrap()
+            .stage(None)
+            .await
+            .unwrap();
+        upload.write(b"updated").await.unwrap();
+        upload.finish(Some(attrs)).await.unwrap();
+
+        assert_eq!(io::read_to_string(old_reader).unwrap(), "previous");
+        assert_eq!(fs::read(&path).unwrap(), b"updated");
+        assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o750);
+        assert_eq!(path.metadata().unwrap().modified().unwrap(), modified);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[tokio::test]
@@ -2023,9 +1901,11 @@ mod tests {
             .await
             .unwrap();
         // A read-only handle makes the OS fail the last asynchronous write.
-        upload.file = tokio::fs::File::open(dir.path().join(&upload.stage.name))
-            .await
-            .unwrap();
+        upload.file = Some(
+            tokio::fs::File::open(dir.path().join(&upload.stage.name))
+                .await
+                .unwrap(),
+        );
         let save = async {
             upload.append(Bytes::from_static(b"new")).await?;
             upload.commit().await
@@ -2140,23 +2020,6 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn sync_volumes_flushes_pinned_directories_and_honors_cancellation() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("note");
-        let wd = WriteDirectory::pin(&path).unwrap();
-        let active = CancellationToken::new();
-        sync_volumes(vec![wd.handle.try_clone().unwrap()], &active).unwrap();
-
-        let cancelled = CancellationToken::new();
-        cancelled.cancel();
-        assert!(matches!(
-            sync_volumes(vec![wd.handle.try_clone().unwrap()], &cancelled),
-            Err(Error::PermissionDenied)
-        ));
-    }
-
     #[test]
     fn check_stat_location_rejects_non_directory_even_with_matching_id() {
         use rustix::fs::{AtFlags, CWD, statat};
@@ -2177,6 +2040,19 @@ mod tests {
             check_stat_location(&link_stat, link_dev, link_ino),
             Err(Error::Conflict(Conflict::DirectoryChanged))
         ));
+    }
+
+    type TestBufferedFile = (Destination, FileAttributes, Bytes);
+
+    fn publish_group(
+        files: impl IntoIterator<Item = TestBufferedFile>,
+        creation_mask: Option<Mode>,
+        cancelled: &CancellationToken,
+    ) -> Result<()> {
+        for (dest, attrs, bytes) in files {
+            publish_buffered(dest, attrs, &bytes, creation_mask, cancelled)?;
+        }
+        Ok(())
     }
 
     #[test]
@@ -2229,7 +2105,7 @@ mod tests {
                 Bytes::from_static(b"created-b"),
             ),
         ];
-        publish_group(batch.into_iter(), None, &cancelled).unwrap();
+        publish_group(batch, None, &cancelled).unwrap();
 
         assert_eq!(io::read_to_string(old_reader).unwrap(), "old-a");
         assert_eq!(fs::read(&existing_a).unwrap(), b"updated-a");
@@ -2265,7 +2141,7 @@ mod tests {
         let d_stale = Destination::inspect_in(stale.clone(), wd.clone()).unwrap();
         let d_trailing = Destination::inspect_in(trailing.clone(), wd.clone()).unwrap();
 
-        // Mutate `stale` after inspection so Phase 3 rejects it with VersionMismatch.
+        // Mutate `stale` after inspection so publication rejects it with VersionMismatch.
         fs::write(&stale, b"competing-writer").unwrap();
         let err = publish_group(
             vec![
@@ -2293,8 +2169,7 @@ mod tests {
                     },
                     Bytes::from_static(b"v2-trailing"),
                 ),
-            ]
-            .into_iter(),
+            ],
             None,
             &cancelled,
         )
@@ -2329,8 +2204,7 @@ mod tests {
                     },
                     Bytes::from_static(b"v3-trailing"),
                 ),
-            ]
-            .into_iter(),
+            ],
             None,
             &cancelled,
         )
@@ -2349,13 +2223,13 @@ mod tests {
     #[test]
     fn publish_group_honors_cancellation_without_partial_writes_or_leaked_stages() {
         struct CancelAfterFirst {
-            items: std::vec::IntoIter<BufferedFile>,
+            items: std::vec::IntoIter<TestBufferedFile>,
             cancelled: CancellationToken,
             yielded: usize,
         }
 
         impl Iterator for CancelAfterFirst {
-            type Item = BufferedFile;
+            type Item = TestBufferedFile;
 
             fn next(&mut self) -> Option<Self::Item> {
                 if self.yielded == 1 {
@@ -2364,13 +2238,7 @@ mod tests {
                 self.yielded += 1;
                 self.items.next()
             }
-
-            fn size_hint(&self) -> (usize, Option<usize>) {
-                self.items.size_hint()
-            }
         }
-
-        impl ExactSizeIterator for CancelAfterFirst {}
 
         let dir = tempfile::tempdir().unwrap();
         let sub = dir.path().join("cancel");
@@ -2393,7 +2261,7 @@ mod tests {
                 Bytes::from_static(b"should-not-publish"),
             ),
             (
-                Destination::inspect_in(fresh.clone(), wd).unwrap(),
+                Destination::inspect_in(fresh.clone(), wd.clone()).unwrap(),
                 FileAttributes {
                     modified,
                     mode: Mode::from_raw_mode(0o644),
@@ -2401,8 +2269,26 @@ mod tests {
                 Bytes::from_static(b"should-not-create"),
             ),
         ];
-        // Cancels after item 0 is staged into a StagedFile on Linux, exercising
-        // mid-group cancellation cleanup before Phase 2/3 publish.
+        // Pre-cancellation stops before touching any target or creating stages.
+        let precancelled = CancellationToken::new();
+        precancelled.cancel();
+        let err = publish_buffered(
+            Destination::inspect_in(existing.clone(), wd.clone()).unwrap(),
+            FileAttributes {
+                modified,
+                mode: Mode::from_raw_mode(0o644),
+            },
+            b"never-published",
+            None,
+            &precancelled,
+        )
+        .unwrap_err();
+        assert!(matches!(err, Error::PermissionDenied));
+        assert_eq!(fs::read(&existing).unwrap(), b"keep-me");
+        assert_eq!(fs::read_dir(&sub).unwrap().count(), 1);
+
+        // Mid-group cancellation stops before publishing the remaining items
+        // without leaving any temporary staging files behind.
         let err = publish_group(
             CancelAfterFirst {
                 items: items.into_iter(),
@@ -2414,8 +2300,6 @@ mod tests {
         )
         .unwrap_err();
         assert!(matches!(err, Error::PermissionDenied));
-        #[cfg(target_os = "linux")]
-        assert_eq!(fs::read(&existing).unwrap(), b"keep-me");
         assert_eq!(existing.metadata().unwrap().mode() & 0o777, 0o750);
         assert!(!fresh.exists());
         assert_eq!(fs::read_dir(&sub).unwrap().count(), 1);
@@ -2424,9 +2308,8 @@ mod tests {
         assert!(!sub.exists());
     }
 
-    #[cfg(target_os = "linux")]
     #[test]
-    fn publish_group_pre_fsync_preserve_access_catches_chmod_unlink_and_parent_move() {
+    fn publish_group_catches_chmod_unlink_and_parent_move() {
         let dir = tempfile::tempdir().unwrap();
         let modified = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_400);
         let cancelled = CancellationToken::new();
@@ -2440,16 +2323,13 @@ mod tests {
         let wd1 = WriteDirectory::pin(&target1).unwrap();
         let d1 = Destination::inspect_in(target1.clone(), wd1).unwrap();
         fs::set_permissions(&target1, fs::Permissions::from_mode(0o444)).unwrap();
-        let err = publish_group(
-            vec![(
-                d1,
-                FileAttributes {
-                    modified,
-                    mode: Mode::from_raw_mode(0o644),
-                },
-                Bytes::from_static(b"overwrite"),
-            )]
-            .into_iter(),
+        let err = publish_buffered(
+            d1,
+            FileAttributes {
+                modified,
+                mode: Mode::from_raw_mode(0o644),
+            },
+            b"overwrite",
             None,
             &cancelled,
         )
@@ -2471,16 +2351,13 @@ mod tests {
         let wd2 = WriteDirectory::pin(&target2).unwrap();
         let d2 = Destination::inspect_in(target2.clone(), wd2).unwrap();
         fs::remove_file(&target2).unwrap();
-        let err = publish_group(
-            vec![(
-                d2,
-                FileAttributes {
-                    modified,
-                    mode: Mode::from_raw_mode(0o644),
-                },
-                Bytes::from_static(b"overwrite"),
-            )]
-            .into_iter(),
+        let err = publish_buffered(
+            d2,
+            FileAttributes {
+                modified,
+                mode: Mode::from_raw_mode(0o644),
+            },
+            b"overwrite",
             None,
             &cancelled,
         )
@@ -2501,16 +2378,13 @@ mod tests {
         let wd3 = WriteDirectory::pin(&target3).unwrap();
         let d3 = Destination::inspect_in(target3.clone(), wd3).unwrap();
         fs::rename(&sub3, &moved).unwrap();
-        let err = publish_group(
-            vec![(
-                d3,
-                FileAttributes {
-                    modified,
-                    mode: Mode::from_raw_mode(0o644),
-                },
-                Bytes::from_static(b"overwrite"),
-            )]
-            .into_iter(),
+        let err = publish_buffered(
+            d3,
+            FileAttributes {
+                modified,
+                mode: Mode::from_raw_mode(0o644),
+            },
+            b"overwrite",
             None,
             &cancelled,
         )
@@ -2529,16 +2403,13 @@ mod tests {
         let d4 = Destination::inspect_in(target4.clone(), wd4).unwrap();
         fs::rename(&sub4, &moved4).unwrap();
         fs::create_dir(&sub4).unwrap();
-        let err = publish_group(
-            vec![(
-                d4,
-                FileAttributes {
-                    modified,
-                    mode: Mode::from_raw_mode(0o644),
-                },
-                Bytes::from_static(b"overwrite"),
-            )]
-            .into_iter(),
+        let err = publish_buffered(
+            d4,
+            FileAttributes {
+                modified,
+                mode: Mode::from_raw_mode(0o644),
+            },
+            b"overwrite",
             None,
             &cancelled,
         )

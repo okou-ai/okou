@@ -3,7 +3,7 @@ import { panelCollapsed$, sideChatId$ } from "./panel-location.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
 import { pathParams$ } from "../route.ts";
 import { setPendingDeleteThreadId$ } from "../okou-page/sidebar-state.ts";
-import { threadMeta } from "./chat-thread-event-sourcing.ts";
+import { chatThreadsById$ } from "./chat-thread-event-sourcing.ts";
 import { sidebarActiveThreadIds$ } from "./chat-thread-indicators.ts";
 import { pinChatThread$, unpinChatThread$ } from "./chat-event.ts";
 import { currentLeftThread$, unloadRightThread$ } from "./chat-thread-panes.ts";
@@ -171,15 +171,28 @@ function createSidebarChatThreadItemSignals(
   threadId: string,
   rootSignal: AbortSignal,
 ): SidebarChatThreadItemSignals {
-  const meta$ = threadMeta(threadId);
+  const thread$ = computed((get) => {
+    return get(chatThreadsById$).get(threadId) ?? null;
+  });
   const title$ = computed((get): string | null => {
-    return get(meta$)?.title ?? null;
+    const thread = get(thread$);
+    return thread ? get(thread.title$) : null;
   });
   const archived$ = computed((get): boolean => {
-    return get(meta$)?.archived ?? false;
+    const thread = get(thread$);
+    return thread ? get(thread.meta$).archived : false;
   });
   const muted$ = computed((get): boolean => {
-    return get(meta$)?.muted ?? false;
+    const thread = get(thread$);
+    return thread ? get(thread.muted$) : false;
+  });
+  const pinned$ = computed((get): boolean => {
+    const thread = get(thread$);
+    return thread ? get(thread.pinned$) : false;
+  });
+  const hasDraft$ = computed((get): boolean => {
+    const thread = get(thread$);
+    return thread ? get(thread.meta$).hasDraft === true : false;
   });
   const currentPage$ = computed((get): boolean => {
     return get(pathParams$)?.threadId === threadId;
@@ -205,10 +218,7 @@ function createSidebarChatThreadItemSignals(
     title$,
     archived$,
     muted$,
-    pinned$: computed((get): boolean => {
-      const pinnedAt = get(meta$)?.pinnedAt;
-      return pinnedAt !== null && pinnedAt !== undefined;
-    }),
+    pinned$,
     currentPage$,
     highlighted$,
     unread$,
@@ -233,13 +243,12 @@ function createSidebarChatThreadItemSignals(
         if (await get(unread$)) {
           return "unread";
         }
-        return get(meta$)?.hasDraft && !get(highlighted$) ? "draft" : null;
+        return get(hasDraft$) && !get(highlighted$) ? "draft" : null;
       },
     ),
     select$: createThreadSelectionCommand(threadId),
     togglePinned$: command(async ({ get, set }, signal: AbortSignal) => {
-      const pinnedAt = get(meta$)?.pinnedAt;
-      if (pinnedAt === null || pinnedAt === undefined) {
+      if (!get(pinned$)) {
         await set(pinChatThread$, threadId, signal);
         return;
       }

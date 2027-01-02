@@ -154,6 +154,13 @@ test("connected-connectors-accounts-001 (1/4) lists Stripe in the directory whil
   expect(directory.body).toStrictEqual({
     builtinConnectors: [expect.objectContaining({ slug: "stripe" })],
     customConnectors: [],
+    builtinCatalog: [
+      expect.objectContaining({
+        slug: "stripe",
+        category: expect.any(String),
+        authMethods: expect.any(Array),
+      }),
+    ],
   });
 });
 
@@ -209,6 +216,7 @@ test("connected-connectors-accounts-001 (4/4) empties the directory after all th
   expect(directory.body).toStrictEqual({
     builtinConnectors: [],
     customConnectors: [],
+    builtinCatalog: [],
   });
 });
 
@@ -380,6 +388,7 @@ test("connected-connectors-accounts-002 (1/4) lists only the custom connector wh
   expect(directory.body).toStrictEqual({
     builtinConnectors: [],
     customConnectors: [expect.objectContaining({ id: connectorId })],
+    builtinCatalog: [],
   });
 });
 
@@ -440,5 +449,6 @@ test("connected-connectors-accounts-002 (4/4) empties the directory after all th
   expect(directory.body).toStrictEqual({
     builtinConnectors: [],
     customConnectors: [],
+    builtinCatalog: [],
   });
 });

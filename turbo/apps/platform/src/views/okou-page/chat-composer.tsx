@@ -1,5 +1,4 @@
 import { MEDIA_DRAG_TYPE } from "../../signals/chat-page/media-link.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   chatMediaQuoteEnabled$,
@@ -50,6 +49,9 @@ import type { UserTemplateKind } from "@okouai/api-contracts/contracts/user-temp
 import type { BuiltinPresentationTemplateItem as PresentationTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import {
+  AttachmentPill,
+  AttachmentRemove,
+  AttachmentRow,
   TabsContent,
   ElapsedTime,
   getShortcutLabel,
@@ -87,7 +89,6 @@ import {
   Bolt,
   ChevronDown,
   ListClock,
-  Download,
   Globe,
   Image as ImageIcon,
   Video,
@@ -128,7 +129,6 @@ import type {
   ComposerPrimaryAction,
   ComposerSignals,
 } from "../../signals/okou-page/composer-signals.ts";
-import { OKOU_DESKTOP_DOWNLOAD_URL } from "../../signals/okou-page/computer-use-hosts.ts";
 import { resolveDefaultModelSelection } from "../../signals/okou-page/model-default-selection.ts";
 import { preferredChatReasoningEffort } from "../../signals/okou-page/model-reasoning-effort.ts";
 import {
@@ -142,20 +142,15 @@ import type { ComposerTemplateAttachment } from "../../signals/okou-page/tiptap-
 import { shouldUseUserMessage } from "../../signals/okou-page/user-message-document-codec.ts";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { sendMode$ } from "../../signals/send-mode.ts";
-import { openSkillImportDialog$ } from "../../signals/skill-import/skill-import-dialog.ts";
 import { Reason, detach } from "../../signals/utils.ts";
 import { audioInputAvailable$ } from "../../signals/voice-io/microphone.ts";
 import { IconTooltipButton } from "../components/icon-tooltip.tsx";
 import {
   SubscriptionLinkingComposerMenu,
-  useSubscriptionLinkingAvailable,
+  useConnectProvider,
 } from "./subscription-linking.tsx";
 import { mediaQuoteThumbnailUrl } from "../../lib/media-quote.ts";
-import {
-  ATTACHMENT_REMOVE_BADGE_CLASS,
-  AttachmentChips,
-  FILE_CHIP_CLASSES,
-} from "./attachment-chips.tsx";
+import { ComposerAttachmentRow } from "./attachment-chips.tsx";
 import { VoiceMessagePlayer } from "./voice-message-player.tsx";
 import { ComposerModelPanel } from "./components/composer-model-panel.tsx";
 import {
@@ -196,7 +191,7 @@ import {
 
 import { CustomTemplatePreviewSlot } from "./custom-template-preview-slot.tsx";
 import { useComposerPaidToolNotice } from "./paid-tool-notice.tsx";
-import { ComputerUseDownloadDialog } from "./computer-use-download-dialog.tsx";
+import { DeviceSetupDialog } from "./device-setup-dialog.tsx";
 import {
   contrastRatio,
   previewTextColorOn,
@@ -1885,7 +1880,7 @@ export function ComposerPresentationRecommendations({
       <BuiltinTemplateError />
       <TemplateCategoryFilter
         label={t(($) => {
-          return $.ideation.categoryFilter;
+          return $.chat.templates.categoryFilter;
         })}
         value={activePanel.value}
         onValueChange={selectCategory}
@@ -2543,12 +2538,19 @@ function formatVoiceMessageClock(
   );
 }
 
-const VOICE_DRAFT_TRAY_CLASS = "min-h-12 rounded-xl bg-state-hover";
+function voiceDraftTrayClassName(shape: ButtonProps["shape"]): string {
+  return cn(
+    "min-h-8 bg-state-hover",
+    shape === "round" ? "rounded-full" : "rounded-lg",
+  );
+}
 
 function VoiceDraftSendButton({
+  shape,
   voiceDisabled,
   onVoice,
 }: {
+  shape: ButtonProps["shape"];
   voiceDisabled: boolean;
   onVoice: () => void;
 }) {
@@ -2568,6 +2570,7 @@ function VoiceDraftSendButton({
               type="button"
               variant="default"
               size="icon-sm"
+              shape={shape}
               iconSize="md"
               className="shrink-0"
               aria-label={voiceLabel}
@@ -2591,12 +2594,14 @@ function VoiceDraftSendButton({
 }
 
 function VoiceDraftRecordedTray({
+  shape,
   recordingAvailable,
   voiceMessage,
   failure,
   onDiscard,
   onFinishVoice,
 }: {
+  shape: ButtonProps["shape"];
   recordingAvailable: boolean;
   voiceMessage: string | undefined;
   failure: string | undefined;
@@ -2607,14 +2612,15 @@ function VoiceDraftRecordedTray({
   return (
     <div
       className={cn(
-        "flex w-full items-center gap-3 px-3 py-2",
-        VOICE_DRAFT_TRAY_CLASS,
+        "flex w-full items-center gap-2",
+        shape === "round" ? "ps-3.5" : "ps-3",
+        voiceDraftTrayClassName(shape),
       )}
       data-composer-voice-tray
     >
       <span
         role="status"
-        className="min-w-0 flex-1 text-sm text-muted-foreground"
+        className="min-w-0 flex-1 py-1 text-sm text-muted-foreground"
       >
         {voiceMessage ??
           failure ??
@@ -2631,6 +2637,7 @@ function VoiceDraftRecordedTray({
           type="button"
           variant="quiet"
           size="icon-sm"
+          shape={shape}
           aria-label={t(($) => {
             return $.chat.voice.removeDraft;
           })}
@@ -2640,6 +2647,7 @@ function VoiceDraftRecordedTray({
         </Button>
       )}
       <VoiceDraftSendButton
+        shape={shape}
         voiceDisabled={!recordingAvailable}
         onVoice={onFinishVoice}
       />
@@ -2678,6 +2686,7 @@ function voiceDraftLiveStatus(phase: VoiceDraftLivePhase): string {
  * and every control keep their position and nothing remounts.
  */
 function VoiceDraftLiveTray({
+  shape,
   phase,
   startedAt,
   sampleLimit,
@@ -2686,6 +2695,7 @@ function VoiceDraftLiveTray({
   onDiscard,
   onFinishVoice,
 }: {
+  shape: ButtonProps["shape"];
   phase: VoiceDraftLivePhase;
   sampleLimit: number;
   /** The live clock's origin; null until the microphone delivers audio. */
@@ -2709,8 +2719,8 @@ function VoiceDraftLiveTray({
   return (
     <div
       className={cn(
-        "flex w-full items-center gap-2 py-2 ps-1 pe-2",
-        VOICE_DRAFT_TRAY_CLASS,
+        "flex w-full items-center gap-2",
+        voiceDraftTrayClassName(shape),
       )}
       data-composer-voice-tray
     >
@@ -2730,6 +2740,7 @@ function VoiceDraftLiveTray({
               type="button"
               variant="quiet"
               size="icon-sm"
+              shape={shape}
               className="text-muted-foreground"
               aria-label={discardLabel}
               disabled={!recording}
@@ -2783,6 +2794,7 @@ function VoiceDraftLiveTray({
           inert={handling}
         >
           <VoiceDraftSendButton
+            shape={shape}
             voiceDisabled={!recording}
             onVoice={onFinishVoice}
           />
@@ -2790,7 +2802,8 @@ function VoiceDraftLiveTray({
         <div
           role="status"
           className={cn(
-            "max-w-full pe-1 text-sm font-medium",
+            "max-w-full text-sm font-medium",
+            shape === "round" ? "pe-3" : "pe-2.5",
             !handling && "sr-only",
           )}
         >
@@ -2834,6 +2847,7 @@ function voiceActionFailureMessage(
 function VoiceDraftFooter({
   signals,
   actions,
+  shape,
   status: draftStatus,
   recordingAvailable,
   recordedDurationMs,
@@ -2842,6 +2856,7 @@ function VoiceDraftFooter({
 }: {
   signals: ComposerSignals;
   actions: ComposerActions;
+  shape: ButtonProps["shape"];
   status: ComposerVoiceInputStatus | undefined;
   recordingAvailable: boolean;
   recordedDurationMs: number;
@@ -2897,6 +2912,7 @@ function VoiceDraftFooter({
   if (status === "recorded" || status === "failed") {
     return (
       <VoiceDraftRecordedTray
+        shape={shape}
         recordingAvailable={recordingAvailable}
         voiceMessage={voiceMessage}
         failure={failure}
@@ -2910,6 +2926,7 @@ function VoiceDraftFooter({
 
   return (
     <VoiceDraftLiveTray
+      shape={shape}
       phase={status === "recording" && !capture ? "starting" : status}
       startedAt={capture?.startedAt ?? null}
       sampleLimit={sampleLimit}
@@ -2923,12 +2940,10 @@ function VoiceDraftFooter({
   );
 }
 
-/** Attachments, home capabilities and skill imports share the add menu. */
+/** Attachments and home capabilities share the add menu. */
 function useComposerAddMenuGroups(signals: ComposerSignals) {
   const { t } = useTranslation();
   const openFilePicker = useSet(signals.draft.openFilePicker$);
-  const openSkillImportDialog = useSet(openSkillImportDialog$);
-  const pageSignal = useGet(pageSignal$);
   const drivePicker = useGoogleDrivePickerMenuItem(signals);
 
   const capabilities = useComposerCapabilities(signals);
@@ -2959,18 +2974,6 @@ function useComposerAddMenuGroups(signals: ComposerSignals) {
     [
       capabilityItem(capabilities[0]),
       ...capabilities.slice(1).map(capabilityItem),
-    ],
-    [
-      {
-        id: "import-skills",
-        Icon: Download,
-        label: t(($) => {
-          return $.workflows.skillImport.action;
-        }),
-        onSelect: () => {
-          detach(openSkillImportDialog(pageSignal), Reason.DomCallback);
-        },
-      },
     ],
   ];
   return { groups, error: drivePicker.error };
@@ -3106,9 +3109,9 @@ interface ComposerLayoutHeightClassNames {
   readonly shell: string;
 }
 
-// The idle footer is 52px tall and an active voice footer is 72px tall. Keep
-// the shell stable and let its flexible input region absorb that 20px change.
-// A template chip reserves the same additional 38px in both footer modes.
+// Idle and active voice footers share the same 32px control row and footer
+// inset, so recording keeps the shell and input height unchanged across empty,
+// drafted, and attachment states. A template chip reserves an extra 38px.
 function composerLayoutHeightClassNames(
   { singleLineOnMobile, forwardComposer }: ComposerSignals["editor"],
   hasTemplateAttachment: boolean,
@@ -3454,13 +3457,13 @@ function ComposerSubscriptionLinkingSlot({
 }: {
   shape: ButtonProps["shape"];
 }) {
-  const available = useSubscriptionLinkingAvailable();
-  if (!available) {
+  const linking = useConnectProvider("composer_model_slot");
+  if (!linking?.unlinked) {
     return null;
   }
   return (
     <>
-      <SubscriptionLinkingComposerMenu shape={shape} />
+      <SubscriptionLinkingComposerMenu shape={shape} linking={linking} />
       <ComposerModelSlotDivider />
     </>
   );
@@ -3695,7 +3698,13 @@ function ComposerFileInput({ signals }: { signals: ComposerSignals }) {
   );
 }
 
-function ComposerVoiceDraft({ signals }: { signals: ComposerSignals }) {
+function ComposerVoiceDraft({
+  signals,
+  compact,
+}: {
+  signals: ComposerSignals;
+  compact: boolean;
+}) {
   const voicePlayer = useGet(signals.draft.voicePlayer$);
   const voiceClipIds = useGet(signals.draft.voiceClipIds$);
   const clearVoiceClips = useSet(signals.draft.clearVoiceClips$);
@@ -3712,34 +3721,36 @@ function ComposerVoiceDraft({ signals }: { signals: ComposerSignals }) {
       className="grid grid-rows-[1fr] transition-[grid-template-rows,opacity] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] motion-safe:starting:grid-rows-[0fr] motion-safe:starting:opacity-0"
     >
       <div className="min-h-0 overflow-hidden">
-        {/* 16px on top as well as at the start, matching the card corner. */}
-        <div className="flex flex-wrap items-center gap-2 px-(--composer-content-inset,1rem) pt-(--composer-content-inset,1rem)">
-          <div className="relative inline-flex items-center">
+        <AttachmentRow compact={compact}>
+          <AttachmentPill>
             <VoiceMessagePlayer
               key={voiceClipIds.join(",")}
               player={voicePlayer}
-              variant="compact"
+              variant="composer"
             />
-            <IconTooltipButton
-              type="button"
+            <AttachmentRemove
+              on="pill"
               onClick={() => {
                 detach(clearVoiceClips(viewSignal), Reason.DomCallback);
               }}
-              className={ATTACHMENT_REMOVE_BADGE_CLASS}
               aria-label={t(($) => {
                 return $.chat.voice.removeDraft;
               })}
-            >
-              <X size={9} />
-            </IconTooltipButton>
-          </div>
-        </div>
+            />
+          </AttachmentPill>
+        </AttachmentRow>
       </div>
     </div>
   );
 }
 
-function ComposerQuotedMedia({ signals }: { signals: ComposerSignals }) {
+function ComposerQuotedMedia({
+  signals,
+  compact,
+}: {
+  signals: ComposerSignals;
+  compact: boolean;
+}) {
   const quotedMedia = useGet(signals.draft.quotedMedia$);
   const removeQuotedMedia = useSet(signals.draft.removeQuotedMedia$);
   const rootSignal = useGet(rootSignal$);
@@ -3749,10 +3760,7 @@ function ComposerQuotedMedia({ signals }: { signals: ComposerSignals }) {
     return null;
   }
   return (
-    <div
-      data-composer-quoted-media=""
-      className="flex flex-wrap gap-2 px-(--composer-content-inset,1rem) pt-(--composer-content-inset,1rem) empty:hidden"
-    >
+    <AttachmentRow data-composer-quoted-media="" compact={compact}>
       {quotedMedia.map((item) => {
         const thumb = mediaQuoteThumbnailUrl(item);
         const Icon =
@@ -3762,13 +3770,10 @@ function ComposerQuotedMedia({ signals }: { signals: ComposerSignals }) {
               ? Video
               : ImageIcon;
         return (
-          <div
-            key={item.url}
-            className="relative inline-flex items-center motion-safe:transition-[opacity,scale] motion-safe:duration-150 motion-safe:ease-out motion-safe:starting:scale-95 motion-safe:starting:opacity-0"
-          >
-            <span className={FILE_CHIP_CLASSES}>
-              <span className="relative flex size-5 shrink-0 items-center justify-center overflow-hidden rounded bg-muted text-muted-foreground">
-                <Icon className="size-3.5" />
+          <AttachmentPill key={item.url}>
+            <span className="flex min-w-0 items-center gap-1.5 pl-1">
+              <span className="relative flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted text-muted-foreground">
+                <Icon className="size-3.5" aria-hidden />
                 {thumb ? (
                   <img
                     src={thumb}
@@ -3785,32 +3790,35 @@ function ComposerQuotedMedia({ signals }: { signals: ComposerSignals }) {
                 {item.label}
               </span>
             </span>
-            <IconTooltipButton
-              type="button"
+            <AttachmentRemove
+              on="pill"
               onClick={() => {
                 detach(
                   removeQuotedMedia(item.url, rootSignal),
                   Reason.DomCallback,
                 );
               }}
-              className={ATTACHMENT_REMOVE_BADGE_CLASS}
               aria-label={t(
                 ($) => {
                   return $.artifacts.attachments.remove;
                 },
                 { filename: item.label },
               )}
-            >
-              <X size={9} />
-            </IconTooltipButton>
-          </div>
+            />
+          </AttachmentPill>
         );
       })}
-    </div>
+    </AttachmentRow>
   );
 }
 
-function ComposerAttachments({ signals }: { signals: ComposerSignals }) {
+function ComposerAttachments({
+  signals,
+  compact,
+}: {
+  signals: ComposerSignals;
+  compact: boolean;
+}) {
   const attachments = useGet(signals.draft.attachments$);
   const removeAttachment = useSet(signals.draft.removeAttachment$);
   const retryAttachment = useSet(signals.draft.retryAttachment$);
@@ -3821,8 +3829,9 @@ function ComposerAttachments({ signals }: { signals: ComposerSignals }) {
     return null;
   }
   return (
-    <AttachmentChips
+    <ComposerAttachmentRow
       attachments={attachments}
+      compact={compact}
       onRetry={(attachment) => {
         detach(
           retryAttachment(attachment, rootSignal, viewSignal),
@@ -3839,13 +3848,7 @@ function ComposerAttachments({ signals }: { signals: ComposerSignals }) {
 function ComposerComputerDialog({ signals }: { signals: ComposerSignals }) {
   const open = useGet(signals.computer.computerUseDownloadDialogOpen$);
   const setOpen = useSet(signals.computer.setComputerUseDownloadDialogOpen$);
-  return open ? (
-    <ComputerUseDownloadDialog
-      downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL}
-      open={open}
-      onOpenChange={setOpen}
-    />
-  ) : null;
+  return open ? <DeviceSetupDialog open onOpenChange={setOpen} /> : null;
 }
 
 function ComposerIdleControls({
@@ -3911,18 +3914,12 @@ function ComposerIdleControls({
 }
 
 function composerFooterInsetClassName(
-  voiceTray: boolean,
   task: boolean,
   shape: ButtonProps["shape"],
 ): string {
-  if (voiceTray) {
-    // The tray sits 12px from the card on three sides: the card's 24px
-    // radius minus the tray's 12px keeps both corners concentric.
-    return "p-3";
-  }
   if (shape === "round") {
-    // The same rule for a round 32px button: its 16px radius plus an 8px gap
-    // is the card's radius.
+    // Round 32px controls and the 32px voice capsule both have a 16px radius,
+    // which plus an 8px gap stays concentric with the card's 24px radius.
     return "px-2 pb-2 pt-1";
   }
   return task
@@ -3960,24 +3957,17 @@ function ComposerFooter({
         : voiceDraft?.status === "recording"
           ? "recorded"
           : voiceDraft?.status;
-  const activeVoiceDraftStatus: Exclude<
-    ComposerVoiceInputStatus,
-    "idle"
-  > | null = status !== undefined && status !== "idle" ? status : null;
   return (
     <div
       className={cn(
         "flex shrink-0 flex-wrap items-center gap-1 composer-wide:gap-2",
-        composerFooterInsetClassName(
-          activeVoiceDraftStatus !== null,
-          task !== null,
-          shape,
-        ),
+        composerFooterInsetClassName(task !== null, shape),
       )}
     >
       <VoiceDraftFooter
         signals={signals}
         actions={actions}
+        shape={shape}
         status={status}
         recordingAvailable={Boolean(voiceDraft?.recording)}
         recordedDurationMs={
@@ -4077,7 +4067,8 @@ function ComposerCard({
     layout,
   );
   // An in-card composer has a 12px radius, too tight for a round button.
-  const round = useGet(composerRoundControls$) && layout !== "card";
+  const compact = layout === "card";
+  const round = useGet(composerRoundControls$) && !compact;
 
   return (
     <Card
@@ -4087,10 +4078,10 @@ function ComposerCard({
         "z-10",
         "[@media(display-mode:standalone)]:[[data-chat-composer]_&]:scroll-mb-4",
         // In a card the composer is an in-card surface and takes its radius.
-        layout === "card" &&
+        compact &&
           "rounded-surface-compact [&_.ProseMirror_p]:pl-0 [&_[data-feedback-item]]:min-h-0",
         // The Add icon is drawn 10px inside its button, which sits 8px from
-        // the card. The message and its attachments start on the same line.
+        // the card. The message starts on the same line.
         round && "[--composer-content-inset:--spacing(4.5)]",
         dragOver && "outline outline-2 outline-blue-400/60",
       )}
@@ -4148,17 +4139,16 @@ function ComposerCard({
           ref={actions.bind}
           className={cn("flex flex-col", layoutHeightClassNames.shell)}
         >
-          <ComposerVoiceDraft signals={signals} />
-          <ComposerAttachments signals={signals} />
-          <ComposerQuotedMedia signals={signals} />
+          <ComposerVoiceDraft signals={signals} compact={compact} />
+          <ComposerAttachments signals={signals} compact={compact} />
+          <ComposerQuotedMedia signals={signals} compact={compact} />
           <ComposerInputSlot
             signals={signals}
             actions={actions}
             minimumHeightClassName={layoutHeightClassNames.input}
           />
-          {/* Voice trays share 8px/12px outer spacing so their surfaces stay
-              aligned through handoff; the live tray's discard button sits in
-              its own 4px start padding. */}
+          {/* Idle controls and voice trays share the same footer inset and 32px
+              row height so recording never shifts the composer card. */}
           <ComposerFooter
             key={signals.voice.key}
             signals={signals}

@@ -66,21 +66,4 @@ export const grokDeviceAuthContract = c.router({
     responses: { 200: object({ status: literal("cancelled") }), ...errors },
     summary: "Cancel personal Grok sign-in",
   },
-  activate: {
-    method: "POST",
-    path: "/api/me/grok/accounts/:id/activate",
-    headers: authHeadersSchema,
-    pathParams: object({ id: uuid() }),
-    body: object({}),
-    responses: { 204: c.noBody(), ...errors },
-    summary: "Select a personal Grok account",
-  },
-  disconnect: {
-    method: "DELETE",
-    path: "/api/me/grok/accounts/:id",
-    headers: authHeadersSchema,
-    pathParams: object({ id: uuid() }),
-    responses: { 204: c.noBody(), ...errors },
-    summary: "Remove a personal Grok account",
-  },
 });

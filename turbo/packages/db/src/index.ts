@@ -3,11 +3,9 @@ import * as fileSchema from "./schema/file";
 import * as workspaceSchema from "./schema/workspace";
 import * as voiceTranscriptionSchema from "./schema/voice-transcription";
 import * as hostedSiteShareRateLimitSchema from "./schema/hosted-site-share-rate-limit";
-import * as larkOfficialAppTicketSchema from "./schema/lark-official-app-ticket";
 import * as projectSchema from "./schema/project";
 import * as projectEventSchema from "./schema/project-event";
 import * as projectSnapshotSchema from "./schema/project-snapshot";
-import * as halloweenSchema from "./schema/halloween";
 import * as androidPushRegistrationSchema from "./schema/android-push-registration";
 import * as iosPushRegistrationSchema from "./schema/ios-push-registration";
 import * as dataRouterRequestSchema from "./schema/data-router-request";
@@ -118,7 +116,6 @@ import * as chatThreadDraftSchema from "./schema/chat-thread-draft";
 import * as builtInModelKeySchema from "./schema/built-in-model-key";
 import * as workflowSchema from "./schema/workflow";
 import * as workflowAutomationRuntime from "./runtime/workflow-automation";
-import * as workflowScheduleSkipSchema from "./schema/workflow-schedule-skip";
 import * as computerUseHostRuntime from "./runtime/computer-use-host";
 import * as userFeatureSwitchesSchema from "./schema/user-feature-switches";
 import * as userDisabledPaidToolsSchema from "./schema/user-disabled-paid-tools";
@@ -127,7 +124,6 @@ import * as chatThreadSchema from "./runtime/chat-thread";
 import * as chatEventSequenceSchema from "./schema/chat-event-sequence";
 import * as chatEventSchema from "./schema/chat-event";
 import * as chatResponseFeedbackSchema from "./schema/chat-response-feedback";
-import * as chatThreadFollowupSchema from "./schema/chat-thread-followup";
 import * as chatEventSearchSchema from "./schema/chat-event-search";
 import * as chatEventRetentionCursorSchema from "./schema/chat-event-retention-cursor";
 import * as chatEventSnapshotSchema from "./schema/chat-event-snapshot";
@@ -148,7 +144,6 @@ import * as hostedSiteBrowserSessionSchema from "./schema/hosted-site-browser-se
 import * as artifactSchema from "./schema/artifact";
 import * as sharedThreadSchema from "./schema/shared-thread";
 import * as builtInGenerationJobSchema from "./schema/built-in-generation-job";
-import * as openaiImageWebhookReceiptSchema from "./schema/openai-image-webhook-receipt";
 import * as bankingSchema from "./schema/banking";
 import * as linkWalletSchema from "./schema/link-wallet";
 import * as gmailEventSchema from "./schema/gmail-event";
@@ -167,13 +162,11 @@ import * as userTemplateSchema from "./schema/user-template";
 
 export const schema = {
   ...auditEventSchema,
-  ...larkOfficialAppTicketSchema,
   ...projectSchema,
   ...projectEventSchema,
   ...projectSnapshotSchema,
   ...androidPushRegistrationSchema,
   ...iosPushRegistrationSchema,
-  ...halloweenSchema,
   ...mailNotificationSchema,
   ...wechatSchema,
   ...whatsappSchema,
@@ -283,7 +276,6 @@ export const schema = {
   ...builtInModelKeySchema,
   ...workflowSchema,
   ...workflowAutomationRuntime,
-  ...workflowScheduleSkipSchema,
   ...workspaceSchema,
   ...computerUseHostRuntime,
   ...userFeatureSwitchesSchema,
@@ -292,7 +284,6 @@ export const schema = {
   ...chatThreadSchema,
   ...chatEventSchema,
   ...chatResponseFeedbackSchema,
-  ...chatThreadFollowupSchema,
   ...chatEventSequenceSchema,
   ...chatEventSearchSchema,
   ...chatEventRetentionCursorSchema,
@@ -316,7 +307,6 @@ export const schema = {
   ...artifactSchema,
   ...sharedThreadSchema,
   ...builtInGenerationJobSchema,
-  ...openaiImageWebhookReceiptSchema,
   ...bankingSchema,
   ...linkWalletSchema,
   ...gmailEventSchema,

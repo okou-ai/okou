@@ -450,7 +450,10 @@ async function installArtifactFeishuWithClients(
     async remove() {
       installClerkSessionRouter(context, actor, actorsById);
       await accept(
-        client.remove({ headers: { authorization: "Bearer clerk-session" } }),
+        client.removeInstallation({
+          headers: { authorization: "Bearer clerk-session" },
+          params: { installationId },
+        }),
         [200, 404],
       );
     },

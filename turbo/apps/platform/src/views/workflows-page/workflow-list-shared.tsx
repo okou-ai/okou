@@ -1,6 +1,5 @@
 import { workflowAsSkills$ } from "../../signals/external/feature-switch.ts";
 import { prepareWorkflowDetail$ } from "../../signals/workflows-page/workflow-detail-actions.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { closeGmailEnable$ } from "../../signals/workflows-page/gmail-trigger.ts";
 import { GmailEnableCard } from "./gmail-trigger.tsx";
 import type { ReactElement } from "react";
@@ -11,17 +10,8 @@ import type {
   WorkflowOwnerProfile,
   WorkflowSummary,
 } from "@okouai/api-contracts/contracts/workflows";
+import { AlertTriangle, Lock, Plus, Route, User, Globe } from "lucide-react";
 import {
-  AlertTriangle,
-  Download,
-  Lock,
-  Plus,
-  Route,
-  User,
-  Globe,
-} from "lucide-react";
-import {
-  Button,
   buttonVariants,
   Popover,
   PopoverContent,
@@ -45,7 +35,6 @@ import {
 import { i18n } from "../../i18n/index.ts";
 import { createWorkflowChatPrompt } from "../../signals/chat-page/workflow-prompt-action.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
-import { openSkillImportDialog$ } from "../../signals/skill-import/skill-import-dialog.ts";
 import {
   isGoogleCalendarWorkflowAutomation,
   type WorkflowAutomationEntry,
@@ -521,38 +510,12 @@ export function WorkflowRowIcon({
   );
 }
 
-/** Opens the import skills dialog. */
-export function useImportSkills(): () => void {
-  const openSkillImportDialog = useSet(openSkillImportDialog$);
-  const pageSignal = useGet(pageSignal$);
-  return () => {
-    detach(openSkillImportDialog(pageSignal), Reason.DomCallback);
-  };
-}
-
-export function WorkflowsHeaderActions({
-  onImportSkills,
-}: {
-  readonly onImportSkills: () => void;
-}) {
+export function WorkflowsHeaderActions() {
   const asSkills = useGet(workflowAsSkills$);
   const { t } = useTranslation();
 
   return (
     <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">
-      {/* The same frame as the filters beside it, so the page has one filled
-        action. */}
-      <Button
-        type="button"
-        variant="neutral"
-        className="shrink-0 bg-input px-3"
-        onClick={onImportSkills}
-      >
-        <Download size={16} />
-        {t(($) => {
-          return $.workflows.skillImport.action;
-        })}
-      </Button>
       <Link
         pathname={ROUTES.home}
         options={{

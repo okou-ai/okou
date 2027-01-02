@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.8](https://github.com/okou-ai/okou/compare/runner-types-v0.28.7...runner-types-v0.28.8) (2027-01-01)
+
+
+### Refactoring
+
+* **api:** remove subscription ownership from connector metadata ([#62080](https://github.com/okou-ai/okou/issues/62080)) ([b5f5b82](https://github.com/okou-ai/okou/commit/b5f5b82c52730aca93b7d8a9000b4827bb1ac894))
+
 ## [0.28.7](https://github.com/okou-ai/okou/compare/runner-types-v0.28.6...runner-types-v0.28.7) (2026-12-31)
 
 

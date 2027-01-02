@@ -1,9 +1,7 @@
-import type { GrokAccount } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { command, computed, state } from "ccstate";
-import { delay } from "signal-timers";
 import { iso, object } from "zod";
 import { fetchResource } from "../../../lib/resource-fetch.ts";
-import { resetSignal, setLoop } from "../../utils.ts";
+import { setLoop } from "../../utils.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import type { ResetPersonalModelProviderSubscriptionUsageResponse } from "@okouai/api-contracts/contracts/personal-model-providers";
@@ -16,7 +14,6 @@ import {
 import { i18n } from "../../../i18n/index.ts";
 import { monotonicNow, now } from "../../../lib/time.ts";
 import { thirdPartySubscriptions$ } from "../../external/third-party-subscriptions.ts";
-import { changeGrokAccount$ } from "./grok-device-auth.ts";
 
 // ---------------------------------------------------------------------------
 // Account dialogs
@@ -32,11 +29,8 @@ const internalAccountMenuCodexResetDialog$ = state({
   resetCredits: null as number | null,
 });
 
-type PersonalAccount =
-  ModelProviderResponse | (GrokAccount & { readonly type: "grok" });
-
 interface PersonalAccountDisconnectDialogState {
-  readonly account: PersonalAccount;
+  readonly account: ModelProviderResponse;
   readonly fallbackIndex: number;
 }
 
@@ -177,14 +171,12 @@ export const watchCodexResets$ = command(
   },
 );
 
-const resetClock$ = state(0);
-const settingsUsage$ = computed(async (get) => {
-  get(resetClock$);
-  const accounts = await get(personalConfiguredProviders$);
-  const time = now();
-  const globalReset = get(codexResetAt$);
-  let nextReset = Infinity;
-  function project<T extends Usage["fiveHour"]>(
+export function projectSettingsUsage(
+  accounts: readonly ModelProviderResponse[],
+  globalReset: string | null,
+  time: number,
+): SettingsAccount[] {
+  function project<T extends Usage["fiveHour"] | undefined>(
     window: T,
     resetAt: string | null,
   ): T {
@@ -198,8 +190,7 @@ const settingsUsage$ = computed(async (get) => {
     if (!deadline) {
       return window;
     }
-    const reset = Date.parse(deadline);
-    if (reset <= time) {
+    if (Date.parse(deadline) <= time) {
       return {
         ...window,
         usedPercent: 0,
@@ -207,13 +198,10 @@ const settingsUsage$ = computed(async (get) => {
         resetAt: deadline,
       };
     }
-    if (reset < nextReset) {
-      nextReset = reset;
-    }
     return window;
   }
 
-  const providers = accounts.map((account): SettingsAccount => {
+  return accounts.map((account): SettingsAccount => {
     const previous = account.subscriptionUsageBeforeReset;
     const usage = previous ?? account.subscriptionUsage;
     if (!usage || account.needsReconnect) {
@@ -234,72 +222,25 @@ const settingsUsage$ = computed(async (get) => {
       subscriptionUsage: {
         fiveHour: project(usage.fiveHour, resetAt),
         weekly: project(usage.weekly, resetAt),
+        monthly: project(usage.monthly, resetAt),
         modelWindows: usage.modelWindows?.map((window) => {
           return project(window, resetAt);
         }),
       },
     };
   });
-  return { providers, nextReset };
-});
+}
 
 export const settingsProviders$ = computed(async (get) => {
-  return (await get(settingsUsage$)).providers;
+  const { revision } = await get(thirdPartySubscriptions$);
+  const subscriptions = await get(personalConfiguredProviders$);
+  const globalReset = get(codexResetAt$);
+  return { revision, subscriptions, globalReset };
 });
 
-// Sleep until the earliest visible reset. A new report replaces the wait,
-// and leaving Models cancels it. Ticks never invalidate the API response.
-const replaceDeadline$ = resetSignal();
-const MAX_TIMEOUT_MS = 2_147_483_647;
-export const scheduleUsageResets$ = command(
-  ({ get, set }, owner: AbortSignal) => {
-    const signal = set(replaceDeadline$, owner);
-    set(resetClock$, (tick) => {
-      return tick + 1;
-    });
-    let previous: Promise<unknown> | undefined;
-    setLoop(
-      async () => {
-        const snapshot = get(settingsUsage$);
-        // A failed read belongs to the table's loadable. Wait for invalidation.
-        if (snapshot === previous) {
-          return true;
-        }
-        previous = snapshot;
-        const { nextReset } = await snapshot;
-        signal.throwIfAborted();
-        if (!Number.isFinite(nextReset)) {
-          return true;
-        }
-        await delay(Math.min(MAX_TIMEOUT_MS, Math.max(0, nextReset - now())), {
-          signal,
-        });
-        signal.throwIfAborted();
-        previous = undefined;
-        if (now() >= nextReset) {
-          set(resetClock$, (tick) => {
-            return tick + 1;
-          });
-        }
-        return false;
-      },
-      0,
-      signal,
-    );
-  },
-);
-
 export const activatePersonalOAuthCredentialAccount$ = command(
-  async (
-    { set },
-    account: Pick<PersonalAccount, "type" | "id">,
-    signal: AbortSignal,
-  ) => {
-    if (account.type === "grok") {
-      await set(changeGrokAccount$, "activate", account.id, signal);
-    } else {
-      await set(activatePersonalModelProviderAccount$, account.id, signal);
-    }
+  async ({ set }, accountId: string, signal: AbortSignal) => {
+    await set(activatePersonalModelProviderAccount$, accountId, signal);
     signal.throwIfAborted();
     toast.success(
       i18n.t(($) => {
@@ -316,11 +257,7 @@ export const confirmPersonalAccountDisconnect$ = command(
     if (!dialog) {
       return;
     }
-    if (dialog.account.type === "grok") {
-      await set(changeGrokAccount$, "disconnect", dialog.account.id, signal);
-    } else {
-      await set(deletePersonalModelProviderAccount$, dialog.account.id, signal);
-    }
+    await set(deletePersonalModelProviderAccount$, dialog.account.id, signal);
     signal.throwIfAborted();
     if (get(internalPersonalAccountDisconnectDialog$) === dialog) {
       set(setPersonalAccountDisconnectDialog$, null);

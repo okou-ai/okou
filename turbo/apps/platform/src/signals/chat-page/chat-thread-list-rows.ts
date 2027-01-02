@@ -1,5 +1,9 @@
-import type { EventDrivenChatThread } from "@okouai/core/chat-thread-event-replay";
 import type { Project } from "@okouai/api-contracts/validators/projects";
+
+export interface ProjectGroupedThreadRef {
+  readonly id: string;
+  readonly projectId: string | null;
+}
 
 interface ChatThreadListRowBase {
   readonly key: string;
@@ -74,7 +78,7 @@ export function listedThreadIds(
 
 /** The ids of the given chats under the Project each belongs to, in order. */
 export function groupProjectThreadIds(
-  threads: readonly EventDrivenChatThread[],
+  threads: readonly ProjectGroupedThreadRef[],
 ): ReadonlyMap<string, readonly string[]> {
   const groups = new Map<string, string[]>();
   for (const thread of threads) {
@@ -147,7 +151,7 @@ export function buildChatThreadListRows({
   projects: readonly Project[];
   expandedProjectIds: ReadonlySet<string>;
   /** Listed chats inside Projects, already sorted for display. */
-  projectThreads: readonly EventDrivenChatThread[];
+  projectThreads: readonly ProjectGroupedThreadRef[];
   /** Listed chats outside Projects, already sorted for display. */
   threadIds: readonly string[];
   /** A filtered list omits Projects without a matching chat. */
@@ -189,7 +193,7 @@ export function buildChatThreadNavigationList({
 }: {
   projects: readonly Project[];
   rows: readonly ChatThreadListRow[];
-  allProjectThreads: readonly EventDrivenChatThread[];
+  allProjectThreads: readonly ProjectGroupedThreadRef[];
   allThreadIds: readonly string[];
 }): ChatThreadNavigationList {
   const projectThreadIds = groupProjectThreadIds(allProjectThreads);

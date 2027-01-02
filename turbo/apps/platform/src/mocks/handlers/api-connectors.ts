@@ -408,6 +408,7 @@ export const apiConnectorsHandlers = [
         };
       }),
       customConnectors: [],
+      builtinCatalog: connected,
     });
   }),
   mockApi(remoteDevicesContract.hasPersonalComputer, ({ respond }) => {
@@ -439,11 +440,6 @@ export const apiConnectorsHandlers = [
         catalogDigest: `sha256:${"a".repeat(64)}`,
       },
     });
-  }),
-
-  mockApi(connectorCatalogContract.status, ({ respond }) => {
-    const connectors = mockConnectorCatalogStatus();
-    return respond(200, { connectors });
   }),
 
   mockApi(connectorCatalogContract.oneClick, ({ respond }) => {

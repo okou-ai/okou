@@ -305,6 +305,7 @@ type RemoteTarget = {
   type: NodeTool;
   deviceId: string;
   projectId?: string;
+  agentSession?: string;
 };
 
 export const closeWorkspacePanel$ = command(({ set }, signal: AbortSignal) => {
@@ -332,6 +333,7 @@ export const openThreadRemote$ = command(
         tool: target.type === "dashboard" ? undefined : target.type,
         deviceId: target.deviceId,
         projectId: target.projectId,
+        agentSession: target.agentSession,
         threadId,
       }),
     );

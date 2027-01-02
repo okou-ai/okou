@@ -96,7 +96,7 @@ struct MessageMermaidView: View {
       if let image {
         NavigationStack {
           MessageZoomableImage(
-            image: image, zoomStep: zoomStep,
+            image: image, scalesToFit: false, zoomStep: zoomStep,
             accessibilityLabel: String(localized: "Diagram. Pinch to zoom, or double tap.")
           )
           .background(OkouColor.background)

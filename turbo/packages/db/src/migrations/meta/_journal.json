@@ -5468,6 +5468,27 @@
       "when": 1798773491930,
       "tag": "1859_remote_device_sharing_projection",
       "breakpoints": true
+    },
+    {
+      "idx": 1860,
+      "version": "7",
+      "when": 1798810883361,
+      "tag": "1860_drop_retired_tables_and_views",
+      "breakpoints": true
+    },
+    {
+      "idx": 1861,
+      "version": "7",
+      "when": 1798813574426,
+      "tag": "1861_drop_workflow_import_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 1862,
+      "version": "7",
+      "when": 1798814795502,
+      "tag": "1862_personal_grok_model_routes",
+      "breakpoints": true
     }
   ]
 }

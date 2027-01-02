@@ -6,6 +6,7 @@ import ai.okou.android.RenameForm
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isAuthorizationLostFailure
+import ai.okou.android.api.isAuthorizationLostOrNotFound
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.retryUnexecutedWrite
@@ -30,6 +31,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -85,9 +87,6 @@ data class ComputerSetupState(
 
 // A return to the same computer and name starts a new review after any interruption.
 class ComputerDeleteTarget internal constructor(val deviceId: String, val displayName: String)
-
-// Saved rows are presentation only. They cannot enter a session or grant review.
-data class SavedComputer(val id: String, val displayName: String, val osVersion: String)
 
 data class RemoteDeviceDirectoryUiState(
     val savedComputers: List<SavedComputer> = emptyList(),
@@ -214,9 +213,7 @@ class RemoteDeviceDirectoryModel(
     realtimeInvalidations: Flow<RemoteDeviceRealtimeInvalidation> = emptyFlow(),
     private val onDirectoryMutated: () -> Unit = {},
     internal val phone: ThisPhone? = null,
-    private val readDirectory: suspend ((List<SavedComputer>) -> Unit) -> List<RemoteDeviceItem> = {
-        service.listDevices()
-    },
+    private val savedComputers: SavedComputers? = null,
     private val onSessionFailure: (Exception) -> Unit,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(RemoteDeviceDirectoryUiState())
@@ -245,6 +242,25 @@ class RemoteDeviceDirectoryModel(
     // from two overlapping reads.
     private val directoryLock = Mutex()
 
+    private suspend fun readDirectory(): List<RemoteDeviceItem> =
+        try {
+            savedComputers?.read(service, authorized) { rows ->
+                if (authorized()) mutableState.update { it.copy(savedComputers = rows) }
+            } ?: service.listDevices()
+        } catch (error: ApiFailure) {
+            coroutineContext.ensureActive()
+            if (error.isAuthorizationLostOrNotFound() && authorized()) {
+                // Either endpoint can deny a picker read while the catalog is closed.
+                retireEditor(clearMembers = true)
+                releasesRead.cancel()
+                clearPresenceProbes()
+                updateDevices { it.withoutDirectory() }
+                recheckInteractiveSessions()
+                savedComputers?.clear()
+            }
+            throw error
+        }
+
     suspend fun listForMentions(): List<RemoteDeviceItem> = directoryLock.withLock {
         if (!authorized()) throw CancellationException()
         val directory = mutableState.value
@@ -256,7 +272,7 @@ class RemoteDeviceDirectoryModel(
                 return@withLock it
             }
         }
-        readDirectory {}
+        readDirectory()
     }
 
     private val directoryRead =
@@ -266,11 +282,7 @@ class RemoteDeviceDirectoryModel(
             onStart = ::markDirectoryRefreshStarted,
             read = {
                 invalidationVersionAtReadStart = directoryInvalidationVersion
-                directoryLock.withLock {
-                    readDirectory { rows ->
-                        if (authorized()) mutableState.update { it.copy(savedComputers = rows) }
-                    }
-                }
+                directoryLock.withLock { readDirectory() }
             },
             onSuccess = ::onDirectoryLoaded,
             onFailure = { _, denied -> onDirectoryFailed(denied) },
@@ -889,7 +901,9 @@ class RemoteDeviceDirectoryModel(
                 source.writeInFlight = true
                 try {
                     service.setSharing(deviceId, form.audience)
-                    updateConfirmedDevice(deviceId) { it.copy(sharing = form.audience) }
+                    updateDevices { state ->
+                        state.withConfirmedDevice(deviceId) { it.copy(sharing = form.audience) }
+                    }
                 } finally {
                     source.writeInFlight = false
                     reconcileSharingEditor(deviceId)
@@ -949,7 +963,17 @@ class RemoteDeviceDirectoryModel(
                 ) {
                     service.renameDevice(deviceId, form.name)
                 }
-            updateConfirmedDevice(deviceId) { it.copy(displayName = confirmedName) }
+            directoryRead.cancel(keepScheduledRetry = true)
+            savedComputers?.updateTitle(deviceId, confirmedName)
+            updateDevices { state ->
+                val saved =
+                    state.savedComputers.map {
+                        if (it.id == deviceId) it.copy(displayName = confirmedName) else it
+                    }
+                state
+                    .withConfirmedDevice(deviceId) { it.copy(displayName = confirmedName) }
+                    .copy(savedComputers = saved)
+            }
             onDirectoryMutated()
             refreshDirectoryAfterMutation(invalidate = false)
         }
@@ -1015,24 +1039,24 @@ class RemoteDeviceDirectoryModel(
         }
     }
 
-    private fun removeConfirmedDevice(deviceId: String) {
+    private suspend fun removeConfirmedDevice(deviceId: String) {
+        val invalidated = mutableState.value.directoryConfirmedAt == null
+        val replaceRead = canLoad() && directoryRead.running && invalidated
+        directoryRead.cancel(keepScheduledRetry = !foreground || replaceRead)
+        // Keep the pending dialog until removal and the return to the catalog can happen together.
+        savedComputers?.updateTitle(deviceId, null)
         if (editor?.deviceId == deviceId) retireEditor(clearMembers = true)
         val removedHostIds =
             mutableState.value.deviceById(deviceId)?.connections.orEmpty().mapTo(mutableSetOf()) {
                 it.id
             }
-        val invalidated = mutableState.value.directoryConfirmedAt == null
-        val replaceRead = canLoad() && directoryRead.running && invalidated
-        if (!replaceRead) {
-            // A paused visit will refresh on return. Its scheduled read already follows the delete.
-            directoryRead.cancel(keepScheduledRetry = !foreground)
-        }
         removedHostIds.forEach { presenceJobs.remove(it)?.cancel() }
         probedHostsThisVisit -= removedHostIds
         removeCheckedHosts(removedHostIds)
         updateDevices { current ->
             current.copy(
                 devices = current.devices?.filterNot { it.id == deviceId },
+                savedComputers = current.savedComputers.filterNot { it.id == deviceId },
                 directoryConfirmedAt =
                     current.directoryConfirmedAt?.let { snapshotClock.markNow() },
                 presenceByHostId = current.presenceByHostId - removedHostIds,
@@ -1092,10 +1116,7 @@ class RemoteDeviceDirectoryModel(
     }
 
     private fun handleRealtimeInvalidation(invalidation: RemoteDeviceRealtimeInvalidation) {
-        if (invalidation.remoteDevices || (invalidation.resync && open)) {
-            invalidateDirectory()
-            directoryRead.refresh()
-        }
+        if (invalidation.remoteDevices || invalidation.resync) onExternalChange()
         if (invalidation.resync || invalidation.cloudUsage) {
             cloudRead.refresh()
         }
@@ -1209,20 +1230,14 @@ class RemoteDeviceDirectoryModel(
         }
     }
 
-    private fun updateConfirmedDevice(
+    private fun RemoteDeviceDirectoryUiState.withConfirmedDevice(
         deviceId: String,
         transform: (RemoteDeviceItem) -> RemoteDeviceItem,
-    ) {
-        updateDevices { current ->
-            val updated =
-                current.devices?.map { item -> if (item.id == deviceId) transform(item) else item }
-            current.copy(
-                devices = updated,
-                directoryConfirmedAt =
-                    current.directoryConfirmedAt?.let { snapshotClock.markNow() },
-            )
-        }
-    }
+    ) =
+        copy(
+            devices = devices?.map { if (it.id == deviceId) transform(it) else it },
+            directoryConfirmedAt = directoryConfirmedAt?.let { snapshotClock.markNow() },
+        )
 
     private fun List<RemoteDeviceItem>.withSavedPolicyStatus(
         status: RemoteDeviceControlPolicy.Saved,
@@ -1275,40 +1290,36 @@ class RemoteDeviceDirectoryModel(
         }
     }
 
+    private fun RemoteDeviceDirectoryUiState.withoutDirectory() =
+        copy(
+            devices = null,
+            savedComputers = emptyList(),
+            setup = null,
+            directoryConfirmedAt = null,
+            presenceByHostId = emptyMap(),
+            releases = null,
+            updatingDeviceVersions = emptyMap(),
+        )
+
     private fun onDirectoryFailed(denied: Boolean) {
         val failure =
             if (denied) RemoteDeviceReadFailure.Unavailable else RemoteDeviceReadFailure.Transient
         checkedHosts = null
-        if (denied) {
-            directoryInvalidationVersion++
-            retireEditor(clearMembers = true)
-            releasesRead.cancel()
-            clearPresenceProbes()
-        }
+        if (denied) directoryInvalidationVersion++
         val feedbackOrder = nextPaneFeedbackOrder()
         updateDevices { current ->
             current.copy(
                 devices =
-                    if (denied) null
-                    else
-                        current.devices?.withSavedPolicyStatus(
-                            RemoteDeviceControlPolicy.Saved.Unconfirmed,
-                        ),
-                savedComputers = if (denied) emptyList() else current.savedComputers,
-                setup = if (denied) null else current.setup,
-                directoryConfirmedAt = if (denied) null else current.directoryConfirmedAt,
+                    current.devices?.withSavedPolicyStatus(
+                        RemoteDeviceControlPolicy.Saved.Unconfirmed,
+                    ),
                 directoryRefreshing = false,
                 directoryStartedAt = null,
                 directoryFailure = failure,
                 // The open setup panel owns its check error, including retry.
-                directoryFailureRound =
-                    if (current.setup == null || denied) feedbackOrder else null,
-                presenceByHostId = if (denied) emptyMap() else current.presenceByHostId,
-                releases = if (denied) null else current.releases,
-                updatingDeviceVersions = if (denied) emptyMap() else current.updatingDeviceVersions,
+                directoryFailureRound = if (current.setup == null) feedbackOrder else null,
             )
         }
-        if (denied) recheckInteractiveSessions()
     }
 
     private fun applyConfirmedDevices(devices: List<RemoteDeviceItem>, fresh: Boolean) {
@@ -1666,25 +1677,21 @@ class RemoteDeviceDirectoryModel(
         releasesRead.cancel()
         clearPresenceProbes()
         updateDevices { current ->
-            current.copy(
-                devices = null,
-                setup = null,
-                directoryConfirmedAt = null,
-                directoryRefreshing = false,
-                directoryStartedAt = null,
-                directoryFailure = null,
-                directoryFailureRound = null,
-                presenceByHostId = emptyMap(),
-                releases = null,
-                updatingDeviceVersions = emptyMap(),
-                cloudUsage = null,
-                cloudConfirmedAt = null,
-                cloudRefreshing = false,
-                cloudStartedAt = null,
-                cloudFailed = false,
-                cloudFailureRound = null,
-                detailFeedback = emptyList(),
-            )
+            current
+                .withoutDirectory()
+                .copy(
+                    directoryRefreshing = false,
+                    directoryStartedAt = null,
+                    directoryFailure = null,
+                    directoryFailureRound = null,
+                    cloudUsage = null,
+                    cloudConfirmedAt = null,
+                    cloudRefreshing = false,
+                    cloudStartedAt = null,
+                    cloudFailed = false,
+                    cloudFailureRound = null,
+                    detailFeedback = emptyList(),
+                )
         }
         recheckInteractiveSessions()
     }

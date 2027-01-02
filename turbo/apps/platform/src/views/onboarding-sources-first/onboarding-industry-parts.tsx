@@ -29,12 +29,12 @@ export function OnboardingCompliance() {
   const title = useComplianceTitle();
 
   return (
-    <section aria-label={title} className="mt-10">
+    <section aria-label={title} className="mt-4">
       <img
         src={`${ILLUSTRATION_BASE}v3-compliance-fit_480.png`}
         srcSet={`${ILLUSTRATION_BASE}v3-compliance-fit_960.png 2x`}
         alt=""
-        className="mb-4 h-28 w-auto"
+        className="mx-auto mb-6 h-28 w-auto max-w-full object-contain lg:h-60 lg:max-h-[26dvh]"
       />
       <div className="flex items-baseline justify-between gap-3">
         <h2 className="text-sm font-medium text-foreground">{title}</h2>

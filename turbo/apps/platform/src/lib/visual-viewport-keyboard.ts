@@ -106,7 +106,7 @@ function softwareKeyboardOccludesViewport(): boolean {
   );
 }
 
-function isIOSDevice(): boolean {
+export function isIOSDevice(): boolean {
   if (typeof navigator === "undefined") {
     return false;
   }

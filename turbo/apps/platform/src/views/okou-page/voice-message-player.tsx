@@ -17,13 +17,17 @@ const playerStyles = Object.freeze({
     "h-11 w-48 gap-2 rounded-full bg-brand-subtle ps-2 pe-3 hover:bg-state-hover-overlay active:bg-state-pressed-overlay",
   // The chip keeps its fill; its bare play icon carries the feedback.
   compact:
-    "group/player h-9 w-26 gap-1.5 rounded-lg border border-border bg-background ps-1.25 pe-2",
+    "group/player h-8 w-26 gap-1.5 rounded-lg border border-border bg-background ps-1 pe-2",
+  // Inside an `AttachmentPill`, beside its remove button.
+  composer: "group/player h-full w-24 gap-1.5 rounded-full pe-1",
 });
 
 const knobStyles = Object.freeze({
   bubble: "size-7 bg-primary text-primary-foreground",
   compact:
-    "size-6 text-foreground transition-[background-color,scale] duration-150 ease-out group-hover/player:bg-state-hover group-active/player:bg-state-pressed motion-safe:group-active/player:scale-90 motion-reduce:transition-none",
+    "size-5.5 text-foreground transition-[background-color,scale] duration-150 ease-out group-hover/player:bg-state-hover group-active/player:bg-state-pressed motion-safe:group-active/player:scale-90 motion-reduce:transition-none",
+  composer:
+    "size-5.5 text-foreground transition-[background-color,scale] duration-150 ease-out group-hover/player:bg-state-hover group-active/player:bg-state-pressed motion-safe:group-active/player:scale-90 motion-reduce:transition-none",
 });
 
 /** Play and Pause share the knob and swap by scaling through each other. */
@@ -55,7 +59,7 @@ function PlayerKnob({
   failed,
   playing,
 }: {
-  variant: "bubble" | "compact";
+  variant: "bubble" | "compact" | "composer";
   failed: boolean;
   playing: boolean;
 }) {
@@ -98,7 +102,7 @@ export function VoiceMessagePlayer({
   variant = "bubble",
 }: {
   player: VoicePlayer;
-  variant?: "bubble" | "compact";
+  variant?: "bubble" | "compact" | "composer";
 }) {
   const compact = variant !== "bubble";
   const bars = compact ? heights.slice(0, 7) : heights;

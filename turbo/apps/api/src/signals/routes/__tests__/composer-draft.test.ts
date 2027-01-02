@@ -1,4 +1,3 @@
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { randomUUID } from "node:crypto";
 import type { input } from "zod";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
@@ -257,15 +256,17 @@ function syncDraft(
 
 test("realtime composer merges edits from the same rich draft and fences pre-send snapshots", async () => {
   const member = newMember();
-  await updateFeatureSwitchesForUser(context, member, {
-    realtimeDrafts: false,
-  });
-  await accept(
-    saveDraft(member, { draftUserMessage: textDocument("明天🍵开会") }),
-    [204],
-  );
-  await updateFeatureSwitchesForUser(context, member, { realtimeDrafts: true });
-  const first = (await readDraft(member)).body.sync;
+  const initial = (await readDraft(member)).body.sync;
+  const first = (
+    await accept(
+      syncDraft(member, {
+        sync: initial,
+        draftUserMessage: textDocument("明天🍵开会"),
+      }),
+      [200],
+    )
+  ).body.sync;
+  context.mocks.ably.publish.mockClear();
   expect(first).toBeDefined();
   const write = (text: string) => {
     return accept(
@@ -350,18 +351,17 @@ test("realtime composer merges a note from a saved draft across upload layouts a
     note: [artifact],
   };
   const draftAttachments = [attachment];
-  await updateFeatureSwitchesForUser(context, member, {
-    realtimeDrafts: false,
-  });
-  await accept(
-    saveDraft(member, {
-      draftUserMessage: { version: 1, parts: [quote, file] },
-      draftAttachments,
-    }),
-    [204],
-  );
-  await updateFeatureSwitchesForUser(context, member, { realtimeDrafts: true });
-  const { sync } = (await readDraft(member)).body;
+  const initial = (await readDraft(member)).body.sync;
+  const { sync } = (
+    await accept(
+      syncDraft(member, {
+        sync: initial,
+        draftUserMessage: { version: 1, parts: [quote, file] },
+        draftAttachments,
+      }),
+      [200],
+    )
+  ).body;
   const write = (parts: UserMessageInputDocument["parts"]) => {
     return accept(
       syncDraft(member, {

@@ -12,17 +12,22 @@ export const activatePersonalModelProviderAccount$ = command(
   async ({ get, set }, id: string, signal: AbortSignal) => {
     const createClient = get(apiClient$);
     const client = createClient(personalModelProviderAccountsByIdContract);
-    const result = await accept(
-      client.activate({
-        params: { id },
-        body: {},
-        fetchOptions: { signal },
-      }),
-      [200],
+    const params = { id };
+    const selected = await accept(
+      client.select({ params, body: {}, fetchOptions: { signal } }),
+      [204, 404],
     );
     signal.throwIfAborted();
+    // A stale account returns 409. Only the previous API lacks this route.
+    // Remove with the 404 contract after it no longer serves or can roll back.
+    if (selected.status === 404) {
+      await accept(
+        client.activate({ params, body: {}, fetchOptions: { signal } }),
+        [200],
+      );
+      signal.throwIfAborted();
+    }
     set(reloadThirdPartySubscriptions$);
-    return result.body;
   },
 );
 

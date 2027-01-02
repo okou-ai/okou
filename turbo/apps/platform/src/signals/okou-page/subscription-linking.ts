@@ -5,26 +5,69 @@ import { captureSubscriptionLinkingEvent } from "../../lib/posthog.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { thirdPartySubscriptions$ } from "../external/third-party-subscriptions.ts";
 import {
+  personalAccountGroups,
+  personalAccountChanges$,
+  type PersonalAccountGroup,
+} from "./personal-accounts.ts";
+import {
+  antigravitySignInDialog$,
   openAntigravitySignIn$,
-  antigravitySignInEnabled$,
 } from "./settings/antigravity-device-auth.ts";
-import { openClaudeCodeDeviceAuthDialogPersonal$ } from "./settings/claude-code-device-auth.ts";
-import { openCodexDeviceAuthDialogPersonal$ } from "./settings/codex-device-auth.ts";
+import {
+  claudeCodeDeviceAuthDialogStatePersonal$,
+  openClaudeCodeDeviceAuthDialogPersonal$,
+} from "./settings/claude-code-device-auth.ts";
+import {
+  codexDeviceAuthDialogStatePersonal$,
+  openCodexDeviceAuthDialogPersonal$,
+} from "./settings/codex-device-auth.ts";
+import { grokDialog$, openGrokSignIn$ } from "./settings/grok-device-auth.ts";
+import type { PersonalDeviceAuthArgs } from "./settings/personal-device-dialog.ts";
 
 export type SubscriptionLinkingSource =
   "composer_model_slot" | "composer_model_panel" | "account_menu" | "me_page";
 
-export const SUBSCRIPTION_PROVIDERS: readonly PersonalSubscriptionProviderType[] =
-  ["codex-oauth-token", "claude-code-oauth-token"];
+export const PERSONAL_SUBSCRIPTION_PROVIDERS = [
+  "codex-oauth-token",
+  "claude-code-oauth-token",
+  "antigravity",
+  "grok",
+] as const satisfies readonly PersonalSubscriptionProviderType[];
 
-export const PERSONAL_SUBSCRIPTION_PROVIDERS: readonly PersonalSubscriptionProviderType[] =
-  [...SUBSCRIPTION_PROVIDERS, "antigravity"];
-
-export const linkableSubscriptions$ = computed(async (get) => {
-  return (await get(antigravitySignInEnabled$))
-    ? PERSONAL_SUBSCRIPTION_PROVIDERS
-    : SUBSCRIPTION_PROVIDERS;
+const signIn = Object.freeze({
+  "codex-oauth-token": openCodexDeviceAuthDialogPersonal$,
+  "claude-code-oauth-token": openClaudeCodeDeviceAuthDialogPersonal$,
+  antigravity: openAntigravitySignIn$,
+  grok: openGrokSignIn$,
 });
+
+export type SubscriptionLinkingProvider = keyof typeof signIn;
+
+const signInOpen$ = computed((get) => {
+  return (
+    get(codexDeviceAuthDialogStatePersonal$).open ||
+    get(claudeCodeDeviceAuthDialogStatePersonal$).open ||
+    get(antigravitySignInDialog$) !== null ||
+    get(grokDialog$).open
+  );
+});
+
+export const openPersonalSignIn$ = command(
+  async (
+    { get, set },
+    provider: SubscriptionLinkingProvider,
+    args: PersonalDeviceAuthArgs,
+    signal: AbortSignal,
+  ) => {
+    signal.throwIfAborted();
+    // Addition eligibility belongs to the entry that read the account list.
+    // A reconnect already names its account and can supersede a closing session.
+    if (get(signInOpen$)) {
+      return;
+    }
+    await set(signIn[provider], args, signal);
+  },
+);
 
 export const subscriptionLinkingEnabled$ = computed(async (get) => {
   return (await get(featureSwitches$))[
@@ -32,12 +75,44 @@ export const subscriptionLinkingEnabled$ = computed(async (get) => {
   ];
 });
 
-export const subscriptionLinkingUnlinked$ = computed(async (get) => {
-  if (!(await get(subscriptionLinkingEnabled$))) {
+export const subscriptionLinkingAccounts$ = computed(async (get) => {
+  const features = await get(featureSwitches$);
+  if (!features[FeatureSwitchKey.SubscriptionLinkingEntry]) {
     return null;
   }
-  const { subscriptions } = await get(thirdPartySubscriptions$);
-  return subscriptions.length === 0;
+  const accounts = await get(thirdPartySubscriptions$);
+  const groups = personalAccountGroups(accounts, features);
+  const unlinked = accounts.subscriptions.length === 0;
+  const marks = PERSONAL_SUBSCRIPTION_PROVIDERS.filter((provider) => {
+    return groups[provider]?.accounts.length === 0;
+  });
+  return { groups, marks, unlinked };
+});
+
+export type AccountAddition = "hidden" | "busy" | "disabled" | "ready";
+
+export const personalAccountAction$ = computed((get) => {
+  const { cancelling, revision, cancellation } = get(personalAccountChanges$);
+  const open = get(signInOpen$);
+  return (group: PersonalAccountGroup | null): AccountAddition => {
+    if (!group?.canAdd) {
+      return "hidden";
+    }
+    if (open || cancelling.includes(group.provider)) {
+      return "busy";
+    }
+    if (group.revision !== revision) {
+      // Only the list immediately preceding this cancellation is still proof
+      // for other providers. An intervening approval or push invalidates it.
+      if (cancellation?.previous !== group.revision) {
+        return "disabled";
+      }
+      if (cancellation.provider === group.provider) {
+        return "busy";
+      }
+    }
+    return group.accounts.length >= 10 ? "disabled" : "ready";
+  };
 });
 
 export const trackSubscriptionLinkingOpened$ = command(
@@ -46,32 +121,33 @@ export const trackSubscriptionLinkingOpened$ = command(
   },
 );
 
-/** Every entry names the provider itself, so it opens that provider's sign-in. */
-export const connectSubscriptionLinkingProvider$ = command(
+/** Recheck the rendered account decision without waiting on a newer list.
+ * A click must never queue a dialog behind a different sign-in. */
+export const addPersonalAccount$ = command(
   async (
     { get, set },
-    source: SubscriptionLinkingSource,
-    provider: PersonalSubscriptionProviderType,
+    group: PersonalAccountGroup | null,
+    source: SubscriptionLinkingSource | null,
     signal: AbortSignal,
   ) => {
-    if (
-      !(await get(subscriptionLinkingEnabled$)) ||
-      !(await get(linkableSubscriptions$)).includes(provider)
-    ) {
+    if (!group) {
+      return;
+    }
+    const { provider, feature } = group;
+    if (source && !(await get(subscriptionLinkingEnabled$))) {
+      return;
+    }
+    if (feature && !(await get(featureSwitches$))[feature]) {
       return;
     }
     signal.throwIfAborted();
-    captureSubscriptionLinkingEvent("provider_selected", source, provider);
-    const args = { mode: "connect" as const };
-    if (provider === "codex-oauth-token") {
-      await set(openCodexDeviceAuthDialogPersonal$, args, signal);
+    if (get(personalAccountAction$)(group) !== "ready") {
       return;
     }
-    if (provider === "antigravity") {
-      await set(openAntigravitySignIn$, args, signal);
-      return;
+    if (source) {
+      captureSubscriptionLinkingEvent("provider_selected", source, provider);
     }
-    await set(openClaudeCodeDeviceAuthDialogPersonal$, args, signal);
+    await set(openPersonalSignIn$, provider, { mode: "connect" }, signal);
   },
 );
 
@@ -80,16 +156,11 @@ export const chooseModelSubscription$ = command(
   async (
     { set },
     setPickerOpen$: Command<void, [boolean]>,
-    provider: PersonalSubscriptionProviderType,
+    group: PersonalAccountGroup | null,
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
     set(setPickerOpen$, false);
-    await set(
-      connectSubscriptionLinkingProvider$,
-      "composer_model_panel",
-      provider,
-      signal,
-    );
+    await set(addPersonalAccount$, group, "composer_model_panel", signal);
   },
 );

@@ -10,9 +10,6 @@ import android.os.Bundle
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
-import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import androidx.datastore.preferences.core.emptyPreferences
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -99,14 +96,8 @@ class StatusChatsWidgetAuthorizationTest {
         file: File,
         block: suspend (FaultInjectingDataStore, DataStoreWidgetSnapshotStore) -> Unit,
     ) = withStoreScope { scope ->
-        val raw =
-            PreferenceDataStoreFactory.create(
-                corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
-                scope = scope,
-                produceFile = { file },
-            )
-        val faultStore = FaultInjectingDataStore(raw)
-        block(faultStore, DataStoreWidgetSnapshotStore(faultStore))
+        val faultStore = FaultInjectingDataStore(scope, file)
+        block(faultStore, faultStore.snapshots)
     }
 
     private suspend fun persistWithFailedClear(file: File, snapshot: StatusChatsWidgetSnapshot) =

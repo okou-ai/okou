@@ -1,4 +1,3 @@
-import { mockGatedConnectorSync } from "./connector-directory-fixture.ts";
 import { inspectAccounts } from "../../../mocks/handlers/connector-sync-fixtures.ts";
 import { mockNow } from "../../../lib/time.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
@@ -94,72 +93,63 @@ test("connectors-accounts-021 a new account query replaces the empty result with
   ).not.toBeInTheDocument();
 });
 
-test.each(["sync", "gated API"])(
-  "searching after loading another account page resets the list and its cursor with %s",
-  async (mode) => {
-    const local = mode === "sync";
-    const primary = connectorAccountFixture(target, { displayName: "Work" });
-    const second = connectorAccountFixture(target, {
-      displayName: "Archive",
-      createdAt: "2025-01-01T00:00:00Z",
+test("searching after loading another account page resets the list and its cursor", async () => {
+  const primary = connectorAccountFixture(target, { displayName: "Work" });
+  const second = connectorAccountFixture(target, {
+    displayName: "Archive",
+    createdAt: "2025-01-01T00:00:00Z",
+    isDefault: false,
+  });
+  const searches: string[] = [];
+  const others = Array.from({ length: 49 }, (_, i) => {
+    return connectorAccountFixture(target, {
+      displayName: "User " + i,
       isDefault: false,
     });
-    const searches: string[] = [];
-    const others = local
-      ? Array.from({ length: 49 }, (_, i) => {
-          return connectorAccountFixture(target, {
-            displayName: "User " + i,
-            isDefault: false,
-          });
-        })
-      : [];
-    mockSavedConnectorAccounts(context, () => {
-      return [primary, ...others, second];
-    });
-    context.mocks.api(
-      connectorAccountsContract.connections,
-      ({ query, respond }) => {
-        if (query.search) {
-          searches.push(query.search);
-        }
-        return respond(200, {
-          connections: query.search
-            ? []
-            : query.cursor === "more"
-              ? [second]
-              : [primary],
-          defaultConnection: primary,
-          nextCursor: query.cursor || query.search ? null : "more",
-        });
-      },
-    );
-    if (!local) {
-      mockGatedConnectorSync(context);
-    }
-    await setupPage({ context, path: "/connectors" });
-    click(await findButton(manage));
-    const dialog = await screen.findByRole("dialog", { name: manage });
-    const accounts = within(dialog);
-    click(await findFastControl("button", "Load more", dialog));
-    await accounts.findByRole("group", { name: "Archive" });
-    expect(accounts.getByRole("group", { name: "Work" })).toBeInTheDocument();
-    expect(queryButton("Load more", dialog)).toBeNull();
-    const search = accounts.getByLabelText("Find accounts");
-    for (const value of ["M", "Miss", "Missing"]) {
-      fireEvent.change(search, { target: { value } });
-      expect(search).toHaveValue(value);
-    }
-    await accounts.findByText("No accounts found");
-    expect(searches).toStrictEqual(local ? [] : ["Missing"]);
-    expect(accounts.queryByRole("group", { name: "Archive" })).toBeNull();
-    await fill(search, "");
-    await expect(
-      findFastControl("button", "Load more", dialog),
-    ).resolves.toBeEnabled();
-    expect(accounts.getByRole("group", { name: "Work" })).toBeInTheDocument();
-    expect(accounts.queryByRole("group", { name: "Archive" })).toBeNull();
-  },
-);
+  });
+  mockSavedConnectorAccounts(context, () => {
+    return [primary, ...others, second];
+  });
+  context.mocks.api(
+    connectorAccountsContract.connections,
+    ({ query, respond }) => {
+      if (query.search) {
+        searches.push(query.search);
+      }
+      return respond(200, {
+        connections: query.search
+          ? []
+          : query.cursor === "more"
+            ? [second]
+            : [primary],
+        defaultConnection: primary,
+        nextCursor: query.cursor || query.search ? null : "more",
+      });
+    },
+  );
+  await setupPage({ context, path: "/connectors" });
+  click(await findButton(manage));
+  const dialog = await screen.findByRole("dialog", { name: manage });
+  const accounts = within(dialog);
+  click(await findFastControl("button", "Load more", dialog));
+  await accounts.findByRole("group", { name: "Archive" });
+  expect(accounts.getByRole("group", { name: "Work" })).toBeInTheDocument();
+  expect(queryButton("Load more", dialog)).toBeNull();
+  const search = accounts.getByLabelText("Find accounts");
+  for (const value of ["M", "Miss", "Missing"]) {
+    fireEvent.change(search, { target: { value } });
+    expect(search).toHaveValue(value);
+  }
+  await accounts.findByText("No accounts found");
+  expect(searches).toStrictEqual([]);
+  expect(accounts.queryByRole("group", { name: "Archive" })).toBeNull();
+  await fill(search, "");
+  await expect(
+    findFastControl("button", "Load more", dialog),
+  ).resolves.toBeEnabled();
+  expect(accounts.getByRole("group", { name: "Work" })).toBeInTheDocument();
+  expect(accounts.queryByRole("group", { name: "Archive" })).toBeNull();
+});
 
 test("connectors-accounts-026 reopening GitHub account management reflects an external rename", async () => {
   const saved = connectorAccountFixture(target, { displayName: "Work" });

@@ -219,9 +219,15 @@ own confirmed snapshot.
   consecutive refresh failure or immediately on terminal failure. Use `Unable to
   update chats` or, in `Unread`, `Couldn’t refresh unread status. Showing the
   last loaded status.` Clear it on success, filter change or dismissal.
-- **iOS** surfaces sync failures after `300ms` and offers `Retry` and close in
-  floating `Unable to update chats` feedback. Project errors appear directly
-  below For you with retry or dismiss.
+- **iOS** keeps the cached chat list, projects (including an empty snapshot),
+  indicators and conversation visible when a background refresh fails. Automatic
+  read receipts also recover silently. Reserve floating feedback for user actions.
+  Offer Retry in place when the first load fails. Without a project snapshot,
+  show `Couldn’t load projects` and `Retry` below For you or in the picker.
+  Start reads on demand without waiting on a timer. Let Ably maintain the
+  connection. Once both subscriptions are ready, catch up the workspace once
+  per recovery. Resume interrupted reads and queued changes on foregrounding.
+  A failed read waits for another invalidation, recovery or explicit retry.
 
 ## List writes and Undo
 

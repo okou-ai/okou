@@ -2,14 +2,43 @@ import { screen, within } from "@testing-library/react";
 import { getAction } from "./connector-integrations-test-helpers.ts";
 import { claudeCodeDeviceAuthContract as claude } from "@okouai/api-contracts/contracts/claude-code-device-auth";
 import { codexDeviceAuthContract as codex } from "@okouai/api-contracts/contracts/codex-device-auth";
-import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
+import type { PublishedModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
+
+export const grokAccount = Object.freeze({
+  id: "da000062-0000-4000-8000-000000000070",
+  type: "grok",
+  framework: "grok",
+  accountEmail: "tester@example.com",
+  isActive: true,
+  needsReconnect: false,
+  lastRefreshErrorCode: null,
+  createdAt: "2026-11-25T00:00:00Z",
+  updatedAt: "2026-11-25T00:00:00Z",
+});
+
+export function antigravityAccount(
+  overrides: Partial<PublishedModelProviderResponse> = {},
+): PublishedModelProviderResponse {
+  return {
+    id: "da000062-0000-4000-8000-000000000071",
+    type: "antigravity",
+    framework: "claude-code",
+    accountEmail: "pilot@gmail.com",
+    isActive: true,
+    needsReconnect: false,
+    lastRefreshErrorCode: null,
+    createdAt: "2026-11-25T00:00:00Z",
+    updatedAt: "2026-11-25T00:00:00Z",
+    ...overrides,
+  };
+}
 
 export function personalAccount(
   provider: "Claude" | "ChatGPT",
   index = 1,
-  fields: Partial<ModelProviderResponse> = {},
-): ModelProviderResponse {
+  fields: Partial<PublishedModelProviderResponse> = {},
+): PublishedModelProviderResponse {
   const isClaude = provider === "Claude";
   return {
     id: "da000062-0000-4000-8000-" + String(index).padStart(12, "0"),

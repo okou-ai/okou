@@ -5,12 +5,12 @@ import { badRequestMessage } from "../../lib/error";
 
 import {
   modelSettingsSchema,
-  type ModelSettings,
-  type ModelSettingsPatch,
   type ReasoningEffort,
 } from "@okouai/api-contracts/contracts/model-reasoning-effort";
-import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
-import { MODEL_FIRST_SELECTION_PROVIDER_ID } from "@okouai/api-contracts/validators/chat-threads";
+import {
+  codexServiceTierSchema,
+  type CodexServiceTier,
+} from "@okouai/api-contracts/contracts/chat-run-options";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { and, eq, sql } from "drizzle-orm";
 import {
@@ -19,17 +19,14 @@ import {
 } from "./chat-thread-metadata-write-plan";
 import { nowDate } from "../../lib/time";
 
-import { resolveChatReasoningEffort } from "./chat-reasoning-effort.service";
-import { type ModelCatalog, loadModelCatalog$ } from "./model-catalog.service";
+import { resolveChatModelSettings } from "./chat-reasoning-effort.service";
 import {
-  autoSelectionPin,
-  validateCodexServiceTier,
-  type ModelFirstPin,
-  resolveModelSelectionPin$,
+  loadModelRouting$,
+  pinSupportsServiceTier,
+  resolveModelSelectionPin,
 } from "./model-selection.service";
 import { chatThreadOrganizationPredicate } from "./chat-thread-organization.service";
 import { command } from "ccstate";
-import { settle } from "../utils";
 
 interface Principal {
   readonly userId: string;
@@ -74,17 +71,6 @@ type ChatThreadMetadataUpdateResult =
       readonly response: { readonly status: number; readonly body: unknown };
     };
 
-interface CurrentModelState {
-  readonly modelSettings: ModelSettings;
-  readonly codexServiceTier: CodexServiceTier | null;
-}
-
-interface ModelColumns {
-  readonly fastSupported: boolean;
-  readonly selectedModel: string;
-  readonly modelSettingsPatch: ModelSettingsPatch | undefined;
-}
-
 const currentSelection = Object.freeze({
   modelSettings: chatThreads.modelSettings,
   codexServiceTier: chatThreads.codexServiceTier,
@@ -111,107 +97,6 @@ function threadCondition(args: {
   );
 }
 
-type PreparedPin =
-  ModelFirstPin | { readonly status: number; readonly body: unknown } | null;
-
-function resolveModelColumns(
-  catalog: ModelCatalog,
-  args: ModelMetadataUpdateArgs,
-  current: CurrentModelState,
-  preparedPin: PreparedPin,
-):
-  | { readonly kind: "ok"; readonly columns: ModelColumns }
-  | Extract<ChatThreadMetadataUpdateResult, { readonly kind: "response" }> {
-  const pin = args.patch.model === null ? autoSelectionPin() : preparedPin;
-  if (pin === null) {
-    throw new Error("Prepared model selection is missing");
-  }
-  if ("status" in pin) {
-    return { kind: "response", response: pin };
-  }
-  const effort = resolveChatReasoningEffort({
-    catalog,
-    selectedModel: pin.selectedModel,
-    modelProviderType: pin.modelProviderType,
-    modelSettings: modelSettingsSchema.parse(current.modelSettings),
-    requested: args.patch.reasoningEffort,
-  });
-  if ("status" in effort) {
-    return { kind: "response", response: effort };
-  }
-  const codexServiceTier =
-    args.codexServiceTier.kind === "preserve"
-      ? current.codexServiceTier
-      : args.codexServiceTier.value;
-  const tierError = validateCodexServiceTier({
-    catalog,
-    pin,
-    codexServiceTier,
-  });
-  if (tierError) {
-    return { kind: "response", response: tierError };
-  }
-  return {
-    kind: "ok",
-    columns: {
-      fastSupported:
-        validateCodexServiceTier({ catalog, pin, codexServiceTier: "fast" }) ===
-        undefined,
-      selectedModel: pin.selectedModel,
-      modelSettingsPatch: effort.modelSettingsPatch,
-    },
-  };
-}
-
-interface PreparedMetadataModel {
-  readonly catalog: ModelCatalog;
-  readonly pin: PreparedPin;
-}
-
-type PreparedMetadataOutcome =
-  | { readonly ok: true; readonly value: PreparedMetadataModel }
-  | { readonly ok: false; readonly error: unknown };
-
-/** Capture one catalog snapshot and resolve routing before the SQL write. */
-const prepareMetadataModel$ = command(
-  async (
-    { set },
-    args: ModelMetadataUpdateArgs,
-    signal: AbortSignal,
-  ): Promise<PreparedMetadataModel> => {
-    const catalog = await set(loadModelCatalog$, signal);
-    signal.throwIfAborted();
-    if (args.patch.model === null) {
-      return { catalog, pin: null };
-    }
-    const pin = await set(
-      resolveModelSelectionPin$,
-      {
-        purpose: "configure",
-        ...args.principal,
-        catalog,
-        modelSelection: {
-          modelProviderId: MODEL_FIRST_SELECTION_PROVIDER_ID,
-          selectedModel: args.patch.model,
-        },
-      },
-      signal,
-    );
-    return { catalog, pin };
-  },
-);
-
-function metadataPreparationDisposition(prepared: PreparedMetadataOutcome) {
-  if (!prepared.ok) {
-    return { kind: "error" as const, error: prepared.error };
-  }
-  const pin = prepared.value.pin;
-  if (pin !== null && "status" in pin) {
-    return { kind: "response" as const, response: pin };
-  }
-  return { kind: "ready" as const, value: prepared.value };
-}
-
 function clientUpdateResult(
   result: boolean | "conflict",
 ): ChatThreadMetadataUpdateResult {
@@ -228,28 +113,10 @@ const commitMetadata$ = command(
   async (
     { get, set },
     args: ModelMetadataUpdateArgs,
-    prepared: PreparedMetadataOutcome,
     signal: AbortSignal,
   ): Promise<ChatThreadMetadataUpdateResult> => {
     signal.throwIfAborted();
-    const readDb = get(db$);
-    const proposal = metadataPreparationDisposition(prepared);
-    if (proposal.kind !== "ready") {
-      const [owned] = await readDb
-        .select({ id: chatThreads.id })
-        .from(chatThreads)
-        .where(threadCondition(args))
-        .limit(1);
-      signal.throwIfAborted();
-      if (!owned) {
-        return { kind: "not_found" };
-      }
-      if (proposal.kind === "error") {
-        throw proposal.error;
-      }
-      return proposal;
-    }
-    const [current] = await readDb
+    const [current] = await get(db$)
       .select(currentSelection)
       .from(chatThreads)
       .where(threadCondition(args))
@@ -257,6 +124,20 @@ const commitMetadata$ = command(
     signal.throwIfAborted();
     if (!current) {
       return { kind: "not_found" };
+    }
+    const routing = await set(
+      loadModelRouting$,
+      { ...args.principal, model: args.patch.model },
+      signal,
+    );
+    const { catalog } = routing;
+    const pin = resolveModelSelectionPin(
+      routing,
+      args.patch.model,
+      "configure",
+    );
+    if ("status" in pin) {
+      return { kind: "response", response: pin };
     }
     if (
       args.patch.model !== null &&
@@ -276,13 +157,31 @@ const commitMetadata$ = command(
         response: badRequestMessage("Platform task threads use Okou"),
       };
     }
-    const { catalog, pin } = proposal.value;
-    const model = resolveModelColumns(catalog, args, current, pin);
-    if (model.kind === "response") {
-      return model;
+    const columns = resolveChatModelSettings({
+      catalog,
+      pin,
+      codexServiceTier:
+        args.codexServiceTier.kind === "preserve"
+          ? current.codexServiceTier
+          : args.codexServiceTier.value,
+      modelSettings: modelSettingsSchema.parse(current.modelSettings),
+      requested: args.patch.reasoningEffort,
+    });
+    if ("status" in columns) {
+      return { kind: "response", response: columns };
     }
+    // Preserve a concurrent tier change only when the destination supports it.
+    const preservedTierGuard =
+      args.codexServiceTier.kind === "preserve"
+        ? and(
+            ...codexServiceTierSchema.options.map((tier) => {
+              return pinSupportsServiceTier(catalog, pin, tier)
+                ? undefined
+                : sql`${chatThreads.codexServiceTier} IS DISTINCT FROM ${sql.param(tier, chatThreads.codexServiceTier)}`;
+            }),
+          )
+        : undefined;
     const updatedAt = nowDate();
-    const columns = model.columns;
     const result = await set(
       commitClientThreadUpdate$,
       {
@@ -299,15 +198,10 @@ const commitMetadata$ = command(
               }
             : {}),
           ...(args.codexServiceTier.kind === "set"
-            ? { codexServiceTier: args.codexServiceTier.value }
+            ? { codexServiceTier: columns.codexServiceTier }
             : {}),
         },
-        where: sql`${and(
-          threadCondition(args),
-          args.codexServiceTier.kind === "preserve" && !columns.fastSupported
-            ? sql`${chatThreads.codexServiceTier} IS DISTINCT FROM ${sql.param("fast", chatThreads.codexServiceTier)}`
-            : undefined,
-        )}`,
+        where: sql`${and(threadCondition(args), preservedTierGuard)}`,
         events: [
           {
             kind: "model_selection_updated",
@@ -364,13 +258,6 @@ export const updateChatThreadMetadata$ = command(
     if (!("codexServiceTier" in args)) {
       return await set(commitTitleMetadata$, args, signal);
     }
-    // Ownership remains the first returned refusal even if independent model
-    // preparation fails. No preparation error reaches the write statement.
-    const prepared = await settle(
-      set(prepareMetadataModel$, args, signal),
-      signal,
-    );
-    signal.throwIfAborted();
-    return await set(commitMetadata$, args, prepared, signal);
+    return await set(commitMetadata$, args, signal);
   },
 );

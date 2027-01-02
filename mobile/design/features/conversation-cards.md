@@ -260,6 +260,10 @@ Never resend a recorded input.
   mixed results. Compare the sheet with the final answer.
 - Select text in a recap, navigate its header and share one card independently.
 - Check loading and pinned sheet actions with large text in a short window.
-  Dismiss without deciding and restore focus to the same card.
+  On Android, show the same request twice. Open the second summary or its
+  `Details` button. Dismiss without deciding and return keyboard focus to
+  that control. Repeat with touch and with the opening card removed during
+  review. Keep the sheet open through removal and leave the other copy
+  unfocused on close.
 - Compare an unconfirmed decision with a failed browser input follow-up.
   Only the missing message can be retried without another review.

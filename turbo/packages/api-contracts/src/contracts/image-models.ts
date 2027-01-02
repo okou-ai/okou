@@ -69,6 +69,7 @@ const IMAGE_MODEL_REPLACEMENTS: ReadonlyMap<ImageModelId, ImageModelId> =
     ["fal-ai/nano-banana-2", "google/gemini-nano-banana-3"],
     ["google/nano-banana-2-lite", "google/gemini-nano-banana-3"],
     ["google/gemini-nano-banana-2.1", "google/gemini-nano-banana-3"],
+    [QWEN_IMAGE_3, QWEN_IMAGE_35],
   ]);
 
 export function currentImageModelId(
@@ -82,10 +83,6 @@ export function currentImageModelId(
 /** Resolve the rollout only for new work. Stored jobs and usage keep their model. */
 export function isQwenImageModel(model: string | null | undefined) {
   return model === QWEN_IMAGE_3 || model === QWEN_IMAGE_35;
-}
-
-export function qwenImageModel(enabled: boolean) {
-  return enabled ? QWEN_IMAGE_35 : QWEN_IMAGE_3;
 }
 
 /** Qwen has one preference across rollouts. Only executions pin the version. */
@@ -220,7 +217,7 @@ export const IMAGE_MODEL_CONFIGS = {
 export const PUBLIC_IMAGE_MODELS = [
   "fal-ai/flux-2-pro",
   "ideogram/v4",
-  QWEN_IMAGE_3,
+  QWEN_IMAGE_35,
 ] as const satisfies readonly ImageModelId[];
 
 export const PICKER_VENDORS = [
@@ -239,13 +236,9 @@ const REPLACED_PICKER_MODELS: ReadonlySet<ImageModelId> = new Set([
 ]);
 
 /** Options shared by the Web picker and generated native catalogs. */
-export function imageModelPickerOptions(
-  current: ImageModelId | null,
-  qwen35 = false,
-) {
+export function imageModelPickerOptions(current: ImageModelId | null) {
   const models: readonly ImageModelId[] = [
     ...PUBLIC_IMAGE_MODELS,
-    QWEN_IMAGE_35,
     ...EXPANDED_IMAGE_MODELS,
   ];
   const withCurrent =
@@ -255,7 +248,6 @@ export function imageModelPickerOptions(
       .filter((model) => {
         return (
           IMAGE_MODEL_CONFIGS[model].vendor === vendor &&
-          (!isQwenImageModel(model) || model === qwenImageModel(qwen35)) &&
           !REPLACED_PICKER_MODELS.has(model)
         );
       })

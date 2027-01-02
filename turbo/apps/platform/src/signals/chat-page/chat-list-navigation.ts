@@ -50,16 +50,14 @@ export const prepareChatLink$ = command(({ set }, threadId: string) => {
 
 const revealLinkedChatThread$ = command(
   async ({ get, set }, threadId: string, signal: AbortSignal) => {
-    const source = get(currentChatThreadList$);
-    const list = await source;
-    signal.throwIfAborted();
+    const list = get(currentChatThreadList$);
     const [rows, projectThreads] = await Promise.all([
       get(list.rows$),
       get(list.projectThreads$),
     ]);
     signal.throwIfAborted();
     if (
-      get(currentChatThreadList$) !== source ||
+      get(currentChatThreadList$) !== list ||
       get(currentChatThreadId$) !== threadId
     ) {
       return;

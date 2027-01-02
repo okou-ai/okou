@@ -269,6 +269,7 @@ async fn whole_second_overwrite_does_not_require_read_access() -> TestResult {
         }
         fs::set_permissions(&target, fs::Permissions::from_mode(0o200))?;
         let stats = session.transfer_tree(Upload, &source, "~/target").await?;
+        assert_eq!(stats.comparison_batches, 0);
         assert_eq!((stats.files, stats.skipped, stats.bytes), (1, 0, 4097));
         assert_eq!(target.metadata()?.mode() & 0o777, 0o200);
         fs::set_permissions(&target, fs::Permissions::from_mode(0o600))?;

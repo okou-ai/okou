@@ -54,10 +54,7 @@ import {
 } from "./sections/mac-settings.tsx";
 import { ThisMacSection } from "./sections/this-mac-section.tsx";
 import { ComputersSection } from "./sections/computers-section.tsx";
-import {
-  customShortcutsEnabled$,
-  featureSwitches$,
-} from "../../../../signals/external/feature-switch.ts";
+import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import {
@@ -402,7 +399,6 @@ function sectionMetaFor(
 
 // Unavailable sections stay out of navigation and their links open Preference.
 function switchedOffSections(
-  showShortcuts: boolean,
   showDebug: boolean,
   workspaceMode: boolean,
   mac: DesktopComputer | null | undefined,
@@ -412,9 +408,6 @@ function switchedOffSections(
   if (!workspaceMode) {
     hidden.add("skills");
     hidden.add("channels");
-  }
-  if (!showShortcuts) {
-    hidden.add("shortcuts");
   }
   // Older Desktop builds expose only the original native panel shortcuts.
   if (!mac || mac.settings) {
@@ -779,7 +772,6 @@ function useSettingsNavigation() {
     features?.[FeatureSwitchKey.UsageSubscriptionTokens] ?? false;
   const mac = useGet(thisMac$);
   const hiddenSections = switchedOffSections(
-    useGet(customShortcutsEnabled$),
     showDebug,
     useGet(desktopWorkspaceMode$),
     mac,

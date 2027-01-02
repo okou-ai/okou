@@ -2,6 +2,7 @@ package ai.okou.android.connectors
 
 import java.util.Locale
 import kotlin.time.Instant
+import kotlin.time.TimeMark
 
 internal const val CONNECTOR_ACCOUNT_NAME_LIMIT = 255
 const val CONNECTOR_EXTERNAL_CODE_LIMIT = 4096
@@ -196,14 +197,11 @@ class CustomConnectorDeleteTarget internal constructor(val id: String, val displ
 
 data class ConnectorUiState(
     val browse: ConnectorRead<ConnectorBrowse> = ConnectorRead(),
-    val connected: ConnectorRead<Map<ConnectorTarget, ConnectedService>> = ConnectorRead(),
+    val accountDirectory: ConnectorAccountDirectory = ConnectorAccountDirectory(),
     val customConnectors: ConnectorRead<List<CustomConnectorDefinition>> = ConnectorRead(),
     val matches: ConnectorMatches? = null,
-    val target: ConnectorTarget? = null,
     val selectedPreview: ConnectorEntry? = null,
     val detail: ConnectorRead<ConnectorServiceDetail> = ConnectorRead(),
-    val accounts: ConnectorRead<List<ConnectorSavedAccount>> = ConnectorRead(),
-    val cachedAccounts: ConnectorRead<List<ConnectorSavedAccount>>? = null,
     val permissions: ConnectorRead<ConnectorPermissionCatalog> = ConnectorRead(),
     val permissionGrants: ConnectorRead<Map<String, ConnectorPermissionGrant>> = ConnectorRead(),
     val permissionDraft: ConnectorFirewallDraft = ConnectorFirewallDraft(),
@@ -215,6 +213,15 @@ data class ConnectorUiState(
     val createdCustomConnector: CustomConnectorDefinition? = null,
     internal val deleteTarget: CustomConnectorDeleteTarget? = null,
 ) {
+    val target = accountDirectory.target
+
+    val connected: ConnectorRead<Map<ConnectorTarget, ConnectedService>>
+        get() = accountDirectory.connected
+
+    // Actions require confirmation of the current membership by the selected service.
+    val accounts: ConnectorRead<List<ConnectorSavedAccount>>
+        get() = accountDirectory.confirmedAccounts
+
     val slug: String?
         get() = (target as? ConnectorTarget.Builtin)?.slug
 
@@ -265,6 +272,16 @@ data class ConnectorUiState(
                 detail.failure != ConnectorReadFailure.Unavailable &&
                 detail.data?.hasPermissions != false
 
+    // An overview denial applies until the open service has its own result or active read.
+    internal val selectedAccountFailure: ConnectorReadFailure?
+        get() =
+            accounts.failure
+                ?: connected.failure?.takeIf {
+                    it == ConnectorReadFailure.Unavailable &&
+                        accounts.data == null &&
+                        accounts.startedAt == null
+                }
+
     val permissionAccess: ConnectorPermissionAccess
         get() {
             if (
@@ -276,7 +293,7 @@ data class ConnectorUiState(
             val content = selectedAccountContent
             return when {
                 content == null ->
-                    if (accounts.failure == ConnectorReadFailure.Unavailable)
+                    if (selectedAccountFailure == ConnectorReadFailure.Unavailable)
                         ConnectorPermissionAccess.Denied
                     else ConnectorPermissionAccess.Pending
                 content.isEmpty() -> ConnectorPermissionAccess.Unconnected
@@ -303,28 +320,13 @@ data class ConnectorUiState(
     }
 
     val selectedAccountContent: List<ConnectorSavedAccount>?
-        get() {
-            val selected = target ?: return null
-            accounts.data?.let {
-                return it
-            }
-            if (
-                accounts.failure == ConnectorReadFailure.Unavailable ||
-                    connected.failure == ConnectorReadFailure.Unavailable
-            )
-                return null
-            val overview = connected.data
-            overview?.get(selected)?.accounts?.let {
-                return it
-            }
-            val cached = cachedAccounts?.data ?: return null
-            // A confirmed overview takes precedence over an earlier detail snapshot.
-            return if (overview != null) emptyList() else cached
-        }
+        get() = target?.let(::directoryAccounts)
+
+    internal fun directoryAccounts(target: ConnectorTarget): List<ConnectorSavedAccount>? =
+        accountDirectory.accounts(target)
 
     fun accountsFor(target: ConnectorTarget): List<ConnectorSavedAccount> =
-        if (this.target == target) selectedAccountContent.orEmpty()
-        else connected.data?.get(target)?.accounts.orEmpty()
+        directoryAccounts(target).orEmpty()
 
     fun accountsFor(slug: String): List<ConnectorSavedAccount> =
         accountsFor(ConnectorTarget.Builtin(slug))
@@ -347,7 +349,8 @@ internal fun ConnectorUiState.currentAccount(id: String): ConnectorAccountTarget
 
 internal data class ServiceReadSnapshot(
     val detail: ConnectorRead<ConnectorServiceDetail>,
-    val accounts: ConnectorRead<List<ConnectorSavedAccount>>,
+    // Account rows stay in the directory. Recency can restore a preview, never editing rights.
+    val accountsConfirmedAt: TimeMark?,
     val permissions: ConnectorRead<ConnectorPermissionCatalog>,
     val permissionGrants: ConnectorRead<Map<String, ConnectorPermissionGrant>>,
 )

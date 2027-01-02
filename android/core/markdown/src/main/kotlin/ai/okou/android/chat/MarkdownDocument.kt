@@ -741,7 +741,7 @@ fun markdownBlocks(
         .mapNotNull {
             if (it is MarkdownSummary) {
                 return@mapNotNull MarkdownBlock.Paragraph(
-                    MarkdownContent(AnnotatedString(it.label.literal)),
+                    MarkdownContent(renderMarkdownNode(it.label.content)),
                     heading = 0,
                     disclosure = it.disclosure.takeIf { foldSections },
                 )
@@ -943,20 +943,32 @@ private fun Paragraph.standaloneParagraphDestination(requireUrlTerminator: Boole
 private fun Node.isPreviewParagraph(): Boolean {
     if (this !is Paragraph || parent !is Document) return false
     val image = firstChild as? Image
-    val caption = image?.next as? MarkdownText
     if (
         image != null &&
             image.title.imageLayout() == MarkdownImageLayout.List &&
-            caption != null &&
-            caption.next == null &&
-            caption.literal.isNotBlank() &&
             image.imageDescription().isNotBlank()
-    )
-        return true
+    ) {
+        val trailing = generateSequence(image.next) { it.next }.toList()
+        if (
+            trailing.isNotEmpty() &&
+                trailing.none { it.markdownImages().any() } &&
+                trailing.any { it.hasVisibleCaptionContent() }
+        )
+            return true
+    }
     return children().all {
         it is Image || it is SoftLineBreak || (it is MarkdownText && it.literal.isBlank())
     }
 }
+
+private fun Node.hasVisibleCaptionContent(): Boolean =
+    when (this) {
+        is MarkdownText -> literal.isNotBlank()
+        is SoftLineBreak,
+        is HardLineBreak -> false
+        is Code -> literal.isNotBlank()
+        else -> firstChild == null || children().any { it.hasVisibleCaptionContent() }
+    }
 
 private fun Node.children(): Sequence<Node> = generateSequence(firstChild) { it.next }
 
@@ -1233,6 +1245,7 @@ private fun renderMarkdownNode(
                             render = copyTracker == null && imageFallbackDepth == 0,
                         )
                     is SafeHtmlSpanNode -> visitStyled(node, node.kind)
+                    is SummaryCode -> visitInlineCode(node)
                     is MarkdownTimeNode -> {
                         val formatted =
                             node.epochMillis?.let { timeFormatter?.value?.formatMarkdownTime(it) }
@@ -1250,7 +1263,9 @@ private fun renderMarkdownNode(
             }
 
             override fun visit(node: MarkdownText) {
-                if (templateVariables && "{{" in node.literal) {
+                if (node is SummaryText) {
+                    append(node.literal)
+                } else if (templateVariables && "{{" in node.literal) {
                     appendTemplateVariableText(node.literal)
                 } else {
                     appendPlainText(node.literal)
@@ -1317,16 +1332,18 @@ private fun renderMarkdownNode(
 
             override fun visit(node: Emphasis) = visitStyled(node, SafeHtmlKind.Italic)
 
-            override fun visit(node: Code) {
+            override fun visit(node: Code) = visitInlineCode(node)
+
+            private fun visitInlineCode(node: Node) {
                 // Web `.wmde-markdown code`: 85 % monospace; the chip is drawn behind the span.
                 pushStyle(InlineCodeStyle)
                 val start = length
-                append(node.literal)
+                if (node is Code) append(node.literal) else visitChildren(node)
                 pop()
-                if (node.literal.isNotEmpty()) {
+                if (length > start) {
                     addStringAnnotation(ConversationInlineCodeAnnotation, "", start, length)
                 }
-                if (showColors && isExactHexRgbColor(node.literal)) {
+                if (node is Code && showColors && isExactHexRgbColor(node.literal)) {
                     addStringAnnotation(ConversationColorAnnotation, node.literal, start, length)
                 }
             }

@@ -8,7 +8,6 @@ import {
 } from "@okouai/core/auto-run-model";
 import { builtInModelKeys } from "@okouai/db/schema/built-in-model-key";
 import { usagePricing } from "@okouai/db/runtime/usage-pricing";
-import { runModelCatalog } from "@okouai/db/schema/run-model-catalog";
 import { modelRoutes } from "@okouai/db/schema/model-route";
 import { array, unknown as zUnknown } from "zod";
 import { zodDriverValueDecoder } from "../../lib/db-structured-result";
@@ -19,11 +18,8 @@ import {
   contextProjectionSchema,
 } from "./context-rowset";
 import {
-  catalogModelOrderBy,
-  catalogModelProjection,
-  catalogRouteOrderBy,
-  catalogRouteProjection,
-  validateModelCatalog,
+  catalogFromSnapshot,
+  catalogSnapshotFields,
 } from "./model-catalog.service";
 import { usagePricingByKey } from "./built-in-route-pricing";
 
@@ -53,8 +49,6 @@ const pricing = Object.freeze({
 const rawDecoder = zodDriverValueDecoder(zUnknown());
 const keyRowsSchema = array(contextProjectionSchema(keys));
 const pricingRowsSchema = array(contextProjectionSchema(pricing));
-const modelRowsSchema = array(contextProjectionSchema(catalogModelProjection));
-const routeRowsSchema = array(contextProjectionSchema(catalogRouteProjection));
 
 /** Scalar rowsets for the statement that first owns the global model configuration. */
 export function globalModelSnapshotFields() {
@@ -80,27 +74,10 @@ export function globalModelSnapshotFields() {
         ),
       ),
     );
-  const modelRows = builder
-    .select({
-      payload: contextJsonProjection(catalogModelProjection)
-        .mapWith(rawDecoder)
-        .as("payload"),
-    })
-    .from(runModelCatalog)
-    .orderBy(...catalogModelOrderBy());
-  const routeRows = builder
-    .select({
-      payload: contextJsonProjection(catalogRouteProjection)
-        .mapWith(rawDecoder)
-        .as("payload"),
-    })
-    .from(modelRoutes)
-    .orderBy(...catalogRouteOrderBy());
   return {
     keys: contextJsonRows(keyRows).mapWith(rawDecoder),
     pricing: contextJsonRows(prices).mapWith(rawDecoder),
-    models: contextJsonRows(modelRows).mapWith(rawDecoder),
-    routes: contextJsonRows(routeRows).mapWith(rawDecoder),
+    ...catalogSnapshotFields(),
   };
 }
 
@@ -121,11 +98,7 @@ export function createGlobalModelContext(
     );
   });
   const catalog$ = computed(async (get) => {
-    const row = await get(globalRaw$);
-    return validateModelCatalog(
-      modelRowsSchema.parse(row.models),
-      routeRowsSchema.parse(row.routes),
-    );
+    return catalogFromSnapshot(await get(globalRaw$));
   });
   return { managedModelKeys$, modelPricing$, catalog$ };
 }

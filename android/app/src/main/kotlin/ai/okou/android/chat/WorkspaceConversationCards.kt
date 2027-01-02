@@ -72,9 +72,9 @@ internal fun ExternalConversationCard(
 ) {
     when (action) {
         is ExternalConversationActionBlock.Approval -> {
-            val service = LocalConversationActionCards.current?.approvals
-            if (service != null)
-                ApprovalCard(action, service, modifier, links, cardFocusKey, inlineText)
+            val approvals = LocalConversationActionCards.current?.approvals
+            if (approvals != null)
+                ApprovalCard(action, approvals, modifier, links, cardFocusKey, inlineText)
             else ConversationActionWithoutModel(modifier.conversationRequestSize())
         }
         is FinancialAction -> action.Content(messageBlock, modifier)

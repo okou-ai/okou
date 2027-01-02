@@ -22,7 +22,7 @@ import {
   openMacViewer$,
 } from "../../signals/desktop-computer.ts";
 import { ProjectWorkspace } from "../projects/project-git.tsx";
-import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
+import { ConnectDeviceButton } from "./device-setup-dialog.tsx";
 import {
   DashboardSkeleton,
   SessionSurface,
@@ -362,7 +362,9 @@ export function RemoteNodeSidebar({
                     return $.remoteDevices.noConnectionsHelp;
                   })}
                 </p>
-                {!device.sharedWithMe && <AddNodeDialog />}
+                {!device.sharedWithMe && (
+                  <ConnectDeviceButton variant="neutral" />
+                )}
               </>
             )}
           </div>

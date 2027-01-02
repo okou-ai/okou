@@ -296,14 +296,12 @@ import {
 import {
   customConnectorByIdContract as OriginalCustomConnectorByIdContract,
   customConnectorOAuth2Contract as OriginalCustomConnectorOAuth2Contract,
-  customConnectorProposalContract as OriginalCustomConnectorProposalContract,
   customConnectorValuesContract as OriginalCustomConnectorValuesContract,
   customConnectorsContract as OriginalCustomConnectorsContract,
 } from "../contracts/custom-connectors";
 import {
   customConnectorByIdContract,
   customConnectorOAuth2Contract,
-  customConnectorProposalContract,
   customConnectorValuesContract,
   customConnectorsContract,
 } from "./custom-connectors";
@@ -578,8 +576,6 @@ import { presentationTemplatesContract as OriginalPresentationTemplatesContract 
 import { presentationTemplatesContract } from "./presentation-templates";
 import { proactiveSuggestionsContract as OriginalProactiveSuggestionsContract } from "../contracts/proactive-suggestions";
 import { proactiveSuggestionsContract } from "./proactive-suggestions";
-import { projectChatContract as OriginalProjectChatContract } from "../contracts/project-chat";
-import { projectChatContract } from "./project-chat";
 import { projectsContract as OriginalProjectsContract } from "../contracts/projects";
 import { projectsContract } from "./projects";
 import { pushSubscriptionsContract as OriginalPushSubscriptionsContract } from "../contracts/push-subscriptions";
@@ -635,14 +631,6 @@ import { sharedThreadVisibilityContract as OriginalSharedThreadVisibilityContrac
 import { sharedThreadVisibilityContract } from "./shared-thread-visibility";
 import { sharedThreadsContract as OriginalSharedThreadsContract } from "../contracts/shared-threads";
 import { sharedThreadsContract } from "./shared-threads";
-import {
-  skillImportSessionsContract as OriginalSkillImportSessionsContract,
-  skillImportSkillsContract as OriginalSkillImportSkillsContract,
-} from "../contracts/skill-import";
-import {
-  skillImportSessionsContract,
-  skillImportSkillsContract,
-} from "./skill-import";
 import { slackChannelsContract as OriginalSlackChannelsContract } from "../contracts/slack-channels";
 import { slackChannelsContract } from "./slack-channels";
 import { slackCommandsContract as OriginalSlackCommandsContract } from "../contracts/slack-commands";
@@ -657,6 +645,8 @@ import { slackOauthCallbackContract as OriginalSlackOauthCallbackContract } from
 import { slackOauthCallbackContract } from "./slack-oauth-callback";
 import { slackOauthContract as OriginalSlackOauthContract } from "../contracts/slack-oauth";
 import { slackOauthContract } from "./slack-oauth";
+import { syncFrontierContract as OriginalSyncFrontierContract } from "../contracts/sync-frontier";
+import { syncFrontierContract } from "./sync-frontier";
 import { teamsBotContract as OriginalTeamsBotContract } from "../contracts/teams-bot";
 import { teamsBotContract } from "./teams-bot";
 import { teamsBrowserConnectContract as OriginalTeamsBrowserConnectContract } from "../contracts/teams-browser-connect";
@@ -987,7 +977,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [cronTelegramCleanupContract, OriginalCronTelegramCleanupContract],
   [customConnectorByIdContract, OriginalCustomConnectorByIdContract],
   [customConnectorOAuth2Contract, OriginalCustomConnectorOAuth2Contract],
-  [customConnectorProposalContract, OriginalCustomConnectorProposalContract],
   [customConnectorValuesContract, OriginalCustomConnectorValuesContract],
   [customConnectorsContract, OriginalCustomConnectorsContract],
   [dataRouterHistoryContract, OriginalDataRouterHistoryContract],
@@ -1211,7 +1200,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [prefillsContract, OriginalPrefillsContract],
   [presentationTemplatesContract, OriginalPresentationTemplatesContract],
   [proactiveSuggestionsContract, OriginalProactiveSuggestionsContract],
-  [projectChatContract, OriginalProjectChatContract],
   [projectsContract, OriginalProjectsContract],
   [pushSubscriptionsContract, OriginalPushSubscriptionsContract],
   [platformRealtimeTokenContract, OriginalPlatformRealtimeTokenContract],
@@ -1243,8 +1231,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [runnersSteerContract, OriginalRunnersSteerContract],
   [sharedThreadVisibilityContract, OriginalSharedThreadVisibilityContract],
   [sharedThreadsContract, OriginalSharedThreadsContract],
-  [skillImportSessionsContract, OriginalSkillImportSessionsContract],
-  [skillImportSkillsContract, OriginalSkillImportSkillsContract],
   [slackChannelsContract, OriginalSlackChannelsContract],
   [slackCommandsContract, OriginalSlackCommandsContract],
   [slackConnectContract, OriginalSlackConnectContract],
@@ -1252,6 +1238,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [slackInteractiveContract, OriginalSlackInteractiveContract],
   [slackOauthCallbackContract, OriginalSlackOauthCallbackContract],
   [slackOauthContract, OriginalSlackOauthContract],
+  [syncFrontierContract, OriginalSyncFrontierContract],
   [teamsBotContract, OriginalTeamsBotContract],
   [teamsBrowserConnectContract, OriginalTeamsBrowserConnectContract],
   [teamsConnectContract, OriginalTeamsConnectContract],

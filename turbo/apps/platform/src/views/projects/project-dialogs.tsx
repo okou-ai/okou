@@ -43,7 +43,10 @@ import {
   ProjectFolderPicker,
   ProjectLocalFolderSection,
 } from "./project-local-folder-picker.tsx";
-import { eventDrivenChatThreads$ } from "../../signals/chat-page/chat-thread-event-sourcing.ts";
+import {
+  chatThreadsById$,
+  missingThreadField$,
+} from "../../signals/chat-page/chat-thread-event-sourcing.ts";
 import {
   projectDeletionThreads$,
   projectDeletionConfirmation$,
@@ -335,9 +338,8 @@ function ProjectMembershipPicker({
   const projects = useGet(projects$);
   const search = useGet(projectSearch$);
   const setSearch = useSet(setProjectSearch$);
-  const current = useGet(eventDrivenChatThreads$).find((thread) => {
-    return thread.id === dialog.threadId;
-  })?.projectId;
+  const thread = useGet(chatThreadsById$).get(dialog.threadId);
+  const current = useGet(thread ? thread.projectId$ : missingThreadField$);
   const mobile = useGet(mobileChatViewport$);
   const close = useSet(closeProjectDialog$);
   const completeClose = useSet(completeProjectDialogClose$);

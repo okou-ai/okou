@@ -400,9 +400,9 @@ const collectOneSource$ = command(
   },
 );
 
-const firstTaskSchema = onboardingRecommendationSchema
-  .omit({ profile: true })
-  .extend({ outcome: onboardingRecommendationSchema.shape.outcome.unwrap() });
+const firstTaskSchema = onboardingRecommendationSchema.extend({
+  outcome: onboardingRecommendationSchema.shape.outcome.unwrap(),
+});
 const taskFields = firstTaskSchema.shape;
 const cardFields = onboardingCardSchema.shape;
 const RECOMMENDATION_JSON_SCHEMA = toJSONSchema(firstTaskSchema, {
@@ -926,7 +926,6 @@ export function onboardingRecommendationStatus(args: {
             "Completed onboarding recommendation is missing its result",
           );
         }
-        // Older checkpoints can contain a profile and repeat the title as the outcome.
         const { kind, title, outcome, prompt } = checkpoint.data.recommendation;
         return {
           jobId: job.id,

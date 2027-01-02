@@ -108,6 +108,7 @@ import {
   isNull,
   or,
   sql,
+  type SQL,
 } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import {
@@ -151,10 +152,7 @@ import {
 import { loadOrgPlanCapabilities$ } from "./org-plan-entitlement-read.service";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
-import {
-  prepareChatThreadInsert,
-  createdChatThreadFromRow,
-} from "./chat-thread-create.service";
+import { createdChatThreadFromRow } from "./chat-thread-create.service";
 import { calculateNextRun } from "./time-automation";
 import {
   workflowAutomationAccountConnectorSlug,
@@ -279,7 +277,6 @@ export type WorkflowAutomationRunNowResult =
 interface CreateEventAutomationWorkflowContext {
   readonly threadPreparation: WorkflowThreadPreparation;
   readonly workflowId: string;
-  readonly workflowTitle: string;
   readonly automationId?: string;
 }
 
@@ -1410,10 +1407,24 @@ function eventAutomationRowValues(args: {
   };
 }
 
-function workflowThreadCreationCtes(
+function eventThreadPublication(
   db: Db,
-  values: ReturnType<typeof preparedWorkflowThreadValues>,
+  args: InsertEventAutomationArgs | WebhookAutomationCreateArgs,
 ) {
+  const preparation = args.threadPreparation;
+  if (preparation.existingThreadId !== null) {
+    return { threadId: preparation.existingThreadId, writes: [] };
+  }
+  const values = preparedWorkflowThreadValues(
+    {
+      orgId: args.input.orgId,
+      userId: args.input.member.userId,
+      currentTime: args.currentTime,
+    },
+    preparation,
+    randomUUID(),
+  );
+  createdChatThreadFromRow(values);
   const mutation = chatThreadMutation({
     kind: "insert",
     name: "inserted_thread",
@@ -1422,31 +1433,53 @@ function workflowThreadCreationCtes(
     source: sql`FROM accepted_binding WHERE accepted_binding.chat_thread_id = ${values.id}::uuid`,
     events: [{ kind: "created" }],
   });
-  return mutation.clauses.map(({ name, statement }) => {
+  const writes = mutation.clauses.map(({ name, statement }) => {
     return db.$with(name, {}).as(statement);
   });
+  return { threadId: values.id, writes };
 }
 
+// A previously bound chat owns its selection. It can disappear while a
+// connector validates a source or KMS prepares webhook credentials. Only
+// concurrent first creations may converge on a new binding.
+function eventThreadBindingUpdate(
+  preparation: WorkflowThreadPreparation,
+  updatedAt: SQL,
+) {
+  const binding = workflowUserAutomationThreads;
+  return {
+    target: [binding.orgId, binding.userId, binding.workflowId],
+    set: {
+      chatThreadId: sql`coalesce(${binding.chatThreadId}, excluded.chat_thread_id)`,
+      updatedAt,
+    },
+    setWhere: preparation.existingThreadId
+      ? eq(binding.chatThreadId, preparation.existingThreadId)
+      : undefined,
+  };
+}
+
+const eventDestinationChanged = {
+  kind: "conflict",
+  message: "The workflow chat changed. Refresh the workflow and try again.",
+} as const;
+
 type InsertEventAutomationResult =
-  | { readonly kind: "already-created" }
-  | {
-      readonly kind: "ok";
-      readonly summary: WorkflowAutomationSummary;
-    }
+  | Extract<AutomationResult, { kind: "ok" | "conflict" }>
   | {
       readonly kind: "account-changed";
       readonly currentConnectorId: string | null;
     };
 
-function requireCreatedEventAutomation(
+function eventCreationResult(
   result: InsertEventAutomationResult,
-): WorkflowAutomationSummary {
-  if (result.kind !== "ok") {
+): AutomationResult {
+  if (result.kind === "account-changed") {
     throw new Error(
       "Workflow automation account changed without an expected account guard",
     );
   }
-  return result.summary;
+  return result;
 }
 
 /** An account write lost the race with deletion of the referenced account. */
@@ -1469,16 +1502,11 @@ async function insertEventAutomationRowWithThread(
     readonly orgId: string;
     readonly userId: string;
     readonly workflowId: string;
-    readonly workflowTitle: string;
     readonly currentTime: Date;
   },
   eventConnectorId: string | null,
 ) {
-  const values = preparedWorkflowThreadValues(
-    owner,
-    args.threadPreparation,
-    randomUUID(),
-  );
+  const thread = eventThreadPublication(db, args);
   const binding = db.$with("accepted_binding").as(
     db
       .insert(workflowUserAutomationThreads)
@@ -1486,59 +1514,29 @@ async function insertEventAutomationRowWithThread(
         orgId: owner.orgId,
         userId: owner.userId,
         workflowId: owner.workflowId,
-        chatThreadId: values.id,
+        chatThreadId: thread.threadId,
         createdAt: args.currentTime,
         updatedAt: args.currentTime,
       })
-      .onConflictDoUpdate({
-        target: [
-          workflowUserAutomationThreads.orgId,
-          workflowUserAutomationThreads.userId,
-          workflowUserAutomationThreads.workflowId,
-        ],
-        set: {
-          chatThreadId: sql`coalesce(${workflowUserAutomationThreads.chatThreadId}, ${sql.param(values.id, workflowUserAutomationThreads.chatThreadId)})`,
-          updatedAt: args.currentTime,
-        },
-      })
+      .onConflictDoUpdate(
+        eventThreadBindingUpdate(
+          args.threadPreparation,
+          sql`excluded.updated_at`,
+        ),
+      )
       .returning({
         chatThreadId: workflowUserAutomationThreads.chatThreadId,
       }),
   );
-  const threadWrites = workflowThreadCreationCtes(db, values);
-  const automation = db.$with("inserted_event_automation").as(
-    db
-      .insert(workflowAutomations)
-      .values({
-        ...eventAutomationRowValues({
-          automationId: args.automationId,
-          orgId: args.input.orgId,
-          workflowId: args.workflowId,
-          ownerUserId: args.input.member.userId,
-          eventType: args.input.eventType,
-          eventConfig: args.input.eventConfig,
-          eventConnectorId,
-          enabled: args.input.enabled,
-          autonomyBudget: args.input.autonomyBudget,
-          currentTime: args.currentTime,
-        }),
-        workflowId: sql`(SELECT ${sql.param(args.workflowId, workflowAutomations.workflowId)}::uuid
-          FROM accepted_binding
-          CROSS JOIN (SELECT count(*) FROM inserted_thread_event) AS event_completion)`,
-      })
-      .onConflictDoNothing({ target: workflowAutomations.id })
-      .returning({
-        ...observedAutomationColumns(),
-        chatThreadId: sql`(SELECT chat_thread_id FROM accepted_binding)`
-          .mapWith(workflowUserAutomationThreads.chatThreadId)
-          .as("bound_chat_thread_id"),
-      }),
-  );
-  const [row] = await db
-    .with(binding, ...threadWrites, automation)
+  const automation = db
+    .$with("inserted_event_automation", observedAutomationColumns())
+    .as(eventAutomationPublicationSql(args, eventConnectorId));
+  const [result] = await db
+    .with(binding, ...thread.writes, automation)
     .select()
-    .from(automation);
-  return row;
+    .from(binding)
+    .leftJoin(automation, sql`true`);
+  return result;
 }
 
 // Return the committed receipt before propagating cancellation: watch owners
@@ -1556,7 +1554,6 @@ const insertEventAutomation$ = command(
       orgId: args.input.orgId,
       userId: args.input.member.userId,
       workflowId: args.workflowId,
-      workflowTitle: args.workflowTitle,
       currentTime: args.currentTime,
     };
     const connectorSlug = workflowAutomationAccountConnectorSlug(
@@ -1597,19 +1594,28 @@ const insertEventAutomation$ = command(
                 ).calendarId,
               )
             : undefined;
-        const row = await insertEventAutomationRowWithThread(
+        const result = await insertEventAutomationRowWithThread(
           db,
           args,
           owner,
           eventConnectorId,
         );
-        if (!row && args.automationId) {
-          return { kind: "already-created" };
+        if (!result) {
+          return eventDestinationChanged;
         }
-        if (!row || !row.chatThreadId) {
+        const row = result.inserted_event_automation;
+        const threadId = result.accepted_binding.chatThreadId;
+        if (!row && args.automationId) {
+          return {
+            kind: "conflict",
+            message:
+              "This trigger was already submitted. Refresh the chat to check its status.",
+          };
+        }
+        if (!row || !threadId) {
           throw new Error("Failed to create workflow automation");
         }
-        const summary = eventRowToSummary(row, row.chatThreadId);
+        const summary = eventRowToSummary(row, threadId);
         if (!summary) {
           throw new Error("Unsupported created workflow automation event");
         }
@@ -1742,38 +1748,6 @@ function webhookCreationAdmissionPlan(args: WebhookAutomationCreateArgs) {
   return { ...entitlement, workflow };
 }
 
-function webhookThreadPublicationValues(args: WebhookAutomationCreateArgs) {
-  const values = preparedWorkflowThreadValues(
-    {
-      orgId: args.input.orgId,
-      userId: args.input.member.userId,
-      workflowId: args.workflowId,
-      workflowTitle: args.threadPreparation.title,
-      currentTime: args.currentTime,
-    },
-    args.threadPreparation,
-    randomUUID(),
-  );
-  const thread = {
-    ...values,
-    selectedModel: prepareChatThreadInsert({
-      orgId: values.orgId,
-      userId: values.userId,
-      title: values.title,
-      hidden: values.hidden,
-      modelSettings: args.threadPreparation.modelSettings,
-      selectedModel: values.selectedModel,
-      codexServiceTier: values.codexServiceTier,
-      lastMessageAt: values.lastMessageAt,
-      createdAt: values.createdAt,
-      updatedAt: values.updatedAt,
-    }).values.selectedModel,
-  };
-  // The prepared preferences are ordinary inputs. Validate before any write.
-  createdChatThreadFromRow(thread);
-  return thread;
-}
-
 function webhookBindingSource(
   args: WebhookAutomationCreateArgs,
   threadId: string,
@@ -1813,18 +1787,26 @@ function webhookBindingSource(
 }
 
 /** INSERT SELECT with omitted schema defaults is not supported by the builder. */
-function webhookAutomationPublicationSql(args: WebhookAutomationCreateArgs) {
+function eventAutomationPublicationSql(
+  args: InsertEventAutomationArgs | WebhookAutomationCreateArgs,
+  eventConnectorId?: string | null,
+) {
+  const { input } = args;
   const values = eventAutomationRowValues({
     automationId: args.automationId ?? randomUUID(),
-    orgId: args.input.orgId,
+    orgId: input.orgId,
     workflowId: args.workflowId,
-    ownerUserId: args.input.member.userId,
-    eventType: args.input.eventType,
-    eventConfig: webhookReceivedEventConfigSchema.parse(
-      args.input.eventConfig ?? defaultWebhookReceivedEventConfig(),
-    ),
-    enabled: args.input.enabled,
-    autonomyBudget: args.input.autonomyBudget,
+    ownerUserId: input.member.userId,
+    eventType: input.eventType,
+    eventConfig:
+      input.eventType === "webhook-received"
+        ? webhookReceivedEventConfigSchema.parse(
+            input.eventConfig ?? defaultWebhookReceivedEventConfig(),
+          )
+        : input.eventConfig,
+    eventConnectorId,
+    enabled: input.enabled,
+    autonomyBudget: input.autonomyBudget,
     currentTime: args.currentTime,
   });
   const columns = getTableColumns(workflowAutomations);
@@ -1833,7 +1815,7 @@ function webhookAutomationPublicationSql(args: WebhookAutomationCreateArgs) {
       const value = values[key];
       if (value === undefined) {
         throw new Error(
-          "Webhook automation publication contains an undefined value",
+          "Event automation publication contains an undefined value",
         );
       }
       return { column: columns[key], value };
@@ -1847,7 +1829,8 @@ function webhookAutomationPublicationSql(args: WebhookAutomationCreateArgs) {
   });
   return sql`INSERT INTO ${workflowAutomations} (${sql.join(names, sql`, `)})
     SELECT ${sql.join(parameters, sql`, `)} FROM accepted_binding
-    CROSS JOIN (SELECT count(*) FROM inserted_thread_event) AS event_completion
+    ${args.threadPreparation.existingThreadId === null ? sql`CROSS JOIN (SELECT count(*) FROM inserted_thread_event) AS event_completion` : sql.empty()}
+    ${input.eventType === "webhook-received" ? sql.empty() : sql`ON CONFLICT (id) DO NOTHING`}
     RETURNING *, ${workflowAutomations.updatedAt}::text AS observed_updated_at,
       ${workflowAutomations}.xmin::text AS observed_xmin`;
 }
@@ -1888,30 +1871,24 @@ const commitWebhookEventAutomation$ = command(
   ): Promise<AutomationResult> => {
     const db = set(writeDb$);
     const plan = webhookCreationAdmissionPlan(args);
-    const values = webhookThreadPublicationValues(args);
+    const thread = eventThreadPublication(db, args);
     const bindingTable = workflowUserAutomationThreads;
     const binding = db.$with("accepted_binding").as(
       db
         .insert(bindingTable)
-        .select(webhookBindingSource(args, values.id, plan.workflow))
-        .onConflictDoUpdate({
-          target: [
-            bindingTable.orgId,
-            bindingTable.userId,
-            bindingTable.workflowId,
-          ],
-          set: {
-            chatThreadId: sql`coalesce(${bindingTable.chatThreadId}, ${sql.param(values.id, bindingTable.chatThreadId)})`,
-            updatedAt: sql`CASE WHEN ${isNull(bindingTable.chatThreadId)}
-              THEN ${sql.param(args.currentTime, bindingTable.updatedAt)} ELSE ${bindingTable.updatedAt} END`,
-          },
-        })
+        .select(webhookBindingSource(args, thread.threadId, plan.workflow))
+        .onConflictDoUpdate(
+          eventThreadBindingUpdate(
+            args.threadPreparation,
+            sql`CASE WHEN ${isNull(bindingTable.chatThreadId)}
+              THEN excluded.updated_at ELSE ${bindingTable.updatedAt} END`,
+          ),
+        )
         .returning({ chatThreadId: bindingTable.chatThreadId }),
     );
-    const threadWrites = workflowThreadCreationCtes(db, values);
     const automation = db
       .$with("inserted_webhook_automation", observedAutomationColumns())
-      .as(webhookAutomationPublicationSql(args));
+      .as(eventAutomationPublicationSql(args));
     const config = workflowWebhookAutomations;
     const signed = db.$with("inserted_webhook_config").as(
       db
@@ -1960,7 +1937,7 @@ const commitWebhookEventAutomation$ = command(
         plan.missingEntitlementOrg,
         plan.workflow,
         binding,
-        ...threadWrites,
+        ...thread.writes,
         automation,
         signed,
       )
@@ -1987,8 +1964,11 @@ const commitWebhookEventAutomation$ = command(
     if (failure) {
       return failure;
     }
-    const row = result?.inserted_webhook_automation;
-    const threadId = result?.accepted_binding?.chatThreadId;
+    if (!result?.accepted_binding) {
+      return eventDestinationChanged;
+    }
+    const row = result.inserted_webhook_automation;
+    const threadId = result.accepted_binding.chatThreadId;
     if (!row || !threadId) {
       throw new Error("Failed to create workflow automation");
     }
@@ -2521,12 +2501,8 @@ const createConnectorEventAutomationForWorkflow$ = command(
       currentTime: nowDate(),
       expectedEventConnectorId: prepared.expectedEventConnectorId,
     });
-    if (created.kind === "already-created") {
-      return {
-        kind: "conflict",
-        message:
-          "This trigger was already submitted. Refresh the chat to check its status.",
-      };
+    if (created.kind === "conflict") {
+      return created;
     }
     if (created.kind !== "ok") {
       return {
@@ -2690,7 +2666,7 @@ const createGithubWebhookEventAutomationForWorkflow$ = command(
       currentTime: nowDate(),
     });
     signal.throwIfAborted();
-    return { kind: "ok", summary: requireCreatedEventAutomation(created) };
+    return eventCreationResult(created);
   },
 );
 
@@ -2758,7 +2734,7 @@ const createChatRunFinishedEventAutomationForWorkflow$ = command(
       currentTime: nowDate(),
     });
     signal.throwIfAborted();
-    return { kind: "ok", summary: requireCreatedEventAutomation(created) };
+    return eventCreationResult(created);
   },
 );
 
@@ -2823,7 +2799,7 @@ const createEventAutomationForWorkflow$ = command(
       signal,
     );
     const context = {
-      ...workflow,
+      workflowId: workflow.workflowId,
       threadPreparation,
       automationId: input.reviewedTriggerId,
     };

@@ -1,16 +1,25 @@
 import { describe, it, expect } from "vitest";
 import { MODEL_PROVIDER_ENV_PLACEHOLDERS } from "../model-provider-env-placeholders";
+import { modelsV2Contract, v2ModelsResponseSchema } from "../models";
+import { runModelsMainContract } from "../run-models";
 import {
   MODEL_PROVIDER_LABELS,
   availableRunModelSchema,
   getFrameworkForType,
   getModelProviderPresentationLabel,
   isBuiltInModelProviderType,
+  isPersonalSubscriptionProviderType,
   modelProviderCredentialScopeSchema,
   modelProviderResponseSchema,
   modelProviderSubscriptionUsageSchema,
   modelProviderTypeSchema,
+  publishedModelProviderResponseSchema,
+  upsertModelProviderRequestSchema,
 } from "../model-providers";
+import {
+  subscriptionTypeToV2ModelProvider,
+  v2ModelProviderToSubscriptionType,
+} from "../v2-model-helpers";
 
 describe("model-provider contracts", () => {
   it("exposes unique namespaced placeholders with CLI-compatible shapes", () => {
@@ -63,10 +72,68 @@ describe("model-provider contracts", () => {
     expect(getFrameworkForType("openrouter-codex")).toBe("codex");
     expect(getFrameworkForType("built-in")).toBe("codex");
     expect(getFrameworkForType("antigravity")).toBe("claude-code");
+    expect(getFrameworkForType("grok")).toBe("grok");
     expect(getModelProviderPresentationLabel("built-in")).toBe(
       "Built-in model",
     );
     expect(MODEL_PROVIDER_LABELS["codex-oauth-token"]).toBe("ChatGPT (Codex)");
+  });
+
+  it("round-trips personal Grok routes without admitting generic credentials", () => {
+    expect(modelProviderTypeSchema.parse("grok")).toBe("grok");
+    expect(isPersonalSubscriptionProviderType("grok")).toBe(true);
+    expect(isBuiltInModelProviderType("grok")).toBe(false);
+    expect(subscriptionTypeToV2ModelProvider("grok")).toBe("grok");
+    expect(v2ModelProviderToSubscriptionType("grok")).toBe("grok");
+    expect(
+      modelProviderResponseSchema.shape.type.safeParse("grok").success,
+    ).toBe(true);
+    expect(
+      publishedModelProviderResponseSchema.shape.type.safeParse("grok").success,
+    ).toBe(false);
+    expect(
+      upsertModelProviderRequestSchema.safeParse({
+        type: "grok",
+        secret: "generic-key",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("prepares Grok readers without widening the installed model lists", () => {
+    const model = "grok-4.7";
+    const response = {
+      preference: {
+        selectedModel: model,
+        serviceTier: null,
+        selectedImageModel: null,
+      },
+      models: [
+        { id: model, name: "Grok 4.7", shortName: "4.7", provider: "grok" },
+      ],
+    };
+    expect(v2ModelsResponseSchema.parse(response).models).toEqual(
+      response.models,
+    );
+    expect(
+      modelsV2Contract.list.responses[200].safeParse(response).success,
+    ).toBe(false);
+    const candidate = availableRunModelSchema.parse({
+      model,
+      modelLabel: "Grok 4.7",
+      modelProviderId: "11111111-1111-4111-8111-111111111111",
+      memberEffective: {
+        providerType: "grok",
+        runtimeProviderType: "grok",
+        credentialScope: "member",
+        availability: "available",
+        accountSelection: "capture_required",
+      },
+    });
+    expect(
+      runModelsMainContract.list.responses[200].safeParse({
+        models: [candidate],
+      }).success,
+    ).toBe(false);
   });
 
   it("accepts codex-oauth-token in modelProviderTypeSchema", () => {

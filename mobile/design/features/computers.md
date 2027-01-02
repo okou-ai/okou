@@ -23,6 +23,21 @@ session access, breaking ties by name in natural numeric order.
   on return and reflect changes to links, presence and permissions. Check live
   presence only for owned devices while the directory or detail is in use. Show
   last seen for an unreachable device without disturbing others.
+- While refreshing, show authorized saved devices in the same cards and order
+  as the directory, using available names, host types and recent access. Keep
+  the scaled status line and chevron space clear until live data supplies
+  status and actions. Refresh silently. On a temporary failure retain the
+  cards and show one [refresh notice](../shared/state-and-feedback.md#floating-feedback-and-undo),
+  `Couldn’t refresh. Showing the last loaded computers.`
+  Even when the saved list of owned computers is empty and up to date,
+  wait for live sharing data before showing an empty directory. A confirmed
+  response replaces all saved rows, including when empty. Remove saved rows
+  on access loss.
+- On Android, show the linked phone once under `This phone` and keep other
+  phones with the same name in `My computers`. In `All` search, show saved
+  name matches with room for one status line so titles stay in place when
+  status arrives. Wait for the directory before enabling remote actions or
+  showing totals, no matches or an empty shared list.
 - When empty, show `Connect your first computer`,
   `View your desktop, use a terminal or let your agent work on your computer.`
   and a primary `Connect a computer` button.
@@ -234,16 +249,22 @@ of permission.
   trimmed saved name. Show `Enter a name.`, `Name is too long.` or
   `Couldn’t save. Your changes are kept.` inline and retain newer edits. The
   iOS native alert uses `Rename device` and `Device name`.
-- `Delete computer` opens `Delete <name>?` with `This permanently deletes
-  the computer and all its connections.` and destructive `Delete`. The native
+- `Delete computer` opens `Delete <name>?` with
+  `This permanently deletes the computer and all its connections.` and
+  destructive `Delete`. The native
   iOS alert uses `This permanently deletes the device and all its connections.`
   and `Delete device`. Keep errors visible and retryable. On success return
   to the catalog or wide placeholder.
+- On Android, a confirmed rename updates the saved name. Deleting a computer
+  or unlinking this phone removes its saved name on confirmation. Keep other
+  saved names available when reopening while sync is pending or fails. A saved
+  name alone never enables a session or management action.
 
 ## Verification
 
-- Check sorting, presence, search and empty results for owned and shared
-  devices.
+- Compare saved and refreshed cards, including status space and which actions
+  are available. Check sorting, presence, search and empty results for owned
+  and shared devices.
 - Confirm setup detects additional computers without granting access.
 - Check independent cloud and device failures, busy and unlimited capacity, and
   active chat navigation.

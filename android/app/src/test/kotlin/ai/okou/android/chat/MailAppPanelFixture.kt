@@ -157,7 +157,14 @@ internal abstract class MailAppPanelFixture : ActivityComposeFixture() {
             ConversationActionCards.forTesting(changes, overlays) { scope ->
                     ConversationActionCardStores(
                         approvals =
-                            ApprovalService(transport) { error("Opening mail does not authorize") },
+                            ApprovalModel(
+                                ApprovalService(transport) {
+                                    error("Opening mail does not authorize")
+                                },
+                                scope,
+                                ::allowNativeApproval,
+                                { throw AssertionError(it) },
+                            ),
                         mailDrafts =
                             MailDraftModel(
                                 this,

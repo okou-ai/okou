@@ -44,19 +44,6 @@ function usesRegisteredSwitchesOnly(clientType: string | undefined) {
   );
 }
 
-// App 1.5.0, Android 0.235.0 and installed iOS clients gate artifacts on
-// startup membership and Lab refresh. App 1.13.0, Android 0.242.0 and iOS
-// 0.155.0 still do this for computers. Connector readers also include App
-// 1.15.0 and the corresponding Android and iOS builds. Retire each key
-// from both responses once enforced floors exclude its last gated readers.
-function readsDirectorySwitches(clientType: string | undefined) {
-  return (
-    clientType === CLIENT_TYPE_APP ||
-    clientType === CLIENT_TYPE_ANDROID ||
-    clientType === CLIENT_TYPE_IOS
-  );
-}
-
 function featureSwitchResponseBody(params: {
   readonly clientType: string | undefined;
   readonly orgId: string;
@@ -64,20 +51,11 @@ function featureSwitchResponseBody(params: {
   readonly switches: Record<string, boolean>;
 }) {
   const { clientType, orgId, userId, switches } = params;
-  const effectiveSwitches = {
-    ...getAllFeatureStates({
-      orgId,
-      userId,
-      overrides: switches,
-    }),
-    ...(readsDirectorySwitches(clientType)
-      ? {
-          artifactLocalSync: true,
-          remoteDeviceLocalSync: true,
-          connectorLocalSync: true,
-        }
-      : {}),
-  };
+  const effectiveSwitches = getAllFeatureStates({
+    orgId,
+    userId,
+    overrides: switches,
+  });
   if (usesRegisteredSwitchesOnly(clientType)) {
     return { switches, effectiveSwitches };
   }
@@ -85,6 +63,15 @@ function featureSwitchResponseBody(params: {
     switches,
     effectiveSwitches: {
       ...effectiveSwitches,
+      // Installed iOS builds refresh directory access from both responses.
+      // Retire these keys together once both iOS floors exclude gated readers.
+      ...(clientType === CLIENT_TYPE_IOS
+        ? {
+            artifactLocalSync: true,
+            remoteDeviceLocalSync: true,
+            connectorLocalSync: true,
+          }
+        : {}),
       // Retain the installed clients' Lab refresh keys alongside their enabled
       // list until the iOS floors cover the replacements (#55971, #58189).
       remoteDevices: true,
@@ -146,16 +133,36 @@ const enabledFeatureSwitchesResponse$ = command(
       return effective[key];
     });
     const clientType = get(request$).header(CLIENT_TYPE_HEADER);
-    if (readsDirectorySwitches(clientType)) {
+    if (clientType === CLIENT_TYPE_APP) {
+      // Old Web -> new API: open tabs interpret missing membership as disabled.
+      // Remove these entries once the replacement Web build is live and the
+      // enforced Web floor excludes all earlier readers.
+      enabled.push(
+        "challengeTemplates",
+        "customShortcuts",
+        "geminiAntigravity",
+        "imagePreviewMode",
+        "localCodingAgents",
+        "qwenImage35",
+        "realtimeDrafts",
+        "unifiedBuildHome",
+      );
+    }
+    if (clientType === CLIENT_TYPE_CLI) {
+      // Old CLI -> new API: draining sandboxes check enabled membership before
+      // sending approval presentation copy. Remove after the replacement Runner
+      // and CLI roll out and draining sandboxes exit.
+      enabled.push("approvalPresentation");
+    }
+    if (clientType === CLIENT_TYPE_IOS) {
+      // Keep the startup keys in sync with the iOS Lab refresh above.
       enabled.push(
         "artifactLocalSync",
         "remoteDeviceLocalSync",
         "connectorLocalSync",
+        "composerImageCategories",
+        "presentationColorThemes",
       );
-    }
-    if (clientType === CLIENT_TYPE_IOS) {
-      // Keep the startup keys in sync with the iOS Lab refresh above.
-      enabled.push("composerImageCategories", "presentationColorThemes");
     }
     if (!usesRegisteredSwitchesOnly(clientType)) {
       enabled.push("markdownHtmlPreview", "mailBatchSend", "mailBounceStatus");

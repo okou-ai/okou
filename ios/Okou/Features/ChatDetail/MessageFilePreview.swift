@@ -13,6 +13,7 @@ struct MessageFilePreview: View {
   let canRetry: Bool
   let retry: () -> Void
   var downloadAllowed = true
+  var imageViewport: MessageImageViewport?
 
   var body: some View {
     if let error {
@@ -22,10 +23,12 @@ struct MessageFilePreview: View {
             .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true))
         }
       }
+    } else if kind == .image {
+      MessageImagePreview(
+        file: file, thumbnail: thumbnail, downloadAllowed: downloadAllowed,
+        imageViewport: imageViewport)
     } else if let file {
-      if kind == .image {
-        MessageImagePreview(file: file, thumbnail: thumbnail, downloadAllowed: downloadAllowed)
-      } else if kind == .video || kind == .audio {
+      if kind == .video || kind == .audio {
         MessageMediaPlayer(url: file.url, autoplays: kind == .video, retry: retry)
       } else if QLPreviewController.canPreview(file.url as NSURL) {
         MessageFileQuickLook(file: file)
@@ -36,9 +39,7 @@ struct MessageFilePreview: View {
       Image(uiImage: thumbnail).resizable().scaledToFit()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .bottom) {
-          if kind != .image {
-            OkouLoadingRow("Loading result…").fixedSize().padding(OkouSpace.lg)
-          }
+          OkouLoadingRow("Loading result…").fixedSize().padding(OkouSpace.lg)
         }
     } else {
       OkouLoadingRow("Loading result…").fixedSize()

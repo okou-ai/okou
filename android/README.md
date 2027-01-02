@@ -462,41 +462,50 @@ and scans up to 4,096 entries and 128 directories.
 Use `stat` for metadata and `entries` for a paginated directory listing,
 including hidden files and empty folders. Each request checks live access.
 The host checks names across the full provider cursor in batches. A partial
-cursor cannot establish uniqueness and yields an incomplete result. A local
-directory with an unchanged identity and change times can reuse a bounded
-sorted window for 15 seconds. Reads support a single byte range when the
-opened descriptor reports a length. Otherwise a full read streams to EOF
-and a range request returns `416`. Local regular files expose an opaque
-`X-Okou-File-Version` based on the open descriptor. With `fileVersion`,
-use `expectedVersion` for later ranges and saves. Provider streams without
-a local version omit the header and reject version-bound reads. File
-metadata reports read-only access when either the selection or the
-document's write flag disallows editing.
+cursor cannot establish uniqueness and yields an incomplete result. Reads
+support a single byte range when the opened descriptor reports a length.
+Otherwise a full read streams to EOF and a range request returns `416`. Local
+regular files expose an opaque `X-Okou-File-Version` based on `Os.fstat` on
+the open descriptor. With `fileVersion`, use `expectedVersion` for later
+ranges and saves. Provider streams without a local version omit the header
+and reject version-bound reads. File metadata reports read-only access when
+either the selection or the document's write flag disallows editing.
 
-Read and write access allows atomic uploads, creating directories, moving
-entries between writable selections on the same filesystem, renaming and
-deleting. Creation of missing parents, recursive deletion and replacement
-of regular files on rename each require an explicit request. Tree operations
-can stop after partial progress. A failure after a confirmed change
-includes `error.partial: true`. Recursive removal preserves reserved
-upload files and distinguishes a live transfer from a staging conflict.
-Recheck both grants before moves, and
-check each child's permissions during removal. Changes require a writable
-directory descriptor from Android local storage. Other locations display the
-read-only reason. The host has no shell. See the
-[V3 file service](../docs/node-tunnel-protocol.md#svcfs) for feature negotiation.
+Read and write access is enabled whenever the persisted SAF grant includes
+write permission and the selected root advertises `FLAG_DIR_SUPPORTS_CREATE`.
+Writes operate directly through SAF without requesting all-files access or
+pinning POSIX directory descriptors: single-file uploads and large tree files
+stage in app-private cache so cancelled or revoked transfers never truncate
+existing files or leave temporary files in user folders, and commits create
+exact-named SAF documents (guarding against provider ` (1)` collision renames
+and MIME extension drift) or overwrite existing files in place (`wt`, or `rw`
+with `Os.fstat` verification before truncation when `expectedVersion` is set).
+Directory creation (`mkdir`), deletion (`remove`, checking that directories
+are empty before non-recursive `deleteDocument`), same-tree rename/move
+(`rename` with `overwrite=false`), and `POST /v1/fs/tree` uploads all use SAF.
+Android omits `renameOverwrite` from `fsFeatures` and returns `501` for
+`rename(overwrite=true)` and cross-tree moves. Creation of missing parents and
+recursive deletion each require an explicit request; failures after a
+confirmed change report `error.partial: true`. Each request checks the
+persisted grant once at startup, selection changes cancel affected transfers,
+and recursive removal verifies each child's delete flag. The host has no
+shell. See the [V3 file service](../docs/node-tunnel-protocol.md#svcfs) for
+feature negotiation.
 
 On hardware, verify the picker, persisted grants, removal from another
-workspace and renewal after revocation. On a writable local volume, check
-that cancelling a PUT preserves the previous file, and that a completed
-PUT creates or replaces it atomically. Save with the version from a read
-and compare the returned version with the next read. Reuse the old
-`expectedVersion` for a range and another PUT. Both should return `412`
-and preserve the first save. Also check that `If-None-Match: *` never
-replaces an existing file. Change a file during a search.
-The search should finish without a permission error. A new search from
-both home and the mount should reflect the change. Exercise a read-only
-provider and removable storage, including unmounting during a transfer.
+workspace and renewal after revocation. On a writable shared folder, verify
+that cancelling or revoking a PUT preserves the previous file with no temp
+files left behind, and that completed PUTs handle extensionless files
+(`Makefile`), dotfiles (`.gitignore`), and overwrites cleanly. Save with the
+version from a read and compare the returned version with the next read. Reuse
+the old `expectedVersion` for a range and another PUT; both should return
+`412` and preserve the first save. Also check that `If-None-Match: *` never
+replaces an existing file, `remove` refuses non-empty directories unless
+`recursive=true`, and repeat `tree` uploads skip rewriting unchanged files.
+Change a file during a search; the search should finish without a permission
+error and a new search from both home and the mount should reflect the change.
+Exercise a read-only provider and removable storage, including unmounting
+during a transfer.
 
 Before distribution, verify cutoff enforcement at native request
 and stream boundaries, sleep and network transitions, power and data costs
@@ -580,11 +589,11 @@ repeating the full unsharded `check.sh` suite; see
 [Local Sandbox Verification](../docs/android/android-testing.md#local-sandbox-verification).
 
 Run the app's local JVM tests (plus the `:core:api` / `:core:api-artifacts` / `:core:api-browser` / `:core:api-common` / `:core:api-connectors` / `:core:api-mail` / `:core:api-push` / `:core:api-remote-devices` / `:core:api-settings` / `:core:api-workflows` contract bindings,
-`:core:action-cards` card tracking, follow-up receipts and approval sheets, `:core:auth` authentication, `:core:chat` list synchronization, local edits, history replay and run controls, `:core:chat-cache` confirmed storage, `:core:markdown` Markdown/math/Mermaid/syntax/HTML-viewport, `:core:media` image/video/audio/presentation media-cache/viewer/export, `:core:network` HTTP transport/retry/transfer/version, `:core:push` Firebase messaging/notification diagnostics, `:core:realtime` Ably realtime transport/lifecycle, `:core:ui` design-system/UI-foundation, `:core:workspace-cache` authorized snapshots, `:feature:artifacts` artifact catalog, Chat resources directory, previews and PDF, `:feature:authenticated-web` signed-in web policy and rendering, `:feature:browser` browser sessions and input actions, `:feature:chat-list` chat list and projects, `:feature:composer` chat composer, drafts, attachments, mentions, templates and voice input, `:feature:connectors` connectors, `:feature:conversation` conversation history, timeline, markdown rendering, run controls, find, sharing, feedback and built-in options/elicitation cards, `:feature:for-you` suggestion cards, responses and page state, `:feature:mail` mail review/drafts, `:feature:remote-devices` remote-device settings, `:feature:settings` workspace settings/preferences/instructions, `:feature:sign-in` native sign-in and registration, `:feature:updates` self-update discovery/download/views, `:feature:play-updates` store updates, and `:feature:workflows` workflows suites) with the configured Android SDK; no emulator is needed:
+`:core:action-cards` card tracking, follow-up receipts and approval sheets, `:core:auth` authentication, `:core:chat` list synchronization, local edits, history replay and run controls, `:core:chat-cache` confirmed storage, `:core:markdown` Markdown/math/Mermaid/syntax/HTML-viewport, `:core:media` image/video/audio/presentation media-cache/viewer/export, `:core:network` HTTP transport/retry/transfer/version, `:core:push` Firebase messaging/notification diagnostics, `:core:realtime` Ably realtime transport/lifecycle, `:core:ui` design-system/UI-foundation, `:core:workspace-cache` authorized snapshots, `:feature:artifacts` artifact catalog, Chat resources directory, previews and PDF, `:feature:authenticated-web` signed-in web policy and rendering, `:feature:browser` browser sessions and input actions, `:feature:chat-list` chat list and projects, `:feature:composer` chat composer, drafts, attachments, mentions, templates and voice input, `:feature:connectors` connectors, `:feature:conversation` conversation history, timeline, markdown rendering, run controls, find, sharing, feedback and built-in options/elicitation cards, `:feature:for-you` suggestion cards, responses and page state, `:feature:home-screen` shortcut and widget publishing, `:feature:mail` mail review/drafts, `:feature:remote-devices` remote-device settings, `:feature:settings` workspace settings/preferences/instructions, `:feature:account` native sign-in, registration, profile and strict reverification, `:feature:updates` self-update discovery/download/views, `:feature:play-updates` store updates, `:feature:workflows` workflows, and `:feature:workspace-selection` discovery, automatic entry and setup suites) with the configured Android SDK; no emulator is needed:
 
 ```bash
 cd android
-bash scripts/gradle.sh :core:action-cards:testDebugUnitTest :core:api:test :core:api-artifacts:test :core:api-browser:test :core:api-common:test :core:api-connectors:test :core:api-mail:test :core:api-push:test :core:api-remote-devices:test :core:api-settings:test :core:api-workflows:test :core:auth:testDebugUnitTest :core:chat:test :core:chat-cache:testDebugUnitTest :core:markdown:testDebugUnitTest :core:media:testDebugUnitTest :core:network:test :core:push:testDebugUnitTest :core:realtime:testDebugUnitTest :core:ui:testDebugUnitTest :core:workspace-cache:testDebugUnitTest :feature:artifacts:testDebugUnitTest :feature:authenticated-web:testDebugUnitTest :feature:browser:testDebugUnitTest :feature:chat-list:testDebugUnitTest :feature:composer:testDebugUnitTest :feature:connectors:testDebugUnitTest :feature:conversation:testDebugUnitTest :feature:for-you:testDebugUnitTest :feature:mail:testDebugUnitTest :feature:play-updates:testDebugUnitTest :feature:remote-devices:testDebugUnitTest :feature:settings:testDebugUnitTest :feature:sign-in:testDebugUnitTest :feature:updates:testDebugUnitTest :feature:workflows:testDebugUnitTest :app:testDebugUnitTest
+bash scripts/gradle.sh :core:action-cards:testDebugUnitTest :core:api:test :core:api-artifacts:test :core:api-browser:test :core:api-common:test :core:api-connectors:test :core:api-mail:test :core:api-push:test :core:api-remote-devices:test :core:api-settings:test :core:api-workflows:test :core:auth:testDebugUnitTest :core:chat:test :core:chat-cache:testDebugUnitTest :core:markdown:testDebugUnitTest :core:media:testDebugUnitTest :core:network:test :core:push:testDebugUnitTest :core:realtime:testDebugUnitTest :core:ui:testDebugUnitTest :core:workspace-cache:testDebugUnitTest :feature:artifacts:testDebugUnitTest :feature:authenticated-web:testDebugUnitTest :feature:browser:testDebugUnitTest :feature:chat-list:testDebugUnitTest :feature:composer:testDebugUnitTest :feature:connectors:testDebugUnitTest :feature:conversation:testDebugUnitTest :feature:for-you:testDebugUnitTest :feature:home-screen:testDebugUnitTest :feature:mail:testDebugUnitTest :feature:play-updates:testDebugUnitTest :feature:remote-devices:testDebugUnitTest :feature:settings:testDebugUnitTest :feature:account:testDebugUnitTest :feature:updates:testDebugUnitTest :feature:workflows:testDebugUnitTest :feature:workspace-selection:testDebugUnitTest :app:testDebugUnitTest
 ```
 
 The chat suites exercise real disk reopening, the generated canonical HTTP/codec
@@ -817,11 +826,11 @@ Non-transitive `R` classes (`android.nonTransitiveRClass=true`) apply across all
 - Notification tray resources (status-bar icon, accent color, and localized notification channel
   strings) live in `core/push/src/main/res/` under namespace `ai.okou.android.core.push`.
 - Feature-specific resources stay in the owning module's `src/main/res/` (`:app` or the owning
-  `:feature:*` module such as `:feature:artifacts`, `:feature:authenticated-web`, `:feature:browser`, `:feature:chat-list`, `:feature:composer`, `:feature:connectors`, `:feature:conversation`, `:feature:for-you`, `:feature:mail`, `:feature:remote-devices`, `:feature:settings`, `:feature:sign-in`, `:feature:updates`, and
+  `:feature:*` module such as `:feature:artifacts`, `:feature:authenticated-web`, `:feature:browser`, `:feature:chat-list`, `:feature:composer`, `:feature:connectors`, `:feature:conversation`, `:feature:for-you`, `:feature:mail`, `:feature:remote-devices`, `:feature:settings`, `:feature:account`, `:feature:updates`, and
   `:feature:workflows`), with zero duplicate
   resource names across modules.
 - Every translatable string in `:core:action-cards`, `:core:markdown`, `:core:media`, `:core:push`, `:core:ui`, `:feature:artifacts`,
-  `:feature:authenticated-web`, `:feature:browser`, `:feature:chat-list`, `:feature:composer`, `:feature:connectors`, `:feature:conversation`, `:feature:for-you`, `:feature:mail`, `:feature:remote-devices`, `:feature:settings`, `:feature:sign-in`, `:feature:updates`, `:feature:workflows`, `:app`, and future `:feature:*`
+  `:feature:authenticated-web`, `:feature:browser`, `:feature:chat-list`, `:feature:composer`, `:feature:connectors`, `:feature:conversation`, `:feature:for-you`, `:feature:mail`, `:feature:remote-devices`, `:feature:settings`, `:feature:account`, `:feature:updates`, `:feature:workflows`, `:app`, and future `:feature:*`
   modules
   must be provided across all 12 supported app locales (`values`, `values-b+zh+Hans`, `values-b+zh+Hant`,
   `values-de`, `values-es`, `values-fr`, `values-hi`, `values-in`, `values-it`, `values-ja`,
@@ -954,9 +963,11 @@ covering `:feature:artifacts:testDebugUnitTest`, `:feature:authenticated-web:tes
 `:feature:browser:testDebugUnitTest`, `:feature:chat-list:testDebugUnitTest`,
 `:feature:composer:testDebugUnitTest`, `:feature:connectors:testDebugUnitTest`,
 `:feature:conversation:testDebugUnitTest`, `:feature:for-you:testDebugUnitTest`,
-`:feature:mail:testDebugUnitTest`, `:feature:play-updates:testDebugUnitTest`,
+`:feature:home-screen:testDebugUnitTest`, `:feature:mail:testDebugUnitTest`,
+`:feature:play-updates:testDebugUnitTest`,
 `:feature:remote-devices:testDebugUnitTest`, `:feature:settings:testDebugUnitTest`,
-`:feature:sign-in:testDebugUnitTest`, `:feature:updates:testDebugUnitTest` and `:feature:workflows:testDebugUnitTest`, along with each
+`:feature:account:testDebugUnitTest`, `:feature:updates:testDebugUnitTest`, `:feature:workflows:testDebugUnitTest` and
+`:feature:workspace-selection:testDebugUnitTest`, along with each
 shard's feature test-count checks. Both `module-tests` and `feature-tests` pass
 `-Pokou.moduleUnitTestForks=2` (capped by Gradle's four-worker pool) on CI and run `--rerun-tests`
 on `push` to `refs/heads/main` so main always executes uncached flake verification while still
@@ -978,7 +989,7 @@ for case budgets, leaf `*Test.kt` isolation rules, and class boundaries.
 
 After running the full JVM suites, check the JVM class size limit from
 `android/` with
-`python3 scripts/check-jvm-test-counts.py core/action-cards/build/test-results/testDebugUnitTest core/api-artifacts/build/test-results/test core/api-browser/build/test-results/test core/api-common/build/test-results/test core/api-connectors/build/test-results/test core/api-mail/build/test-results/test core/api-push/build/test-results/test core/api-remote-devices/build/test-results/test core/api-settings/build/test-results/test core/api-workflows/build/test-results/test core/api/build/test-results/test core/auth/build/test-results/testDebugUnitTest core/chat/build/test-results/test core/chat-cache/build/test-results/testDebugUnitTest core/markdown/build/test-results/testDebugUnitTest core/media/build/test-results/testDebugUnitTest core/network/build/test-results/test core/push/build/test-results/testDebugUnitTest core/realtime/build/test-results/testDebugUnitTest core/ui/build/test-results/testDebugUnitTest core/workspace-cache/build/test-results/testDebugUnitTest feature/artifacts/build/test-results/testDebugUnitTest feature/authenticated-web/build/test-results/testDebugUnitTest feature/browser/build/test-results/testDebugUnitTest feature/chat-list/build/test-results/testDebugUnitTest feature/composer/build/test-results/testDebugUnitTest feature/connectors/build/test-results/testDebugUnitTest feature/conversation/build/test-results/testDebugUnitTest feature/for-you/build/test-results/testDebugUnitTest feature/mail/build/test-results/testDebugUnitTest feature/play-updates/build/test-results/testDebugUnitTest feature/remote-devices/build/test-results/testDebugUnitTest feature/settings/build/test-results/testDebugUnitTest feature/sign-in/build/test-results/testDebugUnitTest feature/updates/build/test-results/testDebugUnitTest feature/workflows/build/test-results/testDebugUnitTest app/build/test-results/testDebugUnitTest`.
+`python3 scripts/check-jvm-test-counts.py core/action-cards/build/test-results/testDebugUnitTest core/api-artifacts/build/test-results/test core/api-browser/build/test-results/test core/api-common/build/test-results/test core/api-connectors/build/test-results/test core/api-mail/build/test-results/test core/api-push/build/test-results/test core/api-remote-devices/build/test-results/test core/api-settings/build/test-results/test core/api-workflows/build/test-results/test core/api/build/test-results/test core/auth/build/test-results/testDebugUnitTest core/chat/build/test-results/test core/chat-cache/build/test-results/testDebugUnitTest core/markdown/build/test-results/testDebugUnitTest core/media/build/test-results/testDebugUnitTest core/network/build/test-results/test core/push/build/test-results/testDebugUnitTest core/realtime/build/test-results/testDebugUnitTest core/ui/build/test-results/testDebugUnitTest core/workspace-cache/build/test-results/testDebugUnitTest feature/artifacts/build/test-results/testDebugUnitTest feature/authenticated-web/build/test-results/testDebugUnitTest feature/browser/build/test-results/testDebugUnitTest feature/chat-list/build/test-results/testDebugUnitTest feature/composer/build/test-results/testDebugUnitTest feature/connectors/build/test-results/testDebugUnitTest feature/conversation/build/test-results/testDebugUnitTest feature/for-you/build/test-results/testDebugUnitTest feature/home-screen/build/test-results/testDebugUnitTest feature/mail/build/test-results/testDebugUnitTest feature/play-updates/build/test-results/testDebugUnitTest feature/remote-devices/build/test-results/testDebugUnitTest feature/settings/build/test-results/testDebugUnitTest feature/account/build/test-results/testDebugUnitTest feature/updates/build/test-results/testDebugUnitTest feature/workflows/build/test-results/testDebugUnitTest feature/workspace-selection/build/test-results/testDebugUnitTest app/build/test-results/testDebugUnitTest`.
 
 ### Release Smoke Tests
 
@@ -1118,6 +1129,9 @@ and any UI hierarchy and emulator diagnostics captured during the run.
   The list projection reconciles local edits, acknowledged writes and outgoing
   sends with replayed rows. The timeline derives chat origin and workflow IDs
   from confirmed events in server order before grouping events by run for display.
+- `:feature:artifacts` restores, validates, refreshes and saves one directory
+  for the library, chat resources and search. The app supplies the workspace
+  lease's snapshot, owns the observer lifetime and notifies those consumers.
 - `:feature:authenticated-web` owns the [signed-in web surface](../docs/android/android-development.md#authenticated-in-app-webview).
   Run `:feature:authenticated-web:testDebugUnitTest` for policy and rendering.
   Activity, workspace authorization and routing tests run in `:app:testDebugUnitTest`.
@@ -1125,23 +1139,46 @@ and any UI hierarchy and emulator diagnostics captured during the run.
   Its canonical service uses the workspace's authorized API and signed transfer
   clients. The app caches previews after upload and refreshes lists after the
   server accepts a message.
+- `:feature:connectors` restores and refreshes built-in accounts and permissions
+  through the workspace's bound snapshot. The entry model starts the directory
+  once. Conversation authorization shares the service and its confirmed data.
 - `:feature:conversation` renders the timeline, confirms displayed read boundaries
   and searches messages with the workspace API client. It supplies
   highlights in the readable excerpt and the original range for navigation.
   `:app` combines those hits with results from other features.
-  Conversation also owns chat approval reads, decisions and receipts for each
-  mounted action. The app supplies the workspace transport and identity check,
-  routes mail and connector reviews, and applies distribution policy.
+  Conversation shares approval reads, duration selections, decisions and receipts
+  across cards for the same action and source chat in a workspace. Submitted
+  decisions and their readbacks survive removal of the initiating card. The app
+  supplies the workspace scope, transport and identity check, routes mail and
+  connector reviews, and applies distribution policy.
 - `:feature:chat-list` owns chat and project list requests and reconciles read
   receipts with unread indicators. The workspace supplies its API and signed transfer
   clients. History shares the list's read writer and the `:core:chat` archive download
   path.
+- `:feature:home-screen` owns `HomeScreenSync`, which ranks confirmed chats for
+  dynamic shortcuts and the Status & Chats widget and orders publication after
+  privacy clears. The feature serializes widget reads, publication, push updates
+  and clears, with separate recovery for storage and launcher failures.
+  `:app` binds confirmed chat snapshots and draft markers to one application-scoped
+  coordinator. It owns the single no-backup snapshot store binding, shortcut
+  intents, widget providers and RemoteViews.
 - `:core:ui` defines the shared native theme, `OkouTheme`, and the frame layout
   used by Markdown and conversation cards.
 - `:core:action-cards` tracks mounted cards and exclusive work per key, reconciles
   follow-up receipts and renders shared action cards and approval sheets. Features
   supply the actions and decide which work to cancel when the last card leaves.
 - `:feature:settings` holds member preference state in `MemberPreferencesModel`.
+- `:feature:remote-devices` shares one computer directory reader between the
+  mention picker and the catalog. It restores saved titles and commits complete
+  personal checkpoints through the workspace lease. Only the live response
+  supplies connections, presence, access grants and shared computers.
+- `:feature:workspace-selection` schedules membership and invitation reads for
+  initial entry and the active chooser. It chooses the picker or a workspace to
+  activate and handles automatic creation, slug conflicts and pending setup for
+  one sign-in.
+  It also handles manual workspace switches, invitation acceptance and workspace
+  creation. Both the picker and toolbar keep confirmed changes if activation fails.
+  The app arbitrates external launches and performs activation through `:core:auth`.
 - `:checks` enforces test source policies. The embedded Kotlin compiler stays on
   this module's test classpath.
 - `scripts/` covers SDK setup, verification, shared-token sync and CI selection.

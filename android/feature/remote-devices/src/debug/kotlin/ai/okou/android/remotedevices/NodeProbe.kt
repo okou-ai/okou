@@ -1,17 +1,56 @@
 package ai.okou.android.remotedevices
 
+import android.content.ContentResolver
 import android.content.Context
+import android.net.Uri
+import android.os.CancellationSignal
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 
 /** Only debug builds can request the isolated, empty loopback host. */
 object NodeProbe {
     private external fun start(callback: Any): Long
+
+    /** Exercise SAF tree publication against a test DocumentsProvider. */
+    fun publishTree(
+        context: Context,
+        resolver: ContentResolver,
+        uri: Uri,
+        entries: String,
+        data: ByteArray,
+        commit: String,
+        beforeCommit: () -> Unit,
+    ): Int {
+        val tree = DocumentTree(resolver, uri, CancellationSignal())
+        PhoneTreeTarget(
+                tree,
+                emptyList(),
+                { context.cacheDir },
+                {},
+                { _, block -> block() },
+                { it() },
+                {},
+            )
+            .use { target ->
+                target.prepare(Json.parseToJsonElement(entries).jsonArray)
+                target.write(data)
+                beforeCommit()
+                return try {
+                    target.publish(Json.parseToJsonElement(commit).jsonObject)
+                    200
+                } catch (failure: FileOperationFailure) {
+                    failure.status
+                }
+            }
+    }
 
     suspend fun roundTrip(context: Context): String =
         withContext(Dispatchers.IO) {

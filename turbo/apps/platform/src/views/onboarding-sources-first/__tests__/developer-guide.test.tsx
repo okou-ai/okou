@@ -358,6 +358,11 @@ test("opening a computer finishes setup with that computer beside the chat", asy
     expect(screen.getByRole("radio", { name: /Studio Mac/ })).toBeChecked();
   });
   await screen.findByRole("heading", { name: "Studio Mac is ready" });
+  // Opening it yourself ends here: role, task, who and computer.
+  for (const bar of screen.getAllByRole("progressbar")) {
+    expect(bar).toHaveAttribute("aria-valuenow", "4");
+    expect(bar).toHaveAttribute("aria-valuemax", "4");
+  }
   await expect(
     findAction("button", "Add another computer"),
   ).resolves.toBeInTheDocument();
@@ -462,7 +467,7 @@ test("a connected app goes straight to a prompt", async () => {
   click(await findAction("tab", "Cursor"));
   await screen.findByText(/mcpServers/);
   click(await findAction("button", "Continue"));
-  click(await screen.findByText("Slack"));
+  click(await screen.findByLabelText("Connect Slack"));
   await screen.findByRole("dialog", { name: "Connect Slack to Okou?" });
   click(await findAction("button", "Close"));
   await waitFor(() => {
@@ -484,7 +489,7 @@ test("an app opens its prompt once authorization completes", async () => {
   await start(
     "/onboarding/experience?flow=developer&devGoal=apps&devTool=claude&devStage=apps",
   );
-  click(await screen.findByText("GitHub"));
+  click(await screen.findByLabelText("Connect GitHub"));
   await screen.findByRole("dialog", { name: "Connect GitHub to Okou?" });
   click(await findAction("button", "Connect GitHub"));
   await waitFor(() => {

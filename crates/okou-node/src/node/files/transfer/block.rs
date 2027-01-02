@@ -6,14 +6,15 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 
 use crate::node::files::{self, Error};
 
-pub(super) const MAX_BYTES: u64 = 8 * 1024 * 1024;
+pub const MAX_BYTES: u64 = 8 * 1024 * 1024;
 
-pub(super) fn packed(size: u64) -> bool {
+pub fn packed(size: u64) -> bool {
     (4096..=MAX_BYTES).contains(&size)
 }
 
 // Grow a transfer-scoped scratch buffer without copying stale bytes or doubling
 // past `cap_limit` when consecutive blocks creep closer to the protocol ceiling.
+#[cfg(not(target_os = "android"))]
 pub(super) fn ensure_scratch_len(buf: &mut Vec<u8>, len: usize) {
     ensure_scratch_len_capped(buf, len, MAX_BYTES as usize);
 }
@@ -61,6 +62,33 @@ pub(super) fn compress_to_scratch(
     Ok((written < data.len()).then_some(written))
 }
 
+#[cfg(not(target_os = "android"))]
+pub(super) fn compress_with_prefix(
+    compressor: &mut zstd::bulk::Compressor<'_>,
+    data: &[u8],
+    prefix_len: usize,
+    dst: &mut Vec<u8>,
+) -> io::Result<Option<usize>> {
+    let bound = prefix_len + zstd::compress_bound(data.len());
+    let cap_limit = prefix_len + zstd::compress_bound(super::delta::MAX_PACKED_REUSE_RAW);
+    dst.clear();
+    if dst.capacity() < bound {
+        let cap = dst.capacity().saturating_mul(2).min(cap_limit).max(bound);
+        *dst = Vec::new();
+        dst.reserve_exact(cap);
+    }
+    dst.resize(prefix_len, 0);
+    let mut cursor = io::Cursor::new(&mut *dst);
+    cursor.set_position(prefix_len as u64);
+    let written = compressor.compress_to_buffer(data, &mut cursor)?;
+    if written < data.len() {
+        Ok(Some(written))
+    } else {
+        dst.clear();
+        Ok(None)
+    }
+}
+
 pub(super) fn compress_into(
     compressor: &mut zstd::bulk::Compressor<'_>,
     data: &[u8],
@@ -76,8 +104,9 @@ pub(super) fn compress_into(
 }
 
 #[derive(Default)]
-pub(super) struct Decoder {
+pub struct Decoder {
     wire: Vec<u8>,
+    decoded: Vec<u8>,
     decompressor: Option<zstd::bulk::Decompressor<'static>>,
 }
 
@@ -96,30 +125,68 @@ impl Decoder {
         Ok(())
     }
 
-    pub(super) fn wire_slice(&self, wire_len: usize) -> Option<&[u8]> {
+    pub fn wire_slice(&self, wire_len: usize) -> Option<&[u8]> {
         self.wire.get(..wire_len)
     }
 
-    pub(super) fn decompress_wire(
+    pub(super) fn decompress_wire_into(
         &mut self,
         wire_len: usize,
         raw_len: usize,
-    ) -> io::Result<Vec<u8>> {
+        dst: &mut [u8],
+    ) -> io::Result<usize> {
         let Some(wire) = self.wire.get(..wire_len) else {
             return Err(io::Error::other("Wire transfer block buffer unavailable"));
+        };
+        let Some(out) = dst.get_mut(..raw_len) else {
+            return Err(io::Error::other(
+                "Decoded transfer block buffer unavailable",
+            ));
         };
         let decompressor = match &mut self.decompressor {
             Some(decompressor) => decompressor,
             None => self.decompressor.insert(zstd::bulk::Decompressor::new()?),
         };
-        decompressor.decompress(wire, raw_len)
+        decompressor.decompress_to_buffer(wire, out)
     }
 
-    pub(super) async fn read(
+    pub fn decompress_wire_slice(
+        &mut self,
+        wire_len: usize,
+        raw_len: usize,
+    ) -> files::Result<&[u8]> {
+        let Some(wire) = self.wire.get(..wire_len) else {
+            return Err(io::Error::other("Wire transfer block buffer unavailable").into());
+        };
+        ensure_scratch_len_capped(
+            &mut self.decoded,
+            raw_len,
+            super::delta::MAX_PACKED_REUSE_RAW,
+        );
+        let Some(out) = self.decoded.get_mut(..raw_len) else {
+            return Err(io::Error::other("Decoded transfer block buffer unavailable").into());
+        };
+        let decompressor = match &mut self.decompressor {
+            Some(decompressor) => decompressor,
+            None => self.decompressor.insert(zstd::bulk::Decompressor::new()?),
+        };
+        let written = decompressor.decompress_to_buffer(wire, out)?;
+        if written != raw_len {
+            return Err(Error::BadRequest("Incorrect packed reuse batch length"));
+        }
+        self.decoded
+            .get(..raw_len)
+            .ok_or_else(|| io::Error::other("Decoded transfer block buffer unavailable").into())
+    }
+
+    /// Read and decode one length-prefixed transfer block into a caller-reused
+    /// buffer, exposing exact decoded bytes in `out[..expected]`.
+    pub async fn read_into(
         &mut self,
         io: &mut (impl AsyncRead + Unpin),
         expected: usize,
-    ) -> files::Result<(Bytes, u64)> {
+        out: &mut Vec<u8>,
+    ) -> files::Result<u64> {
         let size = if packed(expected as u64) {
             io.read_u32().await? as usize
         } else {
@@ -128,24 +195,40 @@ impl Decoder {
         if (size == 0 && expected != 0) || size > expected {
             return Err(Error::BadRequest("Invalid transfer block size"));
         }
+        ensure_scratch_len_capped(out, expected, MAX_BYTES as usize);
         if size == expected {
-            let mut wire = vec![0; size];
-            io.read_exact(&mut wire).await?;
-            return Ok((wire.into(), size as u64));
+            let Some(dst) = out.get_mut(..expected) else {
+                return Err(io::Error::other("Decoded transfer block buffer unavailable").into());
+            };
+            io.read_exact(dst).await?;
+            return Ok(size as u64);
         }
         let mut scratch = std::mem::take(self);
         scratch.read_wire(io, size, MAX_BYTES as usize).await?;
-        let (bytes, scratch) = tokio::task::spawn_blocking(move || {
-            let bytes = scratch.decompress_wire(size, expected)?;
-            Ok::<_, io::Error>((bytes, scratch))
+        let mut dst = std::mem::take(out);
+        let (written, dst, scratch) = tokio::task::spawn_blocking(move || {
+            let written = scratch.decompress_wire_into(size, expected, &mut dst)?;
+            Ok::<_, io::Error>((written, dst, scratch))
         })
         .await
         .map_err(io::Error::other)??;
-        if bytes.len() != expected {
+        *self = scratch;
+        *out = dst;
+        if written != expected {
             return Err(Error::BadRequest("Incorrect transfer block length"));
         }
-        *self = scratch;
-        Ok((bytes.into(), size as u64))
+        Ok(size as u64)
+    }
+
+    pub async fn read(
+        &mut self,
+        io: &mut (impl AsyncRead + Unpin),
+        expected: usize,
+    ) -> files::Result<(Bytes, u64)> {
+        let mut out = Vec::new();
+        let encoded = self.read_into(io, expected, &mut out).await?;
+        out.truncate(expected);
+        Ok((out.into(), encoded))
     }
 }
 

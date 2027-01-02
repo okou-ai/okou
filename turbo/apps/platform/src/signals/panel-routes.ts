@@ -13,7 +13,6 @@ export function isNodeTool(value: unknown): value is NodeTool {
 }
 
 const panelTypes = [
-  "start",
   "node",
   "sharedThread",
   "image",
@@ -57,7 +56,7 @@ export function panelPath(params: URLSearchParams) {
   if (type === "skill") {
     return { type, pathParams: { workflowId: params.get("pnl_workflowId") } };
   }
-  if (type === "start" || type === "queue") {
+  if (type === "queue") {
     return { type, pathParams: null };
   }
   const threadId = params.get("pnl_threadId");

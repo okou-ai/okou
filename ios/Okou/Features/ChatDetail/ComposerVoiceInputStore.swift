@@ -21,7 +21,7 @@ struct ComposerVoiceInputContent: Equatable {
   var hasSession = false
 
   var isWorking: Bool { phase == .starting || phase == .recording || phase == .processing }
-  var canUseRecording: Bool { hasSession && recordingID != nil }
+  var canUseRecording: Bool { hasSession && recordingID != nil && duration > 0 }
 }
 
 /// Capture and upload belong to one draft, including while its view unmounts.
@@ -30,6 +30,9 @@ final class ComposerVoiceInputStore {
   typealias Phase = ComposerVoiceInputPhase
   typealias AudioUpload = ComposerVoiceAudioUpload
   typealias Content = ComposerVoiceInputContent
+
+  /// Enough bars for the live waveform across phone and iPad composer widths.
+  private static let maxWaveformLevels = 240
 
   private(set) var phase: Phase {
     get { snapshot.phase }
@@ -125,8 +128,23 @@ final class ComposerVoiceInputStore {
     } catch { preconditionFailure("Cannot update the voice input graph: \(error)") }
   }
 
+  func dismissError() {
+    if error != nil { error = nil }
+  }
+
+  private var pausedMessage: String {
+    String(localized: "Recording paused. Use the saved recording when you're ready.")
+  }
+
   private func report(_ failure: Error) {
-    error = failure.localizedDescription
+    if case NativeVoiceAudioCapture.CaptureError.inputFailed = failure, snapshot.canUseRecording {
+      error = pausedMessage
+      return
+    }
+    error =
+      failure is URLError
+      ? String(localized: "Couldn’t send recording. Try again.")
+      : ChatRequestFailure.message(for: failure)
     if (failure as? APIClientError)?.statusCode == 426 { didRequireUpgrade(failure) }
   }
 
@@ -221,29 +239,24 @@ final class ComposerVoiceInputStore {
         return
       }
       guard let session else { throw VoiceDraftError.unavailable }
-      let id = try await session.begin()
-      recordingID = id
+      recordingID = nil
       duration = 0
       levels = []
       captureTask?.cancel()
-      captureTask = captureStream(stream, session: session, id: id, owner: owner)
-      if generation == owner {
-        phase = .recording
-        composer.editor.dismissMentions()
-        composer.editor.workflows.dismiss()
-      } else {
-        capture.stop()
-        if phase == .idle { phase = .saved }
-      }
+      captureTask = captureStream(stream, session: session, owner: owner)
+      phase = .recording
+      composer.editor.dismissMentions()
+      composer.editor.workflows.dismiss()
     } catch {
       guard generation == owner else { return }
       capture.stop()
       phase = storage.hasRecording ? .saved : .idle
-      report(error)
       if case NativeVoiceAudioCapture.CaptureError.permissionDenied = error {
         microphoneDenied = true
+        report(error)
+      } else {
+        report(NativeVoiceAudioCapture.CaptureError.inputFailed(error))
       }
-      return
     }
   }
 
@@ -257,33 +270,47 @@ final class ComposerVoiceInputStore {
     return generation == owner && !Task.isCancelled && composer.canEditVoice
   }
 
-  /// Returns the original stream Task to the draft owner for cancellation and draining.
+  /// Create recovery files only once there is audio to save. A stop before the
+  /// first buffer (including suspension) then leaves no draft to restore.
   private func captureStream(
     _ stream: AsyncThrowingStream<VoiceAudioChunk, Error>, session: VoiceDraftSession,
-    id: UUID, owner: UUID
+    owner: UUID
   ) -> Task<Void, Error> {
-    return Task { [weak self] in
+    Task { [weak self] in
+      var activeID: UUID?
       do {
-        for try await chunk in stream {
+        for try await chunk in stream where !chunk.pcm.isEmpty {
+          let id: UUID
+          if let activeID {
+            id = activeID
+          } else {
+            id = try await session.begin()
+            activeID = id
+          }
           let duration = try await session.append(chunk.pcm, recordingID: id)
           // Suspension drains the final audio; only a cancelled capture stops publishing.
           guard let self, !Task.isCancelled else { return }
-          self.duration = duration
-          levels = Array((levels + [chunk.level]).suffix(32))
-        }
-        if let self, generation == owner, phase == .recording {
-          phase = .saved
-          error = "Recording paused. Use the saved recording when you're ready."
-        }
-      } catch {
-        if let self {
-          capture.stop()
-          if generation == owner {
-            phase = .saved
-            self.error = error.localizedDescription
+          update {
+            $0.recordingID = id
+            $0.duration = duration
+            $0.levels = Array(($0.levels + [chunk.level]).suffix(Self.maxWaveformLevels))
           }
         }
-        throw error
+        guard let self, generation == owner, phase == .recording else { return }
+        captureTask = nil
+        if snapshot.canUseRecording {
+          phase = .saved
+          error = pausedMessage
+        } else {
+          phase = .idle
+        }
+      } catch {
+        guard let self, generation == owner else { return }
+        capture.stop()
+        guard phase == .recording else { throw error }
+        captureTask = nil
+        phase = storage.hasRecording ? .saved : .idle
+        report(error)
       }
     }
   }
@@ -329,7 +356,7 @@ extension ComposerVoiceInputStore {
   func finish(
     send: (@MainActor () async -> Void)? = nil
   ) async {
-    guard phase == .recording || phase == .saved,
+    guard phase == .recording || phase == .saved, snapshot.canUseRecording,
       let composer, composer.canEditVoice, let session, let id = recordingID
     else { return }
     let owner = generation
@@ -381,7 +408,7 @@ extension ComposerVoiceInputStore {
     } catch {
       guard generation == owner else { return }
       phase = .saved
-      self.error = error.localizedDescription
+      report(error)
     }
   }
 

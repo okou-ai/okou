@@ -14,7 +14,6 @@ import {
   Input,
   Radio,
   RadioGroup,
-  surfaceVariants,
 } from "@okouai/ui";
 import { Download, Laptop, Plus, RotateCw } from "lucide-react";
 import { agentNames } from "../../signals/agent-catalog.ts";
@@ -42,6 +41,7 @@ import { AgentIcon, WorkingFolder } from "../okou-page/remote-agent.tsx";
 import { GuideLoading } from "./developer-computers.tsx";
 import { GuideCard, GuideLayout } from "./developer-guide-parts.tsx";
 import { GuidePreview, TaskScene } from "./developer-guide-visual.tsx";
+import { stepSurface } from "./onboarding-step-parts.tsx";
 
 type Agent = (typeof localAgent.options)[number];
 
@@ -66,9 +66,8 @@ function AgentOption({
   return (
     <Option
       className={cn(
-        surfaceVariants({ radius: "compact", interactive: installed }),
+        stepSurface({ radius: "compact", interactive: installed, selected }),
         "flex min-h-14 min-w-0 cursor-default items-center gap-3 px-3 py-2 has-focus-visible:ring-2 has-focus-visible:ring-ring sm:min-h-36 sm:flex-col sm:justify-between sm:py-4",
-        selected && "border-primary bg-primary-0 dark:bg-brand-subtle",
       )}
     >
       <span className={installed ? undefined : "opacity-60"}>
@@ -285,11 +284,11 @@ function SessionDialog({
   const signal = useGet(pageSignal$);
   const show = useSet(agentLauncher.show$);
   const create = useSet(createDeveloperSession$);
-  const { phase, agents, intent, installation } = useGet(agentLauncher.view$);
+  const { phase, agents, open, installation } = useGet(agentLauncher.view$);
   const waiting = phase === "connecting";
   const busy = phase === "pending" || installation?.status === "pending";
   const close = () => {
-    show(null);
+    show(false);
   };
   const failure =
     phase === "denied"
@@ -301,7 +300,7 @@ function SessionDialog({
         });
   return (
     <Dialog
-      open={intent === "new"}
+      open={open}
       onOpenChange={(next, details) => {
         if (next) {
           return;
@@ -427,10 +426,12 @@ function SessionList({ selected }: { readonly selected: string | undefined }) {
           <label
             key={row.name}
             className={cn(
-              surfaceVariants({ radius: "compact", interactive: true }),
+              stepSurface({
+                radius: "compact",
+                interactive: true,
+                selected: row.name === selected,
+              }),
               "flex min-w-0 cursor-default items-center gap-3 p-3 has-focus-visible:ring-2 has-focus-visible:ring-ring sm:gap-4 sm:px-4",
-              row.name === selected &&
-                "border-primary bg-primary-0 dark:bg-brand-subtle",
             )}
           >
             <AgentIcon agent={row.agent} size={28} />

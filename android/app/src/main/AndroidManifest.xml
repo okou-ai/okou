@@ -51,14 +51,6 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/chat_attachment_paths" />
         </provider>
-        <!-- Clerk requires this component at startup; keep sharing private and disabled. -->
-        <provider
-            android:name="com.clerk.api.sharedsession.SharedSessionSyncProvider"
-            android:authorities="${applicationId}.clerk.shared-session-sync"
-            android:enabled="false"
-            android:exported="false"
-            android:grantUriPermissions="false"
-            tools:replace="android:exported" />
         <!-- AppCompat handles Back on releases before the platform callback was introduced. -->
         <activity
             android:name=".MainActivity"

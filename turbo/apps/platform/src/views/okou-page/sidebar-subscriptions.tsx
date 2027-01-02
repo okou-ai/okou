@@ -1,4 +1,4 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { isAccountAdditionEnabled } from "../../signals/okou-page/personal-accounts.ts";
 import {
   useGet,
   useLastLoadable,
@@ -103,14 +103,10 @@ export function AccountMenuSubscriptionsPanel({
 }
 
 function AccountMenuSubscriptionsSkeleton() {
-  const antigravityEnabled =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.GeminiAntigravity] ===
-    true;
-  const providers = antigravityEnabled
-    ? ACCOUNT_MENU_SUBSCRIPTION_PROVIDERS
-    : ACCOUNT_MENU_SUBSCRIPTION_PROVIDERS.filter((provider) => {
-        return provider.type !== "antigravity";
-      });
+  const switches = useLastResolved(featureSwitches$);
+  const providers = ACCOUNT_MENU_SUBSCRIPTION_PROVIDERS.filter(({ type }) => {
+    return isAccountAdditionEnabled(type, switches);
+  });
   return (
     <div className="flex flex-col gap-1" aria-hidden="true">
       {providers.map((provider) => {
@@ -351,6 +347,11 @@ function useSubscriptionUsageWindowLabel() {
         },
         { model: item.label },
       );
+    }
+    if (item.kind === "month") {
+      return t(($) => {
+        return $.settings.accountMenu.subscriptions.monthlyLimit;
+      });
     }
     return item.kind === "fiveHour"
       ? t(($) => {

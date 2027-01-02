@@ -84,20 +84,20 @@ export function mockConnectorOverview(
   testContextValue.mocks.api(
     connectedConnectorsContract.list,
     ({ respond }) => {
+      const connected = connectors.filter((connector) => {
+        return connectorFixtureAccount(connector) !== undefined;
+      });
       return respond(200, {
-        builtinConnectors: connectors
-          .filter((connector) => {
-            return connectorFixtureAccount(connector) !== undefined;
-          })
-          .map((connector) => {
-            return {
-              slug: connector.slug,
-              label: connector.label,
-              icon: connector.icon,
-              hasPermissions: connector.permissionSummary.hasPermissions,
-            };
-          }),
+        builtinConnectors: connected.map((connector) => {
+          return {
+            slug: connector.slug,
+            label: connector.label,
+            icon: connector.icon,
+            hasPermissions: connector.permissionSummary.hasPermissions,
+          };
+        }),
         customConnectors: [],
+        builtinCatalog: connected,
       });
     },
   );

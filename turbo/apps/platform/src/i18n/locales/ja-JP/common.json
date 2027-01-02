@@ -71,16 +71,6 @@
     "closeOtherTabs": "他のタブを閉じる",
     "homeTab": "ホーム",
     "mainTabs": "メインタブ",
-    "panelStart": {
-      "allArtifacts": "すべてのアーティファクト",
-      "gitChanges": "Git の変更",
-      "openChat": "{{modifier}} キーを押しながらサイドバーのチャットをクリックすると、ここに開きます。",
-      "sidebarDescription": "デバイスまたはアーティファクトをクリックすると、ここに表示されます。",
-      "sidebarOpenChat": "チャットは {{modifier}} キーを押しながらクリックします。",
-      "sidebarTitle": "サイドバーから開く",
-      "title": "右パネルで開く"
-    },
-    "panelTabClosed": "「{{title}}」を閉じました",
     "panelTabs": "パネルタブ",
     "pwaNavigation": {
       "back": "戻る",
@@ -149,7 +139,7 @@
       },
       "recents": "最近のチャット",
       "recentsEmpty": "最近のチャットはありません",
-      "resizeAgents": "エージェント領域の高さを変更",
+      "resizeAgents": "エージェントセッション領域の高さを変更",
       "resizeChatList": "チャットリストのサイズを変更する",
       "resizeRecents": "最近開いたチャットの高さを変更",
       "searchWorkspace": "ワークスペースを検索",
@@ -166,7 +156,7 @@
         "newProject": "新しいプロジェクト",
         "open": "サイドバーを表示",
         "openInNewTab": "新しいタブで開く",
-        "searchAgents": "セッションを検索",
+        "searchAgents": "エージェントセッションを検索",
         "searchChats": "チャットを検索",
         "searchConnectors": "コネクタを検索",
         "skills": "スキル",
@@ -791,10 +781,10 @@
     "loading": "認証を読み込み中",
     "mcp": {
       "agents": {
-        "prompt": "Okou で自分の Mac mini に接続して、ストアのプロジェクトでコーディングエージェントが何をしているか確認して。",
-        "tab": "エージェント",
-        "target": "リモートエージェント",
-        "title": "別のパソコンで動くエージェントの進捗を確認"
+        "prompt": "Okou で自分の Mac mini に接続して、ストアプロジェクトのエージェントセッションが何をしているか確認して。",
+        "tab": "エージェントセッション",
+        "target": "エージェントセッション",
+        "title": "エージェントセッションの進捗を確認"
       },
       "apps": {
         "prompt": "Okou で Vercel に接続して、直近の本番デプロイが成功したか確認して。",
@@ -809,6 +799,7 @@
         "target": "Mac mini",
         "title": "別のパソコンを遠隔操作"
       },
+      "copyError": "プロンプトをコピーできませんでした。",
       "examples": "タスクの例",
       "files": {
         "prompt": "Okou で自分の Mac mini に接続して、デスクトップにある最新のスクリーンショットを 3 つリストアップして。",
@@ -1249,6 +1240,7 @@
       "starting": "開始",
       "stopped": "停止しました"
     },
+    "stop": "ブラウザを停止",
     "title": "クラウドブラウザ",
     "unavailable": {
       "title": "ブラウザが使用できません"
@@ -1791,7 +1783,7 @@
       "followupAcceptLabel": "採用",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "使う",
-      "mentionComputersHint": "チャット、成果物、コンピューターを検索…",
+      "mentionComputersHint": "チャット、成果物、デバイス、エージェントセッションを検索…",
       "message": "メッセージ",
       "modelForThisChat": "このチャットのモデル",
       "presentationFormat": {
@@ -3024,6 +3016,7 @@
         "website": "ウェブサイト",
         "workflow": "ワークフロー"
       },
+      "categoryFilter": "カテゴリで絞り込む",
       "noMatches": "一致するテンプレートがありません",
       "previewTemplate": "プレビュー テンプレート {{title}}",
       "removeTemplate": "テンプレート {{title}} を削除します",
@@ -3388,6 +3381,8 @@
     "buy": "同時使用の上限を増やす · {{price}}/月",
     "capacityDescription": "Okou コンピューターはクラウドでウェブの閲覧やコードの実行ができます。コンピューターを使うのは実行中のタスクだけです。タスクが完了すると、コンピューターは自動的に解放されます。",
     "connect": "デバイスを接続",
+    "connectAnother": "別のパソコンを追加",
+    "connectDescription": "パソコンに Okou をインストールし、このアカウントでログインしてください。",
     "deviceDescription": "デバイスを接続すると、チャットでそのアプリやファイルを使えます。",
     "devices": "デバイス",
     "empty": "実行中のチャットはありません。新しいチャットで Okou に仕事を依頼しましょう。",
@@ -3411,6 +3406,17 @@
     "rule": "各タスクは完了までクラウドコンピュータを 1 台使います。",
     "scopeHint": "最近の実行中のチャットのみ表示されます。他のタスクがコンピュータを使用している場合もあります。",
     "settings": "コンピュータ",
+    "setup": {
+      "install": "Okou をインストール",
+      "later": "閉じても、後で「デバイス」から確認できます",
+      "online": "デバイスがオンラインになります",
+      "signIn": "Okou を開いてログイン",
+      "signInHint": "このアカウントとワークスペースを使い、macOS の権限を 2 つとも許可します",
+      "system": "パソコン",
+      "terminal": "ターミナルからログイン",
+      "terminalHint": "画面の案内に従い、Okou を起動したままにします",
+      "waiting": "デバイスの接続を待っています…"
+    },
     "sharedPrivacy": "クラウドコンピュータは共有されますが、チャットとファイルは非公開です。",
     "unlimited": "{{active}} 台を使用中 · 上限なし",
     "waitHint": "すべて使用中です。空きができると新しいタスクが自動的に始まります。",
@@ -4385,364 +4391,6 @@
       "title": "ログイン状態が変わりました"
     }
   },
-  "ideation": {
-    "all": "すべて",
-    "catalog": {
-      "creative": {
-        "cases": {
-          "cloudinary-media-optimizer": {
-            "description": "画像を一括で最適化および変換する",
-            "title": "Cloudinary メディア オプティマイザー"
-          },
-          "fal-ai-image-generation": {
-            "description": "Notion の説明から製品画像を生成します",
-            "title": "Fal AI イメージの生成"
-          }
-        },
-        "title": "クリエイティブ"
-      },
-      "engineering": {
-        "cases": {
-          "batch-create-issues": {
-            "description": "リストを貼り付けると、{{assistantName}}がIssueを一括作成します",
-            "title": "Issueを一括作成"
-          },
-          "browserbase-web-testing": {
-            "description": "Web アプリの自動ブラウザ テスト",
-            "title": "Browserbase Web テスト"
-          },
-          "cloudflare-traffic-security-report": {
-            "description": "毎週の Slack によるトラフィックとセキュリティ イベントの要約",
-            "title": "Cloudflare トラフィックとセキュリティ レポート"
-          },
-          "codebase-investigation": {
-            "description": "URL を指定すると、{{assistantName}} がリポジトリを通じてバグを追跡します。",
-            "title": "コードベースの調査"
-          },
-          "daily-standup-report": {
-            "description": "朝の指標は、Slack に投稿されるスライドデッキになります",
-            "title": "日次スタンドアップレポート"
-          },
-          "deep-research-code-analysis": {
-            "description": "コードベース内でサブシステムがどのように動作するかを説明します",
-            "title": "徹底的なコード分析"
-          },
-          "github-pr-summarizer": {
-            "description": "Notion のプル リクエストの概要とオプションの Slack の投稿を統合しました",
-            "title": "GitHub PR サマライザー"
-          },
-          "github-progress-weekly": {
-            "description": "機能別にまとめられた週次リポジトリ アクティビティ",
-            "title": "GitHub 毎週の進捗状況"
-          },
-          "gitlab-to-github-migration-helper": {
-            "description": "GitLabのIssueとマージリクエストをGitHubにミラーリング",
-            "title": "GitLab から GitHub への移行ヘルパー"
-          },
-          "jira-github-issue-sync": {
-            "description": "JiraチケットとGitHub Issueを同期します",
-            "title": "Jira ↔ GitHub Issue同期"
-          },
-          "make-scenario-builder": {
-            "description": "説明から複数ステップの Make シナリオを設計する",
-            "title": "Make シナリオ ビルダー"
-          },
-          "security-dependency-alert-digest": {
-            "description": "GitHub からの毎週のセキュリティと依存関係のアラート",
-            "title": "セキュリティと依存関係のアラート ダイジェスト"
-          },
-          "sentry-issue-digest": {
-            "description": "重大度ごとにグループ化された問題の朝のダイジェスト",
-            "title": "Sentry 問題のダイジェスト"
-          },
-          "vercel-deploy-digest": {
-            "description": "各デプロイメントをそのコミットにリンクし、デプロイメントが失敗した場合に Slack を警告します。",
-            "title": "Vercel デプロイ ダイジェスト"
-          },
-          "zapier-okou-migration": {
-            "description": "Zapier のワークフローを {{brandName}} で再現",
-            "title": "Zapier → {{brandName}} の移行"
-          }
-        },
-        "title": "エンジニアリング"
-      },
-      "everyone": {
-        "cases": {
-          "browser-screenshots": {
-            "description": "ブラウザでページを開き、スクリーンショットを返します",
-            "title": "ブラウザのスクリーンショット"
-          },
-          "calendar-optimizer": {
-            "description": "競合、過負荷、集中時間を軽減します",
-            "title": "カレンダーオプティマイザー"
-          },
-          "calendly-booking-sync": {
-            "description": "Slack ping によるカレンダーの新しい予約",
-            "title": "Calendly 予約同期"
-          },
-          "email-assistant": {
-            "description": "朝の受信トレイの概要と推奨される次のステップ",
-            "title": "メールアシスタント"
-          },
-          "granola-notes-to-notion": {
-            "description": "Granola の会議メモが Notion データベースに同期されました",
-            "title": "GranolaのメモをNotionへ"
-          },
-          "lark-slack-message-relay": {
-            "description": "Lark と Slack の間で双方向にメッセージを転送します",
-            "title": "Lark ↔ Slack メッセージリレー"
-          },
-          "line-message-relay": {
-            "description": "LINE メッセージを Slack に転送、またはその逆",
-            "title": "LINE メッセージ リレー"
-          },
-          "meeting-notes-pipeline": {
-            "description": "Fireflies は Notion にメモし、Slack でフォローアップします",
-            "title": "会議メモのパイプライン"
-          },
-          "morning-brief": {
-            "description": "メール、カレンダー、メモを短い日次計画に変える",
-            "title": "モーニングブリーフ"
-          },
-          "perplexity-deep-research": {
-            "description": "AI を利用した調査概要は Notion に保存されます",
-            "title": "Perplexityディープリサーチ"
-          },
-          "personal-weekly-digest": {
-            "description": "プルリクエスト、メール、カレンダーを1件のSlack更新にまとめます",
-            "title": "個人的な毎週のダイジェスト"
-          },
-          "send-messages-on-your-behalf": {
-            "description": "チームのお知らせを Slack に投稿します",
-            "title": "あなたに代わってメッセージを送信する"
-          },
-          "strava-team-fitness-digest": {
-            "description": "毎週のチーム活動の概要が Slack に投稿される",
-            "title": "Strava チーム フィットネス ダイジェスト"
-          },
-          "tavily-web-research-pipeline": {
-            "description": "Web を検索し、結果を Notion にまとめます",
-            "title": "Tavily ウェブリサーチパイプライン"
-          },
-          "tl-dv-meeting-recap": {
-            "description": "Notion に要約された会議の記録とアクションアイテム",
-            "title": "tl;dv の会議要約"
-          }
-        },
-        "title": "すべて"
-      },
-      "marketing": {
-        "cases": {
-          "apify-web-scraper-to-sheets": {
-            "description": "Apify はサイトを構造化された Google Sheets 行にスクレイピングします",
-            "title": "Apify で収集したウェブデータを Google スプレッドシートに保存"
-          },
-          "brevo-email-nurture-sequence": {
-            "description": "CRMイベントからの自動メールシーケンス",
-            "title": "Brevo メールナーチャリングシーケンス"
-          },
-          "competitive-intel-scraper": {
-            "description": "Firecrawl は競合サイトを監視し、Notion の変更をログに記録します。",
-            "title": "競争力のあるインテル スクレーパー"
-          },
-          "competitor-research-to-notion": {
-            "description": "X に関する研究が構造化メモとして Notion に保存されました",
-            "title": "Notion に対する競合他社の調査"
-          },
-          "content-planner": {
-            "description": "トピックをブレインストーミングし、編集カレンダーの概要を作成する",
-            "title": "コンテンツプランナー"
-          },
-          "dev-to-auto-publisher": {
-            "description": "Notion の投稿を Dev.to に公開し、X にリンクします",
-            "title": "Dev.to自動公開"
-          },
-          "discord-community-insights": {
-            "description": "Notion の Discord フィードバックと毎週の Slack ダイジェスト",
-            "title": "Discord コミュニティのインサイト"
-          },
-          "instagram-engagement-tracker": {
-            "description": "毎週の Slack 概要をスプレッドシートで利用する",
-            "title": "Instagram エンゲージメント トラッカー"
-          },
-          "loops-email-campaign": {
-            "description": "Loops 経由でトランザクションメールを作成して送信する",
-            "title": "Loops のメールキャンペーン"
-          },
-          "marketing-content-planning": {
-            "description": "Slack の記事、インタビュー、競合他社の記事を公開する予定です",
-            "title": "マーケティングコンテンツの企画"
-          },
-          "onboarding-email-use-cases": {
-            "description": "Slack とインタビューからオンボーディングの視点を見つける",
-            "title": "オンボーディングメールの使用例"
-          },
-          "serpapi-keyword-tracker": {
-            "description": "キーワードランキングを毎週追跡し、スプレッドシートに記録します",
-            "title": "SerpAPI キーワード トラッカー"
-          },
-          "similarweb-traffic-comparison": {
-            "description": "Notion に保存されたトラフィック ベンチマークと競合他社",
-            "title": "SimilarWeb でサイトのアクセス数を比較"
-          },
-          "social-media-content-calendar": {
-            "description": "スプレッドシートのカレンダーを各ネットワークの投稿に変える",
-            "title": "ソーシャルメディアコンテンツカレンダー"
-          },
-          "x-brand-monitor": {
-            "description": "Notion に保存された X に関するブランドのメンションとチーム アラート",
-            "title": "Xブランドモニター"
-          },
-          "youtube-to-x-thread-repurposer": {
-            "description": "新しい YouTube ビデオが公開されると、Notion 概要とそれを宣伝する X スレッドを生成します",
-            "title": "YouTube から X スレッドへのリパーパス化"
-          }
-        },
-        "title": "マーケティング"
-      },
-      "ops": {
-        "cases": {
-          "agentmail-inbox": {
-            "description": "AgentMail API を使用して受信トレイを作成および管理する",
-            "title": "AgentMail 受信箱"
-          },
-          "clickup-slack-standups": {
-            "description": "毎日の ClickUp タスクが Slack にスタンドアップとして投稿されました",
-            "title": "ClickUp → Slack スタンドアップ"
-          },
-          "google-docs-notion-migrator": {
-            "description": "Google ドキュメントはレイアウトを保持したまま Notion にバッチ化されます",
-            "title": "Google ドキュメント → Notion 移行者"
-          },
-          "google-drive-file-organizer": {
-            "description": "新しいファイルは自動的にフォルダーに分類されます",
-            "title": "Google Drive ファイル オーガナイザー"
-          },
-          "jotform-intake-to-notion": {
-            "description": "フォームの回答は Notion に到達し、Slack 通知が送信されます",
-            "title": "Notion への Jotform インテーク"
-          },
-          "monday-com-weekly-digest": {
-            "description": "Slack の Monday.com からの毎週のボードの進捗状況",
-            "title": "Monday.com の毎週のダイジェスト"
-          },
-          "pdf-contract-processor": {
-            "description": "Notion の契約フィールドと有効期限切れ前のリマインダー",
-            "title": "PDF契約処理者"
-          },
-          "revenuecat-subscription-digest": {
-            "description": "Slack の解約アラートを含むスプレッドシートの定期購入指標",
-            "title": "RevenueCat サブスクリプションのダイジェスト"
-          },
-          "todoist-notion-task-sync": {
-            "description": "チームの Notion にミラーリングされた Todoist タスク",
-            "title": "Todoist → Notion タスクの同期"
-          },
-          "wrike-project-reporter": {
-            "description": "Slack の毎週の Wrike 進捗状況サマリー",
-            "title": "Wrikeプロジェクトレポーター"
-          },
-          "xero-financial-summary": {
-            "description": "Slack における Xero からの週間利益とキャッシュ フロー",
-            "title": "Xeroの財務概要"
-          }
-        },
-        "title": "オペレーション"
-      },
-      "product": {
-        "cases": {
-          "asana-notion-project-sync": {
-            "description": "Asana のマイルストーンとタスクが Notion にミラーリングされました",
-            "title": "Asana → Notion プロジェクトの同期"
-          },
-          "feedback-router": {
-            "description": "Slack フィードバックはルールによって適切な場所にルーティングされます",
-            "title": "フィードバックルーター"
-          },
-          "linear-prd-implementer": {
-            "description": "Notion 仕様は Linear プロジェクトと問題になります",
-            "title": "Linear PRD 実装者"
-          },
-          "metabase-dashboard-digest": {
-            "description": "ダッシュボードのスナップショットが Slack に自動的に投稿される",
-            "title": "Metabase ダッシュボードの要約"
-          },
-          "pricing-analysis": {
-            "description": "競合他社の価格戦略を分析し、類似製品と比較します",
-            "title": "価格分析"
-          },
-          "product-copy-naming": {
-            "description": "製品内の専門用語のわかりやすい名前",
-            "title": "商品コピー＆ネーミング"
-          }
-        },
-        "title": "プロダクト"
-      },
-      "sales": {
-        "cases": {
-          "airtable-deal-tracker": {
-            "description": "取引が終了するとスプレッドシートと Slack に同期されます",
-            "title": "Airtable 取引トラッカー"
-          },
-          "bitrix24-lead-nurture": {
-            "description": "新しい Bitrix リードはフォローアップ タスクと Slack ping を取得します",
-            "title": "Bitrix24 リードナーチャリング"
-          },
-          "hubspot-sales-reporter": {
-            "description": "週次 HubSpot の概要を構造化レポートとして保存",
-            "title": "HubSpot 営業レポーター"
-          },
-          "lead-follow-up-pipeline": {
-            "description": "新しいリードは、Slack アラートを伴う HubSpot タスクになります",
-            "title": "リードフォローアップパイプライン"
-          },
-          "salesforce-pipeline-digest": {
-            "description": "Slack での毎週の Salesforce 案件の更新",
-            "title": "Salesforce パイプライン ダイジェスト"
-          },
-          "streak-pipeline-report": {
-            "description": "Slack の Gmail からの毎週の CRM パイプライン統計",
-            "title": "Streak の商談パイプラインレポート"
-          },
-          "win-loss-reporter": {
-            "description": "Slack のパイプラインからの勝敗の傾向",
-            "title": "勝敗記者"
-          }
-        },
-        "title": "セールス"
-      },
-      "support": {
-        "cases": {
-          "chatwoot-notion-support-log": {
-            "description": "Notion に記録され、分類された顧客の会話",
-            "title": "Chatwoot → Notion サポート ログ"
-          },
-          "customer-support-bot": {
-            "description": "ナレッジベースからの回答とギャップに対するタスク",
-            "title": "カスタマーサポートボット"
-          },
-          "intercom-conversation-triager": {
-            "description": "Intercom チャットが Notion タスクに優先される",
-            "title": "Intercom 会話トリアージャー"
-          },
-          "support-ticket-router": {
-            "description": "チケットは Notion に送られ、緊急のチケットは Slack に ping されます。",
-            "title": "サポートチケットルーター"
-          }
-        },
-        "title": "サポート"
-      }
-    },
-    "categoryFilter": "カテゴリで絞り込む",
-    "chat": "チャット",
-    "description": "任意のカードをクリックして会話を開始します。これは、オンデマンド タスク、定期的なワークフロー、またはサブエージェントになる可能性があります。",
-    "search": {
-      "accessibilityLabel": "ユースケースの検索",
-      "empty": "検索に一致するユースケースはありません。",
-      "placeholder": "検索"
-    },
-    "title": "アイデアと使用例"
-  },
   "invitationRedirect": {
     "accountMismatch": {
       "title": "別のアカウントで招待を承諾しました"
@@ -4779,57 +4427,72 @@
     }
   },
   "localAgent": {
-    "agentMissing": "再開するにはこのエージェントをインストールしてください。",
     "alreadyInstalled": "インストール済みですか？",
+    "backToSessions": "エージェントセッションに戻る",
     "blocked": "入力待ち",
-    "change": "変更",
     "check": "再確認",
     "choose": "{{computer}} で使用するエージェントを選んでください。",
+    "chooseAnotherName": "別の名前を選ぶ",
+    "codingAgents": "コーディングエージェント",
+    "computer": "コンピューター",
     "confirm": "このコンピューターで {{name}} を終了しますか？作業中のタスクは中断されます。",
-    "create": "新しいセッション",
+    "create": "新しいエージェントセッション",
     "cwd": "作業フォルダー",
     "done": "準備完了",
-    "empty": "セッションを開始するか、エージェントメニューから再開します。",
-    "end": "セッションを終了",
+    "editSession": "セッションを編集",
+    "empty": "エージェントセッションを開始するか、終了したセッションを再開します。",
+    "end": "エージェントセッションを終了",
     "error": "エラー",
     "format": "先頭は英小文字。英小文字、数字、-、_ が使えます。t1 などは予約済みです。",
-    "history": "終了したセッション",
-    "historyHint": "履歴を表示するパソコンを選択してください。",
+    "highlightAgentsDescription": "Codex、Claude Code、Antigravity をひとつの場所から起動できます。",
+    "highlightAgentsTitle": "どのコーディングエージェントでも",
+    "highlightControlDescription": "どのデバイスからでもローカルセッションを開始・監視・再開できます。",
+    "highlightControlTitle": "自分のマシンをどこからでも",
+    "highlightMcpDescription": "ローカルセッション内でワークスペースコネクタやクラウドツールを使えます。",
+    "highlightMcpTitle": "1 つの MCP で 6,000+ アプリと連携",
+    "history": "終了したエージェントセッション",
     "home": {
       "all": "すべて表示",
       "explore": "機能を見る",
       "failed": "未同期",
       "hide": "機能を隠す",
       "less": "折りたたむ",
-      "noResults": "該当するセッションはありません",
+      "noResults": "該当するエージェントセッションはありません",
       "offline": "オフライン",
       "pending": "要対応 {{n}} 件",
-      "search": "セッション、PC、フォルダ、ツールを検索",
+      "search": "エージェントセッション、デバイス、フォルダー、ツールを検索",
       "syncing": "同期中…",
-      "title": "エージェントのセッション",
+      "title": "エージェントセッション",
       "unknown": "不明",
       "verify": "本人確認"
     },
     "idle": "待機中",
     "install": "このコンピューターに Codex、Claude Code、Antigravity のいずれかをインストールしてください。",
     "installAgent": "{{agent}} をインストール",
-    "installAnother": "別のエージェントをインストール",
     "installButton": "インストール",
     "installed": "インストール済み",
     "installFailed": "インストール失敗",
     "installing": "インストール中…",
-    "launchFailed": "セッションを開けませんでした。パソコン、セッション名、フォルダーを確認してください。",
+    "launchFailed": "エージェントセッションを開けませんでした。パソコン、セッション名、フォルダーを確認してください。",
     "name": "セッション名",
-    "noHistory": "このパソコンには過去のセッションがありません。",
-    "notResumable": "復元できるセッションが保存されていません。",
-    "pickComputer": "エージェントを実行するパソコンを選択してください。",
+    "nameExists": "このコンピューターには「{{name}}」という名前のセッションがすでに存在します。",
+    "nameExistsHint": "新しいセッションを開始するには別の名前を選ぶか、エージェントセッションから再開してください。",
+    "noAgentsInstalled": "コーディングエージェントが未インストールです",
+    "noComputersDescription": "Mac または Linux マシンを接続して、ローカルファイル、6,000+ アプリ、クラウドコンピュータと連携した Codex・Claude Code・Antigravity を起動しましょう。",
+    "noComputersTitle": "自分のコンピュータでコーディングエージェントを実行",
+    "noOnlineComputers": "オンラインのコンピューターはありません。",
+    "notInstalled": "未インストール",
+    "openSession": "エージェントセッションを開く",
     "resume": "{{name}} を再開",
-    "resumeAction": "再開",
-    "sessionHistory": "セッション履歴",
+    "session": "エージェントセッション",
+    "sessions": "セッション",
     "setup": "コーディングエージェントを設定",
+    "setupAction": "エージェントを設定",
+    "setupBannerDescription": "Codex、Claude Code、Antigravity をワンクリックでインストールし、ローカルリポジトリと Okou コネクタをすぐ使えます。",
+    "setupBannerTitle": "コーディングエージェントをインストールして開始",
     "start": "セッションを開始",
     "title": "エージェント",
-    "unavailable": "セッションを開けませんでした。エージェントメニューで状態を確認してください。",
+    "unavailable": "このエージェントセッションを開けませんでした。エージェントセッション一覧で状態を確認してから再度お試しください。",
     "working": "実行中"
   },
   "markdown": {
@@ -4980,6 +4643,7 @@
         "waitingLinux": "パソコンがオンラインになるのを待っています。ターミナルのサインインリンクを開いてください。",
         "waitingMac": "Mac がオンラインになるのを待っています。アプリは開いたままにしてください。"
       },
+      "copyError": "プロンプトをコピーできませんでした。",
       "copyPrompt": "プロンプトをコピー",
       "copyUrl": "サーバー URL をコピー",
       "cursorLabel": "設定をコピー",
@@ -5114,7 +4778,6 @@
         "experience": "始め方を選ぶ",
         "industry": "分野を選ぶ",
         "ready": "最初のタスク",
-        "skills": "スキルをインポート",
         "sources": "仕事で使うツールを接続"
       },
       "experience": {
@@ -5191,21 +4854,16 @@
         "channelsCopy": "ここで作業を続けるか、チャットアプリを接続できます。",
         "channelsTitle": "チャットアプリを選ぶ",
         "connect": "接続",
-        "copyImportPrompt": "インポート用プロンプトをコピー",
         "existingPlan": "自分の {{provider}} プランを使う",
         "experienceTitle": "始め方を選ぶ",
         "industryCopy": "仕事に合う最初のタスクを提案します。",
         "industryTitle": "仕事の分野を選ぶ",
-        "instructions": "手順を見る",
         "newCopy": "最初のタスクをお手伝い。",
         "newTitle": "Okou で始める",
-        "pasteIntoProvider": "{{provider}} に貼り付けて送信。",
         "permissionsLabel": "権限とプライバシー",
         "planCopy": "契約中のプランでタスクを実行。",
         "promptTitle": "何をしたいですか？",
         "readyTitle": "最初のタスクを始める",
-        "skillsCopy": "{{provider}} に保存したスキルは、パソコンからインポートできます。後からでも構いません。",
-        "skillsTitle": "スキルをインポート",
         "sourcesCopy": "ツールを1つ接続するか、スキップして後から接続できます。",
         "startTask": "タスクを開始"
       },
@@ -5388,56 +5046,6 @@
         "tooLong": "続けるには、プロンプトを短くするか、出力形式の選択を解除してください。文字数の上限には出力指示も含まれます。",
         "tooManyFiles": "添付できるファイルは最大 {{max}} 件です。貼り付けたテキストはプロンプトに残っています。",
         "uploadFailed": "{{filename}} をアップロードできませんでした。貼り付けたテキストは添付ファイルとして保持されています。続ける前に再試行するか、添付ファイルを削除してください。"
-      },
-      "skills": {
-        "copied": "コピーしました",
-        "copy": "{{provider}} に保存したスキルをインポートすると、Okou でもいつもの手順で作業できます。このステップをスキップして、後からインポートすることもできます。",
-        "copyError": "プロンプトをコピーできませんでした。",
-        "copyPrompt": "プロンプトをコピー",
-        "guide": {
-          "claudeCode": {
-            "openApp": "Claude アプリを開き、{{control}} タブに切り替える",
-            "openAppNote": "Code はお使いのコンピューター上で動くため、スキルのフォルダを読み取れます。",
-            "stayLocal": "セッションが {{control}} に設定されていることを確認する",
-            "stayLocalNote": "Chat やクラウドのセッションからは、お使いのコンピューター上のファイルは見えません。"
-          },
-          "codex": {
-            "keepOpen": "下にスキルが表示されるまで Codex を開いたままにする",
-            "openApp": "Codex アプリを開き、{{control}} を始める",
-            "openAppNote": "スキルのフォルダを読み取れるよう、お使いのコンピューター上のアプリを使ってください。"
-          },
-          "controls": {
-            "codeTab": "Code",
-            "local": "Local",
-            "newChat": "New chat"
-          },
-          "copy": "プロンプトをコピーする",
-          "label": "プロンプトを実行する場所",
-          "paste": "プロンプトを貼り付けて送信する",
-          "scene": {
-            "claudeArtifacts": "Artifacts",
-            "claudeCustomize": "Customize",
-            "claudeNew": "New",
-            "claudeProjects": "Projects",
-            "codexNoProjects": "No projects",
-            "codexProjects": "Projects"
-          }
-        },
-        "hideFullPrompt": "プロンプト全文を隠す",
-        "importedCopy": "Okou のワークフローとしてインポートしました。",
-        "importedCount_other": "{{count}} 件インポート済み · 次のスキル待ち",
-        "importedLabel": "インポートしたスキル",
-        "importedTitle": "スキルを Okou にインポートしました",
-        "loadingResults": "インポートしたスキルを読み込み中…",
-        "preparing": "インポートの準備中…",
-        "promptCopy": "パソコンに保存されているスキルを読み取り、Okou にインポートします。",
-        "promptLabel": "スキルインポート用プロンプト",
-        "promptTitle": "{{provider}} でこのプロンプトを実行",
-        "resultsError": "インポートしたスキルを読み込めませんでした。",
-        "showFullPrompt": "プロンプト全文を表示",
-        "startError": "インポートを開始できませんでした。",
-        "title": "作成済みのスキルを Okou に取り込む",
-        "waiting": "インポートしたスキルをここに表示"
       },
       "slack": {
         "add": "Slack に追加",
@@ -5787,6 +5395,7 @@
         }
       },
       "subscription": {
+        "checkAgain": "再確認",
         "claudeCode": "Claude Code",
         "codex": "Codex",
         "connect": "{{provider}} をつなぐ",
@@ -6013,14 +5622,14 @@
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "リモートデバイスを読み込めませんでした。",
-    "localAgents": "ローカルエージェント",
+    "localAgents": "エージェントセッション",
     "mac": "Mac",
     "memory": "メモリ",
     "moreOptions": "{{name}} のその他のオプション",
     "name": "デバイス名",
     "new": "新規",
     "newDesktop": "新規デスクトップ",
-    "noAgents": "ローカルエージェントはありません",
+    "noAgents": "エージェントセッションはありません",
     "noConnections": "接続なし",
     "noConnectionsHelp": "このデバイスに接続するには接続を追加してください。",
     "noMatches": "一致するデバイスがありません",
@@ -6159,6 +5768,7 @@
         "limitReached": "上限に達しました",
         "lowUsage": "サブスクリプションの使用状況：残り20%未満",
         "modelWeeklyLimit": "{{model}} 週間上限",
+        "monthlyLimit": "月間上限",
         "resetTimeUnavailable": "リセット時刻を取得できません",
         "updated": "{{date}} に更新",
         "usage": "{{provider}}の使用量",
@@ -6415,6 +6025,7 @@
         "disconnectTitle": "{{account}}の接続を解除しますか？",
         "estimatedUsage": "Codex から最新の使用量が届くまで、推定値を表示します。",
         "globalReset": "一斉リセット",
+        "grokGroup": "Grokのプラン",
         "grokTitle": "Grok",
         "loadError": "アカウントを読み込めませんでした。",
         "loadingAccounts": "アカウントを読み込み中…",
@@ -6427,6 +6038,8 @@
           "fiveHourShort": "5h",
           "left": "残り {{percent}}",
           "modelWeekly": "{{model}} の週間利用枠",
+          "month": "月間",
+          "monthShort": "月",
           "stale": "再接続が必要です",
           "week": "週",
           "weekShort": "週"
@@ -7238,18 +6851,6 @@
         "backToWorkflows": "スキルに戻る"
       }
     },
-    "ideation": {
-      "catalog": {
-        "everyone": {
-          "cases": {
-            "tavily-web-research-pipeline": {
-              "title": "Tavily ウェブリサーチパイプライン"
-            }
-          }
-        }
-      },
-      "description": "任意のカードをクリックして会話を開始します。これは、オンデマンド タスク、定期的なスキル、またはサブエージェントになる可能性があります。"
-    },
     "settings": {
       "export": {
         "description": "{{assistantName}} のチャット、メモリー、指示、アクセス可能なスキルの指示をダウンロードします。",
@@ -7371,10 +6972,6 @@
           "label": "スキルの並べ替え"
         },
         "title": "スキル"
-      },
-      "skillImport": {
-        "description": "スキルを保存しているアプリでこのプロンプトを実行してください。インポートしたスキルは初期設定では非公開です。",
-        "viewWorkflows": "スキルを表示"
       },
       "workspace": {
         "copyDescription": "このワークスペースに自分専用の非公開スキルを作成します。コピーされるのは自分のオートメーションのみです。",
@@ -7945,7 +7542,6 @@
       },
       "filter": "ワークフローを絞り込む",
       "filters": "フィルター",
-      "importedSkillCopy": "非公開のスキルとしてインポートしました。",
       "noResults": "一致するワークフローがありません",
       "noWorkflows": "ワークフローなし",
       "open": "{{title}} を開く",
@@ -7967,18 +7563,6 @@
       "withAutomations": "自動化あり",
       "withoutAutomations": "自動化なし",
       "workspaceShared": "ワークスペースで共有"
-    },
-    "skillImport": {
-      "action": "スキルをインポート",
-      "description": "スキルを保存したアプリでこのプロンプトを実行してください。スキルごとに非公開のワークフローが作成されます。",
-      "emptyAction": "Claude Code または Codex からインポート",
-      "providerLabel": "インポート元",
-      "source": {
-        "claudeCode": "Claude Code からインポート",
-        "codex": "Codex からインポート"
-      },
-      "title": "スキルをインポート",
-      "viewWorkflows": "ワークフローを表示"
     },
     "workspace": {
       "copyDescription": "このワークスペースに自分専用の非公開ワークフローを作成します。コピーされるのは自分のオートメーションのみです。",
@@ -8005,20 +7589,25 @@
     },
     "apps": {
       "description": "{{displayName}} アプリや使い慣れたチャンネルでつながる",
-      "desktop": {
-        "description": "コマンドを実行し、ローカルファイルを操作",
-        "macos": "macOS",
-        "title": "パソコン版 {{brandName}}"
-      },
       "ios": {
         "beta": "TestFlight",
         "description": "どこでもチャットを続ける",
-        "download": "iOS 版を入手",
         "instructions": "TestFlight をインストールしてからベータ版に参加",
+        "open": "TestFlight を開く",
         "qrLabel": "TestFlight ダウンロード用 QR コード",
         "qrTitle": "{{brandName}} iOS 版を入手",
         "scan": "iPhone でスキャンして TestFlight に参加",
+        "showQr": "QR コードを表示",
         "title": "{{brandName}} iOS 版"
+      },
+      "linux": {
+        "description": "ターミナルからインストール（サーバーにも対応）",
+        "title": "Linux 版 {{brandName}}"
+      },
+      "mac": {
+        "copyLink": "Mac 版のダウンロードリンクをコピー",
+        "requirement": "Apple シリコン、macOS 14 以降",
+        "title": "Mac 版 {{brandName}}"
       },
       "otherChannels": "その他のチャンネル",
       "title": "{{brandName}} アプリ"

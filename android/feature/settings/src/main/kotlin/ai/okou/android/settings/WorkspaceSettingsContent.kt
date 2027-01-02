@@ -345,7 +345,6 @@ fun WorkspaceSettingsContent(
                     workspaceName,
                     tools,
                     snackbar,
-                    qwenImage35 = settingsState?.conversationOptions?.value?.qwenImage35 == true,
                     actionsEnabled = actionsEnabled,
                     startupReadFailed = startupReadFailed,
                     onFeedbackInOverlay = onFeedbackInOverlay,

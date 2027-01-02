@@ -371,37 +371,6 @@ export type SetCustomConnectorValuesBody = zInfer<
   typeof setCustomConnectorValuesBodySchema
 >;
 
-const customConnectorProposalSchema = object({
-  networkBinding: zNever().optional(),
-  operation: zEnum(["create", "update"]),
-  connectorId: uuid().optional(),
-  displayName: string().min(1).max(128),
-  prefixTemplates: array(string().min(1)).min(1),
-  fields: array(customConnectorFieldSchema),
-  headerInjections: array(customConnectorHeaderInjectionSchema),
-  queryInjections: array(customConnectorQueryInjectionSchema),
-  notes: string().max(2048).optional(),
-});
-export type CustomConnectorProposal = zInfer<
-  typeof customConnectorProposalSchema
->;
-
-const saveCustomConnectorProposalBodySchema = object({
-  proposal: customConnectorProposalSchema,
-  values: array(customConnectorValueInputSchema),
-});
-export type SaveCustomConnectorProposalBody = zInfer<
-  typeof saveCustomConnectorProposalBodySchema
->;
-
-export const saveCustomConnectorProposalResponseSchema = object({
-  connector: customConnectorResponseSchema,
-  connectionId: uuid().optional(),
-});
-export type SaveCustomConnectorProposalResponse = zInfer<
-  typeof saveCustomConnectorProposalResponseSchema
->;
-
 /**
  * Custom connectors contract for /api/custom-connectors
  * GET: list all org custom connectors with per-user connection state
@@ -575,23 +544,5 @@ export const customConnectorOAuth2Contract = c.router({
       307: c.noBody(),
     },
     summary: "Complete OAuth 2.0 for a custom connector",
-  },
-});
-
-export const customConnectorProposalContract = c.router({
-  save: {
-    method: "POST",
-    path: "/api/custom-connectors/proposals/save",
-    headers: authHeadersSchema,
-    body: saveCustomConnectorProposalBodySchema,
-    responses: {
-      200: saveCustomConnectorProposalResponseSchema,
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-      500: apiErrorSchema,
-    },
-    summary: "Save a custom connector proposal",
   },
 });

@@ -1,6 +1,6 @@
 [package]
 name = "okou-node-android"
-version = "0.4.34"
+version = "0.6.2"
 publish = false
 edition.workspace = true
 
@@ -8,6 +8,7 @@ edition.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
+blake3 = { workspace = true, features = ["std"] }
 futures-util = { workspace = true, features = ["std"] }
 hyper = { workspace = true, features = ["server", "http1"] }
 iroh = { workspace = true, features = ["tls-aws-lc-rs"] }
@@ -22,6 +23,7 @@ tokio-util = { workspace = true, features = ["rt"] }
 rustls-platform-verifier = { workspace = true }
 
 [dev-dependencies]
+tempfile = { workspace = true }
 okou-node-test-support = { workspace = true, features = ["test-support"] }
 okou-node = { workspace = true, features = ["dev-relay"] }
 

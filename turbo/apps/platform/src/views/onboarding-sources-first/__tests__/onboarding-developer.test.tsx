@@ -6,6 +6,8 @@ import {
   type RemoteDeviceWireItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
+import { codexDeviceAuthContract } from "@okouai/api-contracts/contracts/codex-device-auth";
+import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { mockOnboardingDraft } from "../../../__tests__/mock-onboarding-draft.ts";
@@ -24,6 +26,7 @@ import {
   macComputer,
 } from "../../okou-page/__tests__/desktop-chat-test-helpers.ts";
 import {
+  personalAccount,
   serveClaudeLogin,
   serveCodexLogin,
 } from "../../okou-page/__tests__/personal-account-settings-fixtures.ts";
@@ -69,6 +72,89 @@ test.each(["Codex", "Claude Code"])(
     expect(dialog).toHaveAccessibleDescription(planNotice);
   },
 );
+
+test("retrying an unconfirmed Codex approval checks the account without starting another sign-in", async () => {
+  newcomer();
+  serveCodexLogin(context);
+  const approval = context.mocks.deferred<void>();
+  const account = personalAccount("ChatGPT");
+  context.mocks.api(codexDeviceAuthContract.complete, async ({ respond }) => {
+    await approval.promise;
+    return respond(200, {
+      status: "complete",
+      created: true,
+      provider: account,
+    });
+  });
+  await setupPage({ context, path });
+  click(await screen.findByText("Codex"));
+  const connect = await findAction("button", "Connect Codex");
+  await waitFor(() => {
+    expect(connect).toBeEnabled();
+  });
+  click(connect);
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByText("PLAN-8261");
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
+    return respond(500, {
+      error: { code: "INTERNAL_SERVER_ERROR", message: "Accounts unavailable" },
+    });
+  });
+  approval.resolve();
+  await screen.findByText(/couldn’t check your Codex connection/u);
+  expect(dialog).not.toBeInTheDocument();
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
+    return respond(200, { modelProviders: [account] });
+  });
+  click(await findAction("button", "Check again"));
+  await expect(findAction("button", "Connected")).resolves.toBeDisabled();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("developer onboarding enables a Codex retry only after cancellation and account confirmation", async () => {
+  newcomer();
+  serveCodexLogin(context);
+  const cancel = context.mocks.deferred<void>();
+  const refresh = context.mocks.deferred<void>();
+  const refreshing = context.mocks.deferred<void>();
+  context.mocks.api(codexDeviceAuthContract.cancel, async ({ respond }) => {
+    await cancel.promise;
+    return respond(200, { status: "cancelled" });
+  });
+  await setupPage({ context, path });
+  click(await screen.findByText("Codex"));
+  const connect = await findAction("button", "Connect Codex");
+  await waitFor(() => {
+    expect(connect).toBeEnabled();
+  });
+  click(connect);
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByText("PLAN-8261");
+  context.mocks.api(
+    personalModelProvidersMainContract.list,
+    async ({ respond }) => {
+      if (cancel.settled()) {
+        refreshing.resolve();
+        await refresh.promise;
+      }
+      return respond(200, { modelProviders: [] });
+    },
+  );
+  click(await findAction("button", "Close", dialog));
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  expect(connect).toBeDisabled();
+  cancel.resolve();
+  await refreshing.promise;
+  expect(connect).toBeDisabled();
+  refresh.resolve();
+  await waitFor(() => {
+    expect(connect).toBeEnabled();
+  });
+  click(connect);
+  await expect(screen.findByText("PLAN-8261")).resolves.toBeInTheDocument();
+});
 
 test("developer onboarding recognizes a saved Okou choice and allows switching plans", async () => {
   newcomer();
@@ -152,12 +238,12 @@ test("Okou credits stay selected after refreshing computer setup and going back"
   ).resolves.toBeChecked();
 });
 
-test("a mobile developer skills link without a choice offers all three options", async () => {
+test("a mobile developer ready link without a choice offers all three options", async () => {
   newcomer();
   context.mocks.browser.matchMedia((q) => {
     return q === "(width < 640px)";
   });
-  await setupPage({ context, path: "/onboarding/skills?flow=developer" });
+  await setupPage({ context, path: "/onboarding/ready?flow=developer" });
   await screen.findByRole("heading", { name: "Choose how to start" });
   await screen.findByRole("radio", { name: /Use my Codex plan/ });
   expect(screen.getByRole("radio", { name: /Okou credits/ })).not.toBeChecked();
@@ -275,7 +361,6 @@ test("restarting at Home resumes the developer plan and counts only a successful
       properties: {
         flow: "developer",
         provider: "codex",
-        skill_import: "not_offered",
         step_count: 2,
       },
     },
@@ -511,20 +596,19 @@ test.each(computers())(
   },
 );
 
-test("an older Skills draft resumes at computer setup and opens the mobile composer", async () => {
+test("a saved developer ready draft resumes at computer setup and opens the mobile composer", async () => {
   const expectClicks = watchHomeCard("build");
   newcomer();
   context.mocks.browser.matchMedia((q) => {
     return q === "(width < 640px)";
   });
   mockOnboardingDraft(context, {
-    step: "skills",
+    step: "ready",
     answers: {
       flow: "developer",
       industry: null,
       experienced: true,
       provider: "claudeCode",
-      skillImportOutcome: "imported",
       startingPromptDraft: "",
       startingPromptKey: "",
       startingPromptOutput: null,

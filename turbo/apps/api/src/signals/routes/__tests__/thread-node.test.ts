@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse } from "msw";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -15,11 +14,7 @@ import { nodeTunnelRoutes } from "../node-tunnel";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
-import {
-  createChatEventsFixture,
-  requireOrgId,
-} from "./helpers/chat-events-fixture";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import { makeIrohTransport, setupOkouRelayEnv } from "./helpers/iroh-host";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -380,14 +375,6 @@ describe("Thread node admission", () => {
     });
   });
 
-  function setPeerServices(actor: ApiTestUser, enabled: boolean) {
-    return updateFeatureSwitchesForUser(
-      context,
-      { ...actor, orgId: requireOrgId(actor) },
-      { [FeatureSwitchKey.SandboxPeerServices]: enabled },
-    );
-  }
-
   it.each(["owner", "organization"])(
     "denies direct access across the %s boundary",
     async (boundary) => {
@@ -444,13 +431,6 @@ describe("Thread node admission", () => {
         Math.floor(now() / 1000) + 60,
       );
     }
-    await setPeerServices(actor, false);
-    await accept(node.dial(peer.headers, "svc:fs"), [404]);
-    await accept(node.dial(peer.headers, "svc:exec"), [404]);
-    const limited = await accept(node.dial(peer.headers, "svc:network"), [200]);
-    expect(ticketClaims(limited.body.ticket)).not.toHaveProperty(
-      "directLoopback",
-    );
   });
 
   it("issues a peer service grant and rechecks the caller after presence I/O", async () => {

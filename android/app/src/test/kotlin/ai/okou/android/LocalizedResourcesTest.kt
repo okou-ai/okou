@@ -4,6 +4,7 @@ import ai.okou.android.chat.*
 import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.account.R as AccountR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.authenticatedweb.R as AuthenticatedWebR
 import ai.okou.android.feature.composer.R as ComposerR
@@ -11,7 +12,6 @@ import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.feature.foryou.R as ForYouR
 import ai.okou.android.feature.settings.R as SettingsR
-import ai.okou.android.feature.signin.R as SignInR
 import ai.okou.android.preferences.MemberLocale
 import ai.okou.android.preferences.languageTag
 import android.content.Context
@@ -48,7 +48,7 @@ class LocalizedResourcesTest {
                 R.string.settings,
                 SettingsR.string.appearance_dark,
                 ForYouR.string.for_you_empty,
-                SignInR.string.sign_in_welcome,
+                AccountR.string.sign_in_welcome,
                 ComposerR.string.chat_attachment_unavailable,
                 ConnectorsR.string.connector_name_skip,
                 CardsR.string.conversation_action_unavailable_title,

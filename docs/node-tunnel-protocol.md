@@ -845,11 +845,20 @@ File paths use `/` separators and belong to the selected node. Use the paths
 from the directory picker as returned. Resolve search hits relative to the
 requested workspace. On Android, `~` and `/` refer to a virtual root of shared
 folders. The first component below that root is a mount ID. The phone resolves
-each path and enforces the current folder grant.
+each path and checks the selected folder and persisted URI access when the
+request starts. Each new HTTP request, including a page or search, checks
+current grants. If the client stops receiving a response (QUIC `STOP_SENDING`),
+the phone cancels that request even during a provider lookup. Finishing the
+request body alone leaves the response open. The phone handles session
+cancellation and provider errors without polling permissions on each block, entry
+or commit. Removing a folder in the app, making it read-only during a write,
+or stopping the host cancels affected work. If only Android revokes access,
+an already-open descriptor can remain usable until the provider reports a
+failure, the host observes the change or the request ends.
 
 The optional `welcome.fsFeatures` string array advertises `stat`, `entries`,
 `mkdir`, `remove`, `rename`, `writeNoOverwrite`, `writeConditional`, `fileVersion`,
-`mkdirParents`, `removeRecursive`, `renameOverwrite`, `transfer` and `tree` independently for sessions
+`mkdirParents`, `removeRecursive`, `renameOverwrite` and `tree` independently for sessions
 with file access. Ignore unknown flags. Require the matching flag before using
 an extension, regardless of host kind or version. Absence leaves list, search,
 read and ordinary PUT available. The flags describe protocol support. Every
@@ -940,16 +949,20 @@ ownership.
   through links. During recursive removal they check that the requested
   path still names the open directory before each deletion. A detected
   move or replacement stops the operation with `409 directory_changed`.
-  The last check and deletion are separate system calls. Android checks
-  provider permissions for each child.
+  The last check and deletion are separate system calls. Android deletes
+  through SAF `deleteDocument`, checking that a directory is empty before
+  non-recursive removal (leaving only the inherent SAF TOCTOU window with
+  external writers) and verifying each child's delete flag and tree boundary
+  during recursive removal.
 - `POST /v1/fs/rename?source=%2Fwork%2Fnote&destination=%2Fwork%2Fout%2Fnote`
-  → `204`. Atomically move one entry on the same filesystem. Both paths
-  need write access, including moves between two selected Android folders.
-  Android verifies both grants and both local parent descriptors. Never
-  fall back to copying and deleting. An occupied destination returns `409`
-  by default. `overwrite=true` requires `renameOverwrite` and only accepts
-  regular files. Existing targets must have matching owner, group and mode
-  and no unsupported access rules. Never merge or replace directories.
+  → `204`. Move or rename one entry within the same filesystem or SAF tree.
+  Never fall back to copying and deleting. An occupied destination returns
+  `409` by default. `overwrite=true` requires `renameOverwrite` and only
+  accepts regular files; existing targets must have matching owner, group and
+  mode and no unsupported access rules. Never merge or replace directories.
+  Android uses SAF `renameDocument` and `moveDocument` within the same tree,
+  omits `renameOverwrite` from `fsFeatures`, and returns `501 unsupported`
+  for `overwrite=true` and cross-tree moves.
 - Each POST option defaults to `false` and accepts a single `true` or
   `false`. Check the specific extended feature before opening a stream
   with `true`. Do not retry as the basic operation. Creating ancestors and
@@ -1055,9 +1068,15 @@ ownership.
   fails with `400 bad_request` before rename.
   Replacement preserves ordinary permission and executable bits. Refuse
   replacement if ownership or access restrictions cannot be preserved.
-  Android uses exact local operations only where a pinned parent directory
-  and live write access are available. Cancelling before commit discards
-  the temporary file.
+  Android stages uploads in app-private cache so cancelled, disconnected, or
+  revoked uploads never truncate existing files or leave temporary files in
+  shared folders. On commit, Android creates exact-named SAF documents
+  (cleaning up provider collision renames and MIME-suffix drift) or overwrites
+  existing documents in place (`wt`, or `rw` with `fstat` verification before
+  truncation when `expectedVersion` is supplied). Because SAF has no atomic
+  replace primitive, a crash or out-of-space error mid-copy after truncation
+  can leave a partial overwrite and reports `error.partial: true`. Cancelling
+  before commit discards the private staged file.
 
 Every committed change, including partial progress on a failed operation,
 invalidates affected search snapshots and directory windows. This covers
@@ -1095,8 +1114,9 @@ status entries. A 422 includes a reason such as `not_repository` or `too_large`.
 Older nodes can return 404 or 405. The client can keep showing the folder basename.
 
 The public CLI uses rsync over `svc:exec` for devices. Thread transfers
-use the native `svc:fs` protocol with an exact destination path. Native file
-and directory transfers use one upgraded stream (`okou-tree/1`).
+and the internal `okou remote __fs` commands use `svc:fs` with an exact
+destination path. Files and directories use one upgraded stream
+(`okou-tree/1`). Android needs only the file service.
 
 #### Large-file compression
 
@@ -1111,41 +1131,47 @@ Zstandard frame. Send a tail below 4 KiB as raw bytes without a prefix.
 Count length prefixes as control bytes.
 
 Reject zero or oversized lengths. Bound decoding by the logical length
-and require that many output bytes. Write each chunk to the unpublished
-stage before reading the next. A bad or incomplete chunk aborts the stage.
-The sender verifies the source and commits once per tree batch.
+and require that many output bytes. Stage at most two chunks in flight so the
+receiver can overlap reading and decompressing chunk `i+1` with writing chunk
+`i` to the unpublished stage. A bad or incomplete chunk aborts and removes the
+stage before commit. The sender verifies the source and commits once per tree
+batch.
 
 #### Adaptive block reuse
 
-`okou-tree/1` negotiates block reuse with the `Okou-Reuse: sha256` HTTP upgrade
-header. Reuse applies only when the receiver has random-access basis storage,
-the destination is a writable, readable regular file, both source and basis are
-at least 4 KiB, and the raw basis signature is strictly smaller than one
-quarter of the offered source size. Sequential-only receivers never advertise
-`Okou-Reuse` and never scan existing destination files.
+`okou-tree/1` builds BLAKE3 block reuse directly into the protocol. Only the
+receiver needs random access. For each readable, writable regular destination,
+use rolling block signatures if both files are at least 4 KiB and the raw
+signature is strictly smaller than one quarter of the offered size. Smaller
+equal-length files can use a whole-file digest. New files and write-only
+destinations require only the source bytes. A sequential sender can match a
+receiver's signatures in one forward pass.
 
 Derive a deterministic power-of-two block size from the basis length: start at
 1 KiB, double toward `isqrt(basis_size)` up to 128 KiB, and double further up
-to 4 MiB if needed so every basis has at most 65,536 blocks. A file signature
-encodes `[basis_size: u64][block_size: u32][block_count: u32]` (big-endian)
-followed by `block_count` entries of `[weak: u32][strong: 8 bytes]`, where
-`weak` is a 32-bit Adler-like rolling checksum and `strong` is the 64-bit
-XXH64 (seed 0, big-endian) block digest (reconstructed files and unchanged
-whole-file matches are still verified with a full 32-byte SHA-256 digest).
-The final block may be shorter than `block_size`. If opening
-the verified basis fails with permission denied, the receiver sends an empty
-zero-block signature (`basis_size = 0, block_size = 0, block_count = 0`) so
-the sender falls back to literal ops.
+to 4 MiB if needed so every basis has at most 65,536 blocks. Each signature
+starts with a one-byte tag. All integers are big-endian.
+
+- Tag 0 has no body. A missing basis after the reuse decision, such as a
+  write-only or non-seekable handle, requests literal data.
+- Tag 1 carries `[basis_size: u16][BLAKE3: 32 bytes]` for an equal-length
+  file smaller than 4 KiB.
+- Tags 2 and 3 carry `[basis_size: u64][block_size: u32][block_count: u32]`.
+  For equal lengths, tag 3 adds the 32-byte whole-file BLAKE3 digest immediately
+  after this header. Both forms then carry `block_count` entries of
+  `[weak: u32][strong: 8 bytes]`. The weak checksum is Adler-like and the
+  strong digest is XXH64 (seed 0). The final block can be shorter than
+  `block_size`.
 
 Before each delta payload, the receiver sends one length-prefixed signature
 frame using the tunnel's `[frame_len: u32][body]` framing: a signature body is
 `[raw_len: u32][wire]` (1 B to 2.5 MiB raw, Zstd-compressed when smaller; because
-`raw_len <= 2.5 MiB`, its first byte is always `0x00`), whereas a receiver failure
-sends the standard JSON failure receipt (`{"failed":{"code":"…","message":"…"}}`,
-first byte `{`) and an aborted reuse prefetch sends `"committed"` (first byte
-`"`). Closing the stream during signature computation cancels the scan.
-The sender rejects any non-empty signature whose `basis_size` violates the
-4 KiB or one-quarter cost gate.
+`raw_len <= 2.5 MiB`, its first byte is always `0x00`). A receiver failure uses the
+standard JSON failure receipt (`{"failed":{"code":"…","message":"…"}}`, first
+byte `{`). During packed reuse the previous batch's `"committed"` receipt (first
+byte `"`) can arrive before the signature. Closing the stream during signature
+computation cancels the scan.
+The sender validates each signature against the offered size and cost rule.
 
 Delta instructions use two opcodes:
 
@@ -1156,27 +1182,31 @@ Delta instructions use two opcodes:
 For files larger than 8 MiB, the sender streams delta chunks framed as
 `[raw_len: u32][wire_len: u32][wire]` (each chunk up to 1 MiB + 64 KiB raw,
 Zstd-compressed when smaller), terminated by `raw_len == 0` and a 32-byte
-end-to-end SHA-256 digest of the complete target file. For packed batches up to
+end-to-end BLAKE3 digest of the complete target file. For packed batches up to
 8 MiB that include at least one reuse file, the receiver sends the concatenated
-signatures for all reuse files in batch order (opening at most one basis
-descriptor at a time), and the sender sends one packed frame
+signatures for all reuse files in batch order. On native filesystems, up to
+four workers each open one basis file at a time and share an 8 MiB cache for
+complete basis files in traversal order. The sender sends one packed frame
 `[raw_len: u32][wire_len: u32][wire]` (1 B to 9 MiB raw, Zstd-compressed when
 smaller) containing each `copy` file's raw bytes and each `reuse` file's
-`[op_len: u32][ops][digest: 32]` in traversal order.
+tagged result in traversal order. Tag 0 means a matching whole-file digest,
+tag 1 carries `[op_len: u32][ops][digest: 32]` and tag 2 carries the offered
+number of literal bytes.
 
 The receiver verifies every block reference against the basis signature, checks
-the exact reconstructed byte length and 32-byte end-to-end SHA-256 over the
-actual written bytes, rechecks the basis `FileVersion`, and publishes only
+the exact reconstructed byte length and 32-byte end-to-end BLAKE3 digest over
+the actual written bytes, rechecks the basis `FileVersion`, and publishes only
 after receiving `"commit"` with the usual destination `IfVersion` checks.
 
 #### Native tree transfer
 
-Desktop and standalone hosts advertise `tree` in `fsFeatures`.
+Desktop, standalone and Sandbox hosts advertise `tree` in `fsFeatures`
+for authorized file sessions. Android advertises it when the embedded
+file handler supports tree transfers.
 Open one authorized `svc:fs` stream and send HTTP/1.1 `POST /v1/fs/tree`
-with `Connection: Upgrade`, `Upgrade: okou-tree/1`, optional
-`Okou-Reuse: sha256`, and a JSON body of at most 64 KiB such as
-`{"direction":"upload","path":"~/project"}` (for a file, symbolic link, or
-directory). Use `download` for the reverse direction. Require the `tree`
+with `Connection: Upgrade`, `Upgrade: okou-tree/1`, and a JSON body of at most
+64 KiB such as `{"direction":"upload","path":"~/project"}` (for a file, symbolic
+link, or directory). Use `download` for the reverse direction. Require the `tree`
 feature and a matching `101 Switching Protocols` response. No query options or
 HTTP preconditions apply. Each control record uses the tunnel's four-byte
 big-endian length and up to 64 KiB of UTF-8 JSON. Each endpoint uses an exact
@@ -1188,16 +1218,47 @@ redirect the copy to a different parent, merge into a replaced directory or
 overwrite an edit made during negotiation. Inspect child destinations as their
 batches arrive.
 
-Both endpoints share a process-wide descriptor budget derived dynamically from
+On Android the exact path names a shared folder or one of its descendants.
+Look up the requested root by name and share one complete sibling listing
+for the children of each traversed directory. After directory creation,
+resolve only the new child names. Budget 32 MiB across open directories,
+counting each retained listing or manifest name as its UTF-8 length plus
+48 bytes. Release the directory's budget on exit. Reject
+ambiguous names, incomplete listings, symbolic links and unsupported
+replacements. A provider download offers up to 255 entries and one data
+batch per window. Stream listed lengths directly and verify the byte count
+at EOF. When neither the listing nor the descriptor supplies a length,
+measure that one stream in an unlinked private file and reuse it for any
+digest and copy. Coarse or missing timestamps require content comparison
+before a skip. Android uploads directly into any writable SAF folder using
+provider document operations and private cache staging for files larger than
+8 MiB. Each commit authorizes publication of its files and creation of missing
+parent directories via SAF `createDocument`, verifying exact document names
+and rejecting concurrent collisions. For delta reuse, Android passes a
+detached SAF read descriptor (`detachFd`) directly to the native receiver when
+the document is a seekable regular file, falling back to literal transfer
+otherwise. At the window's last commit, verify or create empty directories
+closed in that window. Preserve unrelated children. A read-only file can be
+skipped on a match; writes to read-only files are rejected before streaming
+content. Because SAF provides no portable API to set modification times,
+Android does not preserve source `mtime`: repeat uploads of identical files
+use whole-file reuse (`PACKED_UNCHANGED`), verify the target is
+unchanged, and skip rewriting the file. SAF supplies no portable Unix mode or
+directory time contract. A failed batch can leave already published entries in
+place. Report the error without replaying the operation.
+
+#### Desktop, standalone and Sandbox storage
+
+Native endpoints share a process-wide descriptor budget derived dynamically from
 the process soft file descriptor limit, reserving headroom for sockets and
 non-transfer services across every limit tier
 (`clamp(rlim_cur - max(floor(3 * rlim_cur / 8), 32), 16, 512)` — yielding `512`
 shared transfer slots at `>= 1,024` descriptors, `160` at `256`, and `80` at
-`128`). Each transfer caps its own local preparation and writeback bursts (`18`
-open directories and `56` concurrent staged publication descriptors on Linux;
-`32` open directories and `32` concurrent staged publication descriptors on
-non-Linux hosts), acquiring
-pool leases only for local filesystem phases and never across network I/O.
+`128`). The receiver requests up to `18` directory slots per transfer on
+Linux or `32` on other native hosts. For buffered writes, it also requests
+up to `56` staging slots on Linux or `32` elsewhere. Under contention, the
+pool can grant a smaller lease or make the receiver wait for another local
+operation to release its slots. Leases never span network I/O.
 During manifest inspection the receiver drops transient subdirectory scan
 handles on `"leave"` and between windows rather than retaining verification
 handles across network round trips. At commit time, both endpoints group
@@ -1211,11 +1272,13 @@ descriptor. New directories and existing
 directories requiring mutations open lazily during descriptor-bounded
 publication waves—rechecking each existing directory's identity and full
 version before writing—stay pinned through their writes and permission cleanup,
-and close bottom-up as soon as their last operation finishes (on macOS, volume
-`sync_all` barriers run once per batch after all waves complete).
-The sender keeps only directory cursors for the current traversal stack and
-opens at most one source file or transient verification directory at a time. A nonempty
-regular file can be skipped by precise metadata even without read access.
+and close bottom-up as soon as their last operation finishes.
+The native filesystem sender keeps only directory cursors for the current traversal stack.
+During packed reuse, up to four workers can each open one source file at a
+time. Extra workers on both endpoints use only spare descriptor slots.
+Other reads open at most one source file or transient verification directory
+at a time. A nonempty regular file can be skipped by precise metadata even
+without read access.
 The sender needs a reliable byte count: probe reported zero lengths for EOF
 before offering the file, rejecting non-empty zero-length sources as
 unsupported. For every digest or copy, open without following a replacement
@@ -1281,21 +1344,19 @@ during publication can remain after a rejection.
 
 After the last array in a window the receiver replies with the zero-based
 indices of regular files it needs, for example
-`{"copy":[0,3],"compare":[2]}` or, when `Okou-Reuse: sha256` was negotiated,
 `{"copy":[0],"compare":[2],"reuse":[3]}`.
 Number only regular files in traversal order, starting over at each window.
-All lists must be strictly increasing, disjoint and in range. Omit `reuse`
-when empty; reject non-empty `reuse` if `Okou-Reuse: sha256` was not
-negotiated or for files below 4 KiB. Omitted files are skips. The quick check
-skips only when size, whole seconds, and nonzero nanosecond fractions all
-match (assuming accurate timestamps; local version tokens guard against
-concurrent changes on one endpoint only). Matching whole-second stamps
-(`mtimeNs == 0`) require digest comparison even for small files. The sender
-provides one raw 32-byte SHA-256 digest per comparison in order. Closing the
-stream during comparison cancels the scan. If any digests were requested the
-receiver replies again with an empty `compare` list and only adds `copy` or
-eligible `reuse` entries for mismatches or unreadable files. An all-skip window
-uses `{"copy":[],"compare":[]}`.
+All lists must be strictly increasing, disjoint and in range. Omitted files are
+skips. The quick check skips only when size, whole seconds, and nonzero
+nanosecond fractions all match (assuming accurate timestamps; local version
+tokens guard against concurrent changes on one endpoint only). Matching
+whole-second stamps (`mtimeNs == 0`) require a digest to skip even small files.
+If the receiver already knows the destination is write-only, it requests a copy
+directly. The sender provides one raw 32-byte BLAKE3 digest per comparison in
+order. Closing the stream during comparison cancels the scan. If any digests
+were requested the receiver replies again with an empty `compare` list and only
+adds `copy` or eligible `reuse` entries for mismatches or unreadable files. An
+all-skip window uses `{"copy":[],"compare":[],"reuse":[]}`.
 
 Both endpoints partition the combined final `copy` and `reuse` indices in
 traversal order. Start a new
@@ -1312,42 +1373,42 @@ use raw bytes without a length prefix. A pure-`copy` file over 8 MiB follows
 the [large-file rules](#large-file-compression). Batches containing any `reuse`
 file exchange a signature frame first and follow the
 [adaptive block reuse](#adaptive-block-reuse) rules (streaming for a single
-file over 8 MiB, packed for batches up to 8 MiB), opening at most one basis
-file descriptor at a time.
+file over 8 MiB, packed for batches up to 8 MiB).
 
 Recheck source versions, then send `"commit"` to authorize publication.
 Wait for `"committed"` before sending the next commit. While waiting, the
-sender can start writing one more length-prefixed pure-`copy` block, and for a
-following packed (`<= 8 MiB`) `reuse` batch the receiver can send that next
-batch's signature frame (first byte `0x00`) before `"committed"` (first byte
-`"`) while publishing the current batch so the sender can encode and start
-writing the packed reuse payload while awaiting `"committed"` (streaming
-`> 8 MiB` reuse batches remain unpipelined). After sending the current commit,
-the sender can read one such packed batch and compute its source SHA-256
-digests while the receiver prepares signatures. The sender still rechecks
-the source versions before committing that batch. The receiver can decode
-or buffer the next block while publishing the previous one. Neither endpoint
-may discard the earlier outcome because the next block failed. At the last
-commit the sender can instead stream
-the entire following manifest window. Keep reading failures during writes.
+sender can start writing one more length-prefixed pure-`copy` block. For
+a following packed (`<= 8 MiB`) `reuse` batch, the receiver prepares the
+next signature while publishing the current batch. The sender can read and
+hash one batch ahead while waiting for that signature in either reply order.
+
+- If publication finishes first, send `"committed"` immediately. Send the
+  signature or report the next batch's failure when the scan finishes.
+- If signatures are ready first, send the signature frame. The sender can
+  encode and start writing the next payload before `"committed"` arrives.
+  Keep publishing even if the signature write blocks. Finish a started
+  frame before sending the receipt or a publication failure.
+
+The receiver can decode or buffer the next block while publishing the previous
+one. Neither endpoint may discard the earlier outcome because the next block
+failed. The sender still rechecks source versions before each commit. Streaming
+`reuse` batches over 8 MiB remain unpipelined. At the last commit the sender
+can instead stream the entire following manifest window. Keep reading failures
+during writes.
 
 Check skipped versions on both ends at the first commit of a window, before
 any replacements. The receiver holds a decoded block in memory until commit.
-Publish up to 48 files concurrently. With a 68-directory budget, publish
-up to two. A 164-directory receiver can use 48 while no other receiver
-needs the shared slots. Otherwise it also uses two. A second receiver
-can wait for local writeback to finish before opening directories.
-For each published file, flush the stage, set its modification time, sync it,
-and check the pinned parent. Apply the source mode subject to creation defaults
-(umask or inherited permissions) before exclusive creation, retain existing
-access rules on version-checked replacement as in PUT, and leave skipped files
-untouched. On Linux, grouped buffered writes can start writeback with
-`sync_file_range`. Each staged file must still pass `fsync` before the group
-starts publishing. This checks for write errors before replacement without
-requesting a mount-wide flush. It does not guarantee that a new directory
-entry survives power loss. Where available on Linux, create new buffered
-files as unnamed inodes in the destination directory and link them exclusively
-after sync. Other files use private named stages. Recheck each directory and
+For each published file, flush the stage's userspace buffers, set its
+modification time, and check the pinned parent. Apply the source mode subject to
+creation defaults (umask or inherited permissions) before exclusive creation,
+retain existing access rules on version-checked replacement as in PUT, and leave
+skipped files untouched. Unlike standalone PUT—which calls `sync_all` before
+publishing—bulk tree transfers publish atomically via staged `linkat`/`renameat`
+without per-file `fsync` or volume `F_FULLFSYNC`, matching default `rsync`
+writeback durability while guaranteeing no partially written file is exposed at
+the destination path. Where available on Linux, create new buffered files as
+unnamed inodes in the destination directory and link them exclusively. Other
+files use private named stages. Recheck each directory and
 its links on the sender before the commit that publishes or closes it, and
 finish any remaining open-ancestor links and directory times at the last commit,
 after the files. Keep existing directory modes and apply ordinary creation
@@ -1382,7 +1443,7 @@ content sent after compression. `controlBytes` counts all remaining bytes in
 both directions after the HTTP upgrade, including lengths, digests and
 receipts. These counters exclude tunnel overhead.
 Helper time excludes CLI startup and device discovery. Public `remote upload`
-and `remote download` continue to use rsync.
+and `remote download` continue to use rsync for device transfers.
 
 ### `svc:terminal`
 
@@ -1496,7 +1557,10 @@ viewers can interleave. Core handles terminal resizing across attachments.
 Output and sizes use the terminal encoding. Disconnecting or detaching closes
 only that viewer's attachment. Only `stop` (name) requests termination.
 On `unavailable`, `detached`, or a lost reply, inspect the catalog before
-issuing any further mutation. Never replay keystrokes on reconnect.
+issuing any further mutation. Never replay keystrokes on reconnect. An
+`unavailable` frame may carry an optional `reason` (currently
+`"alreadyExists"` when `start` collides with an existing live or ended session
+name); clients ignore unknown or omitted reasons.
 
 ### `svc:exec`
 
@@ -1766,9 +1830,9 @@ rights on that instance's channel. Presence never grants tunnel access.
 `POST /api/node-tunnel/v3/connect?service=sandbox` accepts `threadId` and one
 service in `target`. Browser sessions can request only `svc:agent:context`.
 A different eligible Run owned by the same user and organization can request
-`svc:network` or an agent service. With peer services enabled and
-`computer-use:shell:write`, the calling Run can also request `svc:fs` or
-`svc:exec` and connect directly to the target's loopback ports. The API checks presence
+`svc:network` or an agent service. With `computer-use:shell:write`, the calling
+Run can also request `svc:fs` or `svc:exec` and connect directly to the target's
+loopback ports. The API checks presence
 and rechecks the Run assignments before signing. Tickets last at most 60
 seconds and bind `aud` to the Thread ID, `runId` to the target Run, `eid` to
 its endpoint and `scope` to one service. They grant no device access.

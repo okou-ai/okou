@@ -14,13 +14,13 @@ import { CHAT_THREAD_VIRTUAL_ROW_HEIGHT } from "../okou-page/sidebar-state.ts";
 import { chatThreadIndicators$ } from "./chat-thread-indicators.ts";
 import { chatListBindings$ } from "./chat-list-bindings.ts";
 import { onRef, resetSignal, throttleCommand } from "../utils.ts";
-import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
+import { chatThreadsById$ } from "./chat-thread-event-sourcing.ts";
 
 const DEFAULT_ROWS = 3;
 
 export const recentThreads$ = computed(async (get) => {
   const { recentThreadIds } = await get(chatThreadIndicators$);
-  const threads = get(chatThreadMetaMap$);
+  const threads = get(chatThreadsById$);
   const ids = (recentThreadIds ?? []).filter((id) => {
     return threads.has(id);
   });

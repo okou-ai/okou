@@ -68,7 +68,6 @@ export const remoteDeviceSyncContract = initContract().router({
       400: apiErrorSchema,
       401: apiErrorSchema,
       403: apiErrorSchema,
-      404: apiErrorSchema,
     },
     summary:
       "Read the member's own devices or a contiguous page of directory changes",

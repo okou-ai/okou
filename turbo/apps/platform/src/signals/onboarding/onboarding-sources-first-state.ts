@@ -19,6 +19,8 @@ import {
 interface SourcesFirstFlow {
   readonly isOwner: boolean;
   readonly developer: boolean;
+  /** The role question came first, so it counts as a step already taken. */
+  readonly roleFirst: boolean;
 }
 export type SourcesFirstStep = Exclude<
   OnboardingDraftPayload["step"],
@@ -31,7 +33,6 @@ export const SOURCES_FIRST_STEP_ROUTES: Readonly<
   industry: ROUTES.onboarding,
   sources: ROUTES.onboardingSources,
   experience: ROUTES.onboardingExperience,
-  skills: ROUTES.onboardingSkills,
   slack: ROUTES.onboardingSlack,
   ready: ROUTES.onboardingReady,
 };
@@ -43,14 +44,14 @@ export type ChatChannelId = "telegram" | "imessage" | "teams" | "discord";
 
 export interface SourcesFirstDraft extends Pick<
   OnboardingDraftPayload["answers"],
-  "flow" | "skillImportKey" | "skillImportOutcome"
+  "flow"
 > {
   readonly industry: OnboardingIndustry | null;
   /** Null until the step is answered, so nothing is pre-chosen for the user. */
   readonly experienced: boolean | null;
   /**
    * The plan the answer names. Whether it is connected is the account's
-   * answer, read from `/api/me/3rd-party-subscriptions`, never held here.
+   * answer, read from `/api/me/model-providers`, never held here.
    */
   readonly provider: SubscriptionProvider | null;
   /** Edited copy of the matched starting prompt, kept across step changes. */
@@ -99,8 +100,6 @@ function restoredDraft(
   return {
     ...emptyDraft(),
     flow: saved.flow,
-    skillImportKey: saved.skillImportKey,
-    skillImportOutcome: saved.skillImportOutcome,
     industry: saved.industry,
     experienced: saved.experienced,
     provider: saved.provider,
@@ -210,10 +209,6 @@ const syncSourcesFirstDraft$ = command(({ get, set }): void => {
 
 export const saveSourcesFirstStep$ = command(
   ({ get, set }, step: SourcesFirstStep): void => {
-    const draft = get(internalDraft$);
-    if (step === "skills" && !draft.skillImportKey) {
-      set(internalDraft$, { ...draft, skillImportKey: crypto.randomUUID() });
-    }
     if (get(internalDraftIdentity$) === null) {
       return;
     }
@@ -234,6 +229,7 @@ export const clearSourcesFirstDraft$ = command(({ set }): void => {
  * Keep workspace role for funnel telemetry; both roles use the same steps.
  */
 const internalOwner$ = state(true);
+const internalRoleFirst$ = state(false);
 
 /**
  * One `onboarding-start` per application start, beside the draft it belongs
@@ -251,37 +247,18 @@ export const claimSourcesFirstStartEvent$ = command(({ get, set }): boolean => {
   return true;
 });
 
-/** Transient screen state: this flow has no React-local state by convention. */
-interface SourcesFirstUi {
-  readonly importPromptShown: boolean;
-}
-
-const internalUi$ = state<SourcesFirstUi>({
-  importPromptShown: false,
-});
-
-export const sourcesFirstUi$ = computed((get) => {
-  return get(internalUi$);
-});
-
-export const updateSourcesFirstUi$ = command(
-  ({ set }, patch: Partial<SourcesFirstUi>) => {
-    set(internalUi$, (current) => {
-      return { ...current, ...patch };
-    });
-  },
-);
-
 export const sourcesFirstFlow$ = computed((get): SourcesFirstFlow => {
   return {
     isOwner: get(internalOwner$),
     developer: get(internalDraft$).flow === "developer",
+    roleFirst: get(internalRoleFirst$),
   };
 });
 
 export const setSourcesFirstFlow$ = command(
   ({ get, set }, flow: SourcesFirstFlow) => {
     set(internalOwner$, flow.isOwner);
+    set(internalRoleFirst$, flow.roleFirst);
     const draft = get(internalDraft$);
     const selected = flow.developer ? "developer" : "source_first";
     if (draft.flow !== selected) {
@@ -303,9 +280,6 @@ export const updateSourcesFirstDraft$ = command(
   ) => {
     const draft = get(internalDraft$);
     const next = { ...draft, ...patch };
-    if (next.provider !== draft.provider) {
-      next.skillImportOutcome = undefined;
-    }
     if (patch.startingPromptKey === "") {
       next.startingPromptOutput = null;
     }
@@ -345,9 +319,6 @@ export const sourcesFirstSteps$ = computed(
     if (get(sourcesFirstFlow$).developer) {
       return ["experience", "ready"];
     }
-    const { provider } = get(sourcesFirstDraft$);
-    const plan: SourcesFirstStep[] =
-      provider === null ? ["experience"] : ["experience", "skills"];
-    return ["industry", "sources", ...plan, "slack", "ready"];
+    return ["industry", "sources", "experience", "slack", "ready"];
   },
 );

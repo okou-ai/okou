@@ -12,6 +12,8 @@ final class ChatProjectStore {
   /// What the sidebar and the Project picker render.
   struct Presentation: Equatable {
     var projects: [ChatProject] = []
+    var hasSnapshot = false
+    func needsRetry(afterFailure failed: Bool) -> Bool { failed && !hasSnapshot }
     /// The last failed Project action.
     var actionError: String?
     /// Mutation keys in flight: a Project ID, or `create`.
@@ -30,7 +32,8 @@ final class ChatProjectStore {
 
   private let lifecycleTasks: LifecycleTasks
   /// Confirmed names reconcile mutations and the durable baseline, independently of read phase.
-  private let confirmedProjects = CCState.State<[ChatProject]>([])
+  /// A confirmed empty list is usable too. Only nil needs a first-load error.
+  private let confirmedProjects = CCState.State<[ChatProject]?>(nil)
   private let actionState = CCState.State(Actions())
   private let replaceProjects: Command<Void, [ChatProject]>
   let confirmedValue: Computed<[ChatProject]>
@@ -52,10 +55,9 @@ final class ChatProjectStore {
   var pending: Set<String> { currentActions.pending }
   /// The synchronous value of `presentation`, for a render whose graph read has not resolved.
   var currentPresentation: Presentation {
-    let actions = currentActions
-    return Presentation(
-      projects: projects, actionError: actions.error, pending: actions.pending,
-      expansion: actions.expansion)
+    do { return try stateStore.get(presentation) } catch {
+      preconditionFailure("Cannot read the Project presentation: \(error)")
+    }
   }
   private let service: ChatProjects
   private let resources: WorkspaceResources
@@ -66,7 +68,6 @@ final class ChatProjectStore {
   /// The list read the latest publication confirms; a repeated activation does not restart it.
   private var publishedRead: Task<[ChatProject], Error>?
   private var readID = UUID()
-  private var restoredSnapshot = false
   private var tasks: [String: (id: UUID, task: Task<Void, Never>)] = [:]
   private enum Operation: Equatable {
     // Creation receipts distinguish canonically equivalent names with different UTF-8 bytes.
@@ -95,13 +96,13 @@ final class ChatProjectStore {
     self.lifecycleTasks = lifecycleTasks ?? LifecycleTasks()
     let confirmedProjects = confirmedProjects
     let actionState = actionState
-    confirmedValue = Computed { try $0(confirmedProjects) }
+    confirmedValue = Computed { try $0(confirmedProjects) ?? [] }
     presentation = Computed { get in
       let projects = try get(confirmedProjects)
       let actions = try get(actionState)
       return Presentation(
-        projects: projects, actionError: actions.error, pending: actions.pending,
-        expansion: actions.expansion)
+        projects: projects ?? [], hasSnapshot: projects != nil, actionError: actions.error,
+        pending: actions.pending, expansion: actions.expansion)
     }
     replaceProjects = Command { context, value in
       guard try context.get(confirmedProjects) != value else { return }
@@ -138,9 +139,10 @@ final class ChatProjectStore {
       }
     }
     let previous = revision
-    if !restoredSnapshot, let cached = await sync.cachedProjects(), !closed, previous == revision {
+    if !currentPresentation.hasSnapshot, let cached = await sync.cachedProjects(), !closed,
+      previous == revision
+    {
       projects = cached
-      restoredSnapshot = true
     }
   }
 
@@ -150,10 +152,6 @@ final class ChatProjectStore {
   /// (here and in `refresh`), so it continues each one itself instead of subscribing to it.
   func activate() async {
     guard !closed, !blocked, !Task.isCancelled else { return }
-    do { try resources.retryProjects() } catch {
-      didFail(error)
-      return
-    }
     active = true
     confirmProjects()
     await publication?.value
@@ -245,7 +243,6 @@ final class ChatProjectStore {
         }
         revision += 1
         projects = result
-        restoredSnapshot = true
         hasConfirmedProjects = true
         let knownIDs = Set(result.map(\.id))
         updateActions { $0.expansion = $0.expansion.filter { knownIDs.contains($0.key) } }
@@ -276,7 +273,6 @@ final class ChatProjectStore {
       },
       confirm: { [self] project in
         if !projects.contains(where: { $0.id == project.id }) { projects.append(project) }
-        restoredSnapshot = true
         expand(project.id)
         await sync.persistProjects(projects)
         guard !closed, !Task.isCancelled else { return }
@@ -373,7 +369,7 @@ final class ChatProjectStore {
       } catch is CancellationError {
       } catch {
         guard !closed, !Task.isCancelled else { return }
-        updateActions { $0.error = error.localizedDescription }
+        updateActions { $0.error = ChatRequestFailure.message(for: error) }
         let status = (error as? APIClientError)?.statusCode
         blocked = status == 426
         // A missing source chat and a revoked share both return 404.

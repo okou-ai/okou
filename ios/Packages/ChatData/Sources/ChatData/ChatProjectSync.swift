@@ -5,17 +5,46 @@ import OSLog
 extension ChatSync {
   /// Match Web's Project snapshot/tail protocol without changing invalidation topics.
   public func projectList() async throws -> [ChatProject] {
+    let frontier = pendingProjectsFrontier
+    pendingProjectsFrontier = nil
     let cached = await cachedProjectSnapshot()
     try Task.checkCancellation()
+    if frontier?.action == .upToDate, let cached {
+      return cached.projects
+    }
     var snapshot: ProjectSnapshot
-    if let cached {
+    var fromServerSnapshot: Bool
+    var needsTail = true
+    if frontier?.action == .snapshot {
+      if let url = frontier?.url {
+        let data = try await client.downloadSnapshot(url)
+        try Task.checkCancellation()
+        snapshot = try APIClient.decoder().decode(ProjectSnapshot.self, from: data)
+        if let expectedSeq = frontier?.throughSeq.map(Int.init) {
+          let expectedCursor = ChatCacheCursor(
+            eventID: frontier?.latestEventId, seqID: expectedSeq)
+          guard snapshot.cursor == expectedCursor else {
+            throw ChatError.invalidContract("The Project snapshot does not match its cursor.")
+          }
+        }
+        try snapshot.validate()
+        needsTail = frontier?.hasTail != false
+      } else if frontier?.hasTail == false {
+        snapshot = ProjectSnapshot(projects: [], latestEventId: nil, latestSeqId: 0)
+        needsTail = false
+      } else {
+        snapshot = try await fetchProjectSnapshot()
+      }
+      fromServerSnapshot = true
+    } else if let cached {
       snapshot = cached
+      fromServerSnapshot = false
     } else {
       snapshot = try await fetchProjectSnapshot()
+      fromServerSnapshot = true
     }
-    var fromServerSnapshot = cached == nil
     var seen = Set<String>()
-    while true {
+    while needsTail {
       let page: ProjectEventsPage
       do {
         page = try await client.request(
@@ -58,7 +87,7 @@ extension ChatSync {
     return snapshot.projects
   }
 
-  private func cachedProjectSnapshot() async -> ProjectSnapshot? {
+  func cachedProjectSnapshot() async -> ProjectSnapshot? {
     do { return try await cache?.loadProjectSnapshot() } catch {
       Logger(subsystem: "ai.okou.ios", category: "ChatCache")
         .error(

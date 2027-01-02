@@ -1,3 +1,4 @@
+import type { PersonalSubscriptionProviderType } from "@okouai/api-contracts/contracts/model-provider-types";
 import {
   reasoningEffortSchema,
   type ReasoningEffort,
@@ -23,8 +24,8 @@ export type MemberSubscriptionModel = Readonly<{
   efforts: readonly ReasoningEffort[];
   serviceTier: string | null;
   ultrafastAvailable?: boolean;
-  providerType: "claude-code-oauth-token" | "codex-oauth-token" | "antigravity";
-  providerId: string | null;
+  providerType: PersonalSubscriptionProviderType;
+  providerId: string;
   needsReconnect: boolean;
   createdAt: Date;
   updatedAt: Date;

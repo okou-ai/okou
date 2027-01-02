@@ -50,12 +50,12 @@ async fn download_preserves_edits_while_waiting_for_the_first_offer() {
             req.into_body().collect().await.unwrap();
             fs::write(destination, b"local edit").unwrap();
             upgrade.arm(on_upgrade, move |io| async move {
-                send::tree(io, source, false)
+                send::tree(io, source)
                     .await
                     .map(|_| ())
                     .map_err(io::Error::other)
             });
-            http::upgrade_response(PROTOCOL, &[])
+            http::upgrade_response(PROTOCOL)
         })
         .await
     };
@@ -78,7 +78,7 @@ async fn a_recreated_root_cannot_receive_children_from_the_original_transfer() {
     let (mut peer, io) = duplex(1024);
     send_entries(&mut peer, &vec![dir(), file("new")]).await;
     peer.shutdown().await.unwrap();
-    let result = receive::tree(io, dest, None, MAX_DIRECTORIES, false).await;
+    let result = receive::tree(io, dest, None, MAX_DIRECTORIES).await;
     assert!(
         matches!(result, Err(TransferError::Rejected(msg)) if msg.contains("directory_changed"))
     );
@@ -115,7 +115,7 @@ async fn skipped_siblings_reject_a_redirected_parent_before_replying() {
         let reply: Value = frame::read_json(&mut peer).await.unwrap();
         assert_eq!(reply["failed"]["code"], "transfer_failed");
     };
-    let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES, false), send);
+    let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), send);
     assert!(
         matches!(result, Err(TransferError::Rejected(msg)) if msg.contains("directory_changed"))
     );
@@ -147,7 +147,7 @@ async fn cache_is_invalidated_before_the_receipt_and_interrupted_batch_keeps_old
         send_entries(&mut peer, &vec![dir(), file("fresh")]).await;
         assert_eq!(
             frame::read_json::<Value>(&mut peer).await.unwrap(),
-            json!({"copy":[0],"compare":[]})
+            json!({"copy":[0],"compare":[],"reuse":[]})
         );
         peer.write_all(b"one").await.unwrap();
         frame::write_json(&mut peer, &"commit").await.unwrap();
@@ -172,7 +172,7 @@ async fn cache_is_invalidated_before_the_receipt_and_interrupted_batch_keeps_old
     };
     let dest = Target::pin(path.clone()).await.unwrap();
     let (result, ()) = tokio::join!(
-        receive::tree(io, dest, Some(&caches), MAX_DIRECTORIES, false),
+        receive::tree(io, dest, Some(&caches), MAX_DIRECTORIES),
         send
     );
     assert!(result.is_err());
@@ -198,13 +198,13 @@ async fn an_interrupted_batch_releases_temporary_directory_permissions() {
         peer.shutdown().await.unwrap();
         let dest = Target::pin(path.clone()).await.unwrap();
         assert!(
-            receive::tree(io, dest, None, MAX_DIRECTORIES, false)
+            receive::tree(io, dest, None, MAX_DIRECTORIES)
                 .await
                 .is_err()
         );
         assert_eq!(
             frame::read_json::<Value>(&mut peer).await.unwrap(),
-            json!({"copy":[0],"compare":[]})
+            json!({"copy":[0],"compare":[],"reuse":[]})
         );
         assert_eq!(fs::read_dir(&path).unwrap().count(), 0);
         assert!(fs::metadata(&path).unwrap().permissions().readonly());
@@ -225,7 +225,7 @@ async fn a_new_read_only_root_cannot_replace_a_concurrent_empty_directory() {
     send_entries(&mut peer, &[root, json!("leave")]).await;
     peer.shutdown().await.unwrap();
     assert!(
-        receive::tree(io, dest, None, MAX_DIRECTORIES, false)
+        receive::tree(io, dest, None, MAX_DIRECTORIES)
             .await
             .is_err()
     );
@@ -257,8 +257,7 @@ async fn directory_open_failure_leaves_no_temporary_access() {
             let _: Value = frame::read_json(&mut peer).await.unwrap();
         };
         setrlimit(Resource::RLIMIT_NOFILE, 32, 32).unwrap();
-        let (result, ()) =
-            tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES, false), send);
+        let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), send);
         let error = io::Error::from_raw_os_error(libc::EMFILE).to_string();
         assert!(matches!(result, Err(TransferError::Rejected(msg)) if msg.contains(&error)));
         return;
@@ -304,8 +303,7 @@ async fn a_lost_receipt_only_fails_the_receiver_for_an_incomplete_tree() {
             drop(peer);
         };
         let dest = Target::pin(path.clone()).await.unwrap();
-        let (result, ()) =
-            tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES, false), send);
+        let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), send);
         assert_eq!(fs::read(path.join("fresh")).unwrap(), b"one");
         assert_eq!(result.is_ok(), complete, "{result:?}");
     }
@@ -343,7 +341,7 @@ async fn known_file_conflicts_reject_the_batch_before_requesting_data() {
         let (mut peer, io) = duplex(1024);
         send_entries(&mut peer, &entries).await;
         peer.shutdown().await.unwrap();
-        let result = receive::tree(io, dest, None, MAX_DIRECTORIES, false).await;
+        let result = receive::tree(io, dest, None, MAX_DIRECTORIES).await;
         let first: Value = frame::read_json(&mut peer).await.unwrap();
         assert_eq!(first["failed"]["code"], "transfer_failed", "{first}");
         assert!(matches!(result, Err(TransferError::Rejected(msg)) if msg.contains(reason)));
@@ -354,7 +352,6 @@ async fn known_file_conflicts_reject_the_batch_before_requesting_data() {
 
 #[tokio::test]
 async fn a_read_only_file_can_be_skipped_but_not_replaced_after_comparison() {
-    use sha2::{Digest, Sha256};
     use std::os::unix::fs::PermissionsExt;
 
     for same in [true, false] {
@@ -374,13 +371,13 @@ async fn a_read_only_file_can_be_skipped_but_not_replaced_after_comparison() {
             send_entries(&mut peer, &entries).await;
             assert_eq!(
                 frame::read_json::<Value>(&mut peer).await.unwrap(),
-                json!({"copy":[0],"compare":[1]})
+                json!({"copy":[0],"compare":[1],"reuse":[]})
             );
-            let digest = Sha256::digest(if same { b"old" } else { b"new" });
-            peer.write_all(&digest).await.unwrap();
+            let digest = blake3::hash(if same { b"old" } else { b"new" });
+            peer.write_all(digest.as_bytes()).await.unwrap();
             let reply: Value = frame::read_json(&mut peer).await.unwrap();
             if same {
-                assert_eq!(reply, json!({"copy":[0],"compare":[]}));
+                assert_eq!(reply, json!({"copy":[0],"compare":[],"reuse":[]}));
                 peer.write_all(b"one").await.unwrap();
                 frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
                 assert_eq!(
@@ -392,8 +389,7 @@ async fn a_read_only_file_can_be_skipped_but_not_replaced_after_comparison() {
             }
         };
         let dest = Target::pin(temp.path().to_owned()).await.unwrap();
-        let (result, ()) =
-            tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES, false), send);
+        let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), send);
         assert_eq!(result.is_ok(), same);
         assert_eq!(temp.path().join("fresh").exists(), same);
         assert_eq!(fs::read(target).unwrap(), b"old");
@@ -416,7 +412,7 @@ async fn known_link_conflicts_reject_the_batch_before_requesting_data() {
         let (mut peer, io) = duplex(1024);
         send_entries(&mut peer, &batch_with_link()).await;
         peer.shutdown().await.unwrap();
-        let result = receive::tree(io, dest, None, MAX_DIRECTORIES, false).await;
+        let result = receive::tree(io, dest, None, MAX_DIRECTORIES).await;
         let first: Value = frame::read_json(&mut peer).await.unwrap();
         assert_eq!(first["failed"]["code"], "transfer_failed", "{first}");
         assert!(
@@ -454,8 +450,7 @@ async fn buffered_commits_preserve_concurrent_changes_and_existing_modes() {
             }
             frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
         };
-        let (result, ()) =
-            tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES, false), send);
+        let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), send);
         if edit {
             assert!(result.is_err());
             assert_eq!(fs::read(&path).unwrap(), b"concurrent");
@@ -495,7 +490,7 @@ async fn late_link_conflict_exposes_the_committed_file_before_the_receipt() {
         send_entries(&mut peer, &batch_with_link()).await;
         assert_eq!(
             frame::read_json::<Value>(&mut peer).await.unwrap(),
-            json!({"copy":[0],"compare":[]})
+            json!({"copy":[0],"compare":[],"reuse":[]})
         );
         fs::write(path.join("occupied"), b"keep").unwrap();
         peer.write_all(b"one").await.unwrap();
@@ -517,15 +512,16 @@ async fn late_link_conflict_exposes_the_committed_file_before_the_receipt() {
     };
     let dest = Target::pin(path.to_owned()).await.unwrap();
     let (result, ()) = tokio::join!(
-        receive::tree(io, dest, Some(&caches), MAX_DIRECTORIES, false),
+        receive::tree(io, dest, Some(&caches), MAX_DIRECTORIES),
         send
     );
     assert!(result.is_err());
 }
 
 #[cfg(target_os = "linux")]
-#[tokio::test]
-async fn late_conflict_stops_a_writeback_group_and_discards_unlinked_files() {
+async fn check_late_conflict(allow_in_flight_tail: bool) {
+    use std::os::unix::fs::PermissionsExt;
+
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("dst");
     let dest = Target::pin(path.clone()).await.unwrap();
@@ -535,7 +531,7 @@ async fn late_conflict_stops_a_writeback_group_and_discards_unlinked_files() {
         send_entries(&mut peer, &[directory("", 0o555), file("seed")]).await;
         assert_eq!(
             frame::read_json::<Value>(&mut peer).await.unwrap(),
-            json!({"copy":[0],"compare":[]})
+            json!({"copy":[0],"compare":[],"reuse":[]})
         );
         peer.write_all(b"nil").await.unwrap();
         frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
@@ -543,6 +539,7 @@ async fn late_conflict_stops_a_writeback_group_and_discards_unlinked_files() {
             frame::read_json::<String>(&mut peer).await.unwrap(),
             "committed"
         );
+        let temporary_permissions = fs::metadata(&path).unwrap().permissions();
         let entries = [
             file("first"),
             file("occupied"),
@@ -552,21 +549,52 @@ async fn late_conflict_stops_a_writeback_group_and_discards_unlinked_files() {
         send_entries(&mut peer, &entries).await;
         assert_eq!(
             frame::read_json::<Value>(&mut peer).await.unwrap(),
-            json!({"copy":[0,1,2],"compare":[]})
+            json!({"copy":[0,1,2],"compare":[],"reuse":[]})
         );
         fs::write(path.join("occupied"), b"keep").unwrap();
         peer.write_all(b"onetwosix").await.unwrap();
         frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
         let reply: Value = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(reply["failed"]["code"], "transfer_failed");
         assert_eq!(reply["failed"]["partial"], true);
+        temporary_permissions
     };
-    let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES, false), send);
+    let (result, temporary_permissions) =
+        tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), send);
     assert!(result.is_err());
     assert_eq!(fs::read(path.join("seed")).unwrap(), b"nil");
     assert_eq!(fs::read(path.join("first")).unwrap(), b"one");
     assert_eq!(fs::read(path.join("occupied")).unwrap(), b"keep");
-    assert_eq!(fs::read_dir(&path).unwrap().count(), 3);
-    assert!(fs::metadata(path).unwrap().permissions().readonly());
+
+    // The conflict clears queued work, but every file already taken by a worker settles.
+    let mut names: Vec<_> = fs::read_dir(&path)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    names.sort_unstable();
+    if allow_in_flight_tail && names.len() == 4 {
+        assert_eq!(names, ["first", "last", "occupied", "seed"]);
+        assert_eq!(fs::read(path.join("last")).unwrap(), b"six");
+    } else {
+        assert_eq!(names, ["first", "occupied", "seed"]);
+    }
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        temporary_permissions.mode() & 0o555
+    );
+    fs::set_permissions(path, temporary_permissions).unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn late_conflict_discards_queued_files() {
+    with_one_blocking_worker(check_late_conflict(false));
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn late_conflict_settles_in_flight_files() {
+    check_late_conflict(true).await;
 }
 
 fn with_one_blocking_worker(test: impl Future<Output = ()>) {
@@ -603,7 +631,7 @@ fn cancelling_a_queued_publish_discards_the_stage_before_revoking_write_access()
             frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
         };
         let dest = Target::pin(path.clone()).await.unwrap();
-        let mut transfer = Box::pin(receive::tree(io, dest, None, MAX_DIRECTORIES, false));
+        let mut transfer = Box::pin(receive::tree(io, dest, None, MAX_DIRECTORIES));
         tokio::select! {
             () = send => {}
             result = &mut transfer => panic!("unexpected result: {result:?}"),
@@ -624,14 +652,7 @@ fn cancelling_a_queued_batch_prevents_directory_creation() {
         let (mut peer, io) = duplex(1024);
         send_entries(&mut peer, &vec![dir()]).await;
         let dest = Target::pin(path.clone()).await.unwrap();
-        cancel_queued(Box::pin(receive::tree(
-            io,
-            dest,
-            None,
-            MAX_DIRECTORIES,
-            false,
-        )))
-        .await;
+        cancel_queued(Box::pin(receive::tree(io, dest, None, MAX_DIRECTORIES))).await;
     });
     assert!(!path.exists());
 }
@@ -652,7 +673,7 @@ async fn link_commit_preserves_concurrent_deletion_creation_and_replacement() {
             send_entries(&mut peer, &json!([{"link":["","relative"]}])).await;
             assert_eq!(
                 frame::read_json::<Value>(&mut peer).await.unwrap(),
-                json!({"copy":[],"compare":[]})
+                json!({"copy":[],"compare":[],"reuse":[]})
             );
             if present_at_commit {
                 // A replacement with identical link text must still change the version.
@@ -665,8 +686,7 @@ async fn link_commit_preserves_concurrent_deletion_creation_and_replacement() {
             frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
             frame::read_json::<Value>(&mut peer).await.unwrap()
         };
-        let (result, receipt) =
-            tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES, false), send);
+        let (result, receipt) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), send);
         assert_eq!(path.is_symlink(), present_at_commit);
         assert!(result.is_err());
         assert_eq!(receipt["failed"]["code"], "transfer_failed");
@@ -695,7 +715,7 @@ async fn root_link_rejects_a_redirected_parent_at_commit() {
         assert_eq!(reply["failed"]["partial"], true);
     };
     let dest = Target::pin(alias.join("link")).await.unwrap();
-    let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES, false), send);
+    let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), send);
     assert!(
         matches!(result, Err(TransferError::Rejected(msg)) if msg.contains("directory_changed"))
     );
@@ -729,8 +749,8 @@ async fn concurrent_downloads(concurrency: usize, directories: usize) {
             let dest = Endpoint::local(Direction::Download, &dst).await.unwrap();
             let (sender, receiver) = duplex(1024);
             let (sent, received) = tokio::join!(
-                send::tree(sender, src.clone(), false),
-                dest.transfer(receiver, None, false)
+                send::tree(sender, src.clone()),
+                dest.transfer(receiver, None)
             );
             for stats in [sent.unwrap(), received.unwrap()] {
                 assert_eq!(stats.files, files.len() as u64);
@@ -818,6 +838,68 @@ impl FdPeakSampler {
     }
 }
 
+// Run in the limited-process test so no other transfer uses the pool.
+async fn blocked_reuse_signature_allows_the_previous_commit_to_finish() {
+    use tokio::io::AsyncReadExt;
+
+    let dst = tempfile::tempdir().unwrap();
+    let first = vec![b'x'; 5 * 1024 * 1024];
+    let encoded = zstd::bulk::compress(&first, 1).unwrap();
+    let size = 4 * 1024 * 1024;
+    fs::File::create(dst.path().join("second"))
+        .unwrap()
+        .set_len(size)
+        .unwrap();
+    let dest = Target::pin(dst.path().to_path_buf()).await.unwrap();
+    let (mut peer, io) = duplex(16);
+    let sender = async {
+        let entries = [
+            dir(),
+            stamped_file("first", first.len() as u64, 1710000000, 12),
+            stamped_file("second", size, 1710000000, 12),
+            json!("leave"),
+        ];
+        send_entries(&mut peer, &entries).await;
+        let requests: Value = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(requests, json!({"copy":[0],"compare":[],"reuse":[1]}));
+
+        // Make the scan win by delaying publication until the frame is in flight.
+        let (_, lease) = FD_POOL.reuse_workers(transfer_fd_cap() + 1);
+        peer.write_u32(encoded.len() as u32).await.unwrap();
+        peer.write_all(&encoded).await.unwrap();
+        frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+        let len = peer.read_u32().await.unwrap();
+        assert!(len > 16);
+        let path = dst.path().join("first");
+        assert!(!path.exists());
+        drop(lease);
+        while !path.exists() || FD_POOL.snapshot().1 != 0 {
+            FD_POOL.notify.notified().await;
+        }
+        assert_eq!(fs::read(path).unwrap(), first);
+
+        // The receipt must follow the entire frame, even if the publication
+        // finished while the peer was stalled in the middle of it.
+        let prefix = len.to_be_bytes();
+        let mut stream = prefix.as_slice().chain(&mut peer);
+        let raw = delta::read_signature_frame(&mut stream, &mut None)
+            .await
+            .unwrap();
+        let sig = delta::Signature::decode_from(&mut raw.as_slice()).unwrap();
+        assert_eq!(sig.basis_size(), size);
+        assert_eq!(
+            frame::read_json::<String>(&mut peer).await.unwrap(),
+            stream::COMMITTED
+        );
+        drop(peer);
+    };
+    let (result, ()) = tokio::join!(
+        receive::tree(io, dest, None, PER_TRANSFER_DIRECTORIES),
+        sender
+    );
+    assert!(result.is_err());
+}
+
 #[tokio::test]
 async fn limited_process_budgets_directories_and_serves_concurrent_downloads() {
     use nix::sys::resource::{Resource, setrlimit};
@@ -874,7 +956,7 @@ async fn limited_process_budgets_directories_and_serves_concurrent_downloads() {
         assert_eq!(FD_POOL.snapshot().0, 1);
         let (peer, io) = duplex(1024);
         drop(peer);
-        assert!(ep.transfer(io, None, false).await.is_err());
+        assert!(ep.transfer(io, None).await.is_err());
         assert_eq!(FD_POOL.snapshot(), (0, 0, 0));
 
         // Verify publish leases share the pool ceiling, block excess waiters until
@@ -882,6 +964,15 @@ async fn limited_process_budgets_directories_and_serves_concurrent_downloads() {
         setrlimit(Resource::RLIMIT_NOFILE, 128, 128).unwrap();
         let cap_128 = transfer_fd_cap_for_limit(Some(128));
         assert_eq!(cap_128, 80);
+        // Reuse takes only spare slots and never waits behind a full pool.
+        let held: Vec<_> = (0..cap_128 - 2).map(|_| FD_POOL.hold_fd()).collect();
+        let (workers, lease) = FD_POOL.reuse_workers(4);
+        assert_eq!(workers, 3);
+        assert_eq!(FD_POOL.reuse_workers(4).0, 1);
+        drop(lease);
+        drop(held);
+        assert_eq!(FD_POOL.snapshot(), (0, 0, 0));
+
         let first = FD_POOL
             .acquire_publish(1, 64, PER_TRANSFER_DIRECTORIES)
             .await;
@@ -939,6 +1030,13 @@ async fn limited_process_budgets_directories_and_serves_concurrent_downloads() {
         drop(floor_pub);
         drop(held);
         assert_eq!(FD_POOL.snapshot(), (0, 0, 0));
+        tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            blocked_reuse_signature_allows_the_previous_commit_to_finish(),
+        )
+        .await
+        .expect("publication must finish without draining the signature");
+        assert_eq!(FD_POOL.snapshot(), (0, 0, 0));
         return;
     }
     let status = std::process::Command::new(std::env::current_exe().unwrap())
@@ -964,7 +1062,7 @@ async fn the_receiver_enforces_manifest_limits_before_creating_the_root() {
     send_entries(&mut peer, &entries).await;
     peer.shutdown().await.unwrap();
     let dest = Target::pin(root.clone()).await.unwrap();
-    let result = receive::tree(io, dest, None, MIN_DIRECTORIES, false).await;
+    let result = receive::tree(io, dest, None, MIN_DIRECTORIES).await;
     assert!(matches!(result, Err(TransferError::Rejected(msg)) if msg.contains("depth limit")));
     assert!(!root.exists());
 }
@@ -993,8 +1091,8 @@ async fn unchanged_directories_release_handles_and_reject_concurrent_changes_at_
         let dest = Target::pin(dst.clone()).await.unwrap();
         let (sender, receiver) = duplex(1024);
         let (sent, received) = tokio::join!(
-            send::tree(sender, src.clone(), false),
-            receive::tree(receiver, dest, None, MIN_DIRECTORIES, false)
+            send::tree(sender, src.clone()),
+            receive::tree(receiver, dest, None, MIN_DIRECTORIES)
         );
         for stats in [sent.unwrap(), received.unwrap()] {
             assert_eq!((stats.files, stats.manifest_windows), (120, 1));
@@ -1024,7 +1122,7 @@ async fn unchanged_directories_release_handles_and_reject_concurrent_changes_at_
             ];
             send_entries(&mut peer, &entries).await;
             let req: Value = frame::read_json(&mut peer).await.unwrap();
-            assert_eq!(req, json!({"copy":[],"compare":[]}));
+            assert_eq!(req, json!({"copy":[],"compare":[],"reuse":[]}));
             if replace {
                 fs::rename(&dir, tmp.path().join("moved")).unwrap();
                 fs::create_dir(&dir).unwrap();
@@ -1038,8 +1136,7 @@ async fn unchanged_directories_release_handles_and_reject_concurrent_changes_at_
             let reply: Value = frame::read_json(&mut peer).await.unwrap();
             assert_eq!(reply["failed"]["code"], "transfer_failed");
         };
-        let (result, ()) =
-            tokio::join!(receive::tree(io, dest, None, MIN_DIRECTORIES, false), send);
+        let (result, ()) = tokio::join!(receive::tree(io, dest, None, MIN_DIRECTORIES), send);
         let expected = if replace {
             "directory_changed"
         } else {
@@ -1076,8 +1173,8 @@ async fn existing_mutated_directories_wave_within_budget_and_reject_concurrent_c
     let dest = Target::pin(dst.clone()).await.unwrap();
     let (sender, receiver) = duplex(1024);
     let (sent, received) = tokio::join!(
-        send::tree(sender, src.clone(), false),
-        receive::tree(receiver, dest, None, MIN_DIRECTORIES, false)
+        send::tree(sender, src.clone()),
+        receive::tree(receiver, dest, None, MIN_DIRECTORIES)
     );
     for stats in [sent.unwrap(), received.unwrap()] {
         // 302 entries fit in one 8,192-entry manifest (2 frames) and publish
@@ -1138,7 +1235,7 @@ async fn existing_mutated_directories_wave_within_budget_and_reject_concurrent_c
             ];
             send_entries(&mut peer, &entries).await;
             let req: Value = frame::read_json(&mut peer).await.unwrap();
-            assert_eq!(req, json!({"copy":[0,1],"compare":[]}));
+            assert_eq!(req, json!({"copy":[0,1],"compare":[],"reuse":[]}));
             match mutation {
                 Mutation::ReplaceDir => {
                     fs::rename(&sub, case.path().join("moved")).unwrap();
@@ -1158,8 +1255,7 @@ async fn existing_mutated_directories_wave_within_budget_and_reject_concurrent_c
             let reply: Value = frame::read_json(&mut peer).await.unwrap();
             assert_eq!(reply["failed"]["code"], "transfer_failed", "{reply}");
         };
-        let (result, ()) =
-            tokio::join!(receive::tree(io, dest, None, MIN_DIRECTORIES, false), send);
+        let (result, ()) = tokio::join!(receive::tree(io, dest, None, MIN_DIRECTORIES), send);
         let expected = match mutation {
             Mutation::ReplaceDir | Mutation::ReplaceLink => "directory_changed",
             Mutation::TouchDir => "version_mismatch",
@@ -1214,8 +1310,8 @@ async fn new_directories_with_restricted_modes_links_and_empty_subtrees_respect_
     let dest = Target::pin(dst.clone()).await.unwrap();
     let (sender, receiver) = duplex(1024);
     let (sent, received) = tokio::join!(
-        send::tree(sender, src.clone(), false),
-        receive::tree(receiver, dest, None, MIN_DIRECTORIES, false)
+        send::tree(sender, src.clone()),
+        receive::tree(receiver, dest, None, MIN_DIRECTORIES)
     );
     let (sent, received) = (sent.unwrap(), received.unwrap());
     assert_eq!(sent.files, 81);
@@ -1285,8 +1381,8 @@ async fn carried_over_open_branch_closes_before_deep_sibling_branch_within_budge
     let dest = Target::pin(dst.clone()).await.unwrap();
     let (sender, receiver) = duplex(64 * 1024);
     let (sent, received) = tokio::join!(
-        send::tree(sender, src.clone(), false),
-        receive::tree(receiver, dest, None, MIN_DIRECTORIES, false)
+        send::tree(sender, src.clone()),
+        receive::tree(receiver, dest, None, MIN_DIRECTORIES)
     );
     let (sent, received) = (sent.unwrap(), received.unwrap());
     assert_eq!(sent.files, (MAX_WINDOW + 11) as u64);
@@ -1356,7 +1452,7 @@ async fn single_file_batches_after_carried_over_branch_respect_directory_limit()
                 send_entries(&mut peer, &window0).await;
                 assert_eq!(
                     frame::read_json::<Value>(&mut peer).await.unwrap(),
-                    json!({"copy":[0],"compare":[]})
+                    json!({"copy":[0],"compare":[],"reuse":[]})
                 );
                 peer.write_all(b"nil").await.unwrap();
                 frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
@@ -1382,7 +1478,7 @@ async fn single_file_batches_after_carried_over_branch_respect_directory_limit()
                 send_entries(&mut peer, &window1).await;
                 assert_eq!(
                     frame::read_json::<Value>(&mut peer).await.unwrap(),
-                    json!({"copy":[0],"compare":[]})
+                    json!({"copy":[0],"compare":[],"reuse":[]})
                 );
                 if large {
                     write_large_file(&mut peer).await;
@@ -1395,8 +1491,7 @@ async fn single_file_batches_after_carried_over_branch_respect_directory_limit()
                     stream::COMMITTED
                 );
             };
-            let (received, ()) =
-                tokio::join!(receive::tree(io, dest, None, MIN_DIRECTORIES, false), send);
+            let (received, ()) = tokio::join!(receive::tree(io, dest, None, MIN_DIRECTORIES), send);
             let received = received.unwrap();
             assert_eq!(received.files, 2);
             assert_eq!(received.manifest_windows, 2);
@@ -1486,7 +1581,7 @@ async fn source_link_changed_between_data_batches_rejects_final_commit() {
         // Sender must fail source verification before authorizing batch 1.
         assert!(frame::read_json::<String>(&mut peer).await.is_err());
     };
-    let (result, ()) = tokio::join!(send::tree(io, src.clone(), false), receive);
+    let (result, ()) = tokio::join!(send::tree(io, src.clone()), receive);
     assert!(
         matches!(&result, Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch")),
         "got {result:?}"
@@ -1506,8 +1601,8 @@ async fn long_link_targets_split_an_offer_at_the_frame_limit() {
     let (sender, receiver) = duplex(4096);
     let dest = Target::pin(dst.clone()).await.unwrap();
     let (sent, received) = tokio::join!(
-        send::tree(sender, src, false),
-        receive::tree(receiver, dest, None, MAX_DIRECTORIES, false)
+        send::tree(sender, src),
+        receive::tree(receiver, dest, None, MAX_DIRECTORIES)
     );
     assert_eq!(sent.unwrap().batches, 2);
     assert_eq!(received.unwrap().batches, 2);
@@ -1535,8 +1630,8 @@ async fn escaped_file_names_split_at_the_decoded_manifest_limit() {
     let (sender, receiver) = duplex(4096);
     let dest = Target::pin(dst).await.unwrap();
     let (sent, received) = tokio::join!(
-        send::tree(sender, src, false),
-        receive::tree(receiver, dest, None, MAX_DIRECTORIES, false)
+        send::tree(sender, src),
+        receive::tree(receiver, dest, None, MAX_DIRECTORIES)
     );
     for stats in [sent.unwrap(), received.unwrap()] {
         assert_eq!((stats.manifest_frames, stats.skipped), (2, 200));
@@ -1578,8 +1673,7 @@ async fn rejects_invalid_or_oversized_manifests_before_requesting_data() {
             let response: Value = frame::read_json(&mut peer).await.unwrap();
             assert_eq!(response["failed"]["code"], "transfer_failed");
         };
-        let (result, ()) =
-            tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES, false), send);
+        let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), send);
         assert!(result.is_err());
         assert!(!path.exists());
     }
@@ -1611,7 +1705,7 @@ async fn rejects_ambiguous_oversized_and_out_of_root_batches() {
         peer.shutdown().await.unwrap();
         let dest = Target::pin(root).await.unwrap();
         assert!(
-            receive::tree(io, dest, None, MAX_DIRECTORIES, false)
+            receive::tree(io, dest, None, MAX_DIRECTORIES)
                 .await
                 .is_err()
         );
@@ -1647,7 +1741,7 @@ async fn macos_rejects_equivalent_names_across_batches() {
         );
     };
     let dest = Target::pin(root.clone()).await.unwrap();
-    let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES, false), send);
+    let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), send);
     assert!(result.is_err());
     assert_eq!(fs::read(root.join("Café")).unwrap(), b"one");
 }
@@ -1672,15 +1766,14 @@ async fn skip_checks_the_destination_again_at_commit() {
         let send = async {
             send_entries(&mut peer, &entries).await;
             let decisions: Value = frame::read_json(&mut peer).await.unwrap();
-            assert_eq!(decisions, json!({"copy":[],"compare":[]}));
+            assert_eq!(decisions, json!({"copy":[],"compare":[],"reuse":[]}));
             fs::write(&target, b"other").unwrap();
             frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
             let receipt: Value = frame::read_json(&mut peer).await.unwrap();
             assert_eq!(receipt["failed"]["partial"], true);
         };
         let dest = Target::pin(root).await.unwrap();
-        let (result, ()) =
-            tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES, false), send);
+        let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), send);
         assert!(
             matches!(result, Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch"))
         );
@@ -1730,7 +1823,7 @@ async fn next_offer_arrives_before_receipt_but_no_more_data_is_committed() {
         .unwrap();
     };
     let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        tokio::join!(send::tree(io, path, false), receive)
+        tokio::join!(send::tree(io, path), receive)
     })
     .await
     .unwrap();
@@ -1763,14 +1856,14 @@ async fn replacement_sources_are_rejected_before_reading_data_or_digests() {
                 fs::rename(&other, &path).unwrap();
             }
             let request = if compare {
-                json!({"copy":[],"compare":[0]})
+                json!({"copy":[],"compare":[0],"reuse":[]})
             } else {
-                json!({"copy":[0],"compare":[]})
+                json!({"copy":[0],"compare":[],"reuse":[]})
             };
             frame::write_json(&mut peer, &request).await.unwrap();
             assert_eq!(peer.read(&mut [0]).await.unwrap(), 0);
         };
-        let (result, ()) = tokio::join!(send::tree(io, path.clone(), false), receive);
+        let (result, ()) = tokio::join!(send::tree(io, path.clone()), receive);
         assert!(result.is_err());
     }
 }
@@ -1788,7 +1881,7 @@ async fn a_changed_source_cannot_confirm_a_tree_skip() {
     let receive = async {
         use tokio::io::AsyncReadExt;
         let _: Vec<Entry> = read_manifest(&mut peer).await.unwrap();
-        frame::write_json(&mut peer, &json!({"copy":[],"compare":[0]}))
+        frame::write_json(&mut peer, &json!({"copy":[],"compare":[0],"reuse":[]}))
             .await
             .unwrap();
         peer.read_exact(&mut [0; 32]).await.unwrap();
@@ -1799,12 +1892,12 @@ async fn a_changed_source_cannot_confirm_a_tree_skip() {
             .set_modified(std::time::UNIX_EPOCH)
             .unwrap();
         fs::rename(new, &path).unwrap();
-        frame::write_json(&mut peer, &json!({"copy":[],"compare":[]}))
+        frame::write_json(&mut peer, &json!({"copy":[],"compare":[],"reuse":[]}))
             .await
             .unwrap();
         assert!(frame::read_json::<String>(&mut peer).await.is_err());
     };
-    let (result, ()) = tokio::join!(send::tree(io, path.clone(), false), receive);
+    let (result, ()) = tokio::join!(send::tree(io, path.clone()), receive);
     assert!(
         matches!(result, Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch"))
     );
@@ -1833,8 +1926,8 @@ async fn compared_files_copy_from_the_start_for_raw_and_packed_batches() {
         let (sender, receiver) = duplex(1024);
         let dest = Target::pin(dst.clone()).await.unwrap();
         let (sent, received) = tokio::join!(
-            send::tree(sender, src, false),
-            receive::tree(receiver, dest, None, MAX_DIRECTORIES, false)
+            send::tree(sender, src),
+            receive::tree(receiver, dest, None, MAX_DIRECTORIES)
         );
         for stats in [sent.unwrap(), received.unwrap()] {
             assert_eq!((stats.files, stats.comparison_batches), (2, 1));
@@ -1870,8 +1963,8 @@ async fn unchanged_large_files_share_a_window_across_frames() {
     let (sender, receiver) = duplex(128);
     let dest = Target::pin(dst).await.unwrap();
     let (sent, received) = tokio::join!(
-        send::tree(sender, src, false),
-        receive::tree(receiver, dest, None, MAX_DIRECTORIES, false)
+        send::tree(sender, src),
+        receive::tree(receiver, dest, None, MAX_DIRECTORIES)
     );
     for stats in [sent.unwrap(), received.unwrap()] {
         assert_eq!(
@@ -1879,6 +1972,119 @@ async fn unchanged_large_files_share_a_window_across_frames() {
             (2, 1, 1)
         );
         assert_eq!((stats.skipped, stats.bytes), (2, 0));
+    }
+}
+
+#[test]
+fn packed_reuse_scales_with_bytes_and_available_cores() {
+    let mib = 1024 * 1024;
+    let budget = ReuseBudget(8);
+    for count in 2..=7 {
+        assert_eq!(budget.cpu_workers(count, mib - 1), 1);
+        assert_eq!(budget.cpu_workers(count, mib), count.min(4));
+        assert_eq!(ReuseBudget(2).cpu_workers(count, MAX_BYTES), 2);
+    }
+    assert_eq!(budget.cpu_workers(1, MAX_BYTES), 1);
+    assert_eq!(budget.cpu_workers(8, 128 * 1024 - 1), 1);
+    assert_eq!(budget.cpu_workers(8, 128 * 1024), 4);
+    assert_eq!(budget.cpu_workers(256, 0), 1);
+
+    // Tags do not increase the count for either payload threshold.
+    let sizes = [0, 0, 0, 0, 0, 0, 0, 1024 * 1024];
+    assert_eq!(budget.payload_workers(sizes.into_iter()), 1);
+    let sizes = [0, 0, 0, 0, 0, 0, 64 * 1024, 64 * 1024];
+    assert_eq!(budget.payload_workers(sizes.into_iter()), 1);
+    let sizes = [0, 0, 0, 0, 0, 0, 512 * 1024, 512 * 1024];
+    assert_eq!(budget.payload_workers(sizes.into_iter()), 2);
+    for (cores, touch, write) in [(1, 1, 1), (2, 2, 1), (4, 4, 3), (8, 4, 4)] {
+        let budget = ReuseBudget(cores);
+        assert_eq!(
+            budget.during_publish(false).cpu_workers(6, MAX_BYTES),
+            touch
+        );
+        assert_eq!(budget.during_publish(true).cpu_workers(6, MAX_BYTES), write);
+    }
+}
+
+#[test]
+fn packed_workers_report_the_first_error_in_file_order() {
+    let (ready, wait) = std::sync::mpsc::channel();
+    let cancelled = CancellationToken::new();
+    let result = run_shards(
+        [Some(wait), None],
+        Some(&cancelled),
+        |wait| -> io::Result<()> {
+            if let Some(wait) = wait {
+                wait.recv_timeout(std::time::Duration::from_secs(5))
+                    .unwrap();
+                assert!(!cancelled.is_cancelled());
+                Err(io::ErrorKind::PermissionDenied.into())
+            } else {
+                ready.send(()).unwrap();
+                Err(io::ErrorKind::NotFound.into())
+            }
+        },
+        |_, _| {},
+    );
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+}
+
+#[tokio::test]
+async fn packed_workers_stop_later_reads_before_joining_them() {
+    let cancelled = CancellationToken::new();
+    // Release the waiting worker even if the test times out.
+    let _stop = cancelled.clone().drop_guard();
+    let workers = tokio::task::spawn_blocking(move || {
+        let runtime = tokio::runtime::Handle::current();
+        run_shards(
+            [0, 1, 2],
+            Some(&cancelled),
+            |index| -> io::Result<()> {
+                match index {
+                    0 => Ok(()),
+                    1 => Err(io::ErrorKind::NotFound.into()),
+                    _ => {
+                        runtime.block_on(cancelled.cancelled());
+                        Err(io::ErrorKind::Interrupted.into())
+                    }
+                }
+            },
+            |_, _| {},
+        )
+    });
+    let result = tokio::time::timeout(std::time::Duration::from_secs(5), workers)
+        .await
+        .expect("later read outlived the first failure")
+        .unwrap();
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::NotFound);
+}
+
+#[test]
+fn uneven_packed_files_keep_nonempty_ordered_shards() {
+    let files = [1, 2, 3, 4, 5, 6, 7_000_000];
+    for count in 2..=files.len() {
+        let tail = &files[files.len() - count..];
+        let workers = count.min(4);
+        let ranges = partition_by_weight(tail, workers, |size| file_weight(*size));
+        assert_eq!(ranges.len(), workers);
+        assert!(ranges.iter().all(|range| !range.is_empty()));
+        assert!(ranges.into_iter().flatten().eq(0..count));
+    }
+}
+
+#[test]
+fn a_small_tail_does_not_put_two_large_files_on_one_worker() {
+    for workers in 2..=4 {
+        let mut sizes = vec![1536 * 1024; workers];
+        sizes[1] = 2 * 1024 * 1024;
+        sizes.push(4096);
+        let ranges = partition_by_weight(&sizes, workers, |size| file_weight(*size));
+        let heaviest = ranges
+            .iter()
+            .map(|range| sizes[range.clone()].iter().sum::<u64>())
+            .max()
+            .unwrap();
+        assert!(heaviest <= 2 * 1024 * 1024 + 4096, "{ranges:?}");
     }
 }
 
@@ -1905,8 +2111,8 @@ async fn only_requested_data_splits_the_commit_and_directories_finish_last() {
     let (sender, receiver) = duplex(64 * 1024);
     let dest = Target::pin(dst.clone()).await.unwrap();
     let (sent, received) = tokio::join!(
-        send::tree(sender, src.clone(), false),
-        receive::tree(receiver, dest, None, MAX_DIRECTORIES, false)
+        send::tree(sender, src.clone()),
+        receive::tree(receiver, dest, None, MAX_DIRECTORIES)
     );
     for stats in [sent.unwrap(), received.unwrap()] {
         assert!(stats.payload_bytes < 4096);
@@ -1942,7 +2148,7 @@ async fn interrupted_window_keeps_only_acknowledged_data_and_revokes_temporary_a
         send_entries(&mut peer, &entries).await;
         assert_eq!(
             frame::read_json::<Value>(&mut peer).await.unwrap(),
-            json!({"copy":[0,1],"compare":[]})
+            json!({"copy":[0,1],"compare":[],"reuse":[]})
         );
         peer.write_all(b"one").await.unwrap();
         frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
@@ -1953,7 +2159,7 @@ async fn interrupted_window_keeps_only_acknowledged_data_and_revokes_temporary_a
         peer.write_all(b"partial").await.unwrap();
         peer.shutdown().await.unwrap();
     };
-    let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES, false), send);
+    let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), send);
     assert!(result.is_err());
     assert_eq!(fs::read(path.join("first")).unwrap(), b"one");
     assert_eq!(fs::read_dir(&path).unwrap().count(), 1);
@@ -1978,7 +2184,7 @@ async fn rejection_stops_a_blocked_following_manifest_frame() {
         .unwrap();
     };
     let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        tokio::join!(send::tree(io, temp.path().to_owned(), false), receive)
+        tokio::join!(send::tree(io, temp.path().to_owned()), receive)
     })
     .await
     .unwrap();
@@ -1989,17 +2195,16 @@ async fn rejection_stops_a_blocked_following_manifest_frame() {
 
 #[test]
 fn sparse_requests_must_be_ordered_disjoint_and_in_range() {
-    for (copy, compare, reuse, reuse_enabled) in [
-        (vec![1, 0], vec![], vec![], false),
-        (vec![0], vec![0], vec![], false),
-        (vec![], vec![0, 0], vec![], false),
-        (vec![2], vec![], vec![], false),
-        (vec![], vec![], vec![0], false),
-        (vec![0], vec![], vec![0], true),
-        (vec![], vec![0], vec![0], true),
-        (vec![], vec![], vec![1, 0], true),
-        (vec![], vec![], vec![0, 0], true),
-        (vec![], vec![], vec![2], true),
+    for (copy, compare, reuse) in [
+        (vec![1, 0], vec![], vec![]),
+        (vec![0], vec![0], vec![]),
+        (vec![], vec![0, 0], vec![]),
+        (vec![2], vec![], vec![]),
+        (vec![0], vec![], vec![0]),
+        (vec![], vec![0], vec![0]),
+        (vec![], vec![], vec![1, 0]),
+        (vec![], vec![], vec![0, 0]),
+        (vec![], vec![], vec![2]),
     ] {
         assert!(
             Requests {
@@ -2007,7 +2212,7 @@ fn sparse_requests_must_be_ordered_disjoint_and_in_range() {
                 compare,
                 reuse,
             }
-            .decisions(2, reuse_enabled)
+            .decisions(2)
             .is_err()
         );
     }
@@ -2016,7 +2221,7 @@ fn sparse_requests_must_be_ordered_disjoint_and_in_range() {
         compare: vec![],
         reuse: vec![1],
     }
-    .decisions(2, true)
+    .decisions(2)
     .unwrap();
     assert_eq!(
         valid,
@@ -2048,8 +2253,7 @@ async fn an_invalid_second_frame_rejects_the_entire_window_before_requesting_dat
             let reply: Value = frame::read_json(&mut peer).await.unwrap();
             assert_eq!(reply["failed"]["code"], "transfer_failed");
         };
-        let (result, ()) =
-            tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES, false), send);
+        let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), send);
         assert!(matches!(result, Err(TransferError::Rejected(msg)) if msg.contains(reason)));
         assert!(!path.exists());
     }
@@ -2078,8 +2282,8 @@ async fn files_preserve_individual_sizes_modes_and_timestamps() {
     let (sender, receiver) = duplex(128);
     let dest = Target::pin(dst.clone()).await.unwrap();
     let (sent, received) = tokio::join!(
-        send::tree(sender, src.clone(), false),
-        receive::tree(receiver, dest, None, MAX_DIRECTORIES, false)
+        send::tree(sender, src.clone()),
+        receive::tree(receiver, dest, None, MAX_DIRECTORIES)
     );
     assert_eq!(sent.unwrap().bytes, 28);
     assert_eq!(received.unwrap().bytes, 28);
@@ -2134,7 +2338,7 @@ async fn the_entire_next_manifest_can_arrive_before_the_previous_receipt() {
         .unwrap();
     };
     let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        tokio::join!(send::tree(io, temp.path().to_owned(), false), receive)
+        tokio::join!(send::tree(io, temp.path().to_owned()), receive)
     })
     .await
     .unwrap();
@@ -2156,8 +2360,8 @@ async fn consecutive_packed_blocks_resume_partial_writes_without_repeating_bytes
     let (sender, receiver) = duplex(8);
     let (sent, received) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
         tokio::join!(
-            Endpoint::Send(src.clone()).transfer(sender, None, true),
-            Endpoint::Receive(Box::new(dest)).transfer(receiver, None, true)
+            Endpoint::Send(src.clone()).transfer(sender, None),
+            Endpoint::Receive(Box::new(dest)).transfer(receiver, None)
         )
     })
     .await
@@ -2189,8 +2393,8 @@ async fn packed_files_preserve_boundaries_and_count_encoded_bytes() {
     let (sender, receiver) = duplex(128);
     let dest = Target::pin(dst.clone()).await.unwrap();
     let (sent, received) = tokio::join!(
-        send::tree(sender, src.clone(), false),
-        receive::tree(receiver, dest, None, MAX_DIRECTORIES, false)
+        send::tree(sender, src.clone()),
+        receive::tree(receiver, dest, None, MAX_DIRECTORIES)
     );
     let sent = sent.unwrap();
     let received = received.unwrap();
@@ -2229,8 +2433,7 @@ async fn raw_and_invalid_packed_blocks_respect_the_declared_file_length() {
             peer.write_all(&data).await.unwrap();
             frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
         };
-        let (result, ()) =
-            tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES, false), send);
+        let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), send);
         if length == 4096 {
             assert_eq!(result.unwrap().payload_bytes, 4096);
             assert_eq!(fs::read(&path).unwrap(), data);
@@ -2271,7 +2474,7 @@ async fn cancelled_transfer_with_nested_empty_directories_leaves_no_staging_or_o
         // Drop the peer before sending payload/COMMIT to cancel after build_plan.
         drop(peer);
     };
-    let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES, false), send);
+    let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), send);
     assert!(result.is_err());
     // Staging the single-file batch materialized `dst` with temporary owner-write
     // access. Dropping the aborted plan must not be blocked by an Arc cycle from
@@ -2315,10 +2518,7 @@ async fn cancelled_transfer_with_nested_empty_directories_leaves_no_staging_or_o
         assert_eq!(req.copy, vec![0]);
         drop(peer);
     };
-    let (result2, ()) = tokio::join!(
-        receive::tree(io, dest2, None, MAX_DIRECTORIES, false),
-        send2
-    );
+    let (result2, ()) = tokio::join!(receive::tree(io, dest2, None, MAX_DIRECTORIES), send2);
     assert!(result2.is_err());
     // The already-opened 0o555 root must have been dropped (not pinned by an
     // Arc cycle), running WriteDirectory::drop and restoring mode 0o555.
@@ -2372,7 +2572,7 @@ async fn deferred_open_leaf_existing_subtree_does_not_open_unchanged_ancestors()
             send_entries(&mut peer, &window0).await;
             assert_eq!(
                 frame::read_json::<Value>(&mut peer).await.unwrap(),
-                json!({"copy":[0],"compare":[]})
+                json!({"copy":[0],"compare":[],"reuse":[]})
             );
             write_large_file(&mut peer).await;
             frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
@@ -2390,7 +2590,7 @@ async fn deferred_open_leaf_existing_subtree_does_not_open_unchanged_ancestors()
             send_entries(&mut peer, &window1).await;
             assert_eq!(
                 frame::read_json::<Value>(&mut peer).await.unwrap(),
-                json!({"copy":[],"compare":[]})
+                json!({"copy":[],"compare":[],"reuse":[]})
             );
             frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
             assert_eq!(
@@ -2398,7 +2598,7 @@ async fn deferred_open_leaf_existing_subtree_does_not_open_unchanged_ancestors()
                 stream::COMMITTED
             );
         };
-        let (received, ()) = tokio::join!(receive::tree(io, dest, None, 16, false), send);
+        let (received, ()) = tokio::join!(receive::tree(io, dest, None, 16), send);
         let received = received.unwrap();
         assert_eq!(received.files, 1);
         assert_eq!(received.manifest_windows, 2);
@@ -2493,8 +2693,8 @@ async fn tree_reuse_packed_and_large_batches_reduce_wire_bytes_and_match_stats()
     let dest = Target::pin(dst.clone()).await.unwrap();
     let (sender, receiver) = duplex(64 * 1024);
     let (s0, r0) = tokio::join!(
-        Endpoint::Send(src.clone()).transfer(sender, None, true),
-        Endpoint::Receive(Box::new(dest)).transfer(receiver, None, true),
+        Endpoint::Send(src.clone()).transfer(sender, None),
+        Endpoint::Receive(Box::new(dest)).transfer(receiver, None),
     );
     s0.unwrap();
     r0.unwrap();
@@ -2525,8 +2725,8 @@ async fn tree_reuse_packed_and_large_batches_reduce_wire_bytes_and_match_stats()
     let dest = Target::pin(dst.clone()).await.unwrap();
     let (sender, receiver) = duplex(64 * 1024);
     let (sent, received) = tokio::join!(
-        Endpoint::Send(src.clone()).transfer(sender, None, true),
-        Endpoint::Receive(Box::new(dest)).transfer(receiver, None, true),
+        Endpoint::Send(src.clone()).transfer(sender, None),
+        Endpoint::Receive(Box::new(dest)).transfer(receiver, None),
     );
     let sent = sent.unwrap();
     let received = received.unwrap();
@@ -2592,8 +2792,8 @@ async fn tree_reuse_upgrades_whole_second_compare_mismatch_and_skips_matches() {
     let dest = Target::pin(dst.clone()).await.unwrap();
     let (sender, receiver) = duplex(64 * 1024);
     let (sent, received) = tokio::join!(
-        Endpoint::Send(src.clone()).transfer(sender, None, true),
-        Endpoint::Receive(Box::new(dest)).transfer(receiver, None, true),
+        Endpoint::Send(src.clone()).transfer(sender, None),
+        Endpoint::Receive(Box::new(dest)).transfer(receiver, None),
     );
     let sent = sent.unwrap();
     let received = received.unwrap();
@@ -2667,10 +2867,7 @@ async fn tree_reuse_rejects_stale_basis_and_corrupt_packed_delta() {
             other => panic!("unexpected result: {other:?}"),
         }
     };
-    let (res, ()) = tokio::join!(
-        receive::tree(io, dest, None, MAX_DIRECTORIES, true),
-        mock_sender
-    );
+    let (res, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), mock_sender);
     assert!(res.is_err());
     assert_eq!(fs::read(&file_path).unwrap(), concurrent);
 
@@ -2708,7 +2905,7 @@ async fn tree_reuse_rejects_stale_basis_and_corrupt_packed_delta() {
         assert_eq!(reply["failed"]["code"], "transfer_failed");
     };
     let (res, ()) = tokio::join!(
-        receive::tree(io, dest, None, MAX_DIRECTORIES, true),
+        receive::tree(io, dest, None, MAX_DIRECTORIES),
         corrupt_sender
     );
     assert!(res.is_err());
@@ -2717,7 +2914,7 @@ async fn tree_reuse_rejects_stale_basis_and_corrupt_packed_delta() {
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn tree_without_reuse_negotiation_completes_without_reading_existing_basis() {
+async fn tree_replaces_write_only_destination_without_reading_existing_basis() {
     use std::os::unix::fs::PermissionsExt;
 
     let tmp = tempfile::tempdir().unwrap();
@@ -2747,8 +2944,8 @@ async fn tree_without_reuse_negotiation_completes_without_reading_existing_basis
     let dest = Target::pin(dst.clone()).await.unwrap();
     let (sender, receiver) = duplex(64 * 1024);
     let (sent, received) = tokio::join!(
-        send::tree(sender, src.clone(), false),
-        receive::tree(receiver, dest, None, MAX_DIRECTORIES, false),
+        send::tree(sender, src.clone()),
+        receive::tree(receiver, dest, None, MAX_DIRECTORIES),
     );
     sent.unwrap();
     received.unwrap();
@@ -2792,8 +2989,8 @@ async fn tree_reuse_respects_low_fd_budget_across_many_modified_files() {
     let dest = Target::pin(dst.clone()).await.unwrap();
     let (sender, receiver) = duplex(64 * 1024);
     let (sent, received) = tokio::join!(
-        send::tree(sender, src.clone(), true),
-        receive::tree(receiver, dest, None, MIN_DIRECTORIES, true),
+        send::tree(sender, src.clone()),
+        receive::tree(receiver, dest, None, MIN_DIRECTORIES),
     );
     let sent = sent.unwrap();
     let received = received.unwrap();
@@ -2881,10 +3078,7 @@ async fn tree_reuse_large_file_rejects_stale_basis_corrupt_stream_and_cancellati
                 "{mode}: {reply}"
             );
         };
-        let (res, ()) = tokio::join!(
-            receive::tree(io, dest, None, MAX_DIRECTORIES, true),
-            mock_sender
-        );
+        let (res, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), mock_sender);
         assert!(res.is_err(), "{mode} should fail");
         assert_eq!(fs::read(&file_path).unwrap(), base);
         assert_eq!(fs::read_dir(&dst).unwrap().count(), 1);
@@ -2933,10 +3127,7 @@ async fn tree_reuse_large_file_rejects_stale_basis_corrupt_stream_and_cancellati
             other => panic!("unexpected result: {other:?}"),
         }
     };
-    let (res, ()) = tokio::join!(
-        receive::tree(io, dest, None, MAX_DIRECTORIES, true),
-        stale_sender
-    );
+    let (res, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), stale_sender);
     assert!(res.is_err());
     assert_eq!(fs::read(&file_path).unwrap(), concurrent);
     assert_eq!(fs::read_dir(&dst).unwrap().count(), 1);
@@ -3019,9 +3210,13 @@ async fn tree_reuse_sender_rejects_ineligible_signatures_and_propagates_failure_
             .await
             .unwrap();
             if let Some(raw) = sig_bytes {
-                delta::write_signature_frame(&mut peer, &raw, &mut None)
-                    .await
-                    .unwrap();
+                delta::write_signature_frame(
+                    &mut peer,
+                    raw,
+                    &mut delta::SignatureEncoder::default(),
+                )
+                .await
+                .unwrap();
             } else {
                 let failed = Error::PreconditionFailed(Conflict::VersionMismatch)
                     .details()
@@ -3036,7 +3231,7 @@ async fn tree_reuse_sender_rejects_ineligible_signatures_and_propagates_failure_
                 .unwrap();
             }
         };
-        let (res, ()) = tokio::join!(send::tree(io, src.clone(), true), mock_receiver);
+        let (res, ()) = tokio::join!(send::tree(io, src.clone()), mock_receiver);
         assert!(
             matches!(&res, Err(TransferError::Rejected(msg)) if msg.contains(expected_err)),
             "{label}: expected {expected_err}, got {res:?}"
@@ -3076,7 +3271,7 @@ async fn skipped_subdirectory_redirected_before_commit_is_rejected_on_sender_and
                 .unwrap();
             assert!(frame::read_json::<String>(&mut peer).await.is_err());
         };
-        let (result, ()) = tokio::join!(send::tree(io, root.clone(), false), mock_receiver);
+        let (result, ()) = tokio::join!(send::tree(io, root.clone()), mock_receiver);
         assert!(
             matches!(&result, Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch")),
             "sender expected version_mismatch, got {result:?}"
@@ -3114,17 +3309,15 @@ async fn skipped_subdirectory_redirected_before_commit_is_rejected_on_sender_and
             ];
             send_entries(&mut peer, &entries).await;
             let req: Value = frame::read_json(&mut peer).await.unwrap();
-            assert_eq!(req, json!({"copy":[],"compare":[]}));
+            assert_eq!(req, json!({"copy":[],"compare":[],"reuse":[]}));
             fs::rename(&sub, &moved).unwrap();
             std::os::unix::fs::symlink(&moved, &sub).unwrap();
             frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
             let reply: Value = frame::read_json(&mut peer).await.unwrap();
             assert_eq!(reply["failed"]["code"], "transfer_failed");
         };
-        let (result, ()) = tokio::join!(
-            receive::tree(io, dest, None, MAX_DIRECTORIES, false),
-            mock_sender
-        );
+        let (result, ()) =
+            tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), mock_sender);
         assert!(
             matches!(&result, Err(TransferError::Rejected(msg)) if msg.contains("directory_changed")),
             "receiver expected directory_changed, got {result:?}"
@@ -3180,7 +3373,7 @@ async fn multi_window_open_directory_moved_before_second_window_is_rejected() {
             .unwrap();
         assert!(frame::read_json::<String>(&mut peer).await.is_err());
     };
-    let (result, ()) = tokio::join!(send::tree(io, src.clone(), false), mock_receiver);
+    let (result, ()) = tokio::join!(send::tree(io, src.clone()), mock_receiver);
     assert!(
         matches!(&result, Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch")),
         "expected version_mismatch across window 2, got {result:?}"
@@ -3205,8 +3398,7 @@ async fn dir_names_promotion_rejects_duplicates_before_and_after_inline_threshol
             let reply: Value = frame::read_json(&mut peer).await.unwrap();
             assert_eq!(reply["failed"]["code"], "transfer_failed");
         };
-        let (result, ()) =
-            tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES, false), send);
+        let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), send);
         assert!(
             matches!(&result, Err(TransferError::Rejected(msg)) if msg.contains("ambiguous_name")),
             "duplicate={duplicate}, got {result:?}"
@@ -3242,8 +3434,8 @@ async fn escaped_names_split_frames_and_round_trip_with_reused_manifest_codecs()
         let dest = Target::pin(dst.clone()).await.unwrap();
         let (sender, receiver) = duplex(64 * 1024);
         let (sent, received) = tokio::join!(
-            send::tree(sender, src.clone(), false),
-            receive::tree(receiver, dest, None, MAX_DIRECTORIES, false)
+            send::tree(sender, src.clone()),
+            receive::tree(receiver, dest, None, MAX_DIRECTORIES)
         );
         let sent = sent.unwrap();
         let received = received.unwrap();
@@ -3291,8 +3483,8 @@ async fn mixed_window_skipped_subdirs_and_large_nested_file_stay_within_low_fd_l
     let dest = Target::pin(dst.clone()).await.unwrap();
     let (sender, receiver) = duplex(64 * 1024);
     let (sent, received) = tokio::join!(
-        send::tree(sender, src.clone(), false),
-        receive::tree(receiver, dest, None, PER_TRANSFER_DIRECTORIES, false)
+        send::tree(sender, src.clone()),
+        receive::tree(receiver, dest, None, PER_TRANSFER_DIRECTORIES)
     );
     let sent = sent.unwrap();
     let received = received.unwrap();
@@ -3351,7 +3543,7 @@ async fn mixed_window_skipped_subdirs_and_large_nested_file_stay_within_low_fd_l
         assert_eq!(reply["failed"]["code"], "transfer_failed");
     };
     let (res, ()) = tokio::join!(
-        receive::tree(io, dest, None, PER_TRANSFER_DIRECTORIES, false),
+        receive::tree(io, dest, None, PER_TRANSFER_DIRECTORIES),
         drive_sender
     );
     assert!(
@@ -3381,10 +3573,7 @@ async fn full_frame_with_second_root_directory_rejects_without_waiting_for_next_
         let reply: Value = frame::read_json(&mut peer).await.unwrap();
         assert_eq!(reply["failed"]["code"], "transfer_failed");
     };
-    let (res, ()) = tokio::join!(
-        receive::tree(io, dest, None, MAX_DIRECTORIES, false),
-        drive_sender
-    );
+    let (res, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), drive_sender);
     assert!(
         matches!(&res, Err(TransferError::Rejected(msg)) if msg.contains("Unexpected second root")),
         "expected Unexpected second root, got {res:?}"
@@ -3400,19 +3589,19 @@ async fn multi_batch_packed_reuse_overwrite_round_trips_with_reused_codecs() {
     fs::create_dir(&src).unwrap();
     fs::create_dir(&dst).unwrap();
 
-    // 10 MiB across 10 x 1 MiB files forces two packed reuse batches (> 8 MiB MAX_BYTES),
-    // exercising BlockScratch, Decoder, and signature codec reuse across batches, with both
-    // compressible 0%-match overwrites and partial-match overwrites.
+    // Seven files fit in the first batch and three in the prefetched batch.
+    // Exercise both compressible 0%-match and partial-match overwrites.
+    const SIZE: usize = 1152 * 1024;
     let mut expected = Vec::new();
     for i in 0..10usize {
         let name = format!("f{i:02}.bin");
-        let basis = vec![b'A'.wrapping_add(i as u8); 1024 * 1024];
+        let basis = vec![b'A'.wrapping_add(i as u8); SIZE];
         fs::write(dst.join(&name), &basis).unwrap();
 
         let mut updated = if i % 2 == 0 {
             // 0% block matches (all literal ops), compressible.
-            let mut buf = Vec::with_capacity(1024 * 1024);
-            for j in 0..(1024 * 1024 / 16) {
+            let mut buf = Vec::with_capacity(SIZE);
+            for j in 0..(SIZE / 16) {
                 buf.extend_from_slice(&((i as u64) << 40 | j as u64).to_be_bytes());
                 buf.extend_from_slice(b"okou!!!!");
             }
@@ -3425,7 +3614,7 @@ async fn multi_batch_packed_reuse_overwrite_round_trips_with_reused_codecs() {
         };
         if i == 9 {
             // Also exercise an incompressible tail file in batch 2.
-            updated = pseudo_random(1024 * 1024, 99);
+            updated = pseudo_random(SIZE, 99);
         }
         fs::write(src.join(&name), &updated).unwrap();
         // Ensure distinct mtime so receiver selects Plan::Reuse without compare.
@@ -3433,20 +3622,33 @@ async fn multi_batch_packed_reuse_overwrite_round_trips_with_reused_codecs() {
         expected.push((name, updated));
     }
 
-    let dest = Target::pin(dst.clone()).await.unwrap();
-    let (a, b) = duplex(128 * 1024);
-    let (send_res, recv_res) = tokio::join!(
-        send::tree(a, src.clone(), true),
-        receive::tree(b, dest, None, MAX_DIRECTORIES, true),
-    );
-    let send_stats = send_res.unwrap();
-    let recv_stats = recv_res.unwrap();
-    assert!(send_stats.batches >= 2);
-    assert_eq!(send_stats.files, 10);
-    assert_eq!(recv_stats.files, 10);
-
-    for (name, content) in expected {
-        assert_eq!(fs::read(dst.join(&name)).unwrap(), content, "{name}");
+    for touch_only in [false, true] {
+        if touch_only {
+            for (name, _) in &expected {
+                filetime_offset(&src.join(name), 10);
+            }
+        }
+        let dest = Target::pin(dst.clone()).await.unwrap();
+        let (a, b) = duplex(64 * 1024);
+        let (sent, received) = tokio::join!(
+            send::tree(a, src.clone()),
+            receive::tree(b, dest, None, MAX_DIRECTORIES),
+        );
+        let (sent, received) = (sent.unwrap(), received.unwrap());
+        assert_eq!((sent.batches, received.batches), (2, 2));
+        assert_eq!((sent.files, received.files), (10, 10));
+        assert_eq!((sent.skipped, received.skipped), (0, 0));
+        assert_eq!(sent.payload_bytes, received.payload_bytes);
+        if touch_only {
+            assert_eq!(sent.payload_bytes, 10);
+        }
+        for (name, content) in &expected {
+            assert_eq!(&fs::read(dst.join(name)).unwrap(), content, "{name}");
+            assert_eq!(
+                fs::metadata(dst.join(name)).unwrap().modified().unwrap(),
+                fs::metadata(src.join(name)).unwrap().modified().unwrap()
+            );
+        }
     }
 }
 
@@ -3496,8 +3698,8 @@ async fn tree_reuse_metadata_fast_path_preserves_inodes_and_modes_across_sizes()
     let dest = Target::pin(dst.clone()).await.unwrap();
     let (sender, receiver) = duplex(64 * 1024);
     let (s0, r0) = tokio::join!(
-        Endpoint::Send(src.clone()).transfer(sender, None, true),
-        Endpoint::Receive(Box::new(dest)).transfer(receiver, None, true),
+        Endpoint::Send(src.clone()).transfer(sender, None),
+        Endpoint::Receive(Box::new(dest)).transfer(receiver, None),
     );
     s0.unwrap();
     r0.unwrap();
@@ -3519,8 +3721,8 @@ async fn tree_reuse_metadata_fast_path_preserves_inodes_and_modes_across_sizes()
     let dest = Target::pin(dst.clone()).await.unwrap();
     let (sender, receiver) = duplex(64 * 1024);
     let (sent, received) = tokio::join!(
-        Endpoint::Send(src.clone()).transfer(sender, None, true),
-        Endpoint::Receive(Box::new(dest)).transfer(receiver, None, true),
+        Endpoint::Send(src.clone()).transfer(sender, None),
+        Endpoint::Receive(Box::new(dest)).transfer(receiver, None),
     );
     let sent = sent.unwrap();
     let received = received.unwrap();
@@ -3560,8 +3762,8 @@ async fn tree_reuse_metadata_fast_path_preserves_inodes_and_modes_across_sizes()
     let dest = Target::pin(dst.clone()).await.unwrap();
     let (sender, receiver) = duplex(64 * 1024);
     let (sent2, received2) = tokio::join!(
-        Endpoint::Send(src.clone()).transfer(sender, None, true),
-        Endpoint::Receive(Box::new(dest)).transfer(receiver, None, true),
+        Endpoint::Send(src.clone()).transfer(sender, None),
+        Endpoint::Receive(Box::new(dest)).transfer(receiver, None),
     );
     let sent2 = sent2.unwrap();
     let received2 = received2.unwrap();
@@ -3597,8 +3799,8 @@ async fn tree_reuse_same_size_one_byte_edits_on_small_and_block_files() {
     let dest = Target::pin(dst.clone()).await.unwrap();
     let (sender, receiver) = duplex(64 * 1024);
     let (s0, r0) = tokio::join!(
-        Endpoint::Send(src.clone()).transfer(sender, None, true),
-        Endpoint::Receive(Box::new(dest)).transfer(receiver, None, true),
+        Endpoint::Send(src.clone()).transfer(sender, None),
+        Endpoint::Receive(Box::new(dest)).transfer(receiver, None),
     );
     s0.unwrap();
     r0.unwrap();
@@ -3626,8 +3828,8 @@ async fn tree_reuse_same_size_one_byte_edits_on_small_and_block_files() {
     let dest = Target::pin(dst.clone()).await.unwrap();
     let (sender, receiver) = duplex(64 * 1024);
     let (sent, received) = tokio::join!(
-        Endpoint::Send(src.clone()).transfer(sender, None, true),
-        Endpoint::Receive(Box::new(dest)).transfer(receiver, None, true),
+        Endpoint::Send(src.clone()).transfer(sender, None),
+        Endpoint::Receive(Box::new(dest)).transfer(receiver, None),
     );
     let sent = sent.unwrap();
     let received = received.unwrap();
@@ -3685,8 +3887,8 @@ async fn tree_reuse_unchanged_hardlinks_fall_back_to_staged_replacement() {
     let dest = Target::pin(dst.clone()).await.unwrap();
     let (sender, receiver) = duplex(64 * 1024);
     let (s0, r0) = tokio::join!(
-        Endpoint::Send(src.clone()).transfer(sender, None, true),
-        Endpoint::Receive(Box::new(dest)).transfer(receiver, None, true),
+        Endpoint::Send(src.clone()).transfer(sender, None),
+        Endpoint::Receive(Box::new(dest)).transfer(receiver, None),
     );
     s0.unwrap();
     r0.unwrap();
@@ -3709,8 +3911,8 @@ async fn tree_reuse_unchanged_hardlinks_fall_back_to_staged_replacement() {
     let dest = Target::pin(dst.clone()).await.unwrap();
     let (sender, receiver) = duplex(64 * 1024);
     let (sent, received) = tokio::join!(
-        Endpoint::Send(src.clone()).transfer(sender, None, true),
-        Endpoint::Receive(Box::new(dest)).transfer(receiver, None, true),
+        Endpoint::Send(src.clone()).transfer(sender, None),
+        Endpoint::Receive(Box::new(dest)).transfer(receiver, None),
     );
     sent.unwrap();
     received.unwrap();
@@ -3825,10 +4027,7 @@ async fn tree_reuse_in_place_touch_rejects_concurrent_mutations_forged_tags_and_
             let reply: Value = frame::read_json(&mut peer).await.unwrap();
             assert_eq!(reply["failed"]["code"], "transfer_failed");
         };
-        let (res, ()) = tokio::join!(
-            receive::tree(io, dest, None, MAX_DIRECTORIES, true),
-            drive_sender
-        );
+        let (res, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), drive_sender);
         assert!(
             matches!(&res, Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch")),
             "{case:?}: expected version_mismatch, got {res:?}"
@@ -3906,10 +4105,7 @@ async fn tree_reuse_in_place_touch_rejects_concurrent_mutations_forged_tags_and_
             let reply: Value = frame::read_json(&mut peer).await.unwrap();
             assert_eq!(reply["failed"]["code"], "transfer_failed");
         };
-        let (res, ()) = tokio::join!(
-            receive::tree(io, dest, None, MAX_DIRECTORIES, true),
-            drive_sender
-        );
+        let (res, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), drive_sender);
         assert!(
             matches!(&res, Err(TransferError::Rejected(msg)) if msg.contains(expected_err)),
             "{label}: expected {expected_err}, got {res:?}"
@@ -3971,10 +4167,7 @@ async fn tree_reuse_in_place_touch_rejects_concurrent_mutations_forged_tags_and_
             let reply: Value = frame::read_json(&mut peer).await.unwrap();
             assert_eq!(reply["failed"]["code"], "transfer_failed");
         };
-        let (res, ()) = tokio::join!(
-            receive::tree(io, dest, None, MAX_DIRECTORIES, true),
-            drive_sender
-        );
+        let (res, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), drive_sender);
         assert!(
             matches!(&res, Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch")),
             "expected version_mismatch on TouchSingle symlink swap, got {res:?}"
@@ -4006,8 +4199,8 @@ async fn tree_reuse_in_place_touch_rejects_concurrent_mutations_forged_tags_and_
         let dest = Target::pin(dst.clone()).await.unwrap();
         let (sender, receiver) = duplex(64 * 1024);
         let (sent, received) = tokio::join!(
-            Endpoint::Send(src.clone()).transfer(sender, None, true),
-            Endpoint::Receive(Box::new(dest)).transfer(receiver, None, true),
+            Endpoint::Send(src.clone()).transfer(sender, None),
+            Endpoint::Receive(Box::new(dest)).transfer(receiver, None),
         );
         assert!(sent.is_err());
         assert!(
@@ -4064,7 +4257,7 @@ async fn transient_verify_rejects_redirected_dirs_below_and_above_dirfd_threshol
                         .unwrap();
                     assert!(frame::read_json::<String>(&mut peer).await.is_err());
                 };
-                let (result, ()) = tokio::join!(send::tree(io, root.clone(), false), mock_receiver);
+                let (result, ()) = tokio::join!(send::tree(io, root.clone()), mock_receiver);
                 assert!(
                     matches!(&result, Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch")),
                     "sender (files={file_count}, symlink={replace_with_symlink}) expected version_mismatch, got {result:?}"
@@ -4110,7 +4303,7 @@ async fn transient_verify_rejects_redirected_dirs_below_and_above_dirfd_threshol
                     entries.push(json!("leave"));
                     send_entries(&mut peer, &entries).await;
                     let req: Value = frame::read_json(&mut peer).await.unwrap();
-                    assert_eq!(req, json!({"copy":[],"compare":[]}));
+                    assert_eq!(req, json!({"copy":[],"compare":[],"reuse":[]}));
                     fs::rename(&sub, &moved).unwrap();
                     if replace_with_symlink {
                         std::os::unix::fs::symlink(&moved, &sub).unwrap();
@@ -4127,7 +4320,7 @@ async fn transient_verify_rejects_redirected_dirs_below_and_above_dirfd_threshol
                     assert_eq!(reply["failed"]["code"], "transfer_failed");
                 };
                 let (result, ()) = tokio::join!(
-                    receive::tree(io, dest, None, PER_TRANSFER_DIRECTORIES, false),
+                    receive::tree(io, dest, None, PER_TRANSFER_DIRECTORIES),
                     mock_sender
                 );
                 assert!(
@@ -4269,8 +4462,8 @@ async fn tree_reuse_pipelined_multi_batch_transitions_and_cache_overflow_over_sm
     let (sender, receiver) = duplex(64 * 1024);
     let (sent, received) = tokio::time::timeout(Duration::from_secs(20), async {
         tokio::join!(
-            Endpoint::Send(src.clone()).transfer(sender, None, true),
-            Endpoint::Receive(Box::new(dest)).transfer(receiver, None, true),
+            Endpoint::Send(src.clone()).transfer(sender, None),
+            Endpoint::Receive(Box::new(dest)).transfer(receiver, None),
         )
     })
     .await
@@ -4310,6 +4503,71 @@ async fn tree_reuse_pipelined_multi_batch_transitions_and_cache_overflow_over_sm
 }
 
 #[tokio::test]
+async fn tree_reuse_disconnect_during_prefetch_preserves_the_previous_commit() {
+    use tokio::io::AsyncReadExt;
+
+    let first = vec![b'a'; 5 * 1024 * 1024];
+    let encoded = zstd::bulk::compress(&first, 1).unwrap();
+    let size = 4 * 1024 * 1024;
+    for before_signature in [true, false] {
+        let dst = tempfile::tempdir().unwrap();
+        for name in ["second", "third"] {
+            fs::File::create(dst.path().join(name))
+                .unwrap()
+                .set_len(size)
+                .unwrap();
+        }
+        let dest = Target::pin(dst.path().to_path_buf()).await.unwrap();
+        let (mut peer, io) = duplex(16);
+        let sender = async {
+            let entries = vec![
+                dir(),
+                stamped_file("first", first.len() as u64, 1710000000, 12),
+                stamped_file("second", size, 1710000000, 12),
+                stamped_file("third", size, 1710000000, 12),
+                json!("leave"),
+            ];
+            send_entries(&mut peer, &entries).await;
+            let requests: Value = frame::read_json(&mut peer).await.unwrap();
+            assert_eq!(requests, json!({"copy":[0],"compare":[],"reuse":[1,2]}));
+            peer.write_u32(encoded.len() as u32).await.unwrap();
+            peer.write_all(&encoded).await.unwrap();
+            frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+            if before_signature {
+                // No next payload can arrive. Keep reading the earlier receipt.
+                peer.shutdown().await.unwrap();
+                let reply = delta::read_signature_frame_or_receipt(&mut peer, &mut None)
+                    .await
+                    .unwrap();
+                assert!(
+                    matches!(reply, delta::SignatureOrReceipt::Committed),
+                    "sent a prefetched signature after the sender disconnected"
+                );
+            } else {
+                // The receipt can precede the signature. Disconnect after
+                // reading only the length of the blocked signature frame.
+                let mut len = peer.read_u32().await.unwrap();
+                let receipt = serde_json::to_vec(stream::COMMITTED).unwrap();
+                if len as usize == receipt.len() {
+                    let mut bytes = vec![0; receipt.len()];
+                    peer.read_exact(&mut bytes).await.unwrap();
+                    assert_eq!(bytes, receipt);
+                    len = peer.read_u32().await.unwrap();
+                }
+                assert!(len > 16);
+            }
+            drop(peer);
+        };
+        let (result, ()) = tokio::join!(
+            receive::tree(io, dest, None, PER_TRANSFER_DIRECTORIES),
+            sender
+        );
+        assert!(result.is_err());
+        assert_eq!(fs::read(dst.path().join("first")).unwrap(), first);
+    }
+}
+
+#[tokio::test]
 async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
     use std::time::Duration;
     use tokio::io::AsyncReadExt;
@@ -4322,6 +4580,7 @@ async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
         RejectCommitAndChangeSource,
         RejectSignature,
         CommittedBeforeSignature,
+        CommittedAndChangeSource,
     }
 
     // Force two batches in one window. Both files match the basis in either scan order.
@@ -4337,6 +4596,7 @@ async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
         Case::RejectCommitAndChangeSource,
         Case::RejectSignature,
         Case::CommittedBeforeSignature,
+        Case::CommittedAndChangeSource,
     ] {
         let tmp = tempfile::tempdir().unwrap();
         let src = tmp.path().to_owned();
@@ -4345,7 +4605,10 @@ async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
         let (mut peer, io) = duplex(64 * 1024);
         let mock_receiver = async {
             let entries = read_manifest(&mut peer).await.unwrap();
-            if matches!(case, Case::RejectCommitAndChangeSource) {
+            if matches!(
+                case,
+                Case::RejectCommitAndChangeSource | Case::CommittedAndChangeSource
+            ) {
                 let Some(Entry::File(next, _)) = entries.get(2) else {
                     panic!("expected the second file");
                 };
@@ -4367,7 +4630,12 @@ async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
                 frame::read_json::<String>(&mut peer).await.unwrap(),
                 stream::COMMIT
             );
-            if matches!(case, Case::RejectSignature | Case::CommittedBeforeSignature) {
+            if matches!(
+                case,
+                Case::RejectSignature
+                    | Case::CommittedBeforeSignature
+                    | Case::CommittedAndChangeSource
+            ) {
                 frame::write_json(&mut peer, &stream::COMMITTED)
                     .await
                     .unwrap();
@@ -4378,15 +4646,25 @@ async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
                     | Case::RejectCommitAndChangeSource
                     | Case::CommittedBeforeSignature
             ) {
-                delta::write_signature_frame(&mut peer, &raw, &mut None)
-                    .await
-                    .unwrap();
+                delta::write_signature_frame(
+                    &mut peer,
+                    raw.clone(),
+                    &mut delta::SignatureEncoder::default(),
+                )
+                .await
+                .unwrap();
             }
             let err = match case {
                 Case::MalformedReceipt => {
                     frame::write_json(&mut peer, &json!({"failed": {"code": "conflict"}}))
                         .await
                         .unwrap();
+                    return;
+                }
+                Case::CommittedAndChangeSource => {
+                    // Withhold the signature. A failed prefetch after the
+                    // receipt should close the stream without waiting for it.
+                    assert_eq!(peer.read(&mut [0]).await.unwrap(), 0);
                     return;
                 }
                 Case::CommittedBeforeSignature => {
@@ -4420,7 +4698,7 @@ async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
             .unwrap();
         };
         let (sent, ()) = tokio::time::timeout(Duration::from_secs(10), async {
-            tokio::join!(send::tree(io, src.clone(), true), mock_receiver)
+            tokio::join!(send::tree(io, src.clone()), mock_receiver)
         })
         .await
         .expect("sender must not deadlock waiting for a packed reuse receipt");
@@ -4437,13 +4715,82 @@ async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
                 continue;
             }
             Case::RejectBeforeSignature | Case::RejectCommitAndChangeSource => "insufficient_space",
-            Case::RejectCommit | Case::RejectSignature => "version_mismatch",
+            Case::RejectCommit | Case::RejectSignature | Case::CommittedAndChangeSource => {
+                "version_mismatch"
+            }
         };
         assert!(
             matches!(&sent, Err(TransferError::Rejected(msg)) if msg.contains(expected)),
             "{case:?} expected {expected}, got {sent:?}"
         );
     }
+}
+
+#[tokio::test]
+async fn packed_reuse_rejection_interrupts_a_blocked_payload() {
+    use std::time::Duration;
+    use tokio::io::AsyncReadExt;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    fs::create_dir_all(&src).unwrap();
+    // Two files in each batch, independent of directory order.
+    const SIZE: usize = 3 * 1024 * 1024;
+    for i in 0..4 {
+        fs::write(src.join(format!("f{i}.bin")), pseudo_random(SIZE, i)).unwrap();
+    }
+
+    let (mut peer, io) = duplex(64 * 1024);
+    let mock_receiver = async {
+        let entries = read_manifest(&mut peer).await.unwrap();
+        assert!(!entries.is_empty());
+        frame::write_json(
+            &mut peer,
+            &Requests {
+                copy: vec![0, 1],
+                compare: vec![],
+                reuse: vec![2, 3],
+            },
+        )
+        .await
+        .unwrap();
+        // Drain batch 0 and its commit.
+        let mut dec = block::Decoder::default();
+        let _ = dec.read(&mut peer, 2 * SIZE).await.unwrap();
+        assert_eq!(
+            frame::read_json::<String>(&mut peer).await.unwrap(),
+            stream::COMMIT
+        );
+        // Missing bases force literals for both files. Read only
+        // the header so the payload cannot finish before the rejection.
+        let mut raw_sig = Vec::new();
+        delta::Signature::missing().encode_into(&mut raw_sig);
+        delta::Signature::missing().encode_into(&mut raw_sig);
+        let mut encoder = delta::SignatureEncoder::default();
+        delta::write_signature_frame(&mut peer, raw_sig, &mut encoder)
+            .await
+            .unwrap();
+        assert_eq!(peer.read_u32().await.unwrap() as usize, 2 * (SIZE + 1));
+        assert!(peer.read_u32().await.unwrap() > 64 * 1024);
+        let err = Error::PreconditionFailed(Conflict::VersionMismatch);
+        frame::write_json(
+            &mut peer,
+            &stream::Receipt::Failure {
+                failed: err.details().1.into(),
+            },
+        )
+        .await
+        .unwrap();
+    };
+    let (sent, ()) = tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::join!(send::tree(io, src.clone()), mock_receiver)
+    })
+    .await
+    .expect("sender blocked after the previous commit was rejected");
+    assert!(
+        matches!(&sent, Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch")),
+        "expected version_mismatch, got {sent:?}"
+    );
 }
 
 #[tokio::test]
@@ -4498,22 +4845,30 @@ async fn tree_reuse_pipelining_fault_injection_preserves_commit_and_avoids_deadl
             peer.write_u32(body0.len() as u32).await.unwrap();
             peer.write_all(&body0).await.unwrap();
             frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
-            // Receiver pipelines batch 1: read sig_1, then read COMMITTED_0, then drop peer
-            // (simulating sender aborting after prepare_reuse_packed(1) sees source changed).
+            // Abort after both replies, regardless of which finished first.
             let mut dec = None;
-            let sig_reply = delta::read_signature_frame_or_receipt(&mut peer, &mut dec)
+            match delta::read_signature_frame_or_receipt(&mut peer, &mut dec)
                 .await
-                .unwrap();
-            assert!(matches!(sig_reply, delta::SignatureOrReceipt::Signature(_)));
-            assert_eq!(
-                frame::read_json::<String>(&mut peer).await.unwrap(),
-                stream::COMMITTED
-            );
+                .unwrap()
+            {
+                delta::SignatureOrReceipt::Committed => {
+                    delta::read_signature_frame(&mut peer, &mut dec)
+                        .await
+                        .unwrap();
+                }
+                delta::SignatureOrReceipt::Signature(_) => {
+                    assert_eq!(
+                        frame::read_json::<String>(&mut peer).await.unwrap(),
+                        stream::COMMITTED
+                    );
+                }
+                delta::SignatureOrReceipt::Failure(msg) => panic!("{msg}"),
+            }
             drop(peer);
         };
         let (received, ()) = tokio::time::timeout(Duration::from_secs(10), async {
             tokio::join!(
-                receive::tree(io, dest, None, PER_TRANSFER_DIRECTORIES, true),
+                receive::tree(io, dest, None, PER_TRANSFER_DIRECTORIES),
                 mock_sender
             )
         })
@@ -4577,7 +4932,7 @@ async fn tree_reuse_pipelining_fault_injection_preserves_commit_and_avoids_deadl
         };
         let (received, ()) = tokio::time::timeout(Duration::from_secs(10), async {
             tokio::join!(
-                receive::tree(io, dest, None, PER_TRANSFER_DIRECTORIES, true),
+                receive::tree(io, dest, None, PER_TRANSFER_DIRECTORIES),
                 mock_sender
             )
         })

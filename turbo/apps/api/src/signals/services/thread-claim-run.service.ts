@@ -52,7 +52,10 @@ import {
 import { createConnectorAdmissionSignals } from "./thread-connector-environment.signals";
 import { modelProviderPermissionManifest } from "./permission-manifest.service";
 import { FirewallBaseUrlResolutionError } from "@okouai/connectors/firewall-types";
-import { isBuiltInModelProviderType } from "@okouai/api-contracts/contracts/model-provider-types";
+import {
+  isBuiltInModelProviderType,
+  isPersonalSubscriptionProviderType,
+} from "@okouai/api-contracts/contracts/model-provider-types";
 import type { PaidToolId } from "@okouai/api-contracts/contracts/paid-tools";
 import { RETIRED_WORKFLOW_RUN_MESSAGE } from "./official-workflow-constants";
 import type {
@@ -241,8 +244,6 @@ import {
 import type { EnqueuedChatInputFacts } from "./chat-run-preparation-facts";
 import { chatThreadOrganizationCondition } from "./chat-thread-organization.service";
 import { PLATFORM_TASK_THREAD_READ_ONLY_MESSAGE } from "./platform-task-thread.service";
-import { isPersonalSubscriptionProviderType } from "./model-provider-account.service";
-import type { ModelFirstPin } from "./model-selection.service";
 
 import { teamsDeliveryFromContext } from "./teams-queued-launch-context.service";
 
@@ -633,7 +634,7 @@ type ClaimRejectionContext = Omit<ChatQueueHeadRejection, "error">;
 function promptLaunchAuxiliary(
   tail: boolean,
   title: boolean,
-  pin: ModelFirstPin,
+  pin: ThreadModelSelection["pin"],
   runPrompt: PreparedRunPrompt,
 ): QueuedPromptLaunchContext["auxiliary"] {
   const auto =
@@ -1487,7 +1488,7 @@ export function createThreadClaimRunObjects(
       return null;
     }
     const [model, automationContinuation, assembly, head] = await Promise.all([
-      get(threadContext.subscriptionSelection$),
+      get(threadContext.modelSelection$),
       get(automationContinuation$),
       get(assembly$),
       get(head$),
@@ -2785,7 +2786,7 @@ interface ThreadRunPersistenceArgs {
   readonly apiStartTime: number;
   readonly chatThreadId: string;
   readonly agentRunMetadata: AgentRunMetadata;
-  readonly modelSelection: ModelFirstPin;
+  readonly modelSelection: ThreadModelSelection["pin"];
   readonly codexServiceTier?: "fast" | "ultrafast";
   readonly timingDimensions: ApiDispatchTimingDimensions;
   readonly threadContinuation: PendingThreadContinuation;
@@ -2803,7 +2804,7 @@ interface ThreadRunPersistenceContext {
   readonly launchSnapshot: AgentRunLaunchSnapshotV5;
   readonly modelProvider: Pick<
     ResolvedModelProviderEnvironment,
-    "id" | "type" | "builtInModelRuntimeRoute" | "upstreamModel"
+    "type" | "builtInModelRuntimeRoute" | "upstreamModel"
   >;
 }
 
@@ -2821,7 +2822,7 @@ interface LaunchRunRowsArgs {
   readonly content: ThreadRunContent;
   readonly memoryMount: PersistedStorageMount;
   readonly modelProvider: ThreadRunPersistenceContext["modelProvider"];
-  readonly modelSelection: ModelFirstPin;
+  readonly modelSelection: ThreadModelSelection["pin"];
   readonly selectedImageModel: ImageModel | null;
   readonly chatThreadId: string;
   readonly agentRunMetadata: AgentRunMetadata;
@@ -2836,10 +2837,7 @@ type ModelLaunchMetadataValues = Pick<
 >;
 
 function modelLaunchMetadataValues(
-  modelProvider: Pick<
-    ResolvedModelProviderEnvironment,
-    "builtInModelRuntimeRoute" | "type" | "upstreamModel"
-  >,
+  modelProvider: ThreadRunPersistenceContext["modelProvider"],
 ): ModelLaunchMetadataValues {
   const runtimeRoute = modelProvider.builtInModelRuntimeRoute;
   if (!runtimeRoute) {
@@ -2865,17 +2863,12 @@ function modelLaunchMetadataValues(
 
 function launchRunMetadataValues(args: LaunchRunRowsArgs): RunMetadataValues {
   const modelPin = args.modelSelection;
-  const exactSubscriptionId = isPersonalSubscriptionProviderType(
-    args.modelProvider.type,
-  )
-    ? args.modelProvider.id
-    : undefined;
   return normalizeRunMetadata({
     triggerSource: args.content.triggerSource,
     autonomyBudget: args.agentRunMetadata.autonomyBudget,
     modelProvider: modelPin.modelProviderType,
-    modelProviderId: exactSubscriptionId ?? modelPin.modelProviderId,
-    modelProviderCredentialScope: modelPin.modelProviderCredentialScope,
+    modelProviderId: modelPin.accountId,
+    modelProviderCredentialScope: modelPin.kind === "auto" ? "org" : "member",
     selectedModel:
       args.content.triggerSource === "proactive"
         ? PROACTIVE_SELECTED_MODEL
@@ -3159,10 +3152,6 @@ function prepareRunnerLaunch(input: {
         FeatureSwitchKey.SessionRestore,
         args.featureSwitchContext,
       ),
-      [FeatureSwitchKey.SubscriptionUsageReminder]: isFeatureEnabled(
-        FeatureSwitchKey.SubscriptionUsageReminder,
-        args.featureSwitchContext,
-      ),
       [FeatureSwitchKey.ArtifactThreePointTiming]: isFeatureEnabled(
         FeatureSwitchKey.ArtifactThreePointTiming,
         args.featureSwitchContext,
@@ -3185,7 +3174,7 @@ function prepareRunnerLaunch(input: {
 interface ThreadRunArgsInput {
   readonly contextType: string | null;
   readonly command: ThreadRunCommand;
-  readonly modelSelection: ModelFirstPin;
+  readonly modelSelection: ThreadModelSelection["pin"];
   readonly threadContinuation: ChatThreadContinuation;
 }
 
@@ -3210,7 +3199,7 @@ interface ThreadRunArgs {
   readonly apiStartTime: number;
   readonly chatThreadId: string;
   readonly threadContinuation: ChatThreadContinuation;
-  readonly modelSelection: ModelFirstPin;
+  readonly modelSelection: ThreadModelSelection["pin"];
   readonly timingDimensions: ApiDispatchTimingDimensions;
 }
 
@@ -3351,6 +3340,7 @@ function threadDispatchInput(args: ThreadRunContext): DirectRunInput {
       appendSystemPrompt: rows.content.appendSystemPrompt,
       vars: rows.content.vars,
       modelProvider: rows.modelSelection.modelProviderType,
+      modelProviderId: metadata.modelProviderId,
       selectedModel: rows.modelSelection.selectedModel,
       selectedImageModel: rows.selectedImageModel,
       modelUsageProvider: metadata.modelUsageProvider,

@@ -110,8 +110,16 @@ enum MessageArtifactBody {
   // A list marker and its punctuation belong to the paragraph. Only a top-level
   // paragraph made entirely of previews can be lifted out of the text view.
   private struct Caption {
-    let text: String
+    let content: AttributedString
     let range: Range<AttributedString.Index>
+  }
+
+  private static func trimmedCaption(_ slice: AttributedSubstring) -> AttributedString {
+    let chars = slice.characters
+    guard let start = chars.firstIndex(where: { !$0.isWhitespace && !$0.isNewline }),
+      let end = chars.lastIndex(where: { !$0.isWhitespace && !$0.isNewline })
+    else { return AttributedString() }
+    return AttributedString(slice[start..<chars.index(after: end)])
   }
 
   private static func keepingInlineReferences(
@@ -131,20 +139,17 @@ enum MessageArtifactBody {
           continue
         }
 
-        // Only an explicit list title followed by plain text can consume the
-        // rest of the paragraph. Never discard links or formatting in prose.
+        // An explicit list title can carry rich inline caption content (code, emphasis, links)
+        // as long as no trailing images appear in the same paragraph.
         if let first = paragraph.runs.first, first[MessageImageHint.self]?.layout == .list,
           let image = first.imageURL, first.link == nil,
           resolve(image.absoluteString)?.kind == .image,
           content[first.range].characters.contains(where: { !$0.isWhitespace && $0 != "\u{fffc}" }),
-          paragraph.runs.dropFirst().allSatisfy({
-            $0.link == nil && $0.imageURL == nil && ($0.inlinePresentationIntent?.isEmpty ?? true)
-          })
+          paragraph.runs.dropFirst().allSatisfy({ $0.imageURL == nil })
         {
-          let text = String(content[first.range.upperBound..<range.upperBound].characters)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-          if !text.isEmpty {
-            captions.append(Caption(text: text, range: range))
+          let caption = trimmedCaption(content[first.range.upperBound..<range.upperBound])
+          if !caption.characters.isEmpty {
+            captions.append(Caption(content: caption, range: range))
             continue
           }
         }
@@ -205,7 +210,8 @@ enum MessageArtifactBody {
       } else {
         let grid = resource.kind == .image && hint?.layout == .grid
         let item = Media(
-          resource: resource, label: label, ratio: hint?.ratio, grid: grid, caption: caption?.text)
+          resource: resource, label: label, ratio: hint?.ratio, grid: grid,
+          caption: caption?.content)
         blocks.append(.artifact(item, destination: target))
       }
       previousIntent = run.presentationIntent
@@ -221,7 +227,7 @@ enum MessageArtifactBody {
     var label: String
     var ratio: CGFloat?
     var grid = false
-    var caption: String?
+    var caption: AttributedString?
     var id: ChatArtifact.Source { resource.id }
   }
 

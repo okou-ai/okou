@@ -1,6 +1,5 @@
 package ai.okou.android.remotedevices
 
-import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.content.UriPermission
@@ -15,7 +14,6 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import java.io.File
 import java.io.IOException
-import java.nio.file.Path
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
@@ -49,22 +47,13 @@ internal data class PhoneFolder(
 internal enum class FolderMode {
     Writable,
     ReadOnly,
-    NoAtomicWrite,
     Lost,
     Unavailable,
-}
-
-// Evidence from the system storage provider's open descriptor. Keep it in
-// memory only. Neither a SAF document ID nor a mount UUID proves separation.
-internal data class LocalRoot(val path: Path, val identity: Pair<Long, Long>) {
-    fun independentOf(other: LocalRoot) =
-        identity != other.identity && !path.startsWith(other.path) && !other.path.startsWith(path)
 }
 
 internal data class FolderEntry(
     val folder: PhoneFolder,
     val mode: FolderMode,
-    val localRoot: LocalRoot? = null,
 ) {
     val visible
         get() = mode != FolderMode.Lost && mode != FolderMode.Unavailable
@@ -101,19 +90,7 @@ internal class FolderFailure(val problem: FolderProblem) : IOException()
 internal data class FolderState(
     val entries: List<FolderEntry>? = null,
     val failed: Boolean = false,
-) {
-    fun independentMounts(source: String?, destination: String?): List<String> {
-        val folders = entries ?: return emptyList()
-        val changed =
-            listOfNotNull(source ?: return emptyList(), destination).map { id ->
-                folders.find { it.folder.mount == id }?.localRoot ?: return emptyList()
-            }
-        return folders.mapNotNull { entry ->
-            val root = entry.localRoot ?: return@mapNotNull null
-            entry.folder.mount.takeIf { changed.all(root::independentOf) }
-        }
-    }
-}
+)
 
 // Android persists tree permissions for the application. Releasing the last reference
 // and accepting a grant in another workspace must be serialized across owners.
@@ -175,14 +152,13 @@ internal constructor(
     context: () -> Context,
     workspaceKey: String,
     private val io: CoroutineDispatcher = Dispatchers.IO,
-    private val pinDirectory: (ContentResolver, Uri, CancellationSignal) -> PhoneDirectory? =
-        ::pinPhoneDirectory,
     storage: () -> FolderStore = { FolderStore.get(context()) },
 ) {
     private val store by lazy(storage)
     private val packages by lazy { context().packageManager }
     private val key = stringPreferencesKey(workspaceKey)
     internal val resolver by lazy { context().contentResolver }
+    internal val transferCache by lazy { context().cacheDir }
     private val mutableState = MutableStateFlow(FolderState())
     internal val state = mutableState.asStateFlow()
     private val nextRevision = AtomicLong()
@@ -191,16 +167,21 @@ internal constructor(
     private val mutableActivity = MutableStateFlow<Map<String, Boolean>>(emptyMap())
     internal val activity = mutableActivity.asStateFlow()
 
-    internal fun tree(uri: Uri, signal: CancellationSignal) =
-        DocumentTree(resolver, uri, signal, pinDirectory)
+    internal fun tree(uri: Uri, signal: CancellationSignal) = DocumentTree(resolver, uri, signal)
 
     @Synchronized
     internal fun updateActivity(source: PhoneFileSession) {
         if (source === session) mutableActivity.value = source.activity()
     }
 
-    // Never wait on a provider while holding the lock for local commits and grants.
+    // Keep commitLock short for metadata/grant checks; serialize same-target writes separately.
+    private class TargetLock {
+        val mutex = Any()
+        var waiters = 0
+    }
+
     private val commitLock = Any()
+    private val targetLocks = mutableMapOf<String, TargetLock>()
     private var cachedScope: PhoneSearchScope? = null
     private var searchRevision = 0L
 
@@ -247,7 +228,30 @@ internal constructor(
         }
     }
 
+    internal fun isCurrentSearch(revision: Long) =
+        synchronized(commitLock) { cachedScope?.revision == revision }
+
     internal fun <T> commit(operation: () -> T) = synchronized(commitLock, operation)
+
+    internal fun <T> withTargetLock(target: String, operation: () -> T): T {
+        val lock =
+            synchronized(targetLocks) {
+                targetLocks.getOrPut(target) { TargetLock() }.also { it.waiters++ }
+            }
+        try {
+            return synchronized(lock.mutex, operation)
+        } finally {
+            synchronized(targetLocks) {
+                if (--lock.waiters == 0) targetLocks.remove(target, lock)
+            }
+        }
+    }
+
+    internal fun <T> withTargetLocks(first: String, second: String, operation: () -> T): T {
+        if (first == second) return withTargetLock(first, operation)
+        val (a, b) = if (first < second) first to second else second to first
+        return withTargetLock(a) { withTargetLock(b, operation) }
+    }
 
     @Volatile
     internal var session: PhoneFileSession? = null
@@ -325,8 +329,8 @@ internal constructor(
             val grant = grantFor(uri) ?: return FolderEntry(folder, FolderMode.Lost)
             val tree = tree(uri, signal)
             val root = tree.directory()
-            val (mode, localRoot) = tree.access(grant.isWritePermission, root)
-            FolderEntry(folder.copy(name = root.name), mode, localRoot)
+            val mode = tree.access(grant.isWritePermission, root)
+            FolderEntry(folder.copy(name = root.name), mode)
         } catch (error: CancellationException) {
             throw error
         } catch (_: SecurityException) {
@@ -347,8 +351,9 @@ internal constructor(
             publishedRevision = revision
             if (mutableState.value != next) cachedScope = null
             mutableState.value = next
+            // Mark affected sessions cancelled before another publication can start.
+            session?.revokeChanged(next)
         }
-        session?.revokeChanged(next)
     }
 
     private fun validate(
@@ -388,7 +393,7 @@ internal constructor(
                 throw FolderFailure(FolderProblem.Storage)
             val revision = nextRevision.get()
             val existing = store.data.data.first().folders(key)
-            val (root, access) =
+            val (root, mode) =
                 queryProvider { signal ->
                     val document = validate(uri, restoring, existing, signal)
                     val root = document.directory()
@@ -398,7 +403,6 @@ internal constructor(
                             root,
                         )
                 }
-            val (mode, localRoot) = access
             val previous = existing.find { it.mount == restoring }
             val folder =
                 PhoneFolder(
@@ -410,7 +414,7 @@ internal constructor(
                         packages.resolveContentProvider(it, 0)?.loadLabel(packages)?.toString()
                     },
                 )
-            FolderSelection(FolderEntry(folder, mode, localRoot), permissions, restoring, revision)
+            FolderSelection(FolderEntry(folder, mode), permissions, restoring, revision)
         }
 
     internal suspend fun add(selection: FolderSelection, readOnly: Boolean) {

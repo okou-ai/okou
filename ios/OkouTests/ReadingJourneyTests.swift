@@ -237,6 +237,7 @@ final class ReadingJourneyTests: XCTestCase {
     chat.didDisplayLatest(boundary.eventID)
     try await waitForBusinessResult(watching: chat) { chat.readSyncError != nil }
     XCTAssertNil(chat.historySyncError)
+    XCTAssertNil(chat.error)
     XCTAssertEqual(chat.messages.count, 160)
     service.state.value.withLock { $0.failWrites = false }
     await chat.refresh()

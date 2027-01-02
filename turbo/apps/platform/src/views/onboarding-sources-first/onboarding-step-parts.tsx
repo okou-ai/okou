@@ -23,6 +23,31 @@ export function OnboardingIllustration() {
 }
 
 /**
+ * A step's card. Its edge matches the sheet around it, and hover stays on the
+ * warm ramp so it agrees with the fills drawn inside the card.
+ */
+export function stepSurface({
+  radius,
+  interactive,
+  selected,
+  className,
+}: {
+  readonly radius?: "standard" | "compact";
+  readonly interactive?: boolean;
+  readonly selected?: boolean;
+  readonly className?: string;
+} = {}) {
+  return cn(
+    surfaceVariants({ radius }),
+    "border-border",
+    selected
+      ? "border-primary bg-primary-0 dark:bg-brand-subtle"
+      : interactive && "hover:bg-gray-50 dark:hover:bg-card-hover",
+    className,
+  );
+}
+
+/**
  * A product mark from the settings icon set. `mark` is the size a mark takes
  * inside a line of text, next to the words it belongs to.
  */
@@ -75,7 +100,7 @@ export function OnboardingPosterCard({
   return (
     <label
       className={cn(
-        surfaceVariants({ interactive: true }),
+        stepSurface({ interactive: true }),
         // Share the mark and copy rows so wrapped descriptions cannot move the titles.
         "relative cursor-default overflow-hidden text-center sm:row-span-2 sm:grid sm:grid-cols-1 sm:grid-rows-subgrid",
         "max-sm:flex max-sm:items-center max-sm:gap-3.5 max-sm:p-4 max-sm:text-left",
@@ -134,7 +159,7 @@ export function OnboardingChoiceCard({
   return (
     <label
       className={cn(
-        surfaceVariants({ interactive: true }),
+        stepSurface({ interactive: true }),
         "block cursor-default px-4 py-3.5 max-sm:flex max-sm:min-h-16 max-sm:items-center max-sm:px-3 max-sm:py-2.5 max-sm:last:col-span-2",
         selected && "border-primary",
       )}

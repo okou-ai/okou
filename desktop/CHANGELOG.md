@@ -1,5 +1,41 @@
 # Changelog
 
+## [1.72.9](https://github.com/okou-ai/okou/compare/desktop-v1.72.8...desktop-v1.72.9) (2027-01-01)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.72.8](https://github.com/okou-ai/okou/compare/desktop-v1.72.7...desktop-v1.72.8) (2027-01-01)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.72.7](https://github.com/okou-ai/okou/compare/desktop-v1.72.6...desktop-v1.72.7) (2027-01-01)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.72.6](https://github.com/okou-ai/okou/compare/desktop-v1.72.5...desktop-v1.72.6) (2027-01-01)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.72.5](https://github.com/okou-ai/okou/compare/desktop-v1.72.4...desktop-v1.72.5) (2027-01-01)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.72.4](https://github.com/okou-ai/okou/compare/desktop-v1.72.3...desktop-v1.72.4) (2027-01-01)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.72.3](https://github.com/okou-ai/okou/compare/desktop-v1.72.2...desktop-v1.72.3) (2027-01-01)
 
 

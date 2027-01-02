@@ -19,6 +19,14 @@ import {
   ArtifactPreviewDialogFrame,
 } from "./artifact-preview-dialog-frame.tsx";
 import {
+  AttachmentError,
+  AttachmentFile,
+  AttachmentMedia,
+  AttachmentRemove,
+  AttachmentRetry,
+  AttachmentRow,
+  AttachmentTile,
+  type AttachmentProgress,
   PanelAction,
   Panel,
   PanelHeader,
@@ -29,20 +37,10 @@ import {
   DialogBody,
   cn,
 } from "@okouai/ui";
-import { ProgressRing } from "@okouai/ui/components/ui/progress-ring";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
-import {
-  Columns2,
-  Download,
-  Image,
-  Loader2,
-  Play,
-  RotateCw,
-  Video,
-  X,
-} from "lucide-react";
+import { Columns2, Download, Image, Loader2, Video } from "lucide-react";
 import type { ChatAttachment } from "../../signals/okou-page/chat-draft";
 import type { AttachmentPreviewSignals } from "../../signals/attachment-resource-url.ts";
 import { emptyPreviewItem$ } from "../../signals/chat-page/chat-artifact-preview.ts";
@@ -65,7 +63,10 @@ import {
   toggleLightboxDialogFullscreen$,
   type AttachmentLightboxState,
 } from "../../signals/okou-page/attachment-chips.ts";
-import { FilePreviewIcon } from "./file-preview-icon.tsx";
+import {
+  FilePreviewIcon,
+  getFilePreviewIconMeta,
+} from "./file-preview-icon.tsx";
 import { attachmentFilenameFromUrl } from "./attachment-url.ts";
 import {
   ArtifactDownloadMenu,
@@ -76,7 +77,6 @@ import {
 import { artifactSupportsFullscreen } from "./artifact-display.ts";
 import { ArtifactTitle, useArtifactTitle } from "./artifact-title.tsx";
 import type { ZoomableImageCanvasSignals } from "../../signals/zoomable-image-canvas.ts";
-import { IconTooltipButton } from "../components/icon-tooltip.tsx";
 import { isOfficeFilePreview } from "./office-file-preview.ts";
 
 type DocumentAttachmentPreviewKind =
@@ -471,11 +471,6 @@ export function AttachmentLightbox() {
   return <ArtifactPreviewDialog preview={preview} />;
 }
 
-// The 14px remove badge on a composer draft chip. Its `before` layer widens
-// the hit area to 24px without growing the visible badge.
-export const ATTACHMENT_REMOVE_BADGE_CLASS =
-  "absolute -top-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-muted transition-colors before:absolute before:-inset-[5px] hover:bg-destructive hover:text-destructive-foreground";
-
 // ---------------------------------------------------------------------------
 // FileAttachmentChip — compact chip shown inside sent message bubbles
 // ---------------------------------------------------------------------------
@@ -483,7 +478,7 @@ export const ATTACHMENT_REMOVE_BADGE_CLASS =
 // Shared visual shape for file attachment chips. Keeps a fixed h-7 (28px)
 // height regardless of upload state, with the filename always visible and
 // truncated with an ellipsis past max-w-[240px].
-export const FILE_CHIP_CLASSES =
+const FILE_CHIP_CLASSES =
   "inline-flex h-7 max-w-[240px] items-center gap-1.5 rounded-md border border-foreground/15 bg-background/80 px-1.5 transition-colors";
 
 function FileChipBody({
@@ -627,7 +622,7 @@ export function FileAttachmentChip({
 }
 
 // ---------------------------------------------------------------------------
-// AttachmentChip — chip shown in the composer before the message is sent
+// ComposerAttachment — a tile shown in the composer before the message is sent
 // ---------------------------------------------------------------------------
 
 /**
@@ -676,7 +671,7 @@ function ComposerMediaPreviewContent({
         onLoadedData={markLoaded}
         onError={markFailed}
         className={cn(
-          "h-full w-full object-cover motion-safe:transition-opacity motion-safe:duration-150 motion-safe:ease-out",
+          "absolute inset-0 size-full object-cover motion-safe:transition-opacity motion-safe:duration-150 motion-safe:ease-out",
           !loaded && "opacity-0",
         )}
       />
@@ -692,34 +687,28 @@ function ComposerMediaPreviewContent({
       onLoad={markLoaded}
       onError={markFailed}
       className={cn(
-        "h-full w-full object-cover motion-safe:transition-opacity motion-safe:duration-150 motion-safe:ease-out",
+        "absolute inset-0 size-full object-cover motion-safe:transition-opacity motion-safe:duration-150 motion-safe:ease-out",
         !loaded && "opacity-0",
       )}
     />
   );
 }
 
-function ComposerMediaPreviewButton({
-  preview,
+function ComposerMediaTile({
+  attachment,
   kind,
-  filename,
-  load,
-  openPreview,
-  url,
-  uploading,
+  progress,
 }: {
-  preview: AttachmentPreviewSignals | null;
+  attachment: ChatAttachment;
   kind: "image" | "video";
-  filename: string;
-  load: ImageLoadSignals;
-  openPreview: (url: string, preview: AttachmentPreviewSignals) => void;
-  url: string | undefined;
-  uploading: boolean;
+  progress: AttachmentProgress | undefined;
 }) {
   const { t } = useTranslation();
-  const status = useGet(load.status$);
+  const preview = useLastResolved(attachment.preview$) ?? null;
+  const status = useGet(attachment.imageLoad.status$);
+  const openAttachmentPreview = useOpenAttachmentPreview();
+  const { filename, contentType } = attachment;
   const PlaceholderIcon = kind === "video" ? Video : Image;
-  const PreviewIcon = kind === "video" ? Play : Image;
   const label =
     kind === "video"
       ? attachmentOpenLabel(t, "video", filename)
@@ -730,144 +719,97 @@ function ComposerMediaPreviewButton({
           { filename },
         );
 
-  if (!url || !preview) {
-    return (
-      <button
-        type="button"
-        disabled
-        aria-label={label}
-        aria-busy={uploading}
-        className="group/image-preview relative h-9 w-9 overflow-hidden rounded-lg border border-foreground/10 transition-colors hover:border-foreground/25"
-      >
-        <PlaceholderIcon
-          size={20}
-          className="text-muted-foreground m-auto h-full"
-        />
-      </button>
-    );
-  }
-
   return (
-    <button
-      type="button"
-      onClick={() => {
-        openPreview(url, preview);
-      }}
+    <AttachmentMedia
       aria-label={label}
-      aria-busy={uploading}
-      disabled={uploading}
-      className="group/image-preview relative h-9 w-9 overflow-hidden rounded-lg border border-foreground/10 transition-colors hover:border-foreground/25"
+      video={kind === "video"}
+      progress={progress}
+      disabled={!preview || progress !== undefined}
+      onClick={() => {
+        if (!preview) {
+          return;
+        }
+        const input = {
+          url: preview.url,
+          preview,
+          filename,
+          contentType,
+          shareAvailable: false,
+          splitViewAvailable: false,
+        };
+        openAttachmentPreview(
+          kind === "video" ? { ...input, kind } : { ...input, kind },
+        );
+      }}
     >
-      {status !== "loaded" && (
+      {status !== "loaded" && !progress && (
         <span
           data-testid={`composer-${kind}-preview-loading`}
-          className="absolute inset-0 flex items-center justify-center bg-muted/70 text-muted-foreground"
+          className="absolute inset-0 flex items-center justify-center text-muted-foreground"
         >
-          {status === "loading" ? (
-            <Loader2 size={14} className="animate-spin" />
+          {preview && status === "loading" ? (
+            <Loader2 size={18} className="animate-spin" />
           ) : (
-            <PlaceholderIcon size={16} />
+            <PlaceholderIcon size={20} />
           )}
         </span>
       )}
-      <ComposerMediaPreviewContent
-        preview={preview}
-        kind={kind}
-        load={load}
-        loaded={status === "loaded"}
-        url={url}
-      />
-      <span
-        className={cn(
-          "pointer-events-none absolute inset-0 flex items-center justify-center transition-colors group-hover/image-preview:bg-overlay/30",
-          uploading ? "bg-overlay/30" : "bg-transparent",
-        )}
-      >
-        {!uploading && (
-          <PreviewIcon
-            size={18}
-            className={cn(
-              "text-on-filled drop-shadow group-hover/image-preview:opacity-100",
-              kind === "video" ? "opacity-80" : "opacity-0",
-            )}
-          />
-        )}
-      </span>
-    </button>
-  );
-}
-
-/** Upload progress, in the chip's top-left corner. */
-function UploadProgressRing({
-  filename,
-  percent,
-}: {
-  filename: string;
-  percent: number | null;
-}) {
-  const { t } = useTranslation();
-  return (
-    <ProgressRing
-      label={t(
-        ($) => {
-          return $.chat.attachments.loadingFile;
-        },
-        { filename },
+      {preview && (
+        <ComposerMediaPreviewContent
+          preview={preview}
+          kind={kind}
+          load={attachment.imageLoad}
+          loaded={status === "loaded"}
+          url={preview.url}
+        />
       )}
-      percent={percent}
-      className="absolute -top-1 -left-1 size-3.5 rounded-full bg-background p-0.5"
-    />
+    </AttachmentMedia>
   );
 }
 
 function FailedUpload({
-  filename,
+  attachment,
   recovery,
+  media,
   onRetry,
 }: {
-  filename: string;
+  attachment: ChatAttachment;
   recovery: NonNullable<ChatAttachment["recovery"]>;
+  media: boolean;
   onRetry: () => void;
 }) {
-  const { t } = useTranslation();
   const source = useLoadable(recovery.readable$);
+  const { t } = useTranslation();
+  const { filename } = attachment;
   if (
     source.state === "hasError" ||
     (source.state === "hasData" && !source.data)
   ) {
     return (
-      <span className="text-xs text-destructive">
+      <AttachmentError>
         {t(
           ($) => {
             return $.chat.attachments.unavailable;
           },
           { filename },
         )}
-      </span>
+      </AttachmentError>
     );
   }
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      type="button"
-      className={cn(
-        FILE_CHIP_CLASSES,
-        "text-xs text-destructive hover:bg-muted",
-      )}
-      onClick={onRetry}
-      disabled={source.state === "loading"}
-    >
-      <RotateCw className="size-3.5 shrink-0" />
-      {t(($) => {
+    <AttachmentRetry
+      name={filename}
+      label={t(($) => {
         return $.artifacts.actions.retry;
       })}
-      <span className="truncate">{filename}</span>
-    </Button>
+      media={media}
+      onClick={onRetry}
+      disabled={source.state === "loading"}
+    />
   );
 }
 
-function AttachmentChip({
+function ComposerAttachment({
   attachment,
   onRemove,
   onRetry,
@@ -879,116 +821,97 @@ function AttachmentChip({
   const { t } = useTranslation();
   const infoLoadable = useLoadable(attachment.fileInfo$);
   const uploadPercent = useGet(attachment.uploadPercent$);
-  const preview = useLastResolved(attachment.preview$) ?? null;
+  const { filename, contentType, recovery } = attachment;
   const uploading = infoLoadable.state === "loading";
-  const url = preview?.url;
-  const openAttachmentPreview = useOpenAttachmentPreview();
-  const isImage = attachment.contentType.startsWith("image/");
-  const isVideo = attachment.contentType.startsWith("video/");
+  const failed = infoLoadable.state === "hasError";
+  const kind = contentType.startsWith("image/")
+    ? "image"
+    : contentType.startsWith("video/")
+      ? "video"
+      : null;
+  const progress = uploading
+    ? {
+        label: t(
+          ($) => {
+            return $.chat.attachments.loadingFile;
+          },
+          { filename },
+        ),
+        percent: uploadPercent,
+      }
+    : undefined;
   if (
-    (infoLoadable.state === "hasError" && !attachment.recovery) ||
+    (failed && !recovery) ||
     (infoLoadable.state === "hasData" && infoLoadable.data === null)
   ) {
     return null;
   }
   return (
-    // A chip fades and scales in as it appears, whether just added or
-    // restored with a draft.
-    <div className="relative inline-flex items-center motion-safe:transition-[opacity,scale] motion-safe:duration-150 motion-safe:ease-out motion-safe:starting:scale-95 motion-safe:starting:opacity-0">
-      {infoLoadable.state === "hasError" && attachment.recovery ? (
+    <AttachmentTile>
+      {failed && recovery ? (
         <FailedUpload
-          filename={attachment.filename}
-          recovery={attachment.recovery}
+          attachment={attachment}
+          recovery={recovery}
+          media={kind !== null}
           onRetry={onRetry}
         />
-      ) : isImage || isVideo ? (
-        <ComposerMediaPreviewButton
-          preview={preview}
-          kind={isVideo ? "video" : "image"}
-          filename={attachment.filename}
-          load={attachment.imageLoad}
-          openPreview={(previewUrl, mediaPreview) => {
-            const input = {
-              url: previewUrl,
-              preview: mediaPreview,
-              filename: attachment.filename,
-              contentType: attachment.contentType,
-              shareAvailable: false,
-              splitViewAvailable: false,
-            };
-            openAttachmentPreview(
-              isVideo
-                ? { ...input, kind: "video" }
-                : { ...input, kind: "image" },
-            );
-          }}
-          url={url}
-          uploading={uploading}
+      ) : kind ? (
+        <ComposerMediaTile
+          attachment={attachment}
+          kind={kind}
+          progress={progress}
         />
       ) : (
-        <span className={FILE_CHIP_CLASSES}>
-          <FileChipBody
-            filename={attachment.filename}
-            contentType={attachment.contentType}
-            testId="composer-attachment-file-icon"
-          />
-        </span>
-      )}
-      {uploading && (
-        <UploadProgressRing
-          filename={attachment.filename}
-          percent={uploadPercent}
+        <AttachmentFile
+          name={filename}
+          icon={
+            <FilePreviewIcon
+              filename={filename}
+              contentType={contentType}
+              size="sm"
+              testId="composer-attachment-file-icon"
+            />
+          }
+          detail={getFilePreviewIconMeta(filename, contentType).label}
+          progress={progress}
         />
       )}
-      <IconTooltipButton
-        type="button"
+      <AttachmentRemove
+        on={kind && !failed ? "media" : "file"}
         onClick={onRemove}
-        className={ATTACHMENT_REMOVE_BADGE_CLASS}
-        aria-label={
-          uploading
-            ? t(
-                ($) => {
-                  return $.artifacts.attachments.cancelUpload;
-                },
-                {
-                  filename: attachment.filename,
-                },
-              )
-            : t(
-                ($) => {
-                  return $.artifacts.attachments.remove;
-                },
-                {
-                  filename: attachment.filename,
-                },
-              )
-        }
-      >
-        <X size={9} />
-      </IconTooltipButton>
-    </div>
+        aria-label={t(
+          ($) => {
+            return uploading
+              ? $.artifacts.attachments.cancelUpload
+              : $.artifacts.attachments.remove;
+          },
+          { filename },
+        )}
+      />
+    </AttachmentTile>
   );
 }
 
 // ---------------------------------------------------------------------------
-// AttachmentChips — wrapper that renders a list of AttachmentChip items
+// ComposerAttachmentRow — the files a draft carries
 // ---------------------------------------------------------------------------
 
-export function AttachmentChips({
+export function ComposerAttachmentRow({
   attachments,
+  compact,
   onRemove,
   onRetry,
 }: {
   attachments: ChatAttachment[];
+  compact: boolean;
   onRemove: (attachment: ChatAttachment) => void;
   onRetry: (attachment: ChatAttachment) => void;
 }) {
   return (
-    // 16px on top as well as at the start, matching the card corner.
-    <div className="flex flex-wrap gap-2 px-(--composer-content-inset,1rem) pt-(--composer-content-inset,1rem) empty:hidden">
+    <AttachmentRow compact={compact}>
       {attachments.map((a) => {
         return (
-          <AttachmentChip
+          <ComposerAttachment
             key={a.key}
             attachment={a}
             onRetry={() => {
@@ -1000,6 +923,6 @@ export function AttachmentChips({
           />
         );
       })}
-    </div>
+    </AttachmentRow>
   );
 }

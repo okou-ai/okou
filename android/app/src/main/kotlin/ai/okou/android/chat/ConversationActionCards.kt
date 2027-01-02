@@ -111,7 +111,7 @@ internal data class ConversationActionCardStores(
                 ai.okou.android.connectors.ConnectorVisual?,
             >)? =
         null,
-    val approvals: ApprovalService? = null,
+    val approvals: ApprovalModel? = null,
     val financialCards: FinancialCardStores? = null,
     val mailDrafts: MailDraftModel? = null,
     val mailReconnectAuthorization: ConnectorModel? = null,
@@ -262,6 +262,7 @@ private constructor(
                 mailDrafts?.reconnect?.value?.presented == true
             },
             onDismissExtra = {
+                approvals?.discardSelections()
                 mailDrafts?.hideReconnect()
                 overlaySlot.state.value.activeMailReview?.review?.let(::closeMailDraftReview)
                 mailDrafts?.closeAllDraftReviews()
@@ -287,6 +288,7 @@ private constructor(
     }
 
     internal fun onChatChanges(changes: ChatChanges) {
+        approvals?.onChatChanges(changes)
         financialCards?.onChatChanges(changes)
         mailDrafts?.onChatChanges(changes)
         browserSessions?.onChatChanges(changes)
@@ -360,7 +362,10 @@ private constructor(
                 val mailConnectors = owner.connectors
                 val continuation = ChatActionContinuation(owner.composer, history)
                 ConversationActionCardStores(
-                    approvals = owner.approvals,
+                    approvals =
+                        owner.approvals?.let {
+                            ApprovalModel(it, scope, ::allowNativeApproval, onSessionFailure)
+                        },
                     confirmationVisual =
                         mailConnectors?.let {
                             approvalMetadata(onSessionFailure, it::confirmationVisual)

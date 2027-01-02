@@ -24,7 +24,7 @@ enum ChatRequestFailure {
     if (error as? APIClientError)?.statusCode == 429 {
       return String(localized: "Too many requests. Wait a moment before trying again.")
     }
-    if isTransient(error) {
+    if error is URLError || isTransient(error) {
       return String(localized: "Unable to complete this request right now. Try again in a moment.")
     }
     return error.localizedDescription

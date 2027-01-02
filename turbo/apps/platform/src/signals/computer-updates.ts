@@ -4,10 +4,8 @@ import { hasComputerUpdate } from "@okouai/api-contracts/validators/computer-ver
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { command, computed, state } from "ccstate";
 import { i18n } from "../i18n/index.ts";
-import { computers$ } from "./computer-signals.ts";
 import { deviceSidebarPresence } from "./okou-page/workspace-directory.ts";
 import { ownedLiveDevices$ } from "./remote-device-directory.ts";
-import { throwIfAbort } from "./utils.ts";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
 import { invalidateRemoteDeviceDirectory$ } from "./remote-devices.ts";
@@ -70,59 +68,27 @@ export const computerUpdates$ = computed(async (get) => {
     get(ownedLiveDevices$),
     get(computerReleases$),
   ]);
-  const updates = catalog.flatMap((device) => {
+  const byDevice = new Map<string, ComputerUpdate>();
+  for (const device of catalog) {
     const software = device.software;
     if (device.sharedWithMe || !software) {
-      return [];
+      continue;
     }
     const latest = releases[software.product];
     if (!latest || !hasComputerUpdate(software.version, latest)) {
-      return [];
+      continue;
     }
-    return [
-      {
-        deviceId: device.id,
-        name: device.displayName,
-        currentVersion: software.version,
-        latest,
-        product: software.product,
-        supportsRemoteUpdate: software.supportsRemoteUpdate,
-        presence: device.connections[0]?.presence,
-      },
-    ];
-  });
-  const needsLegacy = updates.some((item) => {
-    return item.presence === undefined;
-  });
-  const computers = needsLegacy ? await get(computers$) : undefined;
-  const legacyPresence = needsLegacy
-    ? await Promise.allSettled(
-        updates.map(({ deviceId, presence }) => {
-          if (presence !== undefined) {
-            return null;
-          }
-          const computer = computers?.get(deviceId);
-          return computer ? get(computer.online$) : false;
-        }),
-      )
-    : undefined;
-  const byDevice = new Map<string, ComputerUpdate>();
-  for (const [index, { presence, ...update }] of updates.entries()) {
-    let online: boolean | null;
-    if (presence === null) {
-      online = false;
-    } else if (presence !== undefined) {
-      online = onlineMap.get(update.deviceId) ?? null;
-    } else {
-      const status = legacyPresence?.[index];
-      if (status?.status === "rejected") {
-        throwIfAbort(status.reason);
-      }
-      online = status?.status === "fulfilled" ? status.value : null;
-    }
-    byDevice.set(update.deviceId, {
-      ...update,
-      online,
+    byDevice.set(device.id, {
+      deviceId: device.id,
+      name: device.displayName,
+      currentVersion: software.version,
+      latest,
+      product: software.product,
+      supportsRemoteUpdate: software.supportsRemoteUpdate,
+      online:
+        device.connections[0]?.presence === null
+          ? false
+          : (onlineMap.get(device.id) ?? null),
     });
   }
   return byDevice;

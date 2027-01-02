@@ -1,5 +1,6 @@
-import type { PersonalSubscriptionProviderType } from "@okouai/api-contracts/contracts/model-providers";
 import { command, computed, state } from "ccstate";
+import { delay } from "signal-timers";
+import { detach, Reason } from "../utils.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import {
@@ -21,10 +22,8 @@ import {
 import { agentLauncher } from "../agent-launcher.ts";
 import { panelParams } from "../chat-page/panel-location.ts";
 import { isFreeBillingPlan$ } from "../okou-page/billing.ts";
-import { linkableSubscriptions$ } from "../okou-page/subscription-linking.ts";
-import { openAntigravitySignIn$ } from "../okou-page/settings/antigravity-device-auth.ts";
-import { openClaudeCodeDeviceAuthDialogPersonal$ } from "../okou-page/settings/claude-code-device-auth.ts";
-import { openCodexDeviceAuthDialogPersonal$ } from "../okou-page/settings/codex-device-auth.ts";
+import { personalAccountGroups } from "../okou-page/personal-accounts.ts";
+import { openPersonalSignIn$ } from "../okou-page/subscription-linking.ts";
 import { thirdPartySubscriptions$ } from "../external/third-party-subscriptions.ts";
 import { onboardingStatus$ } from "../okou-page/onboarding.ts";
 import {
@@ -50,42 +49,60 @@ export const developerConnectors$ = withBuiltinConnectorDefaults(
   ),
 );
 
+const developerPlanTypes = [
+  "claude-code-oauth-token",
+  "codex-oauth-token",
+  "antigravity",
+] as const;
+type DeveloperPlanType = (typeof developerPlanTypes)[number];
+
 /** The member's own subscriptions, and whether each one is signed in. */
 export const developerPlans$ = computed(async (get) => {
-  const [types, { subscriptions }] = await Promise.all([
-    get(linkableSubscriptions$),
+  const [features, accounts] = await Promise.all([
+    get(featureSwitches$),
     get(thirdPartySubscriptions$),
   ]);
-  return types.map((type) => {
-    return {
-      type,
-      connected: subscriptions.some((account) => {
-        return account.type === type && !account.needsReconnect;
-      }),
-    };
+  const groups = personalAccountGroups(accounts, features);
+  return developerPlanTypes.flatMap((type) => {
+    const group = groups[type];
+    return group
+      ? [
+          {
+            type,
+            connected: group.accounts.some((account) => {
+              return !account.needsReconnect;
+            }),
+          },
+        ]
+      : [];
   });
 });
 
 export const connectDeveloperPlan$ = command(
   async (
     { set },
-    type: PersonalSubscriptionProviderType,
+    type: DeveloperPlanType,
     signal: AbortSignal,
   ): Promise<void> => {
-    signal.throwIfAborted();
-    const args = { mode: "connect" as const };
-    if (type === "codex-oauth-token") {
-      await set(openCodexDeviceAuthDialogPersonal$, args, signal);
-    } else if (type === "antigravity") {
-      await set(openAntigravitySignIn$, args, signal);
-    } else {
-      await set(openClaudeCodeDeviceAuthDialogPersonal$, args, signal);
-    }
+    await set(openPersonalSignIn$, type, { mode: "connect" }, signal);
   },
 );
 
 const guidePresence = createDevicePresenceScope();
-export const developerPresenceSettled$ = guidePresence.settled$;
+// An unreachable presence service must not hold the list back for good.
+const presenceWaitMs = 5000;
+const presenceOverdue$ = state(false);
+const limitPresenceWait$ = command(
+  async ({ set }, signal: AbortSignal): Promise<void> => {
+    set(presenceOverdue$, false);
+    await delay(presenceWaitMs, { signal });
+    signal.throwIfAborted();
+    set(presenceOverdue$, true);
+  },
+);
+export const developerPresenceSettled$ = computed((get) => {
+  return get(guidePresence.settled$) || get(presenceOverdue$);
+});
 
 const readable$ = computed(() => {
   return Promise.resolve(true);
@@ -235,6 +252,32 @@ export const selectDeveloperClient$ = command(
     set(replaceSearchParams$, params);
   },
 );
+
+/**
+ * Counts from the role question. Until a task is chosen the longest path
+ * stands in, so the bar only ever moves forward.
+ */
+export const developerProgress$ = computed((get) => {
+  const { stage, goal, self } = get(developerGuide$);
+  // Opening an agent yourself needs no MCP connection and no prompt.
+  const path: Readonly<Record<DeveloperGoal, readonly DeveloperStage[]>> = {
+    remote: self ? ["who", "device"] : ["who", "mcp", "device", "prompt"],
+    phone: self
+      ? ["who", "device", "sessions"]
+      : ["who", "mcp", "device", "sessions", "prompt"],
+    apps: ["mcp", "apps", "prompt"],
+  };
+  const steps: readonly DeveloperStage[] = [
+    ...(get(start$) === "cloud" || stage === "cloud"
+      ? (["cloud"] as const)
+      : []),
+    "goals",
+    ...path[goal ?? "phone"],
+  ];
+  // An app's prompt stays on the app stage, so the URL never names it.
+  const current = stage === "apps" && get(target$).app ? "prompt" : stage;
+  return { current: steps.indexOf(current) + 2, total: steps.length + 1 };
+});
 
 type Role = "source_first" | "developer";
 const pendingRole$ = state<Role | null>(null);
@@ -513,7 +556,7 @@ export const createDeveloperSession$ = command(
     const { computer } = get(target$);
     if (computer) {
       set(typedName$, "");
-      set(agentLauncher.show$, "new");
+      set(agentLauncher.show$, true);
       set(
         agentLauncher.pick$,
         { ...computer, opened$: startedInGuide$ },
@@ -575,13 +618,14 @@ export const enterDeveloperGuide$ = command(
     set(addDeveloperComputer$, null);
     set(startedSession$, null);
     // Home shows the same dialog, so it must not stay open after this page.
-    set(agentLauncher.show$, null);
+    set(agentLauncher.show$, false);
     signal.addEventListener("abort", () => {
-      set(agentLauncher.show$, null);
+      set(agentLauncher.show$, false);
     });
     const { stage } = get(developerGuide$);
     if (stage === "device" || stage === "sessions") {
       set(guidePresence.start$, signal);
+      detach(set(limitPresenceWait$, signal), Reason.Daemon, "presence wait");
     }
   },
 );

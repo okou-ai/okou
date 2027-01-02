@@ -47,7 +47,15 @@ function accountOwner(owner: MemberOverviewOwner) {
       );
 }
 
-function connectorEntries(connected: ConnectedConnectors, directory: boolean) {
+type ConnectedConnectorBriefs = Pick<
+  ConnectedConnectors,
+  "builtinConnectors" | "customConnectors"
+>;
+
+function connectorEntries(
+  connected: ConnectedConnectorBriefs,
+  directory: boolean,
+) {
   return [
     ...connected.builtinConnectors.map((connector) => {
       return {
@@ -73,7 +81,7 @@ function connectorEntries(connected: ConnectedConnectors, directory: boolean) {
 
 export function memberConnectorOverview(
   owner$: Computed<MemberOverviewOwner>,
-  connected$: Computed<Promise<ConnectedConnectors>>,
+  connected$: Computed<Promise<ConnectedConnectorBriefs>>,
 ) {
   return computed(async (get): Promise<MemberConnectorOverviewEntry[]> => {
     const owner = get(owner$);

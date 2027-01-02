@@ -58,6 +58,11 @@
               .padding(OkouControl.pageInset)
               .frame(maxWidth: .infinity)
             }
+            .safeAreaInset(edge: .top, spacing: 0) {
+              if let input = preview.voiceInput, let voice = preview.composer?.voice {
+                VoiceInputPreview(input: input, voice: voice)
+              }
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
               if let composer = preview.composer {
                 ChatComposerView(
@@ -117,6 +122,7 @@
     let thread: ChatThread
     let graph: CCState.Store
     let composer: ComposerDraftStore?
+    let voiceInput: VoicePreviewInput?
     let approvals: ApprovalCardRegistry
     let artifacts: MessageArtifactStore
     let markdown: MessageMarkdownCache
@@ -153,9 +159,13 @@
       workspace.list.insertCreated(thread)
       let graph = CCState.Store()
       self.graph = graph
-      if ProcessInfo.processInfo.arguments.contains("--composer-preview") {
+      let input = VoicePreviewInput.enabled ? VoicePreviewInput() : nil
+      voiceInput = input
+      if input != nil || ProcessInfo.processInfo.arguments.contains("--composer-preview") {
         composer = ComposerDraftStore(
-          target: .thread(thread.id), commands: commands, graph: graph, didFail: { _ in },
+          target: .thread(thread.id), commands: commands, graph: graph,
+          voiceStorage: input == nil ? nil : .ephemeral(), didFail: { _ in },
+          voiceCapture: input.map { NativeVoiceAudioCapture(makeEngine: $0.makeEngine) },
           lifecycleTasks: lifecycleTasks)
       } else {
         composer = nil
@@ -276,7 +286,7 @@
 
     func close() {
       _ = workspace.close()
-      composer?.close()
+      composer?.close(discardingDraft: voiceInput != nil)
       approvals.close()
       artifacts.close()
       _ = lifecycleTasks.close()

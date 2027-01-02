@@ -83,35 +83,32 @@ echo '{"assets":[{"name":"runner-v2.0.0-x86_64-linux"}]}'
   }
   reject(resolve(old), /API target predates/);
   reject(resolve(old, "app"), /App artifact predates/);
-  const artifactPolicy = join(cwd, ".github/rollback-floors/user-artifact-api");
-  reject(resolve(current), /Cannot read the UserArtifact API requirement/);
-  writeFileSync(artifactPolicy, floor + "\n");
-  git("add", artifactPolicy);
-  git("commit", "-qm", "require favorite event capture");
-  reject(resolve(staleRunner), /Runner release .* predates/);
+  reject(
+    resolve(staleRunner),
+    /Runner release .* predates the production rollback floor/,
+  );
   assert.throws(() => readFileSync(output), { code: "ENOENT" });
   for (const target of [floor, current]) {
+    writeFileSync(output, "");
     const result = resolve(target);
     assert.equal(result.status, 0, result.stderr);
-    assert.ok(readFileSync(output, "utf8").includes("target_commit=" + target));
+    const lines = readFileSync(output, "utf8").split("\n");
+    assert.ok(lines.includes("target_commit=" + target));
+    assert.ok(lines.includes("runner_tag=runner-rs-v2.0.0"));
   }
 
-  // A newer API can still use the Runner released at the shared floor.
-  writeFileSync(artifactPolicy, current + "\n");
-  git("commit", "-qam", "require favorite replay");
-  reject(resolve(floor), /API target predates UserArtifact/);
-  const replay = resolve(current);
-  assert.equal(replay.status, 0, replay.stderr);
-  writeFileSync(artifactPolicy, "bad revision\n");
-  git("commit", "-qam", "invalid favorite requirement");
-  reject(resolve(current), /Invalid UserArtifact API requirement/);
-
   // A historical artifact cannot supply its own more permissive policy.
-  writeFileSync(artifactPolicy, current + "\n");
   writeFileSync(policy, "bad revision\n");
   git("commit", "-qam", "invalid current policy");
-  reject(resolve(current), /Invalid production rollback floor/);
+  for (const component of ["production", "app"]) {
+    reject(resolve(current, component), /Invalid production rollback floor/);
+  }
   git("rm", "-q", ".github/rollback-floors/production");
   git("commit", "-qm", "missing current policy");
-  reject(resolve(current), /Cannot read the production rollback floor/);
+  for (const component of ["production", "app"]) {
+    reject(
+      resolve(current, component),
+      /Cannot read the production rollback floor/,
+    );
+  }
 });

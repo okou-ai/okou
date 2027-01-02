@@ -66,15 +66,19 @@ public actor VoiceDraftSession {
       let saved = try JSONDecoder().decode(
         Record.self, from: Data(contentsOf: storage.directory.appendingPathComponent("record.json"))
       )
-      let size =
-        try storage.directory.appendingPathComponent("audio.pcm")
-        .resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+      let size = try storage.directory.appendingPathComponent("audio.pcm")
+        .resourceValues(forKeys: [.fileSizeKey]).fileSize
       // Older drafts can be an hour long. Keep them recoverable. uploadClip
       // checks the current message limit before reading the audio.
-      guard size.isMultiple(of: 2), size <= 60 * 60 * Self.sampleRate * 2 else {
+      guard let size, size.isMultiple(of: 2), size <= 60 * 60 * Self.sampleRate * 2 else {
         throw VoiceDraftError.unavailable
       }
-      record = saved
+      if size == 0 {
+        // Older clients persisted a draft before the microphone delivered its first frame.
+        try storage.remove()
+      } else {
+        record = saved
+      }
       sampleCount = size / 2
     } else {
       sampleCount = 0

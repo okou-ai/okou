@@ -1,13 +1,19 @@
-import { object, uuid, enum as zEnum, type infer as zInfer } from "zod";
+import {
+  literal,
+  object,
+  uuid,
+  enum as zEnum,
+  type infer as zInfer,
+} from "zod";
 
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 import {
   modelProviderListResponseSchema,
-  modelProviderResponseSchema,
+  publishedModelProviderResponseSchema,
   upsertModelProviderRequestSchema,
   upsertModelProviderResponseSchema,
-  modelProviderTypeSchema,
+  publishedModelProviderTypeSchema,
 } from "./model-providers";
 
 const c = initContract();
@@ -81,7 +87,7 @@ export const personalModelProvidersByTypeContract = c.router({
     path: "/api/me/model-providers/:type",
     headers: authHeadersSchema,
     pathParams: object({
-      type: modelProviderTypeSchema,
+      type: publishedModelProviderTypeSchema,
     }),
     responses: {
       204: c.noBody(),
@@ -97,7 +103,7 @@ export const personalModelProvidersByTypeContract = c.router({
     path: "/api/me/model-providers/:type/subscription-reset",
     headers: authHeadersSchema,
     pathParams: object({
-      type: modelProviderTypeSchema,
+      type: publishedModelProviderTypeSchema,
     }),
     body: resetPersonalModelProviderSubscriptionUsageRequestSchema,
     responses: {
@@ -120,7 +126,7 @@ export const personalSubscriptionsContract = c.router({
     headers: authHeadersSchema,
     pathParams: object({ id: uuid() }),
     responses: {
-      200: modelProviderResponseSchema,
+      200: publishedModelProviderResponseSchema,
       401: apiErrorSchema,
       404: apiErrorSchema,
       500: apiErrorSchema,
@@ -132,6 +138,24 @@ export const personalSubscriptionsContract = c.router({
 
 /** Concrete personal subscription account mutations. */
 export const personalModelProviderAccountsByIdContract = c.router({
+  // Settings reads the resulting account list. Unlike the installed POST
+  // clients it does not need a provider-specific response to switch accounts.
+  select: {
+    method: "PUT",
+    path: "/api/me/model-provider-accounts/:id/active",
+    headers: authHeadersSchema,
+    pathParams: object({ id: uuid() }),
+    body: object({}),
+    responses: {
+      204: c.noBody(),
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: object({ error: literal("Not found") }),
+      409: apiErrorSchema,
+      500: apiErrorSchema,
+    },
+    summary: "Select the active personal subscription account",
+  },
   activate: {
     method: "POST",
     path: "/api/me/model-provider-accounts/:id/activate",
@@ -139,7 +163,7 @@ export const personalModelProviderAccountsByIdContract = c.router({
     pathParams: object({ id: uuid() }),
     body: object({}),
     responses: {
-      200: modelProviderResponseSchema,
+      200: publishedModelProviderResponseSchema,
       401: apiErrorSchema,
       404: apiErrorSchema,
       409: apiErrorSchema,

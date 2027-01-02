@@ -45,58 +45,6 @@ fn initialize(env: &mut Env, _: JObject, context: JObject) -> Result<()> {
     Ok(())
 }
 
-// Only Kotlin-resolved names under pinned local directories cross this boundary.
-export!(
-    "ai.okou.android.remotedevices.NodeTransport",
-    move_file(
-        source: [jbyte],
-        destination: [jbyte],
-        overwrite: jboolean,
-        upload: jboolean,
-        expected_version: [jbyte],
-    ) -> [jbyte]
-);
-fn move_file<'local>(
-    env: &mut Env<'local>,
-    _: JObject,
-    source: JByteArray,
-    destination: JByteArray,
-    overwrite: jboolean,
-    upload: jboolean,
-    expected_version: JByteArray,
-) -> Result<JByteArray<'local>> {
-    use okou_node::node::files::{WriteMode, local};
-    use serde_json::json;
-    use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::Path};
-    let from = env.convert_byte_array(source)?;
-    let to = env.convert_byte_array(destination)?;
-    let from = Path::new(OsStr::from_bytes(&from));
-    let to = Path::new(OsStr::from_bytes(&to));
-    let result = if upload {
-        let mode = if !expected_version.is_null() {
-            let Ok(version) = String::from_utf8(env.convert_byte_array(expected_version)?) else {
-                return env.byte_array_from_slice(br#"{"status":400}"#);
-            };
-            WriteMode::IfVersion(version)
-        } else if overwrite {
-            WriteMode::Replace
-        } else {
-            WriteMode::Create
-        };
-        local::publish(from, to, mode)
-    } else {
-        local::rename(from, to, overwrite).map(|()| None)
-    };
-    let response = match result {
-        Ok(version) => json!({"status": 204, "version": version}),
-        Err(err) => {
-            let (status, error) = err.details();
-            json!({"status": status.as_u16(), "reason": error.get("reason")})
-        }
-    };
-    env.byte_array_from_slice(response.to_string().as_bytes())
-}
-
 export!(
     "ai.okou.android.remotedevices.NodeCall",
     connect(offer: [jbyte]) -> jlong

@@ -480,7 +480,6 @@ function createActionResource(descriptor: ActionDescriptor) {
         scope: "member",
         topic: chatActionChangedEvent(actionId),
         invalidations: [invalidate$],
-        reconcile: true,
       },
       signal,
     );

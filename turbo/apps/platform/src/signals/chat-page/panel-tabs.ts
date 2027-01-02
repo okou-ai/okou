@@ -3,9 +3,7 @@ import { desktopWorkspaceMode$ } from "../okou-page/workspace-sidebar-mode.ts";
 import { i18n } from "../../i18n/index.ts";
 import { now } from "../../lib/time.ts";
 import { command, computed, state } from "ccstate";
-import { TEXT_TOAST_ACTION, toast } from "@okouai/ui/components/ui/sonner";
 import { focusAfterTabClose } from "../view-router.ts";
-import { onDomEventFn } from "../utils.ts";
 import { catalogComputers$ } from "../agent-catalog.ts";
 import {
   authenticatedSessionKey$,
@@ -29,18 +27,14 @@ import { remoteDeviceDirectory$ } from "../remote-device-directory.ts";
 import { panelRouter, sideChatId } from "../route.ts";
 import { artifactTitles$ } from "../artifacts-page/owned-artifacts.ts";
 import { savedComputers$ } from "../owned-computers.ts";
-import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
+import { chatThreadsById$ } from "./chat-thread-event-sourcing.ts";
 import {
   imageFullscreen$,
   imageGallery$,
   imageLocation$,
   selectGalleryEntry,
 } from "./image-panel.ts";
-import {
-  panelCollapsed$,
-  panelGuideAvailable$,
-  panelSession$,
-} from "./panel-location.ts";
+import { panelCollapsed$, panelSession$ } from "./panel-location.ts";
 import { toolAttachment$, toolPanel$ } from "./tool-panel.ts";
 
 // Fullscreen tools render their own controls outside the split frame.
@@ -77,7 +71,7 @@ function panelTabId(params: URLSearchParams) {
 const activePanelTab$ = computed((get) => {
   const params = get(panelRouter.searchParams$);
   const icon = params.get("pnl_type");
-  if (!get(panelSession$) || !isPanel(icon) || icon === "start") {
+  if (!get(panelSession$) || !isPanel(icon)) {
     return null;
   }
   return { id: panelTabId(params), icon, query: params.toString() };
@@ -88,9 +82,6 @@ function panelLabel(type: PanelType) {
     switch (type) {
       case "skill": {
         return $.workflows.common.workflow;
-      }
-      case "start": {
-        return $.appShell.panelStart.sidebarTitle;
       }
       case "node": {
         return $.remoteDevices.usage.computer;
@@ -141,15 +132,17 @@ function panelLabel(type: PanelType) {
 // The workspace already has these names, including for inactive tabs.
 const panelDirectoryTitle$ = computed((get) => {
   const artifacts = get(artifactTitles$);
-  const threads = get(chatThreadMetaMap$);
   const computers = get(savedComputers$);
-  return (tab: Pick<PanelTab, "icon" | "query">) => {
+  return (
+    tab: Pick<PanelTab, "icon" | "query">,
+    chatTitles?: ReadonlyMap<string, string | null>,
+  ) => {
     const params = new URLSearchParams(tab.query);
     if (tab.icon === "artifact" || tab.icon === "sharedThread") {
       return artifacts.get(params.get("pnl_artifactId") ?? "");
     }
     if (tab.icon === "chat") {
-      return threads.get(params.get("pnl_threadId") ?? "")?.title;
+      return chatTitles?.get(params.get("pnl_threadId") ?? "") ?? undefined;
     }
     if (tab.icon === "node") {
       const id = params.get("pnl_deviceId");
@@ -232,11 +225,43 @@ const savedPanelTabs$ = computed(async (get) => {
   return owner ? await readPanelTabs(owner) : [];
 });
 
+/** Titles for chat tabs currently listed in the side panel; ignores unrelated threads. */
+export const panelTabChatTitles$ = computed(
+  async (get): Promise<ReadonlyMap<string, string | null>> => {
+    const { tabs, active, recent } = await get(panelTabs$);
+    const threads = get(chatThreadsById$);
+    const titles = new Map<string, string | null>();
+    for (const tab of [...tabs, ...recent, ...(active ? [active] : [])]) {
+      if (tab.icon !== "chat") {
+        continue;
+      }
+      const threadId = new URLSearchParams(tab.query).get("pnl_threadId");
+      if (!threadId || titles.has(threadId)) {
+        continue;
+      }
+      const thread = threads.get(threadId);
+      if (thread) {
+        titles.set(threadId, get(thread.title$));
+      }
+    }
+    return titles;
+  },
+);
+
 // The selected filename can change within a gallery. Never associate an
 // earlier response with a new URL, even when both visits use one tab.
 export const panelDetailTitle$ = computed(async (get) => {
   const active = get(activePanelTab$);
-  if (!active || get(panelDirectoryTitle$)(active)) {
+  if (!active) {
+    return undefined;
+  }
+  if (active.icon === "chat") {
+    const threadId = new URLSearchParams(active.query).get("pnl_threadId");
+    const thread = threadId ? get(chatThreadsById$).get(threadId) : undefined;
+    if (thread && get(thread.title$)) {
+      return undefined;
+    }
+  } else if (get(panelDirectoryTitle$)(active)) {
     return undefined;
   }
   return { query: active.query, title: await get(panelTitle$) };
@@ -251,7 +276,7 @@ export const savedPanelTitles$ = computed(async (get) => {
   );
 });
 
-// The strip, picker and keyboard close all name the same resource. A detail
+// The strip and picker name the same resource. A detail
 // result only applies to the selection that requested it.
 export const panelTabName$ = computed((get) => {
   const directoryTitle = get(panelDirectoryTitle$);
@@ -259,9 +284,10 @@ export const panelTabName$ = computed((get) => {
     tab: PanelTab,
     detail: Awaited<ReturnType<typeof panelDetailTitle$.read>>,
     saved?: ReadonlyMap<string, string>,
+    chatTitles?: ReadonlyMap<string, string | null>,
   ) => {
     const title =
-      directoryTitle(tab) ||
+      directoryTitle(tab, chatTitles) ||
       (detail?.query === tab.query && detail.title) ||
       saved?.get(tab.query) ||
       tab.title;
@@ -274,7 +300,6 @@ export const panelTabName$ = computed((get) => {
 function canRestore(tab: PanelTab, main: string | null) {
   return (
     isPanel(tab.icon) &&
-    tab.icon !== "start" &&
     (!main || sideChatId(new URLSearchParams(tab.query)) !== main)
   );
 }
@@ -362,8 +387,7 @@ export const directoryDeviceTabs$ = computed(async (get) => {
 
 type Change =
   | { type: "visit"; tab: Omit<PanelTab, "title"> }
-  | { type: "close"; id: string }
-  | { type: "undo"; tab: PanelTab };
+  | { type: "close"; id: string };
 
 function applyChange(
   previous: readonly Row[],
@@ -386,22 +410,16 @@ function applyChange(
   const row = {
     ...tab,
     title:
-      (change.type === "undo" ? change.tab.title : title) ||
+      title ||
       (saved?.query === tab.query && saved.title) ||
       panelLabel(tab.icon),
-    opened: saved?.opened ?? tab.opened ?? time,
+    opened: saved?.opened ?? time,
     lastActive: time,
   };
   if (saved) {
     tabs[index] = row;
   } else {
     tabs.push(row);
-    // Undo restores the original position.
-    if (tab.opened !== undefined) {
-      tabs.sort((a, b) => {
-        return a.opened - b.opened;
-      });
-    }
   }
   return { tabs, id: tab.id, row };
 }
@@ -450,14 +468,24 @@ const persist$ = command(({ get, set }, change: Change) => {
   set(lastInteraction$, time);
   const rows = get(savedPanelTabs$);
   const prior = get(currentSession$)?.pending ?? rows;
-  const title =
-    change.type === "visit" ? get(panelDirectoryTitle$)(change.tab) : undefined;
+  let title: string | undefined;
+  if (change.type === "visit") {
+    if (change.tab.icon === "chat") {
+      const threadId = new URLSearchParams(change.tab.query).get(
+        "pnl_threadId",
+      );
+      const thread = threadId ? get(chatThreadsById$).get(threadId) : undefined;
+      title = (thread ? get(thread.title$) : undefined) ?? undefined;
+    } else {
+      title = get(panelDirectoryTitle$)(change.tab);
+    }
+  }
   const owner = get(currentWorkspaceIdentity$);
   const pending = changeTabs(owner, prior, change, time, {
     mode: "save",
     title: change.type === "visit" ? title || get(panelTitle$) : undefined,
   });
-  // A visit can appear immediately. Close and Undo need the committed order.
+  // A visit can appear immediately. Close needs the committed order.
   const list =
     change.type === "visit"
       ? changeTabs(owner, rows, change, time, { mode: "project", title })
@@ -522,22 +550,18 @@ export const switchPanelTab$ = command(
   },
 );
 
-const closeNotice$ = state<string | number | null>(null);
-
 export const closePanelTab$ = command(
   async (
     { get, set },
-    tab: PanelTab,
+    id: string,
     trigger: HTMLElement,
     signal: AbortSignal,
   ) => {
-    const { id } = tab;
     const session = get(authenticatedSessionKey$);
     const active = get(activePanelTab$);
-    const selected = active?.id === id;
-    const folded = get(panelCollapsed$);
-    let neighbor: PanelTab | undefined;
-    if (selected) {
+    if (active?.id === id) {
+      const folded = get(panelCollapsed$);
+      let neighbor: PanelTab | undefined;
       // A preceding close may still be writing to IndexedDB while the
       // menu and strip render their last resolved list.
       for (;;) {
@@ -572,56 +596,6 @@ export const closePanelTab$ = command(
       focusAfterTabClose(id, trigger);
       set(persist$, { type: "close", id });
     }
-    // Reusing an exiting toast also removes the new Undo when its animation ends.
-    const previous = get(closeNotice$);
-    if (previous !== null) {
-      toast.dismiss(previous);
-    }
-    const notice = toast.success(
-      i18n.t(
-        ($) => {
-          return $.appShell.panelTabClosed;
-        },
-        { title: tab.title },
-      ),
-      {
-        ...TEXT_TOAST_ACTION,
-        action: {
-          label: i18n.t(($) => {
-            return $.chat.toasts.undo;
-          }),
-          onClick: onDomEventFn(async () => {
-            if (get(closeNotice$) !== notice) {
-              return;
-            }
-            set(closeNotice$, null);
-            // Never replace a newer selection or bring a tab into another workspace.
-            const saved = get(savedPanelTabs$);
-            const rows = await saved;
-            if (
-              session !== get(authenticatedSessionKey$) ||
-              saved !== get(savedPanelTabs$) ||
-              rows.some((row) => {
-                return row.id === id;
-              })
-            ) {
-              return;
-            }
-            set(persist$, { type: "undo", tab });
-            if (
-              selected &&
-              !folded &&
-              get(panelGuideAvailable$) &&
-              get(activePanelTab$)?.id === neighbor?.id &&
-              !get(panelCollapsed$)
-            ) {
-              set(activatePanelTab$, tab);
-            }
-          }),
-        },
-      },
-    );
-    set(closeNotice$, notice);
   },
 );
 
@@ -632,30 +606,17 @@ export const canCloseActivePanelTab$ = computed((get) => {
 export const closeActivePanelTab$ = command(
   async ({ get, set }, target: EventTarget | null, signal: AbortSignal) => {
     const snapshot = get(panelTabs$);
-    // A failed preview must still be closable. Only the close notification
-    // needs the detail name, never the tab selection.
-    const [selection, detail] = await Promise.allSettled([
-      snapshot,
-      get(panelDetailTitle$),
-    ]);
+    const { active } = await snapshot;
     signal.throwIfAborted();
-    if (selection.status === "rejected") {
-      throw selection.reason;
-    }
-    const { active } = selection.value;
     if (!active || snapshot !== get(panelTabs$) || get(panelCollapsed$)) {
       return;
     }
-    const tab = get(panelTabName$)(
-      active,
-      detail.status === "fulfilled" ? detail.value : undefined,
-    );
     // Only transfer focus when the shortcut came from the panel tab strip.
     const trigger =
       target instanceof HTMLElement && target.closest("[data-panel-tab-row]")
         ? target
         : document.body;
-    await set(closePanelTab$, tab, trigger, signal);
+    await set(closePanelTab$, active.id, trigger, signal);
   },
 );
 

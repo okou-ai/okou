@@ -2,12 +2,10 @@ import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   RadioGroup,
-  surfaceVariants,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
-  useMediaQuery,
 } from "@okouai/ui";
 import {
   Blocks,
@@ -57,11 +55,10 @@ import {
 } from "./developer-guide-visual.tsx";
 import { DeveloperAppStep, DeveloperPromptStep } from "./developer-prompt.tsx";
 import { DeveloperSessionStep } from "./developer-sessions.tsx";
-import { OnboardingPosterCard } from "./onboarding-step-parts.tsx";
+import { OnboardingPosterCard, stepSurface } from "./onboarding-step-parts.tsx";
 import { OnboardingStepLayout } from "./onboarding-step-layout.tsx";
 
 export function OnboardingRolePage() {
-  const twoColumns = useMediaQuery("(width >= 64rem)");
   const { t } = useTranslation();
   const open = useSet(selectOnboardingRole$);
   const role = useGet(onboardingRole$);
@@ -71,9 +68,8 @@ export function OnboardingRolePage() {
   });
   return (
     <OnboardingStepLayout
-      guide={twoColumns}
       currentStep={1}
-      totalSteps={3}
+      totalSteps={6}
       title={title}
       description={t(($) => {
         return $.onboarding.developer.roleHint;
@@ -131,11 +127,6 @@ const plans = {
   "codex-oauth-token": "codex",
   antigravity: "gemini",
 } as const;
-const planOrder = [
-  "claude-code-oauth-token",
-  "codex-oauth-token",
-  "antigravity",
-] as const;
 
 function CloudSpecs() {
   const { t } = useTranslation();
@@ -160,7 +151,7 @@ function CloudSpecs() {
     },
   ];
   return (
-    <ul className="mt-8 flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm text-muted-foreground">
+    <ul className="mt-8 flex flex-wrap justify-between gap-x-4 gap-y-2 text-sm text-muted-foreground">
       {specs.map(({ Icon, label }) => {
         return (
           <li key={label} className="flex items-center gap-1.5">
@@ -217,52 +208,54 @@ function CloudStep() {
         })}
       </p>
       <div className="grid gap-3">
-        {planOrder.map((type) => {
-          const row = rows.find((item) => {
-            return item.type === type;
-          });
+        {rows.map(({ type, connected }) => {
           const plan = plans[type];
           return (
-            row && (
-              <GuideRow
-                key={type}
-                icon={<ProviderIcon type={type} size={28} />}
-                title={t(($) => {
-                  return type === "antigravity"
-                    ? $.onboarding.developer.cloud.geminiName
-                    : type === "codex-oauth-token"
-                      ? $.onboarding.developer.clients.codex
-                      : $.onboarding.developer.clients.claude;
-                })}
-                hint={t(($) => {
-                  return $.onboarding.developer.cloud[plan];
-                })}
-                disabled={row.connected}
-                status={
-                  row.connected ? (
-                    <span className="flex items-center gap-1.5 text-muted-foreground">
-                      <Check
-                        size={16}
-                        aria-hidden
-                        className="text-emerald-600 dark:text-emerald-400"
-                      />
-                      {t(($) => {
-                        return $.onboarding.developer.cloud.signedIn;
-                      })}
-                    </span>
-                  ) : (
-                    <span className="font-medium">
-                      {t(($) => {
+            <GuideRow
+              key={type}
+              icon={<ProviderIcon type={type} size={28} />}
+              title={t(($) => {
+                return type === "antigravity"
+                  ? $.onboarding.developer.cloud.geminiName
+                  : type === "codex-oauth-token"
+                    ? $.onboarding.developer.clients.codex
+                    : $.onboarding.developer.clients.claude;
+              })}
+              hint={t(($) => {
+                return $.onboarding.developer.cloud[plan];
+              })}
+              status={
+                connected ? (
+                  <span className="flex items-center gap-1.5 text-muted-foreground">
+                    <Check
+                      size={16}
+                      aria-hidden
+                      className="text-emerald-600 dark:text-emerald-400"
+                    />
+                    {t(($) => {
+                      return $.onboarding.developer.cloud.signedIn;
+                    })}
+                  </span>
+                ) : undefined
+              }
+              action={
+                connected
+                  ? undefined
+                  : {
+                      id: `guide-${type}`,
+                      label: t(($) => {
                         return $.onboarding.developer.cloud.signIn;
-                      })}
-                    </span>
-                  )
-                }
-                onClick={() => {
-                  detach(connect(type, signal), Reason.DomCallback);
-                }}
-              />
-            )
+                      }),
+                    }
+              }
+              onClick={
+                connected
+                  ? undefined
+                  : () => {
+                      detach(connect(type, signal), Reason.DomCallback);
+                    }
+              }
+            />
           );
         })}
       </div>
@@ -394,13 +387,13 @@ function WhoStep() {
               onClick={() => {
                 go({ stage: self ? "device" : "mcp", self });
               }}
-              className={surfaceVariants({
+              className={stepSurface({
                 interactive: true,
                 className:
                   "flex min-w-0 flex-col p-2 text-left focus-visible:ring-2 focus-visible:ring-ring",
               })}
             >
-              <span className="flex h-28 w-full items-center rounded-surface-compact bg-nested-fill px-4 sm:h-40">
+              <span className="flex h-28 w-full items-center rounded-surface-compact bg-muted px-4 dark:bg-nested-fill sm:h-40">
                 <GuideRoute ends={[origin, computer]} via={via} />
               </span>
               <span className="flex w-full items-start gap-3 p-3 sm:p-4">

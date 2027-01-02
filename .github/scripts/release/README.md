@@ -53,25 +53,20 @@ tagged. A new run with no pending release PR has no creation result to reuse.
 
 ## Production rollback
 
-The [production floor](../../rollback-floors/production) is the commit of
-[release #61289](https://github.com/okou-ai/okou/pull/61289) (API 3.129.2,
-Runner 0.288.18, App 0.1392.0). Each resolver reads it from current main.
-The API artifact, the Runner release tag selected by that artifact, and an
-independent App rollback must each include this commit. The Runner tag must
-also be reachable from the API target. Release, deployment, reader and serving
-API version checks still apply.
+The [production floor](../../rollback-floors/production) is
+[release #62070](https://github.com/okou-ai/okou/pull/62070) (API 4.5.9,
+Runner 0.288.60, App 1.24.0). It covers
+[Run-based subscription credentials](https://github.com/okou-ai/okou/pull/62052)
+and [UserArtifact favorites replay](https://github.com/okou-ai/okou/pull/61763).
 
-Advance the shared floor only to a verified release of all three components.
-Review the bare Slack reader before advancing it, since App rollback compares
-the target's reader source with this revision. A new component-specific
-compatibility gate may still be needed between shared releases. The
+Each resolver reads the floor from current main. The API target, the Runner
+release tag selected by that target, and an independent App rollback must
+each include this commit. The Runner tag must also be reachable from the API
+target. Release, deployment, link reader and serving API version checks still
+apply.
+
+Advance the floor only to a verified release of all three components.
+Review bare Slack links before advancing it. App rollback compares the target's
+Slack reader source with this revision. The
 [Registry publication check](verify-registry-publisher-cutover.sh) has its
 own [archive reader requirement](../../rollback-floors/registry-archive-reader).
-
-The [UserArtifact API requirement](../../rollback-floors/user-artifact-api)
-applies only to the API target. Web and Android request a favorites checkpoint
-alongside the personal directory. They require API 3.142.0 or later, starting
-with [#61763](https://github.com/okou-ai/okou/pull/61763). Earlier writers
-capture favorite changes but cannot serve the requested replay. Keep the
-older list and status endpoints available for installed clients and the CLI.
-Retire this check once the shared floor includes the required API.

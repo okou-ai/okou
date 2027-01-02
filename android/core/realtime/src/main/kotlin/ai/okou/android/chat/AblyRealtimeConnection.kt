@@ -273,13 +273,18 @@ internal class AblyRealtimeConnection(
                             "workspaceSkillsChanged" ->
                                 if (name == userOrgChannel) ChatChanges(workspaceSkills = true)
                                 else null
-                            "skillImportChanged" ->
-                                if (name == memberChannel) ChatChanges(skillImport = true) else null
                             "personalInstructionsChanged" ->
                                 if (name == memberChannel) ChatChanges(personalInstructions = true)
                                 else null
                             "userPreferenceChanged" ->
                                 if (name == memberChannel) preferenceChange(message.data) else null
+                            "wallet:changed" ->
+                                if (
+                                    name == memberChannel &&
+                                        payloadString(message.data, "orgId") == workspaceId
+                                )
+                                    ChatChanges(wallet = true)
+                                else null
                             "connector:changed" -> connectorChange(message.data)
                             "browserSessionChanged" -> browserSessionChange(message.data)
                             else -> chatChanges(message.name)
@@ -318,10 +323,10 @@ internal class AblyRealtimeConnection(
                     RealtimePhase.Connected
                 else -> RealtimePhase.Connecting
             }
-        // Foreground already requested a read. Catch up once all channels attach, or when
-        // the SDK reports a failed or suspended channel on a live connection.
+        // Foreground already requested startup sync. Do not emit an extra post-subscribe
+        // resync on initial attach; only catch up on later discontinuities.
         if (initialHandshake && phase == RealtimePhase.Connecting) return
-        val resync = if (initialHandshake) connection == RealtimePhase.Connected else invalidate
+        val resync = if (initialHandshake) false else invalidate
         initialHandshake = false
         if (resync) pending += ChatChanges(resync = true)
         mutable.update {

@@ -1,21 +1,23 @@
-//! Local changes shared by native hosts and Android's pinned local directories.
-use super::{Conflict, Error, Result, WriteMode};
+//! File version tokens and native local publication helpers.
+use super::{Conflict, Error};
+#[cfg(not(target_os = "android"))]
+use super::{Result, WriteMode};
+#[cfg(not(target_os = "android"))]
 use rustix::fs::{
     AtFlags, CWD, FileType, Mode, RenameFlags, fchmod, fstat, renameat, renameat_with, statat,
 };
 use sha2::{Digest, Sha256};
+use std::{fs, io, os::unix::fs::MetadataExt};
+#[cfg(not(target_os = "android"))]
 use std::{
-    fs, io,
-    os::{
-        fd::{AsFd, BorrowedFd},
-        unix::fs::MetadataExt,
-    },
+    os::fd::{AsFd, BorrowedFd},
     path::Path,
     sync::Mutex,
 };
 
 // Serialize the last version check and publication across competing PUTs.
 // Uploading, syncing, and copying access rules stay outside the critical section.
+#[cfg(not(target_os = "android"))]
 static PUBLICATION: Mutex<()> = Mutex::new(());
 
 /// Android supplies the same fields from Os.fstat on its open read descriptor.
@@ -24,8 +26,8 @@ pub struct FileVersion {
     dev: i64,
     ino: i64,
     pub(super) size: u64,
-    mtime: i64,
-    mtime_ns: i64,
+    pub(super) mtime: i64,
+    pub(super) mtime_ns: i64,
     ctime: i64,
     ctime_ns: i64,
 }
@@ -59,6 +61,10 @@ impl From<&rustix::fs::Stat> for FileVersion {
 }
 
 impl FileVersion {
+    pub fn identity(&self) -> (i64, i64) {
+        (self.dev, self.ino)
+    }
+
     pub fn token(&self) -> String {
         let digest = Sha256::new()
             .chain_update(self.dev.to_le_bytes())
@@ -100,25 +106,34 @@ impl From<rustix::io::Errno> for Error {
     }
 }
 
-pub(super) fn rename_exclusive_between(
-    from_dir: BorrowedFd<'_>,
-    source: &Path,
-    to_dir: BorrowedFd<'_>,
-    destination: &Path,
-) -> Result<()> {
-    match renameat_with(
-        from_dir,
-        source,
-        to_dir,
-        destination,
-        RenameFlags::NOREPLACE,
-    ) {
-        Ok(()) => Ok(()),
-        Err(rustix::io::Errno::NOSYS | rustix::io::Errno::OPNOTSUPP) => Err(Error::Unsupported),
-        Err(err) => Err(io::Error::from(err).into()),
+#[cfg(not(target_os = "android"))]
+mod native_ops {
+    use super::*;
+
+    pub(in crate::node::files) fn rename_exclusive_between(
+        from_dir: BorrowedFd<'_>,
+        source: &Path,
+        to_dir: BorrowedFd<'_>,
+        destination: &Path,
+    ) -> Result<()> {
+        match renameat_with(
+            from_dir,
+            source,
+            to_dir,
+            destination,
+            RenameFlags::NOREPLACE,
+        ) {
+            Ok(()) => Ok(()),
+            Err(rustix::io::Errno::NOSYS | rustix::io::Errno::OPNOTSUPP) => Err(Error::Unsupported),
+            Err(err) => Err(io::Error::from(err).into()),
+        }
     }
 }
 
+#[cfg(not(target_os = "android"))]
+pub(super) use native_ops::rename_exclusive_between;
+
+#[cfg(not(target_os = "android"))]
 pub(super) fn rename_exclusive(
     dir: BorrowedFd<'_>,
     source: &Path,
@@ -129,7 +144,8 @@ pub(super) fn rename_exclusive(
 
 /// An existing user file is not an upload stage. Never chmod it or transfer an
 /// ACL to it in preparation for a move which could still fail.
-pub fn rename(source: &Path, destination: &Path, overwrite: bool) -> Result<()> {
+#[cfg(not(target_os = "android"))]
+pub(super) fn rename(source: &Path, destination: &Path, overwrite: bool) -> Result<()> {
     let from = fs::symlink_metadata(source)?;
     if !overwrite {
         if !from.is_dir() && !from.is_file() && !from.is_symlink() {
@@ -165,7 +181,7 @@ pub fn rename(source: &Path, destination: &Path, overwrite: bool) -> Result<()> 
         return Err(Error::Conflict(Conflict::InvalidReplacement));
     }
     for path in [source, destination] {
-        #[cfg(any(target_os = "linux", target_os = "android"))]
+        #[cfg(target_os = "linux")]
         require_no_acl(rustix::fs::lgetxattr_query(path, "system.posix_acl_access"))?;
         #[cfg(target_os = "macos")]
         {
@@ -194,7 +210,7 @@ pub fn rename(source: &Path, destination: &Path, overwrite: bool) -> Result<()> 
     Ok(())
 }
 
-#[cfg(any(target_os = "linux", target_os = "android"))]
+#[cfg(target_os = "linux")]
 fn require_no_acl(acl: rustix::io::Result<usize>) -> Result<()> {
     use rustix::io::Errno;
     match acl {
@@ -204,6 +220,7 @@ fn require_no_acl(acl: rustix::io::Result<usize>) -> Result<()> {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn check_stage_and_owner(
     stage: BorrowedFd<'_>,
     old: &rustix::fs::Stat,
@@ -219,6 +236,7 @@ fn check_stage_and_owner(
     Ok(new)
 }
 
+#[cfg(not(target_os = "android"))]
 fn apply_preserved_mode(
     stage: BorrowedFd<'_>,
     new: &rustix::fs::Stat,
@@ -268,10 +286,11 @@ fn has_no_acl(file: BorrowedFd<'_>) -> bool {
 
 /// Preserve ordinary permissions, never setuid/setgid. Changing owners or
 /// silently discarding access rules could make a private file readable.
+#[cfg(not(target_os = "android"))]
 fn preserve_access(target: &Path, stage: BorrowedFd<'_>, old: &rustix::fs::Stat) -> Result<()> {
     let new = check_stage_and_owner(stage, old)?;
 
-    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[cfg(target_os = "linux")]
     for acl in [
         rustix::fs::lgetxattr_query(target, "system.posix_acl_access"),
         rustix::fs::fgetxattr_query(stage, "system.posix_acl_access"),
@@ -308,38 +327,15 @@ fn preserve_access(target: &Path, stage: BorrowedFd<'_>, old: &rustix::fs::Stat)
     apply_preserved_mode(stage, &new, old)
 }
 
-/// Apply access preservation against the inspected destination before `fsync()`
-/// on Linux tree overwrites so `fchmod` is flushed in the same journal commit.
-/// Final publication still rechecks the full `FileVersion` (including `ctime`)
-/// under `PUBLICATION`.
-#[cfg(target_os = "linux")]
-pub(super) fn preserve_access_for_tree(
-    target: &Path,
-    stage: BorrowedFd<'_>,
-    old: &rustix::fs::Stat,
-) -> Result<()> {
-    let new = check_stage_and_owner(stage, old)?;
-    match rustix::fs::lgetxattr_query(target, "system.posix_acl_access") {
-        Err(rustix::io::Errno::NOENT) => {
-            return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
-        }
-        other => require_no_acl(other)?,
-    }
-    require_no_acl(rustix::fs::fgetxattr_query(
-        stage,
-        "system.posix_acl_access",
-    ))?;
-    apply_preserved_mode(stage, &new, old)
-}
-
+#[cfg(not(target_os = "android"))]
 enum PublishTarget<'a> {
     Create,
     Replace,
     IfToken(&'a str),
-    #[cfg(not(target_os = "android"))]
     IfVersion(&'a FileVersion),
 }
 
+#[cfg(not(target_os = "android"))]
 fn publish_entry(
     directory: Option<BorrowedFd<'_>>,
     source: &Path,
@@ -367,11 +363,7 @@ fn publish_entry(
             _ => return Err(Error::BadRequest("Destination is not a regular file")),
         },
         Err(rustix::io::Errno::NOENT) => match mode {
-            PublishTarget::IfToken(_) => {
-                return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
-            }
-            #[cfg(not(target_os = "android"))]
-            PublishTarget::IfVersion(_) => {
+            PublishTarget::IfToken(_) | PublishTarget::IfVersion(_) => {
                 return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
             }
             PublishTarget::Replace | PublishTarget::Create => {
@@ -381,6 +373,15 @@ fn publish_entry(
         },
         Err(err) => return Err(err.into()),
     };
+    match mode {
+        PublishTarget::IfToken(expected) if FileVersion::from(&meta).token() != expected => {
+            return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
+        }
+        PublishTarget::IfVersion(expected) if &FileVersion::from(&meta) != expected => {
+            return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
+        }
+        _ => {}
+    }
     preserve_access(target, file.as_fd(), &meta)?;
     let _guard = PUBLICATION.lock().unwrap_or_else(|err| err.into_inner());
     match mode {
@@ -393,7 +394,6 @@ fn publish_entry(
                 _ => return Err(Error::PreconditionFailed(Conflict::VersionMismatch)),
             }
         }
-        #[cfg(not(target_os = "android"))]
         PublishTarget::IfVersion(expected) => {
             match statat(dir, destination, AtFlags::SYMLINK_NOFOLLOW) {
                 Ok(current)
@@ -409,16 +409,9 @@ fn publish_entry(
     Ok(())
 }
 
-/// Both paths must already be resolved under the backend's live grant.
-pub fn publish(source: &Path, target: &Path, mode: WriteMode) -> Result<Option<String>> {
-    use rustix::fs::{OFlags, openat};
-    let flags = OFlags::WRONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
-    let file = fs::File::from(openat(CWD, source, flags, Mode::empty())?);
-    publish_in(None, source, &file, target, mode)
-}
-
 /// Native uploads keep both handles open and pass a relative staging name.
 /// The full target path stays available for the existing file's access rules.
+#[cfg(not(target_os = "android"))]
 pub(super) fn publish_in(
     directory: Option<BorrowedFd<'_>>,
     source: &Path,
@@ -455,31 +448,6 @@ pub(super) fn publish_tree(
         Some(expected) => PublishTarget::IfVersion(expected),
     };
     publish_entry(Some(directory), source, file, target, publish_mode)
-}
-
-/// Publish a Linux tree overwrite whose stage has already had
-/// `preserve_access_for_tree` applied and synced before publication.
-#[cfg(target_os = "linux")]
-pub(super) fn publish_tree_prepared(
-    directory: BorrowedFd<'_>,
-    source: &Path,
-    target: &Path,
-    expected: &FileVersion,
-) -> Result<()> {
-    let name = target
-        .file_name()
-        .ok_or(Error::BadRequest("Expected a file name"))?;
-    let destination = Path::new(name);
-    let _guard = PUBLICATION.lock().unwrap_or_else(|err| err.into_inner());
-    match statat(directory, destination, AtFlags::SYMLINK_NOFOLLOW) {
-        Ok(current)
-            if FileType::from_raw_mode(current.st_mode) == FileType::RegularFile
-                && &FileVersion::from(&current) == expected => {}
-        Err(e) if e != rustix::io::Errno::NOENT => return Err(e.into()),
-        _ => return Err(Error::PreconditionFailed(Conflict::VersionMismatch)),
-    }
-    renameat(directory, source, directory, destination)?;
-    Ok(())
 }
 
 /// Update `mtime` in place on an existing non-hardlinked regular file once its
@@ -569,7 +537,8 @@ fn overwrite_preserves_mode_and_acl_entries() {
         );
         let data = if with_acl { b"second" } else { b"first!" };
         fs::write(&stage, data).unwrap();
-        publish(&stage, &target, WriteMode::Replace).unwrap();
+        let file = fs::OpenOptions::new().write(true).open(&stage).unwrap();
+        publish_in(None, &stage, &file, &target, WriteMode::Replace).unwrap();
         assert_eq!(fs::read(&target).unwrap(), data);
         assert_eq!(target.metadata().unwrap().mode() & 0o777, 0o750);
         assert_eq!(entries(), before);

@@ -139,9 +139,10 @@ async function quietRecovery(subtype: "invalid_rapt" | undefined) {
   });
   const execution = await owner.executionInput(run.runId);
   const headers = { authorization: `Bearer ${execution.firewallToken}` };
-  expect(execution.secretConnectorMetadataMap?.[variable]?.sourceId).toBe(
-    first.id,
-  );
+  expect(execution.secretConnectorMetadataMap?.[variable]).toStrictEqual({
+    sourceType: "connector",
+    sourceId: first.id,
+  });
   const reason = subtype
     ? "provider_session_expired"
     : "authorization_expired_or_revoked";
@@ -207,9 +208,10 @@ async function repairsAuthorization(subtype: "invalid_rapt" | undefined) {
   });
   const execution = await owner.executionInput(run.runId);
   const headers = { authorization: `Bearer ${execution.firewallToken}` };
-  expect(execution.secretConnectorMetadataMap?.[variable]?.sourceId).toBe(
-    first.id,
-  );
+  expect(execution.secretConnectorMetadataMap?.[variable]).toStrictEqual({
+    sourceType: "connector",
+    sourceId: first.id,
+  });
   refreshWith((key) => {
     expect(key).toBe("original-refresh");
     return HttpResponse.json(
@@ -259,9 +261,10 @@ async function transientRecovery(kind: "unknown" | "outage") {
   });
   const execution = await owner.executionInput(run.runId);
   const headers = { authorization: `Bearer ${execution.firewallToken}` };
-  expect(execution.secretConnectorMetadataMap?.[variable]?.sourceId).toBe(
-    account.id,
-  );
+  expect(execution.secretConnectorMetadataMap?.[variable]).toStrictEqual({
+    sourceType: "connector",
+    sourceId: account.id,
+  });
   const reason =
     kind === "unknown" ? "reconnect_required" : "upstream_provider";
   if (kind === "outage") {

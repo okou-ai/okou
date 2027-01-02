@@ -71,16 +71,6 @@
     "closeOtherTabs": "關閉其他分頁",
     "homeTab": "首頁",
     "mainTabs": "主內容區分頁",
-    "panelStart": {
-      "allArtifacts": "全部成果",
-      "gitChanges": "Git 變更",
-      "openChat": "按住 {{modifier}} 點選左側的對話，即可在這裡開啟。",
-      "sidebarDescription": "點選側邊欄中的裝置或成果，即可在這裡查看。",
-      "sidebarOpenChat": "要開啟對話，請按住 {{modifier}} 再點選。",
-      "sidebarTitle": "從側邊欄開啟",
-      "title": "在右側開啟"
-    },
-    "panelTabClosed": "已關閉「{{title}}」",
     "panelTabs": "面板分頁",
     "pwaNavigation": {
       "back": "返回",
@@ -149,7 +139,7 @@
       },
       "recents": "最近對話",
       "recentsEmpty": "目前沒有最近的對話",
-      "resizeAgents": "調整 Agent 區域的高度",
+      "resizeAgents": "調整 Agent 工作階段區域的高度",
       "resizeChatList": "調整聊天列表寬度",
       "resizeRecents": "調整最近開啟區域的高度",
       "searchWorkspace": "搜尋工作區",
@@ -166,7 +156,7 @@
         "newProject": "新增專案",
         "open": "展開側邊欄",
         "openInNewTab": "在新分頁開啟",
-        "searchAgents": "搜尋工作階段",
+        "searchAgents": "搜尋 Agent 工作階段",
         "searchChats": "搜尋聊天",
         "searchConnectors": "搜尋連接器",
         "skills": "技能",
@@ -791,10 +781,10 @@
     "loading": "正在載入身份驗證",
     "mcp": {
       "agents": {
-        "prompt": "用 Okou 連接我的 Mac mini，看看商店專案裡的程式設計代理正在做什麼。",
-        "tab": "代理程式",
-        "target": "遠端代理程式",
-        "title": "查看遠端代理程式的進度"
+        "prompt": "用 Okou 連接我的 Mac mini，看看商店專案裡的 Agent 工作階段正在做什麼。",
+        "tab": "Agent 工作階段",
+        "target": "Agent 工作階段",
+        "title": "查看 Agent 工作階段的進度"
       },
       "apps": {
         "prompt": "用 Okou 連接 Vercel，看看最近一次正式環境部署是否成功。",
@@ -809,6 +799,7 @@
         "target": "Mac mini",
         "title": "遠端控制另一台電腦"
       },
+      "copyError": "無法複製提示詞。",
       "examples": "任務範例",
       "files": {
         "prompt": "用 Okou 連接我的 Mac mini，列出桌面上最新的三張螢幕截圖。",
@@ -1249,6 +1240,7 @@
       "starting": "啟動中",
       "stopped": "已停止"
     },
+    "stop": "停止瀏覽器",
     "title": "雲端瀏覽器",
     "unavailable": {
       "title": "瀏覽器不可用"
@@ -1791,7 +1783,7 @@
       "followupAcceptLabel": "採用",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "使用",
-      "mentionComputersHint": "搜尋聊天、產物或電腦…",
+      "mentionComputersHint": "搜尋聊天、產物、裝置或 Agent 工作階段…",
       "message": "訊息",
       "modelForThisChat": "本次對話使用的模型",
       "presentationFormat": {
@@ -3024,6 +3016,7 @@
         "website": "網站",
         "workflow": "工作流"
       },
+      "categoryFilter": "按分類篩選",
       "noMatches": "沒有匹配的模板",
       "previewTemplate": "預覽模板 {{title}}",
       "removeTemplate": "移除模板 {{title}}",
@@ -3388,6 +3381,8 @@
     "buy": "提高活躍上限 · {{price}}/月",
     "capacityDescription": "Okou 雲電腦可以瀏覽網頁、執行程式碼。每項任務占用一台，完成後自動釋放。",
     "connect": "連接裝置",
+    "connectAnother": "新增其他電腦",
+    "connectDescription": "在電腦上安裝 Okou，然後用目前的帳號登入。",
     "deviceDescription": "連接裝置後，就能在對話中使用上面的應用程式和檔案。",
     "devices": "裝置",
     "empty": "目前沒有進行中的對話。開啟新對話，交給 Okou 一項任務。",
@@ -3411,6 +3406,17 @@
     "rule": "每項任務占用一台 Okou 雲電腦，完成後自動釋放。",
     "scopeHint": "這裡只顯示最近的進行中對話，其他任務可能仍在使用 Okou 雲電腦。",
     "settings": "雲電腦",
+    "setup": {
+      "install": "安裝 Okou",
+      "later": "可以先關閉，稍後在「裝置」中查看",
+      "online": "裝置上線",
+      "signIn": "開啟 Okou 並登入",
+      "signInHint": "使用目前的帳號和工作區，並允許兩項 macOS 權限",
+      "system": "電腦系統",
+      "terminal": "在終端機登入",
+      "terminalHint": "依照提示操作，並讓 Okou 保持執行",
+      "waiting": "正在等待裝置連接…"
+    },
     "sharedPrivacy": "工作區成員共用雲電腦，彼此看不到對方的對話和檔案。",
     "unlimited": "已用 {{active}} 台，數量不限",
     "waitHint": "所有 Okou 雲電腦都在忙。空閒後，新任務會自動開始。",
@@ -4385,364 +4391,6 @@
       "title": "登入狀態已變更"
     }
   },
-  "ideation": {
-    "all": "全部",
-    "catalog": {
-      "creative": {
-        "cases": {
-          "cloudinary-media-optimizer": {
-            "description": "批次最佳化和轉換圖片",
-            "title": "Cloudinary 媒體最佳化"
-          },
-          "fal-ai-image-generation": {
-            "description": "根據 Notion 裡的描述生成產品圖",
-            "title": "Fal AI 影像生成"
-          }
-        },
-        "title": "創意"
-      },
-      "engineering": {
-        "cases": {
-          "batch-create-issues": {
-            "description": "貼上一份清單，{{assistantName}} 就替你把 issue 逐條建好",
-            "title": "批次建立 issue"
-          },
-          "browserbase-web-testing": {
-            "description": "為你的網頁應用做自動化瀏覽器測試",
-            "title": "Browserbase 網頁測試"
-          },
-          "cloudflare-traffic-security-report": {
-            "description": "每週在 Slack 彙總流量與安全事件",
-            "title": "Cloudflare 流量與安全報告"
-          },
-          "codebase-investigation": {
-            "description": "給一個 URL，{{assistantName}} 就在程式碼庫裡追查這個缺陷",
-            "title": "程式碼庫排查"
-          },
-          "daily-standup-report": {
-            "description": "把早間資料做成投影片，發到 Slack",
-            "title": "每日站會報告"
-          },
-          "deep-research-code-analysis": {
-            "description": "講清楚你的程式碼庫裡某個子系統是怎麼運作的",
-            "title": "深度程式碼分析"
-          },
-          "github-pr-summarizer": {
-            "description": "已合併的 PR 摘要寫進 Notion，也可以同步發到 Slack",
-            "title": "GitHub PR 摘要"
-          },
-          "github-progress-weekly": {
-            "description": "按功能彙總每週的倉庫動態",
-            "title": "GitHub 每週進展"
-          },
-          "gitlab-to-github-migration-helper": {
-            "description": "把 GitLab 的 issue 和合並請求同步到 GitHub",
-            "title": "GitLab 遷移到 GitHub 助手"
-          },
-          "jira-github-issue-sync": {
-            "description": "讓 Jira 工單和 GitHub issue 保持同步",
-            "title": "Jira ↔ GitHub 問題同步"
-          },
-          "make-scenario-builder": {
-            "description": "用一段描述設計多步驟的 Make 場景",
-            "title": "Make 場景搭建"
-          },
-          "security-dependency-alert-digest": {
-            "description": "每週彙總 GitHub 的安全與依賴告警",
-            "title": "安全與依賴告警摘要"
-          },
-          "sentry-issue-digest": {
-            "description": "每天早上按嚴重程度分組彙總報錯",
-            "title": "Sentry 報錯摘要"
-          },
-          "vercel-deploy-digest": {
-            "description": "把每次部署關聯到對應提交，部署失敗時在 Slack 告警",
-            "title": "Vercel 部署摘要"
-          },
-          "zapier-okou-migration": {
-            "description": "在 {{brandName}} 中重建你的 Zapier 工作流程",
-            "title": "Zapier → {{brandName}} 遷移"
-          }
-        },
-        "title": "工程"
-      },
-      "everyone": {
-        "cases": {
-          "browser-screenshots": {
-            "description": "用瀏覽器開啟頁面並返回截圖",
-            "title": "瀏覽器截圖"
-          },
-          "calendar-optimizer": {
-            "description": "幫你處理日程衝突、超載和專注時間",
-            "title": "日程最佳化"
-          },
-          "calendly-booking-sync": {
-            "description": "新預約自動進日曆，並在 Slack 提醒",
-            "title": "Calendly 預約同步"
-          },
-          "email-assistant": {
-            "description": "早間收件箱摘要，附下一步建議",
-            "title": "郵件助理"
-          },
-          "granola-notes-to-notion": {
-            "description": "把 Granola 會議筆記同步到 Notion 資料庫",
-            "title": "Granola 筆記同步到 Notion"
-          },
-          "lark-slack-message-relay": {
-            "description": "在 Lark 和 Slack 之間雙向轉發訊息",
-            "title": "Lark ↔ Slack 訊息互轉"
-          },
-          "line-message-relay": {
-            "description": "把 LINE 訊息轉發到 Slack，反向同樣可以",
-            "title": "LINE 訊息轉發"
-          },
-          "meeting-notes-pipeline": {
-            "description": "Fireflies 記錄進 Notion，跟進事項發到 Slack",
-            "title": "會議紀要流水線"
-          },
-          "morning-brief": {
-            "description": "把郵件、日曆和筆記整理成簡短的當日計劃",
-            "title": "晨間簡報"
-          },
-          "perplexity-deep-research": {
-            "description": "AI 調研摘要自動存入 Notion",
-            "title": "Perplexity 深度調研"
-          },
-          "personal-weekly-digest": {
-            "description": "PR、郵件和日曆彙總成一條 Slack 週報",
-            "title": "個人每週摘要"
-          },
-          "send-messages-on-your-behalf": {
-            "description": "替你把團隊公告發到 Slack",
-            "title": "代你傳送訊息"
-          },
-          "strava-team-fitness-digest": {
-            "description": "每週把團隊運動資料彙總發到 Slack",
-            "title": "Strava 團隊運動摘要"
-          },
-          "tavily-web-research-pipeline": {
-            "description": "搜尋網頁，並把結果整理進 Notion",
-            "title": "Tavily 網頁調研流水線"
-          },
-          "tl-dv-meeting-recap": {
-            "description": "會議錄影在 Notion 裡生成摘要和待辦事項",
-            "title": "tl;dv 會議回顧"
-          }
-        },
-        "title": "通用"
-      },
-      "marketing": {
-        "cases": {
-          "apify-web-scraper-to-sheets": {
-            "description": "Apify 抓取網站，整理成 Google Sheets 的結構化行",
-            "title": "Apify 網頁抓取到 Sheets"
-          },
-          "brevo-email-nurture-sequence": {
-            "description": "根據 CRM 事件自動傳送郵件序列",
-            "title": "Brevo 郵件培育序列"
-          },
-          "competitive-intel-scraper": {
-            "description": "Firecrawl 盯住競品網站，把變化記進 Notion",
-            "title": "競品情報抓取"
-          },
-          "competitor-research-to-notion": {
-            "description": "把 X 上的調研整理成 Notion 結構化筆記",
-            "title": "競品調研存入 Notion"
-          },
-          "content-planner": {
-            "description": "頭腦風暴選題，規劃內容日曆",
-            "title": "內容規劃"
-          },
-          "dev-to-auto-publisher": {
-            "description": "把 Notion 文章發布到 Dev.to，並在 X 上帶連結推廣",
-            "title": "Dev.to 自動發布"
-          },
-          "discord-community-insights": {
-            "description": "Discord 反饋匯入 Notion，每週在 Slack 出摘要",
-            "title": "Discord 社群洞察"
-          },
-          "instagram-engagement-tracker": {
-            "description": "互動資料進 Sheets，每週在 Slack 彙總",
-            "title": "Instagram 互動追蹤"
-          },
-          "loops-email-campaign": {
-            "description": "用 Loops 起草併傳送事務性郵件",
-            "title": "Loops 郵件活動"
-          },
-          "marketing-content-planning": {
-            "description": "結合 Slack、訪談和競品規劃發布內容",
-            "title": "市場內容規劃"
-          },
-          "onboarding-email-use-cases": {
-            "description": "從 Slack 和訪談裡挖新手引導的切入點",
-            "title": "新手引導郵件用例"
-          },
-          "serpapi-keyword-tracker": {
-            "description": "每週追蹤關鍵詞排名並記錄到 Sheets",
-            "title": "SerpAPI 關鍵詞追蹤"
-          },
-          "similarweb-traffic-comparison": {
-            "description": "與競品的流量對比存入 Notion",
-            "title": "SimilarWeb 流量對比"
-          },
-          "social-media-content-calendar": {
-            "description": "把 Sheets 裡的日曆變成各平臺的貼文",
-            "title": "社交內容日曆"
-          },
-          "x-brand-monitor": {
-            "description": "X 上的品牌提及存入 Notion，並提醒團隊",
-            "title": "X 品牌監測"
-          },
-          "youtube-to-x-thread-repurposer": {
-            "description": "有新的 YouTube 影片發布時，生成 Notion 摘要和一條 X 長帖來推廣",
-            "title": "YouTube 轉 X 長帖"
-          }
-        },
-        "title": "市場"
-      },
-      "ops": {
-        "cases": {
-          "agentmail-inbox": {
-            "description": "用 AgentMail API 建立和管理收件箱",
-            "title": "AgentMail 收件箱"
-          },
-          "clickup-slack-standups": {
-            "description": "每天把 ClickUp 任務作為站會發到 Slack",
-            "title": "ClickUp → Slack 站會"
-          },
-          "google-docs-notion-migrator": {
-            "description": "批次把 Google Docs 搬進 Notion，排版原樣保留",
-            "title": "Google Docs → Notion 遷移"
-          },
-          "google-drive-file-organizer": {
-            "description": "新檔案自動歸入對應資料夾",
-            "title": "Google Drive 檔案整理"
-          },
-          "jotform-intake-to-notion": {
-            "description": "表單答覆進入 Notion，並在 Slack 通知",
-            "title": "Jotform 表單收集到 Notion"
-          },
-          "monday-com-weekly-digest": {
-            "description": "每週在 Slack 彙報 Monday.com 的看板進展",
-            "title": "Monday.com 每週摘要"
-          },
-          "pdf-contract-processor": {
-            "description": "合同欄位進 Notion，到期前提醒",
-            "title": "PDF 合同處理"
-          },
-          "revenuecat-subscription-digest": {
-            "description": "訂閱資料進 Sheets，流失異常在 Slack 告警",
-            "title": "RevenueCat 訂閱摘要"
-          },
-          "todoist-notion-task-sync": {
-            "description": "把 Todoist 任務同步到 Notion，團隊隨時能看",
-            "title": "Todoist → Notion 任務同步"
-          },
-          "wrike-project-reporter": {
-            "description": "每週在 Slack 彙總 Wrike 的專案進展",
-            "title": "Wrike 專案播報"
-          },
-          "xero-financial-summary": {
-            "description": "每週把 Xero 的利潤和現金流發到 Slack",
-            "title": "Xero 財務摘要"
-          }
-        },
-        "title": "運營"
-      },
-      "product": {
-        "cases": {
-          "asana-notion-project-sync": {
-            "description": "Asana 的里程碑和任務同步到 Notion",
-            "title": "Asana → Notion 專案同步"
-          },
-          "feedback-router": {
-            "description": "按你的規則把 Slack 裡的反饋分發到對應位置",
-            "title": "反饋分發"
-          },
-          "linear-prd-implementer": {
-            "description": "把 Notion 裡的需求文件變成 Linear 專案和 issue",
-            "title": "Linear 需求落地"
-          },
-          "metabase-dashboard-digest": {
-            "description": "自動把儀表板快照發到 Slack",
-            "title": "Metabase 儀表板摘要"
-          },
-          "pricing-analysis": {
-            "description": "分析競品的定價策略，並與同類產品對比",
-            "title": "定價分析"
-          },
-          "product-copy-naming": {
-            "description": "給產品裡的技術術語換個更好懂的說法",
-            "title": "產品文案與命名"
-          }
-        },
-        "title": "產品"
-      },
-      "sales": {
-        "cases": {
-          "airtable-deal-tracker": {
-            "description": "交易成交時同步到 Sheets 並通知 Slack",
-            "title": "Airtable 商機追蹤"
-          },
-          "bitrix24-lead-nurture": {
-            "description": "新的 Bitrix 線索自動生成跟進任務，並在 Slack 提醒",
-            "title": "Bitrix24 線索培育"
-          },
-          "hubspot-sales-reporter": {
-            "description": "每週把 HubSpot 資料整理成結構化報告",
-            "title": "HubSpot 銷售播報"
-          },
-          "lead-follow-up-pipeline": {
-            "description": "新線索變成 HubSpot 任務，並在 Slack 提醒",
-            "title": "線索跟進流水線"
-          },
-          "salesforce-pipeline-digest": {
-            "description": "每週在 Slack 更新 Salesforce 的商機進展",
-            "title": "Salesforce 商機管道摘要"
-          },
-          "streak-pipeline-report": {
-            "description": "每週把 Gmail 裡的 CRM 管道資料發到 Slack",
-            "title": "Streak 管道報告"
-          },
-          "win-loss-reporter": {
-            "description": "在 Slack 彙報管道里的贏單與丟單趨勢",
-            "title": "贏單/丟單播報"
-          }
-        },
-        "title": "銷售"
-      },
-      "support": {
-        "cases": {
-          "chatwoot-notion-support-log": {
-            "description": "客戶對話在 Notion 裡記錄並歸類",
-            "title": "Chatwoot → Notion 支援記錄"
-          },
-          "customer-support-bot": {
-            "description": "用知識庫作答，答不上來的自動建任務",
-            "title": "客服機器人"
-          },
-          "intercom-conversation-triager": {
-            "description": "把 Intercom 對話變成帶優先順序的 Notion 任務",
-            "title": "Intercom 對話分診"
-          },
-          "support-ticket-router": {
-            "description": "工單進 Notion，緊急的在 Slack 提醒",
-            "title": "工單分發"
-          }
-        },
-        "title": "客戶支援"
-      }
-    },
-    "categoryFilter": "按分類篩選",
-    "chat": "聊天",
-    "description": "點選任意卡片即可開始對話。它可以變成一次性任務、定期執行的工作流，或者一個子智能體。",
-    "search": {
-      "accessibilityLabel": "搜尋用例",
-      "empty": "沒有匹配的用例。",
-      "placeholder": "搜尋"
-    },
-    "title": "靈感與用例"
-  },
   "invitationRedirect": {
     "accountMismatch": {
       "title": "邀請已由另一個帳號接受"
@@ -4779,32 +4427,40 @@
     }
   },
   "localAgent": {
-    "agentMissing": "請先安裝對應的 Agent 再繼續。",
     "alreadyInstalled": "已經安裝了嗎？",
+    "backToSessions": "返回 Agent 工作階段",
     "blocked": "等待輸入",
-    "change": "更換",
     "check": "重新偵測",
     "choose": "選擇要在 {{computer}} 上使用的 Agent。",
+    "chooseAnotherName": "換一個名稱",
+    "codingAgents": "程式設計 Agent",
+    "computer": "電腦",
     "confirm": "要在這台電腦上結束 {{name}} 嗎？執行中的工作會中斷。",
-    "create": "新增工作階段",
+    "create": "新增 Agent 工作階段",
     "cwd": "工作目錄",
     "done": "已就緒",
-    "empty": "新增工作階段，或從 Agent 選單繼續之前的工作階段。",
-    "end": "結束工作階段",
+    "editSession": "修改工作階段設定",
+    "empty": "新增 Agent 工作階段，或繼續已結束的工作階段。",
+    "end": "結束 Agent 工作階段",
     "error": "錯誤",
     "format": "以小寫字母開頭，可用小寫字母、數字、連字號和底線。不能用 t1 這類保留名稱。",
-    "history": "已結束的工作階段",
-    "historyHint": "選擇電腦，查看該電腦過去的工作階段。",
+    "highlightAgentsDescription": "在同一處啟動 Codex、Claude Code 或 Antigravity。",
+    "highlightAgentsTitle": "任意程式開發 Agent",
+    "highlightControlDescription": "隨時從任何裝置啟動、查看並恢復本機工作階段。",
+    "highlightControlTitle": "你的電腦，隨處掌控",
+    "highlightMcpDescription": "在本機工作階段中直接使用工作區連接器與雲端工具。",
+    "highlightMcpTitle": "單一 MCP，連接 6,000+ 應用",
+    "history": "已結束的 Agent 工作階段",
     "home": {
       "all": "查看全部",
       "explore": "探索功能",
       "failed": "尚未同步",
       "hide": "收起功能",
       "less": "收起",
-      "noResults": "沒有相符的工作階段",
+      "noResults": "沒有相符的 Agent 工作階段",
       "offline": "離線",
       "pending": "{{n}} 個待處理",
-      "search": "搜尋工作階段、電腦、資料夾或工具",
+      "search": "搜尋 Agent 工作階段、裝置、資料夾或工具",
       "syncing": "同步中…",
       "title": "Agent 工作階段",
       "unknown": "狀態不明",
@@ -4813,23 +4469,30 @@
     "idle": "閒置",
     "install": "請在這台電腦上安裝 Codex、Claude Code 或 Antigravity。",
     "installAgent": "安裝 {{agent}}",
-    "installAnother": "安裝其他 Agent",
     "installButton": "安裝",
     "installed": "已安裝",
     "installFailed": "安裝失敗",
     "installing": "安裝中…",
-    "launchFailed": "無法開啟工作階段。請檢查電腦、工作階段名稱及資料夾。",
+    "launchFailed": "無法開啟 Agent 工作階段。請檢查電腦、工作階段名稱及資料夾。",
     "name": "工作階段名稱",
-    "noHistory": "這部電腦沒有過去的工作階段。",
-    "notResumable": "沒有可還原的工作階段。",
-    "pickComputer": "選擇要在哪部電腦上執行 Agent。",
+    "nameExists": "這台電腦上已存在名為「{{name}}」的工作階段。",
+    "nameExistsHint": "請換一個名稱建立新工作階段，或返回 Agent 工作階段列表繼續。",
+    "noAgentsInstalled": "尚未安裝程式設計 Agent",
+    "noComputersDescription": "連接你的 Mac 或 Linux 電腦，即可啟動 Codex、Claude Code 或 Antigravity，串聯本機檔案、6,000+ 應用與雲端電腦。",
+    "noComputersTitle": "在你的電腦上執行程式開發 Agent",
+    "noOnlineComputers": "暫無線上電腦。",
+    "notInstalled": "未安裝",
+    "openSession": "開啟 Agent 工作階段",
     "resume": "繼續 {{name}}",
-    "resumeAction": "繼續",
-    "sessionHistory": "歷史工作階段",
+    "session": "Agent 工作階段",
+    "sessions": "工作階段",
     "setup": "設定程式設計 Agent",
+    "setupAction": "設定 Agent",
+    "setupBannerDescription": "一鍵安裝 Codex、Claude Code 或 Antigravity，立即搭配本機程式碼庫與 Okou 連接器使用。",
+    "setupBannerTitle": "先安裝一個程式開發 Agent",
     "start": "啟動工作階段",
     "title": "Agent",
-    "unavailable": "無法開啟工作階段。請先在 Agent 選單中查看狀態，再試一次。",
+    "unavailable": "無法開啟此 Agent 工作階段。請先在 Agent 工作階段中查看狀態，再試一次。",
     "working": "執行中"
   },
   "markdown": {
@@ -4980,6 +4643,7 @@
         "waitingLinux": "正在等待你的電腦上線，請開啟終端機中的登入連結。",
         "waitingMac": "正在等待你的 Mac 上線，請保持應用程式開啟。"
       },
+      "copyError": "無法複製提示詞。",
       "copyPrompt": "複製提示詞",
       "copyUrl": "複製伺服器 URL",
       "cursorLabel": "複製設定",
@@ -5114,7 +4778,6 @@
         "experience": "選擇開始方式",
         "industry": "選擇你的領域",
         "ready": "你的第一個任務",
-        "skills": "匯入你的技能",
         "sources": "連接常用工具"
       },
       "experience": {
@@ -5191,21 +4854,16 @@
         "channelsCopy": "繼續在這裡工作，或現在連接聊天工具。",
         "channelsTitle": "選擇聊天工具",
         "connect": "連接",
-        "copyImportPrompt": "複製匯入提示詞",
         "existingPlan": "使用我的 {{provider}} 訂閱",
         "experienceTitle": "選擇開始方式",
         "industryCopy": "我們會推薦適合你的第一個任務。",
         "industryTitle": "選擇你的工作領域",
-        "instructions": "操作說明",
         "newCopy": "讓 Okou 幫你完成第一個任務。",
         "newTitle": "直接使用 Okou",
-        "pasteIntoProvider": "貼到 {{provider}} 並傳送。",
         "permissionsLabel": "權限與隱私",
         "planCopy": "用現有訂閱執行任務。",
         "promptTitle": "你想完成什麼？",
         "readyTitle": "開始你的第一個任務",
-        "skillsCopy": "你可以從電腦匯入儲存在 {{provider}} 裡的技能，也可以稍後再匯入。",
-        "skillsTitle": "匯入你的技能",
         "sourcesCopy": "先連接一個工具，也可以略過，稍後再連接。",
         "startTask": "開始任務"
       },
@@ -5388,56 +5046,6 @@
         "tooLong": "請縮短提示詞或取消選取輸出格式後繼續。輸出指示也會計入字元數上限。",
         "tooManyFiles": "最多可新增 {{max}} 個檔案。貼上的文字仍保留在提示詞中。",
         "uploadFailed": "無法上傳 {{filename}}。貼上的文字已保留為附件。請重試或移除該附件後繼續。"
-      },
-      "skills": {
-        "copied": "已複製",
-        "copy": "將儲存在 {{provider}} 裡的技能匯入 Okou，就能沿用你熟悉的工作方式。你也可以先略過這個步驟，之後再匯入。",
-        "copyError": "無法複製提示詞。",
-        "copyPrompt": "複製提示詞",
-        "guide": {
-          "claudeCode": {
-            "openApp": "開啟 Claude 應用程式，切換到 {{control}} 分頁",
-            "openAppNote": "Code 在你的電腦上執行，所以能讀取你的技能資料夾。",
-            "stayLocal": "確認工作階段已設為 {{control}}",
-            "stayLocalNote": "使用 Chat 或雲端工作階段時，Claude 無法讀取你電腦上的檔案。"
-          },
-          "codex": {
-            "keepOpen": "下方顯示匯入的技能前，請勿關閉 Codex",
-            "openApp": "開啟 Codex 應用程式，點選 {{control}}",
-            "openAppNote": "請使用 Codex 桌面版，才能讀取電腦上的技能資料夾。"
-          },
-          "controls": {
-            "codeTab": "Code",
-            "local": "Local",
-            "newChat": "New chat"
-          },
-          "copy": "複製提示詞",
-          "label": "在哪裡執行提示詞",
-          "paste": "貼上提示詞並送出",
-          "scene": {
-            "claudeArtifacts": "Artifacts",
-            "claudeCustomize": "Customize",
-            "claudeNew": "New",
-            "claudeProjects": "Projects",
-            "codexNoProjects": "No projects",
-            "codexProjects": "Projects"
-          }
-        },
-        "hideFullPrompt": "收合完整提示詞",
-        "importedCopy": "已儲存為 Okou 工作流。",
-        "importedCount_other": "已匯入 {{count}} 個技能 · 等待後續匯入",
-        "importedLabel": "已匯入的技能",
-        "importedTitle": "技能已匯入 Okou",
-        "loadingResults": "正在載入已匯入的技能…",
-        "preparing": "正在準備匯入…",
-        "promptCopy": "執行後，應用程式會讀取電腦上的技能並匯入 Okou。",
-        "promptLabel": "技能匯入提示詞",
-        "promptTitle": "在 {{provider}} 中執行這段提示詞",
-        "resultsError": "無法載入已匯入的技能。",
-        "showFullPrompt": "查看完整提示詞",
-        "startError": "無法開始匯入。",
-        "title": "將現有技能匯入 Okou",
-        "waiting": "匯入的技能會逐一顯示在這裡。"
       },
       "slack": {
         "add": "新增到 Slack",
@@ -5787,6 +5395,7 @@
         }
       },
       "subscription": {
+        "checkAgain": "重新檢查",
         "claudeCode": "Claude Code",
         "codex": "Codex",
         "connect": "連線{{provider}}",
@@ -6013,14 +5622,14 @@
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "無法載入遠端裝置。",
-    "localAgents": "本機 Agent",
+    "localAgents": "Agent 工作階段",
     "mac": "Mac",
     "memory": "記憶體",
     "moreOptions": "{{name}} 的更多選項",
     "name": "裝置名稱",
     "new": "新增",
     "newDesktop": "新增桌面",
-    "noAgents": "尚無本機 Agent",
+    "noAgents": "尚無 Agent 工作階段",
     "noConnections": "沒有連線",
     "noConnectionsHelp": "新增連線即可存取此裝置。",
     "noMatches": "沒有符合的裝置",
@@ -6159,6 +5768,7 @@
         "limitReached": "額度已用盡",
         "lowUsage": "訂閱用量：剩餘額度低於 20%",
         "modelWeeklyLimit": "{{model}} 每週額度",
+        "monthlyLimit": "每月額度",
         "resetTimeUnavailable": "暫時無法取得重設時間",
         "updated": "更新於 {{date}}",
         "usage": "{{provider}}用量",
@@ -6415,6 +6025,7 @@
         "disconnectTitle": "要中斷與 {{account}} 的連線嗎？",
         "estimatedUsage": "Codex 尚未回報最新用量，目前顯示的是估算值。",
         "globalReset": "全域重設",
+        "grokGroup": "你的 Grok 方案",
         "grokTitle": "Grok",
         "loadError": "無法載入你的帳號。",
         "loadingAccounts": "正在載入帳號…",
@@ -6427,6 +6038,8 @@
           "fiveHourShort": "5h",
           "left": "剩餘 {{percent}}",
           "modelWeekly": "{{model}} 每週額度",
+          "month": "月",
+          "monthShort": "月",
           "stale": "需要重新連線",
           "week": "本週",
           "weekShort": "週"
@@ -7238,18 +6851,6 @@
         "backToWorkflows": "返回技能"
       }
     },
-    "ideation": {
-      "catalog": {
-        "everyone": {
-          "cases": {
-            "tavily-web-research-pipeline": {
-              "title": "Tavily 網頁調研流水線"
-            }
-          }
-        }
-      },
-      "description": "點選任意卡片即可開始對話。它可以變成一次性任務、定期執行的技能，或者一個子智能體。"
-    },
     "settings": {
       "export": {
         "description": "下載你在 {{assistantName}} 中的聊天、記憶、指令及可存取的技能指令。",
@@ -7371,10 +6972,6 @@
           "label": "技能排序"
         },
         "title": "技能"
-      },
-      "skillImport": {
-        "description": "在儲存技能的應用程式中執行這段提示詞。匯入的技能預設只有你能查看。",
-        "viewWorkflows": "查看技能"
       },
       "workspace": {
         "copyDescription": "在此工作區建立你自己的私有技能。只會複製你自己的自動化。",
@@ -7945,7 +7542,6 @@
       },
       "filter": "篩選工作流程",
       "filters": "篩選",
-      "importedSkillCopy": "已匯入為私人技能。",
       "noResults": "沒有符合的工作流程",
       "noWorkflows": "沒有工作流",
       "open": "開啟{{title}}",
@@ -7967,18 +7563,6 @@
       "withAutomations": "有自動化",
       "withoutAutomations": "無自動化",
       "workspaceShared": "工作區共享"
-    },
-    "skillImport": {
-      "action": "匯入技能",
-      "description": "在儲存技能的應用程式中執行這段提示詞。每個技能都會在 Okou 中儲存為一個私有工作流。",
-      "emptyAction": "從 Claude Code 或 Codex 匯入",
-      "providerLabel": "匯入來源",
-      "source": {
-        "claudeCode": "匯入自 Claude Code",
-        "codex": "匯入自 Codex"
-      },
-      "title": "匯入你的技能",
-      "viewWorkflows": "查看工作流"
     },
     "workspace": {
       "copyDescription": "在此工作區建立你自己的私有工作流程。只會複製你自己的自動化。",
@@ -8005,20 +7589,25 @@
     },
     "apps": {
       "description": "使用 {{displayName}} 應用程式，或透過常用管道連線",
-      "desktop": {
-        "description": "執行指令，處理本機檔案",
-        "macos": "macOS",
-        "title": "{{brandName}} 電腦版"
-      },
       "ios": {
         "beta": "TestFlight",
         "description": "隨時隨地繼續聊天",
-        "download": "取得 iOS 版",
         "instructions": "先安裝 TestFlight，再加入測試",
+        "open": "開啟 TestFlight",
         "qrLabel": "TestFlight 下載 QR 碼",
         "qrTitle": "取得 {{brandName}} iOS 版",
         "scan": "使用 iPhone 掃碼加入 TestFlight",
+        "showQr": "顯示 QR code",
         "title": "{{brandName}} iOS 版"
+      },
+      "linux": {
+        "description": "在終端機安裝，也適用於伺服器",
+        "title": "{{brandName}} Linux 版"
+      },
+      "mac": {
+        "copyLink": "複製 Mac 下載連結",
+        "requirement": "需要 Apple 晶片、macOS 14 或以上版本",
+        "title": "{{brandName}} Mac 版"
       },
       "otherChannels": "其他管道",
       "title": "{{brandName}} 應用程式"

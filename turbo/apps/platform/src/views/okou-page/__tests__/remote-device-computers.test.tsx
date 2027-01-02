@@ -110,7 +110,6 @@ async function savePersonalComputer() {
       if (query.since === 1) {
         await resumed.promise;
       }
-      removed = query.since === 2;
       return respond(200, {
         userId: "test-user-123",
         orgId: "org_default",
@@ -137,28 +136,35 @@ async function savePersonalComputer() {
   await findFastControl("link", /Studio Mac.*Online/);
   first.dispose();
   cleanup();
-  return { path, requests, resumed };
+  return {
+    path,
+    requests,
+    resumed,
+    replaceComputer() {
+      removed = true;
+      context.mocks.ably.trigger("remoteDevicesChanged");
+    },
+  };
 }
 
 test("personal titles survive a restart, replay renames, and require a current connection", async () => {
-  const { path, requests, resumed } = await savePersonalComputer();
+  const { path, replaceComputer, resumed } = await savePersonalComputer();
   await setupPage({ context, path });
   const saved = await screen.findByText("Studio Mac");
   expect(saved.closest("a,button")).toBeNull();
   resumed.resolve();
   await findFastControl("link", /Office Mac.*Online/);
-  fireEvent(window, new Event("online"));
+  replaceComputer();
   await waitFor(() => {
-    expect(requests).toStrictEqual([undefined, 1, 2]);
+    expect(screen.queryByText("Office Mac")).not.toBeInTheDocument();
   });
-  context.mocks.ably.trigger("computerUseHostsChanged");
   click(await findFastControl("tab", /Shared with me\s*1/));
   await screen.findByText("Team Mac");
   expect(screen.queryByText("Office Mac")).not.toBeInTheDocument();
 });
 
 test.each(["readonly", "readwrite"] as const)(
-  "reconnecting replays the rename after an interrupted %s device transaction",
+  "a device notification replays the rename after an interrupted %s device transaction",
   async (mode) => {
     const interrupted = context.mocks.deferred<void>();
     const transaction = IDBDatabase.prototype.transaction;
@@ -184,18 +190,18 @@ test.each(["readonly", "readwrite"] as const)(
     const { path, requests, resumed } = await savePersonalComputer();
     interrupt = true;
     await setupPage({ context, path });
-    async function reconnect() {
+    async function notifyAfterInterruption() {
       await interrupted.promise;
-      fireEvent(window, new Event("online"));
+      context.mocks.ably.trigger("remoteDevicesChanged");
     }
     if (mode === "readonly") {
-      await reconnect();
+      await notifyAfterInterruption();
     }
     const saved = await screen.findByText("Studio Mac");
     expect(saved.closest("a,button")).toBeNull();
     resumed.resolve();
     if (mode === "readwrite") {
-      await reconnect();
+      await notifyAfterInterruption();
     }
     await findFastControl("link", /Office Mac.*Online/);
     expect(requests).toStrictEqual(
@@ -203,44 +209,6 @@ test.each(["readonly", "readwrite"] as const)(
     );
   },
 );
-
-test("a pre-live API keeps saved computers read-only until the legacy directory confirms membership", async () => {
-  const pending = context.mocks.deferred<void>();
-  context.mocks.api(remoteDeviceSyncContract.read, ({ query, respond }) => {
-    return respond(200, {
-      userId: "test-user-123",
-      orgId: "org_default",
-      throughSeq: 1,
-      reset: query.since === undefined,
-      more: false,
-      deletes: [],
-      upserts:
-        query.since === undefined
-          ? [
-              {
-                id: deviceId,
-                displayName: "Saved Studio",
-                hostKind: "desktop",
-                osVersion: "macOS 15",
-                appVersion: "2.0.0",
-                supportedCapabilities: ["node.service.v1"],
-              },
-            ]
-          : [],
-    });
-  });
-  context.mocks.api(remoteDevicesContract.list, async ({ respond }) => {
-    await pending.promise;
-    return respond(200, { devices: [] });
-  });
-  await setupPage({ context, path: "/connectors?scope=remote-control" });
-  const name = await screen.findByText("Saved Studio");
-  expect(name.closest("a,button")).toBeNull();
-  pending.resolve();
-  await waitFor(() => {
-    expect(screen.queryByText("Saved Studio")).not.toBeInTheDocument();
-  });
-});
 
 function mockResourceDirectory(
   supportsTerminal = true,
@@ -784,25 +752,114 @@ test.each(["desktop", "android"])(
   },
 );
 
-test("Connect device provides a direct Mac download and copies the Linux installer verbatim", async () => {
-  const clipboard = context.mocks.browser.clipboardWriteText();
-  await setupPage({
-    context,
-    path: "/connectors?scope=remote-control",
+function ownedComputer(
+  id: string,
+  displayName: string,
+  kind: "desktop" | "standalone" = "desktop",
+): RemoteDeviceWireItem {
+  return {
+    id,
+    displayName,
+    accessAllowed: false,
+    accessExpiresAt: null,
+    connections: [
+      {
+        id,
+        displayName,
+        kind,
+        lastSeenAt: null,
+        presence: { channelName: `presence:${id}`, clientId: id },
+      },
+    ],
+  };
+}
+
+test("Connecting the first computer keeps the dialog open until that computer is connected", async () => {
+  context.mocks.browser.userAgent(
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+  );
+  const devices: RemoteDeviceWireItem[] = [];
+  mockDeviceDirectory(context, () => {
+    return { devices };
   });
+  await setupPage({ context, path: "/computers" });
+  await screen.findByRole("heading", { name: "Connect your first device" });
   click(await findFastControl("button", "Connect device"));
   const dialog = await screen.findByRole("dialog", { name: "Connect device" });
-  await expect(
-    findFastControl("link", "Download for macOS", dialog),
-  ).resolves.toHaveAttribute(
+  const download = await findFastControl("link", "Download for macOS", dialog);
+  expect(download).toHaveAttribute(
     "href",
     expect.stringContaining("/api/desktop/updates/stable/darwin/arm64/dmg"),
   );
+  expect(
+    within(dialog).getByText("Your device comes online"),
+  ).toBeInTheDocument();
+  click(download);
+  await expect(
+    within(dialog).findByText("Waiting for your device…"),
+  ).resolves.toBeInTheDocument();
+
+  devices.push(ownedComputer(crypto.randomUUID(), "MacBook Pro"));
+  context.mocks.ably.trigger("computerUseHostsChanged");
+  await within(dialog).findByText("MacBook Pro");
+  await expect(
+    within(dialog).findByText("Online"),
+  ).resolves.toBeInTheDocument();
+  expect(
+    within(dialog).queryByText("Waiting for your device…"),
+  ).not.toBeInTheDocument();
+  click(await findFastControl("button", "Done", dialog));
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  expect(
+    screen.queryByRole("heading", { name: "Connect your first device" }),
+  ).not.toBeInTheDocument();
+});
+
+test("Connecting another computer ignores the ones already linked and starts over when reopened", async () => {
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  const devices = [ownedComputer(crypto.randomUUID(), "Studio Mac")];
+  mockDeviceDirectory(context, () => {
+    return { devices };
+  });
+  await setupPage({ context, path: "/computers" });
+  await screen.findByText("Studio Mac");
+  click(await findFastControl("button", "Connect device"));
+  const dialog = await screen.findByRole("dialog", { name: "Connect device" });
+  click(await findFastControl("radio", "Linux", dialog));
   const command = "curl -fsSL https://node.okou.ai | sh";
   expect(within(dialog).getByText(command)).toBeInTheDocument();
   click(await findFastControl("button", "Copy command", dialog));
   await waitFor(() => {
     expect(clipboard.writes).toStrictEqual([command]);
+  });
+  await within(dialog).findByText("Waiting for your device…");
+  expect(within(dialog).queryByText("Studio Mac")).not.toBeInTheDocument();
+
+  devices.push(
+    ownedComputer(crypto.randomUUID(), "build-server", "standalone"),
+  );
+  context.mocks.ably.trigger("computerUseHostsChanged");
+  await within(dialog).findByText("build-server");
+  click(await findFastControl("button", "Done", dialog));
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+
+  const connect = await findFastControl("button", "Connect device");
+  connect.focus();
+  await userEvent.keyboard("{Enter}");
+  const reopened = await screen.findByRole("dialog", {
+    name: "Connect device",
+  });
+  expect(
+    within(reopened).getByText("Your device comes online"),
+  ).toBeInTheDocument();
+  expect(within(reopened).queryByText("build-server")).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(connect).toHaveFocus();
   });
 });
 

@@ -147,7 +147,8 @@ test("chat-composer-model-panel-010 selecting Ultrafast shows its Codex allowanc
 });
 
 test("chat-composer-model-panel-003 the model panel groups linked models and lists unlinked plan actions", async () => {
-  accountModels(context, ["gpt-6-astra"], null);
+  const { codex } = accountModels(context, ["gpt-6-astra"], null);
+  context.mocks.data.personalModelProviders([codex]);
   await setupPage({
     context,
     path: "/",

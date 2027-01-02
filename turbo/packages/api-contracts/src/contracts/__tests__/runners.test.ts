@@ -197,6 +197,12 @@ describe("runner execution context contract", () => {
       debugRun: false,
       modelUsageProvider: "fixture-model",
       modelUsageLongContextMinTotalInputTokens: 272_001,
+      secretConnectorMetadataMap: {
+        FIXTURE_API_KEY: {
+          sourceType: "connector",
+          sourceId: "550e8400-e29b-41d4-a716-446655440000",
+        },
+      },
       platformEnvironment: { OKOU_CHAT_THREAD_ID: "fixture-thread-id" },
       startupInputs: {
         contentBundles: {

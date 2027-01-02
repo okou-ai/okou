@@ -46,9 +46,118 @@ data class ConnectedConnectorsCustomConnectorsItem(
 )
 
 @Serializable
+data class ConnectedConnectorsBuiltinCatalogItemIcon(
+    val `url`: String,
+    val `invertInDarkMode`: Boolean,
+    val `scale`: Double? = null,
+)
+
+@Serializable
+enum class ConnectedConnectorsBuiltinCatalogItemMcpTransport {
+    @SerialName("streamable-http") STREAMABLE_HTTP,
+}
+
+@Serializable
+data class ConnectedConnectorsBuiltinCatalogItemMcp(
+    val `transport`: ConnectedConnectorsBuiltinCatalogItemMcpTransport,
+    val `endpoint`: String,
+)
+
+@Serializable
+enum class ConnectedConnectorsBuiltinCatalogItemAuthMethodsItemGrantKind {
+    @SerialName("none") NONE,
+    @SerialName("automatic") AUTOMATIC,
+    @SerialName("manual") MANUAL,
+    @SerialName("auth-code") AUTH_CODE,
+    @SerialName("openid-auth") OPENID_AUTH,
+    @SerialName("external-code") EXTERNAL_CODE,
+    @SerialName("device-auth") DEVICE_AUTH,
+    @SerialName("managed") MANAGED,
+}
+
+@Serializable
+enum class ConnectedConnectorsBuiltinCatalogItemAuthMethodsItemManualFieldsItemInputType {
+    @SerialName("password") PASSWORD,
+    @SerialName("text") TEXT,
+}
+
+@Serializable
+data class ConnectedConnectorsBuiltinCatalogItemAuthMethodsItemManualFieldsItem(
+    val `id`: String,
+    val `label`: String,
+    val `required`: Boolean,
+    val `placeholder`: String?,
+    val `inputType`: ConnectedConnectorsBuiltinCatalogItemAuthMethodsItemManualFieldsItemInputType,
+)
+
+@Serializable
+enum class ConnectedConnectorsBuiltinCatalogItemAuthMethodsItemStartOptionsItemKind {
+    @SerialName("select") SELECT,
+}
+
+@Serializable
+data class ConnectedConnectorsBuiltinCatalogItemAuthMethodsItemStartOptionsItemOptionsItem(
+    val `value`: String,
+    val `label`: String,
+)
+
+@Serializable
+data class ConnectedConnectorsBuiltinCatalogItemAuthMethodsItemStartOptionsItem(
+    val `id`: String,
+    val `kind`: ConnectedConnectorsBuiltinCatalogItemAuthMethodsItemStartOptionsItemKind,
+    val `label`: String,
+    val `required`: Boolean,
+    val `defaultValue`: String?,
+    val `options`:
+        List<ConnectedConnectorsBuiltinCatalogItemAuthMethodsItemStartOptionsItemOptionsItem>,
+)
+
+@Serializable
+data class ConnectedConnectorsBuiltinCatalogItemAuthMethodsItem(
+    val `id`: String,
+    val `label`: String,
+    val `description`: String?,
+    val `supportsRefresh`: Boolean,
+    val `grantKind`: ConnectedConnectorsBuiltinCatalogItemAuthMethodsItemGrantKind,
+    val `manualFields`: List<ConnectedConnectorsBuiltinCatalogItemAuthMethodsItemManualFieldsItem>,
+    val `startOptions`: List<ConnectedConnectorsBuiltinCatalogItemAuthMethodsItemStartOptionsItem>,
+)
+
+@Serializable
+data class ConnectedConnectorsBuiltinCatalogItemPermissionSummary(
+    val `hasPermissions`: Boolean,
+    val `permissionCount`: Long,
+    val `hasCategories`: Boolean,
+    val `hasDefaultPolicyOverrides`: Boolean,
+)
+
+@Serializable
+enum class ConnectedConnectorsBuiltinCatalogItemConnectNotice {
+    @SerialName("google-security-warning") GOOGLE_SECURITY_WARNING,
+}
+
+@Serializable
+data class ConnectedConnectorsBuiltinCatalogItem(
+    val `slug`: String,
+    val `label`: String,
+    val `description`: String,
+    val `icon`: ConnectedConnectorsBuiltinCatalogItemIcon,
+    val `category`: String,
+    val `popularityRank`: Long? = null,
+    val `generation`: List<String>,
+    val `tags`: List<String>,
+    val `mcp`: ConnectedConnectorsBuiltinCatalogItemMcp? = null,
+    val `authMethods`: List<ConnectedConnectorsBuiltinCatalogItemAuthMethodsItem>,
+    val `permissionSummary`: ConnectedConnectorsBuiltinCatalogItemPermissionSummary,
+    val `singleAuthCodeAuthMethodId`: String?,
+    val `connectNotice`: ConnectedConnectorsBuiltinCatalogItemConnectNotice?,
+)
+
+@Serializable
 data class ConnectedConnectors(
     val `builtinConnectors`: List<ConnectedConnectorsBuiltinConnectorsItem>,
     val `customConnectors`: List<ConnectedConnectorsCustomConnectorsItem>,
+    val `builtinCatalog`: List<ConnectedConnectorsBuiltinCatalogItem>,
 )
 
 @Serializable
@@ -85,12 +194,6 @@ data class WorkflowSummaryShadowedBy(
 )
 
 @Serializable
-enum class WorkflowSummaryImportSource {
-    @SerialName("claudeCode") CLAUDECODE,
-    @SerialName("codex") CODEX,
-}
-
-@Serializable
 data class WorkflowSummary(
     val `id`: String,
     val `name`: String,
@@ -103,7 +206,6 @@ data class WorkflowSummary(
     val `canPublish`: Boolean,
     val `official`: WorkflowSummaryOfficial?,
     val `shadowedBy`: WorkflowSummaryShadowedBy? = null,
-    val `importSource`: WorkflowSummaryImportSource?,
 )
 
 @Serializable
@@ -1974,12 +2076,6 @@ data class WorkflowDetailShadowedBy(
 )
 
 @Serializable
-enum class WorkflowDetailImportSource {
-    @SerialName("claudeCode") CLAUDECODE,
-    @SerialName("codex") CODEX,
-}
-
-@Serializable
 data class WorkflowDetailRecapStepsItem(
     val `title`: String,
     val `description`: String? = null,
@@ -2019,7 +2115,6 @@ data class WorkflowDetail(
     val `canPublish`: Boolean,
     val `official`: WorkflowDetailOfficial?,
     val `shadowedBy`: WorkflowDetailShadowedBy? = null,
-    val `importSource`: WorkflowDetailImportSource?,
     val `recap`: WorkflowDetailRecap?,
     val `createdByUserId`: String,
     val `updatedByUserId`: String,
@@ -2101,39 +2196,6 @@ data class UpdateWorkflowAccessRequest(
     val `visibility`: UpdateWorkflowAccessRequestVisibility,
     val `organizationRole`: UpdateWorkflowAccessRequestOrganizationRole,
 )
-
-@Serializable
-enum class CreateSkillImportSessionRequestProvider {
-    @SerialName("claudeCode") CLAUDECODE,
-    @SerialName("codex") CODEX,
-}
-
-@Serializable
-data class CreateSkillImportSessionRequest(
-    val `provider`: CreateSkillImportSessionRequestProvider,
-    val `onboardingImportKey`: String? = null,
-)
-
-@Serializable
-data class SkillImportSessionLimits(
-    val `maxSkillsPerSession`: Long,
-    val `maxInstructionBytes`: Long,
-    val `maxFilesPerSkill`: Long,
-    val `maxFileBytes`: Long,
-    val `maxTotalFileBytes`: Long,
-    val `maxRequestBytes`: Long,
-)
-
-@Serializable
-class SkillImportSession(
-    val `sessionId`: String,
-    val `uploadUrl`: String,
-    val `token`: String,
-    val `expiresAt`: String,
-    val `limits`: SkillImportSessionLimits,
-)
-
-typealias ImportedSkills = List<WorkflowSummary>
 
 @Serializable
 data class WorkspaceWorkflowAutomationsItem(

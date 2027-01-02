@@ -50,13 +50,17 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
 
                 ![Letter](</artifacts/cccccccccc.png> "image_grid 900x1200")
 
-                ![Report](/artifacts/dddddddddd.png "image_list") See [details](https://example.org).
+                ![Report](/artifacts/dddddddddd.png "image_list") Shows `1 ...` and [details](https://example.org).
+
+                ![Mixed](/artifacts/eeeeeeeeee.png "image_list") Compare ![Other](/artifacts/ffffffffff.png).
                 """,
         ) {
             assertDisplayed("Train", "An express service.")
             desc("Train").assertHeightIsEqualTo(108.dp)
             assertDisplayed(desc("Lake"), desc("Letter"))
-            text("Report See details.").assertIsDisplayed()
+            assertDisplayed("Report", "Shows 1 ... and details.")
+            desc("Report").assertHeightIsEqualTo(108.dp)
+            text("Mixed Compare Other.").assertIsDisplayed()
             desc("Media thumbnails", substring = true).assertDoesNotExist()
         }
 

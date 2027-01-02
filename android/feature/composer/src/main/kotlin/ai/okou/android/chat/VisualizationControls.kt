@@ -6,9 +6,9 @@ import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsSection
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.actions.okouFloatingContainer
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.designsystem.components.selectionandinput.OkouChoiceRow
-import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouRadius
@@ -16,31 +16,34 @@ import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.composer.R
 import ai.okou.android.settingsRowClickable
 import androidx.annotation.StringRes
-import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 
 @get:StringRes
 private val VisualizationOutput.label: Int
@@ -82,7 +85,7 @@ fun VisualizationSelection.summary(): String {
     return labels.map { stringResource(it) }.joinToString(" · ")
 }
 
-/** The draft's choice above the composer: it opens the page again, or clears it. */
+/** The draft's choice above the composer: 36 dp single-row chip matching attachments and voice. */
 @Composable
 internal fun VisualizationSummary(
     selection: VisualizationSelection,
@@ -91,39 +94,56 @@ internal fun VisualizationSummary(
     clear: () -> Unit,
 ) {
     val editLabel = stringResource(R.string.visualization_edit)
+    val clearLabel = stringResource(R.string.visualization_clear)
+    val chipShape = RoundedCornerShape(OkouRadius.chip)
+    val innerShape = RoundedCornerShape(OkouRadius.thumbnail)
     Row(
-        Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(OkouRadius.chat))
-            .background(LocalOkouColors.current.composerFill),
+        Modifier.heightIn(min = OkouControl.composerItemHeight)
+            .okouFloatingContainer(chipShape)
+            .padding(start = OkouSpace.six, end = OkouSpace.xs),
+        horizontalArrangement = Arrangement.spacedBy(OkouSpace.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
-            Modifier.weight(1f)
-                .heightIn(min = OkouControl.minimumTarget)
+            Modifier.weight(1f, fill = false)
+                .heightIn(min = OkouControl.composerItemHeight)
+                .clip(innerShape)
                 .semantics { onClick(label = editLabel, action = null) }
                 .settingsRowClickable(enabled, edit)
-                .padding(start = OkouSpace.lg),
-            horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
+                .padding(horizontal = OkouSpace.xs),
+            horizontalArrangement = Arrangement.spacedBy(OkouSpace.six),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 painterResource(UiR.drawable.okou_ic_bar_chart),
                 null,
-                Modifier.size(OkouIconSize.inline),
+                Modifier.size(OkouIconSize.badge),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
                 selection.summary(),
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        IconButton(onClick = clear, enabled = enabled) {
+        Box(
+            Modifier.size(width = 28.dp, height = OkouControl.composerItemHeight)
+                .clip(innerShape)
+                .clickable(
+                    enabled = enabled,
+                    interactionSource = null,
+                    indication = ripple(focusRingShape = innerShape),
+                    role = Role.Button,
+                    onClick = clear,
+                )
+                .semantics { contentDescription = clearLabel },
+            contentAlignment = Alignment.Center,
+        ) {
             Icon(
                 painterResource(UiR.drawable.okou_ic_close),
-                stringResource(R.string.visualization_clear),
-                Modifier.size(OkouIconSize.inline),
+                null,
+                Modifier.size(OkouIconSize.badge),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

@@ -1,7 +1,7 @@
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
@@ -494,7 +494,7 @@ test("service-status-notice-003 mobile home displays its navigation and the curr
   });
 });
 
-test("A signed-in page picks up an incident, a missed maintenance update and resolution", async () => {
+test("A signed-in page picks up incident and maintenance notifications after reconnect", async () => {
   context.mocks.browser.matchMedia(true);
   const update = serveSnapshot(incidentSnapshot("uploads", "Slow uploads"));
   await setupPage({ context, path: "/", host: "app.okou.ai" });
@@ -508,16 +508,15 @@ test("A signed-in page picks up an incident, a missed maintenance update and res
     ).toBeTruthy();
   });
 
-  context.mocks.ably.triggerConnectionState("disconnected");
+  context.mocks.ably.triggerConnectionState("suspended");
   update(incidentSnapshot("network", "Slow network"));
-  context.mocks.ably.triggerReconnect();
+  await act(() => {
+    context.mocks.ably.triggerReconnect();
+  });
+  expect(screen.getByText("Slow uploads")).toBeVisible();
+  context.mocks.ably.triggerOnChannel("service-status", "serviceStatusChanged");
   await screen.findByText("Slow network");
   expect(screen.queryByText("Slow uploads")).not.toBeInTheDocument();
-
-  update(incidentSnapshot("messages", "Delayed messages"));
-  context.mocks.ably.triggerOnChannel("service-status", "serviceStatusChanged");
-  await screen.findByText("Delayed messages");
-  expect(screen.queryByText("Slow network")).not.toBeInTheDocument();
 
   update(
     HttpResponse.json({
@@ -535,9 +534,9 @@ test("A signed-in page picks up an incident, a missed maintenance update and res
       },
     }),
   );
-  context.mocks.ably.triggerChannelGap("service-status");
+  context.mocks.ably.triggerOnChannel("service-status", "serviceStatusChanged");
   await screen.findByText("Storage migration");
-  expect(screen.queryByText("Delayed messages")).not.toBeInTheDocument();
+  expect(screen.queryByText("Slow network")).not.toBeInTheDocument();
 
   update(
     HttpResponse.json({
@@ -604,7 +603,7 @@ test.each([
   },
 );
 
-test("A slow subscription cannot hide an active notice and catches up after attaching", async () => {
+test("A slow subscription keeps the initial notice visible until a notification arrives", async () => {
   context.mocks.browser.matchMedia(true);
   const gate = context.mocks.ably.deferSubscribeOnChannel(
     "service-status",
@@ -615,7 +614,11 @@ test("A slow subscription cannot hide an active notice and catches up after atta
   await gate.started;
   await screen.findByText("Slow uploads");
   update(incidentSnapshot("queue", "Queue delays"));
-  gate.attach();
+  await act(() => {
+    gate.attach();
+  });
+  expect(screen.getByText("Slow uploads")).toBeVisible();
+  context.mocks.ably.triggerOnChannel("service-status", "serviceStatusChanged");
   await screen.findByText("Queue delays");
   expect(screen.queryByText("Slow uploads")).not.toBeInTheDocument();
 });
@@ -817,7 +820,8 @@ test("Sustained status failures are reported once and incomplete snapshots prese
     }
     return HttpResponse.error();
   };
-  window.dispatchEvent(new Event("online"));
+  visibility.changeTo("hidden");
+  visibility.changeTo("visible");
   await stillOffline.promise;
   respond = () => {
     return HttpResponse.json({
@@ -831,7 +835,8 @@ test("Sustained status failures are reported once and incomplete snapshots prese
       },
     });
   };
-  window.dispatchEvent(new Event("online"));
+  visibility.changeTo("hidden");
+  visibility.changeTo("visible");
   await screen.findByText("Payments delayed");
   expect(sentry.reports).toHaveLength(1);
   visibility.changeTo("hidden");

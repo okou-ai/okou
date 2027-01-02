@@ -72,6 +72,9 @@ data class HistoryConfirmation(
 
 private const val RecentTimelineBudget = 16L * 1024 * 1024
 
+/** A resolved position with no anchor opens at the latest message. */
+internal data class ReadingPosition(val anchor: ConversationAnchor?)
+
 /** Workspace-retained confirmed data. A visible visit owns its separate read session. */
 class ConversationHistoryModel(
     val service: ConversationHistoryService,
@@ -240,15 +243,27 @@ class ConversationHistoryModel(
     private var confirmed: ConfirmedTimeline? = null
     // The active timeline is kept separately. Only inactive visits count toward this limit.
     private val recent = linkedMapOf<String, ConfirmedTimeline>()
-    private val reading = linkedMapOf<String, ConversationAnchor?>()
+    private val reading = linkedMapOf<String, ReadingPosition>()
+    private var readingLoad: Job? = null
     private var readingWrite: Job? = null
 
+    internal fun cachedReadingPosition(threadId: String): ReadingPosition? = reading[threadId]
+
     suspend fun restoreReadingAnchor(threadId: String): ConversationAnchor? {
-        if (reading.containsKey(threadId)) return reading[threadId]
+        if (threadId !in reading && threadId == mutable.value.thread?.id) {
+            val ticket = generation
+            readingLoad?.join()
+            // Joining a cancelled read resumes its waiter even while the old page is exiting.
+            requireCurrent(ticket)
+        }
+        return (reading[threadId] ?: loadReadingPosition(threadId)).anchor
+    }
+
+    private suspend fun loadReadingPosition(threadId: String): ReadingPosition {
         val stored = cache.loadReadingAnchor(threadId)
-        if (reading.containsKey(threadId)) return reading[threadId]
-        cacheReadingAnchor(threadId, stored)
-        return stored
+        currentCoroutineContext().ensureActive()
+        // A scroll or loss of access during the read takes precedence over disk.
+        return reading[threadId] ?: cacheReadingAnchor(threadId, stored)
     }
 
     fun rememberReadingAnchor(threadId: String, anchor: ConversationAnchor?) {
@@ -258,7 +273,7 @@ class ConversationHistoryModel(
                 mutable.value.phase == HistoryPhase.Missing
         )
             return
-        if (reading.containsKey(threadId) && reading[threadId] == anchor) return
+        if (reading[threadId]?.let { it.anchor == anchor } == true) return
         cacheReadingAnchor(threadId, anchor)
         val previousWrite = readingWrite
         readingWrite = scope.launch {
@@ -268,10 +283,12 @@ class ConversationHistoryModel(
         }
     }
 
-    private fun cacheReadingAnchor(threadId: String, anchor: ConversationAnchor?) {
+    private fun cacheReadingAnchor(threadId: String, anchor: ConversationAnchor?): ReadingPosition {
+        val position = ReadingPosition(anchor)
         reading.remove(threadId)
-        reading[threadId] = anchor
+        reading[threadId] = position
         if (reading.size > 4) reading.remove(reading.keys.first())
+        return position
     }
 
     fun checkpoint(threadId: String): HistoryCheckpoint? =
@@ -395,6 +412,10 @@ class ConversationHistoryModel(
             observed.updateIfMounted(previousId) { inactiveSnapshot(previous, previousId) }
         }
         confirmed = restored
+        // Start the independent position read alongside history, before the route is mounted.
+        readingLoad?.cancel()
+        readingLoad =
+            if (thread.id in reading) null else scope.launch { loadReadingPosition(thread.id) }
         publish(
             ConversationUiState(
                 thread = thread,
@@ -1040,6 +1061,8 @@ class ConversationHistoryModel(
         followups.clear()
         confirmed = null
         recent.clear()
+        readingLoad?.cancel()
+        reading.clear()
         dirty.clear()
         clearAllMissingThreads()
         val cleared = ConversationUiState(generation = generation)

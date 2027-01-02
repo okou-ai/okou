@@ -38,13 +38,29 @@ class AblyRealtimeConnectionTest {
 
             val chatChanges =
                 ChatChanges(
-                    resync = true,
                     mailConnectorSlugs = setOf("gmail"),
                     connectorSlugs = setOf("github", "gmail", "custom:$customId"),
                     connectorPermissions = true,
                     billing = true,
                 )
             sdk.assertChanges(chatChanges)
+        }
+
+    @Test
+    fun walletChangesAreBatchedOnlyForTheActiveMemberAndWorkspace() =
+        withAblyConnection { remote, sdk ->
+            val revision = sdk.takeObservation().revision
+            val payload = """{"orgId":"org-a"}"""
+            remote.output(orgChannel, "wallet:changed", payload)
+            remote.output(memberChannel, "wallet:changed", """{"orgId":"org-b"}""")
+            remote.message(memberChannel, "billing:changed")
+            sdk.state.first { it.revision > revision }
+            sdk.assertChanges(ChatChanges(billing = true))
+
+            remote.output(memberChannel, "wallet:changed", payload)
+            remote.message(memberChannel, "remoteDevicesChanged")
+            sdk.state.first { it.revision >= revision + 3 }
+            sdk.assertChanges(ChatChanges(wallet = true, remoteDevices = true))
         }
 
     @Test
@@ -58,25 +74,8 @@ class AblyRealtimeConnectionTest {
             sdk.assertChanges(ChatChanges(list = true))
 
             remote.message(userOrgChannel, "workspaceSkillsChanged")
-            remote.message(memberChannel, "skillImportChanged")
-            sdk.state.first { it.revision >= revision + 3 }
-            sdk.assertChanges(ChatChanges(workspaceSkills = true, skillImport = true))
-        }
-
-    @Test
-    fun skillImportsInvalidateOnlyTheMemberChannelAndSurviveBatchedChanges() =
-        withAblyConnection { remote, sdk ->
-            val revision = sdk.takeObservation().revision
-            remote.message(orgChannel, "skillImportChanged")
-            remote.message(memberChannel, "billing:changed")
-            sdk.state.first { it.revision > revision }
-            assertEquals(ChatChanges(billing = true), sdk.takeObservation().changes)
-
-            remote.message(memberChannel, "skillImportChanged")
-            remote.message(memberChannel, "billing:changed")
-            sdk.state.first { it.revision >= revision + 3 }
-            val expected = ChatChanges(skillImport = true, billing = true)
-            assertEquals(expected, sdk.takeObservation().changes)
+            sdk.state.first { it.revision >= revision + 2 }
+            sdk.assertChanges(ChatChanges(workspaceSkills = true))
         }
 
     @Test
@@ -235,7 +234,7 @@ class AblyRealtimeConnectionTest {
 
             remote.fail(orgChannel)
             val failed = sdk.state.first { it.phase == Phase.Unavailable }
-            sdk.assertChanges(ChatChanges(resync = true))
+            sdk.assertChanges(ChatChanges())
             remote.attach(userOrgChannel)
             sdk.state.first { it.revision > failed.revision }
             sdk.assertChanges(ChatChanges(resync = true))
@@ -361,7 +360,11 @@ class AblyRealtimeConnectionTest {
                         workspaceId = "org-a",
                         target = target,
                         output = { selected, signal -> outputDelta.complete(selected to signal) },
-                        observe = { if (it.changes != ChatChanges()) changes.send(it) },
+                        observe = {
+                            if (it.changes != ChatChanges() || it.phase == Phase.Connected) {
+                                changes.send(it)
+                            }
+                        },
                         clientFactory = remote::client,
                         token = remote::jwt,
                     )
@@ -383,7 +386,7 @@ class AblyRealtimeConnectionTest {
                     remote.attach(userOrgChannel)
                     val ready = changes.receive()
                     assertEquals(Phase.Connected, ready.phase)
-                    assertEquals(ChatChanges(resync = true), ready.changes)
+                    assertEquals(ChatChanges(), ready.changes)
                     target.value = outputTarget
                     assertEquals(outputChannel, remote.attachments.receive())
                     remote.attach(outputChannel)

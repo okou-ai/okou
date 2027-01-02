@@ -1,0 +1,49 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "composite": true,
+    "declaration": true,
+    "declarationMap": false,
+    "emitDeclarationOnly": true,
+    "noEmit": false,
+    "rootDir": "./src",
+    "outDir": "./.typecheck/signals",
+    "tsBuildInfoFile": "./.typecheck/signals.tsbuildinfo"
+  },
+  "include": [
+    "src/**/*.ts",
+    "src/i18n/locales/en-US/common.json",
+    "src/views/components/loading-skeleton.tsx",
+    "src/views/components/math-formula.tsx",
+    "src/views/okou-page/components/model-provider-picker.tsx",
+    "src/views/okou-page/components/settings/connector-icons.tsx",
+    "src/views/okou-page/components/settings/provider-icons.tsx"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "src/**/__tests__/**",
+    "src/**/__benches__/**",
+    "src/**/*.test.ts",
+    "src/**/*.test.tsx",
+    "src/**/*.spec.ts",
+    "src/**/*.spec.tsx",
+    "src/mocks/**",
+    "src/test/**",
+    "src/signals/**/*-page-setup.ts",
+    "src/signals/okou-page/*-connect-page.ts",
+    "src/lib/platform-entrypoint.ts",
+    "src/main.ts",
+    "src/signals/artifacts-page/artifact-window.ts",
+    "src/signals/bootstrap.ts",
+    "src/signals/chat-page/action-page.ts",
+    "src/signals/chat-page/setup-panel.ts",
+    "src/signals/okou-page/feishu-oauth-callback-page.ts",
+    "src/signals/okou-page/feishu-settings-page.ts",
+    "src/signals/onboarding/onboarding-actions.ts",
+    "src/signals/onboarding/onboarding-entry.ts",
+    "src/signals/shared-artifact.ts",
+    "src/views/okou-page/holiday-website-catalog.ts",
+    "src/views/okou-page/slash-actions.ts"
+  ]
+}

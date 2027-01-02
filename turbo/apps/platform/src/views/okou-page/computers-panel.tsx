@@ -24,8 +24,7 @@ import {
   type ToolPanel,
 } from "../../signals/chat-page/tool-panel.ts";
 import { createComputerUseGuideSignals } from "../../signals/computer-use-setup.ts";
-import { OKOU_DESKTOP_DOWNLOAD_URL } from "../../signals/okou-page/computer-use-hosts.ts";
-import { ComputerUseDownloadDialog } from "./computer-use-download-dialog.tsx";
+import { DeviceSetupDialog } from "./device-setup-dialog.tsx";
 import { SearchField } from "./search-field.tsx";
 import { remoteResourceSearchParams } from "../../signals/remote-resource-detail.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
@@ -272,13 +271,7 @@ export function ComputersPanel({ thread }: { readonly thread: ToolPanel }) {
   });
   return (
     <PanelBody scrollable={false} ref={mount} className="flex flex-col">
-      {showGuide && (
-        <ComputerUseDownloadDialog
-          open
-          downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL}
-          onOpenChange={connect}
-        />
-      )}
+      {showGuide && <DeviceSetupDialog open onOpenChange={connect} />}
       <div className="mx-4 my-3">
         <SearchField label={label} value={search} onChange={change} />
       </div>

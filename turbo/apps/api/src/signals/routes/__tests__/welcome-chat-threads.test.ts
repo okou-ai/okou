@@ -153,12 +153,33 @@ describe("POST /api/welcome-chat-threads", () => {
     bdd.acceptStorageWrites();
     await runs.ensurePersonalSubscriptionModel(member, {
       model: "claude-fable-5-1",
+      effort: "high",
     });
 
     const threadId = await createWelcome(member);
 
-    await expect(selectedModel(member, threadId)).resolves.toBe(
-      "claude-fable-5-1",
+    const expected = {
+      selectedModel: "claude-fable-5-1",
+      modelSettings: { "claude-fable-5-1": { effort: "high" } },
+    };
+    const metadata = await accept(
+      signIn(member)(chatThreadMetadataContract).get({
+        headers,
+        params: { id: threadId },
+      }),
+      [200],
+    );
+    const feed = await accept(
+      signIn(member)(chatThreadsContract).events({ headers, query: {} }),
+      [200],
+    );
+    expect(metadata.body).toMatchObject(expected);
+    expect(feed.body.events).toContainEqual(
+      expect.objectContaining({
+        kind: "created",
+        chatThreadId: threadId,
+        ...expected,
+      }),
     );
   });
 

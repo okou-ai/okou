@@ -87,9 +87,7 @@ test(
       environment: expect.objectContaining({
         ANTHROPIC_MODEL: expect.stringMatching(/\S/u),
       }),
-      secretConnectorMap: expect.objectContaining({
-        CLAUDE_CODE_OAUTH_TOKEN: "claude-code-oauth-token",
-      }),
+      subscriptionUsageIdentity: { providerType: "claude-code-oauth-token" },
     });
     await finish(execution);
   },
@@ -113,9 +111,7 @@ test(
       environment: expect.objectContaining({
         ANTHROPIC_MODEL: expect.stringMatching(/\S/u),
       }),
-      secretConnectorMap: expect.objectContaining({
-        CLAUDE_CODE_OAUTH_TOKEN: "claude-code-oauth-token",
-      }),
+      subscriptionUsageIdentity: { providerType: "claude-code-oauth-token" },
     });
     await chat.updateThreadModelSelection(actor, thread.id, null);
     await runs.requestCancelRun(actor, launched.runId, [200]);
@@ -259,9 +255,7 @@ test(
       environment: expect.objectContaining({
         ANTHROPIC_MODEL: "claude-fable-5-1",
       }),
-      secretConnectorMap: expect.objectContaining({
-        CLAUDE_CODE_OAUTH_TOKEN: "claude-code-oauth-token",
-      }),
+      subscriptionUsageIdentity: { providerType: "claude-code-oauth-token" },
     });
     await Promise.all([
       expectMcpSelection(),

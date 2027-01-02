@@ -32,9 +32,9 @@ import { i18n } from "../../i18n/index.ts";
 import { firstChatThreadPinOrder } from "@okouai/core/chat-thread-pin-order";
 import {
   catchUpChatThreadEventSource$,
-  chatThreadMetaMap$,
+  chatThreadsById$,
   discardOptimisticChatThreadEvent$,
-  eventDrivenChatThreads$,
+  threadListStructure$,
   registerOptimisticChatThreadEvent$,
 } from "./chat-thread-event-sourcing.ts";
 import type { ChatEvent } from "./chat-event-types.ts";
@@ -138,9 +138,10 @@ const deleteChatThread$ = command(
   async ({ get, set }, threadId: string, signal: AbortSignal) => {
     signal.throwIfAborted();
     const eventId = crypto.randomUUID();
-    const existingThread = get(eventDrivenChatThreads$).find((thread) => {
-      return thread.id === threadId;
-    });
+    const existingEntity = get(chatThreadsById$).get(threadId);
+    const existingThread = existingEntity
+      ? get(existingEntity.snapshot$)
+      : null;
     if (existingThread) {
       set(registerOptimisticChatThreadEvent$, {
         id: eventId,
@@ -201,18 +202,16 @@ export const setChatThreadPinned$ = command(
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    if (!get(chatThreadMetaMap$).has(threadId)) {
+    const entity = get(chatThreadsById$).get(threadId);
+    if (!entity) {
       return;
     }
-    const threads = get(eventDrivenChatThreads$);
     const eventId = crypto.randomUUID();
-    const existingThread = threads.find((thread) => {
-      return thread.id === threadId;
-    });
+    const existingThread = get(entity.snapshot$);
     const pinOrder =
       pinned && existingThread
         ? firstChatThreadPinOrder(
-            threads.filter((thread) => {
+            get(threadListStructure$).filter((thread) => {
               return thread.id !== threadId;
             }),
           )
@@ -244,7 +243,7 @@ export const setChatThreadPinned$ = command(
         return;
       }
     }
-    if (!get(chatThreadMetaMap$).has(threadId)) {
+    if (!get(chatThreadsById$).has(threadId)) {
       return;
     }
     const client = get(apiClient$);
@@ -309,9 +308,10 @@ export const setChatThreadArchived$ = command(
   ) => {
     signal.throwIfAborted();
     const eventId = crypto.randomUUID();
-    const existingThread = get(eventDrivenChatThreads$).find((thread) => {
-      return thread.id === threadId;
-    });
+    const existingEntity = get(chatThreadsById$).get(threadId);
+    const existingThread = existingEntity
+      ? get(existingEntity.snapshot$)
+      : null;
     if (existingThread) {
       set(registerOptimisticChatThreadEvent$, {
         id: eventId,
@@ -344,9 +344,8 @@ export const setChatThreadMuted$ = command(
   ) => {
     signal.throwIfAborted();
     const eventId = crypto.randomUUID();
-    const thread = get(eventDrivenChatThreads$).find((item) => {
-      return item.id === threadId;
-    });
+    const entity = get(chatThreadsById$).get(threadId);
+    const thread = entity ? get(entity.snapshot$) : null;
     if (thread) {
       set(registerOptimisticChatThreadEvent$, {
         id: eventId,

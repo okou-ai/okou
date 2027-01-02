@@ -71,16 +71,6 @@
     "closeOtherTabs": "अन्य टैब बंद करें",
     "homeTab": "होम",
     "mainTabs": "मुख्य टैब",
-    "panelStart": {
-      "allArtifacts": "सभी आर्टिफ़ैक्ट",
-      "gitChanges": "Git के बदलाव",
-      "openChat": "किसी चैट को यहाँ खोलने के लिए {{modifier}} दबाकर साइडबार में उस चैट पर क्लिक करें।",
-      "sidebarDescription": "किसी डिवाइस या आर्टिफ़ैक्ट को यहाँ देखने के लिए उस पर क्लिक करें।",
-      "sidebarOpenChat": "चैट पर क्लिक करते समय {{modifier}} दबाए रखें।",
-      "sidebarTitle": "साइडबार से खोलें",
-      "title": "दाएँ पैनल में खोलें"
-    },
-    "panelTabClosed": "{{title}} बंद किया गया",
     "panelTabs": "पैनल टैब",
     "pwaNavigation": {
       "back": "पीछे",
@@ -149,7 +139,7 @@
       },
       "recents": "हाल की चैट",
       "recentsEmpty": "हाल की कोई चैट नहीं है",
-      "resizeAgents": "एजेंट क्षेत्र की ऊँचाई बदलें",
+      "resizeAgents": "एजेंट सत्र क्षेत्र की ऊँचाई बदलें",
       "resizeChatList": "चैट सूची का आकार बदलें",
       "resizeRecents": "हाल की चैट की ऊँचाई बदलें",
       "searchWorkspace": "वर्कस्पेस खोजें",
@@ -166,7 +156,7 @@
         "newProject": "नया प्रोजेक्ट",
         "open": "साइडबार दिखाएँ",
         "openInNewTab": "नए टैब में खोलें",
-        "searchAgents": "सत्र खोजें",
+        "searchAgents": "एजेंट सत्र खोजें",
         "searchChats": "चैट खोजें",
         "searchConnectors": "कनेक्टर खोजें",
         "skills": "स्किल",
@@ -791,10 +781,10 @@
     "loading": "प्रमाणीकरण लोड हो रहा है",
     "mcp": {
       "agents": {
-        "prompt": "Okou से मेरा Mac mini कनेक्ट करो और देखो कि मेरे स्टोर प्रोजेक्ट का कोडिंग एजेंट क्या काम कर रहा है।",
-        "tab": "एजेंट",
-        "target": "रिमोट एजेंट",
-        "title": "रिमोट एजेंट की प्रगति देखें"
+        "prompt": "Okou से मेरा Mac mini कनेक्ट करो और देखो कि मेरे स्टोर प्रोजेक्ट का एजेंट सत्र क्या काम कर रहा है।",
+        "tab": "एजेंट सत्र",
+        "target": "एजेंट सत्र",
+        "title": "एजेंट सत्र की स्थिति देखें"
       },
       "apps": {
         "prompt": "Okou से Vercel कनेक्ट करके देखो कि मेरा पिछला प्रोडक्शन डिप्लॉयमेंट सफल हुआ या नहीं।",
@@ -809,6 +799,7 @@
         "target": "Mac mini",
         "title": "अपना दूसरा कंप्यूटर कंट्रोल करें"
       },
+      "copyError": "प्रॉम्प्ट कॉपी नहीं हो सका।",
       "examples": "काम के उदाहरण",
       "files": {
         "prompt": "Okou से मेरा Mac mini कनेक्ट करो और उसके डेस्कटॉप के तीन सबसे नए स्क्रीनशॉट की सूची दिखाओ।",
@@ -1249,6 +1240,7 @@
       "starting": "प्रारंभ",
       "stopped": "रुक गया"
     },
+    "stop": "ब्राउज़र रोकें",
     "title": "क्लाउड ब्राउज़र",
     "unavailable": {
       "title": "ब्राउज़र अनुपलब्ध"
@@ -1793,7 +1785,7 @@
       "followupAcceptLabel": "स्वीकारें",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "उपयोग करें",
-      "mentionComputersHint": "चैट, आर्टिफ़ैक्ट और कंप्यूटर खोजें…",
+      "mentionComputersHint": "चैट, आर्टिफ़ैक्ट, डिवाइस और एजेंट सत्र खोजें…",
       "message": "संदेश",
       "modelForThisChat": "इस चैट के लिए मॉडल",
       "presentationFormat": {
@@ -3039,6 +3031,7 @@
         "website": "वेबसाइट",
         "workflow": "वर्कफ़्लो"
       },
+      "categoryFilter": "श्रेणी के अनुसार फ़िल्टर करें",
       "noMatches": "कोई मिलता-जुलता टेम्पलेट नहीं मिला",
       "previewTemplate": "पूर्वावलोकन टेम्पलेट {{title}}",
       "removeTemplate": "टेम्प्लेट {{title}} हटाएँ",
@@ -3403,6 +3396,8 @@
     "buy": "सक्रिय सीमा बढ़ाएँ · {{price}}/महीना",
     "capacityDescription": "Okou कंप्यूटर क्लाउड में वेब ब्राउज़ कर सकते हैं और कोड चला सकते हैं। सिर्फ़ चल रहे काम ही कंप्यूटर का इस्तेमाल करते हैं। काम पूरा होते ही कंप्यूटर अपने आप खाली हो जाता है।",
     "connect": "डिवाइस कनेक्ट करें",
+    "connectAnother": "दूसरा कंप्यूटर जोड़ें",
+    "connectDescription": "अपने कंप्यूटर पर Okou इंस्टॉल करें, फिर इसी खाते से साइन इन करें।",
     "deviceDescription": "चैट में किसी डिवाइस के ऐप और फ़ाइलें इस्तेमाल करने के लिए उसे कनेक्ट करें।",
     "devices": "डिवाइस",
     "empty": "कोई सक्रिय चैट नहीं है। Okou को काम देने के लिए नई चैट शुरू करें।",
@@ -3427,6 +3422,17 @@
     "rule": "हर काम पूरा होने तक एक क्लाउड कंप्यूटर इस्तेमाल करता है।",
     "scopeHint": "यहाँ सिर्फ़ हाल की सक्रिय चैट दिखती हैं। दूसरे काम अभी भी कंप्यूटर इस्तेमाल कर सकते हैं।",
     "settings": "कंप्यूटर",
+    "setup": {
+      "install": "Okou इंस्टॉल करें",
+      "later": "आप इसे बंद कर सकते हैं और डिवाइस को बाद में ‘डिवाइस’ में देख सकते हैं",
+      "online": "आपका डिवाइस ऑनलाइन हो जाता है",
+      "signIn": "Okou खोलें और साइन इन करें",
+      "signInHint": "इसी खाते और वर्कस्पेस का उपयोग करें, फिर macOS की दोनों अनुमतियाँ दें",
+      "system": "कंप्यूटर",
+      "terminal": "टर्मिनल से साइन इन करें",
+      "terminalHint": "निर्देशों का पालन करें और Okou को चालू रखें",
+      "waiting": "आपके डिवाइस का इंतज़ार है…"
+    },
     "sharedPrivacy": "क्लाउड कंप्यूटर साझा होते हैं। आपकी चैट और फ़ाइलें निजी रहती हैं।",
     "unlimited": "{{active}} इस्तेमाल में हैं · कोई सीमा नहीं",
     "waitHint": "सभी क्लाउड कंप्यूटर व्यस्त हैं। कंप्यूटर खाली होते ही नए काम अपने आप शुरू हो जाएँगे।",
@@ -4402,364 +4408,6 @@
       "title": "सेशन बदल गया है"
     }
   },
-  "ideation": {
-    "all": "सभी",
-    "catalog": {
-      "creative": {
-        "cases": {
-          "cloudinary-media-optimizer": {
-            "description": "छवियों को थोक में अनुकूलित और रूपांतरित करें",
-            "title": "Cloudinary पर मीडिया ऑप्टिमाइज़ करें"
-          },
-          "fal-ai-image-generation": {
-            "description": "Notion में विवरण से उत्पाद छवियां बनाएं",
-            "title": "Fal AI से इमेज बनाएँ"
-          }
-        },
-        "title": "रचनात्मक"
-      },
-      "engineering": {
-        "cases": {
-          "batch-create-issues": {
-            "description": "एक सूची चिपकाएँ और {{assistantName}} आपके लिए मुद्दे खोल देगा",
-            "title": "बैच-निर्माण मुद्दे"
-          },
-          "browserbase-web-testing": {
-            "description": "आपके वेब ऐप के लिए स्वचालित ब्राउज़र परीक्षण",
-            "title": "Browserbase से वेबसाइट की जाँच"
-          },
-          "cloudflare-traffic-security-report": {
-            "description": "साप्ताहिक Slack यातायात और सुरक्षा घटनाओं का पुनर्कथन",
-            "title": "Cloudflare की ट्रैफ़िक और सुरक्षा रिपोर्ट"
-          },
-          "codebase-investigation": {
-            "description": "एक URL दें और {{assistantName}} रेपो के माध्यम से बग का पता लगाता है",
-            "title": "कोडबेस जांच"
-          },
-          "daily-standup-report": {
-            "description": "मॉर्निंग मेट्रिक्स Slack पर पोस्ट किया गया एक स्लाइड डेक बन जाता है",
-            "title": "दैनिक स्टैंडअप रिपोर्ट"
-          },
-          "deep-research-code-analysis": {
-            "description": "बताता है कि आपके कोडबेस में एक सबसिस्टम कैसे काम करता है",
-            "title": "गहन अनुसंधान कोड विश्लेषण"
-          },
-          "github-pr-summarizer": {
-            "description": "वैकल्पिक Slack पोस्ट के साथ Notion में मर्ज किए गए पुल रिक्वेस्ट सारांश",
-            "title": "GitHub PR सारांश"
-          },
-          "github-progress-weekly": {
-            "description": "साप्ताहिक रेपो गतिविधि को फीचर द्वारा संक्षेपित किया गया",
-            "title": "GitHub साप्ताहिक प्रगति"
-          },
-          "gitlab-to-github-migration-helper": {
-            "description": "GitLab मुद्दों को प्रतिबिंबित करता है और अनुरोधों को GitHub में मर्ज करता है",
-            "title": "GitLab से GitHub माइग्रेशन सहायक"
-          },
-          "jira-github-issue-sync": {
-            "description": "Jira टिकट और GitHub इश्यू को समन्वयित रखता है",
-            "title": "Jira ↔ GitHub इश्यू समन्वयन"
-          },
-          "make-scenario-builder": {
-            "description": "अपने विवरण से Make में कई चरणों वाले सिनेरियो बनाएँ",
-            "title": "Make में सिनेरियो बनाएँ"
-          },
-          "security-dependency-alert-digest": {
-            "description": "GitHub से साप्ताहिक सुरक्षा और निर्भरता अलर्ट",
-            "title": "सुरक्षा एवं निर्भरता चेतावनी डाइजेस्ट"
-          },
-          "sentry-issue-digest": {
-            "description": "गंभीरता के आधार पर समूहीकृत मुद्दों का मॉर्निंग डाइजेस्ट",
-            "title": "Sentry की समस्याओं का सारांश"
-          },
-          "vercel-deploy-digest": {
-            "description": "यह प्रत्येक परिनियोजन को उसकी प्रतिबद्धता से जोड़ता है और परिनियोजन विफल होने पर Slack को सचेत करता है",
-            "title": "Vercel डिप्लॉयमेंट का सारांश"
-          },
-          "zapier-okou-migration": {
-            "description": "अपने Zapier वर्कफ़्लो को {{brandName}} में फिर से बनाएँ",
-            "title": "Zapier से {{brandName}} पर माइग्रेशन"
-          }
-        },
-        "title": "इंजीनियरिंग"
-      },
-      "everyone": {
-        "cases": {
-          "browser-screenshots": {
-            "description": "ब्राउज़र में एक पेज खोलता है और एक स्क्रीनशॉट लौटाता है",
-            "title": "ब्राउज़र स्क्रीनशॉट"
-          },
-          "calendar-optimizer": {
-            "description": "संघर्षों, अधिभार और ध्यान केंद्रित करने में मदद करता है",
-            "title": "कैलेंडर अनुकूलक"
-          },
-          "calendly-booking-sync": {
-            "description": "Slack पिंग के साथ आपके कैलेंडर पर नई बुकिंग",
-            "title": "Calendly बुकिंग सिंक करें"
-          },
-          "email-assistant": {
-            "description": "सुझाए गए अगले चरणों के साथ सुबह का इनबॉक्स सारांश",
-            "title": "ईमेल सहायक"
-          },
-          "granola-notes-to-notion": {
-            "description": "Granola के मीटिंग नोट्स को Notion डेटाबेस से सिंक करें",
-            "title": "Granola से Notion में मीटिंग नोट्स"
-          },
-          "lark-slack-message-relay": {
-            "description": "Lark और Slack के बीच दोनों दिशाओं में मैसेज फ़ॉरवर्ड करें",
-            "title": "Lark और Slack के बीच मैसेज भेजें"
-          },
-          "line-message-relay": {
-            "description": "LINE संदेशों को Slack पर अग्रेषित करें और इसके विपरीत",
-            "title": "LINE संदेश रिले"
-          },
-          "meeting-notes-pipeline": {
-            "description": "जुगनू Slack में अनुवर्ती कार्रवाई के साथ Notion को नोट करते हैं",
-            "title": "मीटिंग नोट्स पाइपलाइन"
-          },
-          "morning-brief": {
-            "description": "ईमेल, कैलेंडर और नोट्स एक छोटी दैनिक योजना में बदल गए",
-            "title": "सुबह की संक्षिप्त जानकारी"
-          },
-          "perplexity-deep-research": {
-            "description": "AI-संचालित अनुसंधान सारांश Notion में सहेजे गए",
-            "title": "Perplexity से गहराई से शोध करें"
-          },
-          "personal-weekly-digest": {
-            "description": "एक Slack अपडेट में पुल रिक्वेस्ट, ईमेल और कैलेंडर",
-            "title": "व्यक्तिगत साप्ताहिक डाइजेस्ट"
-          },
-          "send-messages-on-your-behalf": {
-            "description": "आपके लिए Slack पर टीम घोषणाएँ पोस्ट करता है",
-            "title": "अपनी ओर से संदेश भेजें"
-          },
-          "strava-team-fitness-digest": {
-            "description": "साप्ताहिक टीम गतिविधि सारांश Slack पर पोस्ट किया गया",
-            "title": "Strava पर टीम की फ़िटनेस का सारांश"
-          },
-          "tavily-web-research-pipeline": {
-            "description": "वेब पर खोजें और निष्कर्षों को Notion में संकलित करें",
-            "title": "Tavily से वेब रिसर्च का वर्कफ़्लो"
-          },
-          "tl-dv-meeting-recap": {
-            "description": "मीटिंग रिकॉर्डिंग को कार्रवाई आइटम के साथ Notion में संक्षेपित किया गया है",
-            "title": "tl;dv की मीटिंग का सारांश"
-          }
-        },
-        "title": "सब लोग"
-      },
-      "marketing": {
-        "cases": {
-          "apify-web-scraper-to-sheets": {
-            "description": "Apify साइटों को संरचित Google शीट पंक्तियों में स्क्रैप करता है",
-            "title": "Apify से वेब डेटा Google Sheets में लाएँ"
-          },
-          "brevo-email-nurture-sequence": {
-            "description": "CRM घटनाओं से स्वचालित ईमेल अनुक्रम",
-            "title": "Brevo पर फ़ॉलो-अप ईमेल की शृंखला"
-          },
-          "competitive-intel-scraper": {
-            "description": "फायरक्रॉल प्रतिस्पर्धी साइटों पर नज़र रखता है और Notion में परिवर्तन लॉग करता है",
-            "title": "प्रतिस्पर्धी इंटेल स्क्रेपर"
-          },
-          "competitor-research-to-notion": {
-            "description": "X पर शोध को Notion में संरचित नोट्स के रूप में सहेजा गया है",
-            "title": "Notion के लिए प्रतियोगी अनुसंधान"
-          },
-          "content-planner": {
-            "description": "विषयों पर मंथन करें और एक संपादकीय कैलेंडर की रूपरेखा तैयार करें",
-            "title": "सामग्री योजनाकार"
-          },
-          "dev-to-auto-publisher": {
-            "description": "Notion पोस्ट को Dev.to पर प्रकाशित करता है और उन्हें X पर लिंक करता है",
-            "title": "Dev.to स्वत: प्रकाशक"
-          },
-          "discord-community-insights": {
-            "description": "Discord का फ़ीडबैक Notion में रखें और हर हफ़्ते Slack पर उसका सारांश पाएँ",
-            "title": "Discord कम्युनिटी की राय"
-          },
-          "instagram-engagement-tracker": {
-            "description": "साप्ताहिक Slack सारांश के साथ शीट्स में संलग्नता",
-            "title": "Instagram सगाई ट्रैकर"
-          },
-          "loops-email-campaign": {
-            "description": "Loops से लेन-देन से जुड़े ईमेल के ड्राफ़्ट बनाएँ और भेजें",
-            "title": "Loops पर ईमेल कैंपेन"
-          },
-          "marketing-content-planning": {
-            "description": "योजनाएं Slack, साक्षात्कार और प्रतिस्पर्धियों से कहानियां लॉन्च करती हैं",
-            "title": "विपणन सामग्री योजना"
-          },
-          "onboarding-email-use-cases": {
-            "description": "Slack और साक्षात्कार से ऑनबोर्डिंग कोण ढूँढता है",
-            "title": "ऑनबोर्डिंग ईमेल उपयोग के मामले"
-          },
-          "serpapi-keyword-tracker": {
-            "description": "साप्ताहिक रूप से कीवर्ड रैंकिंग ट्रैक करें और शीट्स पर लॉग इन करें",
-            "title": "SerpAPI से कीवर्ड ट्रैक करें"
-          },
-          "similarweb-traffic-comparison": {
-            "description": "ट्रैफ़िक बेंचमार्क बनाम प्रतिस्पर्धियों को Notion में सहेजा गया",
-            "title": "SimilarWeb से ट्रैफ़िक की तुलना"
-          },
-          "social-media-content-calendar": {
-            "description": "प्रत्येक नेटवर्क के लिए शीट कैलेंडर को पोस्ट में बदल देता है",
-            "title": "सोशल मीडिया सामग्री कैलेंडर"
-          },
-          "x-brand-monitor": {
-            "description": "X पर ब्रांड उल्लेख टीम अलर्ट के साथ Notion में सहेजा गया",
-            "title": "एक्स ब्रांड मॉनिटर"
-          },
-          "youtube-to-x-thread-repurposer": {
-            "description": "जब कोई नया YouTube वीडियो प्रकाशित होता है, तो उसे बढ़ावा देने के लिए एक Notion सारांश और एक X थ्रेड जेनरेट करें",
-            "title": "YouTube से X थ्रेड रिपर्पोजर"
-          }
-        },
-        "title": "मार्केटिंग"
-      },
-      "ops": {
-        "cases": {
-          "agentmail-inbox": {
-            "description": "AgentMail API के साथ इनबॉक्स बनाएं और प्रबंधित करें",
-            "title": "AgentMail इनबॉक्स"
-          },
-          "clickup-slack-standups": {
-            "description": "ClickUp के रोज़ के कामों का स्टैंडअप अपडेट Slack पर पोस्ट करें",
-            "title": "ClickUp से Slack पर स्टैंडअप अपडेट"
-          },
-          "google-docs-notion-migrator": {
-            "description": "Google डॉक्स लेआउट संरक्षित के साथ Notion में बैच हो जाता है",
-            "title": "Google दस्तावेज़ → Notion प्रवासी"
-          },
-          "google-drive-file-organizer": {
-            "description": "नई फ़ाइलें स्वचालित रूप से फ़ोल्डरों में क्रमबद्ध हो गईं",
-            "title": "Google Drive फ़ाइल आयोजक"
-          },
-          "jotform-intake-to-notion": {
-            "description": "प्रपत्र उत्तर Slack अधिसूचनाओं के साथ Notion में आते हैं",
-            "title": "Jotform से Notion में जवाब लाएँ"
-          },
-          "monday-com-weekly-digest": {
-            "description": "Monday.com बोर्ड की साप्ताहिक प्रगति Slack पर देखें",
-            "title": "Monday.com का साप्ताहिक सारांश"
-          },
-          "pdf-contract-processor": {
-            "description": "समाप्ति से पहले अनुस्मारक के साथ Notion में अनुबंध फ़ील्ड",
-            "title": "PDF अनुबंध प्रोसेसर"
-          },
-          "revenuecat-subscription-digest": {
-            "description": "Slack में मंथन अलर्ट के साथ शीट्स में सदस्यता मेट्रिक्स",
-            "title": "RevenueCat की सदस्यताओं का सारांश"
-          },
-          "todoist-notion-task-sync": {
-            "description": "अपनी टीम के लिए Todoist के काम Notion में भी दिखाएँ",
-            "title": "Todoist के काम Notion से सिंक करें"
-          },
-          "wrike-project-reporter": {
-            "description": "हर हफ़्ते Wrike की प्रगति का सारांश Slack पर पाएँ",
-            "title": "Wrike प्रोजेक्ट की रिपोर्ट"
-          },
-          "xero-financial-summary": {
-            "description": "Xero से मुनाफ़े और नकदी प्रवाह का साप्ताहिक सारांश Slack पर पाएँ",
-            "title": "Xero की वित्तीय रिपोर्ट"
-          }
-        },
-        "title": "ऑप्स"
-      },
-      "product": {
-        "cases": {
-          "asana-notion-project-sync": {
-            "description": "Asana के पड़ाव और काम Notion में भी दिखाएँ",
-            "title": "Asana प्रोजेक्ट को Notion से सिंक करें"
-          },
-          "feedback-router": {
-            "description": "Slack फीडबैक आपके नियमों के अनुसार सही स्थान पर भेजा गया",
-            "title": "फीडबैक राउटर"
-          },
-          "linear-prd-implementer": {
-            "description": "Notion में लिखी ज़रूरतों से Linear में प्रोजेक्ट और इश्यू बनाएँ",
-            "title": "PRD से Linear में काम बनाएँ"
-          },
-          "metabase-dashboard-digest": {
-            "description": "डैशबोर्ड स्नैपशॉट स्वचालित रूप से Slack पर पोस्ट किए गए",
-            "title": "Metabase डैशबोर्ड डाइजेस्ट"
-          },
-          "pricing-analysis": {
-            "description": "प्रतिस्पर्धी मूल्य निर्धारण रणनीतियों का विश्लेषण करें और समान उत्पादों के साथ तुलना करें",
-            "title": "मूल्य निर्धारण विश्लेषण"
-          },
-          "product-copy-naming": {
-            "description": "उत्पाद में तकनीकी शब्दों के लिए अनुकूल नाम",
-            "title": "उत्पाद की प्रतिलिपि और नामकरण"
-          }
-        },
-        "title": "उत्पाद"
-      },
-      "sales": {
-        "cases": {
-          "airtable-deal-tracker": {
-            "description": "डील बंद होने पर शीट्स और Slack के साथ सिंक हो जाती हैं",
-            "title": "Airtable में डील ट्रैक करें"
-          },
-          "bitrix24-lead-nurture": {
-            "description": "नए बिट्रिक्स लीड को फॉलो-अप कार्य और Slack पिंग मिलते हैं",
-            "title": "Bitrix24 लीड पोषण"
-          },
-          "hubspot-sales-reporter": {
-            "description": "साप्ताहिक HubSpot सारांश संरचित रिपोर्ट के रूप में सहेजे गए",
-            "title": "HubSpot बिक्री रिपोर्टर"
-          },
-          "lead-follow-up-pipeline": {
-            "description": "Slack अलर्ट के साथ नई लीड HubSpot कार्य बन जाती हैं",
-            "title": "लीड फॉलो-अप पाइपलाइन"
-          },
-          "salesforce-pipeline-digest": {
-            "description": "Salesforce की संभावित डील के साप्ताहिक अपडेट Slack पर पाएँ",
-            "title": "Salesforce सेल्स पाइपलाइन का सारांश"
-          },
-          "streak-pipeline-report": {
-            "description": "Slack में Gmail से साप्ताहिक CRM पाइपलाइन आँकड़े",
-            "title": "Streak सेल्स पाइपलाइन की रिपोर्ट"
-          },
-          "win-loss-reporter": {
-            "description": "Slack में पाइपलाइन से जीत और हार के रुझान",
-            "title": "जीत-हार रिपोर्टर"
-          }
-        },
-        "title": "बिक्री"
-      },
-      "support": {
-        "cases": {
-          "chatwoot-notion-support-log": {
-            "description": "ग्राहक वार्तालापों को लॉग किया गया और Notion में वर्गीकृत किया गया",
-            "title": "Chatwoot की सहायता बातचीत Notion में दर्ज करें"
-          },
-          "customer-support-bot": {
-            "description": "ज्ञान के आधार से उत्तर और अंतराल के लिए कार्य",
-            "title": "ग्राहक सहायता बॉट"
-          },
-          "intercom-conversation-triager": {
-            "description": "Intercom चैट से Notion में काम बनाएँ और उनकी प्राथमिकता तय करें",
-            "title": "Intercom की बातचीत को प्राथमिकता दें"
-          },
-          "support-ticket-router": {
-            "description": "टिकट Notion पर जाते हैं और अत्यावश्यक टिकट Slack पर पिंग करते हैं",
-            "title": "समर्थन टिकट राउटर"
-          }
-        },
-        "title": "सहायता"
-      }
-    },
-    "categoryFilter": "श्रेणी के अनुसार फ़िल्टर करें",
-    "chat": "चैट",
-    "description": "बातचीत शुरू करने के लिए किसी भी कार्ड पर क्लिक करें। यह एक ऑन-डिमांड कार्य, एक आवर्ती वर्कफ़्लो, या एक सबएजेंट बन सकता है।",
-    "search": {
-      "accessibilityLabel": "उपयोग के मामले खोजें",
-      "empty": "कोई भी उपयोग का मामला आपकी खोज से मेल नहीं खाता।",
-      "placeholder": "खोज"
-    },
-    "title": "विचार एवं उपयोग के मामले"
-  },
   "invitationRedirect": {
     "accountMismatch": {
       "title": "किसी अन्य खाते के लिए आमंत्रण स्वीकार किया गया"
@@ -4796,32 +4444,40 @@
     }
   },
   "localAgent": {
-    "agentMissing": "जारी रखने के लिए यह एजेंट इंस्टॉल करें।",
     "alreadyInstalled": "पहले से इंस्टॉल है?",
+    "backToSessions": "एजेंट सत्र पर वापस जाएँ",
     "blocked": "इनपुट चाहिए",
-    "change": "बदलें",
     "check": "फिर से जाँचें",
     "choose": "{{computer}} के लिए एक एजेंट चुनें।",
+    "chooseAnotherName": "दूसरा नाम चुनें",
+    "codingAgents": "कोडिंग एजेंट",
+    "computer": "कंप्यूटर",
     "confirm": "इस कंप्यूटर पर {{name}} समाप्त करें? चल रहे काम रुक जाएँगे।",
-    "create": "नया सत्र",
+    "create": "नया एजेंट सत्र",
     "cwd": "कार्य फ़ोल्डर",
     "done": "तैयार",
-    "empty": "नया सत्र शुरू करें या एजेंट मेन्यू से पुराना सत्र फिर शुरू करें।",
-    "end": "सत्र समाप्त करें",
+    "editSession": "सत्र संपादित करें",
+    "empty": "नया एजेंट सत्र शुरू करें या समाप्त हुए सत्र को फिर से शुरू करें।",
+    "end": "एजेंट सत्र समाप्त करें",
     "error": "त्रुटि",
     "format": "छोटे अक्षर से शुरू करें। a-z, अंक, - या _ इस्तेमाल करें। t1 जैसे नाम आरक्षित हैं।",
-    "history": "समाप्त सत्र",
-    "historyHint": "पिछले सत्र देखने के लिए कंप्यूटर चुनें।",
+    "highlightAgentsDescription": "एक ही जगह से Codex, Claude Code या Antigravity शुरू करें।",
+    "highlightAgentsTitle": "कोई भी कोडिंग एजेंट",
+    "highlightControlDescription": "किसी भी डिवाइस से लोकल सेशन शुरू करें, देखें और फिर से जारी रखें।",
+    "highlightControlTitle": "आपका कंप्यूटर, कहीं से भी",
+    "highlightMcpDescription": "लोकल सेशन में वर्कस्पेस कनेक्टर और क्लाउड टूल सीधे इस्तेमाल करें।",
+    "highlightMcpTitle": "एक MCP, 6,000+ ऐप्स",
+    "history": "समाप्त एजेंट सत्र",
     "home": {
       "all": "सभी देखें",
       "explore": "सुविधाएँ देखें",
       "failed": "सिंक नहीं हुआ",
       "hide": "सुविधाएँ छिपाएँ",
       "less": "समेटें",
-      "noResults": "कोई सत्र नहीं मिला",
+      "noResults": "कोई मेल खाता एजेंट सत्र नहीं मिला",
       "offline": "ऑफ़लाइन",
       "pending": "{{n}} पर ध्यान दें",
-      "search": "सत्र, कंप्यूटर, फ़ोल्डर या टूल खोजें",
+      "search": "एजेंट सत्र, डिवाइस, फ़ोल्डर या टूल खोजें",
       "syncing": "सिंक हो रहा है…",
       "title": "एजेंट सत्र",
       "unknown": "अज्ञात",
@@ -4830,23 +4486,30 @@
     "idle": "निष्क्रिय",
     "install": "इस कंप्यूटर पर Codex, Claude Code या Antigravity इंस्टॉल करें।",
     "installAgent": "{{agent}} इंस्टॉल करें",
-    "installAnother": "दूसरा एजेंट इंस्टॉल करें",
     "installButton": "इंस्टॉल करें",
     "installed": "इंस्टॉल है",
     "installFailed": "इंस्टॉल नहीं हुआ",
     "installing": "इंस्टॉल हो रहा है…",
-    "launchFailed": "सत्र नहीं खुल सका। कंप्यूटर, सत्र का नाम और फ़ोल्डर जाँचें।",
+    "launchFailed": "एजेंट सत्र नहीं खुल सका। कंप्यूटर, सत्र का नाम और फ़ोल्डर जाँचें।",
     "name": "सत्र का नाम",
-    "noHistory": "इस कंप्यूटर पर कोई पिछला सत्र नहीं है।",
-    "notResumable": "बहाल करने के लिए कोई सहेजा गया सत्र नहीं है।",
-    "pickComputer": "चुनें कि एजेंट किस कंप्यूटर पर चलाना है।",
+    "nameExists": "इस कंप्यूटर पर “{{name}}” नाम का सत्र पहले से मौजूद है।",
+    "nameExistsHint": "नया सत्र शुरू करने के लिए कोई दूसरा नाम चुनें, या एजेंट सत्र से इसे फिर से शुरू करें।",
+    "noAgentsInstalled": "कोई कोडिंग एजेंट इंस्टॉल नहीं है",
+    "noComputersDescription": "अपनी लोकल फ़ाइलों, 6,000+ ऐप्स और क्लाउड कंप्यूटर के साथ Codex, Claude Code या Antigravity चलाने के लिए अपना Mac या Linux कंप्यूटर कनेक्ट करें।",
+    "noComputersTitle": "अपने कंप्यूटर पर कोडिंग एजेंट चलाएँ",
+    "noOnlineComputers": "कोई ऑनलाइन कंप्यूटर नहीं है।",
+    "notInstalled": "इंस्टॉल नहीं है",
+    "openSession": "एजेंट सत्र खोलें",
     "resume": "{{name}} फिर शुरू करें",
-    "resumeAction": "जारी रखें",
-    "sessionHistory": "सत्र का इतिहास",
+    "session": "एजेंट सत्र",
+    "sessions": "सत्र",
     "setup": "कोडिंग एजेंट सेट अप करें",
+    "setupAction": "एजेंट सेट अप करें",
+    "setupBannerDescription": "Codex, Claude Code या Antigravity एक क्लिक में इंस्टॉल करें — आपके लोकल रेपो और Okou कनेक्टर के साथ तैयार।",
+    "setupBannerTitle": "शुरू करने के लिए एक कोडिंग एजेंट इंस्टॉल करें",
     "start": "सत्र शुरू करें",
     "title": "एजेंट",
-    "unavailable": "सत्र नहीं खुला। फिर कोशिश करने से पहले एजेंट मेन्यू देखें।",
+    "unavailable": "यह एजेंट सत्र नहीं खुला। फिर कोशिश करने से पहले एजेंट सत्र में इसकी स्थिति जाँचें।",
     "working": "काम जारी है"
   },
   "markdown": {
@@ -4999,6 +4662,7 @@
         "waitingLinux": "आपके कंप्यूटर के ऑनलाइन होने का इंतज़ार है। टर्मिनल में साइन-इन लिंक खोलें।",
         "waitingMac": "आपके Mac के ऑनलाइन होने का इंतज़ार है। ऐप खुला रखें।"
       },
+      "copyError": "प्रॉम्प्ट कॉपी नहीं हो सका।",
       "copyPrompt": "प्रॉम्प्ट कॉपी करें",
       "copyUrl": "सर्वर URL कॉपी करें",
       "cursorLabel": "कॉन्फ़िगरेशन कॉपी करें",
@@ -5133,7 +4797,6 @@
         "experience": "शुरू करने का तरीका चुनें",
         "industry": "अपना क्षेत्र चुनें",
         "ready": "आपका पहला काम",
-        "skills": "अपनी स्किल्स इम्पोर्ट करें",
         "sources": "काम के लिए टूल जोड़ें"
       },
       "experience": {
@@ -5210,21 +4873,16 @@
         "channelsCopy": "यहीं काम जारी रखें, या अभी चैट ऐप जोड़ें।",
         "channelsTitle": "चैट ऐप चुनें",
         "connect": "कनेक्ट करें",
-        "copyImportPrompt": "इम्पोर्ट का प्रॉम्प्ट कॉपी करें",
         "existingPlan": "मेरा {{provider}} प्लान इस्तेमाल करें",
         "experienceTitle": "शुरू करने का तरीका चुनें",
         "industryCopy": "हम आपके लिए उपयुक्त पहला काम सुझाएँगे।",
         "industryTitle": "अपना कार्यक्षेत्र चुनें",
-        "instructions": "निर्देश",
         "newCopy": "पहले काम में मदद पाएँ।",
         "newTitle": "Okou से शुरू करें",
-        "pasteIntoProvider": "{{provider}} में पेस्ट करके भेजें।",
         "permissionsLabel": "अनुमतियाँ और गोपनीयता",
         "planCopy": "अपने सब्सक्रिप्शन से काम चलाएँ।",
         "promptTitle": "आप क्या करवाना चाहते हैं?",
         "readyTitle": "अपना पहला काम शुरू करें",
-        "skillsCopy": "{{provider}} में सेव की गई स्किल्स अपने कंप्यूटर से इम्पोर्ट करें। आप यह काम बाद में भी कर सकते हैं।",
-        "skillsTitle": "अपनी स्किल्स इम्पोर्ट करें",
         "sourcesCopy": "एक टूल जोड़ें, या यह चरण छोड़कर बाद में जोड़ें।",
         "startTask": "काम शुरू करें"
       },
@@ -5407,57 +5065,6 @@
         "tooLong": "जारी रखने के लिए अपना प्रॉम्प्ट छोटा करें या आउटपुट फ़ॉर्मैट का चयन हटाएँ। सीमा में आउटपुट निर्देश भी शामिल हैं।",
         "tooManyFiles": "आप अधिकतम {{max}} फ़ाइलें अटैच कर सकते हैं। आपका पेस्ट किया गया टेक्स्ट प्रॉम्प्ट में बना रहेगा।",
         "uploadFailed": "{{filename}} अपलोड नहीं हो सका। आपका पेस्ट किया गया टेक्स्ट अटैचमेंट के रूप में रखा गया है। जारी रखने से पहले फिर से कोशिश करें या इसे हटाएँ।"
-      },
-      "skills": {
-        "copied": "कॉपी हो गया",
-        "copy": "{{provider}} में सेव की गई स्किल्स इम्पोर्ट करें, ताकि Okou आपके तरीके से काम कर सके। आप यह चरण छोड़कर बाद में भी स्किल्स इम्पोर्ट कर सकते हैं।",
-        "copyError": "प्रॉम्प्ट कॉपी नहीं हो सका।",
-        "copyPrompt": "प्रॉम्प्ट कॉपी करें",
-        "guide": {
-          "claudeCode": {
-            "openApp": "Claude ऐप खोलें और {{control}} टैब पर जाएँ",
-            "openAppNote": "Code आपके कंप्यूटर पर चलता है, इसलिए यह आपके स्किल फ़ोल्डर पढ़ सकता है।",
-            "stayLocal": "सेशन को {{control}} पर ही रखें",
-            "stayLocalNote": "Chat और क्लाउड सेशन आपके कंप्यूटर की फ़ाइलें नहीं देख सकते।"
-          },
-          "codex": {
-            "keepOpen": "नीचे अपनी स्किल्स दिखने तक Codex खुला रखें",
-            "openApp": "Codex ऐप खोलें और {{control}} शुरू करें",
-            "openAppNote": "अपने कंप्यूटर वाला ऐप इस्तेमाल करें, ताकि यह आपके स्किल फ़ोल्डर पढ़ सके।"
-          },
-          "controls": {
-            "codeTab": "Code",
-            "local": "Local",
-            "newChat": "New chat"
-          },
-          "copy": "प्रॉम्प्ट कॉपी करें",
-          "label": "प्रॉम्प्ट कहाँ चलाएँ",
-          "paste": "प्रॉम्प्ट पेस्ट करके भेजें",
-          "scene": {
-            "claudeArtifacts": "Artifacts",
-            "claudeCustomize": "Customize",
-            "claudeNew": "New",
-            "claudeProjects": "Projects",
-            "codexNoProjects": "No projects",
-            "codexProjects": "Projects"
-          }
-        },
-        "hideFullPrompt": "पूरा प्रॉम्प्ट छिपाएँ",
-        "importedCopy": "Okou में वर्कफ़्लो के रूप में सेव की गई।",
-        "importedCount_one": "{{count}} स्किल इम्पोर्ट हुई · अगली का इंतज़ार है",
-        "importedCount_other": "{{count}} स्किल्स इम्पोर्ट हुईं · अगली का इंतज़ार है",
-        "importedLabel": "इम्पोर्ट की गई स्किल्स",
-        "importedTitle": "आपकी स्किल्स Okou में इम्पोर्ट हो गई हैं",
-        "loadingResults": "इम्पोर्ट की गई स्किल्स लोड हो रही हैं…",
-        "preparing": "इम्पोर्ट की तैयारी हो रही है…",
-        "promptCopy": "यह प्रॉम्प्ट आपके कंप्यूटर पर सेव की गई स्किल्स पढ़कर उन्हें Okou में इम्पोर्ट करता है।",
-        "promptLabel": "स्किल्स इम्पोर्ट करने का प्रॉम्प्ट",
-        "promptTitle": "यह प्रॉम्प्ट {{provider}} में चलाएँ",
-        "resultsError": "इम्पोर्ट की गई स्किल्स लोड नहीं हो सकीं।",
-        "showFullPrompt": "पूरा प्रॉम्प्ट दिखाएँ",
-        "startError": "इम्पोर्ट शुरू नहीं हो सका।",
-        "title": "अपनी स्किल्स Okou में इम्पोर्ट करें",
-        "waiting": "स्किल्स इम्पोर्ट होते ही यहाँ दिखने लगेंगी।"
       },
       "slack": {
         "add": "Slack में जोड़ें",
@@ -5807,6 +5414,7 @@
         }
       },
       "subscription": {
+        "checkAgain": "फिर से जाँचें",
         "claudeCode": "Claude Code",
         "codex": "Codex",
         "connect": "{{provider}} जोड़ें",
@@ -6035,14 +5643,14 @@
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "रिमोट डिवाइस लोड नहीं हो सके।",
-    "localAgents": "स्थानीय एजेंट",
+    "localAgents": "एजेंट सत्र",
     "mac": "Mac",
     "memory": "मेमोरी",
     "moreOptions": "{{name}} के लिए और विकल्प",
     "name": "डिवाइस का नाम",
     "new": "नया",
     "newDesktop": "नया डेस्कटॉप",
-    "noAgents": "कोई स्थानीय एजेंट नहीं",
+    "noAgents": "कोई एजेंट सत्र नहीं",
     "noConnections": "कोई कनेक्शन नहीं",
     "noConnectionsHelp": "इस डिवाइस तक पहुँचने के लिए एक कनेक्शन जोड़ें।",
     "noMatches": "कोई मेल खाता डिवाइस नहीं",
@@ -6183,6 +5791,7 @@
         "limitReached": "सीमा पूरी हो गई",
         "lowUsage": "सदस्यता का उपयोग: 20% से कम शेष",
         "modelWeeklyLimit": "{{model}} साप्ताहिक सीमा",
+        "monthlyLimit": "मासिक सीमा",
         "resetTimeUnavailable": "रीसेट का समय उपलब्ध नहीं है",
         "updated": "{{date}} को अपडेट किया गया",
         "usage": "{{provider}} उपयोग",
@@ -6439,6 +6048,7 @@
         "disconnectTitle": "{{account}} को डिस्कनेक्ट करें?",
         "estimatedUsage": "Codex से इस्तेमाल की जानकारी मिलने तक यह एक अनुमान है।",
         "globalReset": "ग्लोबल रीसेट",
+        "grokGroup": "आपका Grok प्लान",
         "grokTitle": "Grok",
         "loadError": "आपके खाते लोड नहीं हो सके।",
         "loadingAccounts": "खाते लोड हो रहे हैं…",
@@ -6451,6 +6061,8 @@
           "fiveHourShort": "5h",
           "left": "{{percent}} बाकी",
           "modelWeekly": "{{model}} की साप्ताहिक सीमा",
+          "month": "महीना",
+          "monthShort": "मा",
           "stale": "फिर से कनेक्ट करना होगा",
           "week": "सप्ताह",
           "weekShort": "स"
@@ -7264,18 +6876,6 @@
         "backToWorkflows": "स्किल्स पर वापस जाएँ"
       }
     },
-    "ideation": {
-      "catalog": {
-        "everyone": {
-          "cases": {
-            "tavily-web-research-pipeline": {
-              "title": "Tavily से वेब रिसर्च की प्रक्रिया"
-            }
-          }
-        }
-      },
-      "description": "बातचीत शुरू करने के लिए किसी भी कार्ड पर क्लिक करें। यह एक ऑन-डिमांड कार्य, एक आवर्ती स्किल, या एक सबएजेंट बन सकता है।"
-    },
     "settings": {
       "export": {
         "description": "{{assistantName}} में अपनी चैट, मेमोरी, निर्देश और पहुँच योग्य स्किल्स निर्देश डाउनलोड करें।",
@@ -7397,10 +6997,6 @@
           "label": "स्किल्स क्रमबद्ध करें"
         },
         "title": "स्किल्स"
-      },
-      "skillImport": {
-        "description": "जिस ऐप में आपकी स्किल्स सेव हैं, वहाँ यह प्रॉम्प्ट चलाएँ। इंपोर्ट की गई स्किल्स डिफ़ॉल्ट रूप से निजी होती हैं।",
-        "viewWorkflows": "स्किल्स देखें"
       },
       "workspace": {
         "copyDescription": "इस वर्कस्पेस में अपनी निजी स्किल बनाएँ। केवल आपके ऑटोमेशन कॉपी किए जाते हैं।",
@@ -7971,7 +7567,6 @@
       },
       "filter": "वर्कफ़्लो फ़िल्टर करें",
       "filters": "फ़िल्टर",
-      "importedSkillCopy": "निजी स्किल के रूप में इंपोर्ट की गई।",
       "noResults": "कोई मेल खाता वर्कफ़्लो नहीं",
       "noWorkflows": "कोई वर्कफ़्लो नहीं",
       "open": "{{title}} खोलें",
@@ -7993,18 +7588,6 @@
       "withAutomations": "ऑटोमेशन के साथ",
       "withoutAutomations": "ऑटोमेशन के बिना",
       "workspaceShared": "वर्कस्पेस में साझा"
-    },
-    "skillImport": {
-      "action": "स्किल्स इम्पोर्ट करें",
-      "description": "यह प्रॉम्प्ट उस ऐप में चलाएँ जिसमें आपने स्किल्स सेव की हैं। हर स्किल एक निजी वर्कफ़्लो बन जाती है।",
-      "emptyAction": "Claude Code या Codex से इम्पोर्ट करें",
-      "providerLabel": "यहाँ से इम्पोर्ट करें",
-      "source": {
-        "claudeCode": "Claude Code से इम्पोर्ट किया गया",
-        "codex": "Codex से इम्पोर्ट किया गया"
-      },
-      "title": "अपनी स्किल्स इम्पोर्ट करें",
-      "viewWorkflows": "वर्कफ़्लो देखें"
     },
     "workspace": {
       "copyDescription": "इस वर्कस्पेस में अपना निजी वर्कफ़्लो बनाएँ। केवल आपके ऑटोमेशन कॉपी किए जाते हैं।",
@@ -8031,20 +7614,25 @@
     },
     "apps": {
       "description": "{{displayName}} ऐप्स का उपयोग करें या अपने पसंदीदा चैनलों से जुड़ें",
-      "desktop": {
-        "description": "कमांड चलाएँ और स्थानीय फ़ाइलों पर काम करें",
-        "macos": "macOS",
-        "title": "कंप्यूटर के लिए {{brandName}}"
-      },
       "ios": {
         "beta": "TestFlight",
         "description": "अपनी चैट हर जगह साथ ले जाएँ",
-        "download": "iOS के लिए पाएँ",
         "instructions": "पहले TestFlight इंस्टॉल करें, फिर बीटा से जुड़ें",
+        "open": "TestFlight खोलें",
         "qrLabel": "TestFlight डाउनलोड QR कोड",
         "qrTitle": "iOS के लिए {{brandName}} पाएँ",
         "scan": "TestFlight से जुड़ने के लिए iPhone से स्कैन करें",
+        "showQr": "QR कोड दिखाएँ",
         "title": "{{brandName}} · iOS"
+      },
+      "linux": {
+        "description": "टर्मिनल से इंस्टॉल करें, सर्वर पर भी",
+        "title": "Linux के लिए {{brandName}}"
+      },
+      "mac": {
+        "copyLink": "Mac डाउनलोड लिंक कॉपी करें",
+        "requirement": "Apple सिलिकॉन, macOS 14 या बाद का वर्शन",
+        "title": "Mac के लिए {{brandName}}"
       },
       "otherChannels": "अन्य चैनल",
       "title": "{{brandName}} ऐप्स"

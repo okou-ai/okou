@@ -364,20 +364,6 @@ class WorkflowModel(
             onCommandsReceived = ::publishCommands,
         )
     private val catalogRead = repository.catalogRead
-    internal val imports =
-        WorkflowImports(
-            operations,
-            active = { authorized() && visible && foreground },
-            report = { error ->
-                if (error.isAccessDeniedFailure()) repository.denyAccess()
-                reportSessionFailure(error)
-            },
-            changed = {
-                // Results can arrive without a member signal, and leaving cancels the catalog read.
-                repository.invalidateCommands()
-                refresh(catalogScope)
-            },
-        )
     private val rulesRead = WorkflowRangeRead()
     private val connectionsRead = WorkflowRangeRead()
     private val details =
@@ -425,10 +411,6 @@ class WorkflowModel(
     private var writeJob: Job? = null
     private val readsAfterWrite = mutableSetOf<WorkflowReadScope>()
 
-    override fun onCleared() {
-        imports.close()
-    }
-
     fun visibilityChanged(open: Boolean, retainCurrentVisit: Boolean = false) {
         if (visible == open) return
         visible = open
@@ -437,7 +419,6 @@ class WorkflowModel(
             if (!retainCurrentVisit) presentCachedRanges()
             refresh()
         } else {
-            imports.close()
             stopReads(keepCatalog = searchingCatalog)
             if (!retainCurrentVisit) {
                 // A direct link closes without selecting another ID. Keep only its metadata.
@@ -516,7 +497,6 @@ class WorkflowModel(
     fun realtimeChanged(
         automationThreads: Set<String> = emptySet(),
         workflowThreads: Set<String> = emptySet(),
-        skillImport: Boolean = false,
         connectorSlugs: Set<String> = emptySet(),
         accountAccessChanged: Boolean = false,
         resync: Boolean = false,
@@ -525,9 +505,7 @@ class WorkflowModel(
             resync || accountAccessChanged || connectorSlugs.any { it in workflowConnectors }
         // Rules carry account-specific fields, including Calendar reconnection warnings.
         val rulesChanged = connectionsChanged || automationThreads.isNotEmpty()
-        // A desktop import can shadow a shared command in any chat, even after dismissal.
-        val memberCatalogChanged = resync || skillImport
-        val catalogChanged = memberCatalogChanged || workflowThreads.isNotEmpty()
+        val catalogChanged = resync || workflowThreads.isNotEmpty()
         if (!rulesChanged && !catalogChanged) return
         if (!authorized()) return
 
@@ -543,7 +521,6 @@ class WorkflowModel(
             connectionsRead.pending?.invalidated = true
         }
         if (catalogChanged) repository.invalidateCommands()
-        if (memberCatalogChanged) imports.invalidateResults()
         if (!foreground) {
             // A kept shared-access retry only reads the role; preserve a full detail refresh.
             if (rulesChanged && detailLoad != null && detailRetryWait === detailLoad) {
@@ -564,7 +541,7 @@ class WorkflowModel(
                 },
             )
         }
-        if (catalogChanged) repository.refreshSuggestions(workflowThreads, memberCatalogChanged)
+        if (catalogChanged) repository.refreshSuggestions(workflowThreads, resync)
 
         val threadId = chat.value.threadId ?: return
         if (resync || threadId in affectedChats || connectionsChanged && chatRead.running) {
@@ -1136,7 +1113,6 @@ class WorkflowModel(
     }
 
     private fun clearAccess() {
-        imports.close()
         cancelWriteUnlessCaller()
         chat.value.threadId?.let(::forgetChatAutomations)
         ruleStore.clear()
@@ -1990,7 +1966,6 @@ class WorkflowModel(
 
     private fun reportSessionFailure(error: Exception, callerJob: Job? = null) {
         if (error.isUnauthenticatedFailure()) {
-            imports.close()
             repository.clear()
             if (catalogRead.job !== callerJob) catalogRead.invalidate()
             else {

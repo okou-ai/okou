@@ -1,12 +1,19 @@
 import {
   getFrameworkForType,
   type ModelProviderListResponse,
+  type PersonalSubscriptionProviderType,
+  isPersonalSubscriptionProviderType,
   type ModelProviderResponse,
+  type PublishedModelProviderResponse,
+  publishedModelProviderTypeSchema,
 } from "@okouai/api-contracts/contracts/model-providers";
 import {
   getAllowedSecretNamesForType,
+  isRuntimeModelProviderType,
+  type RuntimeModelProviderType,
   getSecretNamesForAuthMethod,
 } from "../../lib/model-provider-config";
+import { PERSONAL_SUBSCRIPTION_PROVIDER_TYPES } from "@okouai/api-contracts/contracts/model-provider-types";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { modelProviderAuthSessions } from "@okouai/db/schema/model-provider-auth-session";
@@ -40,7 +47,7 @@ import { nowDate } from "../../lib/time";
 import { alias, QueryBuilder, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { db$, writeDb$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely$ } from "../external/realtime";
-import { settle } from "../utils";
+import { settle, throwIfAbort } from "../utils";
 import {
   summaryUsageColumns,
   visibleUsage,
@@ -70,35 +77,50 @@ const MAX_PERSONAL_PROVIDER_ACCOUNTS = 10;
 const CODEX_TYPE = "codex-oauth-token";
 const CLAUDE_CODE_TYPE = "claude-code-oauth-token";
 const ANTIGRAVITY_TYPE = "antigravity";
-const GROK_TYPE = "grok";
-// Grok can hold a private identity before it has a runnable model route.
-export type StoredAccountType =
-  PersonalSubscriptionProviderType | typeof GROK_TYPE;
 const CODEX_ACCOUNT_ID_SECRET = "CHATGPT_ACCOUNT_ID";
 const ACCOUNT_CONFLICT_MESSAGE =
   "The subscription account changed concurrently. Refresh and try again.";
 
-export type PersonalSubscriptionProviderType =
-  typeof CODEX_TYPE | typeof CLAUDE_CODE_TYPE | typeof ANTIGRAVITY_TYPE;
+type RuntimeSubscriptionProviderType = Extract<
+  PersonalSubscriptionProviderType,
+  RuntimeModelProviderType
+>;
 
-/** Connected member subscription accounts read together for one queued model route. */
-export interface MemberModelAccountSnapshot {
-  readonly orgId: string;
-  readonly userId: string;
-  readonly accounts: readonly Pick<
-    typeof modelProviderAccounts.$inferSelect,
-    "id" | "modelProviderId" | "orgId" | "userId" | "type" | "isActive"
-  >[];
+export function isRuntimeSubscriptionProviderType(
+  type: string | null,
+): type is RuntimeSubscriptionProviderType {
+  return (
+    isPersonalSubscriptionProviderType(type) && isRuntimeModelProviderType(type)
+  );
 }
 
-export function isPersonalSubscriptionProviderType(
+type PublishedSubscriptionProviderType = Extract<
+  PersonalSubscriptionProviderType,
+  PublishedModelProviderResponse["type"]
+>;
+
+// Session-based account management is available before a provider has a
+// runtime. Installed clients and delegated credentials retain the published set.
+const accountTypes = {
+  session: PERSONAL_SUBSCRIPTION_PROVIDER_TYPES,
+  published: PERSONAL_SUBSCRIPTION_PROVIDER_TYPES.filter((type) => {
+    return publishedModelProviderTypeSchema.safeParse(type).success;
+  }),
+} as const;
+type AccountAccess = keyof typeof accountTypes;
+
+export function isPublishedSubscriptionProviderType(
   type: string,
-): type is PersonalSubscriptionProviderType {
-  return (
-    type === CODEX_TYPE ||
-    type === CLAUDE_CODE_TYPE ||
-    type === ANTIGRAVITY_TYPE
-  );
+): type is PublishedSubscriptionProviderType {
+  return accountTypes.published.some((candidate) => {
+    return candidate === type;
+  });
+}
+
+export function isPublishedAccount(
+  account: ModelProviderResponse,
+): account is PublishedModelProviderResponse {
+  return isPublishedSubscriptionProviderType(account.type);
 }
 
 export type PersonalProviderAccountMutation =
@@ -146,7 +168,10 @@ function normalizedEmail(value: string | null | undefined): string | null {
 }
 
 export function accountResponse(account: AccountRow): ModelProviderResponse {
-  const type = account.type as PersonalSubscriptionProviderType;
+  const { type } = account;
+  if (!isPersonalSubscriptionProviderType(type)) {
+    throw new Error("Invalid personal subscription provider");
+  }
   return {
     id: account.id,
     modelProviderId: account.modelProviderId,
@@ -155,6 +180,13 @@ export function accountResponse(account: AccountRow): ModelProviderResponse {
     type,
     framework: getFrameworkForType(type),
     accountEmail: account.hideAccountIdentity ? null : account.accountEmail,
+    // xAI supplies a verified subject even when it has no verified email.
+    ...(type === "grok" &&
+    !account.hideAccountIdentity &&
+    !account.accountEmail &&
+    account.externalAccountId
+      ? { accountLabel: account.externalAccountId }
+      : {}),
     workspaceName: account.hideAccountIdentity ? null : account.workspaceName,
     planType: account.planType,
     subscriptionResetSupported: type === CODEX_TYPE,
@@ -168,14 +200,18 @@ export function accountResponse(account: AccountRow): ModelProviderResponse {
 function accountSummary(
   account: AccountRow,
   shared: SummaryUsageFields,
-): ModelProviderResponse {
+): PublishedModelProviderResponse {
   const claude = account.type === CLAUDE_CODE_TYPE;
+  const summary = accountResponse({
+    ...account,
+    planType: shared.sharedPlanType ?? account.planType,
+    workspaceName: shared.sharedWorkspaceName ?? account.workspaceName,
+  });
+  if (!isPublishedAccount(summary)) {
+    throw new Error("Unpublished subscription in an installed client response");
+  }
   return {
-    ...accountResponse({
-      ...account,
-      planType: shared.sharedPlanType ?? account.planType,
-      workspaceName: shared.sharedWorkspaceName ?? account.workspaceName,
-    }),
+    ...summary,
     subscriptionResetPeriod: claude ? null : shared.subscriptionResetPeriod,
     subscriptionNextResetAt: claude
       ? null
@@ -184,7 +220,7 @@ function accountSummary(
 }
 
 async function encryptAccountSecrets(
-  type: StoredAccountType,
+  type: PersonalSubscriptionProviderType,
   values: Readonly<Record<string, string>>,
   featureSwitchContext: FeatureSwitchContext,
   signal: AbortSignal,
@@ -241,7 +277,7 @@ export function personalModelProviderAccounts(
       .where(
         and(
           connectedPersonalAccounts(get(scope$)),
-          ne(modelProviderAccounts.type, GROK_TYPE),
+          inArray(modelProviderAccounts.type, accountTypes.published),
         ),
       )
       .orderBy(...personalModelProviderAccountOrder());
@@ -254,7 +290,7 @@ export function personalModelProviderAccounts(
 }
 
 function accountMetadataValues(args: {
-  readonly type: StoredAccountType;
+  readonly type: PersonalSubscriptionProviderType;
   readonly metadata: PersonalProviderAccountMetadata | undefined;
   readonly secretValues: Readonly<Record<string, string>>;
 }) {
@@ -296,7 +332,7 @@ function sameClaudeIdentity(
 
 function identityMatches(
   account: AccountRow,
-  type: StoredAccountType,
+  type: PersonalSubscriptionProviderType,
   metadata: ReturnType<typeof accountMetadataValues>,
 ): boolean {
   if (type === CODEX_TYPE) {
@@ -320,30 +356,15 @@ function identityMatches(
 function selectMutationTarget(args: {
   readonly accounts: readonly AccountRow[];
   readonly mode: PersonalProviderAccountMutation;
-  readonly type: StoredAccountType;
+  readonly type: PersonalSubscriptionProviderType;
   readonly metadata: ReturnType<typeof accountMetadataValues>;
-}):
-  | AccountRow
-  | null
-  | ReturnType<typeof notFound>
-  | ReturnType<typeof badRequestMessage> {
+}): AccountRow | null | ReturnType<typeof notFound> {
   if (args.mode.kind === "reconnect") {
     const accountId = args.mode.accountId;
     const target = args.accounts.find((account) => {
       return account.id === accountId;
     });
-    if (!target) {
-      return notFound("Resource not found");
-    }
-    if (
-      args.type === GROK_TYPE &&
-      target.externalAccountId !== args.metadata.externalAccountId
-    ) {
-      return badRequestMessage(
-        "Sign in with the same Grok account to reconnect",
-      );
-    }
-    return target;
+    return target ?? notFound("Resource not found");
   }
   if (args.mode.kind === "replace-active") {
     return (
@@ -361,7 +382,7 @@ function selectMutationTarget(args: {
 
 function planAccountMutation(args: {
   readonly accounts: readonly AccountRow[];
-  readonly type: StoredAccountType;
+  readonly type: PersonalSubscriptionProviderType;
   readonly authMethod: string | null;
   readonly mode: PersonalProviderAccountMutation;
   readonly metadata: ReturnType<typeof accountMetadataValues>;
@@ -409,7 +430,7 @@ type UpsertPersonalAccountArgs = {
   readonly authSession?: DeviceAuthSessionPublication;
   readonly orgId: string;
   readonly userId: string;
-  readonly type: StoredAccountType;
+  readonly type: PersonalSubscriptionProviderType;
   readonly authMethod: string | null;
   readonly secretValues: Readonly<Record<string, string>>;
   readonly metadata?: PersonalProviderAccountMetadata;
@@ -448,7 +469,7 @@ async function resolveConnectionIdentityMetadata(
 interface PreparedPersonalAccountPublication {
   readonly orgId: string;
   readonly userId: string;
-  readonly type: StoredAccountType;
+  readonly type: PersonalSubscriptionProviderType;
   readonly providerId: string | null;
   readonly plan: ReturnType<typeof planAccountMutation>;
   readonly identities: readonly {
@@ -943,12 +964,9 @@ export const storePersonalAccount$ = command(
     args: UpsertPersonalAccountArgs,
     signal: AbortSignal,
   ): Promise<UpsertPersonalAccountResult> => {
-    const allowedNames =
-      args.type === GROK_TYPE
-        ? ["GROK_ACCESS_TOKEN", "GROK_REFRESH_TOKEN"]
-        : args.authMethod
-          ? (getSecretNamesForAuthMethod(args.type, args.authMethod) ?? [])
-          : getAllowedSecretNamesForType(args.type);
+    const allowedNames: readonly string[] = args.authMethod
+      ? (getSecretNamesForAuthMethod(args.type, args.authMethod) ?? [])
+      : getAllowedSecretNamesForType(args.type);
     if (
       Object.keys(args.secretValues).some((name) => {
         return !allowedNames.includes(name);
@@ -1017,7 +1035,7 @@ export const upsertPersonalModelProviderAccount$ = command(
   async (
     { set },
     args: UpsertPersonalAccountArgs & {
-      readonly type: PersonalSubscriptionProviderType;
+      readonly type: PublishedSubscriptionProviderType;
     },
     signal: AbortSignal,
   ) => {
@@ -1100,19 +1118,13 @@ export const activateAccountRow$ = command(
   async (
     { set },
     args: AccountSelection,
-    targetType: "subscription" | "grok",
+    access: AccountAccess,
     signal: AbortSignal,
   ) => {
     const db = set(writeDb$);
     const eligibleAccount = and(
       connectedPersonalAccounts(args, args.id),
-      targetType === "grok"
-        ? eq(modelProviderAccounts.type, GROK_TYPE)
-        : inArray(modelProviderAccounts.type, [
-            CODEX_TYPE,
-            CLAUDE_CODE_TYPE,
-            ANTIGRAVITY_TYPE,
-          ]),
+      inArray(modelProviderAccounts.type, accountTypes[access]),
     );
     const target = db.$with("activation_target").as(
       db
@@ -1187,7 +1199,11 @@ export const activateAccountRow$ = command(
     }
     const row = rows[0];
     if (!row) {
-      return notFound("Resource not found");
+      // A selection from a stale account list conflicts with the current set.
+      // Installed clients still expect 404 for an unknown account.
+      return access === "published"
+        ? notFound("Resource not found")
+        : conflict(ACCOUNT_CONFLICT_MESSAGE);
     }
     const { account, ...shared } = row;
     if (!account) {
@@ -1201,7 +1217,7 @@ export const activateAccountRow$ = command(
 
 export const activatePersonalModelProviderAccount$ = command(
   async ({ set }, args: AccountSelection, signal: AbortSignal) => {
-    const result = await set(activateAccountRow$, args, "subscription", signal);
+    const result = await set(activateAccountRow$, args, "published", signal);
     return "status" in result
       ? result
       : accountSummary(result.account, result.shared);
@@ -1209,10 +1225,14 @@ export const activatePersonalModelProviderAccount$ = command(
 );
 
 type PersonalAccountDisconnectSelection =
-  | { readonly kind: "account" | "grok"; readonly id: string }
+  | {
+      readonly kind: "account";
+      readonly id: string;
+      readonly access: AccountAccess;
+    }
   | {
       readonly kind: "provider";
-      readonly type: PersonalSubscriptionProviderType;
+      readonly type: PublishedSubscriptionProviderType;
     };
 
 interface PersonalAccountDisconnection {
@@ -1424,20 +1444,21 @@ export const disconnectPersonalModelProviderAccounts$ = command(
           eq(modelProviderAccounts.orgId, args.orgId),
           eq(modelProviderAccounts.userId, args.userId),
           isNull(modelProviderAccounts.disconnectedAt),
-          args.selection.kind !== "provider"
-            ? eq(modelProviderAccounts.id, args.selection.id)
+          args.selection.kind === "account"
+            ? and(
+                eq(modelProviderAccounts.id, args.selection.id),
+                inArray(
+                  modelProviderAccounts.type,
+                  accountTypes[args.selection.access],
+                ),
+              )
             : eq(modelProviderAccounts.type, args.selection.type),
         ),
       )
       .orderBy(asc(modelProviderAccounts.id));
     signal.throwIfAborted();
     const first = accounts[0];
-    if (
-      !first ||
-      !(args.selection.kind === "grok"
-        ? first.type === GROK_TYPE
-        : isPersonalSubscriptionProviderType(first.type))
-    ) {
+    if (!first) {
       return notFound("Resource not found");
     }
     const providerId = first.modelProviderId;
@@ -1550,55 +1571,23 @@ export function disconnectedPersonalAccountCleanupSql(
   ];
 }
 
-export interface PersonalSubscriptionCredentialScope {
+export interface PersonalSubscriptionAccountScope {
   readonly orgId: string;
   readonly userId: string;
+  readonly accountId: string;
   readonly type: PersonalSubscriptionProviderType;
-  readonly featureSwitchContext: FeatureSwitchContext;
-  readonly sourceId?: string;
   readonly runId?: string;
 }
 
-function personalSubscriptionCiphertextsReadPlan(where: SQL | undefined) {
-  return {
-    columns: {
-      account: modelProviderAccounts,
-      secret: {
-        name: modelProviderAccountSecrets.name,
-        encryptedValue: modelProviderAccountSecrets.encryptedValue,
-      },
-    },
-    from: modelProviderAccounts,
-    join: {
-      table: modelProviderAccountSecrets,
-      on: eq(
-        modelProviderAccountSecrets.modelProviderAccountId,
-        modelProviderAccounts.id,
-      ),
-    },
-    where,
-  };
-}
-
-/** One non-locking statement for the exact account and its whole ciphertext
- * bundle. Callers execute it and decrypt afterwards, outside a transaction. */
-export function personalSubscriptionAccountCiphertextsReadPlan(
-  args: Pick<
-    PersonalSubscriptionCredentialScope,
-    "orgId" | "userId" | "runId"
-  > & {
-    readonly type: StoredAccountType;
-    readonly sourceId: string;
-  },
+export function personalSubscriptionAccountCondition(
+  scope: PersonalSubscriptionAccountScope,
 ) {
-  return personalSubscriptionCiphertextsReadPlan(
-    and(
-      eq(modelProviderAccounts.id, args.sourceId),
-      personalSubscriptionAccountAccessCondition(args.runId),
-      eq(modelProviderAccounts.orgId, args.orgId),
-      eq(modelProviderAccounts.userId, args.userId),
-      eq(modelProviderAccounts.type, args.type),
-    ),
+  return and(
+    eq(modelProviderAccounts.id, scope.accountId),
+    eq(modelProviderAccounts.orgId, scope.orgId),
+    eq(modelProviderAccounts.userId, scope.userId),
+    eq(modelProviderAccounts.type, scope.type),
+    personalSubscriptionAccountAccessCondition(scope.runId),
   );
 }
 
@@ -1610,65 +1599,123 @@ export interface PersonalSubscriptionAccountCiphertexts {
   }[];
 }
 
-export function personalSubscriptionAccountCiphertextsFromRows(
-  rows: readonly {
-    readonly account: AccountRow;
-    readonly secret: {
-      readonly name: string;
-      readonly encryptedValue: string;
-    } | null;
-  }[],
-): PersonalSubscriptionAccountCiphertexts | null {
-  const account = rows[0]?.account;
-  return account
-    ? {
-        account,
-        secrets: rows.flatMap((row) => {
-          return row.secret ? [row.secret] : [];
-        }),
-      }
-    : null;
-}
+/** Read the exact binding and its ciphertexts together before any KMS call. */
+export const readPersonalSubscriptionAccountCiphertexts$ = command(
+  async (
+    { get },
+    scope: PersonalSubscriptionAccountScope,
+    signal: AbortSignal,
+  ): Promise<PersonalSubscriptionAccountCiphertexts | null> => {
+    signal.throwIfAborted();
+    const rows = await get(db$)
+      .select({
+        account: modelProviderAccounts,
+        secret: {
+          name: modelProviderAccountSecrets.name,
+          encryptedValue: modelProviderAccountSecrets.encryptedValue,
+        },
+      })
+      .from(modelProviderAccounts)
+      .leftJoin(
+        modelProviderAccountSecrets,
+        eq(
+          modelProviderAccountSecrets.modelProviderAccountId,
+          modelProviderAccounts.id,
+        ),
+      )
+      .where(personalSubscriptionAccountCondition(scope));
+    signal.throwIfAborted();
+    const account = rows[0]?.account;
+    if (!account) {
+      return null;
+    }
+    return {
+      account,
+      secrets: rows.flatMap((row) => {
+        return row.secret ? [row.secret] : [];
+      }),
+    };
+  },
+);
 
 export class SubscriptionCredentialDecryptionError extends Error {
   constructor(
-    readonly providerType: StoredAccountType,
+    readonly providerType: PersonalSubscriptionProviderType,
     cause: unknown,
   ) {
     super("Failed to decrypt personal subscription credentials", { cause });
   }
 }
 
-export async function personalSubscriptionCredentialValues(
-  rows: readonly { readonly name: string; readonly encryptedValue: string }[],
-  featureSwitchContext: FeatureSwitchContext,
+export async function decryptStoredSubscriptionCredentials(
+  args: {
+    readonly type: typeof CODEX_TYPE | typeof CLAUDE_CODE_TYPE;
+    readonly secrets: PersonalSubscriptionAccountCiphertexts["secrets"];
+    readonly featureSwitchContext: FeatureSwitchContext;
+    readonly refreshedAccessToken?: string | undefined;
+  },
+  signal: AbortSignal,
 ): Promise<ReadonlyMap<string, string>> {
+  // Secret names are unique per account. Join both decrypts even on failure.
+  const credentials = args.secrets.filter(({ name }) => {
+    return args.type === CODEX_TYPE
+      ? name === CODEX_ACCOUNT_ID_SECRET ||
+          (name === "CHATGPT_ACCESS_TOKEN" &&
+            args.refreshedAccessToken === undefined)
+      : name === "CLAUDE_CODE_OAUTH_TOKEN";
+  });
+  const decrypted = await Promise.allSettled(
+    credentials.map(async (row) => {
+      return [
+        row.name,
+        await decryptStoredSecretValue(
+          row.encryptedValue,
+          args.featureSwitchContext,
+        ),
+      ] as const;
+    }),
+  );
+  signal.throwIfAborted();
   const values = new Map<string, string>();
-  // Wait for every started decrypt, including on failure. Small batches bound
-  // KMS fan-out per bundle without a cross-request queue or plaintext cache.
-  for (let offset = 0; offset < rows.length; offset += 2) {
-    const batch = await Promise.allSettled(
-      rows.slice(offset, offset + 2).map(async (row) => {
-        return [
-          row.name,
-          await decryptStoredSecretValue(
-            row.encryptedValue,
-            featureSwitchContext,
-          ),
-        ] as const;
-      }),
-    );
-    for (const result of batch) {
-      if (result.status === "rejected") {
-        throw result.reason;
-      }
-      values.set(...result.value);
+  for (const result of decrypted) {
+    if (result.status === "rejected") {
+      throwIfAbort(result.reason);
+      throw new SubscriptionCredentialDecryptionError(args.type, result.reason);
     }
+    values.set(...result.value);
+  }
+  if (args.type === CODEX_TYPE && args.refreshedAccessToken !== undefined) {
+    values.set("CHATGPT_ACCESS_TOKEN", args.refreshedAccessToken);
   }
   return values;
 }
 
-export type PersonalSubscriptionCredentialBundle = {
-  account: AccountRow;
-  values: Awaited<ReturnType<typeof personalSubscriptionCredentialValues>>;
-} | null;
+/** Read the stored access credentials together, without performing a refresh. */
+export const readStoredSubscriptionCredentials$ = command(
+  async (
+    { set },
+    args: PersonalSubscriptionAccountScope & {
+      readonly type: typeof CODEX_TYPE | typeof CLAUDE_CODE_TYPE;
+      readonly featureSwitchContext: FeatureSwitchContext;
+    },
+    signal: AbortSignal,
+  ) => {
+    const bundle = await set(
+      readPersonalSubscriptionAccountCiphertexts$,
+      args,
+      signal,
+    );
+    if (!bundle) {
+      return null;
+    }
+    const values = await decryptStoredSubscriptionCredentials(
+      {
+        type: args.type,
+        secrets: bundle.secrets,
+        featureSwitchContext: args.featureSwitchContext,
+      },
+      signal,
+    );
+    return { account: bundle.account, values };
+  },
+);

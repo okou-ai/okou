@@ -301,7 +301,6 @@ export const clientDescriptorManifest = [
     contracts: [
       "customConnectorByIdContract",
       "customConnectorOAuth2Contract",
-      "customConnectorProposalContract",
       "customConnectorValuesContract",
       "customConnectorsContract",
     ],
@@ -631,10 +630,6 @@ export const clientDescriptorManifest = [
     contracts: ["proactiveSuggestionsContract"],
   },
   {
-    module: "project-chat",
-    contracts: ["projectChatContract"],
-  },
-  {
     module: "projects",
     contracts: ["projectsContract"],
   },
@@ -718,10 +713,6 @@ export const clientDescriptorManifest = [
     contracts: ["sharedThreadsContract"],
   },
   {
-    module: "skill-import",
-    contracts: ["skillImportSessionsContract", "skillImportSkillsContract"],
-  },
-  {
     module: "slack-channels",
     contracts: ["slackChannelsContract"],
   },
@@ -748,6 +739,10 @@ export const clientDescriptorManifest = [
   {
     module: "slack-oauth",
     contracts: ["slackOauthContract"],
+  },
+  {
+    module: "sync-frontier",
+    contracts: ["syncFrontierContract"],
   },
   {
     module: "teams-bot",

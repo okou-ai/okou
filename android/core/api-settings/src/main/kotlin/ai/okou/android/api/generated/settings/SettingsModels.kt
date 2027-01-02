@@ -258,6 +258,7 @@ enum class UserModelsModelsItemProvider {
     @SerialName("claude") CLAUDE,
     @SerialName("codex") CODEX,
     @SerialName("antigravity") ANTIGRAVITY,
+    @SerialName("grok") GROK,
 }
 
 @Serializable
@@ -622,6 +623,14 @@ data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly(
 )
 
 @Serializable
+data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageMonthly(
+    val `usedPercent`: Double?,
+    val `remainingPercent`: Double?,
+    val `resetAt`: String?,
+    val `windowSeconds`: Double?,
+)
+
+@Serializable
 data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageModelWindowsItem(
     val `usedPercent`: Double?,
     val `remainingPercent`: Double?,
@@ -635,6 +644,7 @@ data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageModelWindowsIt
 data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsage(
     val `fiveHour`: RecoverySubscriptionsSubscriptionsItemSubscriptionUsageFiveHour?,
     val `weekly`: RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly?,
+    val `monthly`: RecoverySubscriptionsSubscriptionsItemSubscriptionUsageMonthly? = null,
     val `modelWindows`:
         List<RecoverySubscriptionsSubscriptionsItemSubscriptionUsageModelWindowsItem>? =
         null,
@@ -657,6 +667,14 @@ data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetWee
 )
 
 @Serializable
+data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetMonthly(
+    val `usedPercent`: Double?,
+    val `remainingPercent`: Double?,
+    val `resetAt`: String?,
+    val `windowSeconds`: Double?,
+)
+
+@Serializable
 data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetModelWindowsItem(
     val `usedPercent`: Double?,
     val `remainingPercent`: Double?,
@@ -670,6 +688,8 @@ data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetMod
 data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeReset(
     val `fiveHour`: RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetFiveHour?,
     val `weekly`: RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetWeekly?,
+    val `monthly`: RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetMonthly? =
+        null,
     val `modelWindows`:
         List<RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetModelWindowsItem>? =
         null,
@@ -713,16 +733,8 @@ data class RecoverySubscriptionsSubscriptionsItem(
 )
 
 @Serializable
-data class RecoverySubscriptionsGrokAccountsItem(
-    val `id`: String,
-    val `label`: String,
-    val `isActive`: Boolean,
-)
-
-@Serializable
 data class RecoverySubscriptions(
     val `subscriptions`: List<RecoverySubscriptionsSubscriptionsItem>,
-    val `grokAccounts`: List<RecoverySubscriptionsGrokAccountsItem>? = null,
 )
 
 @Serializable

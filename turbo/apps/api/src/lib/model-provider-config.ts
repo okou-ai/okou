@@ -1,25 +1,48 @@
 import {
   MODEL_PROVIDER_TYPE_IDS,
   isBuiltInModelProviderType,
+  publishedModelProviderTypeSchema,
   type ModelProviderType,
 } from "@okouai/api-contracts/contracts/model-provider-types";
 import {
   MODEL_PROVIDER_LABELS,
   type ModelProviderCodexRuntimeConfig,
 } from "@okouai/api-contracts/contracts/model-providers";
+import {
+  isSupportedFramework,
+  type SupportedFramework,
+} from "@okouai/core/frameworks";
+
+export type RuntimeModelProviderType = {
+  [
+    T in ModelProviderType
+  ]: (typeof MODEL_PROVIDER_TYPES)[T]["framework"] extends SupportedFramework
+    ? T
+    : never;
+}[ModelProviderType];
+
+export function isRuntimeModelProviderType(
+  type: ModelProviderType,
+): type is RuntimeModelProviderType {
+  return isSupportedFramework(MODEL_PROVIDER_TYPES[type].framework);
+}
+
+// The legacy model catalog and run-model list use the same provider IDs.
+// Installing a new CLI does not extend an installed client's closed enum.
+export function isLegacyModelProviderAvailable(
+  type: ModelProviderType,
+): boolean {
+  return (
+    isRuntimeModelProviderType(type) &&
+    publishedModelProviderTypeSchema.safeParse(type).success
+  );
+}
 
 /**
  * Secret field configuration for multi-secret providers
  */
 interface SecretFieldConfig {
   required: boolean;
-  /**
-   * When true, this secret is persisted server-side and MUST NOT flow to the
-   * runner/sandbox. Used for OAuth refresh tokens and ID tokens that the
-   * server holds for refresh + plan-type validation but the sandbox must
-   * never see (per #7365). Honored by `resolveMultiAuthProviderSecrets`.
-   */
-  serverOnly?: boolean;
 }
 
 /**
@@ -48,6 +71,24 @@ const MODEL_PROVIDER_CODEX_RUNTIME_CAPABILITIES = {
 // (`run_model_catalog.replaced_by`).
 export const RETIRED_RUN_MODEL_MESSAGE =
   "This model has been retired. Select another available model.";
+
+// Admission conflicts share the same wire code as unrelated workflow errors.
+// Keep the messages used for channel recovery together with their producers.
+export const SUBSCRIPTION_ACCOUNT_UNAVAILABLE_MESSAGE =
+  "The selected subscription account is unavailable. Reconnect it before starting another run.";
+
+export function unsupportedRunnerMessage(type: ModelProviderType) {
+  return `${MODEL_PROVIDER_LABELS[type]} execution is not available on this Runner.`;
+}
+
+export function isModelAdmissionConflictMessage(message: string) {
+  return (
+    message === SUBSCRIPTION_ACCOUNT_UNAVAILABLE_MESSAGE ||
+    MODEL_PROVIDER_TYPE_IDS.some((type) => {
+      return message === unsupportedRunnerMessage(type);
+    })
+  );
+}
 
 /**
  * Plan policy of one catalog model (`run_model_catalog`) for organizations
@@ -124,38 +165,15 @@ export const MODEL_PROVIDER_TYPES = {
     framework: "codex" as const,
     label: MODEL_PROVIDER_LABELS["codex-oauth-token"],
     authMethods: {
-      // Paste-based auth: client posts CODEX_AUTH_JSON, server parses it via
-      // codex-auth-json-parser.ts and persists the four derived CHATGPT_*
-      // fields. The raw blob is NEVER stored. The wire-shape secret
-      // (CODEX_AUTH_JSON) is declared optional+serverOnly so the contract
-      // accepts it on POST without persisting; the four CHATGPT_* fields are
-      // the canonical stored secrets and the firewall layer reads from those.
+      // CODEX_AUTH_JSON is accepted on input. Dispatch checks the four
+      // stored references and only exposes the model's declared placeholders.
       auth_json: {
         secrets: {
-          CODEX_AUTH_JSON: {
-            required: false,
-            serverOnly: true,
-          },
-          // CHATGPT_ACCESS_TOKEN and CHATGPT_ACCOUNT_ID reach the sandbox env
-          // as placeholder values (substituted by the firewall token-replacement
-          // layer at egress) — keeping them non-serverOnly preserves the
-          // placeholder injection path. CHATGPT_REFRESH_TOKEN and
-          // CHATGPT_ID_TOKEN stay serverOnly per the #7365 invariant. The
-          // server-side parser populates all four from CODEX_AUTH_JSON.
-          CHATGPT_ACCESS_TOKEN: {
-            required: true,
-          },
-          CHATGPT_REFRESH_TOKEN: {
-            required: true,
-            serverOnly: true,
-          },
-          CHATGPT_ACCOUNT_ID: {
-            required: true,
-          },
-          CHATGPT_ID_TOKEN: {
-            required: true,
-            serverOnly: true,
-          },
+          CODEX_AUTH_JSON: { required: false },
+          CHATGPT_ACCESS_TOKEN: { required: true },
+          CHATGPT_REFRESH_TOKEN: { required: true },
+          CHATGPT_ACCOUNT_ID: { required: true },
+          CHATGPT_ID_TOKEN: { required: true },
         },
       },
     } satisfies Record<string, AuthMethodConfig>,
@@ -167,9 +185,16 @@ export const MODEL_PROVIDER_TYPES = {
   },
   // Member credentials used to authorize Antigravity requests at egress.
   antigravity: {
+    framework: "antigravity",
     secretName: "ANTIGRAVITY_REFRESH_TOKEN",
     optionalSecretNames: ["ANTIGRAVITY_ACCESS_TOKEN"] as const,
     label: MODEL_PROVIDER_LABELS.antigravity,
+  },
+  grok: {
+    framework: "grok",
+    secretName: "GROK_REFRESH_TOKEN",
+    optionalSecretNames: ["GROK_ACCESS_TOKEN"] as const,
+    label: MODEL_PROVIDER_LABELS.grok,
   },
   "built-in": BUILT_IN_MODEL_PROVIDER_CONFIG,
 } as const satisfies Record<ModelProviderType, unknown>;

@@ -40,10 +40,11 @@ export function useSourcesFirstFlow(
   const searchParams = useGet(searchParams$);
   const captureBack = useSet(captureSourceOnboardingBack$);
   const captureSkipped = useSet(captureSourceOnboardingSkipped$);
-  const { developer } = useGet(sourcesFirstFlow$);
+  const { developer, roleFirst } = useGet(sourcesFirstFlow$);
   const steps = useGet(sourcesFirstSteps$);
   const index = steps.indexOf(step);
   const previous = steps[index - 1];
+  const before = roleFirst ? 1 : 0;
 
   const goTo = (target: SourcesFirstStep): void => {
     // Keep the prefilled task through the final step.
@@ -75,8 +76,8 @@ export function useSourcesFirstFlow(
 
   return {
     draft,
-    currentStep: index + 1,
-    totalSteps: steps.length,
+    currentStep: index + 1 + before,
+    totalSteps: steps.length + before,
     developer,
     goBack: previous
       ? () => {

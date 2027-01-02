@@ -1,14 +1,11 @@
-import { Hand, UserRound } from "lucide-react";
-import { Button } from "@okouai/ui";
+import { Hand, MousePointer2 } from "lucide-react";
+import { ToggleButton, TooltipHint, cn } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 
 import type { BrowserPresenceSignals } from "../../signals/chat-page/browser-presence.ts";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-
-const PILL_CLASS_NAME =
-  "pointer-events-auto absolute bottom-4 left-1/2 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2 rounded-full border border-surface-border bg-card py-1 pr-1 pl-3.5 text-[13px] leading-5 text-foreground shadow-surface";
 
 export function BrowserPresence({
   presence,
@@ -21,44 +18,63 @@ export function BrowserPresence({
   const setControl = useSet(presence.setControl$);
   const rootSignal = useGet(rootSignal$);
 
+  const label = memberInControl
+    ? t(($) => {
+        return $.browserSession.presence.handBack;
+      })
+    : t(($) => {
+        return $.browserSession.presence.takeOver;
+      });
+  const status = t(($) => {
+    return $.browserSession.presence.memberInControl;
+  });
+
+  const button = (
+    <ToggleButton
+      selected={memberInControl}
+      className={cn(
+        "h-8 shrink-0 justify-center gap-1.5 px-2 py-0 text-xs @lg/browser-header:px-2.5 @lg/browser-header:text-[13px]",
+        memberInControl ? "hover:bg-primary/20" : "text-foreground",
+      )}
+      onClick={() => {
+        detach(
+          setControl(!memberInControl, rootSignal),
+          Reason.DomCallback,
+          "change cloud browser control",
+        );
+      }}
+    >
+      {memberInControl ? (
+        <MousePointer2
+          size={15}
+          aria-hidden
+          className="hidden @lg/browser-header:block"
+        />
+      ) : (
+        <Hand
+          size={15}
+          aria-hidden
+          className="hidden @lg/browser-header:block"
+        />
+      )}
+      <span>{label}</span>
+    </ToggleButton>
+  );
+
   return (
-    <div className={PILL_CLASS_NAME}>
-      {memberInControl && (
+    <>
+      {memberInControl ? (
         <>
-          <UserRound
-            aria-hidden
-            className="shrink-0 text-muted-foreground"
-            size={14}
-          />
-          <span role="status" className="truncate">
-            {t(($) => {
-              return $.browserSession.presence.memberInControl;
-            })}
+          <TooltipHint role="tooltip" side="bottom" render={button}>
+            {status}
+          </TooltipHint>
+          <span role="status" className="sr-only">
+            {status}
           </span>
         </>
+      ) : (
+        button
       )}
-      <Button
-        type="button"
-        variant={memberInControl ? "default" : "outline"}
-        size="xs"
-        className="shrink-0 rounded-full text-[13px]"
-        onClick={() => {
-          detach(
-            setControl(!memberInControl, rootSignal),
-            Reason.DomCallback,
-            "change cloud browser control",
-          );
-        }}
-      >
-        {!memberInControl && <Hand />}
-        {memberInControl
-          ? t(($) => {
-              return $.browserSession.presence.handBack;
-            })
-          : t(($) => {
-              return $.browserSession.presence.takeOver;
-            })}
-      </Button>
-    </div>
+    </>
   );
 }

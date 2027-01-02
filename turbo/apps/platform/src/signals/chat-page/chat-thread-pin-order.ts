@@ -88,8 +88,7 @@ export const stepPinnedThread$ = command(
     direction: -1 | 1,
     signal: AbortSignal,
   ) => {
-    const list = await get(currentChatThreadList$);
-    signal.throwIfAborted();
+    const list = get(currentChatThreadList$);
     // A pin steps over the pins listed with it: the other chats of its
     // Project, or else the chats outside Projects.
     const projectThreads = await get(list.projectThreads$);

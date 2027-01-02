@@ -45,7 +45,7 @@ import {
   androidUpgradeRequired,
   isSupportedAndroidClientVersion,
 } from "./lib/android-client-compatibility";
-import { flushLogs, logger } from "./lib/log";
+import { flushLogs, logger, logWorkerRequestError } from "./lib/log";
 import {
   cookieHeaderValue,
   previewAutomationBypassSecret,
@@ -469,7 +469,7 @@ function recordRequestLifecycle(
 }
 
 function handleError(
-  error: unknown,
+  error: Error,
   context: Context,
   captureException?: (error: unknown) => void,
 ): Response {
@@ -498,6 +498,14 @@ function handleError(
   }
 
   if (!(error instanceof HTTPException) || error.status >= 500) {
+    // Hono turns the exception into a response before the Worker can observe it.
+    if (currentRequestRuntime()) {
+      logWorkerRequestError(error, {
+        method: context.req.method,
+        ...requestRoute(context),
+        status: error instanceof HTTPException ? error.status : 500,
+      });
+    }
     captureException?.(error);
   }
 

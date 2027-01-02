@@ -3,32 +3,74 @@ use std::io;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-use super::{TransferError, Upload, block, frame};
+#[cfg(not(target_os = "android"))]
+use super::Upload;
+use super::{TransferError, block, frame};
 
 #[cfg(test)]
 mod tests;
 
+#[cfg(not(target_os = "android"))]
 pub(super) const BUFFER: usize = 256 * 1024;
-const CHUNK: usize = 1024 * 1024;
+pub const CHUNK: usize = 1024 * 1024;
+// Keep each AsyncWrite call below glibc/libmalloc's 128 KiB mmap threshold so
+// QUIC stream copy buffers stay in small-object caches instead of page-faulting.
+pub(super) const STREAM_WRITE_SLICE: usize = 64 * 1024;
+
+pub(super) async fn write_chunked(
+    writer: &mut (impl AsyncWrite + Unpin),
+    data: &[u8],
+) -> io::Result<()> {
+    for chunk in data.chunks(STREAM_WRITE_SLICE) {
+        writer.write_all(chunk).await?;
+    }
+    Ok(())
+}
+
+pub(super) async fn write_prefixed_chunked(
+    writer: &mut (impl AsyncWrite + Unpin),
+    prefix: &[u8],
+    payload: &[u8],
+    first_buf: &mut Vec<u8>,
+) -> io::Result<()> {
+    if prefix.is_empty() {
+        return write_chunked(writer, payload).await;
+    }
+    let head_len = payload
+        .len()
+        .min(STREAM_WRITE_SLICE.saturating_sub(prefix.len()));
+    first_buf.clear();
+    if first_buf.capacity() < prefix.len() + head_len {
+        first_buf.reserve_exact(STREAM_WRITE_SLICE.max(prefix.len() + head_len));
+    }
+    first_buf.extend_from_slice(prefix);
+    if let Some((head, tail)) = payload.split_at_checked(head_len) {
+        first_buf.extend_from_slice(head);
+        writer.write_all(first_buf).await?;
+        write_chunked(writer, tail).await
+    } else {
+        first_buf.extend_from_slice(payload);
+        writer.write_all(first_buf).await
+    }
+}
 
 // Serde also accepts {"commit": null} for a unit enum variant. Only the
 // literal JSON string authorizes publication in okou-tree/1.
-pub(super) const COMMIT: &str = "commit";
-pub(super) const COMMITTED: &str = "committed";
+pub const COMMIT: &str = "commit";
+pub const COMMITTED: &str = "committed";
 
 #[derive(Serialize, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
-pub(super) enum Receipt {
+pub enum Receipt {
     Status(String),
     Failure { failed: Value },
 }
 
 // Once the expected input has arrived, the peer must wait for our digest
 // or verdict. Stop scanning if it cancels the comparison in the meantime.
-pub(super) async fn scan_while_connected<T>(
+pub async fn scan_while_connected<T>(
     io: &mut (impl AsyncRead + Unpin),
     scan: impl Future<Output = Result<T, TransferError>>,
 ) -> Result<T, TransferError> {
@@ -42,23 +84,25 @@ pub(super) async fn scan_while_connected<T>(
     }
 }
 
+#[cfg(not(target_os = "android"))]
 pub(super) async fn digest(
     file: &mut tokio::fs::File,
     mut left: u64,
 ) -> Result<[u8; 32], TransferError> {
-    let mut hash = Sha256::new();
+    let mut hash = blake3::Hasher::new();
     let mut buf = vec![0; left.min(BUFFER as u64) as usize];
     while left != 0 {
         let (chunk, _) = buf.split_at_mut(left.min(BUFFER as u64) as usize);
         file.read_exact(chunk).await?;
-        hash.update(&*chunk);
+        hash.update(chunk);
         left -= chunk.len() as u64;
     }
-    Ok(hash.finalize().into())
+    Ok(*hash.finalize().as_bytes())
 }
 
 // Only the sender reveals a digest. Both endpoints can scan while the other
 // is reading, and the receiver needs no stage until it finds a difference.
+#[cfg(not(target_os = "android"))]
 pub(super) async fn destination_digest(
     path: &std::path::Path,
     existing: Option<&rustix::fs::Stat>,
@@ -72,6 +116,7 @@ pub(super) async fn destination_digest(
     Ok(Some(digest(&mut file, old.st_size as u64).await?))
 }
 
+#[cfg(not(target_os = "android"))]
 pub(super) async fn copy(
     file: tokio::fs::File,
     size: u64,
@@ -82,7 +127,7 @@ pub(super) async fn copy(
     }
     if size != 0 {
         let capacity = size.min(BUFFER as u64) as usize;
-        let mut data = BufReader::with_capacity(capacity, file.take(size));
+        let mut data = tokio::io::BufReader::with_capacity(capacity, file.take(size));
         if tokio::io::copy_buf(&mut data, writer).await? != size {
             return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "Source truncated").into());
         }
@@ -90,99 +135,139 @@ pub(super) async fn copy(
     Ok(size)
 }
 
+const PROBE_SAMPLE: usize = 16 * 1024;
+
+enum PreparedChunk {
+    Raw,
+    Compressed(usize),
+}
+
 // Keep only the outgoing frame and one incoming chunk. A dropped transfer can
-// leave one bounded read/probe on the blocking pool, never a producer loop.
-async fn send_chunks(
-    mut file: std::fs::File,
+// leave one bounded read/encode on the blocking pool, never a producer loop.
+pub async fn send_chunks(
+    mut file: impl std::io::Read + Send + 'static,
     mut left: u64,
     writer: &mut (impl AsyncWrite + Unpin),
 ) -> Result<u64, TransferError> {
     let mut raw = vec![0; CHUNK];
-    let mut wire = Vec::with_capacity(CHUNK);
+    let mut outgoing = vec![0; CHUNK];
+    let mut compressed = Vec::new();
+    let mut probe = Vec::with_capacity(PROBE_SAMPLE);
+    let mut first_buf = Vec::new();
     let mut encoder = zstd::bulk::Compressor::new(1)?;
-    let mut payload = 0;
-    let mut logical = 0;
+    let mut payload = 0u64;
+    let mut outgoing_len = 0usize;
+    let mut outgoing_logical = 0u64;
+
     loop {
-        payload += wire.len() as u64;
-        let write = write_chunk(writer, wire, logical);
+        payload += outgoing_len as u64;
+        let write = write_chunk(
+            writer,
+            outgoing,
+            outgoing_len,
+            outgoing_logical,
+            &mut first_buf,
+        );
         if left == 0 {
             write.await?;
             return Ok(payload);
         }
 
-        logical = left.min(CHUNK as u64);
+        let logical = left.min(CHUNK as u64);
         left -= logical;
         let len = logical as usize;
-        // Small compressed frames often fit immediately. Keep the whole read
-        // and encode on one worker whenever the output slot is already free.
-        tokio::pin!(write);
-        let probed = match futures_util::poll!(&mut write) {
-            std::task::Poll::Ready(sent) => {
-                wire = sent?;
-                false
+        let prepare = tokio::task::spawn_blocking(move || {
+            let prepared = prepare_chunk(
+                &mut file,
+                &mut encoder,
+                &mut raw,
+                &mut probe,
+                &mut compressed,
+                len,
+            )?;
+            Ok::<_, io::Error>((file, encoder, raw, probe, compressed, prepared))
+        });
+        let prepared;
+        (outgoing, (file, encoder, raw, probe, compressed, prepared)) =
+            tokio::try_join!(write, async { prepare.await.map_err(io::Error::other)? })?;
+        match prepared {
+            PreparedChunk::Raw => {
+                std::mem::swap(&mut outgoing, &mut raw);
+                outgoing_len = len;
             }
-            std::task::Poll::Pending => {
-                let read = tokio::task::spawn_blocking(move || {
-                    let compress = read_chunk(&mut file, &mut encoder, &mut raw, len)?;
-                    Ok::<_, io::Error>((file, encoder, raw, compress))
-                });
-                let compress;
-                (wire, (file, encoder, raw, compress)) =
-                    tokio::try_join!(write, async { read.await.map_err(io::Error::other)? })?;
-                if !compress {
-                    std::mem::swap(&mut raw, &mut wire);
-                    continue;
-                }
-                true
+            PreparedChunk::Compressed(written) => {
+                std::mem::swap(&mut outgoing, &mut compressed);
+                outgoing_len = written;
             }
-        };
-        (file, encoder, raw, wire) = tokio::task::spawn_blocking(move || {
-            let compress = probed || read_chunk(&mut file, &mut encoder, &mut raw, len)?;
-            wire.clear();
-            if !compress || !compress_chunk(&mut encoder, &raw, &mut wire)? {
-                std::mem::swap(&mut raw, &mut wire);
-            }
-            Ok::<_, io::Error>((file, encoder, raw, wire))
-        })
-        .await
-        .map_err(io::Error::other)??;
+        }
+        outgoing_logical = logical;
     }
 }
 
 async fn write_chunk(
     writer: &mut (impl AsyncWrite + Unpin),
     wire: Vec<u8>,
+    len: usize,
     logical: u64,
+    first_buf: &mut Vec<u8>,
 ) -> io::Result<Vec<u8>> {
-    if block::packed(logical) {
-        writer.write_u32(wire.len() as u32).await?;
+    if len == 0 {
+        return Ok(wire);
     }
-    writer.write_all(&wire).await?;
+    let slice = wire
+        .get(..len)
+        .ok_or_else(|| io::Error::other("Transfer chunk slice out of bounds"))?;
+    if block::packed(logical) {
+        let prefix = (len as u32).to_be_bytes();
+        write_prefixed_chunked(writer, &prefix, slice, first_buf).await?;
+    } else {
+        write_chunked(writer, slice).await?;
+    }
     Ok(wire)
 }
 
-fn read_chunk(
-    file: &mut std::fs::File,
+fn prepare_chunk(
+    file: &mut impl std::io::Read,
     encoder: &mut zstd::bulk::Compressor<'_>,
-    buf: &mut Vec<u8>,
+    raw: &mut Vec<u8>,
+    probe: &mut Vec<u8>,
+    compressed: &mut Vec<u8>,
     len: usize,
-) -> io::Result<bool> {
-    use std::io::Read;
-    const SAMPLE: usize = 16 * 1024;
-    buf.resize(CHUNK, 0);
-    if len < SAMPLE {
-        buf.truncate(len);
-        file.read_exact(buf)?;
-        return Ok(block::packed(len as u64));
+) -> io::Result<PreparedChunk> {
+    if raw.len() < len {
+        raw.resize(CHUNK, 0);
     }
-    // Borrow the unread part of this slot for the probe, even when the other
-    // slot is entirely occupied by an incompressible chunk.
-    let (sample, rest) = buf.split_at_mut(SAMPLE);
-    file.read_exact(sample)?;
-    let compress = encoder.compress_to_buffer(sample, rest)? < SAMPLE;
-    file.read_exact(rest.split_at_mut(len - SAMPLE).0)?;
-    buf.truncate(len);
-    Ok(compress)
+    let data = raw
+        .get_mut(..len)
+        .ok_or_else(|| io::Error::other("Transfer read buffer unavailable"))?;
+    file.read_exact(data)?;
+    if !block::packed(len as u64) {
+        return Ok(PreparedChunk::Raw);
+    }
+    if len < PROBE_SAMPLE {
+        probe.clear();
+        if compress_chunk(encoder, data, probe)? {
+            compressed.clear();
+            compressed.extend_from_slice(probe);
+            return Ok(PreparedChunk::Compressed(compressed.len()));
+        }
+        return Ok(PreparedChunk::Raw);
+    }
+    if let Some(sample) = data.get(..PROBE_SAMPLE) {
+        probe.clear();
+        if !compress_chunk(encoder, sample, probe)? {
+            return Ok(PreparedChunk::Raw);
+        }
+    }
+    compressed.clear();
+    if compressed.capacity() < CHUNK {
+        compressed.reserve_exact(CHUNK);
+    }
+    if compress_chunk(encoder, data, compressed)? {
+        Ok(PreparedChunk::Compressed(compressed.len()))
+    } else {
+        Ok(PreparedChunk::Raw)
+    }
 }
 
 fn compress_chunk(
@@ -214,7 +299,7 @@ pub(super) enum Phase {
 
 // The payload future returns the writer only once the source has been rechecked.
 // Keep reading failures even when the last payload or commit byte is blocked.
-pub(super) async fn commit<W: AsyncWrite + Unpin>(
+pub async fn commit<W: AsyncWrite + Unpin>(
     reader: impl AsyncRead + Unpin,
     payload: impl Future<Output = Result<W, TransferError>>,
 ) -> Result<(), TransferError> {
@@ -292,6 +377,7 @@ pub(super) fn receipt_error(phase: Phase, reply: io::Result<Receipt>) -> Transfe
     }
 }
 
+#[cfg(not(target_os = "android"))]
 pub(super) async fn read_data(
     io: &mut (impl AsyncRead + Unpin),
     stage: &mut Upload,
@@ -299,16 +385,54 @@ pub(super) async fn read_data(
 ) -> crate::node::files::Result<u64> {
     let mut left = size;
     if size > block::MAX_BYTES {
+        // Overlap chunk i+1 network read/decompression with chunk i blocking
+        // write using two transfer-scoped 1 MiB buffers. Upload keeps StagedFile
+        // ownership so any error or cancellation unlinks the unpublished stage.
+        let mut file = Some(stage.take_std_file().await?);
         let mut decoder = block::Decoder::default();
-        let mut payload = 0;
-        while left > 0 {
-            let len = left.min(CHUNK as u64);
-            let (data, encoded) = decoder.read(io, len as usize).await?;
-            stage.write(&data).await?;
+        let mut read_buf = Vec::new();
+        let mut write_buf = Vec::new();
+        let mut write_len = 0usize;
+        let mut payload = 0u64;
+        let mut total_written = 0u64;
+
+        loop {
+            let write = async {
+                let mut f = file.take().ok_or_else(|| {
+                    crate::node::files::Error::Internal("Upload file handle unavailable".into())
+                })?;
+                let buf = std::mem::take(&mut write_buf);
+                if write_len == 0 {
+                    return Ok::<_, crate::node::files::Error>((f, buf));
+                }
+                let n = write_len;
+                let (f, buf) = tokio::task::spawn_blocking(move || {
+                    let slice = buf
+                        .get(..n)
+                        .ok_or_else(|| io::Error::other("Transfer write buffer unavailable"))?;
+                    std::io::Write::write_all(&mut f, slice)?;
+                    Ok::<_, io::Error>((f, buf))
+                })
+                .await
+                .map_err(io::Error::other)??;
+                Ok((f, buf))
+            };
+            if left == 0 {
+                let (returned_file, _) = write.await?;
+                stage.restore_std_file(returned_file, total_written);
+                return Ok(payload);
+            }
+            let len = left.min(CHUNK as u64) as usize;
+            left -= len as u64;
+            let ((returned_file, returned_buf), encoded) =
+                tokio::try_join!(write, decoder.read_into(io, len, &mut read_buf))?;
+            file = Some(returned_file);
+            write_buf = returned_buf;
+            std::mem::swap(&mut read_buf, &mut write_buf);
+            write_len = len;
+            total_written += len as u64;
             payload += encoded;
-            left -= len;
         }
-        return Ok(payload);
     }
     let mut buf = vec![0; left.min(BUFFER as u64) as usize];
     while left != 0 {
@@ -321,7 +445,7 @@ pub(super) async fn read_data(
 }
 
 // The receiver knows the local outcome even if the sender has gone away.
-pub(super) async fn final_receipt(io: &mut (impl AsyncWrite + Unpin)) {
+pub async fn final_receipt(io: &mut (impl AsyncWrite + Unpin)) {
     if let Err(error) = frame::write_json(io, &COMMITTED).await {
         tracing::warn!(%error, "Transfer published but could not deliver its receipt");
     }

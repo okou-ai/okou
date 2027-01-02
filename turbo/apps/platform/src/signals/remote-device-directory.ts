@@ -70,7 +70,15 @@ export const ownedLiveDevices$ = computed((get) => {
 });
 
 export const ownedLiveById$ = computed(async (get) => {
-  const devices = await get(ownedLiveDevices$);
+  const session = get(authenticatedSessionKey$);
+  if (!session) {
+    return new Map<string, RemoteDirectoryDevice>();
+  }
+  const read = get(syncedComputers$);
+  if (read?.key !== session) {
+    return undefined;
+  }
+  const devices = await read.result;
   return new Map(
     devices.map((device) => {
       return [device.id, device];
@@ -90,23 +98,10 @@ export const sharedDevices$ = computed(async (get) => {
     return [];
   }
   const client = get(apiClient$)(remoteDevicesContract);
-  const response = await accept(client.shared(), [200, 404], undefined, {
+  const { body } = await accept(client.shared(), [200], undefined, {
     showErrorToast: false,
   });
-  let devices: RemoteDirectoryDevice[];
-  if (response.status === 200) {
-    devices = response.body.devices.map(readDirectoryItem);
-  } else {
-    // Rollout fallback (surface: new web/app -> old API): older API builds do
-    // not serve GET /api/remote-devices/shared yet. Remove once older API
-    // builds are excluded from rollback.
-    const fallback = await accept(client.list(), [200]);
-    devices = fallback.body.devices
-      .filter((device) => {
-        return device.sharedWithMe;
-      })
-      .map(readDirectoryItem);
-  }
+  const devices = body.devices.map(readDirectoryItem);
   return devices.sort((a, b) => {
     return compareComputerNames(names, a, b);
   });

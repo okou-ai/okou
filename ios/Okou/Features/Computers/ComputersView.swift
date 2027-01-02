@@ -27,6 +27,13 @@ struct ComputersView: View {
     _recent = ResolvedValue(resources.recentAccess)
   }
 
+  private var retainedAfterFailure: [SavedComputer]? {
+    guard case .hasError(let error) = directory, let saved, !saved.isEmpty,
+      error is URLError || ChatRequestFailure.isTransient(error)
+    else { return nil }
+    return saved
+  }
+
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: OkouSpace.md) {
@@ -37,11 +44,12 @@ struct ComputersView: View {
           } else {
             OkouLoadingRow("\(computerText("Loading computers…"))")
           }
-        case .hasError(let error):
-          if let saved, !saved.isEmpty, error is URLError {
-            savedRows(saved)
+        case .hasError:
+          if let retainedAfterFailure {
+            savedRows(retainedAfterFailure)
+          } else {
+            ComputerLoadError(resources: resources)
           }
-          ComputerLoadError(resources: resources)
         case .hasData(let list):
           let snapshot = list.directory
           let order = recent ?? [:]
@@ -67,6 +75,11 @@ struct ComputersView: View {
       .frame(maxWidth: OkouControl.readableWidth)
       .frame(maxWidth: .infinity)
     }
+    .overlay(alignment: .bottom) {
+      if retainedAfterFailure != nil, refresh != .loading {
+        ComputerRefreshFailure()
+      }
+    }
     .background(OkouGroupedColor.background)
     .navigationTitle(computerText("Computers"))
     .navigationBarTitleDisplayMode(.inline)
@@ -79,6 +92,7 @@ struct ComputersView: View {
           OkouToolbarIcon("plus")
         }
         .accessibilityLabel(computerText("Connect a computer"))
+        .disabled(directory.data == nil)
         .accessibilityIdentifier("computers-add")
       }
       if let close {
@@ -110,18 +124,17 @@ struct ComputersView: View {
   }
 
   private func savedRows(_ computers: [SavedComputer]) -> some View {
-    VStack(alignment: .leading, spacing: OkouSpace.md) {
-      Text(computerText("My computers"))
-        .font(.okou(.subheadline))
-        .foregroundStyle(OkouColor.mutedForeground)
-      ForEach(computers) { computer in
-        VStack(alignment: .leading) {
-          Text(computer.displayName)
-            .font(.okou(.body))
-          Text(computerText("Status unavailable"))
-            .font(.okou(.subheadline))
-            .foregroundStyle(OkouColor.mutedForeground)
-        }
+    let order = recent ?? [:]
+    let entries = computers.sorted { (order[$0.id] ?? 0) > (order[$1.id] ?? 0) }
+    return group(computerText("My computers"), entries: entries) { entry in
+      ComputerHeader(
+        name: entry.displayName,
+        picture: ComputerImage(name: entry.displayName, kind: entry.hostKind), chevron: false
+      ) {
+        Text(verbatim: "")
+          .font(.okou(.footnote))
+          .lineLimit(1, reservesSpace: true)
+          .accessibilityHidden(true)
       }
     }
   }
@@ -143,7 +156,9 @@ struct ComputersView: View {
     .padding(OkouSpace.xl)
   }
 
-  private func group(_ title: String, entries: [ComputerRead]) -> some View {
+  private func group<Entry: Identifiable, Row: View>(
+    _ title: String, entries: [Entry], @ViewBuilder row: @escaping (Entry) -> Row
+  ) -> some View {
     VStack(spacing: OkouSpace.ten) {
       HStack {
         Text(title)
@@ -153,28 +168,50 @@ struct ComputersView: View {
       .foregroundStyle(OkouColor.mutedForeground)
       .padding(.horizontal, OkouSpace.md)
       ForEach(entries) { entry in
-        ComputerPresence(entry, refresh: refresh, request: request) { computer, checking in
-          VStack(spacing: OkouSpace.md) {
-            Button {
-              request = nil
-              detail = computer.id
-            } label: {
-              ComputerLabel(computer: computer, checking: checking, chevron: true)
-                .contentShape(Rectangle())
-            }
-            .okouPlainButtonStyle()
-            ComputerActions(
-              computer: computer, checking: checking, request: $request,
-              retry: { resources.retry(entry) })
-            ComputerAccessSummary(computer: computer) {
-              request = nil
-              detail = computer.id
-            }
-          }
+        row(entry)
           .padding(OkouSpace.md)
-          .background(OkouColor.card, in: RoundedRectangle(cornerRadius: OkouRadius.card))
+          .modifier(OkouSurfaceStyle())
+      }
+    }
+  }
+
+  private func group(_ title: String, entries: [ComputerRead]) -> some View {
+    group(title, entries: entries) { entry in
+      ComputerPresence(entry, refresh: refresh, request: request) { computer, checking in
+        VStack(spacing: OkouSpace.md) {
+          Button {
+            request = nil
+            detail = computer.id
+          } label: {
+            ComputerLabel(computer: computer, checking: checking, chevron: true)
+              .contentShape(Rectangle())
+          }
+          .okouPlainButtonStyle()
+          ComputerActions(
+            computer: computer, checking: checking, request: $request,
+            retry: { resources.retry(entry) })
+          ComputerAccessSummary(computer: computer) {
+            request = nil
+            detail = computer.id
+          }
         }
       }
+    }
+  }
+}
+
+private struct ComputerRefreshFailure: View {
+  @State private var dismissed = false
+
+  var body: some View {
+    if !dismissed {
+      ChatFeedbackSurface(
+        message: computerText("Couldn’t refresh. Showing the last loaded computers."),
+        icon: "circle-alert", action: {}, dismiss: { dismissed = true }
+      )
+      .frame(maxWidth: OkouControl.readableWidth)
+      .padding(.horizontal, OkouSpace.lg)
+      .padding(.bottom, OkouSpace.sm)
     }
   }
 }
@@ -197,34 +234,65 @@ struct ComputerLabel: View {
   var chevron = false
 
   var body: some View {
+    ComputerHeader(
+      name: computer.device.displayName,
+      picture: ComputerImage(computer: computer),
+      chevron: chevron
+    ) {
+      ComputerStatus(computer: computer, checking: checking)
+    }
+  }
+}
+
+private struct ComputerHeader<Status: View>: View {
+  let name: String
+  let picture: ComputerImage
+  let chevron: Bool
+  @ViewBuilder let status: () -> Status
+
+  var body: some View {
     HStack(spacing: OkouSpace.md) {
-      ComputerImage(computer: computer).frame(width: 56)
+      picture.frame(width: 56)
       VStack(alignment: .leading, spacing: OkouSpace.xs) {
-        Text(verbatim: computer.device.displayName).font(.okou(.headline))
+        Text(verbatim: name).font(.okou(.headline))
           .foregroundStyle(OkouColor.foreground)
           .lineLimit(2)
-        ComputerStatus(computer: computer, checking: checking)
+        status()
       }
       Spacer(minLength: 0)
-      if chevron {
-        OkouIcon("chevron-right", size: OkouIconSize.inline)
-          .foregroundStyle(OkouColor.mutedForeground)
-      }
+      OkouIcon("chevron-right", size: OkouIconSize.inline)
+        .foregroundStyle(OkouColor.mutedForeground)
+        .opacity(chevron ? 1 : 0)
+        .accessibilityHidden(true)
     }
   }
 }
 
 struct ComputerImage: View {
-  let computer: ChatComputer
+  private let image: String
 
-  private var image: String {
-    if computer.isAndroid { return "ComputerPhone" }
-    if computer.shared { return "ComputerDisplay" }
-    if computer.isMac {
-      return computer.device.displayName.localizedCaseInsensitiveContains("mac mini")
-        ? "ComputerMini" : "ComputerMac"
+  init(computer: ChatComputer) {
+    let kind: ChatRemoteDevice.Connection.Kind?
+    if computer.isAndroid {
+      kind = .android
+    } else if computer.shared {
+      kind = nil
+    } else if computer.isMac {
+      kind = .desktop
+    } else {
+      kind = computer.device.software?.product == "node" ? .standalone : nil
     }
-    return computer.device.software?.product == "node" ? "ComputerServer" : "ComputerDisplay"
+    self.init(name: computer.device.displayName, kind: kind)
+  }
+
+  init(name: String, kind: ChatRemoteDevice.Connection.Kind?) {
+    switch kind {
+    case .android: image = "ComputerPhone"
+    case .desktop:
+      image = name.localizedCaseInsensitiveContains("mac mini") ? "ComputerMini" : "ComputerMac"
+    case .standalone: image = "ComputerServer"
+    case nil: image = "ComputerDisplay"
+    }
   }
 
   var body: some View {

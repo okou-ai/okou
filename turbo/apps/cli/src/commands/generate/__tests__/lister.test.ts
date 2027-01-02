@@ -236,7 +236,7 @@ describe("okou generate lister", () => {
     expect(text).toContain("Okou  Built-in image generation");
     expect(text).toContain("Built-in image generation");
     expect(text).toContain(
-      "Models: Uses the image model selected in Settings › Built-in tools (default nano-banana-3). Available: gpt-image-2.6-sunburst, nano-banana-3, seedream-5.5, recraft-v4.1-vector, qwen-image-3, flux-3.1-image",
+      "Models: Uses the image model selected in Settings › Built-in tools (default nano-banana-3). Available: gpt-image-2.6-sunburst, nano-banana-3, seedream-5.5, recraft-v4.1-vector, qwen-image-3.5, flux-3.1-image",
     );
     expect(text).toContain("Use: okou generate image --provider built-in -h");
     expect(text).not.toContain("Next actions:");

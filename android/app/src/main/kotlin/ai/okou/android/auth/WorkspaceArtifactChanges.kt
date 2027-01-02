@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 
@@ -19,7 +20,8 @@ internal class WorkspaceArtifactChanges : ViewModel() {
         }
     }
 
-    fun forDirectory(remote: Flow<ChatChanges>): Flow<ChatChanges> = merge(remote, shares)
+    fun forDirectory(remote: Flow<ChatChanges>): Flow<Unit> =
+        merge(remote, shares).mapNotNull { if (it.resync || it.artifactDirectory) Unit else null }
 
     fun forChatCatalog(remote: Flow<ChatChanges>): Flow<ArtifactCatalogChanges> =
         merge(

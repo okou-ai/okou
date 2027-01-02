@@ -1,7 +1,6 @@
 import { createProactiveInput } from "./proactive-run-context.service";
 import { createEmailThreadContext } from "./email-queued-launch-context.service";
 import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
-import { isBuiltInModelProviderType } from "@okouai/api-contracts/contracts/model-provider-types";
 import { createWechatThreadContext } from "./wechat-context.service";
 import { randomUUID } from "node:crypto";
 import { computed, type Computed } from "ccstate";
@@ -68,7 +67,6 @@ export interface ThreadContext {
   >;
   readonly templates$: ReturnType<typeof createRunTemplates>;
   readonly modelSelection$: ThreadModels["modelSelection$"];
-  readonly subscriptionSelection$: ThreadModels["subscriptionSelection$"];
   readonly requestedFramework$: ThreadModels["requestedFramework$"];
   readonly modelRoute$: ThreadModels["modelRoute$"];
   readonly providerFramework$: ThreadModels["providerFramework$"];
@@ -112,7 +110,7 @@ export function createThreadContext(
   const runIds$ = createRunIds();
   const threadContinuation$ = createThreadContinuation(
     pickedEvent$,
-    model.subscriptionSelection$,
+    model.modelSelection$,
     runIds$,
   );
   const connectedAccounts = createConnectedAccountsSignals(
@@ -151,7 +149,6 @@ export function createThreadContext(
     executionPackageSources$: integrations.executionPackageSources$,
     templates$,
     modelSelection$: model.modelSelection$,
-    subscriptionSelection$: model.subscriptionSelection$,
     requestedFramework$: model.requestedFramework$,
     modelRoute$: model.modelRoute$,
     providerFramework$: model.providerFramework$,
@@ -194,7 +191,6 @@ function createThreadModelContext(
   return {
     proactiveInput$,
     modelSelection$: model.modelSelection$,
-    subscriptionSelection$: model.subscriptionSelection$,
     requestedFramework$: model.requestedFramework$,
     modelRoute$: model.modelRoute$,
     providerFramework$: model.providerFramework$,
@@ -344,7 +340,7 @@ function createRunIds() {
 
 function createThreadContinuation(
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
-  selection$: ThreadModels["subscriptionSelection$"],
+  selection$: ThreadModels["modelSelection$"],
   runIds$: ThreadContext["runIds$"],
 ) {
   return computed(async (get): Promise<ChatThreadContinuation | null> => {
@@ -362,16 +358,8 @@ function createThreadContinuation(
       return null;
     }
     const identity = get(runIds$);
-    const connectionId = isBuiltInModelProviderType(
-      selection.pin.modelProviderType,
-    )
-      ? BUILT_IN_SESSION_CONNECTION_ID
-      : selection.pin.modelProviderId;
-    if (!connectionId) {
-      throw new Error(
-        "Personal subscription selection is missing its account connection ID",
-      );
-    }
+    const connectionId =
+      selection.pin.accountId ?? BUILT_IN_SESSION_CONNECTION_ID;
     return resolveChatThreadContinuation(event.thread, {
       framework: selection.cliAgentType,
       connectionId,

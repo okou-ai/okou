@@ -15,6 +15,70 @@ final class DraftDecisionTests: XCTestCase {
     return ComposerDraft(document: doc)
   }
 
+  func testFailedReadDoesNotClaimAnEditOrAllowReplacingAnUnseenDraft() async throws {
+    let server = DraftServer(remote: note("from another device"))
+    server.setOffline(true)
+    let editor = server.composer()
+    defer { editor.close() }
+    do {
+      try await editor.prependSuggestion(note("suggestion"))
+      XCTFail("A suggestion needs a confirmed draft")
+    } catch ChatError.composerUnavailable {
+      XCTAssertTrue(editor.text.isEmpty)
+    }
+    XCTAssertNil(editor.syncWarning)
+    server.setOffline(false)
+    await editor.synchronize()
+    XCTAssertEqual(editor.text, "from another device")
+  }
+
+  func testDismissingAnOfflineEditKeepsSyncingAndWarnsAgainAfterRecovery() async throws {
+    let server = DraftServer()
+    let editor = server.composer(storage: server.storage())
+    defer { editor.close() }
+    server.setOffline(true)
+    editor.text = "first edit"
+    await editor.synchronize()
+    XCTAssertNotNil(editor.syncWarning)
+    editor.attachments.error = "Import failed"
+    XCTAssertEqual(
+      editor.currentPresentation.notice(deliveryError: nil), .attachment("Import failed"))
+    XCTAssertEqual(
+      editor.currentPresentation.notice(deliveryError: "Send failed"), .delivery("Send failed"))
+    editor.dismissWriteNotice()
+    XCTAssertNil(editor.currentPresentation.notice(deliveryError: nil))
+    editor.text = "latest edit"
+    editor.setScenePhase(.background)
+    editor.setScenePhase(.active)
+    await editor.synchronize()
+    XCTAssertNil(editor.syncWarning)
+    XCTAssertEqual(editor.text, "latest edit")
+    server.setOffline(false)
+    await editor.synchronize()
+    let confirmed = try await server.readBack()
+    XCTAssertEqual(confirmed.draftUserMessage?.text, "latest edit")
+    server.setOffline(true)
+    editor.text = ""
+    await editor.synchronize()
+    XCTAssertNotNil(editor.syncWarning, "An intentional clear still needs to sync")
+  }
+
+  func testSuccessfulPreflightDoesNotRearmADismissedWriteFailure() async throws {
+    let server = DraftServer(
+      remote: try liveDraft("base", revision: 1),
+      onCommit: { _, _ in throw URLError(.secureConnectionFailed) })
+    let editor = server.composer()
+    defer { editor.close() }
+    await editor.synchronize()
+    editor.text = "local"
+    await editor.synchronize()
+    XCTAssertNotNil(editor.syncWarning)
+    editor.dismissSyncWarning()
+    await editor.synchronize()
+    XCTAssertNil(editor.syncWarning)
+    XCTAssertEqual(editor.text, "local")
+  }
+
   func testReopeningAfterOfflineEditingCanRecoverAndPublishTheExactText() async throws {
     let server = DraftServer()
     server.setOffline(true)
@@ -171,6 +235,57 @@ final class DraftDecisionTests: XCTestCase {
     XCTAssertTrue(server.state.value.withLock { $0.paths.allSatisfy { $0.hasPrefix("GET ") } })
   }
 
+  func testReconnectPublishesADismissedEditWithoutAnInitialServerVersion() async throws {
+    let server = DraftServer()
+    let editor = server.composer(storage: server.storage())
+    defer { editor.close() }
+    server.setOffline(true)
+    editor.text = "written offline"
+    await editor.synchronize()
+    XCTAssertNotNil(editor.syncWarning)
+    editor.dismissWriteNotice()
+    editor.loadIfNeeded()
+    XCTAssertEqual(server.state.value.withLock { $0.paths }, ["GET /api/chat-drafts/composer"])
+
+    server.setOffline(false)
+    editor.recoverDraftSubscription()
+    try await waitForBusinessResult(watching: editor) {
+      !editor.currentPresentation.status.hasPendingSyncIssue
+    }
+    XCTAssertEqual(server.remote.draftUserMessage?.text, "written offline")
+    XCTAssertEqual(server.state.value.withLock { $0.writes }, 1)
+    XCTAssertEqual(
+      server.state.value.withLock { $0.paths },
+      [
+        "GET /api/chat-drafts/composer", "GET /api/chat-drafts/composer",
+        "PATCH /api/chat-drafts/composer"
+      ])
+  }
+
+  func testRecoveringBeforeTheFirstLiveReadProtectsBothIndependentDrafts() async throws {
+    let server = DraftServer(remote: try liveDraft("other device", revision: 2))
+    let editor = server.composer(storage: server.storage())
+    defer { editor.close() }
+    server.setOffline(true)
+    editor.text = "written offline"
+    await editor.synchronize()
+    editor.dismissWriteNotice()
+    server.setOffline(false)
+    editor.recoverDraftSubscription()
+    try await waitForBusinessResult(watching: editor) { editor.conflictingRemote != nil }
+    XCTAssertEqual(editor.text, "written offline")
+    XCTAssertEqual(editor.conflictingRemote?.draftUserMessage?.text, "other device")
+    XCTAssertFalse(editor.canSend)
+    XCTAssertEqual(
+      server.state.value.withLock { $0.paths },
+      [
+        "GET /api/chat-drafts/composer", "GET /api/chat-drafts/composer"
+      ])
+    editor.useRemote()
+    XCTAssertEqual(editor.text, "other device")
+    XCTAssertTrue(editor.canSend)
+  }
+
   func testRealtimeRecoveryFindsTheEditMissedDuringDisconnection() async throws {
     let server = DraftServer(remote: try liveDraft("v1", revision: 1))
     let editor = server.composer()
@@ -311,5 +426,129 @@ final class DraftDecisionTests: XCTestCase {
     }
     XCTAssertFalse(unassigned.hasContent)
     XCTAssertEqual(restored.text, "assigned")
+  }
+}
+
+extension DraftDecisionTests {
+  private func liveAttachmentDraft(
+    _ text: String, files: [ChatAttachment], revision: Int, marker: String
+  ) throws -> ComposerDraft {
+    var parts: [MessageJSON] = []
+    if !text.isEmpty {
+      parts.append(.object(["type": .string("text"), "text": .string(text)]))
+    }
+    parts.append(contentsOf: files.map(ComposerDraft.filePart))
+    var draft = ComposerDraft(
+      document: ChatDraftDocument(parts: parts),
+      attachments: try files.map {
+        ComposerDraft.DraftAttachment(attachment: $0, url: try XCTUnwrap($0.url))
+      })
+    let signature = String(repeating: marker, count: 64)
+    draft.sync = try JSONDecoder().decode(
+      DraftSnapshot.self,
+      from: Data(
+        #"{"epoch":0,"revision":\#(revision),"ydoc":"AAA=","signature":"\#(signature)"}"#.utf8
+      ))
+    return draft
+  }
+
+  func testLiveRemoteTextUpdateWithAttachmentKeepsEditorAndReadyAttachment() async throws {
+    let photo = ChatAttachment(
+      id: storeEventID(10), filename: "photo.jpg", contentType: "image/jpeg", size: 4_100_000,
+      url: "https://cdn.example.com/photo.jpg")
+    let notes = ChatAttachment(
+      id: storeEventID(11), filename: "notes.txt", contentType: "text/plain", size: 128,
+      url: "https://cdn.example.com/notes.txt")
+    let server = DraftServer(
+      remote: try liveAttachmentDraft("v1", files: [photo], revision: 1, marker: "a"))
+    let editor = server.composer()
+    defer { editor.close() }
+    await editor.synchronize()
+    try await waitForBusinessResult(watching: editor) { editor.attachments.isReady }
+    let initialGeneration = editor.editorGeneration
+    let initialBlockIDs = editor.editorBlocks.map(\.id)
+    let initialInputID = editor.attachments.inputID
+    let initialAttachmentIDs = editor.attachments.items.map(\.id)
+    XCTAssertEqual(initialAttachmentIDs.count, 1)
+    XCTAssertTrue(editor.canSend)
+    XCTAssertEqual(
+      server.state.value.withLock { $0.paths.filter { $0 == "GET /api/web/file-url" }.count }, 1)
+
+    let v2 = try liveAttachmentDraft("v2 from web", files: [photo], revision: 2, marker: "b")
+    server.remote = v2
+    editor.remoteDraftChanged(
+      DraftVersion(epoch: 0, revision: 2, signature: try XCTUnwrap(v2.sync?.signature)))
+    try await waitForBusinessResult(watching: editor) { editor.text == "v2 from web" }
+    XCTAssertEqual(editor.editorGeneration, initialGeneration)
+    XCTAssertEqual(editor.editorBlocks.map(\.id), initialBlockIDs)
+    XCTAssertEqual(editor.attachments.inputID, initialInputID)
+    XCTAssertEqual(editor.attachments.items.map(\.id), initialAttachmentIDs)
+    XCTAssertTrue(editor.attachments.isReady)
+    XCTAssertTrue(editor.canSend)
+    XCTAssertEqual(
+      server.state.value.withLock { $0.paths.filter { $0 == "GET /api/web/file-url" }.count }, 1)
+
+    let v3 = try liveAttachmentDraft(
+      "v3 with notes", files: [photo, notes], revision: 3, marker: "c")
+    server.remote = v3
+    editor.remoteDraftChanged(
+      DraftVersion(epoch: 0, revision: 3, signature: try XCTUnwrap(v3.sync?.signature)))
+    try await waitForBusinessResult(watching: editor) {
+      editor.text == "v3 with notes" && editor.attachments.items.count == 2
+        && editor.attachments.isReady
+    }
+    XCTAssertEqual(editor.editorGeneration, initialGeneration)
+    XCTAssertEqual(editor.attachments.inputID, initialInputID)
+    XCTAssertEqual(editor.attachments.items.first?.id, initialAttachmentIDs.first)
+    XCTAssertEqual(
+      server.state.value.withLock { $0.paths.filter { $0 == "GET /api/web/file-url" }.count }, 2)
+  }
+
+  func testLiveRemoteEditWithFeedbackQuotePreservesEditorsUntilQuotesChange() async throws {
+    func feedbackDraft(
+      _ parts: [MessageJSON], revision: Int, marker: String
+    ) throws -> ComposerDraft {
+      var draft = ComposerDraft(document: ChatDraftDocument(parts: parts))
+      let signature = String(repeating: marker, count: 64)
+      draft.sync = try JSONDecoder().decode(
+        DraftSnapshot.self,
+        from: Data(
+          #"{"epoch":0,"revision":\#(revision),"ydoc":"AAA=","signature":"\#(signature)"}"#.utf8
+        ))
+      return draft
+    }
+    func quote(_ text: String, note: String) -> MessageJSON {
+      .object([
+        "type": .string("feedback"), "quote": .string(text),
+        "note": .array([.object(["type": .string("text"), "text": .string(note)])])
+      ])
+    }
+    let server = DraftServer(
+      remote: try feedbackDraft([quote("First quote", note: "n1")], revision: 1, marker: "a"))
+    let editor = server.composer()
+    defer { editor.close() }
+    await editor.synchronize()
+    let initialGeneration = editor.editorGeneration
+    let initialBlockIDs = editor.editorBlocks.map(\.id)
+    XCTAssertEqual(initialBlockIDs.count, 3)
+
+    let v2 = try feedbackDraft([quote("First quote", note: "n2")], revision: 2, marker: "b")
+    server.remote = v2
+    editor.remoteDraftChanged(
+      DraftVersion(epoch: 0, revision: 2, signature: try XCTUnwrap(v2.sync?.signature)))
+    try await waitForBusinessResult(watching: editor) {
+      editor.editorBlocks.count == 3 && editor.editorBlocks[1].content.text == "n2"
+    }
+    XCTAssertEqual(editor.editorGeneration, initialGeneration)
+    XCTAssertEqual(editor.editorBlocks.map(\.id), initialBlockIDs)
+
+    let v3 = try feedbackDraft(
+      [quote("First quote", note: "n2"), quote("Second quote", note: "n3")],
+      revision: 3, marker: "c")
+    server.remote = v3
+    editor.remoteDraftChanged(
+      DraftVersion(epoch: 0, revision: 3, signature: try XCTUnwrap(v3.sync?.signature)))
+    try await waitForBusinessResult(watching: editor) { editor.editorBlocks.count == 5 }
+    XCTAssertNotEqual(editor.editorGeneration, initialGeneration)
   }
 }

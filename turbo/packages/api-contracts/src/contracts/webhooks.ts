@@ -433,11 +433,9 @@ export const webhookFirewallAuthContract = c.router({
       authBase: string().optional(),
       authQuery: record(string(), string()).optional(),
       authAwsSigv4: firewallAwsSigv4AuthSchema.optional(),
-      // Maps firewall auth secret env aliases (the `NAME` in `${{ secrets.NAME }}`)
-      // to the connector or provider owner that can refresh/resolve access.
+      // Maps firewall secret aliases to connector slugs.
       secretConnectorMap: record(string(), string()).optional(),
-      // Same keys as secretConnectorMap; adds source details when the owner
-      // alone is not enough to locate access storage.
+      // The same aliases identify a connector account or platform secret.
       secretConnectorMetadataMap: secretConnectorMetadataMapSchema.optional(),
       vars: record(string(), string()).optional(),
       // Stable matched-firewall identity plus exact routing inputs.
@@ -769,6 +767,7 @@ const webhookSubscriptionUsageBodySchema = object({
     "codex_reset_credits",
     "antigravity_load_code_assist",
     "antigravity_quota_summary",
+    "grok_usage",
   ]),
   observedAtMs: number().int().positive().max(Number.MAX_SAFE_INTEGER),
   httpStatus: number().int().min(100).max(599),

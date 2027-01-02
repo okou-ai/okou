@@ -2,18 +2,18 @@ import { command, computed } from "ccstate";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 
 import { thirdPartySubscriptions$ } from "../external/third-party-subscriptions.ts";
+import { personalAccountChanges$ } from "../okou-page/personal-accounts.ts";
 import {
   claudeCodeDeviceAuthDialogStatePersonal$,
   claudeCodeDeviceAuthFlowStatePersonal$,
   claudeCodeDeviceAuthStartOperationPersonal$,
-  openClaudeCodeDeviceAuthDialogPersonal$,
 } from "../okou-page/settings/claude-code-device-auth.ts";
 import {
   codexDeviceAuthDialogStatePersonal$,
   codexDeviceAuthFlowStatePersonal$,
   codexDeviceAuthRunOperationPersonal$,
-  openCodexDeviceAuthDialogPersonal$,
 } from "../okou-page/settings/codex-device-auth.ts";
+import { openPersonalSignIn$ } from "../okou-page/subscription-linking.ts";
 import {
   sourcesFirstDraft$,
   sourcesFirstFlow$,
@@ -24,7 +24,7 @@ import {
  * The AI-experience step connects the plan the person already pays for, through
  * the same personal device-auth dialogs Settings uses.
  *
- * What the step reports comes from `/api/me/3rd-party-subscriptions`: a dialog that
+ * What the step reports comes from `/api/me/model-providers`: a dialog that
  * says it finished is not the account, so only a provider the API lists counts
  * as connected. Startup feedback observes the provider's actual operation;
  * closing a dialog alone does not establish why its session ended.
@@ -88,6 +88,11 @@ export const onboardingSubscriptionStatus$ = computed(
     if (provider === null) {
       return "idle";
     }
+    if (
+      get(personalAccountChanges$).cancelling.includes(PROVIDER_TYPES[provider])
+    ) {
+      return "connecting";
+    }
     // Subscribe to session changes before awaiting the account read.
     const dialogOpen =
       provider === "codex"
@@ -116,16 +121,15 @@ export const connectOnboardingSubscription$ = command(
   ): Promise<void> => {
     signal.throwIfAborted();
 
-    // Provider commands own account invalidation for start/run, close,
-    // completion and owner cancellation, including retries outside onboarding.
-    const args = {
-      mode: "connect",
-      showPlanUsageNotice: get(sourcesFirstFlow$).developer,
-    } as const;
-    if (provider === "codex") {
-      await set(openCodexDeviceAuthDialogPersonal$, args, signal);
-    } else {
-      await set(openClaudeCodeDeviceAuthDialogPersonal$, args, signal);
-    }
+    // The provider owns confirmation after approval or cancellation.
+    await set(
+      openPersonalSignIn$,
+      PROVIDER_TYPES[provider],
+      {
+        mode: "connect",
+        showPlanUsageNotice: get(sourcesFirstFlow$).developer,
+      },
+      signal,
+    );
   },
 );

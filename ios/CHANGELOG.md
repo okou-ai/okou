@@ -1,5 +1,61 @@
 # Changelog
 
+## [0.158.1](https://github.com/okou-ai/okou/compare/ios-v0.158.0...ios-v0.158.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **ios:** keep answers steady when toggling work history ([#62142](https://github.com/okou-ai/okou/issues/62142)) ([5545602](https://github.com/okou-ai/okou/commit/5545602969872556e09ef8fdb9f2008b6df6390c))
+* **ios:** keep image previews zoomable while originals load ([#62144](https://github.com/okou-ai/okou/issues/62144)) ([79c4809](https://github.com/okou-ai/okou/commit/79c48095c091c8b54d28676d022a3bfde7d73772))
+* **ios:** keep voice input recording across audio route changes ([#62145](https://github.com/okou-ai/okou/issues/62145)) ([27c5df2](https://github.com/okou-ai/okou/commit/27c5df2c5ce43f8d8d003636e73622b203ff8b94))
+* **ios:** raise live voice waveform sample cap to fill full tray ([#62129](https://github.com/okou-ai/okou/issues/62129)) ([6d3d122](https://github.com/okou-ai/okou/commit/6d3d12201c6fae5936c528adc7edd9fee0679535))
+
+## [0.158.0](https://github.com/okou-ai/okou/compare/ios-v0.157.0...ios-v0.158.0) (2027-01-01)
+
+
+### Features
+
+* unify composer input item chips across web, ios, and android ([#62104](https://github.com/okou-ai/okou/issues/62104)) ([9645c1b](https://github.com/okou-ai/okou/commit/9645c1bc24cb8d7c06a58d60e02ba643992133c2))
+
+
+### Bug Fixes
+
+* preserve mounted editors and attachments during realtime draft sync ([#62103](https://github.com/okou-ai/okou/issues/62103)) ([e715e5a](https://github.com/okou-ai/okou/commit/e715e5a5d4e1160a44f5c4f377ad141df2d2b292))
+
+## [0.157.0](https://github.com/okou-ai/okou/compare/ios-v0.156.6...ios-v0.157.0) (2027-01-01)
+
+
+### Features
+
+* unify global event sourcing sync frontier across clients ([#62053](https://github.com/okou-ai/okou/issues/62053)) ([86fba54](https://github.com/okou-ai/okou/commit/86fba54776b878e7df471e1f25a10ab0ef5a6c74))
+
+## [0.156.6](https://github.com/okou-ai/okou/compare/ios-v0.156.5...ios-v0.156.6) (2027-01-01)
+
+
+### Bug Fixes
+
+* **ios:** keep cached chats quiet and show one composer error ([#62059](https://github.com/okou-ai/okou/issues/62059)) ([f45c46a](https://github.com/okou-ai/okou/commit/f45c46a760b1d74848ce6cc9d61e5e74213747d9))
+
+
+### Refactoring
+
+* **ios:** let ably drive workspace recovery without read retries ([#62063](https://github.com/okou-ai/okou/issues/62063)) ([b7e18f3](https://github.com/okou-ai/okou/commit/b7e18f3d8f97bc9ffb8a0a0588302f547a785787))
+
+## [0.156.5](https://github.com/okou-ai/okou/compare/ios-v0.156.4...ios-v0.156.5) (2027-01-01)
+
+
+### Bug Fixes
+
+* **ios:** center the session restore screen in the window ([#62056](https://github.com/okou-ai/okou/issues/62056)) ([cf76f2a](https://github.com/okou-ai/okou/commit/cf76f2a0fe3ef342d9b744d926e4f4b2d0f3fe94))
+* **ios:** keep weak network sync feedback quiet and dismissible ([#62041](https://github.com/okou-ai/okou/issues/62041)) ([3cc0357](https://github.com/okou-ai/okou/commit/3cc03578ae7455ab1e4cd971c1f4d0caa0815dca))
+
+## [0.156.4](https://github.com/okou-ai/okou/compare/ios-v0.156.3...ios-v0.156.4) (2027-01-01)
+
+
+### Refactoring
+
+* **devices:** render owned devices from event sourcing and decouple shared and presence ([#62023](https://github.com/okou-ai/okou/issues/62023)) ([6c65397](https://github.com/okou-ai/okou/commit/6c653972525c9d1730288640c4e3500feff67df2))
+
 ## [0.156.3](https://github.com/okou-ai/okou/compare/ios-v0.156.2...ios-v0.156.3) (2026-12-31)
 
 

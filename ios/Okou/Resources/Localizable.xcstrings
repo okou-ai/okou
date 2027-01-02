@@ -75,6 +75,154 @@
         }
       }
     },
+    "Draft not synced.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Entwurf nicht synchronisiert." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Borrador sin sincronizar." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Brouillon non synchronisé." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "ड्राफ़्ट सिंक नहीं हुआ।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Draf belum disinkronkan." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Bozza non sincronizzata." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "下書きが同期されていません。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "초안이 동기화되지 않았습니다." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Rascunho não sincronizado." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "草稿尚未同步。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "草稿尚未同步。" }
+        }
+      }
+    },
+    "Couldn’t send recording. Try again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Aufnahme konnte nicht gesendet werden. Versuche es erneut." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "No se pudo enviar la grabación. Vuelve a intentarlo." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Envoi de l’enregistrement impossible. Réessayez." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "रिकॉर्डिंग नहीं भेजी जा सकी। फिर से कोशिश करें।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Rekaman gagal dikirim. Coba lagi." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Impossibile inviare la registrazione. Riprova." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "録音を送信できませんでした。もう一度お試しください。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "녹음을 보내지 못했습니다. 다시 시도하세요." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Não foi possível enviar a gravação. Tente novamente." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "录音发送失败，请重试。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "录音发送失败，请重试。" }
+        }
+      }
+    },
+    "Couldn’t upload attachment.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Anhang konnte nicht hochgeladen werden." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "No se pudo subir el archivo adjunto." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Échec de l’envoi de la pièce jointe." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "अटैचमेंट अपलोड नहीं हो सका।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Lampiran gagal diunggah." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Impossibile caricare l’allegato." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "添付ファイルをアップロードできませんでした。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "첨부 파일을 업로드하지 못했습니다." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Não foi possível enviar o anexo." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "附件上传失败。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "附件上传失败。" }
+        }
+      }
+    },
+    "Couldn’t load projects": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Projekte konnten nicht geladen werden" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "No se pudieron cargar los proyectos" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Impossible de charger les projets" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "प्रोजेक्ट लोड नहीं हो सके" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Tidak dapat memuat proyek" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Impossibile caricare i progetti" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "プロジェクトを読み込めませんでした" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "프로젝트를 불러올 수 없음" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Não foi possível carregar os projetos" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "无法加载项目" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "無法載入專案" }
+        }
+      }
+    },
     "Couldn’t load draft": {
       "extractionState": "manual",
       "localizations": {
@@ -8006,6 +8154,117 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "無法建立連結" }
+        }
+      }
+    },
+    "Recording paused. Use the saved recording when you're ready.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Aufnahme pausiert. Sie können die gespeicherte Aufnahme verwenden, sobald Sie bereit sind." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Grabación en pausa. Usa la grabación guardada cuando quieras." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Enregistrement en pause. Utilisez l’enregistrement sauvegardé quand vous le souhaitez." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "रिकॉर्डिंग रुक गई है। जब आप तैयार हों, तो सेव की गई रिकॉर्डिंग का इस्तेमाल करें।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Rekaman dijeda. Gunakan rekaman yang disimpan saat Anda siap." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Registrazione in pausa. Usa la registrazione salvata quando vuoi." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "録音を一時停止しました。準備ができたら保存済みの録音を使用してください。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "녹음이 일시 정지되었습니다. 준비되면 저장된 녹음을 사용하세요." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Gravação pausada. Use a gravação salva quando quiser." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "录音已暂停。准备好后，可以使用已保存的录音。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "錄音已暫停。準備好後，可以使用已儲存的錄音。" }
+        }
+      }
+    },
+    "Recording saved": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Aufnahme gespeichert" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Grabación guardada" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Enregistrement sauvegardé" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "रिकॉर्डिंग सेव हो गई" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Rekaman disimpan" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Registrazione salvata" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "録音を保存しました" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "녹음이 저장되었습니다" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Gravação salva" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "录音已保存" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "錄音已儲存" }
+        }
+      }
+    },
+    "Allow microphone access in Settings to use voice input.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Erlauben Sie in den Einstellungen den Mikrofonzugriff, um die Spracheingabe zu verwenden." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Permite el acceso al micrófono en Ajustes para usar la entrada de voz." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Autorisez l’accès au microphone dans Réglages pour utiliser la saisie vocale." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "बोलकर लिखने के लिए सेटिंग में माइक्रोफ़ोन का ऐक्सेस दें।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Izinkan akses mikrofon di Pengaturan untuk menggunakan input suara." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Consenti l’accesso al microfono in Impostazioni per usare l’input vocale." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "音声入力を使うには、「設定」でマイクへのアクセスを許可してください。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "음성 입력을 사용하려면 설정에서 마이크 접근을 허용하세요." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Permita o acesso ao microfone nos Ajustes para usar a entrada de voz." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "请在“设置”中允许访问麦克风，以使用语音输入。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "請在「設定」中允許取用麥克風，以使用語音輸入。" }
         }
       }
     },
@@ -23473,43 +23732,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "需要更新" }
-        }
-      }
-    },
-    "Updating chats…": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Chats werden aktualisiert…" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Actualizando chats…" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Actualisation des discussions…" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "चैट अपडेट हो रही हैं…" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Memperbarui chat…" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Aggiornamento chat…" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "チャットを更新中…" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "채팅 업데이트 중…" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Atualizando conversas…" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "正在更新聊天…" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "正在更新聊天…" }
         }
       }
     },

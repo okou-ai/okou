@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
@@ -6,6 +5,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
+import { nextDraftReceipt } from "../../../mocks/handlers/api-chat-threads.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import type { CapturedChatSend } from "./chat-capability-test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
@@ -171,16 +171,15 @@ test("Fork highlights the merged draft while its save is still pending", async (
     await load.promise;
     return respond(200, textContinuityDraft("Existing notes."));
   });
-  context.mocks.api(composerDraftContract.patch, async ({ respond }) => {
+  context.mocks.api(composerDraftContract.sync, async ({ body, respond }) => {
     saving = true;
     await save.promise;
-    return respond(204);
+    return respond(200, nextDraftReceipt(body.sync, body.sent));
   });
   await setupPage({
     context,
     auth: auth(staffOrgId),
     path: "/chats/" + other.id,
-    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: false },
   });
   await findFastControl("link", title);
   openThreadMenu(title);

@@ -252,7 +252,7 @@ describe("selected Kotlin wire generation", () => {
       'ImageToolOption("recraft/recraft-v4.1-vector", "Recraft V4.1 Vector", "\\$\\$\\$", true, true, ImageToolVendor.RECRAFT),',
     );
     expect(catalog).toContain(
-      'ImageToolOption("alibaba/qwen-image-3/text-to-image", "Qwen Image 3", "\\$\\$", false, true, ImageToolVendor.ALIBABA),',
+      'ImageToolOption("alibaba/qwen-image-3.5", "Qwen Image 3.5", "\\$", false, true, ImageToolVendor.ALIBABA),',
     );
     expect(catalog).toContain(
       'ImageToolOption("black-forest-labs/flux-3-1-image", "FLUX 3.1 Image", "\\$\\$", false, true, ImageToolVendor.BLACK_FOREST_LABS),',

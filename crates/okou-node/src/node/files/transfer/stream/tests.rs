@@ -83,6 +83,92 @@ fn an_expanding_frame_keeps_the_slot_bounded_and_the_encoder_reusable() {
 }
 
 #[tokio::test]
+async fn incompressible_stream_reads_full_chunks_and_keeps_compressed_scratch_unallocated() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    struct CountingReader {
+        data: Vec<u8>,
+        pos: usize,
+        reads: Arc<AtomicUsize>,
+    }
+
+    impl std::io::Read for CountingReader {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.reads.fetch_add(1, Ordering::Relaxed);
+            let n = buf.len().min(self.data.len() - self.pos);
+            buf[..n].copy_from_slice(&self.data[self.pos..self.pos + n]);
+            self.pos += n;
+            Ok(n)
+        }
+    }
+
+    let mut data = vec![0u8; 4 * CHUNK + 5000];
+    aws_lc_rs::rand::fill(&mut data).unwrap();
+
+    // Public send_chunks entry point: one full read per chunk and exact raw framing.
+    let send_reads = Arc::new(AtomicUsize::new(0));
+    let reader = CountingReader {
+        data: data.clone(),
+        pos: 0,
+        reads: send_reads.clone(),
+    };
+    let (mut writer, mut peer) = duplex(64 * 1024);
+    let total_len = data.len() as u64;
+    let expected = data.clone();
+    let (sent, ()) = tokio::join!(
+        async move { send_chunks(reader, total_len, &mut writer).await.unwrap() },
+        async move {
+            let mut decoder = block::Decoder::default();
+            for chunk in expected.chunks(CHUNK) {
+                let (decoded, encoded) = decoder.read(&mut peer, chunk.len()).await.unwrap();
+                assert_eq!(&decoded[..], chunk);
+                assert_eq!(encoded, chunk.len() as u64);
+            }
+            assert_eq!(peer.read(&mut [0]).await.unwrap(), 0);
+        }
+    );
+    assert_eq!(sent, data.len() as u64);
+    assert_eq!(send_reads.load(Ordering::Relaxed), 5);
+
+    // Direct prepare_chunk invariant: compressed scratch stays unallocated on incompressible chunks.
+    let prep_reads = Arc::new(AtomicUsize::new(0));
+    let mut reader = CountingReader {
+        data: data.clone(),
+        pos: 0,
+        reads: prep_reads.clone(),
+    };
+    let mut encoder = zstd::bulk::Compressor::new(1).unwrap();
+    let mut raw = vec![0u8; CHUNK];
+    let mut probe = Vec::with_capacity(PROBE_SAMPLE);
+    let mut compressed = Vec::new();
+    let mut reconstructed = Vec::with_capacity(data.len());
+
+    let mut left = data.len();
+    while left > 0 {
+        let len = left.min(CHUNK);
+        let prepared = prepare_chunk(
+            &mut reader,
+            &mut encoder,
+            &mut raw,
+            &mut probe,
+            &mut compressed,
+            len,
+        )
+        .unwrap();
+        assert!(matches!(prepared, PreparedChunk::Raw));
+        assert_eq!(compressed.capacity(), 0);
+        reconstructed.extend_from_slice(&raw[..len]);
+        left -= len;
+    }
+
+    assert_eq!(prep_reads.load(Ordering::Relaxed), 5);
+    assert_eq!(reconstructed, data);
+}
+
+#[tokio::test]
 async fn read_ahead_detects_truncation_while_the_first_write_is_blocked() {
     let file = tempfile::tempfile().unwrap();
     file.set_len(CHUNK as u64).unwrap();
@@ -139,6 +225,73 @@ async fn large_file_chunks_require_an_exact_final_tail() {
         }
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
+}
+
+#[tokio::test]
+async fn double_buffered_read_data_streams_mixed_chunks_and_cleans_up_on_midstream_abort() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("big.bin");
+    fs::write(&path, b"original").unwrap();
+
+    // 10 MiB + 1234 B mixing raw (incompressible) and compressed chunks.
+    let mut source = vec![0u8; 10 * CHUNK + 1234];
+    for (i, chunk) in source.as_chunks_mut::<CHUNK>().0.iter_mut().enumerate() {
+        if i % 2 == 0 {
+            aws_lc_rs::rand::fill(chunk).unwrap();
+        } else {
+            chunk.fill((i as u8).wrapping_mul(17));
+        }
+    }
+    let tail_start = 10 * CHUNK;
+    aws_lc_rs::rand::fill(&mut source[tail_start..]).unwrap();
+
+    let total_len = source.len() as u64;
+
+    // Happy path: full double-buffered read_data + finish produces exact bytes.
+    let (mut writer, mut reader) = duplex(64 * 1024);
+    let src_clone = source.clone();
+    let send = async move {
+        send_chunks(io::Cursor::new(src_clone), total_len, &mut writer)
+            .await
+            .unwrap()
+    };
+    let mut upload = stage(&path).await;
+    let receive = async {
+        read_data(&mut reader, &mut upload, total_len)
+            .await
+            .unwrap()
+    };
+    let (sent, received) = tokio::join!(send, receive);
+    assert_eq!(sent, received);
+    upload.finish(Some(ATTRIBUTES)).await.unwrap();
+    assert_eq!(fs::read(&path).unwrap(), source);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+
+    // Mid-stream truncation after 3 chunks fails read_data, refuses finish, and cleans up stage.
+    let (mut writer, mut reader) = duplex(64 * 1024);
+    let trunc_src = source.clone();
+    let truncated_send = async move {
+        for chunk in trunc_src.chunks(CHUNK).take(3) {
+            writer.write_u32(chunk.len() as u32).await.unwrap();
+            writer.write_all(chunk).await.unwrap();
+        }
+        writer.write_u32(CHUNK as u32).await.unwrap();
+        writer
+            .write_all(&trunc_src[3 * CHUNK..3 * CHUNK + 4096])
+            .await
+            .unwrap();
+        writer.shutdown().await.unwrap();
+    };
+    let mut abort_upload = stage(&path).await;
+    let ((), result) = tokio::join!(
+        truncated_send,
+        read_data(&mut reader, &mut abort_upload, total_len)
+    );
+    assert!(result.is_err());
+    // File handle was not restored after error; attempting finish must fail closed and unlink stage.
+    assert!(abort_upload.finish(Some(ATTRIBUTES)).await.is_err());
+    assert_eq!(fs::read(&path).unwrap(), source);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
 }
 
 #[tokio::test]

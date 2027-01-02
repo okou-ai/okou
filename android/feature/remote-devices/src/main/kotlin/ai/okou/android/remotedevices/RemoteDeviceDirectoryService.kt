@@ -229,7 +229,9 @@ class CanonicalRemoteDeviceDirectoryService(
 
 // Only current server rows can supply a connection or a policy. Shared names
 // belong to the live response and are never saved with the personal cursor.
-fun RemoteDeviceSyncPageLive.devicesFor(rows: List<SavedComputer>): List<RemoteDeviceItem> {
+internal fun RemoteDeviceSyncPageLive.devicesFor(
+    rows: List<SavedComputer>,
+): List<RemoteDeviceItem> {
     val access = owned.associateBy { it.id }
     val mine = rows.mapNotNull { row ->
         val device = access[row.id] ?: return@mapNotNull null

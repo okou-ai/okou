@@ -14,9 +14,11 @@ android {
 
 dependencies {
     api(project(":core:action-cards"))
+    api(project(":core:api"))
     api(project(":core:network"))
     api(project(":core:realtime"))
     api(project(":core:ui"))
+    api(project(":core:workspace-cache"))
     api(libs.lifecycle.viewmodel.ktx)
     implementation(project(":core:api-connectors"))
     implementation(project(":core:chat"))

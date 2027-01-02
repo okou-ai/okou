@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useGet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { cn, surfaceVariants } from "@okouai/ui";
+import { cn } from "@okouai/ui";
 import { Blocks, Laptop, SquareTerminal } from "lucide-react";
 import {
   developerGuide$,
@@ -15,6 +15,7 @@ import {
   emptyWorkflowImg,
   noConnectorImg,
 } from "../okou-page/platform-assets.ts";
+import { stepSurface } from "./onboarding-step-parts.tsx";
 
 export function ClientMark({
   client,
@@ -149,7 +150,7 @@ export function GuidePath() {
   const { t } = useTranslation();
   const { goal, client } = useGet(developerGuide$);
   const apps = goal === "apps";
-  const tile = surfaceVariants({
+  const tile = stepSurface({
     className: "relative z-10 grid size-14 place-items-center",
   });
   const nodes = [
@@ -224,7 +225,7 @@ export function GuidePreview({
       aria-hidden
       className={cn(
         "flex aspect-[8/5] flex-col overflow-hidden rounded-lg border border-border text-foreground",
-        kind === "agent" ? "bg-card" : "bg-nested-fill",
+        kind === "agent" ? "bg-card" : "bg-muted",
         className,
       )}
     >

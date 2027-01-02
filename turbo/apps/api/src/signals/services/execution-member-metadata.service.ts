@@ -11,7 +11,7 @@ interface ExecutionUserProfile {
   readonly email: string | null;
 }
 
-interface ExecutionMemberPreferences {
+export interface ExecutionMemberPreferences {
   readonly debugRunUntil: Date | null;
   readonly timezone: string | null;
   readonly selectedImageModel: string | null;

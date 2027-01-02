@@ -14,6 +14,7 @@ import type {
   SettingId,
 } from "../../../../signals/okou-page/settings/settings-search.ts";
 import { OKOU_PAID_TOOL_IDS } from "../../../../signals/okou-page/settings/paid-tools.ts";
+import { personalProviderTitle } from "./provider-ui-config.ts";
 import { shortcutActionLabels } from "./shortcut-action-labels.ts";
 
 /** What decides which settings a page shows right now. */
@@ -21,7 +22,7 @@ export interface SettingsFacts {
   readonly brandName: string;
   readonly isAdmin: boolean;
   readonly languages: boolean;
-  readonly imagePreview: boolean;
+  readonly grok: boolean;
   readonly families: readonly DataRouterFamily[];
   readonly hasShortcut: (action: ShortcutAction) => boolean;
   readonly mac: DesktopComputer | null | undefined;
@@ -181,7 +182,7 @@ const myOkou: PageSettings = (t: TFunction<"common">) => {
   ];
 };
 
-const chat: PageSettings = (t: TFunction<"common">, _locale, facts) => {
+const chat: PageSettings = (t: TFunction<"common">) => {
   return [
     {
       id: "default-model",
@@ -205,7 +206,7 @@ const chat: PageSettings = (t: TFunction<"common">, _locale, facts) => {
         }),
       ],
     },
-    facts.imagePreview && {
+    {
       id: "image-preview",
       title: t(($) => {
         return $.settings.preferences.chat.imagePreview.title;
@@ -471,24 +472,28 @@ const general: PageSettings = (t: TFunction<"common">) => {
   ];
 };
 
-const model: PageSettings = (t: TFunction<"common">) => {
+const model: PageSettings = (t: TFunction<"common">, _locale, facts) => {
+  const terms = [
+    t(($) => {
+      return $.settings.models.personal.autoDescription;
+    }),
+    personalProviderTitle("claude-code-oauth-token", t),
+    personalProviderTitle("codex-oauth-token", t),
+    personalProviderTitle("antigravity", t),
+    "Antigravity",
+    "agy",
+    "Gemini",
+  ];
+  if (facts.grok) {
+    terms.push(personalProviderTitle("grok", t));
+  }
   return [
     {
       id: "model-accounts",
       title: t(($) => {
         return $.settings.models.personal.autoTitle;
       }),
-      terms: [
-        t(($) => {
-          return $.settings.models.personal.autoDescription;
-        }),
-        t(($) => {
-          return $.settings.models.personal.claudeTitle;
-        }),
-        t(($) => {
-          return $.settings.models.personal.codexTitle;
-        }),
-      ],
+      terms,
     },
   ];
 };
@@ -607,6 +612,20 @@ const channels: PageSettings = (t: TFunction<"common">, _locale, facts) => {
   const names = channelNames(t);
   return [
     {
+      id: "desktop-app",
+      title: t(
+        ($) => {
+          return $.works.apps.mac.title;
+        },
+        { brandName },
+      ),
+      terms: [
+        t(($) => {
+          return $.works.apps.mac.requirement;
+        }),
+      ],
+    },
+    {
       id: "ios-app",
       title: t(
         ($) => {
@@ -616,18 +635,13 @@ const channels: PageSettings = (t: TFunction<"common">, _locale, facts) => {
       ),
     },
     {
-      id: "desktop-app",
+      id: "linux-app",
       title: t(
         ($) => {
-          return $.works.apps.desktop.title;
+          return $.works.apps.linux.title;
         },
         { brandName },
       ),
-      terms: [
-        t(($) => {
-          return $.works.apps.desktop.macos;
-        }),
-      ],
     },
     ...CHANNELS.filter((channel) => {
       return !facts.hiddenChannels.has(channel);

@@ -11,9 +11,7 @@ import {
   reloadThirdPartySubscriptions$,
   thirdPartySubscriptions$,
 } from "../external/third-party-subscriptions.ts";
-import { openAntigravitySignIn$ } from "./settings/antigravity-device-auth.ts";
-import { openClaudeCodeDeviceAuthDialogPersonal$ } from "./settings/claude-code-device-auth.ts";
-import { openCodexDeviceAuthDialogPersonal$ } from "./settings/codex-device-auth.ts";
+import { openPersonalSignIn$ } from "./subscription-linking.ts";
 
 /**
  * Personal OAuth readiness for the provider behind `selectedModel$` (a null
@@ -78,23 +76,14 @@ export function createPersonalModelProviderAuthSignals(
       if (provider && !provider.needsReconnect && !reconnect) {
         return;
       }
-      const authArgs = provider
-        ? { mode: "reconnect" as const, modelProviderId: provider.id }
-        : { mode: "connect" as const };
-      switch (providerType) {
-        case "claude-code-oauth-token": {
-          await set(openClaudeCodeDeviceAuthDialogPersonal$, authArgs, signal);
-          return;
-        }
-        case "codex-oauth-token": {
-          await set(openCodexDeviceAuthDialogPersonal$, authArgs, signal);
-          return;
-        }
-        case "antigravity": {
-          await set(openAntigravitySignIn$, authArgs, signal);
-          return;
-        }
-      }
+      await set(
+        openPersonalSignIn$,
+        providerType,
+        provider
+          ? { mode: "reconnect", modelProviderId: provider.id }
+          : { mode: "connect" },
+        signal,
+      );
     },
   );
 

@@ -3,10 +3,16 @@
   "compilerOptions": {
     "disableSourceOfProjectReferenceRedirect": true,
     "rootDir": ".",
-    "types": ["vite/client", "vitest/globals"]
+    "types": [
+      "vite/client",
+      "vitest/globals",
+      "./src/global.d.ts",
+      "./src/google-api.d.ts",
+      "./src/i18n/i18next.d.ts",
+      "./src/lib/markdown-docx/pandoc.d.ts"
+    ]
   },
   "include": [
-    "src/**/*.d.ts",
     "src/test/**/*",
     "src/mocks/**/*",
     "src/**/__tests__/**/*",
@@ -16,5 +22,12 @@
     "src/**/*.spec.ts",
     "src/**/*.spec.tsx"
   ],
-  "references": [{ "path": "./tsconfig.production.json" }]
+  "references": [
+    {
+      "path": "./tsconfig.signals.json"
+    },
+    {
+      "path": "./tsconfig.production.json"
+    }
+  ]
 }

@@ -17,7 +17,7 @@ import {
   type ProjectEditorFolder,
 } from "./project-ui.ts";
 import { now, nowDate } from "../../lib/time.ts";
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type Computed } from "ccstate";
 import { projectsContract } from "@okouai/api-contracts/client/projects";
 import type {
   Project,
@@ -30,6 +30,7 @@ import {
   lastProjectSortOrder,
   moveProjectSortOrder,
 } from "@okouai/core/project-sort-order";
+import type { SyncFrontierStream } from "@okouai/api-contracts/contracts/sync-frontier";
 import type { infer as zInfer } from "zod";
 import { queryProjectEventDatabase$ } from "../chat-database/signals.ts";
 import { apiClient$ } from "../api-client.ts";
@@ -81,21 +82,8 @@ function sameProjectIds(
   return true;
 }
 
-function createProjectState() {
-  let deletedIds: ReadonlySet<string> = new Set();
-  const events$ = state<zInfer<typeof projectEventQueryResultSchema> | null>(
-    null,
-  );
-  const initialSync$ = state<Promise<void> | null>(null);
-  const initialSyncSettled$ = state(false);
-  const persistedIds$ = computed((get) => {
-    return new Set(
-      get(events$)?.events.map((event) => {
-        return event.id;
-      }),
-    );
-  });
-  const edits = {
+function createProjectEdits(persistedIds$: Computed<ReadonlySet<string>>) {
+  return {
     creates: createOptimisticEdits<{
       readonly id: string;
       readonly project: Project;
@@ -127,45 +115,75 @@ function createProjectState() {
       },
     ),
   };
-  const sync$ = command(async ({ get, set }, signal: AbortSignal) => {
-    const result = await set(
-      queryProjectEventDatabase$,
-      {
-        dataKey: { kind: "project-event" },
-        afterSeqId: null,
-        consistency: "catch-up",
-      },
-      signal,
+}
+
+function createProjectState() {
+  let deletedIds: ReadonlySet<string> = new Set();
+  const events$ = state<zInfer<typeof projectEventQueryResultSchema> | null>(
+    null,
+  );
+  const initialSync$ = state<Promise<void> | null>(null);
+  const initialSyncSettled$ = state(false);
+  const persistedIds$ = computed((get) => {
+    return new Set(
+      get(events$)?.events.map((event) => {
+        return event.id;
+      }),
     );
-    signal.throwIfAborted();
-    set(initialSyncSettled$, true);
-    const current = get(events$);
-    // Startup can return its cached list with no new events after a realtime
-    // sync has already confirmed a deletion.
-    if (
-      current &&
-      (metadataEventCursor(result) ?? 0) < (metadataEventCursor(current) ?? 0)
-    ) {
-      return;
-    }
-    if (!sameMetadataEvents(current, result)) {
-      set(events$, result);
-      set(syncProjectFolders$);
-    }
-    if (result.events.length > 0) {
-      set(edits.creates.reconcile$);
-      set(edits.renames.reconcile$);
-      set(edits.archives.reconcile$);
-      set(edits.moves.reconcile$);
-      set(edits.deletes.reconcile$);
-    }
   });
-  const load$ = command(async ({ get, set }, signal: AbortSignal) => {
-    await set(restoreProjectExpansion$, signal);
-    signal.throwIfAborted();
-    // Cache hydration belongs to the session, not each route. Keep the current
-    // Projects mounted while navigation catches up with the canonical stream.
-    if (get(events$) === null) {
+  const edits = createProjectEdits(persistedIds$);
+  const sync$ = command(
+    async (
+      { get, set },
+      frontier: SyncFrontierStream | undefined,
+      signal: AbortSignal,
+    ) => {
+      const result = await set(
+        queryProjectEventDatabase$,
+        {
+          dataKey: { kind: "project-event" },
+          afterSeqId: null,
+          consistency: "catch-up",
+          frontier,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      set(initialSyncSettled$, true);
+      const current = get(events$);
+      // Startup can return its cached list with no new events after a realtime
+      // sync has already confirmed a deletion.
+      if (
+        current &&
+        (metadataEventCursor(result) ?? 0) < (metadataEventCursor(current) ?? 0)
+      ) {
+        return;
+      }
+      if (!sameMetadataEvents(current, result)) {
+        set(events$, result);
+        set(syncProjectFolders$);
+      }
+      if (result.events.length > 0) {
+        set(edits.creates.reconcile$);
+        set(edits.renames.reconcile$);
+        set(edits.archives.reconcile$);
+        set(edits.moves.reconcile$);
+        set(edits.deletes.reconcile$);
+      }
+    },
+  );
+  const hydrateCache$ = command(
+    async ({ get, set }, signal: AbortSignal): Promise<number | undefined> => {
+      await set(restoreProjectExpansion$, signal);
+      signal.throwIfAborted();
+      // Cache hydration belongs to the session, not each route. Keep the current
+      // Projects mounted while navigation catches up with the canonical stream.
+      const existing = get(events$);
+      if (existing !== null) {
+        return existing.snapshot === null
+          ? undefined
+          : (metadataEventCursor(existing) ?? 0);
+      }
       const cached = await set(
         queryProjectEventDatabase$,
         {
@@ -180,10 +198,23 @@ function createProjectState() {
         set(events$, cached);
         set(syncProjectFolders$);
       }
-    }
-    await set(sync$, signal);
-    signal.throwIfAborted();
-  });
+      return cached.snapshot === null
+        ? undefined
+        : (metadataEventCursor(cached) ?? 0);
+    },
+  );
+  const load$ = command(
+    async (
+      { set },
+      frontier: SyncFrontierStream | undefined,
+      signal: AbortSignal,
+    ) => {
+      await set(hydrateCache$, signal);
+      signal.throwIfAborted();
+      await set(sync$, frontier, signal);
+      signal.throwIfAborted();
+    },
+  );
   return {
     ...edits,
     // Queue writes for this account independently of optimistic event
@@ -201,15 +232,22 @@ function createProjectState() {
     initialSyncSettled$: computed((get) => {
       return get(initialSyncSettled$);
     }),
-    initialize$: command(({ get, set }, signal: AbortSignal) => {
-      const existing = get(initialSync$);
-      if (existing) {
-        return existing;
-      }
-      const promise = set(load$, signal);
-      set(initialSync$, promise);
-      return promise;
-    }),
+    hydrateCache$,
+    initialize$: command(
+      (
+        { get, set },
+        frontier: SyncFrontierStream | undefined,
+        signal: AbortSignal,
+      ) => {
+        const existing = get(initialSync$);
+        if (existing) {
+          return existing;
+        }
+        const promise = set(load$, frontier, signal);
+        set(initialSync$, promise);
+        return promise;
+      },
+    ),
     sync$,
   };
 }
@@ -328,11 +366,16 @@ export const deletedProjectIds$ = computed((get): ReadonlySet<string> => {
   return owner.reuseDeletedIds(ids);
 });
 export const syncProjects$ = command(({ get, set }, signal: AbortSignal) => {
-  return set(get(projectState$).sync$, signal);
+  return set(get(projectState$).sync$, undefined, signal);
 });
-export const initializeProjectEventSource$ = command(
+export const hydrateProjectEventCache$ = command(
   ({ get, set }, signal: AbortSignal) => {
-    return set(get(projectState$).initialize$, signal);
+    return set(get(projectState$).hydrateCache$, signal);
+  },
+);
+export const initializeProjectEventSourceWithFrontier$ = command(
+  ({ get, set }, frontier: SyncFrontierStream, signal: AbortSignal) => {
+    return set(get(projectState$).initialize$, frontier, signal);
   },
 );
 export const resolveProject$ = command(
@@ -345,7 +388,7 @@ export const resolveProject$ = command(
     if (existingBeforeSync && alreadySettled) {
       return existingBeforeSync;
     }
-    await set(owner.initialize$, signal);
+    await set(owner.initialize$, undefined, signal);
     signal.throwIfAborted();
     const existing = get(projects$).find((item) => {
       return item.id === projectId;

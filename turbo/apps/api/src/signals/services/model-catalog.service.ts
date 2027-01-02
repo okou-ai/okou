@@ -1,4 +1,11 @@
-import { isBuiltInModelProviderType } from "@okouai/api-contracts/contracts/model-provider-types";
+import {
+  isBuiltInModelProviderType,
+  isPersonalSubscriptionProviderType,
+} from "@okouai/api-contracts/contracts/model-provider-types";
+import {
+  modelSettingsSchema,
+  type ModelSettings,
+} from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import {
   AUTO_SELECTED_MODEL,
   autoRunBillingProvider,
@@ -11,7 +18,15 @@ import { modelRoutes } from "@okouai/db/schema/model-route";
 import { runModelCatalog } from "@okouai/db/schema/run-model-catalog";
 import { command, computed } from "ccstate";
 import { asc, sql } from "drizzle-orm";
-import { db$, type ReadonlyDb } from "../external/db";
+import { QueryBuilder } from "drizzle-orm/pg-core";
+import { array, unknown as zUnknown } from "zod";
+import { zodDriverValueDecoder } from "../../lib/db-structured-result";
+import { db$ } from "../external/db";
+import {
+  contextJsonProjection,
+  contextJsonRows,
+  contextProjectionSchema,
+} from "./context-rowset";
 
 /** `usage_pricing.kind` of model token usage (the addon's `MODEL_USAGE_KIND`). */
 const MODEL_USAGE_PRICING_KIND = "model";
@@ -60,7 +75,22 @@ export type ModelCatalog<Model extends CatalogModel = CatalogModel> = Readonly<{
   /** Operator-owned Auto preset; catalog metadata never selects vendors. */
   autoUpstreamModel: string;
   byModel: ReadonlyMap<string, Model>;
+  /** Keep disabled models addressable for admission and out of client discovery. */
+  hiddenModels: ReadonlySet<string>;
 }>;
+
+/** Preferences and new threads expose the same defaults. Keep the stored
+ * settings intact so a route can be enabled again without losing its effort. */
+export function visibleModelSettings(
+  catalog: ModelCatalog,
+  settings: ModelSettings = {},
+): ModelSettings {
+  const visible = modelSettingsSchema.parse(settings);
+  for (const hidden of catalog.hiddenModels) {
+    delete visible[hidden];
+  }
+  return visible;
+}
 
 /** Project an Auto preset without mutating the shared catalog. */
 export function modelCatalogWithAutoPreset(
@@ -137,7 +167,7 @@ function followReplacementChain(
   return chain;
 }
 
-export function validateModelCatalog<Model extends CatalogModel>(
+function validateModelCatalog<Model extends CatalogModel>(
   models: readonly Model[],
   routes: readonly CatalogRoute[],
 ): ModelCatalog<Model> {
@@ -177,8 +207,21 @@ export function validateModelCatalog<Model extends CatalogModel>(
   for (const row of currentModels) {
     followReplacementChain(byModel, row);
   }
+  const hiddenModels = new Set<string>();
   for (const route of routes) {
     validateRoutePricingLink(route);
+    if (
+      !route.enabled &&
+      isPersonalSubscriptionProviderType(route.subscriptionType)
+    ) {
+      hiddenModels.add(route.model);
+    }
+  }
+  // A model can still be offered by another enabled route.
+  for (const route of currentRoutes) {
+    if (route.enabled) {
+      hiddenModels.delete(route.model);
+    }
   }
   return {
     models: currentModels,
@@ -187,6 +230,7 @@ export function validateModelCatalog<Model extends CatalogModel>(
     systemDefaultModel: systemDefault.model,
     autoUpstreamModel: autoRoute.upstreamModel,
     byModel,
+    hiddenModels,
   };
 }
 
@@ -253,13 +297,10 @@ export function catalogBuiltInRoute(
 }
 
 /**
- * Whether code can execute an enabled route. Adapters are keyed by provider,
- * never by model ID: a Built-in route must run on the managed OpenRouter
- * provider, and any other route must be a personal Codex or Claude Code
- * subscription. A model added only as catalog rows on an existing protocol is
- * therefore executable without a code change.
+ * Whether an enabled route can be selected. The claim checks installed
+ * framework support separately, after binding the member account.
  */
-export function isCatalogRouteExecutable(
+function isCatalogRouteSelectable(
   route: Pick<
     CatalogRoute,
     "enabled" | "providerType" | "concreteProviderType"
@@ -271,11 +312,7 @@ export function isCatalogRouteExecutable(
   if (isBuiltInModelProviderType(route.providerType)) {
     return route.concreteProviderType === AUTO_RUN_PROVIDER;
   }
-  return (
-    route.providerType === "codex-oauth-token" ||
-    route.providerType === "claude-code-oauth-token" ||
-    route.providerType === "antigravity"
-  );
+  return isPersonalSubscriptionProviderType(route.providerType);
 }
 
 /**
@@ -306,9 +343,7 @@ export function resolveCatalogModel(
 
 /**
  * The final active model for a stored selection when it is runnable: the
- * catalog resolves it to an active model with at least one enabled route that
- * has a runtime adapter (`isCatalogRouteExecutable`). Route-specific checks
- * (the chosen provider type) happen at route selection.
+ * catalog resolves it to an active model with a selectable route.
  */
 export function resolveCatalogRunModel(
   catalog: ModelCatalog,
@@ -324,7 +359,7 @@ export function resolveCatalogRunModel(
   return catalog.routes.some((route) => {
     return (
       route.model === resolution.resolvedModel &&
-      isCatalogRouteExecutable(route)
+      isCatalogRouteSelectable(route)
     );
   })
     ? resolution.resolvedModel
@@ -508,7 +543,8 @@ export type OrderedModelCatalog = ModelCatalog<
   CatalogModel & { readonly sortOrder: number }
 >;
 
-export const catalogModelProjection = Object.freeze({
+const catalogModelProjection = Object.freeze({
+  sortOrder: runModelCatalog.sortOrder,
   model: runModelCatalog.model,
   displayName: runModelCatalog.displayName,
   shortName: runModelCatalog.shortName,
@@ -516,7 +552,7 @@ export const catalogModelProjection = Object.freeze({
   builtInOnRestrictedPlans: runModelCatalog.builtInOnRestrictedPlans,
 });
 
-export const catalogRouteProjection = Object.freeze({
+const catalogRouteProjection = Object.freeze({
   model: modelRoutes.model,
   providerType: modelRoutes.providerType,
   concreteProviderType: modelRoutes.concreteProviderType,
@@ -533,11 +569,11 @@ export const catalogRouteProjection = Object.freeze({
   longContextMinTotalInputTokens: modelRoutes.longContextMinTotalInputTokens,
 });
 
-export function catalogModelOrderBy() {
+function catalogModelOrderBy() {
   return [asc(runModelCatalog.sortOrder), asc(runModelCatalog.model)] as const;
 }
 
-export function catalogRouteOrderBy() {
+function catalogRouteOrderBy() {
   return [
     asc(modelRoutes.model),
     asc(modelRoutes.providerType),
@@ -546,29 +582,55 @@ export function catalogRouteOrderBy() {
   ] as const;
 }
 
-async function queryOrderedModelCatalog(
-  db: ReadonlyDb,
-): Promise<OrderedModelCatalog> {
-  const [models, routes] = await Promise.all([
-    db
-      .select({
-        ...catalogModelProjection,
-        sortOrder: runModelCatalog.sortOrder,
-      })
-      .from(runModelCatalog)
-      .orderBy(...catalogModelOrderBy()),
-    db
-      .select(catalogRouteProjection)
-      .from(modelRoutes)
-      .orderBy(...catalogRouteOrderBy()),
-  ]);
-  return validateModelCatalog(models, routes);
+const rawDecoder = zodDriverValueDecoder(zUnknown());
+const modelRowsSchema = array(contextProjectionSchema(catalogModelProjection));
+const routeRowsSchema = array(contextProjectionSchema(catalogRouteProjection));
+
+/** Keep model metadata and its routes in one statement for both selection and claim. */
+export function catalogSnapshotFields() {
+  const builder = new QueryBuilder();
+  const modelRows = builder
+    .select({
+      payload: contextJsonProjection(catalogModelProjection)
+        .mapWith(rawDecoder)
+        .as("payload"),
+    })
+    .from(runModelCatalog)
+    .orderBy(...catalogModelOrderBy());
+  const routeRows = builder
+    .select({
+      payload: contextJsonProjection(catalogRouteProjection)
+        .mapWith(rawDecoder)
+        .as("payload"),
+    })
+    .from(modelRoutes)
+    .orderBy(...catalogRouteOrderBy());
+  return {
+    models: contextJsonRows(modelRows).mapWith(rawDecoder),
+    routes: contextJsonRows(routeRows).mapWith(rawDecoder),
+  };
+}
+
+export function catalogFromSnapshot(row: {
+  readonly models?: unknown;
+  readonly routes?: unknown;
+}): OrderedModelCatalog {
+  return validateModelCatalog(
+    modelRowsSchema.parse(row.models),
+    routeRowsSchema.parse(row.routes),
+  );
 }
 
 /** The global model catalog, read at most once per request. */
 export const modelCatalog$ = computed(
   async (get): Promise<OrderedModelCatalog> => {
-    return await queryOrderedModelCatalog(get(db$));
+    const [row] = await get(db$)
+      .select(catalogSnapshotFields())
+      .from(sql`(SELECT 1) AS catalog_snapshot`);
+    if (!row) {
+      throw new ModelCatalogInvariantError("catalog query returned no row");
+    }
+    return catalogFromSnapshot(row);
   },
 );
 

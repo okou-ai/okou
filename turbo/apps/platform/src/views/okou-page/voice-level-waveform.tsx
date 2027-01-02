@@ -3,8 +3,8 @@ import type { VoiceLevelSample } from "../../signals/voice-io/voice-draft-captur
 
 /** Silence draws as a short pill on the strip's centre line. */
 const BASELINE_BAR_HEIGHT = 3;
-/** Matches the strip's `h-6`. */
-const STRIP_HEIGHT = 24;
+/** Matches the strip's `h-5`. */
+const STRIP_HEIGHT = 20;
 
 function barHeight(level: number, previous: number): number {
   // A little of the previous sample keeps the contour soft between bars.
@@ -36,7 +36,7 @@ export function VoiceLevelWaveform({
   return (
     <div
       className={cn(
-        "flex h-6 min-w-0 flex-1 justify-end overflow-hidden text-muted-foreground transition-opacity duration-300",
+        "flex h-5 min-w-0 flex-1 justify-end overflow-hidden text-muted-foreground transition-opacity duration-300",
         "[mask-image:linear-gradient(to_right,transparent,#000_40px,#000_calc(100%-20px),transparent)]",
         frozen && "opacity-40",
       )}

@@ -1048,6 +1048,14 @@ checks actual incomplete and blocked TCP uploads with ordinary and eager task
 scheduling. These are synthetic native transport checks, not live-provider or
 production-recovery evidence.
 
+## Personal subscription attribution
+
+Inference records and quota webhooks use the same account from the Run's
+`subscriptionUsageIdentity`. Match the flow's Run ID and the provider selected
+by the firewall, then verify that the proxy injected all required credentials.
+The API independently checks quota reports against the account bound to the
+active Run.
+
 ## Model usage provider and long-context tier
 
 A registry sandbox entry carries `modelUsageProvider` (the `usage_pricing`

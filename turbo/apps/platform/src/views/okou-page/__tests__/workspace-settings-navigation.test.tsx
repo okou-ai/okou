@@ -13,7 +13,7 @@ import {
   queryAction,
 } from "./connector-integrations-test-helpers.ts";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
-import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
+import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { personalAccount } from "./personal-account-settings-fixtures.ts";
 import { defaultBillingStatus } from "../../../mocks/handlers/api-billing.ts";
 
@@ -192,14 +192,14 @@ test.each(["billing", "subscriptions"] as const)(
     const member = personalAccount("ChatGPT", 4);
     let suspend = false;
     context.mocks.api(
-      thirdPartySubscriptionsMainContract.list,
+      personalModelProvidersMainContract.list,
       async ({ respond }) => {
         if (!suspend) {
-          return respond(200, { subscriptions: [] });
+          return respond(200, { modelProviders: [] });
         }
         accountRead.resolve();
         await confirmAccount.promise;
-        return respond(200, { subscriptions: [member] });
+        return respond(200, { modelProviders: [member] });
       },
     );
     context.mocks.api(billingStatusContract.get, async ({ respond }) => {

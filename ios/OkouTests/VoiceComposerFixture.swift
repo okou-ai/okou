@@ -12,13 +12,15 @@ import XCTest
 
 @MainActor
 final class VoiceCaptureFixture: VoiceAudioCapture {
+  var permissionFailure: Error?
   var startFailure: Error?
   private var continuation: AsyncThrowingStream<VoiceAudioChunk, Error>.Continuation?
   func requestPermission() async throws {
-    if let startFailure { throw startFailure }
+    if let permissionFailure { throw permissionFailure }
   }
 
   func start() async throws -> AsyncThrowingStream<VoiceAudioChunk, Error> {
+    if let startFailure { throw startFailure }
     let (stream, continuation) = AsyncThrowingStream<VoiceAudioChunk, Error>.makeStream()
     self.continuation = continuation
     return stream
@@ -37,6 +39,12 @@ final class VoiceCaptureFixture: VoiceAudioCapture {
     for _ in 0..<seconds { audio.append(pcm) }
     continuation?.yield(VoiceAudioChunk(pcm: audio, level: 0.3))
   }
+  func emit(levels: [Float]) {
+    let silence = Data(repeating: 0, count: 64)
+    for level in levels {
+      continuation?.yield(VoiceAudioChunk(pcm: silence, level: level))
+    }
+  }
   func stop() {
     continuation?.finish()
     continuation = nil
@@ -45,6 +53,7 @@ final class VoiceCaptureFixture: VoiceAudioCapture {
 
 final class VoiceComposerState: Sendable {
   struct State: Sendable {
+    var offline = false
     var staged: XCTestExpectation?
     var discardGate: VoiceResponseGate?
     var packetOffsets: [Int] = []
@@ -64,6 +73,7 @@ final class VoiceComposerState: Sendable {
       if let gate = value.withLock({ $0.discardGate }) { await gate.wait() }
       return ChatHTTPResponse(body: #"{"offset":0}"#)
     }
+    if value.withLock({ $0.offline }) { throw URLError(.secureConnectionFailed) }
     value.withLock {
       $0.packetOffsets.append(patch.offset)
       $0.samples = patch.samples
@@ -134,6 +144,13 @@ final class VoiceComposerFixture: Sendable {
     }
   }
 
+  func storage(root: URL) -> ChatDraftStorage {
+    ChatDraftStorage(
+      scope: ChatCacheScope(
+        apiBaseURL: http.baseURL, userID: "voice-user", workspaceID: "voice-org"),
+      directory: root)
+  }
+
   @MainActor func composer(
     root: URL, capture: VoiceCaptureFixture, target: ChatDraftTarget = .workspace,
     didFail: @escaping @MainActor (Error) -> Void = { XCTFail($0.localizedDescription) }
@@ -141,15 +158,11 @@ final class VoiceComposerFixture: Sendable {
     -> ComposerDraftStore
   {
     let client = http.client
-    let storage = ChatDraftStorage(
-      scope: ChatCacheScope(
-        apiBaseURL: http.baseURL, userID: "voice-user", workspaceID: "voice-org"),
-      directory: root)
     return ComposerDraftStore(
       target: target,
       commands: ChatCommands(client: client, sync: ChatSync(client: client)),
       graph: makeTestWorkspaceGraph(),
-      storage: storage,
+      storage: storage(root: root),
       didFail: didFail, voiceCapture: capture)
   }
 }

@@ -11,7 +11,7 @@ import type { AgentSessionSignals } from "../../signals/agent-device.ts";
 import { AgentIcon } from "./remote-agent.tsx";
 import { useAgentStatusLabel } from "./agent-status.tsx";
 import { AgentRowMenu } from "./agent-session-menu.tsx";
-import { SearchField } from "./search-field.tsx";
+import { SearchField, SidebarSearchShortcut } from "./search-field.tsx";
 import { SidebarList } from "./sidebar-list.tsx";
 import {
   SIDEBAR_INSET_CLASS,
@@ -20,12 +20,15 @@ import {
   SIDEBAR_SEARCH_CLASS,
 } from "./sidebar-surface.ts";
 import { shouldHandleShortcutPress } from "../../signals/okou-page/nav.ts";
+import { shortcuts$ } from "../../signals/okou-page/settings/user-preferences.ts";
 import {
   SIDEBAR_AGENT_LIST_PADDING,
   SIDEBAR_AGENT_ROW_HEIGHT,
   keySidebarAgentsRows$,
   resetSidebarAgentsRows$,
   resizeSidebarAgents$,
+  setSidebarAgentSearchFocused$,
+  sidebarAgentSearchFocused$,
   sidebarAgentsMaxRows$,
   sidebarAgentsRows$,
   sidebarAgentsSplitRef$,
@@ -91,12 +94,13 @@ import {
   monthDayTimeFormat$,
   timeFormat$,
 } from "../../signals/locale-formatters.ts";
-import { connectedConnectorTargetKeys$ } from "../../signals/okou-page/connector-accounts.ts";
+import {
+  savedBuiltinSlugs$,
+  savedCustomIds$,
+} from "../../signals/okou-page/connector-overview.ts";
 import { matchesConnectorSearch } from "../../signals/okou-page/settings/connectors.ts";
 import {
-  deviceAccessExpiry$,
   deviceSidebarPresence,
-  mountDeviceExpiry$,
   directoryCategory$,
   directoryFilter$,
   directorySearch$,
@@ -162,79 +166,159 @@ function DirectoryUnavailable() {
   );
 }
 
+type LoadableValue<T> =
+  | { readonly state: "loading" }
+  | { readonly state: "hasError"; readonly error: unknown }
+  | { readonly state: "hasData"; readonly data: T };
+
+function resolveBuiltinSection<
+  T extends {
+    readonly slug: string;
+    readonly label: string;
+    readonly description: string;
+    readonly category: string;
+    readonly tags: readonly string[];
+  },
+>(args: {
+  readonly enabled: boolean;
+  readonly catalog: LoadableValue<readonly T[]>;
+  readonly builtinSlugs: LoadableValue<ReadonlySet<string>>;
+  readonly category: string | null;
+  readonly search: string;
+}) {
+  if (!args.enabled) {
+    return { loading: false, hasError: false, items: [] as readonly T[] };
+  }
+  const loading =
+    args.catalog.state === "loading" || args.builtinSlugs.state === "loading";
+  const hasError =
+    args.catalog.state === "hasError" || args.builtinSlugs.state === "hasError";
+  if (
+    args.catalog.state !== "hasData" ||
+    args.builtinSlugs.state !== "hasData"
+  ) {
+    return { loading, hasError, items: [] as readonly T[] };
+  }
+  const slugs = args.builtinSlugs.data;
+  const items = args.catalog.data.filter((item) => {
+    return (
+      slugs.has(item.slug) &&
+      (!args.category || item.category === args.category) &&
+      matchesConnectorSearch(args.search, item)
+    );
+  });
+  return { loading, hasError, items };
+}
+
+function resolveCustomSection<
+  T extends { readonly id: string; readonly displayName: string },
+>(args: {
+  readonly enabled: boolean;
+  readonly filter: string;
+  readonly custom: LoadableValue<readonly T[]>;
+  readonly customIds: LoadableValue<readonly string[]>;
+  readonly search: string;
+}) {
+  if (!args.enabled) {
+    return {
+      loading: false,
+      hasError: false,
+      items: [] as readonly T[],
+      savedIds: null as ReadonlySet<string> | null,
+    };
+  }
+  const savedIds =
+    args.customIds.state === "hasData" ? new Set(args.customIds.data) : null;
+  const loading =
+    args.custom.state === "loading" ||
+    (args.filter === "connected" && args.customIds.state === "loading");
+  const hasError =
+    args.custom.state === "hasError" || args.customIds.state === "hasError";
+  if (args.custom.state !== "hasData") {
+    return { loading, hasError, items: [] as readonly T[], savedIds };
+  }
+  const items = args.custom.data.filter((item) => {
+    return (
+      (args.filter !== "connected" || savedIds?.has(item.id)) &&
+      item.displayName.toLowerCase().includes(args.search)
+    );
+  });
+  return { loading, hasError, items, savedIds };
+}
+
 function ConnectorRows() {
   const { t } = useTranslation();
-  const custom = useLoadable(sidebarCustomConnectors$);
-  const catalog = useLoadable(sidebarConnectorList$);
-  const accounts = useLoadable(connectedConnectorTargetKeys$);
+  const custom = useLastLoadable(sidebarCustomConnectors$);
+  const catalog = useLastLoadable(sidebarConnectorList$);
+  const builtinSlugs = useLastLoadable(savedBuiltinSlugs$);
+  const customIds = useLastLoadable(savedCustomIds$);
   const category = useGet(directoryCategory$);
   const search = useGet(directorySearch$).trim().toLowerCase();
   const filter = useGet(directoryFilter$);
+  const showBuiltins = filter !== "custom";
+  const showCustoms = filter !== "attention" && !category;
+  const builtins = resolveBuiltinSection({
+    enabled: showBuiltins,
+    catalog,
+    builtinSlugs,
+    category,
+    search,
+  });
+  const customs = resolveCustomSection({
+    enabled: showCustoms,
+    filter,
+    custom,
+    customIds,
+    search,
+  });
+  const stillLoading = builtins.loading || customs.loading;
   if (
-    catalog.state === "loading" ||
-    accounts.state === "loading" ||
-    custom.state === "loading"
+    stillLoading &&
+    (!showBuiltins || builtins.loading) &&
+    (!showCustoms || customs.loading)
   ) {
     return <DirectorySkeleton variant="connectors" />;
   }
-  const targets = accounts.state === "hasData" ? accounts.data : null;
-  const saved =
-    catalog.state === "hasData" && filter !== "custom"
-      ? catalog.data.filter((item) => {
-          return (
-            targets?.has("builtin:" + item.slug) &&
-            (!category || item.category === category) &&
-            matchesConnectorSearch(search, item)
-          );
-        })
-      : [];
-  const personal =
-    custom.state === "hasData" && filter !== "attention" && !category
-      ? custom.data.filter((item) => {
-          return (
-            (filter !== "connected" || targets?.has("custom:" + item.id)) &&
-            item.displayName.toLowerCase().includes(search)
-          );
-        })
-      : [];
+  const hasError = builtins.hasError || customs.hasError;
   return (
     <DirectoryScroll>
-      {(!targets ||
-        catalog.state === "hasError" ||
-        custom.state === "hasError") && <DirectoryUnavailable />}
-      {saved.length > 0 && (
+      {hasError && <DirectoryUnavailable />}
+      {builtins.loading && <DirectorySkeleton variant="connectors" />}
+      {builtins.items.length > 0 && (
         <DirectoryGroupHeader>
           {t(($) => {
             return filter === "attention"
               ? $.appShell.sidebar.workspace.attention
               : $.connectors.accounts.connected;
           })}{" "}
-          {saved.length}
+          {builtins.items.length}
         </DirectoryGroupHeader>
       )}
-      {saved.map((item) => {
+      {builtins.items.map((item) => {
         return <BuiltinConnectorRow key={item.slug} connector={item} />;
       })}
-      {personal.length > 0 && (
+      {customs.loading && <DirectorySkeleton variant="connectors" />}
+      {customs.items.length > 0 && (
         <DirectoryGroupHeader>
           {t(($) => {
             return $.connectors.catalog.directory.custom;
           })}{" "}
-          {personal.length}
+          {customs.items.length}
         </DirectoryGroupHeader>
       )}
-      {personal.map((item) => {
+      {customs.items.map((item) => {
         return (
           <CustomConnectorRow
             key={item.id}
             connector={item}
-            saved={targets?.has("custom:" + item.id)}
+            saved={customs.savedIds?.has(item.id)}
           />
         );
       })}
-      {(search || (!personal.length && !saved.length)) && (
-        <WorkspaceConnectorPicker search />
-      )}
+      {!stillLoading &&
+        (search || (!customs.items.length && !builtins.items.length)) && (
+          <WorkspaceConnectorPicker search />
+        )}
     </DirectoryScroll>
   );
 }
@@ -244,7 +328,6 @@ function useDeviceGrant(
   row: ReturnType<typeof useDeviceRow>,
 ) {
   const { t } = useTranslation();
-  const mountExpiry = useSet(mountDeviceExpiry$);
   if (!row.allowed) {
     return;
   }
@@ -269,8 +352,6 @@ function useDeviceGrant(
         delay={200}
         render={
           <span
-            ref={until ? mountExpiry : undefined}
-            data-expires-at={until}
             className="inline-flex shrink-0 text-nav-copy-muted"
             role="img"
             aria-label={permission}
@@ -646,7 +727,6 @@ function OwnedDevicesSection({
 
 function DeviceRows() {
   const open = useOpenDevice();
-  useGet(deviceAccessExpiry$);
   const filter = useGet(directoryFilter$);
   const updateList = useLastLoadable(computerUpdates$);
   const term = useGet(directorySearch$).trim().toLocaleLowerCase();
@@ -934,8 +1014,13 @@ function AgentRows() {
 
 function AgentsSearchBar() {
   const { t } = useTranslation();
+  const shortcuts = useGet(shortcuts$);
   const search = useGet(agentSearch$);
   const update = useSet(searchAgents$);
+  const focused = useGet(sidebarAgentSearchFocused$);
+  const setFocused = useSet(setSidebarAgentSearchFocused$);
+  const shortcut = shortcuts.searchSidebar;
+  const shortcutActive = !focused;
   return (
     <div
       className={cn(
@@ -945,34 +1030,50 @@ function AgentsSearchBar() {
     >
       <div className="@container flex items-center gap-1">
         <div className="@container/search min-w-0 flex-1">
-          <SearchField
-            id="workspace-agent-search"
-            iconSlotClassName={SIDEBAR_ICON_SLOT_CLASS}
-            type="search"
-            label={t(($) => {
-              return $.appShell.sidebar.workspace.searchAgents;
-            })}
-            value={search}
-            onChange={update}
-            inputProps={{
-              autoComplete: "off",
-              className: cn(
-                SIDEBAR_SEARCH_CLASS,
-                "focus:bg-input focus:inset-ring focus:inset-ring-primary",
-              ),
-              onKeyDown: (event) => {
-                if (
-                  event.key === "Enter" &&
-                  shouldHandleShortcutPress(event.nativeEvent)
-                ) {
-                  event.currentTarget
-                    .closest("[data-sidebar-agents]")
-                    ?.querySelector<HTMLButtonElement>("[data-directory-item]")
-                    ?.click();
-                }
-              },
-            }}
-          />
+          <div className="relative">
+            <SearchField
+              id="workspace-agent-search"
+              iconSlotClassName={SIDEBAR_ICON_SLOT_CLASS}
+              type="search"
+              label={t(($) => {
+                return $.appShell.sidebar.workspace.searchAgents;
+              })}
+              value={search}
+              onChange={update}
+              inputProps={{
+                autoComplete: "off",
+                "aria-keyshortcuts": shortcutActive
+                  ? shortcut.ariaKeyShortcuts
+                  : undefined,
+                className: cn(
+                  SIDEBAR_SEARCH_CLASS,
+                  "focus:bg-input focus:inset-ring focus:inset-ring-primary",
+                ),
+                onFocus: () => {
+                  setFocused(true);
+                },
+                onBlur: () => {
+                  setFocused(false);
+                },
+                onKeyDown: (event) => {
+                  if (
+                    event.key === "Enter" &&
+                    shouldHandleShortcutPress(event.nativeEvent)
+                  ) {
+                    event.currentTarget
+                      .closest("[data-sidebar-agents]")
+                      ?.querySelector<HTMLButtonElement>(
+                        "[data-directory-item]",
+                      )
+                      ?.click();
+                  }
+                },
+              }}
+            />
+            {shortcutActive && !search && (
+              <SidebarSearchShortcut binding={shortcut.binding} />
+            )}
+          </div>
         </div>
         <div className="flex shrink-0 items-center">
           <AgentShortcuts />
@@ -1049,7 +1150,7 @@ function DevicesAndAgentsDirectory({
       <section
         data-sidebar-agents=""
         aria-label={t(($) => {
-          return $.localAgent.title;
+          return $.localAgent.home.title;
         })}
         className="ph-no-capture flex shrink-0 flex-col"
       >

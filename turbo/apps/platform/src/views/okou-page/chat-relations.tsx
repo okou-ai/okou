@@ -30,7 +30,10 @@ import {
   timeFormat$,
 } from "../../signals/locale-formatters.ts";
 import { messageDocumentToDisplayText } from "../../signals/okou-page/user-message-document-codec.ts";
-import { chatThreadMetaMap$ } from "../../signals/chat-page/chat-thread-event-sourcing.ts";
+import {
+  chatThreadsById$,
+  missingThreadField$,
+} from "../../signals/chat-page/chat-thread-event-sourcing.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { Link } from "../router/link.tsx";
 import {
@@ -125,6 +128,15 @@ function ChatStatus({ status }: { readonly status: RelatedChat["status"] }) {
   );
 }
 
+function useResolvedChatTitle(
+  threadId: string,
+  fallback: string | null,
+): string | null {
+  const thread = useGet(chatThreadsById$).get(threadId);
+  const liveTitle = useGet(thread ? thread.title$ : missingThreadField$);
+  return thread ? liveTitle : fallback;
+}
+
 function ChatTitle({
   threadId,
   fallback,
@@ -133,9 +145,8 @@ function ChatTitle({
   readonly fallback: string | null;
 }) {
   const { t } = useTranslation();
-  const thread = useGet(chatThreadMetaMap$).get(threadId);
   const title =
-    (thread ? thread.title : fallback) ??
+    useResolvedChatTitle(threadId, fallback) ??
     t(($) => {
       return $.chat.relations.untitled;
     });
@@ -377,7 +388,7 @@ function ResourceChatRow({
   readonly thread: ChatPanelSignals;
 }) {
   const { t } = useTranslation();
-  const meta = useGet(chatThreadMetaMap$).get(chat.threadId);
+  const resolvedTitle = useResolvedChatTitle(chat.threadId, chat.title);
   const titleReveal = useTitleReveal();
   const unavailable = chat.status === "unavailable";
   const glyph = (
@@ -405,7 +416,7 @@ function ResourceChatRow({
             ? t(($) => {
                 return $.chat.relations.unavailable;
               })
-            : ((meta ? meta.title : chat.title) ??
+            : (resolvedTitle ??
               t(($) => {
                 return $.chat.relations.untitled;
               }))

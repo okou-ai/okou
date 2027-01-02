@@ -46,8 +46,9 @@ the `76`-unit wordmark.
 
 On launch restore the session immediately. Android shows the centered
 `56dp` textured mark without a wordmark and announces `Restoring your session…`.
-iOS displays the same text on the branded entry screen. If authentication is
-required, open sign-in. On initialization failure offer `Try again`. On iOS
+During restoration, iOS centers the wordmark, spinner and the same message
+horizontally in the window, with the wordmark at the top. If authentication
+is required, open sign-in. On initialization failure offer `Try again`. On iOS
 show `Unable to sign in`, the error or `Sign-in could not be loaded. Please
 try again.`, and `Open Okou on the web`.
 
@@ -195,8 +196,8 @@ distribution or an eligible release is unknown, keep a way to check again.
 
 - Check enabled providers, email verification and resend, sign-up, recovery
   and cancellation. Keep legal links and errors reachable at large text.
-- Compare restoration, invitation-first selection, first workspace creation,
-  failed reads and lost access.
+- Check restoration alignment in portrait and landscape, then compare
+  invitation-first selection, first workspace creation, failed reads and lost access.
 - Open a chat and edit during startup. Confirming access never sends a draft.
 - Check Android shortcut and share entry, including a failed workspace switch.
 - Switch workspaces in light and dark themes. Verify identity, focus and

@@ -99,6 +99,7 @@ export function stubConnectedConnectors(
           integrationManaged: isIntegrationManagedCustomConnector(connector),
         };
       }),
+      builtinCatalog: [],
     });
   });
 }

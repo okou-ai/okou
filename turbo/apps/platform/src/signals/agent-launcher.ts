@@ -1,10 +1,15 @@
-import { command, computed, state, type Command } from "ccstate";
+import { command, computed, state, type Command, type Computed } from "ccstate";
 import {
   agentChannel,
   type AgentAction,
   type AgentCatalog,
+  type AgentUnavailableReason,
 } from "@okouai/core/node-tunnel/agent";
-import { openCatalogSession$, searchAgents$ } from "./agent-catalog.ts";
+import {
+  catalogHosts,
+  openCatalogSession$,
+  searchAgents$,
+} from "./agent-catalog.ts";
 import {
   createAgentCatalog,
   type Agent,
@@ -13,7 +18,10 @@ import {
 } from "./agent-session.ts";
 import { createDesktopFolderBrowserSignals } from "./okou-page/thread-workspace.ts";
 import { folderBasename } from "./projects/project-path.ts";
+import { ownedComputerCatalog$ } from "./remote-device-directory.ts";
+import { panelSearchParams$ } from "./route.ts";
 import { createTerminalIO, type StreamPhase } from "./terminal-stream.ts";
+import { closeDeviceSetup$ } from "./device-setup.ts";
 import { openDeviceSessionStream$ } from "./device-stream.ts";
 import { detach, Reason, resetSignal } from "./utils.ts";
 
@@ -41,7 +49,6 @@ function sessionNameFromFolder(cwd: string) {
     : `session-${name}`.slice(0, maxSessionNameLength);
 }
 
-type Intent = "new" | "history";
 interface Target {
   id: string;
   name: string;
@@ -54,13 +61,22 @@ interface Target {
 interface Draft {
   agent?: Agent;
   cwd: string;
+  focusName?: boolean;
+}
+interface FailedStart {
+  name: string;
+  reason?: AgentUnavailableReason;
 }
 interface Preset extends Draft {
   id: string;
   view$: ReturnType<typeof createAgentCatalog>["view$"];
+  phase$: Computed<AgentPhase>;
   action$: Command<void, [SessionAction]>;
+  requestInstall$: Command<void, [Agent]>;
+  checkAgents$: Command<void, []>;
+  retry$: Command<void, []>;
 }
-const intent$ = state<Intent | null>(null);
+const open$ = state(false);
 const target$ = state<Target | Preset | null>(null);
 const draft$ = state<Draft | null>(null);
 const folderBrowser = createDesktopFolderBrowserSignals();
@@ -68,14 +84,63 @@ const phase$ = state<AgentPhase>("connecting");
 const data$ = state<AgentCatalog>({ agents: [], sessions: [] });
 const input = createTerminalIO<AgentAction>();
 const catalog = createAgentCatalog(data$, phase$, input);
-const createSession$ = command(({ get, set }, agent?: Agent) => {
-  set(intent$, "new");
-  set(failed$, false);
-  const installed = agent ?? get(data$).agents[0];
-  set(draft$, installed ? { agent: installed, cwd: "" } : null);
-});
 const pending$ = state<string | null>(null);
-const failed$ = state(false);
+const failed$ = state<FailedStart | null>(null);
+
+function hasSessionName(sessions: AgentCatalog["sessions"], name: string) {
+  return sessions.some((session) => {
+    return session.name === name;
+  });
+}
+
+const recordFailure$ = command(
+  (
+    { get, set },
+    name: string | null,
+    explicitReason?: AgentUnavailableReason,
+  ) => {
+    set(pending$, null);
+    if (!name) {
+      set(failed$, { name: "" });
+      return;
+    }
+    const reason =
+      explicitReason ??
+      (hasSessionName(get(catalog.view$).sessions, name)
+        ? "alreadyExists"
+        : undefined);
+    set(failed$, { name, reason });
+  },
+);
+
+const reconcileFailureReason$ = command(
+  ({ get, set }, sessions: AgentCatalog["sessions"]) => {
+    const failed = get(failed$);
+    if (failed && !failed.reason && hasSessionName(sessions, failed.name)) {
+      set(failed$, { ...failed, reason: "alreadyExists" });
+    }
+  },
+);
+
+const syncDraftAfterCatalog$ = command(
+  (
+    { get, set },
+    agents: AgentCatalog["agents"],
+    first: boolean,
+    checking: boolean,
+  ) => {
+    set(phase$, "empty");
+    if (!get(open$)) {
+      return;
+    }
+    const current = get(draft$);
+    if (first || !current) {
+      set(draft$, { agent: agents[0], cwd: current?.cwd ?? "" });
+    } else if (checking && !current.agent && agents.length) {
+      set(draft$, { agent: agents[0], cwd: current.cwd });
+    }
+  },
+);
 
 const reset$ = command(({ set }, phase: StreamPhase) => {
   set(phase$, phase);
@@ -83,7 +148,7 @@ const reset$ = command(({ set }, phase: StreamPhase) => {
   set(draft$, null);
   set(folderBrowser.reset$);
   set(pending$, null);
-  set(failed$, false);
+  set(failed$, null);
 });
 
 const receive$ = command(
@@ -132,7 +197,7 @@ const receive$ = command(
               if (!confirmed) {
                 break;
               }
-              // A later catalog can arrive before the next start or resume.
+              // A later catalog can arrive before the next start.
               confirmed = false;
               const session = frame.sessions.find((s) => {
                 return s.name === name && s.state !== "ended";
@@ -141,19 +206,12 @@ const receive$ = command(
                 set(opened$, session.name);
                 return;
               }
-              set(failed$, true);
-              set(pending$, null);
+              set(recordFailure$, name);
+            } else {
+              set(reconcileFailureReason$, frame.sessions);
             }
             const first = get(phase$) === "connecting";
-            set(phase$, "empty");
-            if (
-              (first || checking) &&
-              get(intent$) === "new" &&
-              frame.agents.length &&
-              !get(draft$)
-            ) {
-              set(createSession$);
-            }
+            set(syncDraftAfterCatalog$, frame.agents, first, checking);
             break;
           }
           case "installResult": {
@@ -162,8 +220,9 @@ const receive$ = command(
               frame.success,
               frame.agents,
             );
-            if (installed && !get(draft$)) {
-              set(createSession$, installed);
+            if (installed) {
+              const current = get(draft$);
+              set(draft$, { agent: installed, cwd: current?.cwd ?? "" });
             }
             break;
           }
@@ -176,8 +235,11 @@ const receive$ = command(
           case "unavailable":
           case "detached": {
             confirmed = false;
-            set(pending$, null);
-            set(failed$, true);
+            set(
+              recordFailure$,
+              get(pending$),
+              frame.type === "unavailable" ? frame.reason : undefined,
+            );
             set(phase$, "unavailable");
             if (frame.type === "detached") {
               set(input.send$, { type: "list" });
@@ -198,19 +260,29 @@ const resetStream$ = resetSignal();
 const closeConnection$ = command(({ set }) => {
   set(resetStream$);
 });
-const show$ = command(({ set }, intent: Intent | null, preset?: Preset) => {
+const show$ = command(({ set }, open: boolean, preset?: Preset) => {
   set(closeConnection$);
+  set(closeDeviceSetup$);
   set(folderBrowser.reset$);
   set(target$, preset ?? null);
-  set(draft$, preset ? { agent: preset.agent, cwd: preset.cwd } : null);
-  set(intent$, intent);
+  set(
+    draft$,
+    preset
+      ? {
+          agent: preset.agent,
+          cwd: preset.cwd,
+          focusName: preset.focusName,
+        }
+      : null,
+  );
+  set(open$, open);
 });
 const opened$ = command(({ get, set }, name: string) => {
   const target = get(target$);
   if (!target) {
     return;
   }
-  set(show$, null);
+  set(show$, false);
   if ("opened$" in target && target.opened$) {
     set(target.opened$, name);
     return;
@@ -221,31 +293,70 @@ const opened$ = command(({ get, set }, name: string) => {
 const action$ = command(({ get, set }, action: SessionAction) => {
   const target = get(target$);
   if (target && "action$" in target) {
-    set(show$, null);
+    set(show$, false);
     set(target.action$, action);
     return;
   }
-  if (
-    get(phase$) !== "empty" ||
-    (action.type !== "start" && action.type !== "resume")
-  ) {
+  if (get(phase$) !== "empty" || action.type !== "start") {
     return;
   }
   set(phase$, "pending");
-  set(failed$, false);
+  set(failed$, null);
   set(pending$, action.name);
   set(input.send$, action);
 });
 
+const pick$ = command(({ set }, target: Target, signal: AbortSignal) => {
+  set(target$, target);
+  const owner = set(resetStream$, signal);
+  detach(set(receive$, target.id, owner), Reason.Daemon, "agent launcher");
+});
+
+const openFromDirectory$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    set(show$, true);
+    const owner = set(resetStream$, signal);
+    const devices = await get(ownedComputerCatalog$);
+    signal.throwIfAborted();
+    owner.throwIfAborted();
+    const available = devices.flatMap(catalogHosts).filter((host) => {
+      return host.connection.presence !== null;
+    });
+    if (!available.length) {
+      return;
+    }
+    const params = get(panelSearchParams$);
+    const activeId =
+      params.get("pnl_type") === "node" ? params.get("pnl_deviceId") : null;
+    const preferred =
+      (activeId &&
+        available.find((host) => {
+          return host.id === activeId;
+        })) ||
+      available[0];
+    set(pick$, { id: preferred.id, name: preferred.name }, signal);
+  },
+);
+
 const view$ = computed((get) => {
   const target = get(target$);
   const preset = target && "view$" in target ? target : null;
+  const presetPhase = preset ? get(preset.phase$) : null;
+  const effectivePhase: AgentPhase = presetPhase
+    ? presetPhase === "connecting" ||
+      presetPhase === "denied" ||
+      presetPhase === "disconnected"
+      ? presetPhase
+      : "empty"
+    : get(phase$);
   return {
     ...get(preset?.view$ ?? catalog.view$),
-    phase: preset ? ("empty" as const) : get(phase$),
+    phase: effectivePhase,
     target,
-    intent: get(intent$),
-    failed: !preset && get(failed$),
+    locked: Boolean(preset),
+    open: get(open$),
+    failed: !preset && get(failed$) !== null,
+    failedStart: !preset ? get(failed$) : null,
     name: undefined,
   };
 });
@@ -253,16 +364,36 @@ const view$ = computed((get) => {
 export const agentLauncher = Object.freeze({
   action$,
   show$,
-  createSession$,
-  intent$: computed((get) => {
-    return get(intent$);
+  openFromDirectory$,
+  open$: computed((get) => {
+    return get(open$);
   }),
   closeFor$: command(({ get, set }, source: Command<void, [SessionAction]>) => {
     const target = get(target$);
     if (target && "action$" in target && target.action$ === source) {
-      set(show$, null);
+      set(show$, false);
     }
   }),
+  selectInstalled$: command(
+    ({ get, set }, source: Command<void, [SessionAction]>, agent: Agent) => {
+      const target = get(target$);
+      if (target && "action$" in target && target.action$ === source) {
+        const current = get(draft$);
+        set(draft$, { agent, cwd: current?.cwd ?? "" });
+      }
+    },
+  ),
+  syncDiscovered$: command(
+    ({ get, set }, source: Command<void, [SessionAction]>, agent: Agent) => {
+      const target = get(target$);
+      if (target && "action$" in target && target.action$ === source) {
+        const current = get(draft$);
+        if (current && !current.agent) {
+          set(draft$, { agent, cwd: current.cwd });
+        }
+      }
+    },
+  ),
   folderBrowser,
   draft$: computed((get) => {
     return get(draft$);
@@ -272,10 +403,6 @@ export const agentLauncher = Object.freeze({
     if (draft) {
       set(draft$, { ...draft, agent });
     }
-  }),
-  installOptions$: command(({ set }) => {
-    set(folderBrowser.reset$);
-    set(draft$, null);
   }),
   defaultName$: computed((get) => {
     const draft = get(draft$);
@@ -302,18 +429,39 @@ export const agentLauncher = Object.freeze({
       set(folderBrowser.reset$);
     }
   }),
-  requestInstall$: catalog.requestInstall$,
-  checkAgents$: catalog.checkAgents$,
+  requestInstall$: command(({ get, set }, agent: Agent) => {
+    const target = get(target$);
+    if (target && "requestInstall$" in target) {
+      set(target.requestInstall$, agent);
+      return;
+    }
+    set(catalog.requestInstall$, agent);
+  }),
+  checkAgents$: command(({ get, set }) => {
+    const target = get(target$);
+    if (target && "checkAgents$" in target) {
+      set(target.checkAgents$);
+      return;
+    }
+    set(catalog.checkAgents$);
+  }),
+  retry$: command(({ get, set }, signal: AbortSignal) => {
+    const target = get(target$);
+    if (!target) {
+      return;
+    }
+    if ("retry$" in target) {
+      set(target.retry$);
+    } else {
+      set(pick$, target, signal);
+    }
+  }),
   view$,
   closeDirectory$: command(({ get, set }) => {
     const target = get(target$);
-    if (!target || "name" in target) {
-      set(show$, null);
+    if (!target || !("action$" in target)) {
+      set(show$, false);
     }
   }),
-  pick$: command(({ set }, target: Target, signal: AbortSignal) => {
-    set(target$, target);
-    const owner = set(resetStream$, signal);
-    detach(set(receive$, target.id, owner), Reason.Daemon, "agent launcher");
-  }),
+  pick$,
 });

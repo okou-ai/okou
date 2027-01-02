@@ -151,6 +151,7 @@
   {"method":"GET","route":"/api/run-models"},
   {"method":"GET","route":"/api/shared-threads/:id/visibility","target":"/api/shared-threads/53000000-0000-4000-8000-000000000019/visibility"},
   {"method":"PUT","route":"/api/shared-threads/:id/visibility","target":"/api/shared-threads/53000000-0000-4000-8000-000000000019/visibility","body":{"audience":"private","expectedRevision":"53000000-0000-4000-8000-000000000019"}},
+  {"method":"GET","route":"/api/sync/frontier","target":"/api/sync/frontier?chatThreads=1&projects=2&artifacts=3&artifactFavorites=4&connectorAccounts=5&connectorPermissions=6&devices=7"},
   {"method":"POST","route":"/api/uploads/complete","body":{"id":"53000000-0000-4000-8000-000000000019"}},
   {"method":"POST","route":"/api/uploads/multipart/abort","body":{"id":"53000000-0000-4000-8000-000000000019","filename":"a","uploadId":"a"}},
   {"method":"POST","route":"/api/uploads/multipart/complete","body":{"id":"53000000-0000-4000-8000-000000000019","filename":"a","uploadId":"a","partCount":1}},

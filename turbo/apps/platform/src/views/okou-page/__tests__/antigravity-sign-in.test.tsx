@@ -1,6 +1,6 @@
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
-import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
+import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES } from "@okouai/api-contracts/validators/antigravity-device-auth";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
@@ -18,7 +18,10 @@ import {
   findAction,
   getAction,
 } from "./connector-integrations-test-helpers.ts";
-import { providerGroup } from "./personal-account-settings-fixtures.ts";
+import {
+  antigravityAccount,
+  providerGroup,
+} from "./personal-account-settings-fixtures.ts";
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import { composerModelTrigger } from "./chat-composer-test-helpers.ts";
 
@@ -27,22 +30,6 @@ const browserUrl =
   "https://accounts.google.com/o/oauth2/v2/auth?client_id=agy&state=state-1";
 const redirect =
   "http://localhost:51121/oauth-callback?state=state-1&code=4/0AeaYSHB-code";
-function antigravityAccount(
-  overrides: Partial<ModelProviderResponse> = {},
-): ModelProviderResponse {
-  return {
-    id: "da000062-0000-4000-8000-000000000071",
-    type: "antigravity",
-    framework: "claude-code",
-    accountEmail: "pilot@gmail.com",
-    isActive: true,
-    needsReconnect: false,
-    lastRefreshErrorCode: null,
-    createdAt: "2026-11-25T00:00:00Z",
-    updatedAt: "2026-11-25T00:00:00Z",
-    ...overrides,
-  };
-}
 
 function serveSignIn() {
   const calls = {
@@ -88,25 +75,24 @@ function serveSignIn() {
     calls.cancel += 1;
     return respond(200, { status: "cancelled" });
   });
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
     return respond(200, {
-      subscriptions: connected ? [antigravityAccount()] : [],
+      modelProviders: connected ? [antigravityAccount()] : [],
     });
   });
   return calls;
 }
 
-async function openModels(enabled: boolean) {
+async function openModels() {
   await setupPage({
     context,
     path: "/?settings=model",
-    featureSwitches: { [FeatureSwitchKey.GeminiAntigravity]: enabled },
   });
 }
 
 test("connects a Google AI account by pasting the redirect address", async () => {
   const calls = serveSignIn();
-  await openModels(true);
+  await openModels();
   const group = await providerGroup("Google AI");
   await group.findByText("No accounts connected.");
   click(group.button("Connect account"));
@@ -175,7 +161,7 @@ test("connects a Google AI account by pasting the redirect address", async () =>
 
 async function startPaste() {
   const calls = serveSignIn();
-  await openModels(true);
+  await openModels();
   const group = await providerGroup("Google AI");
   click(group.button("Connect account"));
   const dialog = await screen.findByRole("dialog", {
@@ -245,36 +231,30 @@ test("closing the dialog ignores an outstanding clipboard read", async () => {
   expect(calls.complete).toStrictEqual([]);
 });
 
-test("closing the dialog cancels the pending sign-in", async () => {
+test("closing before submitting the Google redirect keeps retry available with the account list offline", async () => {
   const calls = serveSignIn();
-  await openModels(true);
+  await openModels();
   const group = await providerGroup("Google AI");
   click(group.button("Connect account"));
   const dialog = await screen.findByRole("dialog", {
     name: "Connect your Gemini plan",
   });
   await findAction("link", "Continue with Google", dialog);
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
+    return respond(500, {
+      error: { code: "INTERNAL_SERVER_ERROR", message: "Accounts unavailable" },
+    });
+  });
   click(getAction("button", "Close", dialog));
   await waitFor(() => {
-    return expect(calls.cancel).toBe(1);
+    expect(calls.cancel).toBe(1);
+    expect(group.button("Connect account")).toBeEnabled();
   });
   expect(dialog).not.toBeInTheDocument();
-});
-
-test("hides the Google AI group without an account or permission to add one", async () => {
-  serveSignIn();
-  await openModels(false);
-  await providerGroup("Claude");
-  expect(screen.queryByRole("region", { name: "Google AI" })).toBeNull();
-});
-
-test("keeps connected accounts visible without offering to add another", async () => {
-  const account = antigravityAccount();
-  context.mocks.data.personalModelProviders([account]);
-  await openModels(false);
-  const group = await providerGroup("Google AI");
-  await group.findByText("pilot@gmail.com");
-  expect(group.queryByText("Connect account")).toBeNull();
+  click(group.button("Connect account"));
+  await expect(
+    screen.findByRole("dialog", { name: "Connect your Gemini plan" }),
+  ).resolves.toBeInTheDocument();
 });
 
 test("the composer shows CLI names and versions for linked and unlinked groups and the Google icon for Gemini", async () => {
@@ -308,7 +288,6 @@ test("the composer shows CLI names and versions for linked and unlinked groups a
     context,
     path: "/",
     featureSwitches: {
-      [FeatureSwitchKey.GeminiAntigravity]: false,
       [FeatureSwitchKey.SubscriptionLinkingEntry]: true,
     },
   });
@@ -342,24 +321,6 @@ test("the composer shows CLI names and versions for linked and unlinked groups a
   }
 });
 
-test("the unlinked composer menu keeps quick-connect entries restricted to ChatGPT and Claude", async () => {
-  context.mocks.data.personalModelProviders([]);
-  await setupPage({
-    context,
-    path: "/",
-    featureSwitches: {
-      [FeatureSwitchKey.GeminiAntigravity]: false,
-      [FeatureSwitchKey.SubscriptionLinkingEntry]: true,
-    },
-  });
-  click(await findAction("button", "Use more models"));
-  const menu = await screen.findByRole("menu", { name: "Use more models" });
-  const providers = queryAllByRoleFast("menuitem", menu).map((item) => {
-    return item.getAttribute("aria-label");
-  });
-  expect(providers).toStrictEqual(["ChatGPT (Codex)", "Claude"]);
-});
-
 test("reconnecting a Google AI model from the composer opens the Google AI sign-in dialog", async () => {
   let needsReconnect = true;
   const staleAccount = antigravityAccount({ needsReconnect: true });
@@ -387,9 +348,9 @@ test("reconnecting a Google AI model from the composer opens the Google AI sign-
       provider: antigravityAccount({ needsReconnect: false }),
     });
   });
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
     return respond(200, {
-      subscriptions: [antigravityAccount({ needsReconnect })],
+      modelProviders: [antigravityAccount({ needsReconnect })],
     });
   });
   context.mocks.api(modelsV2Contract.list, ({ respond }) => {
@@ -416,7 +377,6 @@ test("reconnecting a Google AI model from the composer opens the Google AI sign-
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.GeminiAntigravity]: false },
   });
 
   await composerModelTrigger("Gemini 4 Neon");
@@ -521,15 +481,15 @@ test.each([
       return respond(200, { status: "cancelled" });
     });
     context.mocks.api(
-      thirdPartySubscriptionsMainContract.list,
+      personalModelProvidersMainContract.list,
       ({ respond }) => {
         return respond(200, {
-          subscriptions: connected ? [antigravityAccount()] : [],
+          modelProviders: connected ? [antigravityAccount()] : [],
         });
       },
     );
 
-    await openModels(true);
+    await openModels();
     const group = await providerGroup("Google AI");
     click(group.button("Connect account"));
     const dialog = await screen.findByRole("dialog", {
@@ -599,13 +559,13 @@ test("refreshes the Google AI account list when sign-in completion hits a 409 co
       },
     });
   });
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
     return respond(200, {
-      subscriptions: concurrentAccount ? [concurrentAccount] : [],
+      modelProviders: concurrentAccount ? [concurrentAccount] : [],
     });
   });
 
-  await openModels(true);
+  await openModels();
   const group = await providerGroup("Google AI");
   click(group.button("Connect account"));
   const dialog = await screen.findByRole("dialog", {
@@ -637,6 +597,7 @@ test("refreshes the Google AI account list when sign-in completion hits a 409 co
 test("closing the dialog while completion is in flight reloads Google AI accounts when the server commits", async () => {
   const completeStarted = context.mocks.deferred<void>();
   const completeRelease = context.mocks.deferred<void>();
+  const cancel = context.mocks.deferred<void>();
   let connected = false;
   const cancelledTokens: string[] = [];
   context.mocks.api(antigravityDeviceAuthContract.start, ({ respond }) => {
@@ -663,18 +624,19 @@ test("closing the dialog while completion is in flight reloads Google AI account
   );
   context.mocks.api(
     antigravityDeviceAuthContract.cancel,
-    ({ body, respond }) => {
+    async ({ body, respond }) => {
       cancelledTokens.push(body.sessionToken);
+      await cancel.promise;
       return respond(200, { status: "cancelled" });
     },
   );
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
     return respond(200, {
-      subscriptions: connected ? [antigravityAccount()] : [],
+      modelProviders: connected ? [antigravityAccount()] : [],
     });
   });
 
-  await openModels(true);
+  await openModels();
   const group = await providerGroup("Google AI");
   await group.findByText("No accounts connected.");
   click(group.button("Connect account"));
@@ -697,7 +659,8 @@ test("closing the dialog while completion is in flight reloads Google AI account
   await waitFor(() => {
     expect(cancelledTokens).toStrictEqual(["session-inflight-complete"]);
   });
-
+  expect(group.button("Connect account")).toBeDisabled();
+  cancel.resolve();
   completeRelease.resolve();
   const refreshed = await providerGroup("Google AI");
   await expect(
@@ -730,11 +693,11 @@ test("closing the dialog while session start is in flight cancels the newly crea
       return respond(200, { status: "cancelled" });
     },
   );
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
-    return respond(200, { subscriptions: [] });
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
+    return respond(200, { modelProviders: [] });
   });
 
-  await openModels(true);
+  await openModels();
   const group = await providerGroup("Google AI");
   click(group.button("Connect account"));
   const dialog = await screen.findByRole("dialog", {
@@ -794,13 +757,13 @@ test("editing the address clears an unexpected submit error banner and re-arms e
       });
     },
   );
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
     return respond(200, {
-      subscriptions: connected ? [antigravityAccount()] : [],
+      modelProviders: connected ? [antigravityAccount()] : [],
     });
   });
 
-  await openModels(true);
+  await openModels();
   const group = await providerGroup("Google AI");
   click(group.button("Connect account"));
   const dialog = await screen.findByRole("dialog", {

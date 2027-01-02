@@ -303,59 +303,56 @@ test("The right panel button follows the visible header and shares the shortcut'
   await openChatWorkspace([release, incident], "/chats/" + release.id, true);
   const user = userEvent.setup();
   const name = "Toggle right panel";
-  const show = await findFastControl("button", name);
-  expect(show).toHaveAttribute("aria-pressed", "false");
-  await user.hover(show);
-  await expect(screen.findByRole("tooltip")).resolves.toHaveTextContent("⌘⇧B");
-  await user.click(show);
-  const guide = await screen.findByRole("complementary", {
-    name: "Open in the right panel",
+  const initial = await findFastControl("button", name);
+  expect(initial).toBeDisabled();
+  expect(initial).toHaveAttribute("aria-pressed", "false");
+  fireEvent.click(await findFastControl("link", "Incident notes"), {
+    altKey: true,
   });
-  expect(guide).toHaveTextContent(
-    "Hold ⌥ and click a chat in the sidebar to open it here.",
-  );
+  const panel = screen.getByTestId("chat-thread-sidebar-pane");
+  const sideTitle = await within(panel).findByText("Incident notes", {
+    selector: '[data-testid="chat-thread-header-title"]',
+  });
   const hide = await findFastControl("button", name);
   expect(hide).toHaveAttribute("aria-pressed", "true");
-  expect(show).not.toBeInTheDocument();
+  expect(initial).not.toBeInTheDocument();
   expect(hide).toHaveAttribute(
     "aria-keyshortcuts",
     "Meta+Shift+B Control+Shift+B",
   );
   await user.click(hide);
-  expect(guide).not.toBeVisible();
-  await expect(findFastControl("button", name)).resolves.toHaveAttribute(
-    "aria-pressed",
-    "false",
-  );
+  expect(sideTitle).not.toBeVisible();
+  const show = await findFastControl("button", name);
+  expect(show).toBeEnabled();
+  expect(show).toHaveAttribute("aria-pressed", "false");
+  await user.hover(show);
+  await expect(screen.findByRole("tooltip")).resolves.toHaveTextContent("⌘⇧B");
   await user.keyboard("{Meta>}{Shift>}b{/Shift}{/Meta}");
   await waitFor(() => {
-    expect(guide).toBeVisible();
+    expect(sideTitle).toBeVisible();
   });
+  expect(location.search).toBe(sideChatQuery);
+});
+
+test("A panel opened on Home can be folded and restored while browsing devices in the sidebar", async () => {
+  await openChatWorkspace([release, incident], "/", true);
+  const toggle = "Toggle right panel";
   fireEvent.click(await findFastControl("link", "Incident notes"), {
     altKey: true,
   });
-  await waitFor(() => {
-    expect(location.search).toBe(sideChatQuery);
-  });
-  expect(guide).not.toBeInTheDocument();
-});
-
-test("The home guide can be folded and restored while browsing devices in the sidebar", async () => {
-  await openChatWorkspace([release], "/", true);
-  const toggle = "Toggle right panel";
-  click(await findFastControl("button", toggle));
-  const guide = await screen.findByRole("heading", {
-    name: "Open from the sidebar",
+  const panel = screen.getByTestId("chat-thread-sidebar-pane");
+  const sideTitle = await within(panel).findByText("Incident notes", {
+    selector: '[data-testid="chat-thread-header-title"]',
   });
   click(await findFastControl("button", "Device"));
   const search = await screen.findByPlaceholderText("Search devices");
   click(await findFastControl("button", toggle));
   await waitFor(() => {
-    expect(guide).not.toBeVisible();
+    expect(sideTitle).not.toBeVisible();
   });
   fireEvent.keyDown(document, panelKey());
   await waitFor(() => {
-    expect(guide).toBeVisible();
+    expect(sideTitle).toBeVisible();
   });
   expect(search).toBeInTheDocument();
   expect(location.pathname).toBe("/");
@@ -401,107 +398,17 @@ test("Turning off the panel beta keeps a bookmarked preview but removes the beta
   });
 });
 
-test("A Skills bookmark keeps the guide and directory when starting a new chat", async () => {
-  context.mocks.browser.matchMedia((query) => {
-    return query.includes("min-width");
-  });
-  await setupPage({
-    context,
-    path: "/workflows?pnl_type=start&pnl_pinned=1",
-    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
-  });
-  await screen.findByRole("heading", { name: "Skills" });
-  const guide = await screen.findByRole("complementary", {
-    name: "Open from the sidebar",
-  });
-  expect(guide).toBeInTheDocument();
-  await startNewChat("/?sb_type=workflows&pnl_type=start");
-  await expect(findComposerEditor()).resolves.toBeInTheDocument();
-  await expect(
-    findFastControl("button", "Toggle right panel"),
-  ).resolves.toHaveAttribute("aria-pressed", "true");
-});
-
-test("Closing Channels after reloading its bookmark reveals the retained guide on Home", async () => {
-  context.mocks.browser.matchMedia((query) => {
-    return query.includes("min-width");
-  });
-  await setupPage({
-    context,
-    path: "/works?pnl_type=start",
-    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
-  });
-  const settings = await screen.findByRole("dialog", { name: "Settings" });
-  await within(settings).findByRole("heading", { name: "Other channels" });
-  expect(location.pathname + location.search).toBe(
-    "/?settings=channels&pnl_type=start",
-  );
-  click(await findFastControl("button", "Close", settings));
-  await waitFor(() => {
-    expect(settings).not.toBeInTheDocument();
-  });
-  expect(location.pathname + location.search).toBe("/?pnl_type=start");
-  await expect(
-    screen.findByRole("complementary", { name: "Open from the sidebar" }),
-  ).resolves.toBeInTheDocument();
-});
-
-test("A retained guide leaves the shortcut alone in For you", async () => {
-  await openChatWorkspace([release], "/", true);
-  click(await findFastControl("button", "Toggle right panel"));
-  await screen.findByRole("heading", { name: "Open from the sidebar" });
-  await openWorkspaceFeed();
-  const user = userEvent.setup();
-  await user.keyboard("{Control>}{Shift>}b{/Shift}{/Control}");
-  expect(location.search).toBe("?pnl_type=start");
-  await startNewChat("/?pnl_type=start");
-  await screen.findByRole("heading", { name: "Open from the sidebar" });
-});
-
-test("A guide carried home from a chat opens artifacts from the sidebar without the previous thread filter", async () => {
+test("Artifacts opened from Home via the sidebar do not inherit a previous thread filter", async () => {
   const report = mockReportPreview();
   serveArtifactDirectory(context, [report]);
   await openChatWorkspace([release], "/chats/" + release.id, true);
-  fireEvent.keyDown(document, panelKey());
-  const panel = screen.getByTestId("chat-thread-sidebar-pane");
-  await findFastControl("button", "Cloud browser", panel);
-  await startNewChat("/?pnl_type=start");
-  await within(panel).findByRole("heading", { name: "Open from the sidebar" });
-  expect(queryFastControl("button", "Cloud browser", panel)).toBeNull();
+  await startNewChat("/");
   click(await findFastControl("button", "Artifact"));
   click(await findFastControl("button", report.title));
   const preview = await screen.findByTestId("artifact-sidebar");
   expect(preview).toHaveTextContent(report.title);
   expect(new URLSearchParams(location.search).has("pnl_threadId")).toBeFalsy();
-  window.history.back();
-  await within(panel).findByRole("heading", { name: "Open from the sidebar" });
-  await findFastControl("button", report.title);
 });
-
-test.each([
-  ["/projects/" + projectId, false],
-  ["/chats/" + incident.id, true],
-] as const)(
-  "The guide opens Git changes for the local project at %s",
-  async (path, hasThread) => {
-    mockLocalProject();
-    await openChatWorkspace([release, { ...incident, projectId }], path, true);
-    fireEvent.keyDown(document, panelKey());
-    const panel = screen.getByTestId("chat-thread-sidebar-pane");
-    const git = await findFastControl("button", "Git changes", panel);
-    expect(queryFastControl("button", "Artifacts", panel) !== null).toBe(
-      hasThread,
-    );
-    expect(queryFastControl("button", "Cloud browser", panel) !== null).toBe(
-      hasThread,
-    );
-    click(git);
-    await findFastControl("button", "Launch", panel);
-    expect(location.pathname + location.search).toBe(
-      `${path}?pnl_type=node&pnl_tool=project&pnl_deviceId=${deviceId}&pnl_projectId=${projectId}`,
-    );
-  },
-);
 
 test.each(["/", "/projects/" + projectId])(
   "Alt-click opens a side chat alongside the new chat composer on %s",
@@ -510,13 +417,10 @@ test.each(["/", "/projects/" + projectId])(
     await openChatWorkspace([release, incident], path, true);
     const draft = await findComposerEditor();
     await fill(draft, "Keep this unsent draft");
-    click(await findFastControl("button", "Toggle right panel"));
+    await expect(
+      findFastControl("button", "Toggle right panel"),
+    ).resolves.toBeDisabled();
     const panel = screen.getByTestId("chat-thread-sidebar-pane");
-    await within(panel).findByRole("heading", {
-      name: "Open from the sidebar",
-    });
-    expect(queryFastControl("button", "Git changes", panel)).toBeNull();
-    expect(queryFastControl("button", "Cloud browser", panel)).toBeNull();
     fireEvent.click(await findFastControl("link", "Incident notes"), {
       altKey: true,
     });
@@ -524,6 +428,9 @@ test.each(["/", "/projects/" + projectId])(
       selector: '[data-testid="chat-thread-header-title"]',
     });
     expect(location.pathname + location.search).toBe(path + sideChatQuery);
+    await expect(
+      findFastControl("button", "Toggle right panel"),
+    ).resolves.toHaveAttribute("aria-pressed", "true");
     expect(draft).toBeInTheDocument();
     expect(draft).toHaveTextContent("Keep this unsent draft");
     const link = await findFastControl("link", "Incident notes");
@@ -590,35 +497,6 @@ test("an inherited folded URL stays folded across chats until the same panel is 
     expect(title).toBeVisible();
   });
   expect(location.search).toBe(query);
-});
-
-test("The guide opens artifacts for the current chat after switching chats", async () => {
-  mockLocalProject();
-
-  await openChatWorkspace(
-    [incident, { ...release, projectId }],
-    "/chats/" + release.id,
-    true,
-  );
-  fireEvent.keyDown(document, panelKey());
-  const panel = screen.getByTestId("chat-thread-sidebar-pane");
-  await within(panel).findByRole("heading", {
-    name: "Open in the right panel",
-  });
-  expect(panel).toHaveTextContent(
-    "Hold Alt and click a chat in the sidebar to open it here.",
-  );
-  await findFastControl("button", "Git changes", panel);
-  click(await findFastControl("link", "Incident notes"));
-  await waitFor(() => {
-    expect(location.pathname).toBe("/chats/" + incident.id);
-    expect(queryFastControl("button", "Git changes", panel)).toBeNull();
-  });
-  click(await findFastControl("button", "Artifacts", panel));
-  await screen.findByTestId("thread-sidebar-artifacts");
-  expect(location.search).toBe(
-    `?pnl_type=artifacts&pnl_threadId=${incident.id}`,
-  );
 });
 
 test("Without the toggle Ctrl+Shift+B opens artifacts and a side chat replaces the folded panel", async () => {

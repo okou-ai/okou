@@ -1,12 +1,14 @@
-import { LinuxInstall } from "./linux-install.tsx";
+import { Badge, Button } from "@okouai/ui";
+import { buttonVariants } from "@okouai/ui/components/ui/button";
 import {
-  SettingsGroup,
-  SettingsRow,
-} from "./components/settings/settings-list.tsx";
-import { useGet, useLoadable } from "ccstate-react";
-import { useTranslation } from "react-i18next";
+  Popover,
+  PopoverClose,
+  PopoverContent,
+  PopoverTrigger,
+} from "@okouai/ui/components/ui/popover";
+import { useGet, useSet } from "ccstate-react";
 import {
-  Download,
+  ExternalLink,
   Laptop,
   QrCode,
   Smartphone,
@@ -14,60 +16,60 @@ import {
   X,
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
-import { Badge, Button } from "@okouai/ui";
-import {
-  Popover,
-  PopoverClose,
-  PopoverContent,
-  PopoverTrigger,
-} from "@okouai/ui/components/ui/popover";
-import { buttonVariants } from "@okouai/ui/components/ui/button";
-import { cn } from "@okouai/ui/lib/utils";
+import { useTranslation } from "react-i18next";
+import type { DesktopComputer } from "../../lib/desktop-chat.ts";
 import { brandName$ } from "../../signals/branding.ts";
+import { thisMac$ } from "../../signals/desktop-computer.ts";
+import { installDevice$ } from "../../signals/okou-page/computer-use-hosts.ts";
+import { openSettingsDialogAt$ } from "../../signals/okou-page/settings/settings-dialog.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { detach, Reason } from "../../signals/utils.ts";
 import {
-  desktopDownloadSupportStatus$,
-  OKOU_DESKTOP_DOWNLOAD_URL,
-} from "../../signals/okou-page/computer-use-hosts.ts";
+  LinuxInstallControl,
+  MacInstallControl,
+} from "./app-install-controls.tsx";
+import { MacStatusText } from "./components/settings/sections/this-mac-section.tsx";
+import {
+  SettingsGroup,
+  SettingsRow,
+} from "./components/settings/settings-list.tsx";
 
 const IOS_TESTFLIGHT_URL = "https://testflight.apple.com/join/3PE6Vyrz";
 
-function IosDownload() {
+type AppHeading = "h3" | "h4";
+
+interface AppRowProps {
+  readonly heading: AppHeading;
+  /** The app for the device this page is open on. */
+  readonly primary: boolean;
+}
+
+function IosQrCode() {
   const { t } = useTranslation();
   const brandName = useGet(brandName$);
+  const title = t(
+    ($) => {
+      return $.works.apps.ios.qrTitle;
+    },
+    { brandName },
+  );
 
   return (
     <Popover>
       <PopoverTrigger render={<Button variant="neutral" size="sm" />}>
-        <QrCode size={16} aria-hidden="true" />
+        <QrCode aria-hidden />
         {t(($) => {
-          return $.works.apps.ios.download;
+          return $.works.apps.ios.showQr;
         })}
       </PopoverTrigger>
-      <PopoverContent
-        align="end"
-        className="w-64"
-        aria-label={t(
-          ($) => {
-            return $.works.apps.ios.qrTitle;
-          },
-          { brandName },
-        )}
-      >
+      <PopoverContent align="end" className="w-64" aria-label={title}>
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-medium">
-            {t(
-              ($) => {
-                return $.works.apps.ios.qrTitle;
-              },
-              { brandName },
-            )}
-          </h3>
+          <h3 className="text-sm font-medium">{title}</h3>
           <PopoverClose
             render={
               <Button
                 variant="quiet"
                 size="icon-xs"
-
                 aria-label={t(($) => {
                   return $.actions.close;
                 })}
@@ -106,139 +108,189 @@ function IosDownload() {
   );
 }
 
-function DesktopDownload() {
+function IosRow({ heading: Heading, primary }: AppRowProps) {
   const { t } = useTranslation();
-  const support = useLoadable(desktopDownloadSupportStatus$);
-
-  if (support.state !== "hasData") {
-    return (
-      <Button
-        variant="neutral"
-        size="sm"
-        className="h-auto min-h-8 max-w-full whitespace-normal text-left"
-        disabled
-      >
-        {t(($) => {
-          return $.chat.computerUse.checkingCompatibility;
-        })}
-      </Button>
-    );
-  }
-  if (support.data === "unsupported-intel-mac") {
-    return (
-      <Button
-        variant="neutral"
-        size="sm"
-        className="h-auto min-h-8 max-w-full whitespace-normal text-left"
-        disabled
-      >
-        {t(($) => {
-          return $.chat.computerUse.unsupportedIntelMac;
-        })}
-      </Button>
-    );
-  }
+  const brandName = useGet(brandName$);
   return (
-    <a
-      href={OKOU_DESKTOP_DOWNLOAD_URL}
-      target="_blank"
-      rel="noreferrer"
-      className={cn(
-        buttonVariants({ variant: "neutral", size: "sm" }),
-        "h-auto min-h-8 max-w-full wrap-anywhere whitespace-normal text-left",
-      )}
-    >
-      <Download size={16} aria-hidden="true" />
-      {t(($) => {
-        return $.works.apps.desktop.macos;
+    <SettingsRow
+      setting="ios-app"
+      below
+      icon={Smartphone}
+      title={
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <Heading>
+            {t(
+              ($) => {
+                return $.works.apps.ios.title;
+              },
+              { brandName },
+            )}
+          </Heading>
+          <Badge className="py-0 text-xs font-normal text-muted-foreground">
+            {t(($) => {
+              return $.works.apps.ios.beta;
+            })}
+          </Badge>
+        </span>
+      }
+      description={t(($) => {
+        return $.works.apps.ios.description;
       })}
-    </a>
+    >
+      {primary ? (
+        <a
+          href={IOS_TESTFLIGHT_URL}
+          target="_blank"
+          rel="noreferrer"
+          className={buttonVariants({ size: "sm" })}
+        >
+          <ExternalLink aria-hidden />
+          {t(($) => {
+            return $.works.apps.ios.open;
+          })}
+        </a>
+      ) : (
+        <IosQrCode />
+      )}
+    </SettingsRow>
   );
 }
 
-function LinuxDownload() {
+function MacRow({ heading: Heading, primary }: AppRowProps) {
   const { t } = useTranslation();
-  const label = t(($) => {
-    return $.remoteDevices.linux;
-  });
+  const brandName = useGet(brandName$);
   return (
-    <Popover>
-      <PopoverTrigger render={<Button variant="neutral" size="sm" />}>
-        <Terminal size={16} aria-hidden="true" />
-        {label}
-      </PopoverTrigger>
-      <PopoverContent
-        align="end"
-        className="w-max max-w-[calc(100vw-2rem)]"
-        aria-label={label}
-      >
-        <LinuxInstall />
-      </PopoverContent>
-    </Popover>
+    <SettingsRow
+      setting="desktop-app"
+      below
+      icon={Laptop}
+      title={
+        <Heading>
+          {t(
+            ($) => {
+              return $.works.apps.mac.title;
+            },
+            { brandName },
+          )}
+        </Heading>
+      }
+      description={t(($) => {
+        return $.works.apps.mac.requirement;
+      })}
+    >
+      <MacInstallControl primary={primary} />
+    </SettingsRow>
   );
 }
+
+/** The Mac app is already here, so its row manages this Mac instead. */
+function ThisMacRow({
+  heading: Heading,
+  mac,
+}: {
+  readonly heading: AppHeading;
+  readonly mac: DesktopComputer;
+}) {
+  const { t } = useTranslation();
+  const open = useSet(openSettingsDialogAt$);
+  const signal = useGet(pageSignal$);
+  return (
+    <SettingsRow
+      setting="desktop-app"
+      below
+      icon={Laptop}
+      title={
+        <Heading>
+          {t(($) => {
+            return $.thisMac.title;
+          })}
+        </Heading>
+      }
+      description={<MacStatusText mac={mac} />}
+    >
+      <Button
+        variant="neutral"
+        size="sm"
+        onClick={() => {
+          detach(
+            open(mac.settings ? "app-general" : "this-mac", signal),
+            Reason.DomCallback,
+          );
+        }}
+      >
+        {t(($) => {
+          return $.thisMac.manage;
+        })}
+      </Button>
+    </SettingsRow>
+  );
+}
+
+function LinuxRow({ heading: Heading, primary }: AppRowProps) {
+  const { t } = useTranslation();
+  const brandName = useGet(brandName$);
+  return (
+    <SettingsRow
+      setting="linux-app"
+      below
+      icon={Terminal}
+      title={
+        <Heading>
+          {t(
+            ($) => {
+              return $.works.apps.linux.title;
+            },
+            { brandName },
+          )}
+        </Heading>
+      }
+      description={t(($) => {
+        return $.works.apps.linux.description;
+      })}
+    >
+      <LinuxInstallControl primary={primary} />
+    </SettingsRow>
+  );
+}
+
+const APPS = ["mac", "ios", "linux"] as const;
 
 export function ChannelAppDownloads({ level }: { readonly level: 2 | 3 }) {
   const { t } = useTranslation();
   const brandName = useGet(brandName$);
-  const AppHeading = level === 2 ? "h3" : "h4";
+  const device = useGet(installDevice$);
+  const mac = useGet(thisMac$);
+  const heading = level === 2 ? "h3" : "h4";
   const title = t(
     ($) => {
       return $.works.apps.title;
     },
     { brandName },
   );
+  const current = device === "ios" || device === "linux" ? device : "mac";
+  const apps = [
+    current,
+    ...APPS.filter((app) => {
+      return app !== current;
+    }),
+  ];
 
   return (
     <SettingsGroup title={title} label={title} level={level}>
-      <SettingsRow
-        setting="ios-app"
-        below
-        icon={Smartphone}
-        title={
-          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <AppHeading>
-              {t(
-                ($) => {
-                  return $.works.apps.ios.title;
-                },
-                { brandName },
-              )}
-            </AppHeading>
-            <Badge className="py-0 text-xs font-normal text-muted-foreground">
-              {t(($) => {
-                return $.works.apps.ios.beta;
-              })}
-            </Badge>
-          </span>
+      {apps.map((app) => {
+        const primary = app === current;
+        if (app === "ios") {
+          return <IosRow key={app} heading={heading} primary={primary} />;
         }
-        description={t(($) => {
-          return $.works.apps.ios.description;
-        })}
-      >
-        <IosDownload />
-      </SettingsRow>
-      <SettingsRow
-        setting="desktop-app"
-        below
-        icon={Laptop}
-        title={
-          <AppHeading>
-            {t(
-              ($) => {
-                return $.works.apps.desktop.title;
-              },
-              { brandName },
-            )}
-          </AppHeading>
+        if (app === "linux") {
+          return <LinuxRow key={app} heading={heading} primary={primary} />;
         }
-        description={t(($) => {
-          return $.works.apps.desktop.description;
-        })}
-      >
-        <DesktopDownload />
-        <LinuxDownload />
-      </SettingsRow>
+        return mac ? (
+          <ThisMacRow key={app} heading={heading} mac={mac} />
+        ) : (
+          <MacRow key={app} heading={heading} primary={primary} />
+        );
+      })}
     </SettingsGroup>
   );
 }

@@ -9,6 +9,28 @@ import org.junit.Test
 
 class MarkdownDisclosureListTest {
     @Test
+    fun aTabSharedWithAListOrQuoteKeepsTheLiteralTitleAndItsSearchOffsets() {
+        val example = "<code>![Example](demo.png)</code>"
+        val next = "<details><summary>Next</summary>Done</details>"
+        for ((marker, indent) in listOf("- " to "\t", "> " to ">\t")) {
+            val source =
+                "$marker<details><summary>Inner\n$indent$example</summary>Body</details>\n\n$next"
+            val document = parseSearchMarkdown(source)
+            assertTrue(source, document.markdownImages().none())
+            val offset = source.indexOf("Example")
+            val hit = offset until offset + "Example".length
+            val excerpt = workspaceSearchMarkdownExcerpt(source, listOf(hit), document)
+            assertEquals(source, hit, excerpt.sourceRange)
+            assertEquals(source, "Example", excerpt.text.substring(excerpt.ranges.single()))
+            val blocks = markdownBlocks(source, foldSections = true)
+            val titles =
+                blocks.filterIsInstance<MarkdownBlock.Paragraph>().filter { it.disclosure != null }
+            assertEquals(source, "Next", titles.single().text.text)
+            assertTrue(source, "Inner\n  $example" in blocks.markdownFindPassages().first().text)
+        }
+    }
+
+    @Test
     fun anIndentedTableExampleAfterASectionStaysCode() {
         val example = "File | Preview\n--- | ---\nAPK | ![Logo](app.png)"
         val source =
@@ -97,6 +119,23 @@ class MarkdownDisclosureListTest {
         assertEquals("Next", summary.label.literal)
         val start = source.indexOf("Ready")
         assertEquals("5", document.workspaceSearchReadingBlock(start until start + 5)?.first)
+    }
+
+    @Test
+    fun tagsInLinkLabelsInAListAndItsFootnoteCannotChangeSectionNesting() {
+        val source =
+            "<details><summary>Build\n<b>log</b></summary>\n" +
+                "- Read [about <details>](guide)[^a]\n\n" +
+                "[^a]: Check ![Icon <details open>](icon.png)</details>\n" +
+                "<details open><summary>Next</summary>Ready</details>"
+        val document = parseHistoryMarkdownDocument(source)
+        val first = document.firstChild as MarkdownSummary
+        assertEquals("Build log", first.label.literal)
+        assertEquals(MarkdownDisclosure(initiallyOpen = false, bodySize = 1), first.disclosure)
+        assertEquals("a", document.footnoteReferences().single().label)
+        val next = first.next.next as MarkdownSummary
+        assertEquals("Next", next.label.literal)
+        assertEquals(MarkdownDisclosure(initiallyOpen = true, bodySize = 1), next.disclosure)
     }
 
     @Test

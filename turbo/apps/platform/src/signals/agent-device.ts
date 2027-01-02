@@ -60,17 +60,24 @@ function sameSessionMap(
   return true;
 }
 
+export function agentSessionKey(deviceId: string, name: string) {
+  return deviceId + "/" + name;
+}
+
 function createSessionSignals(
   deviceId: string,
   name$: State<string>,
   initial: AgentSummary,
 ) {
   const data$ = state(initial);
-  const key = deviceId + "/" + initial.name;
+  const key = agentSessionKey(deviceId, initial.name);
   return {
     key,
     deviceId,
     name: initial.name,
+    agent$: computed((get) => {
+      return get(data$).agent;
+    }),
     row$: computed((get): AgentSessionRow => {
       const summary = get(data$);
       return {
@@ -177,9 +184,9 @@ export function createAgentDeviceSignals({
   const name$ = state(displayName);
   const lifetime$ = resetSignal();
   const stream$ = state<DeviceStreamLoop | undefined>(undefined);
-  const availability$ = state<
-    "subscribing" | "offline" | "online" | "disconnected"
-  >("subscribing");
+  const availability$ = state<"subscribing" | "offline" | "online">(
+    "subscribing",
+  );
   const sessions = createAgentSessions(id, name$);
   const host$ = computed((get): AgentComputer => {
     const name = get(name$);
@@ -214,7 +221,7 @@ export function createAgentDeviceSignals({
   });
 
   const onPresence$ = command(
-    ({ get, set }, online: boolean | undefined, signal: AbortSignal) => {
+    ({ get, set }, online: boolean, signal: AbortSignal) => {
       signal.throwIfAborted();
       const stream = get(stream$);
       if (!online) {
@@ -222,7 +229,7 @@ export function createAgentDeviceSignals({
           set(stream.suspend$);
           set(sessions.clear$);
         }
-        set(availability$, online === false ? "offline" : "disconnected");
+        set(availability$, "offline");
         return;
       }
       if (stream) {
@@ -248,24 +255,16 @@ export function createAgentDeviceSignals({
         signal,
       );
     } else {
-      // Rollout fallback (surface: new web/app -> old API): older API snapshots
-      // omit presence (`undefined`). Remove after API versions omitting presence
-      // are no longer serving or retained for production rollback.
-      set(onPresence$, presence === undefined, signal);
+      set(onPresence$, false, signal);
     }
   });
-  const reconcile$ = command(
-    ({ get, set }, name: string, parent: AbortSignal) => {
-      set(name$, name);
-      const stream = get(stream$);
-      if (get(availability$) === "disconnected") {
-        set(stream$, undefined);
-        set(setup$, parent);
-      } else if (stream && get(availability$) === "online") {
-        set(stream.ensure$);
-      }
-    },
-  );
+  const reconcile$ = command(({ get, set }, name: string) => {
+    set(name$, name);
+    const stream = get(stream$);
+    if (stream && get(availability$) === "online") {
+      set(stream.ensure$);
+    }
+  });
   const verified$ = command(({ get, set }) => {
     const stream = get(stream$);
     if (

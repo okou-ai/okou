@@ -306,7 +306,7 @@ function useImageCategoryLabels() {
       return $.chat.templates.categories.brandGuides;
     }),
     all: t(($) => {
-      return $.ideation.all;
+      return $.chat.sidebar.all;
     }),
     custom: t(($) => {
       return $.templates.custom;
@@ -466,7 +466,7 @@ export function ComposerImageTemplateCategories({
         value={shownActive.category}
         onValueChange={selectCategory}
         label={t(($) => {
-          return $.ideation.categoryFilter;
+          return $.chat.templates.categoryFilter;
         })}
         categories={panels.map(({ category: panelCategory }) => {
           return { value: panelCategory, label: labels[panelCategory] };
@@ -722,7 +722,7 @@ export function ComposerDocumentTemplateCategories({
         value={shownPanel.category}
         onValueChange={selectCategory}
         label={t(($) => {
-          return $.ideation.categoryFilter;
+          return $.chat.templates.categoryFilter;
         })}
         categories={panels.map(({ category }) => {
           return { value: category, label: categoryLabels[category] };

@@ -499,3 +499,61 @@ test.each([
     ).not.toHaveTextContent(savedDraft);
   },
 );
+
+test("A remote draft and rename preserve the focused title edit in another conversation", async () => {
+  const first = chatListThread(1, "First");
+  const second = chatListThread(2, "Second");
+  const third = chatListThread(3, "Third");
+  installActiveChatBoundaries(context, { metadata: first });
+  const stream = installChatListStream(context, {
+    caseId: 860,
+    snapshot: [first, second, third],
+  });
+  await setupPage({ context, path: "/chats/" + first.id });
+  await waitFor(() => {
+    expect(sidebarThreadTitles()).toStrictEqual(["Third", "Second", "First"]);
+    expect(screen.getByTestId("chat-thread-header-title")).toHaveTextContent(
+      "First",
+    );
+  });
+
+  const user = userEvent.setup({ delay: null });
+  await user.dblClick(await findFastControl("link", "First"));
+  const editor = await screen.findByRole("textbox", { name: "Rename chat" });
+  await fill(editor, "First revision");
+
+  const draft = chatListEvent(860, 2, "sort_touched", second.id, {
+    hasDraft: true,
+  });
+  stream.setEvents([draft]);
+  context.mocks.ably.trigger("threadListChanged");
+  await waitFor(() => {
+    expect(sidebarThreadLinks()[1]).toHaveAccessibleName(/Second.*Draft/);
+  });
+  expect(editor).toHaveFocus();
+  expect(editor).toHaveValue("First revision");
+
+  stream.setEvents([
+    draft,
+    chatListEvent(860, 3, "renamed", second.id, { title: "Second renamed" }),
+  ]);
+  context.mocks.ably.trigger("threadListChanged");
+  await waitFor(() => {
+    expect(sidebarThreadLinks()[1]).toHaveAccessibleName(
+      /Second renamed.*Draft/,
+    );
+  });
+  expect(editor).toHaveFocus();
+  expect(editor).toHaveValue("First revision");
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(sidebarThreadTitles()).toStrictEqual([
+      "Third",
+      "Second renamed",
+      "First",
+    ]);
+  });
+  expect(screen.getByTestId("chat-thread-header-title")).toHaveTextContent(
+    "First",
+  );
+});

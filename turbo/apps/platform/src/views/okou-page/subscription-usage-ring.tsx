@@ -9,8 +9,16 @@ import { ProviderIcon } from "./components/settings/provider-icons.tsx";
 // from six o'clock, so equal values finish at the same height.
 const LEFT_ARC = "M 13.8 27.8 A 12 12 0 0 1 13.8 4.2";
 const RIGHT_ARC = "M 18.2 27.8 A 12 12 0 0 0 18.2 4.2";
-const THIRD_ARC = "M 17.9 4.2 A 12 12 0 0 1 27.2 20.3";
 const FULL_ARC = "M 16 4 A 12 12 0 0 1 16 28 A 12 12 0 0 1 16 4";
+
+// With three or more providers each segment starts nine degrees past
+// twelve o'clock and ends nine degrees before the next segment.
+function segmentPath(count: number) {
+  const end = (2 * Math.PI) / count - Math.PI / 20;
+  const x = 16 + 12 * Math.sin(end);
+  const y = 16 - 12 * Math.cos(end);
+  return `M 17.9 4.2 A 12 12 0 0 1 ${x.toFixed(1)} ${y.toFixed(1)}`;
+}
 
 function remainingPercent(row: AccountMenuSubscriptionUsageRow) {
   // ChatGPT's popover exposes only the weekly window. Keep the rail aligned.
@@ -25,36 +33,41 @@ function remainingPercent(row: AccountMenuSubscriptionUsageRow) {
 
 export function SubscriptionUsageRing({
   rows,
+  size = "md",
 }: {
   readonly rows: readonly AccountMenuSubscriptionUsageRow[];
+  readonly size?: "sm" | "md";
 }) {
   const { t } = useTranslation();
   const percentFormat = useGet(percentFormat$);
   const single = rows.length === 1 ? rows[0] : undefined;
+  const compact = size === "sm";
+  const segment = rows.length > 2 ? segmentPath(rows.length) : undefined;
   return (
     <>
       <span
-        className="relative flex size-8 shrink-0 items-center justify-center"
+        className={
+          compact
+            ? "relative flex size-6 shrink-0 items-center justify-center"
+            : "relative flex size-8 shrink-0 items-center justify-center"
+        }
         aria-hidden="true"
       >
         <svg
           viewBox="0 0 32 32"
           fill="none"
-          className="absolute inset-0 size-8!"
+          className={
+            compact ? "absolute inset-0 size-6!" : "absolute inset-0 size-8!"
+          }
         >
           {rows.map((row, index) => {
             return (
               <UsageArc
                 key={row.type}
-                rotation={rows.length === 3 ? index * 120 : undefined}
+                rotation={segment ? (index * 360) / rows.length : undefined}
                 path={
-                  rows.length === 3
-                    ? THIRD_ARC
-                    : single
-                      ? FULL_ARC
-                      : index === 0
-                        ? LEFT_ARC
-                        : RIGHT_ARC
+                  segment ??
+                  (single ? FULL_ARC : index === 0 ? LEFT_ARC : RIGHT_ARC)
                 }
                 remaining={remainingPercent(row)}
               />
@@ -62,9 +75,15 @@ export function SubscriptionUsageRing({
           })}
         </svg>
         {single ? (
-          <ProviderIcon type={single.type} size={14} />
+          <ProviderIcon type={single.type} size={compact ? 12 : 14} />
         ) : (
-          <span className="size-1.75 rotate-45 rounded-xs bg-muted-foreground/25" />
+          <span
+            className={
+              compact
+                ? "size-1.5 rotate-45 rounded-xs bg-muted-foreground/25"
+                : "size-1.75 rotate-45 rounded-xs bg-muted-foreground/25"
+            }
+          />
         )}
       </span>
       <span id="sidebar-subscription-ring-summary" className="sr-only">

@@ -253,7 +253,7 @@ async function failedInConversation(
   const outcome = await runs.readThreadRunOutcome(actor, threadId, runId);
   return {
     ...outcome,
-    modelProvider: execution.secretConnectorMap?.CLAUDE_CODE_OAUTH_TOKEN,
+    modelProvider: execution.subscriptionUsageIdentity.providerType,
     selectedModel: execution.environment?.ANTHROPIC_MODEL,
   };
 }

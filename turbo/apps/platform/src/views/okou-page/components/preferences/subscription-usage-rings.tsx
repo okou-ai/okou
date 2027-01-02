@@ -176,6 +176,57 @@ function modelRingShortLabel(label: string): string {
   return initial ? initial.toUpperCase() : "?";
 }
 
+function useSubscriptionWindowLabels(
+  item: SubscriptionUsageDisplayWindow,
+): readonly [string, string] {
+  const { t } = useTranslation();
+  switch (item.kind) {
+    case "model": {
+      return [
+        t(
+          ($) => {
+            return $.settings.models.personal.status.modelWeekly;
+          },
+          {
+            model: item.label,
+          },
+        ),
+        modelRingShortLabel(item.label),
+      ];
+    }
+    case "month": {
+      return [
+        t(($) => {
+          return $.settings.models.personal.status.month;
+        }),
+        t(($) => {
+          return $.settings.models.personal.status.monthShort;
+        }),
+      ];
+    }
+    case "week": {
+      return [
+        t(($) => {
+          return $.settings.models.personal.status.week;
+        }),
+        t(($) => {
+          return $.settings.models.personal.status.weekShort;
+        }),
+      ];
+    }
+    case "fiveHour": {
+      return [
+        t(($) => {
+          return $.settings.models.personal.status.fiveHour;
+        }),
+        t(($) => {
+          return $.settings.models.personal.status.fiveHourShort;
+        }),
+      ];
+    }
+  }
+}
+
 function SubscriptionUsageRing({
   identity,
   item,
@@ -187,31 +238,7 @@ function SubscriptionUsageRing({
 }) {
   const { t } = useTranslation();
   const { window } = item;
-  const label =
-    item.kind === "model"
-      ? t(
-          ($) => {
-            return $.settings.models.personal.status.modelWeekly;
-          },
-          { model: item.label },
-        )
-      : item.kind === "week"
-        ? t(($) => {
-            return $.settings.models.personal.status.week;
-          })
-        : t(($) => {
-            return $.settings.models.personal.status.fiveHour;
-          });
-  const shortLabel =
-    item.kind === "model"
-      ? modelRingShortLabel(item.label)
-      : item.kind === "week"
-        ? t(($) => {
-            return $.settings.models.personal.status.weekShort;
-          })
-        : t(($) => {
-            return $.settings.models.personal.status.fiveHourShort;
-          });
+  const [label, shortLabel] = useSubscriptionWindowLabels(item);
   const remaining = subscriptionUsageWindowRemainingPercent(window);
   const tone = usageTone(remaining);
   const ariaLabel = t(

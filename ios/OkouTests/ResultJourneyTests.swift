@@ -79,7 +79,48 @@ final class ResultJourneyTests: XCTestCase {
     let grid = try XCTUnwrap(groups.first)
     XCTAssertTrue(grid.allSatisfy(\.grid))
     XCTAssertEqual(MessageArtifactBody.mediaRows(grid).map(\.ratio), [0.5, 2])
-    XCTAssertEqual(groups.last?.first?.caption, "North to south")
+    XCTAssertEqual(groups.last?.first?.caption.map { String($0.characters) }, "North to south")
+  }
+
+  func testImageListKeepsRichInlineCaptionAndLeavesTrailingImagesInline() async throws {
+    let link = try XCTUnwrap(URL(string: "https://app.example.org"))
+    let source = """
+      ![Collapsed](/artifacts/image00001.png "image_list 1280x900") Shows `1 ...` and [PR #62138](https://example.org/pr/62138).
+
+      ![Mixed](/artifacts/image00002.png "image_list") Compare ![Other](/artifacts/image00003.png).
+      """
+    let parsed = await MessageMarkdownCache(baseURL: link).content(for: source)
+    var paragraphs = [String]()
+    var groups = [[Item]]()
+    let files = (1...3).map { image($0).resource }
+    MessageArtifactBody.forEachReplyPart(
+      in: parsed,
+      resolve: { value in
+        guard let n = (1...3).first(where: { value.hasSuffix("image0000\($0).png") }) else {
+          return nil
+        }
+        return files[n - 1]
+      }, markdown: { paragraphs.append(String($0.characters)) },
+      card: { card in
+        guard let group = card.gallery else { return XCTFail("Unexpected duplicate attachment") }
+        groups.append(group)
+      })
+    XCTAssertEqual(groups.map { $0.map(\.label) }, [["Collapsed"]])
+    let caption = try XCTUnwrap(groups.first?.first?.caption)
+    XCTAssertEqual(String(caption.characters), "Shows 1 ... and PR #62138.")
+    XCTAssertTrue(
+      caption.runs.contains {
+        String(caption[$0.range].characters) == "1 ..."
+          && $0.inlinePresentationIntent?.contains(.code) == true
+      })
+    XCTAssertTrue(
+      caption.runs.contains {
+        String(caption[$0.range].characters) == "PR #62138"
+          && $0.link?.absoluteString == "https://example.org/pr/62138"
+      })
+    XCTAssertEqual(
+      paragraphs.joined().trimmingCharacters(in: .whitespacesAndNewlines),
+      "Mixed Compare Other.")
   }
 
   func testExpiredSignInPreventsFetchingTheOriginalFile() async throws {

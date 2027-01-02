@@ -1,7 +1,5 @@
+import type { SyncFrontierStream } from "@okouai/api-contracts/contracts/sync-frontier";
 import { panelRouter, syncRoutePanel$ } from "./route.ts";
-import { onExpiry } from "./wait-until-expiry.ts";
-import { now } from "../lib/time.ts";
-import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import { command, computed, state, type Command } from "ccstate";
 import { remoteDeviceSyncContract } from "@okouai/api-contracts/client/remote-device-sync";
 import type { RemoteDevicePage } from "@okouai/api-contracts/contracts/remote-device-sync";
@@ -14,7 +12,15 @@ import {
   computerCache,
   type ComputerSnapshot,
 } from "./external/owned-computers-idb.ts";
-import { detach, onDomEventFn, Reason, resetSignal } from "./utils.ts";
+import {
+  createDeferredPromise,
+  type DeferredPromise,
+  detach,
+  onDomEventFn,
+  Reason,
+  resetSignal,
+  throwIfAbort,
+} from "./utils.ts";
 
 interface Owner {
   userId: string;
@@ -23,6 +29,22 @@ interface Owner {
   cache?: Awaited<ReturnType<typeof computerCache>>;
   snapshot: ComputerSnapshot | undefined;
   signal: AbortSignal;
+  pendingInitial?: DeferredPromise<RemoteDirectoryDevice[]>;
+}
+
+function resolvePendingComputers(
+  owner: Owner,
+  value: RemoteDirectoryDevice[] | Promise<RemoteDirectoryDevice[]>,
+): void {
+  if (owner.pendingInitial && !owner.pendingInitial.settled()) {
+    owner.pendingInitial.resolve(value);
+  }
+}
+
+function rejectPendingComputers(owner: Owner, error: unknown): void {
+  if (owner.pendingInitial && !owner.pendingInitial.settled()) {
+    owner.pendingInitial.reject(error);
+  }
 }
 
 type OwnedComputersListener = Command<
@@ -157,8 +179,12 @@ const active$ = computed((get) => {
   const owner = get(current$);
   return owner?.key === get(authenticatedSessionKey$) ? owner : null;
 });
+/** The member's computers, or undefined until they have been read once. */
+export const computerRows$ = computed((get) => {
+  return get(active$)?.snapshot?.rows;
+});
 export const savedComputers$ = computed((get) => {
-  return get(active$)?.snapshot?.rows ?? [];
+  return get(computerRows$) ?? [];
 });
 const reset$ = resetSignal();
 const supersede$ = resetSignal();
@@ -218,14 +244,13 @@ const refresh$ = command(async ({ get, set }, signal: AbortSignal) => {
   const { owner, cache } = ready;
   const client = get(apiClient$)(remoteDeviceSyncContract);
   let checkpoint = owner.snapshot;
-  let liveParam: "owned" | "1" = "owned";
   for (;;) {
     const response = await accept(
       client.read({
-        query: { since: checkpoint?.throughSeq, live: liveParam },
+        query: { since: checkpoint?.throughSeq, live: "owned" },
         fetchOptions: { signal },
       }),
-      liveParam === "owned" ? [200, 400, 401, 403, 404] : [200, 401, 403, 404],
+      [200, 401, 403],
       signal,
       { showErrorToast: false },
     );
@@ -233,24 +258,21 @@ const refresh$ = command(async ({ get, set }, signal: AbortSignal) => {
     if (get(active$) !== owner) {
       return [];
     }
-    // Rollout fallback (surface: new web/app -> old API): older API versions
-    // validate live as /^1$/ and return 400 for live=owned. Remove once older
-    // API builds are excluded from rollback.
-    if (response.status === 400 && liveParam === "owned") {
-      liveParam = "1";
-      continue;
-    }
     if (response.status !== 200) {
       set(current$, { ...owner, snapshot: undefined });
       await cache.retire();
       signal.throwIfAborted();
-      // A rolled-back API can return 404 for sync while still serving the directory.
-      return response.status === 404 ? undefined : [];
+      return [];
     }
     const page = response.body;
     checkpoint = replay(owner, checkpoint, page);
     if (page.more) {
       continue;
+    }
+    if (!page.live) {
+      throw new Error(
+        "Missing live access on the final personal computer directory page",
+      );
     }
     // A grant, connection or share may change without a personal event.
     let snapshot = owner.snapshot;
@@ -262,7 +284,7 @@ const refresh$ = command(async ({ get, set }, signal: AbortSignal) => {
       }
       set(current$, { ...owner, snapshot });
     }
-    return page.live ? joinOwnedComputers(snapshot, page.live) : undefined;
+    return joinOwnedComputers(snapshot, page.live);
   }
 });
 
@@ -273,75 +295,10 @@ const refreshNode$ = command(({ get, set }) => {
   }
 });
 
-function accessDeadlines(devices: readonly RemoteDirectoryDevice[]) {
-  const deadlines: number[] = [];
-  for (const device of devices) {
-    if (device.accessExpiresAt) {
-      deadlines.push(Date.parse(device.accessExpiresAt));
-    }
-    for (const service of device.services ?? []) {
-      if (service.expiresAt) {
-        deadlines.push(Date.parse(service.expiresAt));
-      }
-    }
-  }
-  return deadlines.sort((a, b) => {
-    return a - b;
-  });
-}
-
-const replaceDeadline$ = resetSignal();
-const expiredAt$ = state(0);
-export const accessExpiry$ = computed((get) => {
-  return get(expiredAt$);
-});
-
-// Keep the previous deadlines until a fresh directory has actually arrived.
-// Reading the directory and crossing a deadline never schedule a list request.
-const scheduleAccessExpiry$ = command(
-  ({ set }, devices: readonly RemoteDirectoryDevice[], parent: AbortSignal) => {
-    const signal = set(replaceDeadline$, parent);
-    const deadlines = accessDeadlines(devices);
-    function scheduleNext() {
-      const time = now();
-      const next = deadlines.find((at) => {
-        return at > time;
-      });
-      if (next !== undefined) {
-        onExpiry(
-          next,
-          () => {
-            set(expiredAt$, next);
-            set(refreshNode$);
-            scheduleNext();
-          },
-          signal,
-        );
-      }
-    }
-    scheduleNext();
-  },
-);
-
 const readDirectory$ = command(async ({ get, set }, parent: AbortSignal) => {
   const signal = set(supersede$, parent);
-  let devices = await set(refresh$, signal);
+  const devices = await set(refresh$, signal);
   signal.throwIfAborted();
-  if (!devices) {
-    // API 3.142.0 can gate sync (404). Pre-live pages also need current grants.
-    const { body } = await accept(
-      get(apiClient$)(remoteDevicesContract).list({ fetchOptions: { signal } }),
-      [200],
-      signal,
-    );
-    signal.throwIfAborted();
-    devices = body.devices
-      .filter((device) => {
-        return !device.sharedWithMe;
-      })
-      .map(readDirectoryItem);
-  }
-  set(scheduleAccessExpiry$, devices, parent);
   const owner = get(active$);
   if (owner) {
     set(notifyOwnedComputers$, owner.key, devices);
@@ -355,42 +312,94 @@ export const syncComputers$ = command(({ get, set }) => {
   if (owner) {
     const result = set(readDirectory$, owner.signal);
     set(read$, { key: owner.key, result });
+    resolvePendingComputers(owner, result);
     set(refreshNode$);
     detach(result, Reason.Daemon, "sync personal computers");
   }
 });
 
-export const startComputers$ = command(
-  async ({ get, set }, root: AbortSignal) => {
-    if (get(active$)) {
-      return;
+export const failComputersInitialRead$ = command(({ get }, error: unknown) => {
+  const owner = get(active$);
+  if (owner) {
+    rejectPendingComputers(owner, error);
+  }
+});
+
+export const openComputers$ = command(
+  async (
+    { get, set },
+    root: AbortSignal,
+  ): Promise<{ readonly devices?: number }> => {
+    const existing = get(active$);
+    if (existing) {
+      if (!existing.snapshot) {
+        await set(openOwnerCache$, existing.signal);
+      }
+      return { devices: get(active$)?.snapshot?.throughSeq };
     }
     const signal = set(reset$, root);
     const key = get(authenticatedSessionKey$);
+    if (!key) {
+      return {};
+    }
+    const pendingInitial = createDeferredPromise<RemoteDirectoryDevice[]>(
+      { rejection: "owner" },
+      signal,
+    );
+    set(read$, { key, result: pendingInitial.promise });
     const clerk = await get(clerk$);
     signal.throwIfAborted();
     if (
-      !key ||
       !clerk.organization ||
       !clerk.user ||
       key !== get(authenticatedSessionKey$)
     ) {
-      return;
+      if (!pendingInitial.settled()) {
+        pendingInitial.resolve([]);
+      }
+      if (get(read$)?.result === pendingInitial.promise) {
+        set(read$, null);
+      }
+      return {};
     }
-    window.addEventListener(
-      "online",
-      onDomEventFn(() => {
-        set(syncComputers$);
-      }),
-      { signal },
-    );
-    set(current$, {
+    const owner: Owner = {
       key,
       orgId: clerk.organization.id,
       userId: clerk.user.id,
       signal,
       snapshot: undefined,
-    });
+      pendingInitial,
+    };
+    set(current$, owner);
+    // eslint-disable-next-line no-restricted-syntax -- settle pendingInitial before rethrowing cache failure
+    try {
+      await set(openOwnerCache$, signal);
+    } catch (error) {
+      throwIfAbort(error);
+      rejectPendingComputers(owner, error);
+      throw error;
+    }
+    signal.throwIfAborted();
+    return { devices: get(active$)?.snapshot?.throughSeq };
+  },
+);
+
+export const applyComputersFrontier$ = command(
+  ({ get, set }, frontier: SyncFrontierStream) => {
+    const owner = get(active$);
+    if (!owner) {
+      return;
+    }
+    if (
+      frontier.action === "upToDate" &&
+      owner.snapshot !== undefined &&
+      owner.snapshot.rows.length === 0
+    ) {
+      resolvePendingComputers(owner, []);
+      set(read$, { key: owner.key, result: Promise.resolve([]) });
+      set(notifyOwnedComputers$, owner.key, []);
+      return;
+    }
     set(syncComputers$);
   },
 );

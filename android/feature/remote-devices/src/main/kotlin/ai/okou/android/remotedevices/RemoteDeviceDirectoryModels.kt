@@ -83,13 +83,37 @@ sealed interface RemoteDeviceControlPolicy {
     }
 }
 
+/**
+ * Shared catalog identity. Only a live RemoteDeviceItem can supply presence, access or sessions.
+ */
+sealed interface ComputerCatalogItem {
+    val id: String
+    val displayName: String
+    val isAndroidHost: Boolean
+    val sharedWithMe: Boolean
+    val product: RemoteDeviceSoftwareProduct?
+
+    fun matchesSearch(keyword: String): Boolean =
+        displayName.contains(keyword.trim(), ignoreCase = true)
+}
+
+data class SavedComputer(
+    override val id: String,
+    override val displayName: String,
+    override val isAndroidHost: Boolean = false,
+    override val product: RemoteDeviceSoftwareProduct? = null,
+) : ComputerCatalogItem {
+    override val sharedWithMe
+        get() = false
+}
+
 data class RemoteDeviceItem(
-    val id: String,
-    val displayName: String,
+    override val id: String,
+    override val displayName: String,
     val connections: List<RemoteDeviceConnectionInfo> = emptyList(),
     val accessDurations: List<String>? = null,
     val sharing: RemoteDeviceSharingAudience? = null,
-    val sharedWithMe: Boolean = false,
+    override val sharedWithMe: Boolean = false,
     val managed: Boolean = false,
     val ownerAccess: Boolean = false,
     val unifiedAccess: Boolean = false,
@@ -100,10 +124,13 @@ data class RemoteDeviceItem(
     val resourcePolicy: RemoteDeviceResourcePolicy? = null,
     val supportsTunnelV3: Boolean = false,
     val supportsResources: Boolean = false,
-    val isAndroidHost: Boolean = false,
+    override val isAndroidHost: Boolean = false,
     val lastAccessedAt: Instant? = null,
     val savedPolicy: RemoteDeviceControlPolicy.Saved? = null,
-) {
+) : ComputerCatalogItem {
+    override val product
+        get() = software?.product
+
     val canManage: Boolean
         get() = !sharedWithMe
 
@@ -167,10 +194,9 @@ data class RemoteDeviceItem(
         }
     }
 
-    fun matchesSearch(keyword: String): Boolean {
+    override fun matchesSearch(keyword: String): Boolean {
         val trimmed = keyword.trim()
-        if (trimmed.isEmpty()) return true
-        return displayName.contains(trimmed, ignoreCase = true) ||
+        return super.matchesSearch(trimmed) ||
             connections.any { it.displayName.contains(trimmed, ignoreCase = true) }
     }
 

@@ -5,9 +5,6 @@ import {
 import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
 import { randomUUID } from "node:crypto";
 import { expect } from "vitest";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
@@ -251,58 +248,6 @@ test("a Gmail review keeps the sender visible and lists files without offering a
     reviewRequired: true,
     details: [],
     actions: [{ id: "continue" }],
-  });
-});
-
-test("a disabled presentation switch preserves the server dialog for a client that sends copy", async () => {
-  const actor = createBddApi(context).user();
-  const run = await runs.forActor(actor);
-  createRouteMocks(context).clerk.session(
-    actor.userId,
-    actor.orgId,
-    "org:member",
-  );
-  const switches = setupApp({ context, routes: featureSwitchesRoutes })(
-    featureSwitchesContract,
-  );
-  await accept(
-    switches.update({
-      headers,
-      body: { switches: { [FeatureSwitchKey.ApprovalPresentation]: false } },
-    }),
-    [200],
-  );
-  const client = setupApp({ context, routes: chatActionsRoutes })(
-    chatActionsContract,
-  );
-  const created = await accept(
-    client.create({
-      headers: { authorization: "Bearer " + run.token },
-      body: {
-        schemaVersion: 1,
-        request: { actionType: "browser.authorize", arguments: {} },
-        presentation: {
-          title: "Inspect the order",
-          details: ["Review delivery"],
-        },
-      },
-    }),
-    [201],
-  );
-  const review = await accept(
-    client.get({
-      headers,
-      params: { actionId: created.body.actionId },
-      query: { details: "grouped" },
-    }),
-    [200],
-  );
-  expect(review.body.dialog).toStrictEqual({
-    title: "Allow cloud browser access?",
-    description: "Use the cloud browser in this chat.",
-    details: [],
-    actions: [{ id: "approve", durations: [] }, { id: "deny" }],
-    reviewRequired: false,
   });
 });
 

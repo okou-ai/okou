@@ -1288,6 +1288,27 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
     }
 
     @Test
+    fun pickerKeepsConfirmedInvitationsWhenTheReadAfterRemovalFails() {
+        val invitation = WorkspaceInvitation("inv", "org-c", "Workspace C", "org:member")
+        val auth = memberAuth()
+        auth.pendingInvitationsList = listOf(invitation)
+        check(auth) { model, resources ->
+            runCurrent()
+            step { model.refreshWorkspaceChooser(model.state.generation) }
+            assertEquals(listOf(invitation), model.state.invitations)
+
+            auth.available = auth.available.filterNot { it.id == "org-a" }
+            auth.pendingInvitationsAction = { throw httpError(503) }
+            step { model.refreshWorkspaceChooser(model.state.generation) }
+
+            val picker = model.assertRetired(Stage.ChooseWorkspace)
+            assertTrue(resources.single().closed)
+            assertEquals(auth.available, picker.memberships)
+            assertEquals(listOf(invitation), picker.invitations)
+        }
+    }
+
+    @Test
     fun lateInvitationsAfterMembershipRemovalCannotReplaceAnotherAccount() {
         val invitations = gate()
         val auth = memberAuth()
@@ -1589,6 +1610,32 @@ class SessionModelTest : SessionModelTestFixture() {
         assertSame(replacement, model.state)
         assertFalse(resources.last().closed)
     }
+
+    @Test
+    fun permissionChangeIsolatesChallengesEvenForTheSameWorkspace() =
+        start(memberAuth()) {
+            val release = gate()
+            var challenges = 0
+            auth.reverifyAction = {
+                challenges++
+                if (challenges == 1) release.await()
+            }
+            val original = resources.single()
+            val pending = step { async { original.tokens.reverify { true } } }
+            try {
+                assertEquals(1, challenges)
+                step { auth.setAccess(memberAccess(permissions = listOf("updated"))) }
+                assertTrue(original.closed)
+                val replacement = resources.last()
+                assertEquals(original.identity.workspaceId, replacement.identity.workspaceId)
+                val next = step { async { replacement.tokens.reverify { true } } }
+                assertEquals(2, challenges)
+                next.await()
+            } finally {
+                open(release)
+            }
+            assertTrue(pending.isCancelled)
+        }
 
     @Test
     fun concurrentRejectionsUseTheSameRenewedWorkspaceCredential() = start {

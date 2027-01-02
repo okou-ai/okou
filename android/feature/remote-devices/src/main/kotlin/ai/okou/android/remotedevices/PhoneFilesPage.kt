@@ -458,18 +458,12 @@ internal fun PhoneFilesPage(
                         )
                     }
                 }
-            FolderMode.ReadOnly,
-            FolderMode.NoAtomicWrite ->
+            FolderMode.ReadOnly ->
                 SettingsGroup {
                     SettingsRow(
                         title = stringResource(R.string.phone_files_read),
                         leading = { SettingsIcon(UiR.drawable.okou_ic_lock) },
-                        supportingText =
-                            stringResource(
-                                if (entry.mode == FolderMode.NoAtomicWrite)
-                                    R.string.phone_files_unsafe
-                                else R.string.phone_files_system,
-                            ),
+                        supportingText = stringResource(R.string.phone_files_system),
                     )
                 }
         }

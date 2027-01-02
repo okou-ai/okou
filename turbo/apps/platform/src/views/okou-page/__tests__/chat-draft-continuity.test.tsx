@@ -116,7 +116,6 @@ test("Switching chats cancels a pending draft and returning reads a fresh copy",
     context,
     path: "/chats/" + first.id,
     ...workspace.pageOptions,
-    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: false },
   });
   await page.content;
   const request = await started.promise;
@@ -255,7 +254,6 @@ test("A side chat syncs its voice clips and files while the main draft is saving
     context,
     path: "/chats/" + main.id + "?pnl_type=chat&pnl_threadId=" + side.id,
     ...workspace.pageOptions,
-    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
   });
   await screen.findByText("Initial minutes");
   try {
@@ -754,42 +752,6 @@ test("The member workspace saves a blank draft after whitespace-only input", asy
   await expect(findAction("button", "Send")).resolves.toBeDisabled();
 });
 
-test("The edited draft stays visible when the cancelled save returns late", async () => {
-  const prior = context.mocks.deferred<AbortSignal>();
-  const finish = context.mocks.deferred<void>();
-  const boundary = context.mocks.deferred<void>();
-  const saved = context.mocks.deferred<string>();
-  context.mocks.api(
-    composerDraftContract.patch,
-    async ({ body, request, respond }) => {
-      const content = draftPlainText(body.draftUserMessage);
-      if (content === "old" && !prior.settled()) {
-        prior.resolve(request.signal);
-        await finish.promise;
-        boundary.resolve();
-      }
-      if (content === "new" && !saved.settled()) {
-        saved.resolve(content);
-      }
-      return respond(204);
-    },
-  );
-  await setupPage({
-    context,
-    path: "/",
-    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: false },
-  });
-  const editor = await findComposerEditor();
-  await fill(editor, "old");
-  const signal = await prior.promise;
-  await fill(editor, "new");
-  await expect(saved.promise).resolves.toBe("new");
-  expect(signal.aborted).toBeTruthy();
-  finish.resolve();
-  await boundary.promise;
-  expect(editor).toHaveTextContent("new");
-});
-
 test("realtime new chat applies remote input and saves the next edit against that full snapshot", async () => {
   const sync = {
     epoch: 0,
@@ -815,7 +777,6 @@ test("realtime new chat applies remote input and saves the next edit against tha
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
   });
   const editor = await findComposerEditor();
   await waitFor(() => {
@@ -876,7 +837,6 @@ test("realtime thread waits for message acceptance before starting the next draf
     context,
     path: "/chats/" + first.id,
     ...workspace.pageOptions,
-    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
   });
   const editor = await findComposerEditor();
   await waitFor(() => {
@@ -950,7 +910,6 @@ test.each(["notification", "reopen"])(
       context,
       path: "/chats/" + thread.id,
       ...workspace.pageOptions,
-      featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
     });
     const editor = await findComposerEditor();
     await waitFor(() => {
@@ -1016,7 +975,6 @@ test("A rejected send saves the next edit without advancing the draft epoch", as
     context,
     path: "/chats/" + thread.id,
     ...workspace.pageOptions,
-    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
   });
   const editor = await findComposerEditor();
   await waitFor(() => {
@@ -1124,7 +1082,6 @@ test.each([
     await setupPage({
       context,
       path: "/",
-      featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
     });
     const editor = await findComposerEditor();
     await waitFor(() => {
@@ -1216,7 +1173,6 @@ test.each(["Error", "AbortError"])(
       context,
       path: "/chats/" + thread.id,
       ...workspace.pageOptions,
-      featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
     });
     await subscription.started;
     const failure = new Error("Draft subscription failed");
@@ -1256,7 +1212,6 @@ test("a draft notification before the save receipt still applies a concurrent de
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
   });
   const editor = await findComposerEditor();
   await waitFor(() => {
@@ -1303,7 +1258,6 @@ test("a refresh during an in-flight save applies the merged draft at the receipt
     context,
     path: "/chats/" + first.id,
     ...workspace.pageOptions,
-    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
   });
   const editor = await findComposerEditor();
   await waitFor(() => {
@@ -1351,7 +1305,6 @@ test("Returning to New chat saves fresh edits while the previous page's draft sa
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
   });
   const editor = await findComposerEditor();
   await waitFor(() => {
@@ -1377,4 +1330,180 @@ test("Returning to New chat saves fresh edits while the previous page's draft sa
   await waitFor(() => {
     expect(saved).toStrictEqual(["fresh"]);
   });
+});
+
+test("Realtime draft typing coalesces rapid edits and serializes behind an in-flight save", async () => {
+  const initial = {
+    epoch: 0,
+    revision: 1,
+    ydoc: "AAA=",
+    signature: "1".repeat(64),
+  };
+  const firstStarted = context.mocks.deferred<AbortSignal>();
+  const releaseFirst = context.mocks.deferred<void>();
+  const requests: { readonly text: string; readonly revision: number }[] = [];
+  let revision = initial.revision;
+  context.mocks.api(composerDraftContract.get, ({ respond }) => {
+    return respond(200, {
+      draftUserMessage: null,
+      draftAttachments: null,
+      sync: initial,
+    });
+  });
+  context.mocks.api(
+    composerDraftContract.sync,
+    async ({ body, request, respond }) => {
+      if (!body.sync) {
+        throw new Error("Expected realtime draft sync baseline");
+      }
+      const text = draftPlainText(body.draftUserMessage);
+      requests.push({ text, revision: body.sync.revision });
+      if (requests.length === 1) {
+        firstStarted.resolve(request.signal);
+        await releaseFirst.promise;
+      }
+      revision += 1;
+      return respond(200, {
+        sync: {
+          ...body.sync,
+          revision,
+          ydoc: `rev-${revision}`,
+          signature: String(revision).repeat(64),
+        },
+        refresh: false,
+      });
+    },
+  );
+  await setupPage({
+    context,
+    path: "/",
+  });
+  const editor = await findComposerEditor();
+  const user = userEvent.setup({ delay: null });
+  await user.click(editor);
+  await user.type(editor, "abc");
+  const firstSignal = await firstStarted.promise;
+  expect(requests).toStrictEqual([{ text: "abc", revision: 1 }]);
+
+  await user.type(editor, "def");
+  expect(firstSignal.aborted).toBeFalsy();
+  releaseFirst.resolve();
+
+  await waitFor(() => {
+    expect(requests).toStrictEqual([
+      { text: "abc", revision: 1 },
+      { text: "abcdef", revision: 2 },
+    ]);
+  });
+});
+
+test("realtime remote text updates reuse mounted attachments without re-fetching file URLs", async () => {
+  const thread = continuityThread(774, 1, "Circuit debug");
+  const photo = continuityAttachment(
+    774,
+    1,
+    "photo.jpg",
+    "image/jpeg",
+    4_100_000,
+  );
+  const notes = continuityAttachment(774, 2, "notes.txt", "text/plain", 128);
+  const resolvedFileIds: string[] = [];
+  const workspace = installContinuityWorkspace(context, {
+    caseId: 774,
+    threads: [thread],
+    resolveAttachment(fileId) {
+      resolvedFileIds.push(fileId);
+      return "available";
+    },
+  });
+  function draftWithFiles(
+    text: string,
+    files: readonly (typeof photo)[],
+    revision: number,
+  ) {
+    return {
+      ...continuityDraft(
+        [
+          { type: "text", text },
+          ...files.map((file) => {
+            return {
+              type: "file" as const,
+              fileId: file.id,
+              filenameSnapshot: file.filename,
+              contentType: file.contentType,
+            };
+          }),
+        ],
+        [...files],
+      ),
+      sync: {
+        epoch: 0,
+        revision,
+        ydoc: `rev-${revision}`,
+        signature: String(revision).repeat(64),
+      },
+    };
+  }
+  let current = draftWithFiles("Draft v1", [photo], 1);
+  context.mocks.api(chatThreadDraftContract.get, ({ respond }) => {
+    return respond(200, current);
+  });
+  await setupPage({
+    context,
+    path: "/chats/" + thread.id,
+    ...workspace.pageOptions,
+  });
+  const editor = await findComposerEditor();
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("Draft v1");
+  });
+  const initialPhotoRemoveButton = await findAction(
+    "button",
+    "Remove photo.jpg",
+  );
+  expect(resolvedFileIds).toStrictEqual([photo.id]);
+
+  current = draftWithFiles("Draft v2 from phone", [photo], 2);
+  context.mocks.ably.trigger("draftChanged:" + thread.id, {
+    epoch: 0,
+    revision: 2,
+    signature: current.sync.signature,
+  });
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("Draft v2 from phone");
+  });
+  expect(queryFastControl("button", "Remove photo.jpg")).toBe(
+    initialPhotoRemoveButton,
+  );
+  expect(resolvedFileIds).toStrictEqual([photo.id]);
+
+  current = draftWithFiles("Draft v3 with second file", [photo, notes], 3);
+  context.mocks.ably.trigger("draftChanged:" + thread.id, {
+    epoch: 0,
+    revision: 3,
+    signature: current.sync.signature,
+  });
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("Draft v3 with second file");
+    expect(queryFastControl("button", "Remove notes.txt")).toBeInTheDocument();
+  });
+  expect(queryFastControl("button", "Remove photo.jpg")).toBe(
+    initialPhotoRemoveButton,
+  );
+  expect(resolvedFileIds).toStrictEqual([photo.id, notes.id]);
+
+  current = draftWithFiles("Draft v4 photo removed", [notes], 4);
+  context.mocks.ably.trigger("draftChanged:" + thread.id, {
+    epoch: 0,
+    revision: 4,
+    signature: current.sync.signature,
+  });
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("Draft v4 photo removed");
+    expect(
+      queryFastControl("button", "Remove photo.jpg"),
+    ).not.toBeInTheDocument();
+  });
+  expect(queryFastControl("button", "Remove notes.txt")).toBeInTheDocument();
+  expect(resolvedFileIds).toStrictEqual([photo.id, notes.id]);
 });

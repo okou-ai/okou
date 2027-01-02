@@ -621,7 +621,6 @@ export const clientContractImportManifest = [
     contracts: [
       "customConnectorByIdContract",
       "customConnectorOAuth2Contract",
-      "customConnectorProposalContract",
       "customConnectorValuesContract",
       "customConnectorsContract",
     ],
@@ -1295,11 +1294,6 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
-    module: "project-chat",
-    contracts: ["projectChatContract"],
-    bindings: [],
-  },
-  {
     module: "projects",
     contracts: ["projectsContract"],
     bindings: [
@@ -1535,11 +1529,6 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
-    module: "skill-import",
-    contracts: ["skillImportSessionsContract", "skillImportSkillsContract"],
-    bindings: [],
-  },
-  {
     module: "slack-channels",
     contracts: ["slackChannelsContract"],
     bindings: [],
@@ -1585,6 +1574,11 @@ export const clientContractImportManifest = [
         imported: "integrationOAuthCallbackQuerySchema",
       },
     ],
+  },
+  {
+    module: "sync-frontier",
+    contracts: ["syncFrontierContract"],
+    bindings: [],
   },
   {
     module: "teams-bot",
@@ -1747,11 +1741,6 @@ export const clientContractImportManifest = [
         name: "GMAIL_LABEL_NOT_FOUND_ERROR_CODE",
         source: "validators/workflows",
         imported: "GMAIL_LABEL_NOT_FOUND_ERROR_CODE",
-      },
-      {
-        name: "workflowImportSourceSchema",
-        source: "contracts/workflow-import-source",
-        imported: "workflowImportSourceSchema",
       },
     ],
   },

@@ -1,6 +1,10 @@
 import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
+import type { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { RETIRED_WORKFLOW_RUN_MESSAGE } from "./official-workflow-constants";
-import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
+import {
+  loadNewChatThreadDefaults$,
+  type NewChatThreadDefaults,
+} from "./chat-thread-defaults.service";
 import {
   workflowUserAutomationThreads,
   workflows,
@@ -9,87 +13,22 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { object, uuid } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
 
-import {
-  modelSettingsSchema,
-  type ModelSettings,
-} from "@okouai/api-contracts/contracts/model-reasoning-effort";
-
 import { explicitModelSettings } from "@okouai/core/auto-run-model";
 import { command } from "ccstate";
 import { randomUUID } from "node:crypto";
 import { db$, writeDb$ } from "../external/db";
 
-import {
-  resolveDefaultModelFirstPin$,
-  type DefaultModelFirstPin,
-} from "./model-selection.service";
-export interface WorkflowThreadPreparation {
-  readonly hidden: boolean;
-  readonly initialModel: DefaultModelFirstPin;
+export interface NewWorkflowThread {
+  readonly existingThreadId: null;
   readonly title: string;
-  readonly modelSettings: ModelSettings;
+  readonly initialModel: NewChatThreadDefaults;
 }
+export type WorkflowThreadPreparation =
+  { readonly existingThreadId: string } | NewWorkflowThread;
 
-export const prepareWorkflowUserAutomationThread$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly workflowId: string;
-      readonly workflowTitle: string;
-    },
-    signal: AbortSignal,
-  ): Promise<WorkflowThreadPreparation> => {
-    const db = set(writeDb$);
-    const [[context], [member]] = await Promise.all([
-      db
-        .select({
-          officialDefinitionName: workflows.officialDefinitionName,
-        })
-        .from(workflows)
-        .where(
-          and(
-            eq(workflows.orgId, args.orgId),
-            eq(workflows.id, args.workflowId),
-          ),
-        )
-        .limit(1),
-      db
-        .select({
-          modelSettings: orgMembersMetadata.modelSettings,
-        })
-        .from(orgMembersMetadata)
-        .where(
-          and(
-            eq(orgMembersMetadata.orgId, args.orgId),
-            eq(orgMembersMetadata.userId, args.userId),
-          ),
-        )
-        .limit(1),
-    ]);
-    signal.throwIfAborted();
-    if (context && context.officialDefinitionName !== null) {
-      throw new Error(RETIRED_WORKFLOW_RUN_MESSAGE);
-    }
-    const initialModel = await set(
-      resolveDefaultModelFirstPin$,
-      {
-        orgId: args.orgId,
-        userId: args.userId,
-        orgPlanCapabilities: undefined,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    return {
-      title: args.workflowTitle,
-      hidden: false,
-      initialModel,
-      modelSettings: modelSettingsSchema.parse(member?.modelSettings ?? {}),
-    };
-  },
-);
+type WorkflowThreadDefaults = WorkflowUserAutomationThreadOwner & {
+  readonly workflowTitle: string;
+};
 
 interface WorkflowUserAutomationThreadOwner {
   readonly orgId: string;
@@ -124,26 +63,75 @@ export const loadWorkflowUserAutomationThreadId$ = command(
   },
 );
 
-interface WorkflowThreadOwner extends WorkflowUserAutomationThreadOwner {
-  readonly workflowTitle: string;
+/** Only new bindings inherit defaults. An existing thread owns its selection. */
+export const prepareWorkflowUserAutomationThread$ = command(
+  async (
+    { set },
+    args: WorkflowThreadDefaults,
+    signal: AbortSignal,
+  ): Promise<WorkflowThreadPreparation> => {
+    const db = set(writeDb$);
+    const [context] = await db
+      .select({
+        officialDefinitionName: workflows.officialDefinitionName,
+        chatThreadId: workflowUserAutomationThreads.chatThreadId,
+      })
+      .from(workflows)
+      .leftJoin(
+        workflowUserAutomationThreads,
+        workflowUserAutomationThreadOwnerCondition(args),
+      )
+      .where(
+        and(eq(workflows.orgId, args.orgId), eq(workflows.id, args.workflowId)),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    if (context && context.officialDefinitionName !== null) {
+      throw new Error(RETIRED_WORKFLOW_RUN_MESSAGE);
+    }
+    if (context?.chatThreadId) {
+      return { existingThreadId: context.chatThreadId };
+    }
+    return await set(prepareNewWorkflowThread$, args, signal);
+  },
+);
+
+/** A copied workflow has no binding to look up. */
+export const prepareNewWorkflowThread$ = command(
+  async (
+    { set },
+    args: Pick<WorkflowThreadDefaults, "orgId" | "userId" | "workflowTitle">,
+    signal: AbortSignal,
+  ): Promise<NewWorkflowThread> => {
+    const initialModel = await set(loadNewChatThreadDefaults$, args, signal);
+    signal.throwIfAborted();
+    return {
+      title: args.workflowTitle,
+      initialModel,
+      existingThreadId: null,
+    };
+  },
+);
+
+interface WorkflowThreadOwner extends WorkflowThreadDefaults {
   readonly currentTime: Date;
 }
 
 export function preparedWorkflowThreadValues(
-  args: WorkflowThreadOwner,
-  preparation: WorkflowThreadPreparation,
+  args: Pick<WorkflowThreadOwner, "orgId" | "userId" | "currentTime">,
+  preparation: NewWorkflowThread,
   threadId: string,
 ) {
   const pin = preparation.initialModel;
   return {
     id: threadId,
-    hidden: preparation.hidden,
+    hidden: false,
     userId: args.userId,
     orgId: args.orgId,
     title: preparation.title,
     selectedModel: pin.selectedModel,
-    codexServiceTier: pin.serviceTier === "priority" ? ("fast" as const) : null,
-    modelSettings: explicitModelSettings(preparation.modelSettings),
+    codexServiceTier: pin.codexServiceTier,
+    modelSettings: explicitModelSettings(pin.modelSettings),
     lastMessageAt: args.currentTime,
     createdAt: args.currentTime,
     updatedAt: args.currentTime,
@@ -152,18 +140,16 @@ export function preparedWorkflowThreadValues(
 
 const createdWorkflowThreadRowSchema = object({ id: uuid() });
 
-/** Lazy trigger repair owns its complete binding, thread and event publication. */
 export const ensureWorkflowUserAutomationThread$ = command(
-  async (
-    { set },
-    args: WorkflowThreadOwner,
-    signal: AbortSignal,
-  ): Promise<string> => {
+  async ({ set }, args: WorkflowThreadOwner, signal: AbortSignal) => {
     const preparation = await set(
       prepareWorkflowUserAutomationThread$,
       args,
       signal,
     );
+    if (preparation.existingThreadId !== null) {
+      return preparation.existingThreadId;
+    }
     const db = set(writeDb$);
     const values = preparedWorkflowThreadValues(
       args,
@@ -225,5 +211,37 @@ export const ensureWorkflowUserAutomationThread$ = command(
       throw new Error("Workflow thread publication has no bound winner");
     }
     return winner.chatThreadId;
+  },
+);
+
+export interface WorkflowEventTarget {
+  readonly automation: typeof workflowAutomations.$inferSelect;
+  readonly chatThreadId: string | null;
+  readonly workflowName: string;
+  readonly workflowDisplayName: string | null;
+}
+
+export const resolveWorkflowEventThread$ = command(
+  async (
+    { set },
+    row: WorkflowEventTarget,
+    currentTime: Date,
+    signal: AbortSignal,
+  ): Promise<string> => {
+    if (row.chatThreadId) {
+      return row.chatThreadId;
+    }
+    const { automation } = row;
+    return await set(
+      ensureWorkflowUserAutomationThread$,
+      {
+        orgId: automation.orgId,
+        userId: automation.ownerUserId,
+        workflowId: automation.workflowId,
+        workflowTitle: row.workflowDisplayName ?? row.workflowName,
+        currentTime,
+      },
+      signal,
+    );
   },
 );

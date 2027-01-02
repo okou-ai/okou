@@ -1,24 +1,9 @@
-import {
-  array,
-  boolean,
-  object,
-  string,
-  uuid,
-  type infer as zInfer,
-} from "zod";
+import { array, object, string } from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
-import { modelProviderResponseSchema } from "./model-providers";
+import { publishedModelProviderResponseSchema } from "./model-providers";
 
 const c = initContract();
-
-// An identity in the preview has no runnable framework or verified plan.
-const grokAccount = object({
-  id: uuid(),
-  label: string(),
-  isActive: boolean(),
-});
-export type GrokAccount = zInfer<typeof grokAccount>;
 
 export const thirdPartySubscriptionsMainContract = c.router({
   list: {
@@ -34,8 +19,7 @@ export const thirdPartySubscriptionsMainContract = c.router({
     }),
     responses: {
       200: object({
-        subscriptions: array(modelProviderResponseSchema),
-        grokAccounts: array(grokAccount).optional(),
+        subscriptions: array(publishedModelProviderResponseSchema),
       }),
       401: apiErrorSchema,
       403: apiErrorSchema,

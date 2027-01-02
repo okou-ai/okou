@@ -150,7 +150,7 @@ fun ConnectorDetails(
     val hasMethod = detail?.customDefinition != null || detail?.methods?.isNotEmpty() == true
     val awaitingAction =
         if (detail == null) detailFailure == null
-        else hasMethod && !hasAccountContent && state.accounts.failure == null
+        else hasMethod && !hasAccountContent && state.selectedAccountFailure == null
     // Keep the initial deadline when the full card gives way to just the account action.
     val showSkeleton =
         awaitingAction &&
@@ -662,7 +662,7 @@ fun ConnectorDetails(
                         if (detailUnavailable) {
                             ContentReadFeedback(R.string.connector_load_failed)
                         } else if (!hasAccountContent) {
-                            when (state.accounts.failure) {
+                            when (state.selectedAccountFailure) {
                                 ConnectorReadFailure.Unavailable ->
                                     ContentReadFeedback(
                                         UiR.string.connector_accounts_failed,
@@ -674,7 +674,7 @@ fun ConnectorDetails(
                                         Modifier.fillMaxWidth().heightIn(min = bodyHeight),
                                         propagateMinConstraints = true,
                                     ) {
-                                        if (state.accounts.failure == null) {
+                                        if (state.selectedAccountFailure == null) {
                                             if (
                                                 rememberContentReadSkeleton(
                                                     state.accounts.startedAt,

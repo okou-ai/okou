@@ -1,5 +1,5 @@
 import { command } from "ccstate";
-import { isPersonalSubscriptionProviderType } from "@okouai/api-contracts/contracts/model-providers";
+import { isRuntimeSubscriptionProviderType } from "../services/model-provider-account.service";
 import {
   runWebhookContract,
   webhookHeartbeatContract,
@@ -120,7 +120,7 @@ const heartbeat$ = command(async ({ get, set }, signal: AbortSignal) => {
     usageHeartbeatRun.orgId === auth.orgId &&
     usageHeartbeatRun.modelProviderCredentialScope === "member" &&
     usageHeartbeatRun.modelProviderId &&
-    isPersonalSubscriptionProviderType(usageHeartbeatRun.modelProvider)
+    isRuntimeSubscriptionProviderType(usageHeartbeatRun.modelProvider)
   ) {
     const claimed = await tapError(
       set(

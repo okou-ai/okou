@@ -452,11 +452,12 @@ describe("project reference admission through chat send", () => {
     const execution = await runs.nextReceivedExecution(runnerGroup);
     cleanup.track(execution.runId, execution.sandboxToken);
     expect(execution.prompt).toContain(
-      `Check [Local Agent deviceId=${deviceId} name=${first.name}]`,
+      `Check [Agent session deviceId=${deviceId} name=${first.name}]`,
     );
     expect(execution.prompt).toContain(
-      `Compare with [Local Agent deviceId=${deviceId} name=${second.name}]`,
+      `Compare with [Agent session deviceId=${deviceId} name=${second.name}]`,
     );
+    expect(execution.prompt).toContain("To inspect an Agent session");
     expect(execution.prompt).toContain("okou remote agent read");
     expect(execution.prompt).toContain(
       "okou remote agent send --device-id <deviceId> --name <name> --text <text> --wait --json",

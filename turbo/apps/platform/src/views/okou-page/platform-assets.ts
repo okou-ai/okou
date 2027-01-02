@@ -46,8 +46,26 @@ export const channelIosAppIllustrationImg = platformStaticAssetUrl(
 export const computerUseInstallIllustrationImg = pageAssetUrl(
   "assets/computer-use-install-sign-in-fc9dc6a4897f.webp",
 );
+export const deviceConnectedImg = pageAssetUrl(
+  "assets/device-connected-plug-93b47ee52a6e.webp",
+);
 export const deviceOfflineImg = pageAssetUrl(
   "assets/device-offline-scene-9350aa22da01.webp",
+);
+export const browserNotLiveImg = pageAssetUrl(
+  "assets/browser-not-live-scene-4cddb65939a5.webp",
+);
+export const browserBlankImg = pageAssetUrl(
+  "assets/browser-blank-scene-59bc9bde820b.webp",
+);
+export const browserDisconnectedImg = pageAssetUrl(
+  "assets/browser-disconnected-scene-5b4b61c64aa0.webp",
+);
+export const agentConnectEverythingImg = pageAssetUrl(
+  "assets/agent-connect-everything-scene-81b450a04e4f.webp",
+);
+export const agentSessionUnavailableImg = pageAssetUrl(
+  "assets/agent-session-unavailable-scene-d5bc4b791688.webp",
 );
 export const noConnectorImg = pageAssetUrl(
   "assets/empty-connector-scene-84a9bc8692bb.webp",

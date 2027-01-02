@@ -1,29 +1,18 @@
 import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
-import {
-  readStoredDraftMessage,
-  RECENT_CHAT_THREAD_LIMIT,
-  type SuggestionPreset,
-} from "@okouai/api-contracts/validators/chat-threads";
+import { RECENT_CHAT_THREAD_LIMIT } from "@okouai/api-contracts/validators/chat-threads";
 
 import { db$, writeDb$ } from "../external/db";
-import {
-  deleteChatThreadDraft$,
-  persistChatThreadDraft$,
-} from "./chat-thread-draft-write.service";
+import { deleteChatThreadDraft$ } from "./chat-thread-draft-write.service";
 import { cancelRun$ } from "./agent-run-cancellation.service";
 import { reconcileAutomationEventWatches$ } from "./automation-event-watch-lifecycle.service";
 import { array, boolean, object, string, uuid, unknown as zUnknown } from "zod";
 import { chatRelations } from "@okouai/db/schema/chat-relation";
 import { command, computed, type Computed } from "ccstate";
-import {
-  type ChatThreadDraft,
-  type ChatThreadWorkspace,
-  type CodexServiceTier,
-  type PersistedAttachment,
-  type UserMessageInputDocument,
-  type Indicator,
-  type Indicators,
-  persistedAttachmentSchema,
+import type {
+  ChatThreadWorkspace,
+  CodexServiceTier,
+  Indicator,
+  Indicators,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import type { ModelSettings } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
@@ -45,8 +34,6 @@ import {
   notExists,
   or,
   sql,
-  is,
-  SQL,
 } from "drizzle-orm";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 
@@ -74,54 +61,6 @@ import {
   prepareChatThreadInsert,
   createdChatThreadFromRow,
 } from "./chat-thread-create.service";
-
-export function chatThreadDraft(args: {
-  readonly legacyMemberDraft?: boolean;
-  readonly orgId: string;
-  readonly threadId: string;
-  readonly userId: string;
-}): Computed<Promise<ChatThreadDraft | null>> {
-  return computed(async (get): Promise<ChatThreadDraft | null> => {
-    const db = get(db$);
-    const [draft] = await db
-      .select({
-        draftUserMessage: chatThreadDrafts.draftUserMessage,
-        draftAttachments: chatThreadDrafts.draftAttachments,
-      })
-      .from(chatThreads)
-      .leftJoin(
-        chatThreadDrafts,
-        and(
-          eq(chatThreadDrafts.chatThreadId, chatThreads.id),
-          eq(chatThreadDrafts.userId, args.userId),
-        ),
-      )
-      .where(
-        and(
-          eq(chatThreads.id, args.threadId),
-          chatThreadOrganizationPredicate(args.orgId),
-          args.legacyMemberDraft
-            ? undefined
-            : eq(chatThreads.userId, args.userId),
-        ),
-      )
-      .limit(1);
-    if (!draft) {
-      return null;
-    }
-    const marker = draft.draftUserMessage?.parts.find((part) => {
-      return part.type === "suggestion_preset";
-    });
-    return {
-      ...(marker ? { suggestionPreset: marker.preset } : {}),
-      ...readStoredDraftMessage(draft.draftUserMessage),
-      draftAttachments: persistedAttachmentSchema
-        .array()
-        .nullable()
-        .parse(draft.draftAttachments),
-    };
-  });
-}
 
 const INDICATOR_LIMIT_PER_SOURCE = 50;
 /** Unread candidates read per request: the newest threads within the lookback. */
@@ -351,29 +290,42 @@ export interface ExistingChatThread {
   readonly selectedModel: string | null;
   readonly codexServiceTier: CodexServiceTier | null;
 }
-const existingClientThreadSelection = Object.freeze({
-  projectId: chatThreads.projectId,
-  id: chatThreads.id,
-  createdAt: chatThreads.createdAt,
-  title: chatThreads.title,
-  selectedModel: chatThreads.selectedModel,
-  codexServiceTier: chatThreads.codexServiceTier,
-});
-
-function existingClientThreadCondition(args: {
-  readonly clientThreadId: string | undefined;
-  readonly userId: string;
-  readonly orgId: string;
-}) {
-  if (args.clientThreadId === undefined) {
-    return sql`false`;
-  }
-  return and(
-    eq(chatThreads.id, args.clientThreadId),
-    eq(chatThreads.userId, args.userId),
-    chatThreadOrganizationPredicate(args.orgId),
-  );
-}
+/** Read only the caller's committed thread, including a concurrent insert winner. */
+export const findCommittedClientThread$ = command(
+  async (
+    { get },
+    args: {
+      readonly clientThreadId: string | undefined;
+      readonly userId: string;
+      readonly orgId: string;
+    },
+    signal: AbortSignal,
+  ): Promise<ExistingChatThread | undefined> => {
+    if (args.clientThreadId === undefined) {
+      return undefined;
+    }
+    const [thread] = await get(db$)
+      .select({
+        projectId: chatThreads.projectId,
+        id: chatThreads.id,
+        createdAt: chatThreads.createdAt,
+        title: chatThreads.title,
+        selectedModel: chatThreads.selectedModel,
+        codexServiceTier: chatThreads.codexServiceTier,
+      })
+      .from(chatThreads)
+      .where(
+        and(
+          eq(chatThreads.id, args.clientThreadId),
+          eq(chatThreads.userId, args.userId),
+          chatThreadOrganizationPredicate(args.orgId),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return thread ? { kind: "existing", ...thread } : undefined;
+  },
+);
 
 interface CreateChatThreadArgs {
   readonly projectId?: string;
@@ -384,12 +336,11 @@ interface CreateChatThreadArgs {
   readonly title: string | undefined;
   readonly clientThreadId: string | undefined;
   readonly eventId: string | undefined;
-  readonly selectedModel: string | null;
-  readonly modelSettings?: ModelSettings;
+  readonly selectedModel: string;
+  readonly modelSettings: ModelSettings;
   readonly workspace?: ChatThreadWorkspace;
   readonly workspaceId?: string | null;
   readonly codexServiceTier: CodexServiceTier | null;
-  readonly committedThread?: ExistingChatThread;
   /** Welcome delivery seeds one immutable message only for the winning INSERT. */
   readonly initialAssistantMessage?: string;
   readonly replayExisting?: false;
@@ -418,18 +369,11 @@ function ordinaryChatThreadInsertPlan(args: CreateChatThreadArgs) {
   });
 }
 
-function ordinaryInitializationRead(
-  plan: ReturnType<typeof ordinaryChatThreadInsertPlan>,
-) {
-  const settings = plan.values.modelSettings;
+function ordinaryInitializationRead() {
   return {
     id: sql`gen_random_uuid()`.mapWith(chatThreads.id),
     at: sql`NOW()::timestamp`.mapWith(chatThreads.createdAt),
     atText: sql`NOW()::timestamp::text`.mapWith(pgTextDecoder),
-    modelSettings: (is(settings, SQL)
-      ? settings
-      : sql`${sql.param(settings, chatThreads.modelSettings)}::jsonb`
-    ).mapWith(chatThreads.modelSettings),
   };
 }
 
@@ -440,7 +384,6 @@ function preparedOrdinaryThread(
     readonly id: string;
     readonly at: Date;
     readonly atText: string;
-    readonly modelSettings: ModelSettings;
   },
 ) {
   const thread = createdChatThreadFromRow({
@@ -448,18 +391,17 @@ function preparedOrdinaryThread(
     projectId: args.projectId,
     userId: args.userId,
     title: args.title ?? null,
-    selectedModel: plan.values.selectedModel,
-    modelSettings: read.modelSettings,
+    selectedModel: plan.selectedModel,
+    modelSettings: plan.modelSettings,
     codexServiceTier: args.codexServiceTier,
-    workspace: plan.values.workspace,
+    workspace: plan.workspace,
     createdAt: read.at,
   });
   return {
     thread,
     values: {
-      ...plan.values,
+      ...plan,
       id: thread.id,
-      modelSettings: read.modelSettings,
       lastReadAt: sql`${read.atText}::timestamp`,
       lastMessageAt: sql`${read.atText}::timestamp`,
       createdAt: sql`${read.atText}::timestamp`,
@@ -507,14 +449,10 @@ function createdChatRelation(args: CreateChatThreadArgs) {
 export const createChatThread$ = command(
   async ({ get, set }, args: CreateChatThreadArgs, signal: AbortSignal) => {
     signal.throwIfAborted();
-    if (args.committedThread) {
-      return args.committedThread;
-    }
     const readDb = get(db$);
     const plan = ordinaryChatThreadInsertPlan(args);
     const [read] = await readDb
-      .with(...plan.defaults)
-      .select(ordinaryInitializationRead(plan))
+      .select(ordinaryInitializationRead())
       .from(sql`(SELECT 1) AS initial_thread_values`);
     signal.throwIfAborted();
     if (!read) {
@@ -545,14 +483,9 @@ export const createChatThread$ = command(
     if (canReplayClientThread(args)) {
       // A conflicting INSERT may have waited for an uncommitted winner.
       // Read again after that statement; its initial snapshot cannot replay it.
-      const [existing] = await readDb
-        .select(existingClientThreadSelection)
-        .from(chatThreads)
-        .where(existingClientThreadCondition(args))
-        .limit(1);
-      signal.throwIfAborted();
+      const existing = await set(findCommittedClientThread$, args, signal);
       if (existing) {
-        return { kind: "existing" as const, ...existing };
+        return existing;
       }
     }
     return { kind: "client_thread_conflict" as const };
@@ -689,39 +622,5 @@ export const deleteChatThread$ = command(
     );
     signal.throwIfAborted();
     return { deleted: true, cancelledRuns };
-  },
-);
-
-export const updateChatThreadDraft$ = command(
-  async (
-    { set },
-    args: {
-      readonly legacyMemberDraft?: boolean;
-      readonly threadId: string;
-      readonly userId: string;
-      readonly orgId: string;
-      readonly suggestionPreset?: SuggestionPreset;
-      readonly draftUserMessage: UserMessageInputDocument | null;
-      readonly draftAttachments: readonly PersistedAttachment[] | null;
-    },
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    const saved = await set(
-      persistChatThreadDraft$,
-      {
-        chatThreadId: args.threadId,
-        legacyMemberDraft: args.legacyMemberDraft,
-        orgId: args.orgId,
-        userId: args.userId,
-        suggestionPreset: args.suggestionPreset,
-        draftUserMessage: args.draftUserMessage,
-        draftAttachments: args.draftAttachments
-          ? [...args.draftAttachments]
-          : null,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    return saved;
   },
 );

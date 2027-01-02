@@ -55,6 +55,7 @@ export type SettingId =
   | "concurrency"
   | "ios-app"
   | "desktop-app"
+  | "linux-app"
   | `source:${"whatsNew" | "offers" | "systemUpdates"}`
   | `shortcut:${ShortcutAction | "sendMessage"}`
   | `channel:${ChannelId}`
@@ -62,6 +63,11 @@ export type SettingId =
   | `tool:${string}`;
 
 const internalQuery$ = state("");
+
+// Keep search-only reads idle while the navigation replaces the result list.
+export const inactiveSearchFact$ = computed(() => {
+  return undefined;
+});
 
 export const settingsSearchQuery$ = computed((get) => {
   return get(internalQuery$);

@@ -2,6 +2,20 @@ import ChatDomain
 import Foundation
 
 extension ChatSync {
+  func storedArtifactDirectory() async throws -> ArtifactDirectory? {
+    guard let member = client.member else { return nil }
+    if artifactDirectory == nil, let saved = try await cache?.loadArtifactDirectory(),
+      saved.belongs(to: member)
+    {
+      try Task.checkCancellation()
+      if saved.rows.values.contains(where: { $0.artifact.updatedAt == nil }) {
+        return nil
+      }
+      artifactDirectory = saved
+    }
+    return artifactDirectory
+  }
+
   public func cachedArtifactDirectory() async throws -> ArtifactIndex? {
     guard let member = client.member else { return nil }
     if artifactDirectory == nil, let saved = try await cache?.loadArtifactDirectory(),
@@ -19,9 +33,41 @@ extension ChatSync {
   }
 
   public func refreshArtifactDirectory() async throws -> ArtifactIndex? {
+    let frontier = pendingArtifactsFrontier
+    pendingArtifactsFrontier = nil
     guard let member = client.member else { return nil }
-    var directory = artifactDirectory
+    var directory = try await storedArtifactDirectory()
     var replaced = false
+    if let frontier {
+      if frontier.artifacts.action == .upToDate, frontier.favorites.action == .upToDate,
+        directory != nil, directory?.favorites != nil
+      {
+        return nil
+      }
+      if frontier.artifacts.action == .snapshot, let url = frontier.artifacts.url {
+        let data = try await client.downloadSnapshot(url)
+        try Task.checkCancellation()
+        let archive = try APIClient.decoder().decode(
+          ArtifactDirectory.SnapshotArchive.self, from: data)
+        guard archive.userId == member.userID, archive.orgId == member.workspaceID,
+          archive.throughSeq >= 0
+        else { throw URLError(.badServerResponse) }
+        var rows: [String: ArtifactDirectory.Row] = [:]
+        for row in archive.rows { rows[row.artifact.id] = row }
+        directory = ArtifactDirectory(
+          userId: archive.userId, orgId: archive.orgId, throughSeq: archive.throughSeq,
+          rows: rows, favorites: directory?.favorites)
+        replaced = true
+        if frontier.artifacts.hasTail == false, frontier.favorites.action == .upToDate,
+          let resolved = directory, resolved.favorites != nil
+        {
+          try await cache?.saveArtifactDirectory(resolved)
+          try Task.checkCancellation()
+          artifactDirectory = resolved
+          return ArtifactIndex(resolved)
+        }
+      }
+    }
     while true {
       var query = [
         URLQueryItem(

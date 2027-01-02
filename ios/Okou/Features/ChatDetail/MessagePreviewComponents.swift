@@ -64,43 +64,32 @@ struct MessagePreviewUnavailable: View {
 }
 
 struct MessageImagePreview<File: QuickLookPreviewFile>: View {
-  let file: File
+  let file: File?
   let thumbnail: UIImage?
   var downloadAllowed = true
+  var imageViewport: MessageImageViewport?
   private struct Prepared {
     let url: URL
     let image: UIImage?
     let document: LocalImageDocument?
   }
   @State private var prepared: Prepared?
-  @State private var paintedDocument: URL?
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
+    let current = prepared?.url == file?.url ? prepared : nil
     Group {
-      if let prepared, prepared.url == file.url {
-        if let image = prepared.image {
-          MessageZoomableImage(image: image).id(file.url)
-        } else if let document = prepared.document {
-          MessageWebImage(document: document) { documentLoaded($0, document: document) }
-            .overlay {
-              if let thumbnail, paintedDocument != document.page {
-                Image(uiImage: thumbnail).resizable().scaledToFit()
-                  .allowsHitTesting(false).accessibilityHidden(true)
-                  .transition(.opacity)
-              }
-            }
-            .id(file.url)
-        } else {
-          MessagePreviewUnavailable(symbol: "image", downloadAllowed: downloadAllowed)
-        }
-      } else if let thumbnail {
-        Image(uiImage: thumbnail).resizable().scaledToFit()
+      if let current, current.image == nil, current.document == nil {
+        MessagePreviewUnavailable(symbol: "image", downloadAllowed: downloadAllowed)
+      } else if thumbnail != nil || current != nil {
+        MessageZoomableImage(
+          image: current?.image ?? thumbnail, viewport: imageViewport,
+          document: current?.document, documentFailed: documentFailed)
       } else {
         OkouLoadingRow("Loading result…").fixedSize()
       }
     }
-    .task(id: file.url) {
+    .task(id: file?.url) {
+      guard let file else { return }
       let importer = AttachmentFileImporter.shared
       let data = await importer.previewImageData(file.url)
       guard !Task.isCancelled else { return }
@@ -117,14 +106,9 @@ struct MessageImagePreview<File: QuickLookPreviewFile>: View {
     }
   }
 
-  private func documentLoaded(_ result: Result<Void, Error>, document: LocalImageDocument) {
-    guard prepared?.document === document else { return }
-    switch result {
-    case .success:
-      withAnimation(reduceMotion ? nil : OkouMotion.press) { paintedDocument = document.page }
-    case .failure:
-      prepared = Prepared(url: file.url, image: nil, document: nil)
-    }
+  private func documentFailed(_ document: LocalImageDocument) {
+    guard let file, prepared?.document === document, prepared?.url == file.url else { return }
+    prepared = Prepared(url: file.url, image: nil, document: nil)
   }
 }
 

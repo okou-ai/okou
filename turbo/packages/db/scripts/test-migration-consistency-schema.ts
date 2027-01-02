@@ -39,8 +39,6 @@ import { Client } from "pg";
 import { validateFeedItemStorage } from "./test-feed-item-storage-permanent";
 import { validateUserNotificationStorage } from "./test-user-notification-storage-permanent";
 import { validatePermanentProjectStorage } from "./test-project-storage-permanent";
-import { validateStripeInvoicePaidRetirement } from "./test-stripe-invoice-paid-retirement";
-import { validateManagedDataRetirement } from "./test-managed-data-retirement";
 import { validateWorkflowAttachmentDeletion } from "./test-workflow-attachment-deletion";
 import { validateConnectorSkillBundleSchema } from "./test-connector-skill-bundle-schema";
 import {
@@ -322,10 +320,36 @@ async function validateCanonicalBillingSources(dbUrl: string): Promise<void> {
     });
     await insertCredit("credit_purchase");
     await insertCredit("credit_purchase");
+    const routerRequestId = crypto.randomUUID();
+    const routerUsage = await client.query<{
+      provider: string;
+      category: string;
+      quantity: string;
+      credits_charged: string;
+    }>(
+      `INSERT INTO usage_event
+         (idempotency_key, org_id, user_id, kind, provider, category, quantity,
+          credits_charged, status, processed_at)
+       VALUES ($1, $2, 'owner', 'data-search', 'data-router', 'credits', 6, 6,
+               'processed', now())
+       RETURNING provider, category, quantity::text, credits_charged::text`,
+      [routerRequestId, rewardOrgId],
+    );
+    assert.deepEqual(routerUsage.rows, [
+      {
+        provider: "data-router",
+        category: "credits",
+        quantity: "6",
+        credits_charged: "6",
+      },
+    ]);
     console.log(
-      "   ✅ Slack rewards remain unique after consumption and expiry; purchases remain repeatable\n",
+      "   ✅ Slack rewards remain unique after consumption and expiry; purchases and Router usage remain writable\n",
     );
   } finally {
+    await client.query("DELETE FROM usage_event WHERE org_id = $1", [
+      rewardOrgId,
+    ]);
     await client.query("DELETE FROM credit_expires_record WHERE org_id = $1", [
       rewardOrgId,
     ]);
@@ -2945,8 +2969,6 @@ async function main(): Promise<void> {
     await validatePermanentTriggerAndFunctionInventory(dbUrl1);
     await validateCanonicalBillingSources(dbUrl1);
     await validatePermanentArtifactThreadCatalog(dbUrl1);
-    await validateStripeInvoicePaidRetirement(dbUrl1);
-    await validateManagedDataRetirement(dbUrl1);
     await validatePermanentUsagePackPendingSnapshotState(dbUrl1);
     await validatePermanentBuiltInModelKeyState(dbUrl1);
     await validatePermanentDiscordFoundation(dbUrl1);
@@ -3064,7 +3086,6 @@ async function main(): Promise<void> {
       console.log(
         "   ✅ Usage-pack pending guards retain uniqueness and count constraints",
       );
-      console.log("   ✅ Draining API avatar writes receive preset defaults");
       console.log("   ✅ Consecutive database resets replay all migrations");
       console.log("   ✅ Schemas are functionally equivalent");
       console.log("   ✅ All migrations match the schema definitions");

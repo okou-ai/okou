@@ -16,6 +16,10 @@ import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
+  browserBlankImg,
+  browserNotLiveImg,
+} from "../../okou-page/platform-assets.ts";
+import {
   arrangeNativePage,
   expectStreamingAt,
 } from "./browser-native-page-fixture.ts";
@@ -84,6 +88,10 @@ test("browser-session-page-003 The blank tab's guidance follows the selected rem
     "Okou opens pages here as it works. Enter a URL above to browse yourself.";
   await expect(screen.findByText("Nothing open yet")).resolves.toBeVisible();
   expect(screen.getByText(guidance)).toBeVisible();
+  expect(screen.getByRole("presentation")).toHaveAttribute(
+    "src",
+    browserBlankImg,
+  );
   expect(address).toBeEnabled();
   await userEvent.click(await control("tab", "Example"));
   await waitFor(() => {
@@ -91,9 +99,14 @@ test("browser-session-page-003 The blank tab's guidance follows the selected rem
   });
   expect(screen.queryByText("Nothing open yet")).toBeNull();
   expect(screen.queryByText(guidance)).toBeNull();
+  expect(screen.queryByRole("presentation")).toBeNull();
   await userEvent.click(await control("tab", "New tab"));
   await expect(screen.findByText(guidance)).resolves.toBeVisible();
   expect(screen.getByText("Nothing open yet")).toBeVisible();
+  expect(screen.getByRole("presentation")).toHaveAttribute(
+    "src",
+    browserBlankImg,
+  );
   expect(address).toBeEnabled();
 });
 
@@ -819,12 +832,17 @@ test("An idle-reclaimed browser offers a fresh start from its stopped state", as
   });
   await session.openPage();
   await screen.findByText("Browser not live");
+  expect(screen.getByRole("presentation")).toHaveAttribute(
+    "src",
+    browserNotLiveImg,
+  );
   expect(screen.getByLabelText("Remote browser input")).toBeDisabled();
   await userEvent.click(
     screen.getByText("Start browser", { selector: "button" }),
   );
   await expectStreamingAt(address);
   expect(screen.queryByText("Browser not live")).toBeNull();
+  expect(screen.queryByRole("presentation")).toBeNull();
 });
 
 test("Changing the display during handover fits the newly assigned window", async () => {
@@ -959,6 +977,7 @@ test("browser-session-page-014 The replacement browser endpoint fits its own win
   });
   const transport = await pending.promise;
   expect(screen.getByText("Connecting to browser…")).toBeVisible();
+  expect(screen.queryByRole("presentation")).toBeNull();
   expect(screen.queryByRole("img", { name: "Live browser view" })).toBeNull();
   const measured = context.mocks.deferred<string | null>();
   size.mockImplementation(function (this: HTMLCanvasElement) {

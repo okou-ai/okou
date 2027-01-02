@@ -5,7 +5,6 @@ import {
   cn,
   Radio,
   RadioGroup,
-  surfaceVariants,
   Tabs,
   TabsContent,
   TabsList,
@@ -55,6 +54,7 @@ import {
   guideInset,
 } from "./developer-guide-parts.tsx";
 import { GuidePreview, TaskScene } from "./developer-guide-visual.tsx";
+import { stepSurface } from "./onboarding-step-parts.tsx";
 
 const installCommand = "curl -fsSL https://node.okou.ai | sh";
 
@@ -253,9 +253,8 @@ function ComputerCard({
   return (
     <label
       className={cn(
-        surfaceVariants({ interactive: available }),
+        stepSurface({ interactive: available, selected }),
         "flex min-w-0 cursor-default items-center gap-3 p-3 has-focus-visible:ring-2 has-focus-visible:ring-ring sm:flex-col sm:items-stretch",
-        selected && "border-primary bg-primary-0 dark:bg-brand-subtle",
       )}
     >
       <GuidePreview
@@ -302,7 +301,7 @@ function ComputerList({
   const select = useSet(selectDeveloperComputer$);
   const add = useSet(addDeveloperComputer$);
   return (
-    <>
+    <div className="grid gap-3 sm:grid-cols-2">
       <RadioGroup
         value={selected?.id ?? ""}
         aria-label={t(($) => {
@@ -316,7 +315,7 @@ function ComputerList({
             select(row);
           }
         }}
-        className="grid gap-3 sm:grid-cols-2"
+        className="contents"
       >
         {rows.map((row) => {
           return (
@@ -329,19 +328,27 @@ function ComputerList({
           );
         })}
       </RadioGroup>
-      <Button
-        variant="quiet"
-        className="mt-3 justify-self-start"
+      <button
+        type="button"
         onClick={() => {
           add(rows);
         }}
+        className={stepSurface({
+          interactive: true,
+          className:
+            "flex min-h-16 items-center justify-center gap-2 border-dashed p-4 text-sm font-medium shadow-none focus-visible:ring-2 focus-visible:ring-ring",
+        })}
       >
-        <Plus aria-hidden />
+        <Plus
+          size={18}
+          aria-hidden
+          className="shrink-0 text-muted-foreground"
+        />
         {t(($) => {
           return $.onboarding.developer.computer.add;
         })}
-      </Button>
-    </>
+      </button>
+    </div>
   );
 }
 

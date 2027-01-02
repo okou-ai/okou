@@ -1,5 +1,136 @@
 # Changelog
 
+## [0.250.2](https://github.com/okou-ai/okou/compare/android-v0.250.1...android-v0.250.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **android:** coordinate approval reviews and return focus to the opening control ([#62114](https://github.com/okou-ai/okou/issues/62114)) ([0618d7c](https://github.com/okou-ai/okou/commit/0618d7c8c7c5f65a72d2a8e385c4594e2ea7f81a))
+
+
+### Refactoring
+
+* **android:** consolidate sign-in, profile and reverification in the account feature ([#62130](https://github.com/okou-ai/okou/issues/62130)) ([842d8ec](https://github.com/okou-ai/okou/commit/842d8eca707e43525b0c4d86921b641f6a93dbf9))
+* **android:** coordinate home screen publishing from confirmed inputs ([#62132](https://github.com/okou-ai/okou/issues/62132)) ([71aff71](https://github.com/okou-ai/okou/commit/71aff7180e6ab4b321310782a3957e07d7f9d69e))
+* **android:** move explicit workspace actions into workspace selection ([#62131](https://github.com/okou-ai/okou/issues/62131)) ([8859304](https://github.com/okou-ai/okou/commit/88593049f7f45a0df1fe13c5fcc5bbabf94b4b95))
+* **android:** move workspace discovery reads into workspace selection ([#62133](https://github.com/okou-ai/okou/issues/62133)) ([aa16077](https://github.com/okou-ai/okou/commit/aa16077802c6f6a14cc39a47d773bdcdbdeb87b2))
+
+
+### Performance Improvements
+
+* **app:** load sidebar connectors from connected endpoint and remove /ideas ([#62143](https://github.com/okou-ai/okou/issues/62143)) ([be768f0](https://github.com/okou-ai/okou/commit/be768f06b5d56e4d2a87bb98369cb433436a05d6))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.250.1](https://github.com/okou-ai/okou/compare/android-v0.250.0...android-v0.250.1) (2027-01-01)
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.250.0](https://github.com/okou-ai/okou/compare/android-v0.249.1...android-v0.250.0) (2027-01-01)
+
+
+### Features
+
+* **android:** replace unreachable posix writes with saf writes for svc:fs ([#62099](https://github.com/okou-ai/okou/issues/62099)) ([a7be67e](https://github.com/okou-ai/okou/commit/a7be67ebed903adf32b3ea21c49085739e2db979))
+* unify composer input item chips across web, ios, and android ([#62104](https://github.com/okou-ai/okou/issues/62104)) ([9645c1b](https://github.com/okou-ai/okou/commit/9645c1bc24cb8d7c06a58d60e02ba643992133c2))
+
+
+### Bug Fixes
+
+* **android:** open chats at the saved position without a blank first view ([#62098](https://github.com/okou-ai/okou/issues/62098)) ([5682969](https://github.com/okou-ai/okou/commit/56829694c0029353f50705bf99c36a180bf72f03))
+
+
+### Refactoring
+
+* **android:** isolate home screen shortcut and widget publishing ([#62095](https://github.com/okou-ai/okou/issues/62095)) ([d656535](https://github.com/okou-ai/okou/commit/d65653576eacf01697d76883afac699fed49e9f8))
+* remove skill import flow across api, app, onboarding, and android ([#62097](https://github.com/okou-ai/okou/issues/62097)) ([70f33b8](https://github.com/okou-ai/okou/commit/70f33b827a062d58e5bbc50f19b17a8851753197))
+* retire twelve fully rolled out feature switches ([#62109](https://github.com/okou-ai/okou/issues/62109)) ([df60f03](https://github.com/okou-ai/okou/commit/df60f03026786afec5ab0d2b1db828d4d5bc1c90))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.249.1](https://github.com/okou-ai/okou/compare/android-v0.249.0...android-v0.249.1) (2027-01-01)
+
+
+### Refactoring
+
+* **android:** move workspace credentials and shared reverification into core auth ([#62094](https://github.com/okou-ai/okou/issues/62094)) ([0464d79](https://github.com/okou-ai/okou/commit/0464d7971210df6951d706056a58e3bf6f1045ac))
+
+## [0.249.0](https://github.com/okou-ai/okou/compare/android-v0.248.0...android-v0.249.0) (2027-01-01)
+
+
+### Features
+
+* **api:** store and serve per-account grok plan usage ([#62076](https://github.com/okou-ai/okou/issues/62076)) ([d607cf2](https://github.com/okou-ai/okou/commit/d607cf2410094c7b5979a45f014d1c5cd9cd0e28))
+
+
+### Bug Fixes
+
+* **android:** keep saved computer titles in sync after confirmed changes ([#62072](https://github.com/okou-ai/okou/issues/62072)) ([528752a](https://github.com/okou-ai/okou/commit/528752a39cb3ca6ae7a7035a99fe4159b5eeab29))
+* **android:** refresh computer mention suggestions after reconnect ([#62069](https://github.com/okou-ai/okou/issues/62069)) ([43974a6](https://github.com/okou-ai/okou/commit/43974a6589fe705b025174771d82d9b9e15368a5))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.248.0](https://github.com/okou-ai/okou/compare/android-v0.247.2...android-v0.248.0) (2027-01-01)
+
+
+### Features
+
+* unify global event sourcing sync frontier across clients ([#62053](https://github.com/okou-ai/okou/issues/62053)) ([86fba54](https://github.com/okou-ai/okou/commit/86fba54776b878e7df471e1f25a10ab0ef5a6c74))
+
+
+### Refactoring
+
+* **android:** move saved computer replay into remote devices ([#62040](https://github.com/okou-ai/okou/issues/62040)) ([69c65a7](https://github.com/okou-ai/okou/commit/69c65a7311acfdfee32908de86bc8405bd50a76d))
+
+## [0.247.2](https://github.com/okou-ai/okou/compare/android-v0.247.1...android-v0.247.2) (2027-01-01)
+
+
+### Refactoring
+
+* **android:** move account and permission sync into connectors ([#62039](https://github.com/okou-ai/okou/issues/62039)) ([01da460](https://github.com/okou-ai/okou/commit/01da460238a2b77ff81dce5c5ac3a1ba4101b2fd))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.247.1](https://github.com/okou-ai/okou/compare/android-v0.247.0...android-v0.247.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **android:** share approval decisions across duplicate conversation cards ([#62044](https://github.com/okou-ai/okou/issues/62044)) ([f994c44](https://github.com/okou-ai/okou/commit/f994c447652ea839767aa98df43851d404747c34))
+
+
+### Refactoring
+
+* **android:** move artifact directory sync into the artifacts feature ([#62042](https://github.com/okou-ai/okou/issues/62042)) ([60a416e](https://github.com/okou-ai/okou/commit/60a416e75633c06ef73b50959ccffd45ddfe6212))
+
+## [0.247.0](https://github.com/okou-ai/okou/compare/android-v0.246.4...android-v0.247.0) (2027-01-01)
+
+
+### Features
+
+* **okou-node:** support android tree transfers and check folder grants once per request ([#61854](https://github.com/okou-ai/okou/issues/61854)) ([a7cbb0b](https://github.com/okou-ai/okou/commit/a7cbb0bcc022223832b6fc86a2fe2652a974ac47))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.246.4](https://github.com/okou-ai/okou/compare/android-v0.246.3...android-v0.246.4) (2027-01-01)
+
+
+### Refactoring
+
+* **devices:** render owned devices from event sourcing and decouple shared and presence ([#62023](https://github.com/okou-ai/okou/issues/62023)) ([6c65397](https://github.com/okou-ai/okou/commit/6c653972525c9d1730288640c4e3500feff67df2))
+
 ## [0.246.3](https://github.com/okou-ai/okou/compare/android-v0.246.2...android-v0.246.3) (2027-01-01)
 
 

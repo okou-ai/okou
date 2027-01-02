@@ -12,7 +12,6 @@ import {
 import {
   customConnectorByIdContract,
   customConnectorOAuth2Contract,
-  customConnectorProposalContract,
   customConnectorValuesContract,
   customConnectorsContract,
 } from "@okouai/api-contracts/contracts/custom-connectors";
@@ -62,7 +61,6 @@ import { builtinConnectorsAutomaticRoutes } from "../connectors-automatic";
 import { customConnectorsRoutes } from "../custom-connectors";
 import { customConnectorsDeleteRoutes } from "../custom-connectors-delete";
 import { customConnectorOAuth2Routes } from "../custom-connectors-oauth2";
-import { customConnectorProposalRoutes } from "../custom-connectors-proposal";
 import { customConnectorsUpdateRoutes } from "../custom-connectors-update";
 import { customConnectorsValuesSetRoutes } from "../custom-connectors-values-set";
 import { mcpConnectorsRoutes } from "../mcp-connectors";
@@ -144,7 +142,6 @@ const app = setupApp({
     ...customConnectorsDeleteRoutes,
     ...customConnectorsValuesSetRoutes,
     ...customConnectorOAuth2Routes,
-    ...customConnectorProposalRoutes,
     ...mcpConnectorsRoutes,
     ...meModelProvidersUpsertRoutes,
     ...userModelPreferenceRoutes,
@@ -168,7 +165,6 @@ const customConnectorsApi = app(customConnectorsContract);
 const customConnectorByIdApi = app(customConnectorByIdContract);
 const customConnectorValuesApi = app(customConnectorValuesContract);
 const customConnectorOAuth2Api = app(customConnectorOAuth2Contract);
-const customConnectorProposalApi = app(customConnectorProposalContract);
 const mcpConnectorsApi = app(mcpConnectorsContract);
 const personalModelProvidersApi = app(personalModelProvidersMainContract);
 const userModelPreferenceApi = app(userModelPreferenceContract);
@@ -2844,53 +2840,60 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       await envSetup.awaitBootstrap();
 
       const suffix = randomUUID();
-      const saved = await accept(
-        customConnectorProposalApi.save({
+      const created = await accept(
+        customConnectorsApi.create({
           headers: signIn(actor),
           body: {
-            proposal: {
-              operation: "create",
-              displayName: "Proposed IDN Connector",
-              prefixTemplates: [
-                `https://{{variables.subdomain}}.tenant-${suffix}.example.test/api/`,
-              ],
-              fields: [
-                {
-                  key: "api_key",
-                  label: "API Key",
-                  kind: "secret",
-                  required: true,
-                },
-                {
-                  key: "subdomain",
-                  label: "Subdomain",
-                  kind: "variable",
-                  required: true,
-                },
-                {
-                  key: "scope",
-                  label: "Scope",
-                  kind: "variable",
-                  required: true,
-                },
-              ],
-              headerInjections: [
-                {
-                  name: "Authorization",
-                  valueTemplate: "Bearer {{secrets.api_key}}",
-                },
-              ],
-              queryInjections: [
-                {
-                  name: "tenant",
-                  valueTemplate: "{{variables.subdomain}}",
-                },
-                {
-                  name: "scope",
-                  valueTemplate: "{{variables.scope}}",
-                },
-              ],
-            },
+            displayName: "Custom IDN Connector",
+            prefixTemplates: [
+              `https://{{variables.subdomain}}.tenant-${suffix}.example.test/api/`,
+            ],
+            fields: [
+              {
+                key: "api_key",
+                label: "API Key",
+                kind: "secret",
+                required: true,
+              },
+              {
+                key: "subdomain",
+                label: "Subdomain",
+                kind: "variable",
+                required: true,
+              },
+              {
+                key: "scope",
+                label: "Scope",
+                kind: "variable",
+                required: true,
+              },
+            ],
+            headerInjections: [
+              {
+                name: "Authorization",
+                valueTemplate: "Bearer {{secrets.api_key}}",
+              },
+            ],
+            queryInjections: [
+              {
+                name: "tenant",
+                valueTemplate: "{{variables.subdomain}}",
+              },
+              {
+                name: "scope",
+                valueTemplate: "{{variables.scope}}",
+              },
+            ],
+          },
+        }),
+        [201],
+      );
+      const connectorId = created.body.id;
+      const valuesSaved = await accept(
+        customConnectorValuesApi.set({
+          headers: signIn(actor),
+          params: { id: connectorId },
+          body: {
             values: [
               {
                 key: "api_key",
@@ -2900,14 +2903,14 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
               { key: "subdomain", kind: "variable", value: "münich" },
               { key: "scope", kind: "variable", value: "initial-scope" },
             ],
+            account: { intent: "add" },
           },
         }),
         [200],
       );
-      const connectorId = saved.body.connector.id;
-      const connectionId = saved.body.connectionId;
+      const connectionId = valuesSaved.body.connectionId;
       if (!connectionId) {
-        throw new Error("Expected proposal save to create a connection");
+        throw new Error("Expected value save to create a connection");
       }
 
       const decryptsBeforeRun = kms.decryptCalls;
@@ -3324,9 +3327,10 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       );
       expect(mergedEnv.GITLAB_TOKEN).toBe("fixture-gitlab-token");
       expect(execution.secretConnectorMap?.GITLAB_TOKEN).toBe("gitlab");
-      expect(execution.secretConnectorMetadataMap?.GITLAB_TOKEN?.sourceId).toBe(
-        gitlabConn.body.connectionId,
-      );
+      expect(execution.secretConnectorMetadataMap?.GITLAB_TOKEN).toStrictEqual({
+        sourceType: "connector",
+        sourceId: gitlabConn.body.connectionId,
+      });
       expect(mergedEnv.GITLAB_HOST).toBe("gitlab.example.com");
       expect(execution.vars?.GITLAB_HOST).toBe("gitlab.example.com");
 

@@ -1,7 +1,5 @@
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
-import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { command } from "ccstate";
-import { and, eq } from "drizzle-orm";
 
 import { optionalEnv } from "../../lib/env";
 import {
@@ -10,14 +8,10 @@ import {
   providerUnavailable,
 } from "../../lib/error";
 import { now } from "../../lib/time";
-import { db$ } from "../external/db";
 import { settle } from "../utils";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { pollGrokCode, requestGrokCode } from "./grok-oauth";
-import {
-  connectedPersonalAccounts,
-  storePersonalAccount$,
-} from "./model-provider-account.service";
+import { storePersonalAccount$ } from "./model-provider-account.service";
 import {
   type AccountSelection,
   claimDeviceSession$,
@@ -39,7 +33,7 @@ interface Member {
 
 export const startGrokDeviceAuth$ = command(
   async (
-    { get, set },
+    { set },
     member: Member,
     selection: AccountSelection,
     signal: AbortSignal,
@@ -48,22 +42,6 @@ export const startGrokDeviceAuth$ = command(
     if (!clientId) {
       return providerUnavailable("Grok sign-in is not configured");
     }
-    if (selection.mode === "reconnect") {
-      const [target] = await get(db$)
-        .select({ id: modelProviderAccounts.id })
-        .from(modelProviderAccounts)
-        .where(
-          and(
-            connectedPersonalAccounts(member, selection.modelProviderId),
-            eq(modelProviderAccounts.type, "grok"),
-          ),
-        );
-      signal.throwIfAborted();
-      if (!target) {
-        return notFound("Resource not found");
-      }
-    }
-
     const response = await settle(requestGrokCode(clientId, signal), signal);
     if (!response.ok) {
       return providerUnavailable("Failed to start Grok sign-in");

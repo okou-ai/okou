@@ -2,6 +2,7 @@
 //! Keep HTTP parsing and flow control in the existing node HTTP server.
 #[cfg(test)]
 mod tests;
+mod tree;
 
 use std::{io, sync::Arc};
 
@@ -50,7 +51,17 @@ struct JavaObject {
     object: Global<JObject<'static>>,
 }
 
+impl JavaObject {
+    pub(crate) fn supports_feature_name(feature: &str) -> bool {
+        feature != "renameOverwrite"
+    }
+}
+
 impl Files for JavaObject {
+    fn supports_feature(&self, feature: &str) -> bool {
+        Self::supports_feature_name(feature)
+    }
+
     fn serve(
         &self,
         stream: IrohBiStream,
@@ -85,7 +96,8 @@ impl Files for JavaObject {
             });
             let _lifetime = CancelOnDrop(request.clone());
             // A local revocation can arrive while the peer sends no body or reads no reply.
-            let serve = http::serve_once(stream, move |req, _| handle(req, request, expires));
+            let serve =
+                http::serve_once(stream, move |req, slot| handle(req, slot, request, expires));
             job.run(serve).await.unwrap_or(Ok(()))
         })
     }
@@ -112,8 +124,6 @@ struct Opened {
     reason: Option<Value>,
     #[serde(default)]
     changed: bool,
-    #[serde(default, rename = "independentMounts")]
-    independent_mounts: Vec<String>,
     #[serde(default)]
     created: bool,
     version: Option<String>,
@@ -128,6 +138,7 @@ trait Operation: Send + Sync + 'static {
     fn select_range(&self, range: ByteRange) -> io::Result<i32>;
     fn read(&self) -> io::Result<Option<Vec<u8>>>;
     fn write(&self, data: &[u8]) -> io::Result<i32>;
+    fn open_basis(&self, index: usize) -> files::Result<Option<std::fs::File>>;
 }
 
 impl Operation for JavaObject {
@@ -204,13 +215,49 @@ impl Operation for JavaObject {
             })
             .map_err(io::Error::other)
     }
+
+    fn open_basis(&self, index: usize) -> files::Result<Option<std::fs::File>> {
+        use std::os::fd::FromRawFd;
+        let index = i32::try_from(index).map_err(|_| unavailable())?;
+        let fd = self
+            .vm
+            .attach_current_thread_for_scope(|env| -> JniResult<_> {
+                env.call_method(
+                    &self.object,
+                    jni_str!("openBasis"),
+                    jni_sig!("(I)I"),
+                    &[JValue::Int(index)],
+                )?
+                .i()
+            })
+            .map_err(|_| unavailable())?;
+        if fd >= 0 {
+            // SAFETY: PhoneFileTransfer.openBasis returns a freshly detached
+            // ParcelFileDescriptor exclusively owned by this call.
+            return Ok(Some(unsafe { std::fs::File::from_raw_fd(fd) }));
+        }
+        if fd == -1 {
+            return Ok(None);
+        }
+        check_status(-fd, 200)?;
+        Ok(None)
+    }
 }
 
-async fn handle(req: Request, operation: Arc<impl Operation>, expires: u64) -> Response {
+async fn handle(
+    req: Request,
+    slot: http::UpgradeSlot,
+    operation: Arc<impl Operation>,
+    expires: u64,
+) -> Response {
     if now_unix() >= expires {
         return http::error_response(StatusCode::UNAUTHORIZED, "unauthorized", "Access expired");
     }
-    files::handle(req, Saf(operation)).await
+    let saf = Saf(operation);
+    if req.method() == hyper::Method::POST && req.uri().path() == files::transfer::wire::ROUTE {
+        return saf.tree(req, slot).await;
+    }
+    files::handle(req, saf).await
 }
 
 struct Saf<T>(Arc<T>);
@@ -239,14 +286,13 @@ fn open(file: &impl Operation, request: Value) -> files::Result<Opened> {
 fn apply_change(file: &impl Operation, request: Value) -> files::Result<Opened> {
     let reply = file.begin(request);
     // An error can follow partial progress. If the bridge reply was lost,
-    // neither the outcome nor any independent selection is known.
-    let keep = match &reply {
+    // invalidate cached search results and directory windows.
+    match &reply {
         Ok(result) if !result.changed => return check_reply(reply),
-        Ok(result) => result.independent_mounts.as_slice(),
-        Err(_) => &[],
-    };
-    file.index().retain_mounts(keep);
-    file.pages().retain_mounts(keep);
+        Ok(_) | Err(_) => {}
+    }
+    file.index().retain_mounts(&[]);
+    file.pages().retain_mounts(&[]);
     check_reply(reply)
 }
 
@@ -425,7 +471,7 @@ impl<T: Operation> Writer for Saf<T> {
 
     async fn commit(self) -> files::Result<Option<String>> {
         self.call(|file| {
-            // A final grant or destination check can return a structured conflict.
+            // Publication can return a structured destination conflict.
             let committed = apply_change(file, json!({"op": "commit"}))?;
             Ok(committed.version)
         })

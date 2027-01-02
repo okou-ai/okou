@@ -303,7 +303,7 @@ class CanonicalWorkspaceSettingsService(
 private fun UserModels.toDomain(): UserModelCatalog =
     UserModelCatalog(
         preference = preference.toDomain(),
-        models = models.map { it.toDomain() },
+        models = models.mapNotNull { it.toDomain() },
         providerLabels =
             providerClis.orEmpty().mapValues { (_, cli) -> "${cli.name} ${cli.version}" },
     )
@@ -336,11 +336,12 @@ private fun UserModelsPreferenceModelSettingsValueEffort.toDomain(): ModelEffort
         UserModelsPreferenceModelSettingsValueEffort.ULTRACODE -> ModelEffort.ULTRACODE
     }
 
-private fun UserModelsModelsItem.toDomain(): ModelCatalogItem =
-    ModelCatalogItem(
+private fun UserModelsModelsItem.toDomain(): ModelCatalogItem? {
+    val supportedProvider = provider.toDomain() ?: return null
+    return ModelCatalogItem(
         id = id,
         name = name,
-        provider = provider.toDomain(),
+        provider = supportedProvider,
         shortName = shortName,
         availability = availability?.toDomain(),
         efforts = efforts?.map { it.toDomain() },
@@ -348,13 +349,16 @@ private fun UserModelsModelsItem.toDomain(): ModelCatalogItem =
         tiers = tiers?.map { it.toDomain() },
         fastMultiplier = fastMultiplier,
     )
+}
 
-private fun UserModelsModelsItemProvider.toDomain(): ModelProvider =
+private fun UserModelsModelsItemProvider.toDomain(): ModelProvider? =
     when (this) {
         UserModelsModelsItemProvider.BUILT_IN -> ModelProvider.BUILT_IN
         UserModelsModelsItemProvider.CLAUDE -> ModelProvider.CLAUDE
         UserModelsModelsItemProvider.CODEX -> ModelProvider.CODEX
         UserModelsModelsItemProvider.ANTIGRAVITY -> ModelProvider.ANTIGRAVITY
+        // Android cannot offer a Grok selection until it supports the account flow.
+        UserModelsModelsItemProvider.GROK -> null
     }
 
 private fun UserModelsModelsItemAvailability.toDomain(): ModelAvailability =

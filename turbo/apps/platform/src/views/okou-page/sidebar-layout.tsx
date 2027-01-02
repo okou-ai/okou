@@ -24,11 +24,7 @@ import {
 import { ThreadMailButton, MailListPanel } from "./thread-mail.tsx";
 import { MailPanel, ThreadPanelSlot } from "./thread-panel.tsx";
 import { remotePanel$ } from "../../signals/remote-node.ts";
-import {
-  panelStartOpen$,
-  sideChatId$,
-} from "../../signals/chat-page/panel-location.ts";
-import { WorkspacePanelStart } from "./workspace-panel-start.tsx";
+import { sideChatId$ } from "../../signals/chat-page/panel-location.ts";
 import { ImagePanel } from "./image-panel.tsx";
 import {
   imageFullscreen$,
@@ -37,6 +33,7 @@ import {
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { ChatShareHeaderControls } from "./chat-share-selection-controls.tsx";
 import { ProjectDialogs } from "../projects/project-dialogs.tsx";
+import { DeviceSetupMount } from "./device-setup-dialog.tsx";
 import { ConnectorAccessManagementDialog } from "./components/settings/connector-access-management-dialog.tsx";
 import { ConnectorAccountDialogs } from "./connector-account-dialogs.tsx";
 import { PersonalSubscriptionDialogs } from "./subscription-linking.tsx";
@@ -89,7 +86,6 @@ import { mobileBreadcrumb$ } from "../../signals/okou-page/mobile-breadcrumb.ts"
 import { Link } from "../router/link.tsx";
 import { isOrgAdmin$ } from "../../signals/org.ts";
 import { openSettingsDialogAt$ } from "../../signals/okou-page/settings/settings-dialog.ts";
-import { settingsDialogSessionActive$ } from "../../signals/okou-page/settings/settings-dialog-session.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { CustomConnectorDirectoryDialogs } from "./components/settings/custom-connectors-panel.tsx";
@@ -107,8 +103,6 @@ import { lightboxUrl$ } from "../../signals/okou-page/attachment-chips.ts";
 import { AttachmentLightbox } from "./attachment-chips.tsx";
 import { DriveReviewDialog } from "./drive-review-dialog.tsx";
 import { MarkdownTableConnectionDialog } from "../components/markdown-table.tsx";
-import { skillImportDialogOpen$ } from "../../signals/skill-import/skill-import-dialog.ts";
-import { SkillImportDialog } from "../skill-import/skill-import-dialog.tsx";
 import { paletteColorTheme$ } from "../../signals/theme.ts";
 import { MobileChatThreadMoreMenu } from "./chat-thread-header-actions.tsx";
 
@@ -368,14 +362,6 @@ function AttachmentLightboxMount() {
   return lightboxUrl ? <AttachmentLightbox /> : null;
 }
 
-/** Mounted only while open, so a closed dialog costs the shell nothing. */
-function SkillImportDialogMount() {
-  const open = useGet(skillImportDialogOpen$);
-  // Settings nests its own, so closing the import leaves Settings open.
-  const inSettings = useGet(settingsDialogSessionActive$);
-  return open && !inSettings ? <SkillImportDialog /> : null;
-}
-
 export function Workspace({
   children,
   chat: hasList,
@@ -423,7 +409,6 @@ function useWorkspacePanel(): WorkspacePanel {
 
   const chat = useGet(sideChatId$);
   const queue = useGet(queuePanelOpen$);
-  const start = useGet(panelStartOpen$);
   const directory = useGet(directoryPanel$);
   const directoryFullscreen = useGet(directoryFullscreen$);
   if (location) {
@@ -438,14 +423,6 @@ function useWorkspacePanel(): WorkspacePanel {
       open: true,
       fullscreen: directoryFullscreen,
       content: <DirectoryPanel type={directory} onClose={close} />,
-    };
-  }
-  if (start) {
-    return {
-      open: true,
-      content: <WorkspacePanelStart onClose={close} />,
-      // The guide takes over the toggle immediately, even on the first open.
-      animateEntry: false,
     };
   }
   if (library) {
@@ -619,6 +596,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         <AgentLauncher />
       )}
       <ProjectDialogs />
+      <DeviceSetupMount surface="page" />
       <ConnectorAccountDialogs />
       <ConnectorAccessManagementDialog />
       {unified && <RemoteSharingDialog />}
@@ -633,7 +611,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
       <AttachmentLightboxMount />
       <MarkdownTableConnectionDialog />
       <DriveReviewDialog />
-      <SkillImportDialogMount />
 
       <WorkflowWebhookUpgradeDialog />
       <QueuePlanUpgradeDialog />

@@ -4,7 +4,6 @@ import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.system.ErrnoException
-import android.system.Os
 import android.system.OsConstants
 import android.system.StructStat
 import androidx.annotation.Keep
@@ -23,15 +22,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.add
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonArray
 
 /** The native host receives a distinct object per online session, including after pause. */
 @Keep
@@ -68,15 +66,12 @@ private fun reply(
     body: JsonObject? = null,
     length: Long? = null,
     reason: String? = null,
-    independentMounts: List<String>? = null,
+    changed: Boolean = false,
     created: Boolean? = null,
     version: String? = null,
 ): ByteArray = buildJsonObject {
     put("status", status)
-    if (independentMounts != null) {
-        put("changed", true)
-        putJsonArray("independentMounts") { independentMounts.forEach { add(it) } }
-    }
+    if (changed) put("changed", true)
     if (created != null) put("created", created)
     if (version != null) put("version", version)
     if (reason != null) put("reason", reason)
@@ -155,17 +150,18 @@ internal class PhoneFileTransfer(
     @Volatile private var input: InputStream? = null
     @Volatile private var output: PhoneUpload? = null
     @Volatile private var homeMounts: Set<String>? = null
+    @Volatile private var source: PhoneTreeSource? = null
+    @Volatile private var treeTarget: PhoneTreeTarget? = null
     private var search: PhoneFileSearch? = null
     private var batches: PhoneEntryBatches? = null
     private var remaining: Long? = null
     private var readBuffer: ByteArray? = null
-    private var parent = emptyList<String>()
-    private var firstChange: FolderState? = null
+    @Volatile private var changed = false
 
     // An open descriptor can still be rejected by the host's range check.
     // Track its mount for revocation before publishing any transfer activity.
     val activeMount: String?
-        get() = if (reading || output != null) mount else null
+        get() = if (reading || output != null || treeTarget != null) mount else null
 
     fun checkSelection(next: FolderState) {
         homeMounts?.let { mounts ->
@@ -190,11 +186,6 @@ internal class PhoneFileTransfer(
                 System.currentTimeMillis() / 1000 >= expires
         )
             throw SecurityException()
-    }
-
-    private fun checkGrant(): FolderEntry {
-        checkSession()
-        return owner.grantedFolder(mount, writing)
     }
 
     private fun treeFor(folder: PhoneFolder) = owner.tree(folder.uri, signal)
@@ -235,7 +226,7 @@ internal class PhoneFileTransfer(
     }
 
     private fun validateSearch() {
-        if (checkNotNull(search).revision != owner.searchScope().revision) throw SecurityException()
+        if (!owner.isCurrentSearch(checkNotNull(search).revision)) throw SecurityException()
         checkSession()
     }
 
@@ -272,6 +263,27 @@ internal class PhoneFileTransfer(
             checkSession()
             when (op) {
                 "commit" -> commitUpload()
+                "treeNext" -> reply(200, checkNotNull(source).nextWindow())
+                "treePrepare" ->
+                    reply(
+                        200,
+                        checkNotNull(treeTarget).prepare(request.getValue("entries").jsonArray),
+                    )
+                "treeRead" -> {
+                    val index = request.getValue("index").jsonPrimitive.int
+                    trackInput(source?.open(index) ?: checkNotNull(treeTarget).open(index))
+                    reply(200)
+                }
+                "treeStage" -> {
+                    checkNotNull(treeTarget).stage(request.getValue("index").jsonPrimitive.int)
+                    reply(200)
+                }
+                "treeCommit" -> {
+                    // Each batch reports its own changes to the native caches.
+                    changed = false
+                    checkNotNull(treeTarget).publish(request)
+                    reply(200, changed = changed)
+                }
                 "search" -> startSearch(phonePath(request.getValue("path").jsonPrimitive.content))
                 "nextEntries" -> nextEntries()
                 "directory" -> {
@@ -295,30 +307,34 @@ internal class PhoneFileTransfer(
                     is FileOperationFailure -> error.status to error.reason
                     else -> status(error) to null
                 }
-            reply(code, reason = reason, independentMounts = independentMounts())
+            reply(code, reason = reason, changed = changed)
         }
 
-    // A recursive operation may span several commits and a selection change.
-    // Only keep other mounts when the same selection still covers all changes.
-    private fun independentMounts() = firstChange?.let {
-        if (it === owner.state.value) it.independentMounts(mount, destinationMount) else emptyList()
+    fun openBasis(index: Int): Int =
+        try {
+            checkSession()
+            checkNotNull(treeTarget).openBasis(index)
+        } catch (error: Exception) {
+            -(if (cancelled.get()) 403 else status(error))
+        }
+
+    private fun markChanged() {
+        changed = true
     }
 
-    private fun <T> commit(operation: () -> T): T {
-        checkGrant()
-        destinationMount?.let { owner.grantedFolder(it, writing = true) }
-        return owner.commit {
-            checkSession()
-            owner.selectedFolder(mount, writing = true)
-            destinationMount?.let { owner.selectedFolder(it, writing = true) }
-            operation().also { if (firstChange == null) firstChange = owner.state.value }
-        }
+    private fun <T> guard(operation: () -> T): T = owner.commit {
+        checkSession()
+        operation()
+    }
+
+    private fun <T> commit(operation: () -> T): T = owner.commit {
+        checkSession()
+        operation().also { changed = true }
     }
 
     private fun nextEntries(open: (() -> PhoneEntryBatches)? = null): ByteArray =
         synchronized(this) {
             try {
-                checkGrant()
                 val page =
                     try {
                         if (open != null) batches = open()
@@ -327,7 +343,7 @@ internal class PhoneFileTransfer(
                         // A late provider error also invalidates earlier batches.
                         fileListing(emptyList(), true, discard = true)
                     }
-                checkGrant()
+                checkSession()
                 if (page["more"] == null) closeEntries()
                 reply(200, page)
             } catch (e: Exception) {
@@ -349,10 +365,11 @@ internal class PhoneFileTransfer(
             )
         if (parts.isEmpty()) return browseHome(op)
         val immediateChange = op == "mkdir" || op == "rename" || op == "remove"
-        writing = op == "write" || immediateChange
-        if (writing && parts.size == 1) throw SecurityException()
+        writing = op == "write" || immediateChange || op == "treeUpload"
+        if (writing && parts.size == 1 && op != "treeUpload") throw SecurityException()
         mount = parts.first()
-        val entry = checkGrant()
+        // Resolve system permissions once. Selection changes cancel active requests.
+        val entry = owner.grantedFolder(mount, writing)
         val tree = treeFor(entry.folder)
         val relative = parts.drop(1)
         val path = "/" + parts.joinToString("/")
@@ -364,11 +381,17 @@ internal class PhoneFileTransfer(
                     return reply(
                         200,
                         fileMetadata(path, false),
-                        independentMounts = independentMounts(),
+                        changed = changed,
                         created = created,
                     )
                 }
-                "remove" -> tree.remove(relative, option("recursive"), ::commit)
+                "remove" ->
+                    tree.remove(
+                        relative,
+                        option("recursive"),
+                        { key, block -> owner.withTargetLock(key, block) },
+                        ::commit,
+                    )
                 "rename" -> {
                     val target = phonePath(request.getValue("destination").jsonPrimitive.content)
                     if (target.size < 2) throw SecurityException()
@@ -378,12 +401,20 @@ internal class PhoneFileTransfer(
                             destinationMount = target.first()
                             treeFor(owner.grantedFolder(destinationMount, writing = true).folder)
                         }
-                    tree.rename(relative, other, target.drop(1), option("overwrite"), ::commit)
+                    tree.rename(
+                        relative,
+                        other,
+                        target.drop(1),
+                        option("overwrite"),
+                        { first, second, block -> owner.withTargetLocks(first, second, block) },
+                        ::commit,
+                        ::markChanged,
+                    )
                 }
             }
             // As with PUT, report a successful commit even if cancellation races
             // the response. Rust must retire the old search results.
-            return reply(200, independentMounts = independentMounts())
+            return reply(200, changed = changed)
         }
 
         if (op == "entries")
@@ -392,11 +423,38 @@ internal class PhoneFileTransfer(
                     path,
                     relative,
                     !entry.writable,
-                    request["cached"]?.jsonPrimitive?.contentOrNull,
                     request["snapshot"]?.jsonPrimitive?.boolean == true,
                 )
             }
         return when (op) {
+            "treeDownload" -> {
+                source =
+                    PhoneTreeSource(
+                        tree,
+                        relative,
+                        { owner.transferCache },
+                        ::trackInput,
+                        ::checkSession,
+                    )
+                reading = true
+                reply(200)
+            }
+            "treeUpload" -> {
+                track(
+                    PhoneTreeTarget(
+                        tree,
+                        relative,
+                        { owner.transferCache },
+                        ::checkSession,
+                        { key, block -> owner.withTargetLock(key, block) },
+                        ::guard,
+                        ::markChanged,
+                    ),
+                ) {
+                    treeTarget = it
+                }
+                reply(200)
+            }
             "list" -> reply(200, tree.listFolders(path, relative))
             "stat" -> reply(200, fileMetadata(path, !entry.writable, tree.resolve(relative)))
             "read" -> {
@@ -404,48 +462,47 @@ internal class PhoneFileTransfer(
                 openRead(tree, tree.resolve(relative))
             }
             "write" -> {
-                parent = relative.dropLast(1)
-                val destination = tree.resolve(parent)
-                checkGrant()
+                val destination = tree.resolve(relative.dropLast(1))
+                checkSession()
                 val upload =
                     tree.upload(
+                        owner.transferCache,
                         destination,
                         relative.last(),
-                        PhoneMove.Upload(
-                            request.getValue("overwrite").jsonPrimitive.boolean,
-                            request["expectedVersion"]?.jsonPrimitive?.content,
-                        ),
+                        request.getValue("overwrite").jsonPrimitive.boolean,
+                        request["expectedVersion"]?.jsonPrimitive?.contentOrNull,
                     )
-                synchronized(this) {
-                    if (cancelled.get()) {
-                        upload.close()
-                        throw SecurityException()
-                    }
-                    output = upload
-                }
+                track(upload) { output = it }
                 reply(200)
             }
             else -> reply(400)
         }.also {
-            checkGrant()
             checkSession()
             if (activeMount != null) owner.updateActivity(session)
         }
     }
 
+    @Synchronized
+    private fun <T : AutoCloseable> track(resource: T, register: (T) -> Unit) {
+        if (cancelled.get()) {
+            resource.close()
+            throw SecurityException()
+        }
+        register(resource)
+    }
+
+    private fun trackInput(stream: InputStream) =
+        track(stream) {
+            input?.close()
+            input = it
+        }
+
     private fun openRead(tree: DocumentTree, file: PhoneDocument): ByteArray {
         val descriptor = tree.open(file)
         // The listing may describe a different revision. Read unknown-length pipes to EOF
         // so the provider can also report an error when it closes a reliable pipe.
-        val stream = ParcelFileDescriptor.AutoCloseInputStream(descriptor)
-        synchronized(this) {
-            if (cancelled.get()) {
-                stream.close()
-                throw SecurityException()
-            }
-            input = stream
-        }
-        val stat = if (tree.local) Os.fstat(descriptor.fileDescriptor) else null
+        trackInput(ParcelFileDescriptor.AutoCloseInputStream(descriptor))
+        val stat = statDescriptor(descriptor)
         val version = stat?.let(::fileVersion)
         val size = if (version != null) stat.st_size else descriptor.statSize.takeIf { it >= 0 }
         remaining = size
@@ -456,7 +513,7 @@ internal class PhoneFileTransfer(
     // stream before the host sends headers so provider failures can still abort the read.
     fun selectRange(start: Long, length: Long): Int =
         try {
-            checkGrant()
+            checkSession()
             val stream = checkNotNull(input)
             var offset = start
             while (offset > 0) {
@@ -467,7 +524,7 @@ internal class PhoneFileTransfer(
                     offset--
                 } else offset -= skipped
             }
-            checkGrant()
+            checkSession()
             remaining = length
             200
         } catch (error: Exception) {
@@ -477,17 +534,23 @@ internal class PhoneFileTransfer(
     fun read(): ByteArray? {
         val length = remaining
         if (length == 0L) return null
-        checkGrant()
+        checkSession()
         if (!reading) {
             reading = true
             owner.updateActivity(session)
         }
-        // Amortize both live grant checks on large files. Keep the smaller buffer for pipes.
+        // Keep the smaller buffer for pipes.
         val limit = if (length == null) 64 * 1024 else minOf(length, 256L * 1024).toInt()
         val data = readBuffer ?: ByteArray(limit)
         val count = checkNotNull(input).read(data, 0, limit)
-        checkGrant()
-        if (count < 0 && length == null) return null
+        checkSession()
+        if (count < 0 && length == null) {
+            // A tree checks EOF even for empty files. This buffer never went to the caller.
+            readBuffer = data
+            input?.close()
+            input = null
+            return null
+        }
         if (count <= 0) throw EOFException()
         if (length != null) remaining = length - count
         if (count == data.size) {
@@ -501,22 +564,23 @@ internal class PhoneFileTransfer(
     @Synchronized
     fun write(chunk: ByteArray): Int =
         try {
-            checkGrant()
-            checkNotNull(output).write.append(chunk)
+            checkSession()
+            treeTarget?.write(chunk) ?: checkNotNull(output).stage.append(chunk)
             200
         } catch (error: Exception) {
-            status(error)
+            if (cancelled.get()) 403 else status(error)
         }
 
-    @Synchronized
     private fun commitUpload(): ByteArray {
-        val folder = checkGrant().folder
-        val upload = checkNotNull(output)
-        upload.write.finish()
-        val tree = treeFor(folder)
-        tree.verifyParent(tree.resolve(parent), upload)
-        val version = commit(upload::commit)
-        return reply(200, version = version, independentMounts = independentMounts())
+        val upload = synchronized(this) { checkNotNull(output) }
+        val version =
+            upload.publish(
+                ::checkSession,
+                { key, block -> owner.withTargetLock(key, block) },
+                ::guard,
+                ::markChanged,
+            )
+        return reply(200, version = version, changed = changed)
     }
 
     fun revoke() = close(revoked = true)
@@ -537,8 +601,13 @@ internal class PhoneFileTransfer(
                     input to output
                 }
             try {
-                resources.first?.close()
-                resources.second?.close()
+                // Close the input before waiting for a tree walk that can be blocked
+                // measuring that same pipe.
+                source.use {
+                    resources.first.use {
+                        resources.second.use { treeTarget?.close() }
+                    }
+                }
             } catch (_: IOException) {
                 // The stream is already closed to the peer.
             }

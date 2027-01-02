@@ -8,6 +8,10 @@ import android.os.ParcelFileDescriptor
 import java.io.EOFException
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.boolean
@@ -49,6 +53,8 @@ class RevokingDocumentStream {
 class StreamingDocumentResolver : ShadowContentResolver() {
     @RealObject private lateinit var resolver: ContentResolver
     var failure: IOException? = null
+    val readStarted = CompletableDeferred<Unit>()
+    val pipeClosed = CompletableDeferred<Unit>()
 
     @Implementation
     fun openFileDescriptor(
@@ -58,6 +64,11 @@ class StreamingDocumentResolver : ShadowContentResolver() {
     ): ParcelFileDescriptor? {
         val asset = resolver.openAssetFileDescriptor(uri, mode, signal) ?: return null
         return object : ParcelFileDescriptor(asset.parcelFileDescriptor) {
+            override fun close() {
+                pipeClosed.complete(Unit)
+                super.close()
+            }
+
             override fun getStatSize() = -1L
 
             override fun canDetectErrors() = true
@@ -69,12 +80,26 @@ class StreamingDocumentResolver : ShadowContentResolver() {
     }
 }
 
+// A provider that stops producing bytes until its descriptor is closed.
+@Implements(ParcelFileDescriptor.AutoCloseInputStream::class)
+class BlockedDocumentStream {
+    @Implementation
+    fun read(data: ByteArray): Int {
+        require(data.isNotEmpty())
+        val resolver = RuntimeEnvironment.getApplication().contentResolver
+        val provider = Shadow.extract<StreamingDocumentResolver>(resolver)
+        provider.readStarted.complete(Unit)
+        runBlocking { provider.pipeClosed.await() }
+        throw IOException("Pipe closed")
+    }
+}
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-mdpi")
 internal class PhoneFileReadTest : PhoneFileFixture() {
     @Test
     @Config(shadows = [CountingDocumentResolver::class])
-    fun largeRangeChecksTheGrantTwicePerBlockAndStopsAtTheRequestedEnd() = runTest {
+    fun largeRangeChecksAccessOnceAndStopsAtTheRequestedEnd() = runTest {
         installProvider()
         val bytes = ByteArray(512 * 1024 + 7) { (it / 997).toByte() }
         File(context.cacheDir, "note.txt").writeBytes(bytes)
@@ -83,12 +108,12 @@ internal class PhoneFileReadTest : PhoneFileFixture() {
         phone.activate(Long.MAX_VALUE)
         try {
             val read = checkNotNull(phone.session).transfer()
-            assertEquals(200, read.open("read", path).status)
-            assertEquals(200, read.selectRange(1, bytes.size - 2L))
             val resolver = Shadow.extract<CountingDocumentResolver>(phone.resolver)
             resolver.queries = 0
+            assertEquals(200, read.open("read", path).status)
+            assertEquals(200, read.selectRange(1, bytes.size - 2L))
             val received = generateSequence { read.read() }.toList()
-            assertEquals(6, resolver.queries)
+            assertEquals(1, resolver.queries)
             assertArrayEquals(
                 bytes.copyOfRange(1, bytes.lastIndex),
                 received.reduce(ByteArray::plus),
@@ -99,8 +124,124 @@ internal class PhoneFileReadTest : PhoneFileFixture() {
     }
 
     @Test
+    @Config(shadows = [CountingDocumentResolver::class])
+    fun treeWalkReadsOnlyGrantedChildrenAndRejectsAmbiguousOrIncompleteListings() = runTest {
+        installProvider()
+        val phone = PhoneFolders({ context }, "tree-read")
+        val path = "/${phone.addReadOnly(tree)}/Reports"
+        phone.activate(Long.MAX_VALUE)
+        try {
+            val session = checkNotNull(phone.session)
+            val resolver = Shadow.extract<CountingDocumentResolver>(phone.resolver)
+            val read = session.transfer()
+            resolver.queries = 0
+            assertEquals(200, read.open("treeDownload", path).status)
+            val page = read.open("treeNext").body
+            assertTrue(page.getValue("done").jsonPrimitive.boolean)
+            val entries = page.getValue("entries").jsonArray
+            assertEquals(3, entries.size)
+            assertEquals(
+                "note.txt",
+                entries[1].jsonObject.getValue("file").jsonArray[0].jsonPrimitive.content,
+            )
+            assertEquals(200, read.open("treeRead") { put("index", 0) }.status)
+            assertArrayEquals("hello".encodeToByteArray(), read.read())
+            assertNull(read.read())
+            assertEquals(1, resolver.queries)
+            read.cancel()
+            assertEquals(403, session.transfer().open("treeUpload", path).status)
+            duplicate = true
+            val ambiguous = session.transfer()
+            assertEquals(200, ambiguous.open("treeDownload", path).status)
+            assertEquals(409, ambiguous.open("treeNext").status)
+            duplicate = false
+            loadingDirectory = "sub"
+            val incomplete = session.transfer()
+            assertEquals(200, incomplete.open("treeDownload", path).status)
+            assertEquals(500, incomplete.open("treeNext").status)
+        } finally {
+            phone.deactivate()
+        }
+    }
+
+    @Test
+    fun treeReadsPreserveFullBlocksAndShortTailsAfterAnEmptyFile() = runTest {
+        val bytes = ByteArray(64 * 1024 + 3) { (it / 997).toByte() }
+        val ignore = File(context.cacheDir, "project.gitignore").apply { writeBytes(bytes) }
+        installProvider(ignore = ignore)
+        File(context.cacheDir, "note.txt").writeText("")
+        val phone = PhoneFolders({ context }, "tree-empty")
+        val path = "/${phone.addReadOnly(tree)}"
+        phone.activate(Long.MAX_VALUE)
+        try {
+            val transfer = checkNotNull(phone.session).transfer()
+            assertEquals(200, transfer.open("treeDownload", path).status)
+            // The unlisted length of .gitignore starts a new window after Reports/note.txt.
+            assertFalse(transfer.open("treeNext").body.getValue("done").jsonPrimitive.boolean)
+            assertEquals(200, transfer.open("treeRead") { put("index", 0) }.status)
+            assertNull(transfer.read())
+            assertTrue(transfer.open("treeNext").body.getValue("done").jsonPrimitive.boolean)
+            assertEquals(200, transfer.open("treeRead") { put("index", 0) }.status)
+            val chunks = generateSequence { transfer.read() }.toList()
+            assertArrayEquals(bytes, chunks.reduce(ByteArray::plus))
+        } finally {
+            phone.deactivate()
+        }
+    }
+
+    @Test
+    @Config(shadows = [StreamingDocumentResolver::class])
+    fun unknownLengthTreeSourceMeasuresOnePipeForComparisonAndCopy() = runTest {
+        installProvider(listedSize = -1)
+        val phone = PhoneFolders({ context }, "tree-stream")
+        val path = "/${phone.addReadOnly(tree)}/Reports/note.txt"
+        phone.activate(Long.MAX_VALUE)
+        try {
+            val transfer = checkNotNull(phone.session).transfer()
+            assertEquals(200, transfer.open("treeDownload", path).status)
+            val offer =
+                transfer.open("treeNext").body.getValue("entries").jsonArray.single().jsonObject
+            assertEquals(5L, offer.getValue("file").jsonArray[1].jsonArray[0].jsonPrimitive.long)
+            repeat(2) {
+                assertEquals(200, transfer.open("treeRead") { put("index", 0) }.status)
+                assertArrayEquals("hello".encodeToByteArray(), transfer.read())
+                assertNull(transfer.read())
+            }
+            transfer.cancel()
+            val failed = checkNotNull(phone.session).transfer()
+            Shadow.extract<StreamingDocumentResolver>(phone.resolver).failure =
+                IOException("Pipe failed")
+            assertEquals(200, failed.open("treeDownload", path).status)
+            assertEquals(500, failed.open("treeNext").status)
+        } finally {
+            phone.deactivate()
+        }
+    }
+
+    @Test
+    @Config(shadows = [StreamingDocumentResolver::class, BlockedDocumentStream::class])
+    fun cancellationClosesAPipeWhileTheTreeIsMeasuringIt() = runTest {
+        installProvider(listedSize = -1)
+        val phone = PhoneFolders({ context }, "blocked-pipe")
+        val path = "/${phone.addReadOnly(tree)}/Reports/note.txt"
+        phone.activate(Long.MAX_VALUE)
+        val provider = Shadow.extract<StreamingDocumentResolver>(phone.resolver)
+        try {
+            val transfer = checkNotNull(phone.session).transfer()
+            assertEquals(200, transfer.open("treeDownload", path).status)
+            val scan = async(Dispatchers.IO) { transfer.open("treeNext").status }
+            provider.readStarted.await()
+            transfer.cancel()
+            assertEquals(500, scan.await())
+        } finally {
+            provider.pipeClosed.complete(Unit)
+            phone.deactivate()
+        }
+    }
+
+    @Test
     @Config(shadows = [RevokingDocumentStream::class])
-    fun readDiscardsBytesWhenTheGrantIsLostDuringProviderIo() = runTest {
+    fun systemOnlyRevocationAppliesToTheNextRequestWhenTheDescriptorStillWorks() = runTest {
         installProvider()
         val phone = PhoneFolders({ context }, "revoked-read")
         val path = "/${phone.addReadOnly(tree)}/Reports/note.txt"
@@ -108,8 +249,9 @@ internal class PhoneFileReadTest : PhoneFileFixture() {
         try {
             val read = checkNotNull(phone.session).transfer()
             assertEquals(200, read.open("read", path).status)
-            assertThrows(SecurityException::class.java) { read.read() }
+            assertArrayEquals(byteArrayOf(1), read.read())
             assertFalse(phone.resolver.persistedUriPermissions.any { it.isReadPermission })
+            assertEquals(403, checkNotNull(phone.session).transfer().open("read", path).status)
         } finally {
             phone.deactivate()
         }
@@ -246,6 +388,7 @@ internal class PhoneFileReadTest : PhoneFileFixture() {
                     Intent.FLAG_GRANT_READ_URI_PERMISSION,
                 )
             }
+            assertEquals(200, cached(path).status)
             assertEquals(403, cached(path).status)
         } finally {
             phone.deactivate()

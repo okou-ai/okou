@@ -1,22 +1,15 @@
+import {
+  PERSONAL_SUBSCRIPTION_PROVIDER_TYPES,
+  type PersonalSubscriptionProviderType,
+} from "@okouai/api-contracts/contracts/model-provider-types";
 import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { computed, type Computed } from "ccstate";
 import { and, eq, isNull } from "drizzle-orm";
 import { db$ } from "../external/db";
-import {
-  isCatalogModelRunnable,
-  type ModelCatalog,
-} from "./model-catalog.service";
-
-const PERSONAL_TYPES = [
-  "claude-code-oauth-token",
-  "codex-oauth-token",
-  "antigravity",
-] as const;
-type PersonalType = (typeof PERSONAL_TYPES)[number];
 
 interface PersonalCandidate {
-  readonly type: PersonalType;
-  readonly providerId: string | null;
+  readonly type: PersonalSubscriptionProviderType;
+  readonly providerId: string;
   readonly needsReconnect: boolean;
 }
 
@@ -38,9 +31,16 @@ export function memberModelRouteContext(
   >,
 ): Computed<Promise<MemberModelRouteContext>> {
   return computed(async (get): Promise<MemberModelRouteContext> => {
-    const { orgId, userId } = await get(identity$);
-    const db = get(db$);
-    const accounts = await db
+    return get(activeMemberModelRoutes(await get(identity$)));
+  });
+}
+
+export function activeMemberModelRoutes({
+  orgId,
+  userId,
+}: MemberModelRouteIdentity) {
+  return computed(async (get) => {
+    const accounts = await get(db$)
       .select({
         type: modelProviderAccounts.type,
         providerId: modelProviderAccounts.modelProviderId,
@@ -52,38 +52,12 @@ export function memberModelRouteContext(
         and(
           eq(modelProviderAccounts.orgId, orgId),
           eq(modelProviderAccounts.userId, userId),
+          eq(modelProviderAccounts.isActive, true),
           isNull(modelProviderAccounts.disconnectedAt),
         ),
       );
     return memberModelRouteContextFromAccounts(accounts);
   });
-}
-
-export function isMemberSubscriptionRoute(args: {
-  readonly catalog: ModelCatalog;
-  readonly member: MemberModelRouteContext;
-  readonly model: string | null | undefined;
-  readonly providerType: string | null | undefined;
-}): boolean {
-  const { model } = args;
-  const type = PERSONAL_TYPES.find((candidate) => {
-    return candidate === args.providerType;
-  });
-  if (!model || !type || !isCatalogModelRunnable(args.catalog, model)) {
-    return false;
-  }
-  return (
-    args.member.subscriptions.some((candidate) => {
-      return candidate.type === type && !candidate.needsReconnect;
-    }) &&
-    args.catalog.routes.some((route) => {
-      return (
-        route.enabled &&
-        route.model === model &&
-        route.subscriptionType === type
-      );
-    })
-  );
 }
 
 export function memberModelRouteContextFromAccounts(
@@ -95,19 +69,16 @@ export function memberModelRouteContextFromAccounts(
   }[],
 ): MemberModelRouteContext {
   return {
-    subscriptions: PERSONAL_TYPES.flatMap((type) => {
-      const connected = accounts.filter((account) => {
-        return account.type === type;
+    subscriptions: PERSONAL_SUBSCRIPTION_PROVIDER_TYPES.flatMap((type) => {
+      const active = accounts.find((account) => {
+        return account.type === type && account.isActive;
       });
-      const first = connected[0];
-      return first
+      return active
         ? [
             {
               type,
-              providerId: first.providerId,
-              needsReconnect: connected.some((account) => {
-                return account.isActive && account.needsReconnect;
-              }),
+              providerId: active.providerId,
+              needsReconnect: active.needsReconnect,
             },
           ]
         : [];

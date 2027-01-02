@@ -17,6 +17,87 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1083.12](https://github.com/okou-ai/okou/compare/core-v8.1083.11...core-v8.1083.12) (2027-01-01)
+
+
+### Bug Fixes
+
+* **app,node:** explain duplicate agent session names and illustrate unavailable states ([#62127](https://github.com/okou-ai/okou/issues/62127)) ([a463c42](https://github.com/okou-ai/okou/commit/a463c423a375c8411a6e044f1b79b0cdb40b7265))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.6.3
+
+## [8.1083.11](https://github.com/okou-ai/okou/compare/core-v8.1083.10...core-v8.1083.11) (2027-01-01)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.6.2
+
+## [8.1083.10](https://github.com/okou-ai/okou/compare/core-v8.1083.9...core-v8.1083.10) (2027-01-01)
+
+
+### Refactoring
+
+* remove skill import flow across api, app, onboarding, and android ([#62097](https://github.com/okou-ai/okou/issues/62097)) ([70f33b8](https://github.com/okou-ai/okou/commit/70f33b827a062d58e5bbc50f19b17a8851753197))
+* retire twelve fully rolled out feature switches ([#62109](https://github.com/okou-ai/okou/issues/62109)) ([df60f03](https://github.com/okou-ai/okou/commit/df60f03026786afec5ab0d2b1db828d4d5bc1c90))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.6.1
+
+## [8.1083.9](https://github.com/okou-ai/okou/compare/core-v8.1083.8...core-v8.1083.9) (2027-01-01)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.6.0
+
+## [8.1083.8](https://github.com/okou-ai/okou/compare/core-v8.1083.7...core-v8.1083.8) (2027-01-01)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.5.0
+
+## [8.1083.7](https://github.com/okou-ai/okou/compare/core-v8.1083.6...core-v8.1083.7) (2027-01-01)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.7
+
+## [8.1083.6](https://github.com/okou-ai/okou/compare/core-v8.1083.5...core-v8.1083.6) (2027-01-01)
+
+
+### Bug Fixes
+
+* **api:** log redacted worker request exceptions ([#62031](https://github.com/okou-ai/okou/issues/62031)) ([0ce6c98](https://github.com/okou-ai/okou/commit/0ce6c98639477b32a26a2ac1436cdd3eecb9021a))
+
+## [8.1083.5](https://github.com/okou-ai/okou/compare/core-v8.1083.4...core-v8.1083.5) (2027-01-01)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.6
+
 ## [8.1083.4](https://github.com/okou-ai/okou/compare/core-v8.1083.3...core-v8.1083.4) (2027-01-01)
 
 

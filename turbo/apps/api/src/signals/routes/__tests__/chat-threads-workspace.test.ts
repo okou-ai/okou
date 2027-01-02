@@ -14,6 +14,7 @@ import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
+import webClientCompatibility from "../../../lib/web-client-compatibility.json";
 import { settleIncludingAbort } from "../../utils";
 import { chatThreadRoutes } from "../chat-threads";
 import { projectRoutes } from "../projects";
@@ -55,7 +56,28 @@ const projectsApi = app(projectsContract);
 const remoteDevicesApi = app(remoteDevicesContract);
 
 describe("chat thread workspace routes and prompt injection", () => {
-  it("preserves folder bindings in both generations of the App event feeds", async () => {
+  it("requires an App that can read deviceId before serving thread snapshots", async () => {
+    signIn(member());
+    const request = setupRawAppRequest({ context, routes: chatThreadRoutes });
+    const snapshot = (version: string) => {
+      return request(chatThreadsContract.snapshot.path, {
+        headers: {
+          ...headers,
+          "X-Client-Type": "App",
+          "X-Client-Version": version,
+        },
+      });
+    };
+
+    for (const version of ["1.9.0", "1.16.0"]) {
+      const rejected = await snapshot(version);
+      expect(rejected.status).toBe(426);
+      expect(rejected.headers.get("cache-control")).toBe("no-store");
+    }
+    expect((await snapshot("1.17.0")).status).toBe(200);
+  });
+
+  it("preserves folder bindings with and without the App device fields header", async () => {
     const owner = member();
     const { hostId } = await createComputerUseBddApi(
       context,
@@ -77,21 +99,20 @@ describe("chat thread workspace routes and prompt injection", () => {
       }),
       [201],
     );
-    // The current typed client reparses both shapes into deviceId. Inspect
-    // the actual JSON that the older strict workspace reader receives.
+    // The typed client reparses both wire shapes into deviceId.
     const request = setupRawAppRequest({
       context,
       routes: [...chatThreadRoutes, ...projectRoutes],
     });
-    const previous = {
+    const appHeaders = {
       ...headers,
       "X-Client-Type": "App",
-      "X-Client-Version": "1.16.0",
+      "X-Client-Version": webClientCompatibility.minimumSupportedVersion,
     };
     const legacy = { connectionId: hostId, path };
     for (const clientHeaders of [
-      previous,
-      { ...previous, "X-Okou-Device-Fields": "1" },
+      appHeaders,
+      { ...appHeaders, "X-Okou-Device-Fields": "1" },
     ]) {
       const threads = await accept(
         request(chatThreadsContract.events.path, { headers: clientHeaders }),
@@ -102,16 +123,14 @@ describe("chat thread workspace routes and prompt injection", () => {
         [200],
       );
       const workspace =
-        clientHeaders === previous ? legacy : { ...legacy, deviceId: hostId };
+        clientHeaders === appHeaders ? legacy : { ...legacy, deviceId: hostId };
       expect(threads.body).toMatchObject({
         events: expect.arrayContaining([
           expect.objectContaining({ chatThreadId: created.body.id, workspace }),
         ]),
       });
-      const folder =
-        clientHeaders === previous ? legacy : { deviceId: hostId, path };
       expect(projects.body).toMatchObject({
-        events: [{ projectId: id, ...folder }],
+        events: [{ projectId: id, deviceId: hostId, path }],
       });
     }
   });

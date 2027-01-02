@@ -20,6 +20,18 @@ import retrofit2.http.Query
 import retrofit2.http.QueryMap
 
 interface CanonicalApi {
+    @GET("/api/sync/frontier")
+    suspend fun `syncFrontier`(
+        @Header("Authorization") token: String,
+        @Query("chatThreads") `queryChatThreads`: Long? = null,
+        @Query("projects") `queryProjects`: Long? = null,
+        @Query("artifacts") `queryArtifacts`: Long? = null,
+        @Query("artifactFavorites") `queryArtifactFavorites`: Long? = null,
+        @Query("connectorAccounts") `queryConnectorAccounts`: Long? = null,
+        @Query("connectorPermissions") `queryConnectorPermissions`: Long? = null,
+        @Query("devices") `queryDevices`: Long? = null,
+    ): Response<SyncFrontierResponse>
+
     @POST("/api/chat-threads/{threadId}/shared-threads/visibility")
     suspend fun `createConversationShare`(
         @Header("Authorization") token: String,

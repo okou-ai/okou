@@ -96,7 +96,7 @@ async fn route(
             "/v1/fs/git/summary" | "/v1/fs/git/status" | "/v1/fs/git/diff" | "/v1/fs/git/file",
         ) => super::git::read(&ctx, &req).await,
         #[cfg(not(target_os = "android"))]
-        (&Method::POST, super::files::transfer::tree::ROUTE)
+        (&Method::POST, super::files::transfer::wire::ROUTE)
             if super::files::supports_transfer(ctx.kind) =>
         {
             super::files::transfer::handle(req, upgrade, super::files::Native { ctx: &ctx, labels })

@@ -4,7 +4,6 @@ import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
 import { cronRefreshCodexTokensContract } from "@okouai/api-contracts/contracts/cron";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { runInnerVoiceContract } from "@okouai/api-contracts/contracts/runners";
 import {
   personalModelProviderAccountsByIdContract,
@@ -16,7 +15,6 @@ import {
   webhookSubscriptionUsageContract,
   type WebhookSubscriptionUsageRequest,
 } from "@okouai/api-contracts/contracts/webhooks";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 
@@ -219,20 +217,6 @@ function registerRunCleanup(actor: ApiTestUser, tokens: Map<string, string>) {
       }
     }
   });
-}
-
-async function setFeatureSwitches(
-  actor: ApiTestUser,
-  switches: Record<string, boolean>,
-) {
-  mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
-  await accept(
-    app()(featureSwitchesContract).update({
-      headers: userHeaders,
-      body: { switches },
-    }),
-    [200],
-  );
 }
 
 async function addCodexAccountViaDeviceAuth(
@@ -673,18 +657,6 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     const run = await launchCodexRun(actor, tokens, "Use the shared workspace");
     return { ...run, actor, id };
   }
-
-  it("omits Guest subscription checks when the member disables reminders", async () => {
-    const { actor, tokens } = await setupSubscriptionRunEnvironment();
-    await createCodexAccount(actor, randomUUID());
-    await setFeatureSwitches(actor, {
-      [FeatureSwitchKey.SubscriptionUsageReminder]: false,
-    });
-    const run = await launchCodexRun(actor, tokens, "No quota reminders");
-    expect(
-      run.execution.featureFlags?.subscriptionUsageReminder,
-    ).toBeUndefined();
-  });
 
   it("shares one first grant and snapshot across organizations while isolating credentials", async () => {
     const start = Date.UTC(2030, 6, 6);
@@ -2961,9 +2933,6 @@ async function setupAntigravityRunEnvironment() {
     heartbeat: { snapshotSequence: 1 },
   });
   await runsApi.grantProEntitlement(actor, { stripeTransport: "http" });
-  await setFeatureSwitches(actor, {
-    [FeatureSwitchKey.GeminiAntigravity]: true,
-  });
   const tokens = new Map<string, string>();
   registerRunCleanup(actor, tokens);
   return {
@@ -3427,6 +3396,20 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
       ]);
 
       // Cross-provider endpoints are rejected cleanly.
+      await expect(
+        publishUsage(agyRun.execution.firewallToken, {
+          accountId: agyAccountA,
+          endpoint: "grok_usage",
+          observedAtMs: now(),
+          httpStatus: 200,
+          responseBody: JSON.stringify({
+            status: "ok",
+            plan: "Pro",
+            period: "monthly",
+            usedPercent: 100,
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
       await expect(
         publishUsage(agyRun.execution.firewallToken, {
           accountId: agyAccountA,

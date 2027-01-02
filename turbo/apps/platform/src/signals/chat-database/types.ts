@@ -4,6 +4,7 @@ import {
   chatThreadSnapshotProjectionSchema,
 } from "@okouai/api-contracts/validators/chat-threads";
 import type { ChatEventRow } from "@okouai/api-contracts/contracts/chat-event-rows";
+import type { SyncFrontierStream } from "@okouai/api-contracts/contracts/sync-frontier";
 import { array, number, object, uuid, type infer as zInfer } from "zod";
 
 export interface ChatDatabaseIdentity {
@@ -36,6 +37,8 @@ export type ChatDatabaseQuery<TKey extends ChatDatabaseDataKey> =
       readonly consistency: ChatDatabaseConsistency;
       /** Optional chat-event sequence watermark; skip HTTP catch-up when cached cursor already covers it. */
       readonly syncThroughSeqId?: number;
+      /** Optional member sync frontier decision to skip or short-circuit startup reads. */
+      readonly frontier?: SyncFrontierStream;
     }
   | {
       readonly dataKey: TKey & ChatEventDataKey;

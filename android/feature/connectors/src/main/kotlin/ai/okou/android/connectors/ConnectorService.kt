@@ -2,6 +2,7 @@ package ai.okou.android.connectors
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.SyncFrontierStore
 import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.connectors.CompleteConnectorOauthRequest
@@ -23,8 +24,6 @@ import ai.okou.android.api.generated.connectors.ConnectorAccountInspectionResult
 import ai.okou.android.api.generated.connectors.ConnectorAccountInspectionResultsItemVariant1ReconnectReason
 import ai.okou.android.api.generated.connectors.ConnectorAccountInspectionResultsItemVariant1TargetVariant1
 import ai.okou.android.api.generated.connectors.ConnectorAccountInspectionResultsItemVariant1TargetVariant2
-import ai.okou.android.api.generated.connectors.ConnectorAccountPoliciesQueryVariant1
-import ai.okou.android.api.generated.connectors.ConnectorAccountPoliciesQueryVariant1Kind
 import ai.okou.android.api.generated.connectors.ConnectorAccountPoliciesQueryVariant2
 import ai.okou.android.api.generated.connectors.ConnectorAccountPoliciesQueryVariant2Kind
 import ai.okou.android.api.generated.connectors.ConnectorAccountPolicyRequest
@@ -181,6 +180,7 @@ import ai.okou.android.api.generated.connectors.connectorAccountPolicies
 import ai.okou.android.api.generated.connectors.connectorAccounts
 import ai.okou.android.api.generated.connectors.connectorOauthCompletion
 import ai.okou.android.api.parseHttpsUrl
+import ai.okou.android.cache.WorkspaceSnapshot
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -350,6 +350,14 @@ data class ConnectorSavedAccount(
 ) {
     val identity: String? = identities.firstOrNull()
 
+    internal fun withDetails(previous: ConnectorSavedAccount): ConnectorSavedAccount =
+        previous.copy(
+            displayName = displayName,
+            identities = identities,
+            authMethod = authMethod,
+            status = if (status == ConnectorAccountStatus.Unknown) previous.status else status,
+        )
+
     internal val savedLabel: String?
         get() = displayName ?: identity
 
@@ -444,7 +452,8 @@ data class ConnectorMemberPolicy(
 )
 
 data class ConnectedService(
-    val entry: ConnectorEntry,
+    // Account sync carries no branding. Discovery or the member overview supplies it.
+    val entry: ConnectorEntry?,
     val accounts: List<ConnectorSavedAccount>,
 )
 
@@ -609,12 +618,34 @@ internal sealed interface ConnectorDeviceResult {
 class ConnectorService(
     private val transport: ApiTransport,
     private val reverify: suspend () -> Unit,
+    frontier: SyncFrontierStore?,
 ) {
+    constructor(
+        transport: ApiTransport,
+        reverify: suspend () -> Unit,
+    ) : this(transport, reverify, null)
+
     private val service = transport.createService<ConnectorsApi>()
-    val directory = ConnectorDirectory { accountsSince, permissionsSince ->
-        transport.read(service) { syncConnectors(it, accountsSince, permissionsSince) }
-    }
+    internal val directory =
+        ConnectorDirectory(frontier) { accountsSince, permissionsSince ->
+            transport.read(service) { syncConnectors(it, accountsSince, permissionsSince) }
+        }
     internal val firewall = ConnectorPermissionService(transport, service, reverify, directory)
+
+    suspend fun cachedDirectoryCursors(
+        userId: String,
+        workspaceId: String,
+        cache: WorkspaceSnapshot,
+    ): Pair<Long, Long>? =
+        cache
+            .read(ConnectorSyncPage.serializer())
+            ?.takeIf {
+                it.accounts.reset &&
+                    it.permissions.reset &&
+                    it.userId == userId &&
+                    it.orgId == workspaceId
+            }
+            ?.let { it.accounts.throughSeq to it.permissions.throughSeq }
 
     suspend fun discover(keyword: String?, category: String?): ConnectorBrowse {
         val response = transport.read(service) { connectorDiscovery(it, keyword, category) }
@@ -626,14 +657,13 @@ class ConnectorService(
     }
 
     suspend fun connected(): Map<ConnectorTarget, ConnectedService> {
-        val local = directory.snapshot()?.overview()
+        val local = directory.requireSnapshot().overview()
         val slugs =
-            local
-                ?.keys
-                ?.filterIsInstance<ConnectorTarget.Builtin>()
-                ?.map { it.slug }
-                ?.sorted()
-                ?.joinToString(",")
+            local.keys
+                .filterIsInstance<ConnectorTarget.Builtin>()
+                .map { it.slug }
+                .sorted()
+                .joinToString(",")
         val overview = transport.read(service) { memberConnectorOverview(it, slugs) }
         return overview
             .mapNotNull { entry ->
@@ -646,7 +676,7 @@ class ConnectorService(
                             ConnectorTarget.Custom(target.customConnectorId) to
                                 entry.customDirectoryEntry(target.customConnectorId)
                     }
-                if (key is ConnectorTarget.Builtin && local != null) {
+                if (key is ConnectorTarget.Builtin) {
                     val saved = local[key] ?: return@mapNotNull null
                     return@mapNotNull key to saved.copy(entry = directoryEntry)
                 }
@@ -654,7 +684,8 @@ class ConnectorService(
                 key to
                     ConnectedService(
                         directoryEntry,
-                        entry.accounts.map { account ->
+                        // The custom overview is oldest first. Management pages are newest first.
+                        entry.accounts.asReversed().map { account ->
                             ConnectorSavedAccount(
                                 account.connectionId,
                                 account.authMethod,
@@ -802,6 +833,12 @@ class ConnectorService(
         onListStart: () -> Unit = {},
         onPoliciesUnavailable: () -> Unit = {},
     ): List<ConnectorSavedAccount> {
+        if (target is ConnectorTarget.Builtin) {
+            val local = directory.requireSnapshot()
+            val policies = directory.policies(local, target.slug)
+            onListStart()
+            return checkedAccounts(local, target, policies)
+        }
         val policies =
             try {
                 accountPolicies(target)
@@ -812,24 +849,15 @@ class ConnectorService(
                 emptyMap()
             }
         onListStart()
-        if (target is ConnectorTarget.Builtin) {
-            val local = directory.snapshot()
-            if (local != null) {
-                checkedAccounts(local, target, policies)?.let {
-                    return it
-                }
-            }
-        }
         return accounts(target, policies)
     }
 
     // Only an opened account manager needs current scope and configuration checks.
-    // A response without setup is from a server predating directory inspection.
     private suspend fun checkedAccounts(
         local: ConnectorSyncPage,
         target: ConnectorTarget.Builtin,
         policies: Map<String, ConnectorMemberPolicy>,
-    ): List<ConnectorSavedAccount>? {
+    ): List<ConnectorSavedAccount> {
         val wireTarget =
             ConnectorAccountInspectionRequestSelectionsItemTargetVariant1(
                 ConnectorAccountInspectionRequestSelectionsItemTargetVariant1Kind.BUILTIN,
@@ -838,10 +866,7 @@ class ConnectorService(
         val rows =
             local.accounts.upserts
                 .filter { it.connectorSlug == target.slug }
-                .sortedWith(
-                    compareByDescending<ConnectorSyncPageAccountsUpsertsItem> { it.createdAt }
-                        .thenByDescending { it.id },
-                )
+                .sortedWith(newestAccountFirst)
         val checked = mutableListOf<ConnectorSavedAccount>()
         for (batch in rows.chunked(256)) {
             val selections = batch.map {
@@ -866,7 +891,7 @@ class ConnectorService(
                         ?.connectorSlug
                 if (slug != target.slug || row.id != item.connectionId)
                     throw ApiFailure.IncompatibleResponse()
-                val setup = item.setup ?: return null
+                val setup = item.setup ?: throw ApiFailure.IncompatibleResponse()
                 checked.add(
                     ConnectorSavedAccount(
                         row.id,
@@ -961,31 +986,24 @@ class ConnectorService(
 
     internal suspend fun accountPolicies(
         target: ConnectorTarget,
-    ): Map<String, ConnectorMemberPolicy> {
-        if (target is ConnectorTarget.Builtin)
-            directory.policies(target.slug)?.let {
-                return it
-            }
-        return transport
-            .read(service) {
-                connectorAccountPolicies(
-                    it,
-                    when (target) {
-                        is ConnectorTarget.Builtin ->
-                            ConnectorAccountPoliciesQueryVariant1(
-                                ConnectorAccountPoliciesQueryVariant1Kind.BUILTIN,
-                                target.slug,
-                            )
-                        is ConnectorTarget.Custom ->
+    ): Map<String, ConnectorMemberPolicy> =
+        when (target) {
+            is ConnectorTarget.Builtin -> directory.policies(target.slug)
+            is ConnectorTarget.Custom ->
+                transport
+                    .read(service) {
+                        connectorAccountPolicies(
+                            it,
                             ConnectorAccountPoliciesQueryVariant2(
                                 ConnectorAccountPoliciesQueryVariant2Kind.CUSTOM,
                                 target.id,
-                            )
-                    },
-                )
-            }
-            .associate { it.connectionId to memberPolicy(it.allowed, it.enabled, it.expiresAt) }
-    }
+                            ),
+                        )
+                    }
+                    .associate {
+                        it.connectionId to memberPolicy(it.allowed, it.enabled, it.expiresAt)
+                    }
+        }
 
     suspend fun setAccountPolicy(
         slug: String,
@@ -1815,6 +1833,10 @@ class ConnectorService(
             .connectionId
 }
 
+private val newestAccountFirst =
+    compareByDescending<ConnectorSyncPageAccountsUpsertsItem> { it.createdAt }
+        .thenByDescending { it.id }
+
 // A cached identity can render before live branding, custom entries and inspection arrive.
 internal fun ConnectorSyncPage.overview(): Map<ConnectorTarget, ConnectedService> =
     accounts.upserts
@@ -1822,30 +1844,21 @@ internal fun ConnectorSyncPage.overview(): Map<ConnectorTarget, ConnectedService
         .map { (slug, rows) ->
             ConnectorTarget.Builtin(slug) to
                 ConnectedService(
-                    ConnectorEntry(slug, slug, "", null, null, null),
-                    rows
-                        .sortedWith(
-                            compareByDescending<
-                                    ConnectorSyncPageAccountsUpsertsItem,
-                                > {
-                                    it.isDefault
-                                }
-                                .thenBy { it.createdAt },
+                    null,
+                    rows.sortedWith(newestAccountFirst).map {
+                        ConnectorSavedAccount(
+                            it.id,
+                            it.authMethod,
+                            it.displayName,
+                            accountIdentities(
+                                it.externalEmail,
+                                it.externalUsername,
+                                it.externalId,
+                            ),
+                            if (it.needsReconnect) ConnectorAccountStatus.Reauthorize
+                            else ConnectorAccountStatus.Unknown,
                         )
-                        .map {
-                            ConnectorSavedAccount(
-                                it.id,
-                                it.authMethod,
-                                it.displayName,
-                                accountIdentities(
-                                    it.externalEmail,
-                                    it.externalUsername,
-                                    it.externalId,
-                                ),
-                                if (it.needsReconnect) ConnectorAccountStatus.Reauthorize
-                                else ConnectorAccountStatus.Unknown,
-                            )
-                        },
+                    },
                 )
         }
         .toMap()

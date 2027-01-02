@@ -8,7 +8,6 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  surfaceVariants,
   Tabs,
   TabsList,
   TabsTrigger,
@@ -35,6 +34,7 @@ import { ConnectorIcon } from "../okou-page/components/settings/connector-icons.
 import { GuideLoading } from "./developer-computers.tsx";
 import { GuideCard, GuideLayout, GuideRow } from "./developer-guide-parts.tsx";
 import { ClientMark, TaskScene } from "./developer-guide-visual.tsx";
+import { stepSurface } from "./onboarding-step-parts.tsx";
 
 const taskExamples = {
   computer: ["disk", "build", "activity"],
@@ -67,7 +67,7 @@ function PromptCard({
   const copy = useSet(markPromptCopied$);
   return (
     <>
-      <section className={surfaceVariants({ className: "overflow-hidden" })}>
+      <section className={stepSurface({ className: "overflow-hidden" })}>
         <div className="grid gap-4 p-4 sm:p-6">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-sm font-medium">
@@ -88,7 +88,7 @@ function PromptCard({
               onCopyFailed={() => {
                 toast.error(
                   t(($) => {
-                    return $.onboarding.sourcesFirst.skills.copyError;
+                    return $.onboarding.developer.copyError;
                   }),
                 );
               }}
@@ -118,7 +118,7 @@ function PromptCard({
             {prompt}
           </p>
         </div>
-        <div className="flex gap-3 bg-nested-fill p-4 sm:gap-4 sm:p-6">
+        <div className="flex gap-3 bg-muted p-4 sm:gap-4 sm:p-6">
           <span className="grid size-8 shrink-0 place-items-center">
             <ClientMark client={key} className="size-7" />
           </span>
@@ -186,7 +186,6 @@ function PromptStep({
     kind === "session" || kind === "computer" ? kind : ("app" as const);
   return (
     <GuideLayout
-      prompt
       title={t(
         ($) => {
           return $.onboarding.developer.prompt[group];
@@ -384,13 +383,17 @@ export function DeveloperAppStep() {
                           return $.connectors.card.connected;
                         })}
                       />
-                    ) : (
-                      <span className="font-medium">
-                        {t(($) => {
-                          return $.connectors.actions.connect;
-                        })}
-                      </span>
-                    )
+                    ) : undefined
+                  }
+                  action={
+                    item.connected
+                      ? undefined
+                      : {
+                          id: `guide-${slug}`,
+                          label: t(($) => {
+                            return $.connectors.actions.connect;
+                          }),
+                        }
                   }
                   onClick={() => {
                     choose(slug);

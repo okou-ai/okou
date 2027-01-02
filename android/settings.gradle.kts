@@ -104,6 +104,8 @@ include(":core:ui")
 
 include(":core:workspace-cache")
 
+include(":feature:account")
+
 include(":feature:artifacts")
 
 include(":feature:authenticated-web")
@@ -120,6 +122,8 @@ include(":feature:conversation")
 
 include(":feature:for-you")
 
+include(":feature:home-screen")
+
 include(":feature:mail")
 
 include(":feature:play-updates")
@@ -128,8 +132,8 @@ include(":feature:remote-devices")
 
 include(":feature:settings")
 
-include(":feature:sign-in")
-
 include(":feature:updates")
 
 include(":feature:workflows")
+
+include(":feature:workspace-selection")

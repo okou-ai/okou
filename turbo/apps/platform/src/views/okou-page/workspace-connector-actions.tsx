@@ -36,7 +36,9 @@ import { useCustomConnectorAccountConnect } from "./components/settings/custom-c
 function AccountSummary({ target }: { readonly target: string }) {
   const { t } = useTranslation();
   const label = useConnectorAccountLabel();
-  const accounts = useLastResolved(
+  const accounts = useLastResolved<
+    ReadonlyMap<string, readonly Parameters<typeof label>[0][]>
+  >(
     target.startsWith("builtin:")
       ? builtinDirectoryAccounts$
       : directoryAccounts$,

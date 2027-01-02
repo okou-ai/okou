@@ -1,5 +1,40 @@
 import type { ModelPriceTier } from "@okouai/api-contracts/contracts/model-price-tiers";
+import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
+import type { TFunction } from "i18next";
 import { i18n } from "../../../../i18n/index.ts";
+
+export function personalProviderTitle(
+  type: ModelProviderResponse["type"],
+  t: TFunction<"common"> = i18n.t,
+): string {
+  switch (type) {
+    case "codex-oauth-token": {
+      return t(($) => {
+        return $.settings.models.personal.codexTitle;
+      });
+    }
+    case "claude-code-oauth-token": {
+      return t(($) => {
+        return $.settings.models.personal.claudeTitle;
+      });
+    }
+    case "grok": {
+      return t(($) => {
+        return $.settings.models.personal.grokTitle;
+      });
+    }
+    case "antigravity": {
+      return t(($) => {
+        return $.settings.models.antigravity.title;
+      });
+    }
+    default: {
+      return t(($) => {
+        return $.settings.models.personal.disconnectAccount;
+      });
+    }
+  }
+}
 
 /**
  * Media tiers (see `IMAGE_MODEL_PRICE_TIER`) compare one generation against

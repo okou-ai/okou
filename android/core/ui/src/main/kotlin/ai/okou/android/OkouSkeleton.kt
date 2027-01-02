@@ -48,12 +48,17 @@ fun OkouSkeletonGroup(
  * one shared shimmer (`okouShimmer`), so a light passes over every block of a skeleton together.
  */
 @Composable
-fun OkouSkeletonBlock(modifier: Modifier, cornerRadius: Dp = OkouRadius.small) {
+fun OkouSkeletonBlock(
+    modifier: Modifier,
+    cornerRadius: Dp = OkouRadius.small,
+    shimmer: Boolean = true,
+) {
     val surface =
         if (LocalSkeletonVisible.current)
             modifier.okouSkeletonSurface(
                 fill = LocalOkouColors.current.tokens.skeleton,
                 cornerRadius = cornerRadius,
+                shimmer = shimmer,
             )
         else modifier
     Box(surface)

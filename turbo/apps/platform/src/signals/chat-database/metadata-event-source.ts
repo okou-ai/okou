@@ -6,6 +6,7 @@ import {
   projectSnapshotArchiveSchema,
 } from "@okouai/api-contracts/validators/projects";
 import { chatThreadSnapshotArchiveSchema } from "@okouai/api-contracts/validators/chat-threads";
+import type { SyncFrontierStream } from "@okouai/api-contracts/contracts/sync-frontier";
 import type { IDBPDatabase } from "idb";
 
 import { fetchStartupResource } from "../../lib/resource-fetch.ts";
@@ -27,11 +28,22 @@ export interface MetadataEventSource<
   TEvent extends MetadataEvent,
 > {
   readonly dataset: "project-event" | "chat-thread-event";
-  readonly rebaseThreshold: number | null;
+  readonly rebase?: {
+    readonly threshold: number;
+    readonly snapshotIfNewer: (
+      afterSeqId: number,
+      signal: AbortSignal,
+    ) => Promise<TSnapshot | null>;
+  };
   readonly createStores: (
     getDb: () => Promise<IDBPDatabase>,
   ) => MetadataEventStores<TSnapshot, TEvent>;
   readonly snapshot: (signal: AbortSignal) => Promise<TSnapshot>;
+  readonly emptySnapshot: () => TSnapshot;
+  readonly snapshotFromFrontierUrl: (
+    frontier: SyncFrontierStream,
+    signal: AbortSignal,
+  ) => Promise<TSnapshot>;
   readonly events: (
     after: number | null,
     signal: AbortSignal,
@@ -63,7 +75,6 @@ export function createProjectEventSource(
     dataset: "project-event" as const,
     // Project rename reconciliation consumes the returned event IDs. Do not
     // compact those confirmations out of the result before the page sees them.
-    rebaseThreshold: null,
     createStores: createIdbProjectEventStores,
     async snapshot(signal: AbortSignal) {
       const response = await client.snapshot({ fetchOptions: { signal } });
@@ -76,6 +87,28 @@ export function createProjectEventSource(
       }
       const archive = await fetchStartupResource(
         response.body.url,
+        { resource: "snapshot", operation: "projects" },
+        signal,
+      );
+      if (!archive.ok) {
+        throw new ChatDatabaseHttpError(archive.status);
+      }
+      const snapshot = projectSnapshotArchiveSchema.parse(await archive.json());
+      signal.throwIfAborted();
+      return snapshot;
+    },
+    emptySnapshot() {
+      return { projects: [], latestEventId: null, latestSeqId: 0 };
+    },
+    async snapshotFromFrontierUrl(
+      frontier: SyncFrontierStream,
+      signal: AbortSignal,
+    ) {
+      if (!frontier.url) {
+        return { projects: [], latestEventId: null, latestSeqId: 0 };
+      }
+      const archive = await fetchStartupResource(
+        frontier.url,
         { resource: "snapshot", operation: "projects" },
         signal,
       );
@@ -111,21 +144,67 @@ export function createChatThreadEventSource(
   createClient: ChatDatabaseClientFactory,
 ) {
   const client = createClient(chatThreadsContract);
+  async function fetchSnapshotPointer(signal: AbortSignal) {
+    const response = await client.snapshot({ fetchOptions: { signal } });
+    signal.throwIfAborted();
+    if (response.status !== 200) {
+      throw new ChatDatabaseHttpError(response.status);
+    }
+    return response.body;
+  }
+  async function readSnapshotBody(
+    body: Awaited<ReturnType<typeof fetchSnapshotPointer>>,
+    signal: AbortSignal,
+  ) {
+    if ("chatThreads" in body) {
+      return body;
+    }
+    const archive = await fetchStartupResource(
+      body.url,
+      { resource: "snapshot", operation: "chat_threads" },
+      signal,
+    );
+    if (!archive.ok) {
+      throw new ChatDatabaseHttpError(archive.status);
+    }
+    const snapshot = chatThreadSnapshotArchiveSchema.parse(
+      await archive.json(),
+    );
+    signal.throwIfAborted();
+    return {
+      chatThreads: snapshot.chatThreads,
+      latestEventId: body.latestEventId,
+      latestSeqId: body.latestSeqId,
+    };
+  }
   return {
     dataset: "chat-thread-event" as const,
-    rebaseThreshold: CHAT_THREAD_EVENT_LOG_SNAPSHOT_REBASE_THRESHOLD,
+    rebase: {
+      threshold: CHAT_THREAD_EVENT_LOG_SNAPSHOT_REBASE_THRESHOLD,
+      async snapshotIfNewer(afterSeqId: number, signal: AbortSignal) {
+        const body = await fetchSnapshotPointer(signal);
+        if (body.latestSeqId === null || body.latestSeqId <= afterSeqId) {
+          return null;
+        }
+        return await readSnapshotBody(body, signal);
+      },
+    },
     createStores: createStrictIdbChatThreadEventStores,
     async snapshot(signal: AbortSignal) {
-      const response = await client.snapshot({ fetchOptions: { signal } });
-      signal.throwIfAborted();
-      if (response.status !== 200) {
-        throw new ChatDatabaseHttpError(response.status);
-      }
-      if ("chatThreads" in response.body) {
-        return response.body;
+      return await readSnapshotBody(await fetchSnapshotPointer(signal), signal);
+    },
+    emptySnapshot() {
+      return { chatThreads: [], latestEventId: null, latestSeqId: null };
+    },
+    async snapshotFromFrontierUrl(
+      frontier: SyncFrontierStream,
+      signal: AbortSignal,
+    ) {
+      if (!frontier.url) {
+        return { chatThreads: [], latestEventId: null, latestSeqId: null };
       }
       const archive = await fetchStartupResource(
-        response.body.url,
+        frontier.url,
         { resource: "snapshot", operation: "chat_threads" },
         signal,
       );
@@ -138,8 +217,8 @@ export function createChatThreadEventSource(
       signal.throwIfAborted();
       return {
         chatThreads: snapshot.chatThreads,
-        latestEventId: response.body.latestEventId,
-        latestSeqId: response.body.latestSeqId,
+        latestEventId: frontier.latestEventId ?? null,
+        latestSeqId: frontier.throughSeq || null,
       };
     },
     async events(after: number | null, signal: AbortSignal) {

@@ -1,3 +1,4 @@
+import { state } from "ccstate";
 import { mockAccountDirectory } from "../../../mocks/handlers/connector-sync-fixtures.ts";
 import {
   catalogFixture,
@@ -202,6 +203,10 @@ export function mockConnectors(
   return responses;
 }
 
+const mockedPublicConnectorCatalog$ = state<
+  readonly PublicConnectorCatalogStatusItem[]
+>([]);
+
 export function mockSavedConnectorAccounts(
   context: TestContext,
   readAccounts: () =>
@@ -219,21 +224,30 @@ export function mockSavedConnectorAccounts(
         ] as const;
       }),
     );
-    return respond(200, {
-      builtinConnectors: [...targets.values()].flatMap((target) => {
-        return target.kind === "builtin"
-          ? [
-              {
-                slug: target.connectorSlug,
+    const catalogBySlug = new Map(
+      context.store.get(mockedPublicConnectorCatalog$).map((item) => {
+        return [item.slug, item] as const;
+      }),
+    );
+    const builtinCatalog = [...targets.values()].flatMap((target) => {
+      return target.kind === "builtin"
+        ? [
+            catalogBySlug.get(target.connectorSlug) ??
+              publicStatusItem({
+                connectorSlug: target.connectorSlug,
                 label: target.connectorSlug,
-                icon: {
-                  url: "https://example.com/connector.svg",
-                  invertInDarkMode: false,
-                },
-                hasPermissions: true,
-              },
-            ]
-          : [];
+              }),
+          ]
+        : [];
+    });
+    return respond(200, {
+      builtinConnectors: builtinCatalog.map((item) => {
+        return {
+          slug: item.slug,
+          label: item.label,
+          icon: item.icon,
+          hasPermissions: item.permissionSummary.hasPermissions,
+        };
       }),
       customConnectors: [...targets.values()].flatMap((target) => {
         return target.kind === "custom"
@@ -248,6 +262,7 @@ export function mockSavedConnectorAccounts(
             ]
           : [];
       }),
+      builtinCatalog,
     });
   });
   context.mocks.api(
@@ -328,9 +343,7 @@ export function mockPublicConnectorStatus(
   connectors: readonly PublicConnectorCatalogStatusItem[],
   categoryConnectorCounts?: Readonly<Record<string, number>>,
 ): void {
-  context.mocks.api(connectorCatalogContract.status, ({ respond }) => {
-    return respond(200, { connectors: [...connectors] });
-  });
+  context.store.set(mockedPublicConnectorCatalog$, connectors);
   context.mocks.api(
     connectorCatalogContract.discovery,
     ({ query, respond }) => {

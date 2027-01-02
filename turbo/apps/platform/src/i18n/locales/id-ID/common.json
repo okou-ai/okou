@@ -71,16 +71,6 @@
     "closeOtherTabs": "Tutup tab lainnya",
     "homeTab": "Beranda",
     "mainTabs": "Tab utama",
-    "panelStart": {
-      "allArtifacts": "Semua artefak",
-      "gitChanges": "Perubahan Git",
-      "openChat": "Tahan {{modifier}} dan klik obrolan di bilah sisi untuk membukanya di sini.",
-      "sidebarDescription": "Klik perangkat atau artifact untuk melihatnya di sini.",
-      "sidebarOpenChat": "Untuk obrolan, tahan {{modifier}} sambil mengeklik.",
-      "sidebarTitle": "Buka dari bilah sisi",
-      "title": "Buka di panel kanan"
-    },
-    "panelTabClosed": "{{title}} ditutup",
     "panelTabs": "Tab panel",
     "pwaNavigation": {
       "back": "Kembali",
@@ -149,7 +139,7 @@
       },
       "recents": "Terbaru",
       "recentsEmpty": "Belum ada obrolan terbaru",
-      "resizeAgents": "Ubah tinggi area agen",
+      "resizeAgents": "Ubah tinggi area sesi agen",
       "resizeChatList": "Ubah ukuran daftar chat",
       "resizeRecents": "Ubah tinggi obrolan terbaru",
       "searchWorkspace": "Cari ruang kerja",
@@ -166,7 +156,7 @@
         "newProject": "Proyek baru",
         "open": "Tampilkan bilah sisi",
         "openInNewTab": "Buka di tab baru",
-        "searchAgents": "Cari sesi",
+        "searchAgents": "Cari sesi agen",
         "searchChats": "Cari obrolan",
         "searchConnectors": "Cari konektor",
         "skills": "Keahlian",
@@ -791,10 +781,10 @@
     "loading": "Memuat autentikasi",
     "mcp": {
       "agents": {
-        "prompt": "Gunakan Okou untuk menghubungkan Mac mini saya dan periksa apa yang sedang dikerjakan agen pemrograman di proyek toko saya.",
-        "tab": "Agen",
-        "target": "Agen jarak jauh",
-        "title": "Pantau agen dari jarak jauh"
+        "prompt": "Gunakan Okou untuk menghubungkan Mac mini saya dan periksa apa yang sedang dikerjakan sesi agen di proyek toko saya.",
+        "tab": "Sesi agen",
+        "target": "Sesi agen",
+        "title": "Pantau sesi agen"
       },
       "apps": {
         "prompt": "Gunakan Okou untuk menghubungkan Vercel dan periksa apakah deployment produksi terakhir saya berhasil.",
@@ -809,6 +799,7 @@
         "target": "Mac mini",
         "title": "Kendalikan komputer lain"
       },
+      "copyError": "Prompt tidak dapat disalin.",
       "examples": "Contoh tugas",
       "files": {
         "prompt": "Gunakan Okou untuk menghubungkan Mac mini saya dan tampilkan tiga tangkapan layar terbaru di desktopnya.",
@@ -1249,6 +1240,7 @@
       "starting": "Memulai",
       "stopped": "Berhenti"
     },
+    "stop": "Hentikan browser",
     "title": "Browser cloud",
     "unavailable": {
       "title": "Browser tidak tersedia"
@@ -1791,7 +1783,7 @@
       "followupAcceptLabel": "Terima",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "Gunakan",
-      "mentionComputersHint": "Cari chat, artefak, dan komputer…",
+      "mentionComputersHint": "Cari chat, artefak, perangkat, dan sesi agen…",
       "message": "Pesan",
       "modelForThisChat": "Model untuk chat ini",
       "presentationFormat": {
@@ -3024,6 +3016,7 @@
         "website": "Situs web",
         "workflow": "Alur kerja"
       },
+      "categoryFilter": "Filter menurut kategori",
       "noMatches": "Tidak ada template yang cocok",
       "previewTemplate": "Pratinjau template {{title}}",
       "removeTemplate": "Hapus template {{title}}",
@@ -3388,6 +3381,8 @@
     "buy": "Naikkan batas aktif · {{price}}/bulan",
     "capacityDescription": "Komputer Okou dapat menjelajahi web dan menjalankan kode di cloud. Hanya tugas yang sedang berjalan yang memakai komputer. Saat tugas selesai, komputer otomatis tersedia kembali.",
     "connect": "Hubungkan perangkat",
+    "connectAnother": "Tambahkan komputer lain",
+    "connectDescription": "Instal Okou di komputer Anda, lalu masuk dengan akun ini.",
     "deviceDescription": "Hubungkan perangkat untuk menggunakan aplikasi dan filenya dalam obrolan.",
     "devices": "Perangkat",
     "empty": "Tidak ada obrolan aktif. Mulai obrolan untuk memberi Okou tugas.",
@@ -3411,6 +3406,17 @@
     "rule": "Setiap tugas menggunakan satu komputer cloud hingga selesai.",
     "scopeHint": "Hanya obrolan aktif terbaru yang ditampilkan. Tugas lain mungkin masih menggunakan komputer.",
     "settings": "Komputer",
+    "setup": {
+      "install": "Instal Okou",
+      "later": "Anda bisa menutup ini dan menemukannya nanti di Perangkat",
+      "online": "Perangkat Anda online",
+      "signIn": "Buka Okou dan masuk",
+      "signInHint": "Gunakan akun dan ruang kerja ini, lalu izinkan kedua izin macOS",
+      "system": "Komputer",
+      "terminal": "Masuk dari terminal",
+      "terminalHint": "Ikuti petunjuk dan biarkan Okou tetap berjalan",
+      "waiting": "Menunggu perangkat Anda…"
+    },
     "sharedPrivacy": "Komputer cloud digunakan bersama. Obrolan dan file Anda tetap pribadi.",
     "unlimited": "{{active}} digunakan · Tanpa batas",
     "waitHint": "Semua komputer cloud sedang sibuk. Tugas baru dimulai otomatis saat ada komputer yang tersedia.",
@@ -4385,364 +4391,6 @@
       "title": "Sesi berubah"
     }
   },
-  "ideation": {
-    "all": "Semua",
-    "catalog": {
-      "creative": {
-        "cases": {
-          "cloudinary-media-optimizer": {
-            "description": "Optimalkan dan ubah gambar secara massal",
-            "title": "Optimasi media Cloudinary"
-          },
-          "fal-ai-image-generation": {
-            "description": "Hasilkan gambar produk dari deskripsi di Notion",
-            "title": "Pembuatan gambar Fal AI"
-          }
-        },
-        "title": "Kreatif"
-      },
-      "engineering": {
-        "cases": {
-          "batch-create-issues": {
-            "description": "Tempel daftar dan {{assistantName}} akan membuka issue untuk Anda",
-            "title": "Buat issue secara massal"
-          },
-          "browserbase-web-testing": {
-            "description": "Pengujian browser otomatis untuk aplikasi web Anda",
-            "title": "Pengujian web Browserbase"
-          },
-          "cloudflare-traffic-security-report": {
-            "description": "Ringkasan mingguan Slack tentang lalu lintas dan peristiwa keamanan",
-            "title": "Laporan lalu lintas & keamanan Cloudflare"
-          },
-          "codebase-investigation": {
-            "description": "Berikan URL dan {{assistantName}} menelusuri bug melalui repo",
-            "title": "Investigasi basis kode"
-          },
-          "daily-standup-report": {
-            "description": "Metrik pagi menjadi slide deck yang diposting ke Slack",
-            "title": "Laporan standup harian"
-          },
-          "deep-research-code-analysis": {
-            "description": "Menjelaskan cara kerja sebuah subsistem di basis kode Anda",
-            "title": "Analisis kode riset mendalam"
-          },
-          "github-pr-summarizer": {
-            "description": "Ringkasan pull request yang digabung di Notion dengan posting Slack opsional",
-            "title": "Perangkum PR GitHub"
-          },
-          "github-progress-weekly": {
-            "description": "Aktivitas repo mingguan diringkas berdasarkan fitur",
-            "title": "Progres mingguan GitHub"
-          },
-          "gitlab-to-github-migration-helper": {
-            "description": "Mencerminkan issue GitLab dan merge request ke GitHub",
-            "title": "Asisten migrasi GitLab ke GitHub"
-          },
-          "jira-github-issue-sync": {
-            "description": "Menyinkronkan tiket Jira dan issue GitHub",
-            "title": "Sinkronisasi issue Jira ↔ GitHub"
-          },
-          "make-scenario-builder": {
-            "description": "Rancang skenario Make multi-langkah dari sebuah deskripsi",
-            "title": "Penyusun skenario Make"
-          },
-          "security-dependency-alert-digest": {
-            "description": "Peringatan keamanan dan dependensi mingguan dari GitHub",
-            "title": "Ringkasan peringatan keamanan & dependensi"
-          },
-          "sentry-issue-digest": {
-            "description": "Ringkasan pagi issue yang dikelompokkan berdasarkan tingkat keparahan",
-            "title": "Ringkasan issue Sentry"
-          },
-          "vercel-deploy-digest": {
-            "description": "Menghubungkan setiap deployment ke commit-nya dan memberi peringatan ke Slack saat deployment gagal",
-            "title": "Ringkasan deployment Vercel"
-          },
-          "zapier-okou-migration": {
-            "description": "Buat ulang alur kerja Zapier Anda di {{brandName}}",
-            "title": "Migrasi Zapier → {{brandName}}"
-          }
-        },
-        "title": "Teknik"
-      },
-      "everyone": {
-        "cases": {
-          "browser-screenshots": {
-            "description": "Membuka halaman di browser dan mengembalikan tangkapan layar",
-            "title": "Tangkapan layar browser"
-          },
-          "calendar-optimizer": {
-            "description": "Membantu dengan konflik, beban berlebih, dan waktu fokus",
-            "title": "Pengoptimal kalender"
-          },
-          "calendly-booking-sync": {
-            "description": "Pemesanan baru di kalender Anda dengan ping ke Slack",
-            "title": "Sinkronisasi pemesanan Calendly"
-          },
-          "email-assistant": {
-            "description": "Ringkasan inbox pagi dengan langkah selanjutnya yang disarankan",
-            "title": "Asisten email"
-          },
-          "granola-notes-to-notion": {
-            "description": "Catatan meeting Granola disinkronkan ke database Notion",
-            "title": "Catatan Granola ke Notion"
-          },
-          "lark-slack-message-relay": {
-            "description": "Meneruskan pesan dua arah antara Lark dan Slack",
-            "title": "Relay pesan Lark ↔ Slack"
-          },
-          "line-message-relay": {
-            "description": "Teruskan pesan LINE ke Slack dan sebaliknya",
-            "title": "Relay pesan LINE"
-          },
-          "meeting-notes-pipeline": {
-            "description": "Catatan Fireflies ke Notion dengan tindak lanjut di Slack",
-            "title": "Alur catatan meeting"
-          },
-          "morning-brief": {
-            "description": "Email, kalender, dan catatan diubah menjadi rencana harian singkat",
-            "title": "Ringkasan pagi"
-          },
-          "perplexity-deep-research": {
-            "description": "Ringkasan riset bertenaga AI disimpan ke Notion",
-            "title": "Riset mendalam Perplexity"
-          },
-          "personal-weekly-digest": {
-            "description": "Pull request, email, dan kalender dalam satu pembaruan Slack",
-            "title": "Ringkasan mingguan pribadi"
-          },
-          "send-messages-on-your-behalf": {
-            "description": "Mengeposkan pengumuman tim ke Slack untuk Anda",
-            "title": "Kirim pesan atas nama Anda"
-          },
-          "strava-team-fitness-digest": {
-            "description": "Ringkasan aktivitas tim mingguan diposting ke Slack",
-            "title": "Digest kebugaran tim Strava"
-          },
-          "tavily-web-research-pipeline": {
-            "description": "Cari web dan susun temuan di Notion",
-            "title": "Alur riset web Tavily"
-          },
-          "tl-dv-meeting-recap": {
-            "description": "Rekaman meeting diringkas di Notion dengan item tindakan",
-            "title": "Rekap meeting tl;dv"
-          }
-        },
-        "title": "Semua orang"
-      },
-      "marketing": {
-        "cases": {
-          "apify-web-scraper-to-sheets": {
-            "description": "Apify men-scrape situs ke baris Google Sheets terstruktur",
-            "title": "Web scraper Apify ke Sheets"
-          },
-          "brevo-email-nurture-sequence": {
-            "description": "Rangkaian email otomatis dari event CRM",
-            "title": "Rangkaian nurture email Brevo"
-          },
-          "competitive-intel-scraper": {
-            "description": "Firecrawl memantau situs pesaing dan mencatat perubahan di Notion",
-            "title": "Scraper intel kompetitif"
-          },
-          "competitor-research-to-notion": {
-            "description": "Riset di X disimpan sebagai catatan terstruktur di Notion",
-            "title": "Riset pesaing ke Notion"
-          },
-          "content-planner": {
-            "description": "Brainstorm topik dan susun kerangka kalender editorial",
-            "title": "Perencana konten"
-          },
-          "dev-to-auto-publisher": {
-            "description": "Menerbitkan posting Notion ke Dev.to dan menautkannya di X",
-            "title": "Auto-publisher Dev.to"
-          },
-          "discord-community-insights": {
-            "description": "Umpan balik Discord di Notion dengan digest mingguan Slack",
-            "title": "Wawasan komunitas Discord"
-          },
-          "instagram-engagement-tracker": {
-            "description": "Engagement di Sheets dengan ringkasan mingguan Slack",
-            "title": "Pelacak engagement Instagram"
-          },
-          "loops-email-campaign": {
-            "description": "Rancang dan kirim email transaksional via Loops",
-            "title": "Kampanye email Loops"
-          },
-          "marketing-content-planning": {
-            "description": "Merencanakan cerita peluncuran dari Slack, wawancara, dan pesaing",
-            "title": "Perencanaan konten pemasaran"
-          },
-          "onboarding-email-use-cases": {
-            "description": "Menemukan sudut pandang onboarding dari Slack dan wawancara",
-            "title": "Use case email onboarding"
-          },
-          "serpapi-keyword-tracker": {
-            "description": "Lacak peringkat kata kunci setiap minggu dan catat ke Sheets",
-            "title": "Pelacak kata kunci SerpAPI"
-          },
-          "similarweb-traffic-comparison": {
-            "description": "Benchmark traffic versus pesaing disimpan di Notion",
-            "title": "Perbandingan traffic SimilarWeb"
-          },
-          "social-media-content-calendar": {
-            "description": "Mengubah kalender Sheets menjadi posting untuk tiap jaringan",
-            "title": "Kalender konten media sosial"
-          },
-          "x-brand-monitor": {
-            "description": "Penyebutan merek di X disimpan di Notion dengan peringatan tim",
-            "title": "Pemantau merek X"
-          },
-          "youtube-to-x-thread-repurposer": {
-            "description": "Saat video YouTube baru dipublikasikan, buat ringkasan Notion dan thread X untuk mempromosikannya",
-            "title": "Pengubah fungsi video YouTube ke thread X"
-          }
-        },
-        "title": "Pemasaran"
-      },
-      "ops": {
-        "cases": {
-          "agentmail-inbox": {
-            "description": "Buat dan kelola inbox dengan API AgentMail",
-            "title": "Inbox AgentMail"
-          },
-          "clickup-slack-standups": {
-            "description": "Tugas ClickUp harian diposting sebagai standup di Slack",
-            "title": "Standup ClickUp → Slack"
-          },
-          "google-docs-notion-migrator": {
-            "description": "Batch Google Docs ke Notion dengan tata letak tetap terjaga",
-            "title": "Migrator Google Docs → Notion"
-          },
-          "google-drive-file-organizer": {
-            "description": "File baru diurutkan ke folder secara otomatis",
-            "title": "Pengatur file Google Drive"
-          },
-          "jotform-intake-to-notion": {
-            "description": "Jawaban formulir masuk ke Notion dengan notifikasi Slack",
-            "title": "Intake Jotform ke Notion"
-          },
-          "monday-com-weekly-digest": {
-            "description": "Kemajuan board mingguan dari Monday.com di Slack",
-            "title": "Digest mingguan Monday.com"
-          },
-          "pdf-contract-processor": {
-            "description": "Field kontrak di Notion dengan pengingat sebelum kedaluwarsa",
-            "title": "Pemroses kontrak PDF"
-          },
-          "revenuecat-subscription-digest": {
-            "description": "Metrik langganan di Sheets dengan peringatan churn di Slack",
-            "title": "Digest langganan RevenueCat"
-          },
-          "todoist-notion-task-sync": {
-            "description": "Tugas Todoist dicerminkan ke Notion untuk tim",
-            "title": "Sinkronisasi tugas Todoist → Notion"
-          },
-          "wrike-project-reporter": {
-            "description": "Ringkasan progres Wrike mingguan di Slack",
-            "title": "Pelapor proyek Wrike"
-          },
-          "xero-financial-summary": {
-            "description": "Laba dan arus kas mingguan dari Xero di Slack",
-            "title": "Ringkasan keuangan Xero"
-          }
-        },
-        "title": "Operasional"
-      },
-      "product": {
-        "cases": {
-          "asana-notion-project-sync": {
-            "description": "Milestone dan tugas Asana dicerminkan ke Notion",
-            "title": "Sinkronisasi proyek Asana → Notion"
-          },
-          "feedback-router": {
-            "description": "Umpan balik Slack diarahkan sesuai aturan Anda ke tempat yang tepat",
-            "title": "Pengarah umpan balik"
-          },
-          "linear-prd-implementer": {
-            "description": "Spesifikasi Notion menjadi proyek dan issue Linear",
-            "title": "Implementer PRD Linear"
-          },
-          "metabase-dashboard-digest": {
-            "description": "Cuplikan dashboard otomatis diposting ke Slack",
-            "title": "Digest dashboard Metabase"
-          },
-          "pricing-analysis": {
-            "description": "Menganalisis strategi harga pesaing dan membandingkannya dengan produk serupa",
-            "title": "Analisis harga"
-          },
-          "product-copy-naming": {
-            "description": "Nama yang lebih ramah untuk istilah teknis di produk",
-            "title": "Copy produk & penamaan"
-          }
-        },
-        "title": "Produk"
-      },
-      "sales": {
-        "cases": {
-          "airtable-deal-tracker": {
-            "description": "Deal disinkronkan ke Sheets dan Slack saat ditutup",
-            "title": "Pelacak deal Airtable"
-          },
-          "bitrix24-lead-nurture": {
-            "description": "Lead baru Bitrix mendapat tugas tindak lanjut dan ping Slack",
-            "title": "Nurture lead Bitrix24"
-          },
-          "hubspot-sales-reporter": {
-            "description": "Ringkasan mingguan HubSpot disimpan sebagai laporan terstruktur",
-            "title": "Pelapor penjualan HubSpot"
-          },
-          "lead-follow-up-pipeline": {
-            "description": "Lead baru menjadi tugas HubSpot dengan peringatan Slack",
-            "title": "Pipeline tindak lanjut lead"
-          },
-          "salesforce-pipeline-digest": {
-            "description": "Pembaruan peluang Salesforce mingguan di Slack",
-            "title": "Digest pipeline Salesforce"
-          },
-          "streak-pipeline-report": {
-            "description": "Statistik pipeline CRM mingguan dari Gmail di Slack",
-            "title": "Laporan pipeline Streak"
-          },
-          "win-loss-reporter": {
-            "description": "Tren menang dan kalah dari pipeline di Slack",
-            "title": "Pelapor menang/kalah"
-          }
-        },
-        "title": "Penjualan"
-      },
-      "support": {
-        "cases": {
-          "chatwoot-notion-support-log": {
-            "description": "Percakapan pelanggan dicatat dan dikategorikan di Notion",
-            "title": "Log dukungan Chatwoot → Notion"
-          },
-          "customer-support-bot": {
-            "description": "Jawaban dari basis pengetahuan dan tugas untuk celah yang ada",
-            "title": "Bot dukungan pelanggan"
-          },
-          "intercom-conversation-triager": {
-            "description": "Chat Intercom menjadi tugas Notion yang diprioritaskan",
-            "title": "Penyaring percakapan Intercom"
-          },
-          "support-ticket-router": {
-            "description": "Tiket masuk ke Notion dan yang mendesak memberi ping ke Slack",
-            "title": "Pengarah tiket dukungan"
-          }
-        },
-        "title": "Dukungan"
-      }
-    },
-    "categoryFilter": "Filter menurut kategori",
-    "chat": "Chat",
-    "description": "Klik kartu apa pun untuk memulai percakapan. Ini bisa menjadi tugas sesuai permintaan, alur kerja berulang, atau subagen.",
-    "search": {
-      "accessibilityLabel": "Cari use case",
-      "empty": "Tidak ada use case yang cocok dengan pencarian Anda.",
-      "placeholder": "Cari"
-    },
-    "title": "Ide & Use Case"
-  },
   "invitationRedirect": {
     "accountMismatch": {
       "title": "Undangan diterima untuk akun lain"
@@ -4779,32 +4427,40 @@
     }
   },
   "localAgent": {
-    "agentMissing": "Instal agen ini untuk melanjutkan.",
     "alreadyInstalled": "Sudah terinstal?",
+    "backToSessions": "Kembali ke Sesi agen",
     "blocked": "Perlu masukan",
-    "change": "Ubah",
     "check": "Periksa lagi",
     "choose": "Pilih agen untuk {{computer}}.",
+    "chooseAnotherName": "Pilih nama lain",
+    "codingAgents": "Agen pemrograman",
+    "computer": "Komputer",
     "confirm": "Akhiri {{name}} di komputer ini? Tugas yang sedang berjalan akan terhenti.",
-    "create": "Sesi baru",
+    "create": "Sesi agen baru",
     "cwd": "Folder kerja",
     "done": "Siap",
-    "empty": "Mulai sesi atau lanjutkan sesi dari menu Agen.",
-    "end": "Akhiri sesi",
+    "editSession": "Edit sesi",
+    "empty": "Mulai sesi agen atau lanjutkan sesi yang sudah berakhir.",
+    "end": "Akhiri sesi agen",
     "error": "Kesalahan",
     "format": "Awali dengan huruf kecil. Gunakan a-z, angka, - atau _. Nama seperti t1 sudah dicadangkan.",
-    "history": "Sesi yang berakhir",
-    "historyHint": "Pilih komputer untuk melihat sesi sebelumnya.",
+    "highlightAgentsDescription": "Jalankan Codex, Claude Code, atau Antigravity dari satu tempat.",
+    "highlightAgentsTitle": "Agen coding apa saja",
+    "highlightControlDescription": "Mulai, pantau, dan lanjutkan sesi lokal dari perangkat mana saja.",
+    "highlightControlTitle": "Komputer Anda, di mana saja",
+    "highlightMcpDescription": "Gunakan konektor ruang kerja dan alat cloud di dalam sesi lokal.",
+    "highlightMcpTitle": "Satu MCP, 6.000+ aplikasi",
+    "history": "Sesi agen yang berakhir",
     "home": {
       "all": "Lihat semua",
       "explore": "Jelajahi fitur",
       "failed": "Belum disinkronkan",
       "hide": "Sembunyikan fitur",
       "less": "Ciutkan",
-      "noResults": "Tidak ada sesi yang cocok",
+      "noResults": "Tidak ada sesi agen yang cocok",
       "offline": "Offline",
       "pending": "{{n}} perlu ditangani",
-      "search": "Cari sesi, komputer, folder, atau alat",
+      "search": "Cari sesi agen, perangkat, folder, atau alat",
       "syncing": "Menyinkronkan…",
       "title": "Sesi agen",
       "unknown": "Tidak diketahui",
@@ -4813,23 +4469,30 @@
     "idle": "Diam",
     "install": "Instal Codex, Claude Code, atau Antigravity di komputer ini.",
     "installAgent": "Instal {{agent}}",
-    "installAnother": "Instal agen lain",
     "installButton": "Instal",
     "installed": "Terinstal",
     "installFailed": "Instalasi gagal",
     "installing": "Menginstal…",
-    "launchFailed": "Sesi tidak dapat dibuka. Periksa komputer, nama sesi, dan folder.",
+    "launchFailed": "Sesi agen tidak dapat dibuka. Periksa komputer, nama sesi, dan folder.",
     "name": "Nama sesi",
-    "noHistory": "Belum ada sesi sebelumnya di komputer ini.",
-    "notResumable": "Tidak ada sesi tersimpan yang bisa dipulihkan.",
-    "pickComputer": "Pilih komputer untuk menjalankan agen Anda.",
+    "nameExists": "Sesi bernama “{{name}}” sudah ada di komputer ini.",
+    "nameExistsHint": "Pilih nama lain untuk memulai sesi baru, atau lanjutkan dari Sesi agen.",
+    "noAgentsInstalled": "Belum ada agen pemrograman yang terinstal",
+    "noComputersDescription": "Hubungkan komputer Mac atau Linux Anda untuk menjalankan Codex, Claude Code, atau Antigravity dengan file lokal, 6.000+ aplikasi, dan komputer cloud.",
+    "noComputersTitle": "Jalankan agen coding di komputer Anda",
+    "noOnlineComputers": "Tidak ada komputer yang online.",
+    "notInstalled": "Belum terinstal",
+    "openSession": "Buka sesi agen",
     "resume": "Lanjutkan {{name}}",
-    "resumeAction": "Lanjutkan",
-    "sessionHistory": "Riwayat sesi",
+    "session": "Sesi agen",
+    "sessions": "Sesi",
     "setup": "Siapkan agen pemrograman",
+    "setupAction": "Siapkan agen",
+    "setupBannerDescription": "Instal satu klik untuk Codex, Claude Code, atau Antigravity — siap untuk repo lokal dan konektor Okou Anda.",
+    "setupBannerTitle": "Instal agen coding untuk memulai",
     "start": "Mulai sesi",
     "title": "Agen",
-    "unavailable": "Sesi tidak dapat dibuka. Periksa menu Agen sebelum mencoba lagi.",
+    "unavailable": "Sesi agen ini tidak dapat dibuka. Periksa statusnya di Sesi agen sebelum mencoba lagi.",
     "working": "Bekerja"
   },
   "markdown": {
@@ -4980,6 +4643,7 @@
         "waitingLinux": "Menunggu komputer Anda online. Buka tautan masuk di Terminal.",
         "waitingMac": "Menunggu Mac Anda online. Biarkan aplikasi tetap terbuka."
       },
+      "copyError": "Prompt tidak dapat disalin.",
       "copyPrompt": "Salin perintah",
       "copyUrl": "Salin URL server",
       "cursorLabel": "Salin konfigurasi",
@@ -5114,7 +4778,6 @@
         "experience": "Pilih cara memulai",
         "industry": "Pilih bidang Anda",
         "ready": "Tugas pertama Anda",
-        "skills": "Impor skill Anda",
         "sources": "Hubungkan alat kerja"
       },
       "experience": {
@@ -5191,21 +4854,16 @@
         "channelsCopy": "Tetap bekerja di sini, atau hubungkan aplikasi chat sekarang.",
         "channelsTitle": "Pilih aplikasi chat",
         "connect": "Hubungkan",
-        "copyImportPrompt": "Salin prompt impor",
         "existingPlan": "Gunakan paket {{provider}} saya",
         "experienceTitle": "Pilih cara memulai",
         "industryCopy": "Kami akan menyarankan tugas pertama yang sesuai.",
         "industryTitle": "Pilih bidang kerja",
-        "instructions": "Petunjuk",
         "newCopy": "Dapatkan bantuan untuk tugas pertama.",
         "newTitle": "Mulai dengan Okou",
-        "pasteIntoProvider": "Tempel di {{provider}} lalu kirim.",
         "permissionsLabel": "Izin dan privasi",
         "planCopy": "Jalankan tugas dengan langganan Anda.",
         "promptTitle": "Apa yang ingin diselesaikan?",
         "readyTitle": "Mulai tugas pertama",
-        "skillsCopy": "Punya skill di {{provider}}? Impor dari komputer Anda, atau lakukan nanti.",
-        "skillsTitle": "Impor skill Anda",
         "sourcesCopy": "Hubungkan satu alat, atau lewati dan hubungkan nanti.",
         "startTask": "Mulai tugas"
       },
@@ -5388,56 +5046,6 @@
         "tooLong": "Persingkat prompt atau hapus pilihan format output untuk melanjutkan. Batas ini mencakup instruksi output.",
         "tooManyFiles": "Anda dapat melampirkan hingga {{max}} file. Teks yang Anda tempel tetap ada di prompt.",
         "uploadFailed": "{{filename}} tidak dapat diunggah. Teks yang Anda tempel tetap tersedia sebagai lampiran. Coba lagi atau hapus lampiran sebelum melanjutkan."
-      },
-      "skills": {
-        "copied": "Tersalin",
-        "copy": "Jika Anda telah menyimpan skill di {{provider}}, impor agar Okou dapat mengikuti cara kerja Anda. Anda bisa melewati langkah ini dan mengimpornya nanti.",
-        "copyError": "Prompt tidak dapat disalin.",
-        "copyPrompt": "Salin prompt",
-        "guide": {
-          "claudeCode": {
-            "openApp": "Buka aplikasi Claude dan beralih ke tab {{control}}",
-            "openAppNote": "Code berjalan di komputer Anda, jadi bisa membaca folder skill Anda.",
-            "stayLocal": "Tetap gunakan sesi {{control}}",
-            "stayLocalNote": "Chat dan sesi cloud tidak bisa melihat file di komputer Anda."
-          },
-          "codex": {
-            "keepOpen": "Biarkan Codex tetap terbuka hingga skill Anda muncul di bawah ini",
-            "openApp": "Buka aplikasi Codex dan mulai {{control}}",
-            "openAppNote": "Gunakan aplikasi di komputer Anda agar bisa membaca folder skill Anda."
-          },
-          "controls": {
-            "codeTab": "Code",
-            "local": "Local",
-            "newChat": "New chat"
-          },
-          "copy": "Salin prompt",
-          "label": "Tempat menjalankan prompt",
-          "paste": "Tempel prompt lalu kirim",
-          "scene": {
-            "claudeArtifacts": "Artifacts",
-            "claudeCustomize": "Customize",
-            "claudeNew": "New",
-            "claudeProjects": "Projects",
-            "codexNoProjects": "No projects",
-            "codexProjects": "Projects"
-          }
-        },
-        "hideFullPrompt": "Sembunyikan prompt lengkap",
-        "importedCopy": "Disimpan sebagai alur kerja di Okou.",
-        "importedCount_other": "{{count}} diimpor · menunggu skill lain",
-        "importedLabel": "Skill yang diimpor",
-        "importedTitle": "Skill Anda sudah ada di Okou",
-        "loadingResults": "Memuat skill yang diimpor…",
-        "preparing": "Membuka sesi impor Anda…",
-        "promptCopy": "Prompt ini membaca skill yang tersimpan di komputer Anda dan mengimpornya ke Okou.",
-        "promptLabel": "Prompt impor skill",
-        "promptTitle": "Jalankan prompt ini di {{provider}}",
-        "resultsError": "Skill yang diimpor tidak dapat dimuat.",
-        "showFullPrompt": "Tampilkan prompt lengkap",
-        "startError": "Sesi impor tidak dapat dibuka.",
-        "title": "Impor skill Anda ke Okou",
-        "waiting": "Skill yang diimpor muncul di sini."
       },
       "slack": {
         "add": "Tambahkan ke Slack",
@@ -5787,6 +5395,7 @@
         }
       },
       "subscription": {
+        "checkAgain": "Periksa lagi",
         "claudeCode": "Claude Code",
         "codex": "Codex",
         "connect": "Hubungkan {{provider}}",
@@ -6013,14 +5622,14 @@
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "Perangkat jarak jauh tidak dapat dimuat.",
-    "localAgents": "Agen lokal",
+    "localAgents": "Sesi agen",
     "mac": "Mac",
     "memory": "Memori",
     "moreOptions": "Opsi lainnya untuk {{name}}",
     "name": "Nama perangkat",
     "new": "Baru",
     "newDesktop": "Desktop baru",
-    "noAgents": "Tidak ada agen lokal",
+    "noAgents": "Tidak ada sesi agen",
     "noConnections": "Tidak ada koneksi",
     "noConnectionsHelp": "Tambahkan koneksi untuk menjangkau perangkat ini.",
     "noMatches": "Tidak ada perangkat yang cocok",
@@ -6159,6 +5768,7 @@
         "limitReached": "Batas tercapai",
         "lowUsage": "Penggunaan langganan: tersisa kurang dari 20%",
         "modelWeeklyLimit": "Batas mingguan {{model}}",
+        "monthlyLimit": "Batas bulanan",
         "resetTimeUnavailable": "Waktu reset tidak tersedia",
         "updated": "Diperbarui {{date}}",
         "usage": "Penggunaan {{provider}}",
@@ -6415,6 +6025,7 @@
         "disconnectTitle": "Putuskan koneksi ke {{account}}?",
         "estimatedUsage": "Perkiraan hingga Codex melaporkan penggunaan.",
         "globalReset": "Reset global",
+        "grokGroup": "Paket Grok Anda",
         "grokTitle": "Grok",
         "loadError": "Akun Anda tidak dapat dimuat.",
         "loadingAccounts": "Memuat akun…",
@@ -6427,6 +6038,8 @@
           "fiveHourShort": "5h",
           "left": "Sisa {{percent}}",
           "modelWeekly": "Kuota mingguan {{model}}",
+          "month": "Bulan",
+          "monthShort": "B",
           "stale": "Perlu dihubungkan ulang",
           "week": "Minggu",
           "weekShort": "M"
@@ -7238,18 +6851,6 @@
         "backToWorkflows": "Kembali ke skill"
       }
     },
-    "ideation": {
-      "catalog": {
-        "everyone": {
-          "cases": {
-            "tavily-web-research-pipeline": {
-              "title": "Alur riset web Tavily"
-            }
-          }
-        }
-      },
-      "description": "Klik kartu apa pun untuk memulai percakapan. Ini bisa menjadi tugas sesuai permintaan, skill berulang, atau subagen."
-    },
     "settings": {
       "export": {
         "description": "Unduh chat, memori, instruksi, dan instruksi skill yang dapat diakses di {{assistantName}}.",
@@ -7371,10 +6972,6 @@
           "label": "Urutkan skill"
         },
         "title": "Skill"
-      },
-      "skillImport": {
-        "description": "Jalankan prompt ini di aplikasi tempat Anda menyimpan skill. Secara default, skill yang diimpor bersifat pribadi.",
-        "viewWorkflows": "Lihat skill"
       },
       "workspace": {
         "copyDescription": "Buat skill pribadi Anda di ruang kerja ini. Hanya otomatisasi Anda yang disalin.",
@@ -7945,7 +7542,6 @@
       },
       "filter": "Filter alur kerja",
       "filters": "Filter",
-      "importedSkillCopy": "Diimpor sebagai skill pribadi.",
       "noResults": "Tidak ada alur kerja yang cocok",
       "noWorkflows": "Tidak ada alur kerja",
       "open": "Buka {{title}}",
@@ -7967,18 +7563,6 @@
       "withAutomations": "Dengan otomatisasi",
       "withoutAutomations": "Tanpa otomatisasi",
       "workspaceShared": "Dibagikan di ruang kerja"
-    },
-    "skillImport": {
-      "action": "Impor skill",
-      "description": "Jalankan prompt ini di aplikasi tempat Anda menyimpan skill. Setiap skill akan menjadi alur kerja pribadi.",
-      "emptyAction": "Impor dari Claude Code atau Codex",
-      "providerLabel": "Impor dari",
-      "source": {
-        "claudeCode": "Diimpor dari Claude Code",
-        "codex": "Diimpor dari Codex"
-      },
-      "title": "Impor skill Anda",
-      "viewWorkflows": "Lihat alur kerja"
     },
     "workspace": {
       "copyDescription": "Buat alur kerja pribadi Anda di ruang kerja ini. Hanya otomatisasi Anda yang disalin.",
@@ -8005,20 +7589,25 @@
     },
     "apps": {
       "description": "Gunakan aplikasi {{displayName}} atau hubungkan melalui saluran favorit Anda",
-      "desktop": {
-        "description": "Jalankan perintah dan kelola file lokal",
-        "macos": "macOS",
-        "title": "{{brandName}} untuk komputer"
-      },
       "ios": {
         "beta": "TestFlight",
         "description": "Bawa percakapan Anda ke mana saja",
-        "download": "Dapatkan untuk iOS",
         "instructions": "Instal TestFlight, lalu bergabung dalam versi beta",
+        "open": "Buka TestFlight",
         "qrLabel": "Kode QR unduhan TestFlight",
         "qrTitle": "Dapatkan {{brandName}} untuk iOS",
         "scan": "Pindai dengan iPhone untuk bergabung di TestFlight",
+        "showQr": "Tampilkan kode QR",
         "title": "{{brandName}} · iOS"
+      },
+      "linux": {
+        "description": "Instal dari terminal, termasuk di server",
+        "title": "{{brandName}} untuk Linux"
+      },
+      "mac": {
+        "copyLink": "Salin tautan unduhan Mac",
+        "requirement": "Apple silicon, macOS 14 atau lebih baru",
+        "title": "{{brandName}} untuk Mac"
       },
       "otherChannels": "Saluran lainnya",
       "title": "Aplikasi {{brandName}}"

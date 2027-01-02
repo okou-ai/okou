@@ -251,7 +251,7 @@ pub(super) async fn handle(
                 }
             };
             upgrade.arm(on_upgrade, move |io| job.run(io, activity));
-            http::upgrade_response(UPGRADE_PROTOCOL, &[])
+            http::upgrade_response(UPGRADE_PROTOCOL)
         }
         (Some(argv), None) => {
             let cwd = exec_request.cwd(&ctx.directories);
@@ -274,7 +274,7 @@ pub(super) async fn handle(
                     peer,
                 )
             });
-            http::upgrade_response(UPGRADE_PROTOCOL, &[])
+            http::upgrade_response(UPGRADE_PROTOCOL)
         }
         _ => http::error_response(
             StatusCode::BAD_REQUEST,

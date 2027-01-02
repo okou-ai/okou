@@ -49,7 +49,6 @@ import {
 } from "./chat-attachment-test-helpers.ts";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
@@ -869,11 +868,10 @@ test("this Mac opens its own terminal alongside Agent and blocks its own desktop
   await setupPage({
     context,
     path: `/computers?scope=remote-control&pnl_type=node&pnl_deviceId=${localId}`,
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
   });
   const panel = await screen.findByRole("region", { name: "My laptop" });
   click(await findFastControl("button", "Dashboard", panel));
-  await findFastControl("menuitem", "Local agents");
+  await findFastControl("menuitem", "Agent sessions");
   click(await findFastControl("button", "New", panel));
   click(await findFastControl("menuitem", "New terminal"));
   await within(panel).findByRole("region", { name: "Terminal" });
@@ -928,11 +926,10 @@ test("Mac dashboard keeps Agent, Terminal and Desktop in one panel until pop-out
   await setupPage({
     context,
     path: `/computers?scope=remote-control&pnl_type=node&pnl_deviceId=${deviceId}`,
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
   });
   const panel = await screen.findByRole("region", { name: "Build Mac" });
   click(await findFastControl("button", "Dashboard", panel));
-  await findFastControl("menuitem", "Local agents");
+  await findFastControl("menuitem", "Agent sessions");
   click(await findFastControl("button", "New", panel));
   click(await findFastControl("menuitem", "New terminal"));
   await within(panel).findByRole("region", { name: "Terminal" });
@@ -1375,7 +1372,6 @@ test("Mac file sharing opens the existing private access picker without creating
     context,
     host: "app.okou.ai",
     path: "/chats/" + ATTACHMENT_THREAD_ID,
-    featureSwitches: { [FeatureSwitchKey.ImagePreviewMode]: true },
   });
   fireEvent.contextMenu(await findNamedLink("chart"));
   expect(show).toHaveBeenCalledWith(

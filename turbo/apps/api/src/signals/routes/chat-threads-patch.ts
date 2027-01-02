@@ -5,15 +5,12 @@ import {
 } from "@okouai/api-contracts/contracts/chat-threads";
 
 import {
-  realtimeDrafts$,
   commitDraft$,
   patchIosComposerDraft$,
 } from "../services/realtime-draft.service";
-import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
-import { updateChatThreadDraft$ } from "../services/chat-thread.service";
-import { badRequestMessage, chatThreadNotFound } from "../../lib/error";
+import { badRequestMessage } from "../../lib/error";
 import type { RouteEntry } from "../route-entry";
 
 function patchDraft(
@@ -27,7 +24,6 @@ function patchDraft(
     route === chatThreadByIdContract.patch ||
     route === chatThreadDraftContract.sync;
   return command(async ({ get, set }, signal: AbortSignal) => {
-    const auth = get(organizationAuthContext$);
     const params = get(pathParamsOf(route));
 
     const bodyResult = await get(bodyResultOf(route));
@@ -35,44 +31,18 @@ function patchDraft(
     if (!bodyResult.ok) {
       return bodyResult.response;
     }
-    const realtime = await get(realtimeDrafts$);
-    signal.throwIfAborted();
-    if (realtime && route === chatThreadDraftContract.saveComposer) {
+    if (route === chatThreadDraftContract.saveComposer) {
       return set(patchIosComposerDraft$, params.id, bodyResult.data, signal);
     }
-    if (realtime !== (route.method === "PUT")) {
+    if (route.method !== "PUT") {
       return badRequestMessage("Reload the draft before editing");
     }
-    if (realtime) {
-      return set(
-        commitDraft$,
-        { threadId: params.id, legacyMemberDraft },
-        bodyResult.data,
-        signal,
-      );
-    }
-    if (bodyResult.data.sync || bodyResult.data.sent) {
-      return badRequestMessage("Reload the draft before editing");
-    }
-    const saved = await set(
-      updateChatThreadDraft$,
-      {
-        legacyMemberDraft,
-        threadId: params.id,
-        orgId: auth.orgId,
-        userId: auth.userId,
-        suggestionPreset: bodyResult.data.suggestionPreset,
-        draftUserMessage: bodyResult.data.draftUserMessage ?? null,
-        draftAttachments: bodyResult.data.draftAttachments ?? null,
-      },
+    return set(
+      commitDraft$,
+      { threadId: params.id, legacyMemberDraft },
+      bodyResult.data,
       signal,
     );
-    signal.throwIfAborted();
-
-    if (!saved && !legacyMemberDraft) {
-      return chatThreadNotFound();
-    }
-    return { status: 204 as const, body: undefined };
   });
 }
 

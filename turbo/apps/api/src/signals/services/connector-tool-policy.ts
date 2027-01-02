@@ -3,7 +3,7 @@ import {
   type FirewallPolicy,
 } from "@okouai/connectors/firewall-types";
 import { command } from "ccstate";
-import { eq, ne, and, count, sql } from "drizzle-orm";
+import { eq, ne, and, count, inArray, sql } from "drizzle-orm";
 import { connectorCatalogEntries } from "@okouai/db/runtime/connector-catalog";
 import { connectorPermissionGrants as grants } from "@okouai/db/schema/connector-permission-grant";
 import {
@@ -162,8 +162,14 @@ export const personalToolCounts$ = command(
     { get },
     member: { orgId: string; userId: string },
     hash: string,
-    slug?: string,
+    slug?: string | readonly string[],
   ) => {
+    const slugCondition =
+      slug === undefined
+        ? undefined
+        : typeof slug === "string"
+          ? eq(grants.connectorSlug, slug)
+          : inArray(grants.connectorSlug, [...slug]);
     const rows = await get(db$)
       .select({ slug: connectorCatalogEntries.slug, total: count() })
       .from(grants)
@@ -178,7 +184,7 @@ export const personalToolCounts$ = command(
         and(
           eq(grants.orgId, member.orgId),
           eq(grants.userId, member.userId),
-          slug === undefined ? undefined : eq(grants.connectorSlug, slug),
+          slugCondition,
           personalPermissionCondition,
         ),
       )
@@ -190,6 +196,30 @@ export const personalToolCounts$ = command(
     );
   },
 );
+
+export function withPersonalTools<
+  T extends {
+    readonly slug: string;
+    readonly permissionSummary: {
+      readonly hasPermissions: boolean;
+      readonly permissionCount: number;
+    };
+  },
+>(entry: T, counts: ReadonlyMap<string, number>): T {
+  const extra = counts.get(entry.slug);
+  if (!extra) {
+    return entry;
+  }
+  const { permissionSummary } = entry;
+  return {
+    ...entry,
+    permissionSummary: {
+      ...permissionSummary,
+      hasPermissions: true,
+      permissionCount: permissionSummary.permissionCount + extra,
+    },
+  };
+}
 
 // Filters, vacation responders and draft wrappers can cause delivery without
 // a send tool. Restrict action fields, including nested rules and batches.

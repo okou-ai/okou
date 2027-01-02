@@ -88,12 +88,10 @@ import {
   setupOnboardingExperiencePage$,
   setupOnboardingSourcesPage$,
   setupOnboardingReadyPage$,
-  setupOnboardingSkillsPage$,
   setupOnboardingSlackPage$,
   setupOnboardingTeamPage$,
   setupOnboardingCapabilitiesPage$,
 } from "./onboarding/onboarding-sources-first-page-setup.ts";
-import { setupIdeationPage$ } from "./okou-page/ideation-page-setup.ts";
 import {
   setupComputersPage$,
   setupConnectorsPage$,
@@ -307,11 +305,6 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.prompt,
     authenticatedSetupWithHandoff: setupPromptPage$,
-  },
-  {
-    path: ROUTES.ideas,
-    ...workspacePanelRoute,
-    setup: setupAuthSidebarPageWrapper(setupIdeationPage$),
   },
   {
     path: ROUTES.elicitation,
@@ -542,10 +535,6 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.onboardingExperience,
     authenticatedSetupWithHandoff: setupOnboardingExperiencePage$,
-  },
-  {
-    path: ROUTES.onboardingSkills,
-    authenticatedSetupWithHandoff: setupOnboardingSkillsPage$,
   },
   {
     path: ROUTES.onboardingSlack,

@@ -38,6 +38,17 @@ export {
   selectionAnchorVariants,
   selectionScopeClassName,
 } from "./components/ui/selection-indicator";
+export {
+  AttachmentError,
+  AttachmentFile,
+  AttachmentMedia,
+  AttachmentPill,
+  AttachmentRemove,
+  AttachmentRetry,
+  AttachmentRow,
+  AttachmentTile,
+  type AttachmentProgress,
+} from "./components/ui/attachment";
 export { Badge, type BadgeProps } from "./components/ui/badge";
 export {
   OkouAvatar,

@@ -76,15 +76,6 @@ const agentPhoneLinkStatusResponseSchema = discriminatedUnion("linked", [
   }),
 ]);
 
-const agentPhoneStartLinkBodySchema = object({
-  phoneHandle: string().min(1),
-});
-
-const agentPhoneStartLinkResponseSchema = object({
-  phoneHandle: string(),
-  verificationSent: literal(true),
-});
-
 const agentPhoneLinkCodeResponseSchema = object({
   linkAttemptId: uuid().optional(),
   code: string().regex(/^\d{8}$/u),
@@ -249,21 +240,6 @@ export const integrationsAgentPhoneContract = c.router({
       401: apiErrorSchema,
     },
     summary: "Check the authenticated user's phone link status",
-  },
-  startLink: {
-    method: "POST",
-    path: "/api/integrations/agentphone/link",
-    headers: authHeadersSchema,
-    body: agentPhoneStartLinkBodySchema,
-    responses: {
-      200: agentPhoneStartLinkResponseSchema,
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      429: apiErrorSchema,
-      409: apiErrorSchema,
-      503: apiErrorSchema,
-    },
-    summary: "Send a verified phone connection link by SMS",
   },
   createLinkCode: {
     method: "POST",

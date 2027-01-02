@@ -11,6 +11,7 @@ import org.commonmark.ext.task.list.items.TaskListItemMarker
 import org.commonmark.ext.task.list.items.TaskListItemsExtension
 import org.commonmark.node.AbstractVisitor
 import org.commonmark.node.Block
+import org.commonmark.node.BlockQuote
 import org.commonmark.node.CustomNode
 import org.commonmark.node.Emphasis
 import org.commonmark.node.ListItem
@@ -27,6 +28,7 @@ import org.commonmark.parser.beta.InlineContentParser
 import org.commonmark.parser.beta.InlineContentParserFactory
 import org.commonmark.parser.beta.ParsedInline
 import org.commonmark.parser.block.BlockParserFactory
+import org.commonmark.parser.block.MatchedBlockParser
 import org.commonmark.text.Characters
 
 internal val conversationMarkdownStrikethroughExtension: Extension =
@@ -88,14 +90,18 @@ internal class CachedCjkMarkdownParsers(
 
     fun parse(
         source: String,
-        links: ConversationMarkdownLinks? = null,
-        paragraphContext: Boolean = false,
+        inlineParser: InlineContentParserFactory? = null,
+        paragraphContext: BlockParserFactory? = null,
     ): Node {
         val repairCjk = mayNeedCjkEmphasisRepair(source)
         val parseMath = supportMath && source.mayContainMarkdownMath()
         val parseHtml = normalizeInlineHtml && '<' in source
-        val boundaries =
-            if (!paragraphContext && parseHtml && source.contains("<details", ignoreCase = true))
+        val sections =
+            if (
+                paragraphContext == null &&
+                    parseHtml &&
+                    source.contains("<details", ignoreCase = true)
+            )
                 DisclosureBoundaries(source)
             else null
         val mathTableEscapes = parseMath && "\\|" in source
@@ -103,20 +109,22 @@ internal class CachedCjkMarkdownParsers(
         val checkLabels = parseNotes && source.mayHaveFootnoteInLabel()
         val spans =
             when {
-                mathTableEscapes || boundaries != null -> IncludeSourceSpans.BLOCKS_AND_INLINES
+                mathTableEscapes || sections != null -> IncludeSourceSpans.BLOCKS_AND_INLINES
                 parseMath && includeSourceSpans == IncludeSourceSpans.NONE ->
                     IncludeSourceSpans.BLOCKS
                 else -> includeSourceSpans
             }
-        fun parserFor(input: String, factory: BlockParserFactory?) =
-            when {
-                parseMath || links != null || checkLabels || factory != null ->
+        fun parserFor(input: String, disclosures: DisclosureBlockFactory?): Parser {
+            val factory = paragraphContext ?: disclosures
+            val boundaries = disclosures?.boundaries
+            return when {
+                parseMath || inlineParser != null || checkLabels || factory != null ->
                     builder(spans, boundaries)
                         .apply {
                             if (factory != null) customBlockParserFactory(factory)
                             if (parseMath) supportMath(input, boundaries)
                             if (checkLabels) inlineParserFactory(::FootnoteInlineParser)
-                            if (links != null) customInlineContentParserFactory(links)
+                            if (inlineParser != null) customInlineContentParserFactory(inlineParser)
                             if (repairCjk) repairCjkDelimiters(source)
                         }
                         .build()
@@ -124,11 +132,11 @@ internal class CachedCjkMarkdownParsers(
                 "~~" in source -> cjkEmphasisAndStrike
                 else -> cjkEmphasis
             }
+        }
 
-        fun parseDocument(input: String): Node {
+        fun parseDocument(input: String, boundaries: DisclosureBoundaries?): Node {
             val disclosures = boundaries?.let { DisclosureBlockFactory(input, it) }
-            val factory = if (paragraphContext) disclosureParagraphStart else disclosures
-            val document = parserFor(input, factory).parse(input)
+            val document = parserFor(input, disclosures).parse(input)
             if (spans == IncludeSourceSpans.BLOCKS_AND_INLINES) {
                 fixTaskListSourceSpans(document, source)
             }
@@ -151,9 +159,16 @@ internal class CachedCjkMarkdownParsers(
             return document
         }
 
-        val document = parseDocument(source)
-        if (boundaries == null || !boundaries.needsReplay) return document
-        return parseDocument(boundaries.replayInput()).also(boundaries::restoreLineNumbers)
+        fun parseSections(boundaries: DisclosureBoundaries?): Node {
+            val document = parseDocument(source, boundaries)
+            if (boundaries == null || !boundaries.needsReplay) return document
+            return parseDocument(boundaries.replayInput(), boundaries)
+                .also(boundaries::restoreLineNumbers)
+        }
+
+        val document = parseSections(sections)
+        val resolved = sections?.withShortcutDefinitions(document) ?: return document
+        return parseSections(resolved)
     }
 }
 
@@ -194,8 +209,14 @@ fun parseHistoryMarkdownDocument(source: String): Node = historyMarkdownParsers.
 fun parseCodeMarkdownDocument(source: String): Node = codeMarkdownParsers.parse(source)
 
 // Inspect the original paragraph without discovering disclosure boundaries recursively.
-internal fun parseDisclosureParagraph(source: String): Node =
-    workspaceSearchMarkdownParsers.parse(source, paragraphContext = true)
+internal fun parseDisclosureParagraph(
+    source: String,
+    containers: List<Node> = emptyList(),
+): Node {
+    val start = disclosureParagraphStart(containers)
+    val document = workspaceSearchMarkdownParsers.parse(source, paragraphContext = start)
+    return if (containers.isEmpty()) document else document.firstChild
+}
 
 fun parseWorkspaceSearchMarkdownDocument(source: String): Node =
     workspaceSearchMarkdownParsers.parse(source)
@@ -235,12 +256,72 @@ internal fun CharSequence.isEscaped(offset: Int): Boolean {
     return (offset - slash) % 2 != 0
 }
 
+internal fun MatchedBlockParser.markdownContainers(): List<Node> =
+    generateSequence<Node>(matchedBlockParser.block) { it.parent }
+        .filter { it is BlockQuote || it is ListItem || it is FootnoteDefinition }
+        .toList()
+        .asReversed()
+
+// Match the container prefixes before looking for a closer on a continuation line.
+// A closing delimiter in a sibling cannot claim this block.
+internal fun String.containerContent(containers: List<Node>): MarkdownLinePosition? {
+    var cursor = MarkdownLinePosition(this, 0, 0)
+    for (container in containers) {
+        val nonSpace = cursor.skipIndent()
+        cursor =
+            when (container) {
+                is BlockQuote -> {
+                    if (nonSpace.column - cursor.column >= 4 || getOrNull(nonSpace.index) != '>')
+                        return null
+                    val after = nonSpace.advanceTo(nonSpace.column + 1)
+                    if (getOrNull(after.index)?.let { it == ' ' || it == '\t' } == true)
+                        after.advanceTo(after.column + 1)
+                    else after
+                }
+                is ListItem,
+                is FootnoteDefinition -> {
+                    val indent =
+                        if (container is ListItem) container.contentIndent ?: return null
+                        else FootnoteIndent
+                    if (nonSpace.index == length) nonSpace
+                    else if (nonSpace.column - cursor.column >= indent)
+                        cursor.advanceTo(cursor.column + indent)
+                    else return null
+                }
+                else -> error("Unexpected Markdown container")
+            }
+    }
+    return cursor
+}
+
+internal data class MarkdownLinePosition(val line: String, val index: Int, val column: Int) {
+    fun skipIndent(): MarkdownLinePosition {
+        var cursor = this
+        while (line.getOrNull(cursor.index)?.let { it == ' ' || it == '\t' } == true) {
+            cursor = cursor.advanceTo(cursor.nextColumn())
+        }
+        return cursor
+    }
+
+    fun advanceTo(target: Int): MarkdownLinePosition {
+        var cursor = this
+        while (cursor.column < target && cursor.index < line.length) {
+            val next = cursor.nextColumn()
+            if (next > target) return cursor.copy(column = target)
+            cursor = cursor.copy(index = cursor.index + 1, column = next)
+        }
+        return cursor
+    }
+
+    private fun nextColumn(): Int = if (line[index] == '\t') column + 4 - column % 4 else column + 1
+}
+
 // Stop before the next disclosure marker and return its offset. A block parser can
 // finish earlier (e.g. at a blank line for HTML or a matching delimiter for math).
 internal inline fun String.scanBlockLines(
     first: SourceSpan,
     boundaries: DisclosureBoundaries?,
-    visit: (String) -> Unit,
+    visit: (Int, String) -> Unit,
 ): Int? {
     var end = first.inputIndex + first.length
     while (end < length) {
@@ -249,7 +330,7 @@ internal inline fun String.scanBlockLines(
         val text = substring(start, end)
         val content = boundaries?.blockContent(start, text) ?: text
         if (text.isNotEmpty() && content.isEmpty()) return start
-        visit(content)
+        visit(start, content)
         if (content.length != text.length) return start
     }
     return null

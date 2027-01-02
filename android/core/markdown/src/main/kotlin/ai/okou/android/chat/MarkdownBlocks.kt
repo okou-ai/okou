@@ -200,7 +200,7 @@ data class MarkdownMediaItem(
     val focusKey: String,
     val imageRatio: Double? = null,
     val layout: MarkdownImageLayout = MarkdownImageLayout.Gallery,
-    val caption: String? = null,
+    val caption: AnnotatedString? = null,
 )
 
 class MarkdownEmbedSlots(
@@ -741,7 +741,11 @@ private fun MarkdownSummaryButton(
             horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
         ) {
             OkouRowChevron(Modifier.okouFoldTurn(expanded), color = foreground)
-            Text(label, style = style.copy(fontWeight = FontWeight.SemiBold))
+            if (label.hasEqualAnnotations(UnannotatedText)) {
+                Text(label, style = style.copy(fontWeight = FontWeight.SemiBold))
+            } else {
+                ConversationLinkText(label, style, key = "summary", actions = null)
+            }
         }
     }
 }

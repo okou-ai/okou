@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Check } from "lucide-react";
 import { BrandOpenAI, Button, RadioGroup, cn } from "@okouai/ui";
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import { invalidateSubscriptions$ } from "../../signals/external/user-models.ts";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import {
   OnboardingCompliance,
@@ -198,6 +199,11 @@ function SubscriptionConnectLabel({
       return $.onboarding.sourcesFirst.subscription.connecting;
     });
   }
+  if (status === "unconfirmed") {
+    return t(($) => {
+      return $.onboarding.sourcesFirst.subscription.checkAgain;
+    });
+  }
   return t(
     ($) => {
       return $.onboarding.sourcesFirst.subscription.connect;
@@ -207,7 +213,7 @@ function SubscriptionConnectLabel({
 }
 
 /**
- * The connect for the chosen plan. Connected is what `/api/me/3rd-party-subscriptions`
+ * The connect for the chosen plan. Connected is what `/api/me/model-providers`
  * answers. Startup errors come from the actual operation, not an inferred
  * session outcome; the step remains passable either way.
  */
@@ -218,6 +224,7 @@ function SubscriptionConnect({
 }) {
   const pageSignal = useGet(pageSignal$);
   const connect = useSet(connectOnboardingSubscription$);
+  const checkAgain = useSet(invalidateSubscriptions$);
   const statusLoadable = useLoadable(onboardingSubscriptionStatus$);
   const flowStatus = useGet(onboardingSubscriptionFlowStatus$);
   const operation = useLoadable(onboardingSubscriptionOperation$);
@@ -230,8 +237,8 @@ function SubscriptionConnect({
         ? "unconfirmed"
         : "idle";
   const status: OnboardingSubscriptionStatus =
-    accountStatus === "connected"
-      ? "connected"
+    accountStatus === "connected" || accountStatus === "unconfirmed"
+      ? accountStatus
       : flowStatus === "idle" && operation.state === "loading"
         ? "connecting"
         : operation.state === "hasError" ||
@@ -240,7 +247,8 @@ function SubscriptionConnect({
           : accountStatus;
   const providerName = useProviderName(provider);
   const connected = status === "connected";
-  const connecting = status === "connecting";
+  const connecting =
+    status === "connecting" || statusLoadable.state === "loading";
 
   return (
     // Spans the answer grid above it, so the action shares the cards' edges.
@@ -258,6 +266,10 @@ function SubscriptionConnect({
         disabled={connected || connecting}
         aria-busy={connecting}
         onClick={() => {
+          if (status === "unconfirmed") {
+            checkAgain();
+            return;
+          }
           detach(connect(provider, pageSignal), Reason.DomCallback);
         }}
       >
@@ -313,10 +325,7 @@ function SubscriptionPlanCard({
   );
 }
 
-/**
- * One question for both halves of the same decision: an answer names the plan
- * the work should run on, and whether this person has skills to bring over.
- */
+/** Names the plan the work should run on. */
 export function OnboardingExperiencePage() {
   const { t } = useTranslation();
   const answerExperience = useSet(answerSourcesFirstExperience$);

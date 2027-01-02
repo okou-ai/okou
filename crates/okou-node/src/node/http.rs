@@ -12,7 +12,7 @@ use std::task::{Context, Poll};
 use bytes::Bytes;
 use http_body::{Body, Frame, SizeHint};
 use hyper::body::Incoming;
-use hyper::header::{self, HeaderName, HeaderValue};
+use hyper::header::{self, HeaderValue};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{HeaderMap, StatusCode, Uri};
@@ -349,14 +349,11 @@ pub fn body_error_response(err: BodyError) -> Response {
     }
 }
 
-pub fn upgrade_response(protocol: &'static str, extra: &[(HeaderName, HeaderValue)]) -> Response {
+pub fn upgrade_response(protocol: &'static str) -> Response {
     let mut response = response_with_body(StatusCode::SWITCHING_PROTOCOLS, ResponseBody::empty());
     let headers = response.headers_mut();
     headers.insert(header::UPGRADE, HeaderValue::from_static(protocol));
     headers.insert(header::CONNECTION, HeaderValue::from_static("Upgrade"));
-    for (name, value) in extra {
-        headers.insert(name.clone(), value.clone());
-    }
     response
 }
 
@@ -369,7 +366,7 @@ mod tests {
         let mut map = HeaderMap::new();
         for (name, value) in pairs {
             map.append(
-                HeaderName::from_bytes(name.as_bytes()).unwrap(),
+                header::HeaderName::from_bytes(name.as_bytes()).unwrap(),
                 HeaderValue::from_bytes(value.as_bytes()).unwrap(),
             );
         }

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useGet, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
-import { Button, cn, CopyButton, surfaceVariants } from "@okouai/ui";
+import { Button, cn, CopyButton } from "@okouai/ui";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { ChevronRight } from "lucide-react";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -10,16 +10,12 @@ import { detach, Reason } from "../../signals/utils.ts";
 import {
   developerBack$,
   developerGuide$,
+  developerProgress$,
   goBackInDeveloperGuide$,
 } from "../../signals/onboarding/developer-guide.ts";
 import { finishDeveloperGuide$ } from "../../signals/onboarding/onboarding-actions.ts";
 import { OnboardingStepLayout } from "./onboarding-step-layout.tsx";
-
-const progress = {
-  remote: ["mcp", "device", "prompt"],
-  phone: ["mcp", "device", "sessions", "prompt"],
-  apps: ["mcp", "apps", "prompt"],
-} as const;
+import { stepSurface } from "./onboarding-step-parts.tsx";
 
 /** Every guide step keeps the same frame, so only its content changes. */
 export function GuideLayout({
@@ -28,7 +24,6 @@ export function GuideLayout({
   illustration,
   supplement,
   primary,
-  prompt = false,
   children,
 }: {
   readonly title: string;
@@ -42,27 +37,24 @@ export function GuideLayout({
     readonly finish?: "home" | "panel";
     readonly onClick?: () => void;
   };
-  readonly prompt?: boolean;
   readonly children: ReactNode;
 }) {
   const { t } = useTranslation();
-  const { stage, goal } = useGet(developerGuide$);
+  const { stage } = useGet(developerGuide$);
+  const { current, total } = useGet(developerProgress$);
   const back = useGet(developerBack$);
   const goBack = useSet(goBackInDeveloperGuide$);
   const signal = useGet(pageSignal$);
   const [completion, finish] = useLoadableSet(finishDeveloperGuide$);
   const busy = completion.state === "loading";
-  const steps: readonly string[] = goal ? progress[goal] : [];
-  const step = steps.indexOf(prompt ? "prompt" : stage) + 1;
   const leave = (open: boolean) => {
     detach(finish(open, signal), Reason.DomCallback);
   };
   return (
     <OnboardingStepLayout
       guide
-      currentStep={Math.max(step, 1)}
-      totalSteps={Math.max(steps.length, 1)}
-      showProgress={step > 0}
+      currentStep={current}
+      totalSteps={total}
       title={title}
       description={hint}
       illustration={illustration}
@@ -107,36 +99,27 @@ export function GuideLayout({
   );
 }
 
-/** One card per choice. The mark stands on its own, without a frame. */
+/**
+ * One card per choice. The mark stands on its own, without a frame. A card that
+ * leads on is one target; a card that needs an account carries its own button.
+ */
 export function GuideRow({
   icon,
   title,
   hint,
   status,
-  label,
-  disabled = false,
+  action,
   onClick,
 }: {
   readonly icon: ReactNode;
   readonly title: string;
   readonly hint: string;
   readonly status?: ReactNode;
-  readonly label?: string;
-  readonly disabled?: boolean;
-  readonly onClick: () => void;
+  readonly action?: { readonly id: string; readonly label: string };
+  readonly onClick?: () => void;
 }) {
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      aria-label={label}
-      onClick={onClick}
-      className={surfaceVariants({
-        interactive: !disabled,
-        className:
-          "flex w-full min-w-0 items-center gap-3 p-4 text-left focus-visible:ring-2 focus-visible:ring-ring sm:gap-4 sm:px-6",
-      })}
-    >
+  const content = (
+    <>
       <span
         aria-hidden
         className="grid size-8 shrink-0 place-items-center [&_svg]:shrink-0"
@@ -144,7 +127,12 @@ export function GuideRow({
         {icon}
       </span>
       <span className="grid min-w-0 flex-1 gap-1">
-        <span className="text-base leading-5 font-medium">{title}</span>
+        <span
+          id={action && `${action.id}-title`}
+          className="text-base leading-5 font-medium"
+        >
+          {title}
+        </span>
         <span className="text-sm leading-5 text-pretty text-muted-foreground">
           {hint}
         </span>
@@ -154,13 +142,44 @@ export function GuideRow({
           {status}
         </span>
       )}
-      {!disabled && (
-        <ChevronRight
-          size={18}
-          aria-hidden
-          className="shrink-0 text-muted-foreground"
-        />
-      )}
+    </>
+  );
+  const row =
+    "flex w-full min-w-0 items-center gap-3 p-4 text-left sm:gap-4 sm:px-6";
+  if (action || !onClick) {
+    return (
+      <div className={stepSurface({ className: row })}>
+        {content}
+        {action && (
+          <Button
+            id={action.id}
+            aria-labelledby={`${action.id} ${action.id}-title`}
+            size="sm"
+            variant="neutral"
+            className="shrink-0"
+            onClick={onClick}
+          >
+            {action.label}
+          </Button>
+        )}
+      </div>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={stepSurface({
+        interactive: true,
+        className: cn(row, "focus-visible:ring-2 focus-visible:ring-ring"),
+      })}
+    >
+      {content}
+      <ChevronRight
+        size={18}
+        aria-hidden
+        className="shrink-0 text-muted-foreground"
+      />
     </button>
   );
 }
@@ -188,7 +207,7 @@ export function GuideCopy({
       onCopyFailed={() => {
         toast.error(
           t(($) => {
-            return $.onboarding.sourcesFirst.skills.copyError;
+            return $.onboarding.developer.copyError;
           }),
         );
       }}
@@ -245,7 +264,7 @@ export function GuideCard({
 }) {
   return (
     <section
-      className={surfaceVariants({
+      className={stepSurface({
         className: cn("grid min-w-0 grid-cols-1 gap-5 p-4 sm:p-6", className),
       })}
     >
@@ -255,4 +274,4 @@ export function GuideCard({
 }
 
 export const guideInset =
-  "min-w-0 rounded-surface-compact bg-nested-fill p-4 text-sm";
+  "min-w-0 rounded-surface-compact bg-muted p-4 text-sm";

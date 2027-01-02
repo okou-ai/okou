@@ -1,3 +1,4 @@
+import type { PersonalSubscriptionProviderType } from "./model-provider-types";
 import type {
   V2ModelAvailability,
   V2ModelItem,
@@ -32,21 +33,22 @@ export function v2ModelSupportsTier(
 
 export function v2ModelProviderToSubscriptionType(
   provider: V2ModelProvider,
-): "claude-code-oauth-token" | "codex-oauth-token" | "antigravity" | null {
+): PersonalSubscriptionProviderType | null {
   switch (provider) {
     case "claude":
       return "claude-code-oauth-token";
     case "codex":
       return "codex-oauth-token";
     case "antigravity":
-      return "antigravity";
+    case "grok":
+      return provider;
     case "built-in":
       return null;
   }
 }
 
 export function subscriptionTypeToV2ModelProvider(
-  type: "claude-code-oauth-token" | "codex-oauth-token" | "antigravity",
+  type: PersonalSubscriptionProviderType,
 ): Exclude<V2ModelProvider, "built-in"> {
   switch (type) {
     case "claude-code-oauth-token":
@@ -54,6 +56,7 @@ export function subscriptionTypeToV2ModelProvider(
     case "codex-oauth-token":
       return "codex";
     case "antigravity":
-      return "antigravity";
+    case "grok":
+      return type;
   }
 }

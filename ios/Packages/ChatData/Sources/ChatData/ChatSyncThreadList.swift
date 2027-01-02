@@ -168,42 +168,36 @@ extension ChatSync {
     }
   }
 
-  func fetchThreadSnapshot(reusing cached: ThreadListState? = nil) async throws -> ThreadListState {
-    let response = try await client.data("/api/chat-threads/snapshot")
-    let snapshot = try Self.decode(ThreadSnapshot.self, from: response.data)
-    let snapshotObject: String?
-    let archiveData: Data
-    let latestEventID: String?
-    let latestSeqID: Int?
-    switch snapshot {
-    case .inline(let rows, let eventID, let seqID):
-      snapshotObject = nil
-      if let cached, rows.isEmpty, eventID == nil, seqID == nil, cached.snapshot.isEmpty,
-        cached.source.snapshotCursor == ChatCacheCursor(eventID: nil, seqID: 0)
-      {
-        return cached
-      }
-      // The inline response is an empty scope on current APIs. Keep the exact
-      // projection JSON for a rollback-window response as well.
-      guard let object = try JSONSerialization.jsonObject(with: response.data) as? [String: Any],
-        let threads = object["chatThreads"]
-      else { throw APIClientError.incompatibleData }
-      archiveData = try JSONSerialization.data(withJSONObject: ["chatThreads": threads])
-      latestEventID = eventID
-      latestSeqID = seqID
-    case .remote(let url, let eventID, let seqID):
-      snapshotObject = Self.threadSnapshotObject(url)
-      // Repairs can publish a different object at the same event position.
-      if let cached, let snapshotObject, let eventID, let seqID,
-        cached.snapshotObject == snapshotObject,
-        cached.source.snapshotCursor == ChatCacheCursor(eventID: eventID, seqID: seqID)
-      {
-        return cached
-      }
-      archiveData = try await client.downloadSnapshot(url)
-      latestEventID = eventID
-      latestSeqID = seqID
+  func emptyThreadSnapshotState(reusing cached: ThreadListState? = nil) throws -> ThreadListState {
+    if let cached, cached.snapshot.isEmpty,
+      cached.source.snapshotCursor == ChatCacheCursor(eventID: nil, seqID: 0)
+    {
+      return cached
     }
+    let archiveData = try JSONSerialization.data(withJSONObject: ["chatThreads": []])
+    return try buildThreadSnapshotState(
+      archiveData: archiveData, snapshotObject: nil, latestEventID: nil, latestSeqID: nil)
+  }
+
+  func downloadThreadSnapshot(
+    url: URL, latestEventID: String?, latestSeqID: Int?, reusing cached: ThreadListState? = nil
+  ) async throws -> ThreadListState {
+    let snapshotObject = Self.threadSnapshotObject(url)
+    if let cached, let snapshotObject, let latestEventID, let latestSeqID,
+      cached.snapshotObject == snapshotObject,
+      cached.source.snapshotCursor == ChatCacheCursor(eventID: latestEventID, seqID: latestSeqID)
+    {
+      return cached
+    }
+    let archiveData = try await client.downloadSnapshot(url)
+    return try buildThreadSnapshotState(
+      archiveData: archiveData, snapshotObject: snapshotObject, latestEventID: latestEventID,
+      latestSeqID: latestSeqID)
+  }
+
+  private func buildThreadSnapshotState(
+    archiveData: Data, snapshotObject: String?, latestEventID: String?, latestSeqID: Int?
+  ) throws -> ThreadListState {
     let projections = try Self.decode(ThreadSnapshotArchive.self, from: archiveData).chatThreads
     guard var cachedSnapshot = try JSONSerialization.jsonObject(with: archiveData) as? [String: Any]
     else { throw APIClientError.incompatibleData }
@@ -216,6 +210,30 @@ extension ChatSync {
       source: CachedThreadList(snapshot: cachedData, snapshotCursor: cursor, events: []),
       events: [], newEvents: [], cursor: cursor, replaced: true,
       cursorFromServerSnapshot: true)
+  }
+
+  func fetchThreadSnapshot(reusing cached: ThreadListState? = nil) async throws -> ThreadListState {
+    let response = try await client.data("/api/chat-threads/snapshot")
+    let snapshot = try Self.decode(ThreadSnapshot.self, from: response.data)
+    switch snapshot {
+    case .inline(let rows, let eventID, let seqID):
+      if let cached, rows.isEmpty, eventID == nil, seqID == nil, cached.snapshot.isEmpty,
+        cached.source.snapshotCursor == ChatCacheCursor(eventID: nil, seqID: 0)
+      {
+        return cached
+      }
+      // The inline response is an empty scope on current APIs. Keep the exact
+      // projection JSON for a rollback-window response as well.
+      guard let object = try JSONSerialization.jsonObject(with: response.data) as? [String: Any],
+        let threads = object["chatThreads"]
+      else { throw APIClientError.incompatibleData }
+      let archiveData = try JSONSerialization.data(withJSONObject: ["chatThreads": threads])
+      return try buildThreadSnapshotState(
+        archiveData: archiveData, snapshotObject: nil, latestEventID: eventID, latestSeqID: seqID)
+    case .remote(let url, let eventID, let seqID):
+      return try await downloadThreadSnapshot(
+        url: url, latestEventID: eventID, latestSeqID: seqID, reusing: cached)
+    }
   }
 
   // Only the immutable, scoped object keys from chat-thread-snapshot-object.ts

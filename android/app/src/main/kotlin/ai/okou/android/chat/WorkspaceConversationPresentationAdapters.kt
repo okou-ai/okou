@@ -61,7 +61,7 @@ internal fun workflowRecapConnectorNames(
                     }
                 }
                 state.selectedPreview?.let(::record)
-                state.connected.data?.values?.forEach { record(it.entry) }
+                state.connected.data?.values?.forEach { it.entry?.let(::record) }
                 state.browse.data?.entries?.forEach(::record)
                 state.matches?.entries?.data?.entries?.forEach(::record)
                 state.detail.data?.entry?.let(::record)

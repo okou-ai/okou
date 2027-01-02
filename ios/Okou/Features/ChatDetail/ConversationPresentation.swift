@@ -325,7 +325,7 @@ final class ConversationPresentation {
       conversation.failureRecoveryActions.enableReads()
       detailOwner = owner
       conversation.approvals.activate()
-      composer.requestSync()
+      composer.loadIfNeeded()
     } else {
       // A previous view can disappear after its replacement has already appeared.
       guard detailOwner == owner else { return }
@@ -546,12 +546,7 @@ extension ConversationPresentation {
     var readError: String?
 
     var isLoading: Bool { isRefreshing || isMarkingRead }
-    /// The error the chat list's sync status reports.
-    var error: String? { historyError ?? readError }
   }
-
-  /// The answer for a reader without a conversation.
-  static let idleSync = Computed { _ in SyncStatus() }
 
   var currentSyncStatus: SyncStatus {
     do { return try projection.store.get(syncState) } catch {

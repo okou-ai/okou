@@ -652,6 +652,7 @@ const REPLACEMENT_SUBSCRIPTION_LABELS = [
   "Codex",
   "Claude",
   "Google AI",
+  "Grok",
 ] as const;
 
 type ReplacementSubscriptionLabel =

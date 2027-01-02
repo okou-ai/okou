@@ -22,7 +22,7 @@ import {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
-import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
+import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { accountModels } from "./chat-account-model-fixture.ts";
 import { connectedPersonalCodexProvider } from "./sidebar-account-test-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
@@ -501,9 +501,9 @@ test("a usage limit uses the list snapshot and picks up a later Run report on re
   let current = healthyCached;
   let listCalls = 0;
   context.mocks.data.personalModelProviders([healthyCached]);
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
     listCalls += 1;
-    return respond(200, { subscriptions: [current] });
+    return respond(200, { modelProviders: [current] });
   });
 
   const lifecycle = mockChatLifecycle(context, {
@@ -546,8 +546,8 @@ test("a model-window limit on a healthy cached snapshot shows the reported 4pm r
     usedPercent: 20,
   });
   context.mocks.data.personalModelProviders([healthyCached]);
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
-    return respond(200, { subscriptions: [healthyCached] });
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
+    return respond(200, { modelProviders: [healthyCached] });
   });
   mockChatLifecycle(context, {
     threadId: thread,
@@ -616,10 +616,10 @@ test("reconnecting and resetting an account updates the recovery card from the l
     subscriptionUsage: afterReset.subscriptionUsage,
   };
   context.mocks.data.personalModelProviders([needsReconnect, connectedClaude]);
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
     listCalls += 1;
     return respond(200, {
-      subscriptions: [currentListProvider, connectedClaude],
+      modelProviders: [currentListProvider, connectedClaude],
     });
   });
   const lifecycle = mockChatLifecycle(context, {

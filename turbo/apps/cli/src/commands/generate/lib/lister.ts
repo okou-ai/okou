@@ -46,7 +46,7 @@ const BUILT_IN_GENERATION_COMMANDS: Partial<
   image: {
     label: "Built-in image generation",
     command: "okou generate image --provider built-in -h",
-    description: `Models: Uses ${IMAGE_MODEL_SETTING_SUMMARY}. Available: ${IMAGE_MODEL_PICKER_ALIASES.join(", ")}. Where enabled, qwen-image-3.5 replaces qwen-image-3.`,
+    description: `Models: Uses ${IMAGE_MODEL_SETTING_SUMMARY}. Available: ${IMAGE_MODEL_PICKER_ALIASES.join(", ")}.`,
   },
   presentation: {
     label: "Built-in presentation generation",

@@ -147,6 +147,7 @@ What to check, what to accept, and a link to the owning guide.
 
 ## App
 
+- [Web connections and notification delivery](app/realtime.md) covers Ably recovery, refresh triggers and Presence.
 - [Platform ccstate](app/platform-ccstate.md): transport, lifecycle, module state,
   [command scheduling](app/platform-ccstate.md#debounced-and-throttled-commands),
   and import boundaries.

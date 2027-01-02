@@ -10,7 +10,6 @@ import { customConnectorsCreateRoutes } from "./custom-connectors-create";
 import { customConnectorsDeleteRoutes } from "./custom-connectors-delete";
 import { customConnectorsGetRoutes } from "./custom-connectors-get";
 import { customConnectorsUpdateRoutes } from "./custom-connectors-update";
-import { customConnectorProposalRoutes } from "./custom-connectors-proposal";
 import { customConnectorOAuth2Routes } from "./custom-connectors-oauth2";
 import { customConnectorsValuesSetRoutes } from "./custom-connectors-values-set";
 
@@ -44,7 +43,6 @@ export const customConnectorsRoutes: readonly RouteEntry[] = [
   ...customConnectorsGetRoutes,
   ...customConnectorsDeleteRoutes,
   ...customConnectorsUpdateRoutes,
-  ...customConnectorProposalRoutes,
   ...customConnectorsValuesSetRoutes,
   ...customConnectorOAuth2Routes,
 ];

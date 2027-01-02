@@ -50,8 +50,8 @@ import {
   railItemEnterDelay,
 } from "./composer-rail.tsx";
 import {
+  isBuilderHome,
   isExploreTask,
-  useBuilderHome,
   WORKFLOW_KINDS,
 } from "./composer-capabilities.ts";
 
@@ -391,7 +391,7 @@ function HomeExploreSuggestions({
     },
     { returnObjects: true },
   );
-  const builderHome = useBuilderHome(signals);
+  const builderHome = isBuilderHome(signals);
   const prepare = useSet(signals.taskChips.home.prepareExplore$);
   const viewSignal = useViewSignal();
   const suggestions =

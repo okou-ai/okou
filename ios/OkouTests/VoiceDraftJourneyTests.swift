@@ -35,12 +35,78 @@ final class VoiceDraftJourneyTests: XCTestCase {
   func testDeniedMicrophoneKeepsTypedWordsAndProvidesASettingsRecovery() async throws {
     let service = VoiceComposerFixture()
     let session = try await mount(service)
-    session.capture.startFailure = NativeVoiceAudioCapture.CaptureError.permissionDenied
+    session.capture.permissionFailure = NativeVoiceAudioCapture.CaptureError.permissionDenied
     session.input.insertText("keep this")
     await session.voice.start()
     XCTAssertTrue(session.voice.microphoneDenied)
     XCTAssertEqual(session.voice.phase, .idle)
     XCTAssertEqual(session.draft.text, "keep this")
+  }
+
+  func testMicrophoneStartFailureAllowsRetryWithLocalizedCopy() async throws {
+    let service = VoiceComposerFixture()
+    let session = try await mount(service)
+    session.capture.startFailure = NSError(domain: NSOSStatusErrorDomain, code: -50)
+    await session.voice.start()
+    XCTAssertEqual(session.voice.phase, .idle)
+    XCTAssertEqual(session.voice.error, String(localized: "Couldn't start recording. Try again."))
+    XCTAssertFalse(session.voice.microphoneDenied)
+    session.capture.startFailure = nil
+    await session.voice.start()
+    XCTAssertEqual(session.voice.phase, .recording)
+    XCTAssertNil(session.voice.error)
+    await session.voice.discard()
+  }
+
+  func testEmptyInterruptionCannotSendOrLeaveARecordingBehind() async throws {
+    let service = VoiceComposerFixture()
+    let root = CacheTestDirectory(owner: self).url
+    let session = try await mount(service, directory: root)
+    await session.voice.start()
+    XCTAssertFalse(session.voice.snapshot.canUseRecording)
+    await session.voice.finish { XCTFail("An empty recording must not submit the draft") }
+    XCTAssertEqual(session.voice.phase, .recording)
+    session.capture.stop()
+    try await waitForBusinessResult(watching: session.draft) { session.voice.phase == .idle }
+    XCTAssertNil(session.voice.error)
+    await session.voice.start()
+    await session.voice.suspend().value
+    XCTAssertEqual(session.voice.phase, .idle)
+    session.draft.close()
+    let reopened = service.composer(root: root, capture: VoiceCaptureFixture())
+    defer { reopened.close() }
+    XCTAssertEqual(try XCTUnwrap(reopened.voice).phase, .idle)
+  }
+
+  func testInterruptionWithAudioPreservesASendableRecording() async throws {
+    let service = VoiceComposerFixture()
+    let session = try await mount(service)
+    await session.voice.start()
+    session.capture.speak(seconds: 1)
+    session.capture.stop()
+    try await waitForBusinessResult(watching: session.draft) { session.voice.phase == .saved }
+    XCTAssertEqual(
+      session.voice.error,
+      String(localized: "Recording paused. Use the saved recording when you're ready."))
+    XCTAssertTrue(session.voice.snapshot.canUseRecording)
+    await session.voice.finish()
+    XCTAssertEqual(session.draft.document.voiceClipIDs, [VoiceComposerFixture.voiceClipID])
+  }
+
+  func testReopeningAnOlderEmptyRecordingAllowsANewRecording() async throws {
+    let service = VoiceComposerFixture()
+    let root = CacheTestDirectory(owner: self).url
+    let storage = service.storage(root: root).voiceDraft(for: .workspace)
+    let old = try VoiceDraftSession(
+      client: VoiceInputClient(client: service.http.client), storage: storage)
+    _ = try await old.begin()
+    let session = try await mount(service, directory: root)
+    XCTAssertEqual(session.voice.phase, .idle)
+    await session.voice.start()
+    session.capture.speak(seconds: 1)
+    await session.voice.suspend().value
+    XCTAssertTrue(session.voice.snapshot.canUseRecording)
+    await session.voice.discard()
   }
 
   func testVoiceInputWaitsUntilTheUserHasFinishedComposingCharacters() async throws {
@@ -150,6 +216,27 @@ final class VoiceDraftJourneyTests: XCTestCase {
     XCTAssertFalse(session.draft.hasContent)
   }
 
+  func testDismissingAnOfflineUploadKeepsTheRecordingForExplicitRetry() async throws {
+    let service = VoiceComposerFixture()
+    let session = try await mount(service)
+    service.state.value.withLock { $0.offline = true }
+    await session.voice.start()
+    session.capture.speak(seconds: 1)
+    try await waitForBusinessResult(watching: session.voice.value, in: session.draft.store) {
+      session.voice.snapshot.canUseRecording
+    }
+    await session.voice.finish()
+    XCTAssertEqual(session.voice.phase, .saved)
+    XCTAssertEqual(session.voice.error, String(localized: "Couldn’t send recording. Try again."))
+    XCTAssertEqual(session.draft.currentPresentation.notice(deliveryError: nil), .voice)
+    session.draft.dismissWriteNotice()
+    XCTAssertNil(session.draft.currentPresentation.notice(deliveryError: nil))
+    XCTAssertEqual(session.voice.phase, .saved)
+    service.state.value.withLock { $0.offline = false }
+    await session.voice.finish()
+    XCTAssertEqual(session.draft.document.voiceClipIDs, [VoiceComposerFixture.voiceClipID])
+  }
+
   func testSuspendedRecordingCanBeSent() async throws {
     let service = VoiceComposerFixture()
     let session = try await mount(service)
@@ -179,6 +266,17 @@ final class VoiceDraftJourneyTests: XCTestCase {
     XCTAssertTrue(reopened.document.voiceClipIDs.isEmpty)
     await saved.finish()
     XCTAssertEqual(reopened.document.voiceClipIDs, [VoiceComposerFixture.voiceClipID])
+  }
+
+  func testLiveWaveformRetainsSamplesAcrossWideRecordingTrays() async throws {
+    let service = VoiceComposerFixture()
+    let session = try await mount(service)
+    let samples = (1...250).map { Float($0) / 250 }
+    await session.voice.start()
+    session.capture.emit(levels: samples)
+    await session.voice.suspend().value
+    XCTAssertEqual(session.voice.levels, Array(samples.suffix(240)))
+    await session.voice.discard()
   }
 
 }

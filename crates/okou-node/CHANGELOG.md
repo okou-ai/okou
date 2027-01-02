@@ -1,5 +1,47 @@
 # Changelog
 
+## [1.61.2](https://github.com/okou-ai/okou/compare/okou-node-v1.61.1...okou-node-v1.61.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **app,node:** explain duplicate agent session names and illustrate unavailable states ([#62127](https://github.com/okou-ai/okou/issues/62127)) ([a463c42](https://github.com/okou-ai/okou/commit/a463c423a375c8411a6e044f1b79b0cdb40b7265))
+
+## [1.61.1](https://github.com/okou-ai/okou/compare/okou-node-v1.61.0...okou-node-v1.61.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **okou-node:** make local_desktop pass strict clippy on non-linux ([#62122](https://github.com/okou-ai/okou/issues/62122)) ([9eecdb9](https://github.com/okou-ai/okou/commit/9eecdb9ebc65343c53c0cfc507321f503f330b3f)) [#61853](https://github.com/okou-ai/okou/issues/61853)
+
+## [1.61.0](https://github.com/okou-ai/okou/compare/okou-node-v1.60.2...okou-node-v1.61.0) (2027-01-01)
+
+
+### Features
+
+* **android:** replace unreachable posix writes with saf writes for svc:fs ([#62099](https://github.com/okou-ai/okou/issues/62099)) ([a7be67e](https://github.com/okou-ai/okou/commit/a7be67ebed903adf32b3ea21c49085739e2db979))
+
+## [1.60.2](https://github.com/okou-ai/okou/compare/okou-node-v1.60.1...okou-node-v1.60.2) (2027-01-01)
+
+
+### Performance Improvements
+
+* **okou-node:** align svc:fs tree flush policy and fix stream chunking ([#62078](https://github.com/okou-ai/okou/issues/62078)) ([20ba03f](https://github.com/okou-ai/okou/commit/20ba03fd239ea92bd8005615a7b4ace488e65029))
+
+## [1.60.1](https://github.com/okou-ai/okou/compare/okou-node-v1.60.0...okou-node-v1.60.1) (2027-01-01)
+
+
+### Performance Improvements
+
+* **okou-node:** parallelize packed reuse batches within cpu and fd limits ([#61867](https://github.com/okou-ai/okou/issues/61867)) ([042d33f](https://github.com/okou-ai/okou/commit/042d33f20c690196c549410bb3f64c8ff679ad0a))
+
+## [1.60.0](https://github.com/okou-ai/okou/compare/okou-node-v1.59.2...okou-node-v1.60.0) (2027-01-01)
+
+
+### Features
+
+* **okou-node:** support android tree transfers and check folder grants once per request ([#61854](https://github.com/okou-ai/okou/issues/61854)) ([a7cbb0b](https://github.com/okou-ai/okou/commit/a7cbb0bcc022223832b6fc86a2fe2652a974ac47))
+
 ## [1.59.2](https://github.com/okou-ai/okou/compare/okou-node-v1.59.1...okou-node-v1.59.2) (2027-01-01)
 
 

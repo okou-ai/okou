@@ -101,7 +101,7 @@ changes. Use the catalog name or identifier and group built-in defaults as `Okou
 
 Show accessible saved history immediately, including replies received in the
 background. Refresh quietly using [automatic retries](../shared/state-and-feedback.md#automatic-retries).
-Use a skeleton only on an uncached open. If the first read fails show
+Use a skeleton only while waiting for the first usable view. If the first read fails show
 `Unable to load chat`, `Check your connection and try again. Your draft is
 still here.` and `Try again`. On confirmed deletion or access denial, clear
 history and saved position immediately and show the access-lost state.
@@ -129,9 +129,13 @@ and show two exchanges `24` apart: trailing `40`-tall user bubbles (`60%` /
 `45%` wide, `14` corners) and reply blocks under a `28` avatar block (`8`
 corners) with `16`-tall text bars (`8` corners, `8` gaps).
 
-- **Android** restores the last visible message and offset for recent chats per
-  account and workspace. Open at latest when no position remains or after
-  reaching the end. Center a fitting target or top-align a tall one. Highlight
+- **Android** opens directly at the saved message and offset when the history
+  and reading position are ready. Otherwise show the static chat skeleton
+  immediately, including the avatar placeholders when enabled. The shared
+  first-read delay applies only to the shimmer. Replace the skeleton as soon
+  as the chat is ready. Restore positions per account and workspace. Open at
+  latest when no position remains or after reaching the end. Center a fitting
+  target or top-align a tall one. Highlight
   for about `2s` in `SecondaryContainer` with `2dp` outset and `4dp` corners.
   Move accessibility focus without scrolling again. Show the shared top
   progress bar (`Syncing messages…`) when refreshing stale history (ten minutes
@@ -468,6 +472,9 @@ them cleared on reopening.
   with large text and RTL.
 - Pause midway through a growing reply, then drag and return to the end.
   Check that the text stays put while paused and follows arrivals at the end.
+- On Android, reopen a ready chat at the end and partway through. Check that
+  the first view is in place. On a slow open, check the transition from static
+  placeholders to shimmer and then to messages.
 - Compare a saved position, a Find hit, and a live reply. Check jump labels,
   unavailable hits, access loss, and `Mark as unread` behavior across platforms.
 - In a non-English chat, compare the visible and spoken status from queueing

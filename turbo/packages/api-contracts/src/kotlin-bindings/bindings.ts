@@ -101,6 +101,10 @@ import { usageMembersContract } from "../contracts/usage";
 import { connectorSyncContract } from "../contracts/connector-sync";
 import { remoteDeviceSyncContract } from "../contracts/remote-device-sync";
 import { artifactSyncContract } from "../contracts/artifact-sync";
+import {
+  syncFrontierContract,
+  syncFrontierStreamSchema,
+} from "../contracts/sync-frontier";
 import { artifactAccessContract } from "../contracts/artifact-access";
 import { sharedThreadVisibilityContract } from "../contracts/shared-thread-visibility";
 import {
@@ -133,7 +137,6 @@ import {
   workflowsDetailContract,
   workflowVisibilityContract,
 } from "../contracts/workflows";
-import { skillImportSessionsContract } from "../contracts/skill-import";
 import { connectorCatalogContract } from "../contracts/connector-catalog";
 import {
   connectorOAuthBindingRequestSchema,
@@ -621,6 +624,11 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   },
   ...connectorBindings,
   {
+    name: "syncFrontier",
+    response: "SyncFrontierResponse",
+    route: syncFrontierContract.read,
+  },
+  {
     domain: "connectors",
     name: "syncConnectors",
     response: "ConnectorSyncPage",
@@ -797,19 +805,6 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     request: "UpdateWorkflowAccessRequest",
     response: "WorkflowAccess",
     route: workflowVisibilityContract.updateAccess,
-  },
-  {
-    domain: "workflows",
-    name: "createSkillImportSession",
-    request: "CreateSkillImportSessionRequest",
-    response: "SkillImportSession",
-    route: skillImportSessionsContract.create,
-  },
-  {
-    domain: "workflows",
-    name: "importedSkills",
-    response: "ImportedSkills",
-    route: skillImportSessionsContract.listSkills,
   },
   {
     domain: "workflows",
@@ -2226,6 +2221,17 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     reusableOutput: true,
   },
   {
+    name: "SyncFrontierStream",
+    schema: syncFrontierStreamSchema,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "SyncFrontierResponse",
+    schema: syncFrontierContract.read.responses[200],
+    direction: "output",
+  },
+  {
     domain: "connectors",
     name: "ConnectorSyncPage",
     schema: connectorSyncContract.read.responses[200],
@@ -2484,25 +2490,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "UpdateWorkflowAccessRequest",
     schema: workflowVisibilityContract.updateAccess.body,
     direction: "input",
-  },
-  {
-    domain: "workflows",
-    name: "CreateSkillImportSessionRequest",
-    schema: skillImportSessionsContract.create.body,
-    direction: "input",
-  },
-  {
-    domain: "workflows",
-    name: "SkillImportSession",
-    representation: "sensitive",
-    schema: skillImportSessionsContract.create.responses[200],
-    direction: "output",
-  },
-  {
-    domain: "workflows",
-    name: "ImportedSkills",
-    schema: skillImportSessionsContract.listSkills.responses[200],
-    direction: "output",
   },
   {
     domain: "workflows",

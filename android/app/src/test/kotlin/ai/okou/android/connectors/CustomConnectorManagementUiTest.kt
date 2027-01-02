@@ -348,11 +348,19 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                 ),
             )
         }) { fixture, _ ->
-            openCustomRow(EDITOR_OTHER_ID)
-            compose.waitTag("connector-detail")
-            compose.waitText("Connect")
-            fixture.customOAuthStartError = 502 to "MCP_OAUTH_PROVIDER_UNAVAILABLE"
-            text("Connect").clickAndExpect { compose.waitTag("connector-sheet") }
+            val accounts = CountDownLatch(1)
+            releaseLatches(accounts) {
+                fixture.accountsReplyGate = accounts
+                openCustomRow(EDITOR_OTHER_ID)
+                compose.waitTag("connector-detail")
+                // The directory knows the service is empty before it can authorize an edit.
+                val connect = hasText("Connect")
+                compose.awaitNode(connect).assertIsNotEnabled()
+                fixture.customOAuthStartError = 502 to "MCP_OAUTH_PROVIDER_UNAVAILABLE"
+                accounts
+                    .signalAndAwait { compose.awaitNode(connect and isEnabled()) }
+                    .clickAndExpect { compose.waitTag("connector-sheet") }
+            }
             val continueButton = authorizationAction("Continue to provider")
             compose.waitText(
                 "The MCP OAuth provider is temporarily unavailable or rate-limited. Try again later.",

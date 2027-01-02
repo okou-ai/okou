@@ -3,7 +3,6 @@
 
 #[cfg(not(target_os = "android"))]
 mod native;
-#[cfg(not(target_os = "android"))]
 pub mod transfer;
 #[cfg(not(target_os = "android"))]
 pub(super) use native::{Native, staging};
@@ -46,7 +45,6 @@ pub(super) const FEATURES: &[&str] = &[
     "mkdirParents",
     "removeRecursive",
     "renameOverwrite",
-    #[cfg(not(target_os = "android"))]
     "tree",
 ];
 
@@ -125,6 +123,13 @@ pub trait Reader: Send {
 pub struct ByteRange {
     pub start: u64,
     pub length: u64,
+}
+
+fn check_active(cancelled: &tokio_util::sync::CancellationToken) -> Result<()> {
+    if cancelled.is_cancelled() {
+        return Err(Error::PermissionDenied);
+    }
+    Ok(())
 }
 
 /// Dropping an unfinished writer must discard its staging file.
@@ -255,7 +260,7 @@ impl Error {
         (status, error)
     }
 
-    fn response(self) -> Response {
+    pub fn response(self) -> Response {
         let (status, error) = self.details();
         http::json_response(status, &serde_json::json!({"error": error}))
     }

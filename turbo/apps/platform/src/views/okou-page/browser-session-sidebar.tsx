@@ -23,6 +23,7 @@ import {
 } from "../../signals/chat-page/browser-session-block.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { inPanelControls } from "../../signals/chat-page/panel-controls.ts";
+import { chatPanelToggle$ } from "../../signals/chat-page/workspace-panel-shortcut.ts";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { BrowserSessionPanel } from "./browser-session-panel.tsx";
@@ -32,22 +33,22 @@ interface BrowserSessionSidebarProps {
   readonly fullscreen: boolean;
   readonly onToggleFullscreen: () => void;
   readonly closeSidebar$: Command<void, [AbortSignal]>;
-  /** Status layered over the live viewer, such as who is in control. */
+  /** Control-handoff action shown in the panel header. */
   readonly overlay?: ReactNode;
 }
 
 function BrowserSessionActions({
   signals,
-  closeSidebar$,
   fullscreen,
   onToggleFullscreen,
-}: BrowserSessionSidebarProps) {
+  onStop,
+}: Pick<
+  BrowserSessionSidebarProps,
+  "signals" | "fullscreen" | "onToggleFullscreen"
+> & {
+  readonly onStop: () => void;
+}) {
   const { t } = useTranslation();
-  const closeBrowser = useSet(endSidebarSession$);
-  const viewSignal = useViewSignal();
-  const pageSignal = useGet(pageSignal$);
-  // The explicit Close action releases the server session after unmount.
-  const rootSignal = useGet(rootSignal$);
   return (
     <PanelControls
       fullscreen={
@@ -66,16 +67,7 @@ function BrowserSessionActions({
       }
       close={
         <WorkspacePanelClose
-          onClick={() => {
-            if (viewSignal.aborted) {
-              return;
-            }
-            detach(
-              closeBrowser(closeSidebar$, signals, pageSignal, rootSignal),
-              Reason.DomCallback,
-              "close thread browser sidebar",
-            );
-          }}
+          onClick={onStop}
           aria-label={t(($) => {
             return $.browserSession.close;
           })}
@@ -96,12 +88,28 @@ export function BrowserSessionSidebar({
   const refined =
     useLastResolved(featureSwitches$)?.[FeatureSwitchKey.CloudBrowserPanel] ===
     true;
+  const closeBrowser = useSet(endSidebarSession$);
+  const viewSignal = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
+  // The explicit Close/Stop action releases the server session after unmount.
+  const rootSignal = useGet(rootSignal$);
+  const hasPanelToggle = Boolean(useGet(chatPanelToggle$));
+  const stopBrowser = () => {
+    if (viewSignal.aborted) {
+      return;
+    }
+    detach(
+      closeBrowser(closeSidebar$, signals, pageSignal, rootSignal),
+      Reason.DomCallback,
+      "close thread browser sidebar",
+    );
+  };
   const actions = (
     <BrowserSessionActions
       signals={signals}
-      closeSidebar$={closeSidebar$}
       fullscreen={fullscreen}
       onToggleFullscreen={onToggleFullscreen}
+      onStop={stopBrowser}
     />
   );
   return (
@@ -140,8 +148,10 @@ export function BrowserSessionSidebar({
     >
       <PanelBody scrollable={false} className="flex flex-col">
         <BrowserSessionPanel
+          embedded
           signals={signals}
           actions={actions}
+          onStop={hasPanelToggle ? stopBrowser : undefined}
           overlay={refined ? overlay : undefined}
         />
       </PanelBody>

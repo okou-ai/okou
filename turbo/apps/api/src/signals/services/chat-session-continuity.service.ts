@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import type { PickedChatThread } from "./chat-run-preparation-facts";
+import type { ModelProviderFramework } from "@okouai/api-contracts/contracts/model-provider-types";
 
 export const BUILT_IN_SESSION_CONNECTION_ID = "built-in";
 
-export type SessionFramework = "claude-code" | "codex" | "pi" | "antigravity";
+export type SessionFramework = ModelProviderFramework | "pi" | "antigravity";
 
 export interface ChatThreadContinuation {
   readonly admission: {

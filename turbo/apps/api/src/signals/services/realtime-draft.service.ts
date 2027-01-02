@@ -1,8 +1,6 @@
 import { createHash, createHmac } from "node:crypto";
 import { command, computed } from "ccstate";
 import { and, eq } from "drizzle-orm";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   editDraft,
   emptyDraft,
@@ -23,18 +21,9 @@ import { env } from "../../lib/env";
 import { badRequestMessage, chatThreadNotFound } from "../../lib/error";
 import { db$, writeDb$, type ReadonlyDb } from "../external/db";
 import { publishChatDatabaseSignal$ } from "../external/realtime";
-import { createUserFeatureSwitchContext } from "./feature-switches.service";
 import { persistChatThreadDraft$ } from "./chat-thread-draft-write.service";
 import { repairUserMessageText } from "./chat-user-message.service";
 import { iosDraftReadSignature$ } from "./ios-composer-draft.service";
-
-const features$ = createUserFeatureSwitchContext(organizationAuthContext$);
-export const realtimeDrafts$ = computed(async (get) => {
-  return isFeatureEnabled(
-    FeatureSwitchKey.RealtimeDrafts,
-    await get(features$),
-  );
-});
 
 interface Target {
   userId: string;

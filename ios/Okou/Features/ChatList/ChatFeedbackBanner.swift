@@ -1,60 +1,17 @@
 import CCStateSwiftUI
-import ChatData
 import SwiftUI
 
-/// The chat's feedback above its bottom controls: the latest finished action, or a sync problem, in
-/// the design system's `ChatFeedbackSurface`.
+/// Only completed user actions occupy the floating feedback surface.
 struct ChatFeedbackBanner: View {
   let store: WorkspaceStore
-  /// The selected chat's owner, kept in the workspace session's Store.
-  @ResolvedValue private var selected: ConversationStore??
+  @ResolvedValue private var notices: ChatActionNotices?
 
   init(store: WorkspaceStore) {
     self.store = store
-    _selected = ResolvedValue(store.selectedConversationValue, equals: { $0 === $1 })
-  }
-
-  var body: some View {
-    StoreProvider(store.list.stateStore) {
-      // Passing the selected chat re-binds its sync status when the selection changes.
-      ChatFeedbackBannerContent(store: store, selected: selected ?? store.selectedConversation)
-        .id(ObjectIdentifier(store))
-    }
-  }
-}
-
-private struct ChatFeedbackBannerContent: View {
-  let store: WorkspaceStore
-  let selected: ConversationStore?
-  @ResolvedValue private var notices: ChatActionNotices?
-  @LoadableValue private var listRead: Loadable<Void>
-  /// The selected chat's synchronization and the chat list's status, kept in the workspace
-  /// session's Store.
-  @ResolvedValue private var selectedSync: ConversationPresentation.SyncStatus?
-  @ResolvedValue private var listStatus: ThreadListStore.Status?
-
-  init(store: WorkspaceStore, selected: ConversationStore?) {
-    self.store = store
-    self.selected = selected
     _notices = ResolvedValue(store.navigationActions.noticesValue)
-    _listRead = LoadableValue(task: store.list.listValue)
-    _selectedSync = ResolvedValue(selected?.syncStatus ?? ConversationPresentation.idleSync)
-    _listStatus = ResolvedValue(store.list.statusValue)
   }
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-  private var workspaceSynchronization: ChatSynchronizationState? {
-    store.synchronizationState(
-      selected: selected.map { selectedSync ?? $0.currentSyncStatus },
-      listSyncError: (listStatus ?? store.list.status).syncError)
-  }
-
-  private var synchronizationState: ChatSynchronizationState? {
-    if listRead.state == .loading { return .updating }
-    if listRead.error != nil { return .updateFailed }
-    return workspaceSynchronization
-  }
 
   var body: some View {
     let feedback = (notices ?? store.navigationActions.notices).visible(
@@ -64,15 +21,6 @@ private struct ChatFeedbackBannerContent: View {
         ChatThreadFeedbackView(store: store, feedback: feedback)
           .id(feedback.id)
           .transition(.opacity)
-          .zIndex(1)
-      } else {
-        ChatSyncStatusView(
-          state: synchronizationState
-        ) {
-          if listRead.error != nil || workspaceSynchronization?.isFailure == true {
-            await store.retrySynchronization()
-          }
-        }
       }
     }
     .padding(.horizontal, OkouSpace.lg)
@@ -155,6 +103,7 @@ private struct ChatFeedbackOverlay: ViewModifier {
               .filter { !$0.isEmpty }.map(\.minY).min() ?? barTop
             let hiddenTopSpace = max(0, visibleTop - barTop)
             ChatFeedbackBanner(store: store)
+              .id(ObjectIdentifier(store))
               .onGeometryChange(for: CGFloat.self) {
                 max(0, $0.size.height - hiddenTopSpace)
               } action: {

@@ -1,57 +1,67 @@
 //! Streaming transfers over an authenticated svc:fs upgrade.
 
 mod block;
-mod delta;
+pub mod delta;
 mod stream;
+#[cfg(not(target_os = "android"))]
 pub mod tree;
+pub mod wire;
 
 use std::{
     io,
-    path::Path,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use hyper::Version;
-use hyper::header::{HeaderName, HeaderValue};
+#[cfg(not(target_os = "android"))]
 use rustix::fs::Stat;
 use serde::{Deserialize, Serialize};
+#[cfg(not(target_os = "android"))]
+use std::path::Path;
 
+#[cfg(not(target_os = "android"))]
 use super::{
-    Conflict, Error, Native,
-    local::FileVersion,
+    Conflict, Native,
     native::{self, Destination, FileAttributes, LocalFile, Upload},
 };
+use super::{Error, local::FileVersion};
 use crate::node::{
     frame::{self, MAX_HEADER_BYTES},
-    http::{self, Request, Response, UpgradeSlot},
+    http::{self, Request, Response},
 };
 
-pub(super) const REUSE: HeaderName = HeaderName::from_static("okou-reuse");
-pub(super) const SHA256: HeaderValue = HeaderValue::from_static("sha256");
+/// The same destination metadata comes from a native stat or the Android provider.
+#[derive(Clone, Copy, Deserialize)]
+pub struct ExistingFile {
+    #[serde(flatten)]
+    pub version: FileVersion,
+    pub readable: bool,
+    pub writable: bool,
+    #[serde(rename = "singleLink")]
+    pub single_link: bool,
+}
 
-/// Reuse an existing local file as a whole-file or block delta basis only when
-/// both endpoints negotiated `Okou-Reuse: sha256`, the destination is writable
-/// and readable, and the adaptive cost gate passes. Sequential-only storage
-/// backends (such as Android SAF) omit `Okou-Reuse` and stream full files
-/// without scanning existing contents.
-pub(super) fn can_reuse_basis(source_size: u64, existing: Option<&Stat>) -> bool {
-    let Some(old) = existing else {
-        return false;
-    };
-    old.st_mode & 0o222 != 0
-        && old.st_mode & 0o444 != 0
-        && delta::eligible(source_size, old.st_size as u64)
+#[cfg(not(target_os = "android"))]
+impl From<&Stat> for ExistingFile {
+    fn from(meta: &Stat) -> Self {
+        Self {
+            version: FileVersion::from(meta),
+            readable: meta.st_mode & 0o444 != 0,
+            writable: meta.st_mode & 0o222 != 0,
+            single_link: meta.st_nlink == 1,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Offer {
-    stamp: Stamp,
-    mode: u32,
+pub struct Offer {
+    pub stamp: Stamp,
+    pub mode: u32,
 }
 
 impl Offer {
-    fn validate(&self) -> super::Result<()> {
+    pub fn validate(&self) -> super::Result<()> {
         if self.mode > 0o777 {
             return Err(Error::BadRequest("Invalid file permissions"));
         }
@@ -59,6 +69,7 @@ impl Offer {
         Ok(())
     }
 
+    #[cfg(not(target_os = "android"))]
     fn attributes(&self) -> super::Result<FileAttributes> {
         if self.mode > 0o777 {
             return Err(Error::BadRequest("Invalid file permissions"));
@@ -72,18 +83,29 @@ impl Offer {
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Stamp {
-    size: u64,
-    mtime: i64,
-    mtime_ns: u32,
+pub struct Stamp {
+    pub size: u64,
+    pub mtime: i64,
+    pub mtime_ns: u32,
 }
 
+#[cfg(not(target_os = "android"))]
 impl From<&Stat> for Stamp {
     fn from(meta: &Stat) -> Self {
         Self {
             size: meta.st_size as u64,
             mtime: meta.st_mtime,
             mtime_ns: meta.st_mtime_nsec as u32,
+        }
+    }
+}
+
+impl From<&super::local::FileVersion> for Stamp {
+    fn from(version: &super::local::FileVersion) -> Self {
+        Self {
+            size: version.size,
+            mtime: version.mtime,
+            mtime_ns: version.mtime_ns as u32,
         }
     }
 }
@@ -121,8 +143,8 @@ impl Stamp {
     }
 }
 
-/// Existing contents are optional and only need to support sequential reads
-/// unless block reuse is negotiated.
+/// Open an existing destination file for comparison; write-only files return `None`.
+#[cfg(not(target_os = "android"))]
 async fn open_basis(path: &Path, old: &Stat) -> super::Result<Option<tokio::fs::File>> {
     match tokio::fs::OpenOptions::new()
         .read(true)
@@ -140,7 +162,11 @@ async fn open_basis(path: &Path, old: &Stat) -> super::Result<Option<tokio::fs::
     }
 }
 
-pub(super) fn open_basis_sync(path: &Path, old: &Stat) -> super::Result<Option<std::fs::File>> {
+#[cfg(not(target_os = "android"))]
+fn open_basis_sync(
+    path: &Path,
+    old: impl Into<FileVersion>,
+) -> super::Result<Option<std::fs::File>> {
     use rustix::fs::{CWD, Mode, OFlags, openat};
     match openat(
         CWD,
@@ -160,11 +186,45 @@ pub(super) fn open_basis_sync(path: &Path, old: &Stat) -> super::Result<Option<s
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Plan {
+pub enum Plan {
     Copy,
     Compare,
     Reuse,
     Skip,
+}
+
+impl Plan {
+    pub fn for_file(source: Stamp, existing: Option<ExistingFile>) -> Self {
+        let Some(old) = existing else {
+            return Self::Copy;
+        };
+        match source.plan(Some(Stamp::from(&old.version))) {
+            // A write-only destination cannot use a digest. Avoid a full source scan.
+            Self::Compare if !old.readable => Self::Copy,
+            Self::Copy if old.readable && delta::eligible(source.size, old.version.size) => {
+                Self::Reuse
+            }
+            plan => plan,
+        }
+    }
+
+    /// Comparison is only requested for equal sizes. A mismatch rules out whole-file
+    /// reuse, but a readable basis can still supply blocks for a larger file.
+    pub fn after_comparison(size: u64, local: Option<[u8; 32]>, expected: [u8; 32]) -> Self {
+        match local {
+            Some(hash) if hash == expected => Self::Skip,
+            Some(_) if size >= delta::MIN_DELTA_BYTES && delta::eligible(size, size) => Self::Reuse,
+            _ => Self::Copy,
+        }
+    }
+
+    pub fn needs_digest(self, stamp: Stamp) -> super::Result<bool> {
+        match self {
+            Self::Copy | Self::Reuse => Ok(false),
+            plan if plan == stamp.on_match() => Ok(plan == Self::Compare),
+            _ => Err(Error::BadRequest("Invalid tree comparison")),
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -183,30 +243,49 @@ impl From<Error> for TransferError {
     }
 }
 
-pub(in crate::node) async fn handle(
+/// Validate the HTTP envelope and exact remote address before touching storage.
+pub async fn open(
     mut req: Request,
-    upgrade: UpgradeSlot,
-    host: Native<'_>,
-) -> Response {
-    if req.version() != Version::HTTP_11
-        || !http::has_upgrade(req.headers(), tree::PROTOCOL)
+) -> Result<(wire::Open, hyper::upgrade::OnUpgrade), Box<Response>> {
+    if req.method() != hyper::Method::POST
+        || req.uri().path() != wire::ROUTE
+        || req.version() != Version::HTTP_11
+        || !http::has_upgrade(req.headers(), wire::PROTOCOL)
         || req.uri().query().is_some()
         || super::validate_request(req.method(), req.uri(), req.headers()).is_err()
     {
-        return Error::BadRequest("Expected a transfer upgrade without query or conditions")
-            .response();
+        return Err(
+            Error::BadRequest("Expected a transfer upgrade without query or conditions")
+                .response()
+                .into(),
+        );
     }
-    let peer_reuse = req.headers().get(REUSE) == Some(&SHA256);
     let on_upgrade = hyper::upgrade::on(&mut req);
-    let bytes = match http::read_body_limited(req.into_body(), MAX_HEADER_BYTES).await {
-        Ok(bytes) => bytes,
-        Err(error) => return http::body_error_response(error),
+    let bytes = http::read_body_limited(req.into_body(), MAX_HEADER_BYTES)
+        .await
+        .map_err(http::body_error_response)?;
+    let mut request: wire::Open = serde_json::from_slice(&bytes)
+        .map_err(|_| Error::BadRequest("Invalid tree request").response())?;
+    request.path = super::target_address(request.path).map_err(Error::response)?;
+    Ok((request, on_upgrade))
+}
+
+#[cfg(not(target_os = "android"))]
+pub(in crate::node) async fn handle(
+    req: Request,
+    upgrade: http::UpgradeSlot,
+    host: Native<'_>,
+) -> Response {
+    let (request, on_upgrade) = match open(req).await {
+        Ok(opened) => opened,
+        Err(response) => return *response,
     };
-    tree::accept(host, &bytes, peer_reuse, upgrade, on_upgrade)
+    tree::accept(host, request, upgrade, on_upgrade)
         .await
         .unwrap_or_else(Error::response)
 }
 
+#[cfg(not(target_os = "android"))]
 fn verify_version(
     before: impl Into<FileVersion>,
     current: impl Into<FileVersion>,

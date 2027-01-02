@@ -759,7 +759,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
   }
 
   it(
-    "integrations-telegram-post-010 official Telegram DM models > routes official Telegram DM models",
+    "integrations-telegram-post-010 keeps the existing DM model when the member changes their default",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envActor = await setupLinkedTelegramRunActor();
@@ -777,6 +777,10 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       expect(envActor.sent).toHaveLength(1);
       expect(envActor.sent[0]?.replyToMessageId).toBe(3501);
 
+      await runsApi.updateUserModelPreference(
+        envActor.actor,
+        "claude-sonnet-5-5",
+      );
       await postOfficialTelegramWebhook(
         privateTelegramMessage({
           senderId: envActor.senderId,
@@ -789,6 +793,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
 
       expect(envActor.sent).toHaveLength(2);
       expect(envActor.sent[1]?.replyToMessageId).toBe(3502);
+      expect(secondExecution.modelUsageProvider).toBe("claude-fable-5-1");
       expect(secondExecution.continueSession).toBeTruthy();
       expect(threadIdFromExecution(secondExecution)).toBe(firstThreadId);
       const metadata = await chatApi.readThreadMetadata(

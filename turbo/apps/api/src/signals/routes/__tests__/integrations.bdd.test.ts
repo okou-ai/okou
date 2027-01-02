@@ -1131,20 +1131,19 @@ describe("INT-03: GitHub and AgentPhone integrations", () => {
     });
   });
 
-  it("integrations.bdd-066 (1/2) keeps AgentPhone start-link, connect, send, and unlink boundaries visible", async () => {
+  it("integrations.bdd-066 (1/2) keeps AgentPhone link-code, connect, send, and unlink boundaries visible", async () => {
     mockEnv("APP_URL", "https://app.okou.ai");
     integrations.clearAgentPhoneProvider();
     const user = bdd.user({ orgRole: "org:admin" });
     const otherUser = bdd.user({ orgRole: "org:admin" });
-    const thirdUser = bdd.user({ orgRole: "org:admin" });
     const phoneHandle = uniquePhoneHandle();
 
     await expect(
-      integrations.requestStartAgentPhoneLink(null, { phoneHandle }, [401]),
+      integrations.requestCreateAgentPhoneLinkCode(null, [401]),
     ).resolves.toMatchObject({ body: { error: { code: "UNAUTHORIZED" } } });
 
     await expect(
-      integrations.requestStartAgentPhoneLink(user, { phoneHandle }, [503]),
+      integrations.requestCreateAgentPhoneLinkCode(user, [503]),
     ).resolves.toMatchObject({
       body: {
         error: {
@@ -1155,6 +1154,7 @@ describe("INT-03: GitHub and AgentPhone integrations", () => {
     });
 
     integrations.configureAgentPhoneProvider();
+    integrations.configureAgentPhoneWebhook();
     let providerMode: "ok" | "503" = "ok";
     const verificationTexts: string[] = [];
     server.use(
@@ -1185,22 +1185,10 @@ describe("INT-03: GitHub and AgentPhone integrations", () => {
       ),
     );
 
-    const started = await integrations.requestStartAgentPhoneLink(
-      user,
-      { phoneHandle },
-      [200],
-    );
-    expect(started.body).toMatchObject({
-      phoneHandle,
-      verificationSent: true,
-    });
-    const rateLimited = await integrations.requestStartAgentPhoneLink(
-      user,
-      { phoneHandle },
-      [429],
-    );
-    expect(rateLimited.body).toMatchObject({
-      error: { code: "TOO_MANY_REQUESTS" },
+    await agentPhone.postAgentPhoneInboundMessage({
+      channel: "sms",
+      from: phoneHandle,
+      body: "/connect",
     });
 
     const verificationUrl = extractHttpsUrlFromText(verificationTexts[0] ?? "");
@@ -1275,27 +1263,12 @@ describe("INT-03: GitHub and AgentPhone integrations", () => {
     await expect(
       integrations.requestConnectAgentPhone(otherUser, realConnectBody, [409]),
     ).resolves.toMatchObject({ body: { error: { code: "CONFLICT" } } });
-    await expect(
-      integrations.requestStartAgentPhoneLink(user, { phoneHandle }, [409]),
-    ).resolves.toMatchObject({ body: { error: { code: "CONFLICT" } } });
 
     await integrations.requestUnlinkAgentPhone(user, [204]);
     await expect(
       integrations.getAgentPhoneLinkStatus(user),
     ).resolves.toMatchObject({ linked: false });
     await integrations.requestUnlinkAgentPhone(user, [404]);
-
-    const unavailable = await integrations.requestStartAgentPhoneLink(
-      thirdUser,
-      { phoneHandle: uniquePhoneHandle() },
-      [503],
-    );
-    expect(unavailable.body).toMatchObject({
-      error: { code: "PROVIDER_UNAVAILABLE" },
-    });
-    if ("error" in unavailable.body) {
-      expect(unavailable.body.error.message.toLowerCase()).toContain("minute");
-    }
   });
 
   it("integrations.bdd-066 (2/2) keeps AgentPhone webhook boundaries visible", async () => {

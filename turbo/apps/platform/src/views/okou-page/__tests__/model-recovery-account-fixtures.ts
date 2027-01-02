@@ -1,5 +1,7 @@
-import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
-import { personalModelProviderAccountsByIdContract } from "@okouai/api-contracts/contracts/personal-model-providers";
+import {
+  personalModelProviderAccountsByIdContract,
+  personalModelProvidersMainContract,
+} from "@okouai/api-contracts/contracts/personal-model-providers";
 import { setupPage } from "../../../__tests__/page-helper.ts";
 import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
 import { accountModels } from "./chat-account-model-fixture.ts";
@@ -105,10 +107,10 @@ export async function recoveryPage(
     },
   });
   context.mocks.api(
-    thirdPartySubscriptionsMainContract.list,
+    personalModelProvidersMainContract.list,
     async ({ respond }) => {
       await options.accountGate;
-      return respond(200, { subscriptions: [provider] });
+      return respond(200, { modelProviders: [provider] });
     },
   );
   context.mocks.api(

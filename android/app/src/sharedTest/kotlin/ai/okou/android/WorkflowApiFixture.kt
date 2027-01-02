@@ -73,7 +73,7 @@ internal class WorkflowApiFixture(
                     if (calendarConnected || calendarId != null)
                         add(connector("google-calendar", "Google Calendar"))
                 }
-                """{"builtinConnectors":[${connectors.joinToString()}],"customConnectors":[]}"""
+                """{"builtinConnectors":[${connectors.joinToString()}],"customConnectors":[],"builtinCatalog":[]}"""
                     .toJsonResponse()
             }
             "/api/workflows" -> {
@@ -278,7 +278,7 @@ internal class WorkflowApiFixture(
         owner: String = "user-a",
         official: String = "null",
     ) =
-        """{"id":"$id","name":"$name","displayName":"$title","description":"$purpose","visibility":"$visibility","ownerUserId":"$owner","createdAt":"$CHAT_DATE","canManage":$manage,"canPublish":$manage,"official":$official,"shadowedBy":null,"importSource":null}"""
+        """{"id":"$id","name":"$name","displayName":"$title","description":"$purpose","visibility":"$visibility","ownerUserId":"$owner","createdAt":"$CHAT_DATE","canManage":$manage,"canPublish":$manage,"official":$official,"shadowedBy":null}"""
 
     private fun detail(
         summary: String,

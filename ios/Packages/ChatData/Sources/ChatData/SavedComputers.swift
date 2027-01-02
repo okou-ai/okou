@@ -5,6 +5,7 @@ public struct SavedComputer: Codable, Identifiable, Equatable, Sendable {
   public let id: UUID
   public let displayName: String
   public let osVersion: String
+  public let hostKind: ChatRemoteDevice.Connection.Kind?
 }
 
 struct ComputerCheckpoint: Codable, Sendable {
@@ -26,7 +27,9 @@ struct ComputerCheckpoint: Codable, Sendable {
 
   var computers: [SavedComputer] {
     rows.values.sorted {
-      $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
+      let names = $0.displayName.localizedStandardCompare($1.displayName)
+      if names == .orderedSame { return $0.id.uuidString < $1.id.uuidString }
+      return names == .orderedAscending
     }
   }
 
@@ -115,11 +118,17 @@ extension ChatSync {
   public func refreshComputers(
     publish: @MainActor @Sendable ([SavedComputer]) throws -> Void
   ) async throws -> [ChatRemoteDevice]? {
+    let frontier = pendingDevicesFrontier
+    pendingDevicesFrontier = nil
     guard let member = client.member else { return nil }
     let saved = try await cache?.loadComputers()
     var checkpoint = saved?.belongs(to: member) == true ? saved : nil
     try Task.checkCancellation()
     try await publish(checkpoint?.computers ?? [])
+    if frontier?.action == .upToDate, let checkpoint, checkpoint.rows.isEmpty {
+      // The cursor covers only owned devices. The caller still needs live shares.
+      return nil
+    }
     while true {
       try Task.checkCancellation()
       var query = [URLQueryItem(name: "live", value: "1")]
@@ -131,12 +140,13 @@ extension ChatSync {
       try Task.checkCancellation()
       let next = try ComputerCheckpoint.applying(page, to: checkpoint, for: member)
       if !page.more {
+        guard let live = page.live else { throw APIClientError.invalidResponse }
         if page.reset || saved?.throughSeq != next.throughSeq {
           try await cache?.saveComputers(next)
           try Task.checkCancellation()
           try await publish(next.computers)
         }
-        return page.live?.devices(for: next.rows)
+        return live.devices(for: next.rows)
       }
       checkpoint = next
     }

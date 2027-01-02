@@ -27,7 +27,6 @@ import {
   Mail,
   MessageSquare,
   Monitor,
-  PanelRight,
   Paperclip,
   Route,
   X,
@@ -36,6 +35,7 @@ import {
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import {
   activatePanelTab$,
+  panelTabChatTitles$,
   panelTabName$,
   panelDetailTitle$,
   savedPanelTitles$,
@@ -51,7 +51,6 @@ import { AgentStatus } from "./agent-status.tsx";
 import type { PanelTab } from "../../signals/external/panel-tab-store.ts";
 
 export const panelTabIcons = {
-  start: PanelRight,
   skill: Route,
   chat: MessageSquare,
   sharedThread: MessageSquare,
@@ -72,8 +71,8 @@ export const panelTabIcons = {
 export function useClosePanelTab() {
   const close = useSet(closePanelTab$);
   const signal = useViewSignal();
-  return (tab: PanelTab, trigger: HTMLElement) => {
-    detach(close(tab, trigger, signal), Reason.DomCallback);
+  return (id: string, trigger: HTMLElement) => {
+    detach(close(id, trigger, signal), Reason.DomCallback);
   };
 }
 
@@ -249,7 +248,7 @@ function PanelTabList() {
                         { title: tab.title },
                       )}
                       onClick={(event) => {
-                        close(tab, event.currentTarget);
+                        close(tab.id, event.currentTarget);
                       }}
                     >
                       <X />
@@ -272,8 +271,9 @@ export function usePanelTabName() {
   const name = useGet(panelTabName$);
   const detail = useLastResolved(panelDetailTitle$);
   const saved = useLastResolved(savedPanelTitles$);
+  const chatTitles = useLastResolved(panelTabChatTitles$);
   return (tab: PanelTab) => {
-    return name(tab, detail, saved);
+    return name(tab, detail, saved, chatTitles);
   };
 }
 

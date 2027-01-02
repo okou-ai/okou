@@ -1,3 +1,4 @@
+import { grokUsageReportSchema } from "@okouai/api-contracts/contracts/grok-usage";
 import { whisper } from "@okouai/api-contracts/contracts/inner-voice";
 import type {
   WebhookSubscriptionUsageRequest,
@@ -42,6 +43,7 @@ import { logger } from "../../lib/log";
 import { now } from "../../lib/time";
 import type { FirewallAuth } from "../../types/auth";
 import { db$, writeDb$ } from "../external/db";
+import { safeJsonParse } from "../utils";
 import {
   parseAntigravityCloudCodeForbiddenReason,
   parseAntigravityLoadCodeAssistJson,
@@ -71,7 +73,7 @@ const MAX_FUTURE_CLOCK_SKEW_MS = 60_000;
 const MAX_CAS_ATTEMPTS = 3;
 
 type SupportedWebhookProviderType =
-  "claude-code-oauth-token" | "codex-oauth-token" | "antigravity";
+  "claude-code-oauth-token" | "codex-oauth-token" | "antigravity" | "grok";
 
 const ENDPOINT_PROVIDER_TYPES: Readonly<
   Record<
@@ -84,6 +86,7 @@ const ENDPOINT_PROVIDER_TYPES: Readonly<
   codex_reset_credits: "codex-oauth-token",
   antigravity_load_code_assist: "antigravity",
   antigravity_quota_summary: "antigravity",
+  grok_usage: "grok",
 };
 
 const bindingIdentity = Object.freeze({
@@ -315,6 +318,7 @@ function parseAuthRejectedWebhook(
   observedAtMs: number,
 ): ParsedUsageObservation | null {
   switch (body.endpoint) {
+    case "grok_usage":
     case "codex_reset_credits":
     case "claude_code_usage": {
       return null;
@@ -364,6 +368,12 @@ function parsePublishedWebhook(
   nowMs: number,
 ): ParsedUsageObservation | null {
   switch (endpoint) {
+    case "grok_usage": {
+      const grokUsage = grokUsageReportSchema.safeParse(
+        safeJsonParse(responseBody),
+      ).data;
+      return grokUsage ? { kind: "published", observedAtMs, grokUsage } : null;
+    }
     case "claude_code_usage": {
       const usage = parseClaudeCodeUsageResponseJson(responseBody, nowMs);
       if (!usage) {
@@ -779,6 +789,7 @@ export const publishSubscriptionUsageWebhook$ = command(
     const initial = await set(loadRunSubscription$, scope, signal);
     if (
       !initial ||
+      (scope.providerType === "grok" && !initial.binding.externalAccountId) ||
       (scope.providerType === "codex-oauth-token" &&
         !matchesCodexMemberDigest(initial.binding, initial.codexMemberDigest))
     ) {

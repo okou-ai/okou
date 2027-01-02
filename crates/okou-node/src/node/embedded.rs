@@ -26,9 +26,13 @@ use super::ticket::{SCOPE_FS, SCOPE_TCP, TicketKeys, now_unix};
 use super::v3_presence;
 use crate::directories::DirectoryBrowser;
 
-/// Serve one file request within the app's current selection. The future is
-/// dropped on revocation. Keep the work and its resources inside the future.
+/// Serve one file request within the app's current selection. Keep resources
+/// in the future so revocation or a peer cancelling its response releases them.
 pub trait Files: Send + Sync {
+    fn supports_feature(&self, feature: &str) -> bool {
+        feature != "tree"
+    }
+
     fn serve(
         &self,
         stream: IrohBiStream,
@@ -71,7 +75,13 @@ impl Handlers {
         match target {
             Target::Service(SCOPE_FS) if let Some(files) = &self.files => {
                 write_json(&mut stream, &Control::Opened).await?;
-                return files.serve(stream, access_deadline).await;
+                // A provider lookup can block without polling either half of the stream.
+                let stopped = stream.writer().stopped();
+                return tokio::select! {
+                    biased;
+                    _ = stopped => Ok(()),
+                    result = files.serve(stream, access_deadline) => result,
+                };
             }
             Target::Tcp { host, port }
                 if let Some(tcp) = &self.tcp

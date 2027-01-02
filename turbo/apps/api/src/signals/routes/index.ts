@@ -37,7 +37,6 @@ import { browserUserActionRoutes } from "./browser-user-actions";
 import { buildInfoRoutes } from "./build-info";
 import { builtInGenerationRoutes } from "./built-in-generation";
 import { chatEventsRoutes } from "./chat-events";
-import { projectChatRoutes } from "./project-chat";
 import { projectRoutes } from "./projects";
 import { chatThreadRoutes } from "./chat-threads";
 import {
@@ -113,6 +112,7 @@ import { notificationsRoutes } from "./notifications";
 import { emailUnsubscribeRoutes } from "./email-unsubscribe";
 import { featureSwitchesRoutes } from "./feature-switches";
 import { appBootstrapRoutes } from "./app-bootstrap";
+import { syncFrontierRoutes } from "./sync-frontier";
 import { featureGuidesRoutes } from "./feature-guides";
 import { feishuBrowserConnectRoutes } from "./feishu-browser-connect";
 import { feishuConnectRoutes } from "./feishu-connect";
@@ -206,7 +206,6 @@ import { runsRoutes } from "./runs";
 import { runsCancelRoutes } from "./runs-cancel";
 import { sharedThreadRoutes } from "./shared-threads";
 import { chatThreadPdfFilenameRoutes } from "./chat-thread-pdf-filename";
-import { skillImportRoutes } from "./skill-import";
 import { slackChannelsRoutes } from "./slack-channels";
 import { slackCommandsRoutes } from "./slack-commands";
 import { slackConnectRoutes } from "./slack-connect";
@@ -351,7 +350,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...billingUsagePackCreditsRoutes,
   ...bankingRoutes,
   ...projectRoutes,
-  ...projectChatRoutes,
   ...chatThreadRoutes,
   ...welcomeChatThreadRoutes,
   ...chatEventsRoutes,
@@ -447,7 +445,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...notificationsRoutes,
   ...workflowsRoutes,
   ...workflowAutomationsRoutes,
-  ...skillImportRoutes,
   ...integrationsGithubRoutes,
   ...slackConnectRoutes,
   ...slackOauthRoutes,
@@ -514,4 +511,5 @@ export const ROUTES: readonly RouteEntry[] = [
   ...runnersRoutes,
   ...runnerCancellationRoutes,
   ...runnerSessionBackupRoutes,
+  ...syncFrontierRoutes,
 ];

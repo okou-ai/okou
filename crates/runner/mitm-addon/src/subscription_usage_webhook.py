@@ -17,7 +17,6 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import json
-import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -29,6 +28,7 @@ import flow_metadata_keys as metadata_keys
 import platform_api
 import platform_http_transport
 import runtime_url_parsing
+import subscription_usage
 from bounded_body_capture import BoundedBodyCapture
 from logging_utils import log_proxy_entry
 
@@ -46,7 +46,6 @@ _HTTP_STATUS_UNAUTHORIZED = 401
 _HTTP_STATUS_FORBIDDEN = 403
 _HTTP_STATUS_TOO_MANY_REQUESTS = 429
 _MAX_RETRY_AFTER_LENGTH = 128
-_IDENTIFIER_RE = re.compile(r"[a-zA-Z0-9_.:/-]{1,192}")
 
 _forward_tasks: set[asyncio.Task[None]] = set()
 
@@ -55,8 +54,6 @@ _forward_tasks: set[asyncio.Task[None]] = set()
 class _TargetSpec:
     firewall_name: str
     provider_type: str
-    required_secrets: frozenset[str]
-    require_metadata_map_entries: bool
     method: str
     host: str
     path: str
@@ -71,8 +68,6 @@ _TARGETS_BY_FIREWALL: dict[str, tuple[_TargetSpec, ...]] = {
         _TargetSpec(
             firewall_name=CLAUDE_CODE_USAGE_FIREWALL_NAME,
             provider_type="claude-code-oauth-token",
-            required_secrets=frozenset({"CLAUDE_CODE_OAUTH_TOKEN"}),
-            require_metadata_map_entries=True,
             method="GET",
             host="api.anthropic.com",
             path="/api/oauth/usage",
@@ -86,8 +81,6 @@ _TARGETS_BY_FIREWALL: dict[str, tuple[_TargetSpec, ...]] = {
         _TargetSpec(
             firewall_name="model-provider:codex-oauth-token",
             provider_type="codex-oauth-token",
-            required_secrets=frozenset({"CHATGPT_ACCESS_TOKEN", "CHATGPT_ACCOUNT_ID"}),
-            require_metadata_map_entries=True,
             method="GET",
             host="chatgpt.com",
             path=path,
@@ -107,8 +100,6 @@ _TARGETS_BY_FIREWALL: dict[str, tuple[_TargetSpec, ...]] = {
         _TargetSpec(
             firewall_name="model-provider:antigravity",
             provider_type="antigravity",
-            required_secrets=frozenset({"ANTIGRAVITY_ACCESS_TOKEN"}),
-            require_metadata_map_entries=False,
             method="POST",
             host="daily-cloudcode-pa.googleapis.com",
             path="/v1internal:loadCodeAssist",
@@ -120,8 +111,6 @@ _TARGETS_BY_FIREWALL: dict[str, tuple[_TargetSpec, ...]] = {
         _TargetSpec(
             firewall_name="model-provider:antigravity",
             provider_type="antigravity",
-            required_secrets=frozenset({"ANTIGRAVITY_ACCESS_TOKEN"}),
-            require_metadata_map_entries=False,
             method="POST",
             host="daily-cloudcode-pa.googleapis.com",
             path="/v1internal:retrieveUserQuotaSummary",
@@ -137,66 +126,12 @@ _TARGETS_BY_FIREWALL: dict[str, tuple[_TargetSpec, ...]] = {
 @dataclass(slots=True)
 class _FlowState:
     target: _TargetSpec
-    run_id: str = ""
-    account_id: str = ""
-    firewall_token: str = field(default="", repr=False)
+    identity: subscription_usage.SubscriptionIdentity
+    firewall_token: str = field(repr=False)
     auth_injected: bool = False
     capture: BoundedBodyCapture = field(
         default_factory=lambda: BoundedBodyCapture(max_bytes=MAX_DECODED_BYTES)
     )
-
-
-def _valid_identifier(value: object) -> str | None:
-    return value if isinstance(value, str) and _IDENTIFIER_RE.fullmatch(value) else None
-
-
-def _extract_provider_binding(sandbox: dict, target: _TargetSpec) -> tuple[str, str, str] | None:
-    """Return ``(run_id, account_id, firewall_token)`` for personal subscription runs."""
-    run_id = _valid_identifier(sandbox.get("runId"))
-    if run_id is None:
-        return None
-    firewall_token = sandbox.get("firewallToken")
-    if not isinstance(firewall_token, str) or not firewall_token:
-        return None
-    identity = sandbox.get("subscriptionUsageIdentity")
-    if not isinstance(identity, dict) or identity.get("providerType") != target.provider_type:
-        return None
-    user_id = _valid_identifier(identity.get("userId"))
-    org_id = _valid_identifier(identity.get("orgId"))
-    account_id = _valid_identifier(identity.get("accountId"))
-    if user_id is None or org_id is None or account_id is None:
-        return None
-
-    metadata_map = sandbox.get("secretConnectorMetadataMap")
-    if target.require_metadata_map_entries:
-        if not isinstance(metadata_map, dict):
-            return None
-    elif metadata_map is not None and not isinstance(metadata_map, dict):
-        return None
-
-    provider_entries = (
-        {
-            alias: entry
-            for alias, entry in metadata_map.items()
-            if isinstance(alias, str)
-            and isinstance(entry, dict)
-            and entry.get("sourceType") == "model-provider"
-            and entry.get("metadataKey") == target.provider_type
-        }
-        if isinstance(metadata_map, dict)
-        else {}
-    )
-    if target.require_metadata_map_entries and not target.required_secrets.issubset(
-        provider_entries
-    ):
-        return None
-    if any(
-        entry.get("sourceId") != account_id or entry.get("sourceUserId") != user_id
-        for entry in provider_entries.values()
-    ):
-        return None
-
-    return run_id, account_id, firewall_token
 
 
 def _is_expected_request_host(raw_host: str, expected_host: str) -> bool:
@@ -274,17 +209,12 @@ def _is_blocked_or_errored(flow: http.HTTPFlow) -> bool:
 
 
 def _auth_invariants_hold(flow: http.HTTPFlow, state: _FlowState) -> bool:
-    flow_run_id = flow_metadata.run_id(flow.metadata)
-    if flow_run_id and flow_run_id != state.run_id:
-        return False
-    resolved = flow.metadata.get(metadata_keys.AUTH_RESOLVED_SECRETS)
     return (
         _matches_exact_target_request(flow, state.target)
         and flow.metadata.get(metadata_keys.FIREWALL_NAME) == state.target.firewall_name
         and not _is_blocked_or_errored(flow)
         and flow.metadata.get(metadata_keys.AUTH_URL_REWRITE) is not True
-        and isinstance(resolved, (list, tuple, set, frozenset))
-        and state.target.required_secrets.issubset(resolved)
+        and subscription_usage.credentials_injected(flow, state.identity)
     )
 
 
@@ -294,17 +224,15 @@ def prepare_flow(flow: http.HTTPFlow, firewall_name: str, sandbox_info: dict) ->
     target = _match_target(flow, firewall_name)
     if target is None:
         return
-    binding = _extract_provider_binding(sandbox_info, target)
-    if binding is None:
+    firewall_token = sandbox_info.get("firewallToken")
+    if not isinstance(firewall_token, str) or not firewall_token:
         return
-    run_id, account_id, firewall_token = binding
-    flow_run_id = flow_metadata.run_id(flow.metadata)
-    if flow_run_id and flow_run_id != run_id:
+    identity = subscription_usage.resolve_identity(flow, sandbox_info, target.provider_type)
+    if identity is None:
         return
     flow.metadata[_FLOW_STATE] = _FlowState(
         target=target,
-        run_id=run_id,
-        account_id=account_id,
+        identity=identity,
         firewall_token=firewall_token,
     )
 
@@ -443,7 +371,7 @@ def finalize_response(flow: http.HTTPFlow) -> None:
             return
 
         payload: dict[str, object] = {
-            "accountId": state.account_id,
+            "accountId": state.identity["subscription_account_id"],
             "endpoint": state.target.endpoint,
             "observedAtMs": time.time_ns() // 1_000_000,
             "httpStatus": status_code,

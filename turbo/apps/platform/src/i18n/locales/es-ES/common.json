@@ -72,16 +72,6 @@
     "closeOtherTabs": "Cerrar las demás pestañas",
     "homeTab": "Inicio",
     "mainTabs": "Pestañas principales",
-    "panelStart": {
-      "allArtifacts": "Todos los artefactos",
-      "gitChanges": "Cambios de Git",
-      "openChat": "Mantén pulsada la tecla {{modifier}} y haz clic en un chat de la barra lateral para abrirlo aquí.",
-      "sidebarDescription": "Haz clic en un dispositivo o artefacto para verlo aquí.",
-      "sidebarOpenChat": "Para los chats, mantén pulsada la tecla {{modifier}} al hacer clic.",
-      "sidebarTitle": "Abrir desde la barra lateral",
-      "title": "Abrir en el panel derecho"
-    },
-    "panelTabClosed": "Se cerró «{{title}}»",
     "panelTabs": "Pestañas del panel",
     "pwaNavigation": {
       "back": "Volver",
@@ -150,7 +140,7 @@
       },
       "recents": "Recientes",
       "recentsEmpty": "No hay chats recientes",
-      "resizeAgents": "Ajustar la altura del panel de agentes",
+      "resizeAgents": "Ajustar la altura de las sesiones de agentes",
       "resizeChatList": "Cambiar el tamaño de la lista de chats",
       "resizeRecents": "Ajustar la altura de los chats recientes",
       "searchWorkspace": "Buscar en el espacio de trabajo",
@@ -167,7 +157,7 @@
         "newProject": "Nuevo proyecto",
         "open": "Mostrar barra lateral",
         "openInNewTab": "Abrir en una pestaña nueva",
-        "searchAgents": "Buscar sesiones",
+        "searchAgents": "Buscar sesiones de agentes",
         "searchChats": "Buscar chats",
         "searchConnectors": "Buscar conectores",
         "skills": "Habilidades",
@@ -795,10 +785,10 @@
     "loading": "Cargando autenticación",
     "mcp": {
       "agents": {
-        "prompt": "Usa Okou para conectar mi Mac mini y ver en qué está trabajando el agente de programación de mi proyecto de tienda.",
-        "tab": "Agentes",
-        "target": "Agente remoto",
-        "title": "Consulta el progreso de un agente remoto"
+        "prompt": "Usa Okou para conectar mi Mac mini y ver en qué está trabajando la sesión de agente de mi proyecto de tienda.",
+        "tab": "Sesiones de agentes",
+        "target": "Sesión de agente",
+        "title": "Consulta una sesión de agente"
       },
       "apps": {
         "prompt": "Usa Okou para conectar Vercel y comprobar si mi último despliegue en producción se completó correctamente.",
@@ -813,6 +803,7 @@
         "target": "Mac mini",
         "title": "Controla tu otro ordenador"
       },
+      "copyError": "No se pudo copiar el prompt.",
       "examples": "Ejemplos de tareas",
       "files": {
         "prompt": "Usa Okou para conectar mi Mac mini y mostrar las tres capturas de pantalla más recientes del escritorio.",
@@ -1256,6 +1247,7 @@
       "starting": "Iniciando",
       "stopped": "Detenido"
     },
+    "stop": "Detener navegador",
     "title": "Navegador en la nube",
     "unavailable": {
       "title": "Navegador no disponible"
@@ -1805,7 +1797,7 @@
       "followupAcceptLabel": "Aceptar",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "Usar",
-      "mentionComputersHint": "Buscar chats, artefactos y ordenadores…",
+      "mentionComputersHint": "Buscar chats, artefactos, dispositivos y sesiones de agentes…",
       "message": "Mensaje",
       "modelForThisChat": "Modelo para este chat",
       "presentationFormat": {
@@ -3072,6 +3064,7 @@
         "website": "Sitio web",
         "workflow": "Flujo de trabajo"
       },
+      "categoryFilter": "Filtrar por categoría",
       "noMatches": "No hay plantillas que coincidan",
       "previewTemplate": "Plantilla de vista previa {{title}}",
       "removeTemplate": "Eliminar la plantilla {{title}}",
@@ -3436,6 +3429,8 @@
     "buy": "Aumentar límite · {{price}}/mes",
     "capacityDescription": "Los ordenadores de Okou pueden navegar por internet y ejecutar código en la nube. Solo las tareas en curso ocupan un ordenador. Al terminar la tarea, el ordenador queda libre automáticamente.",
     "connect": "Conectar dispositivo",
+    "connectAnother": "Añadir otro ordenador",
+    "connectDescription": "Instala Okou en tu ordenador e inicia sesión con esta cuenta.",
     "deviceDescription": "Conecta un dispositivo para usar sus aplicaciones y archivos en un chat.",
     "devices": "Dispositivos",
     "empty": "No hay chats activos. Inicia un chat para darle una tarea a Okou.",
@@ -3461,6 +3456,17 @@
     "rule": "Cada tarea usa un ordenador en la nube hasta que termina.",
     "scopeHint": "Solo se muestran los chats activos recientes. Otras tareas pueden seguir usando un ordenador.",
     "settings": "Ordenadores",
+    "setup": {
+      "install": "Instalar Okou",
+      "later": "Puedes cerrar esta ventana y encontrarlo más tarde en Dispositivos",
+      "online": "Tu dispositivo se conecta",
+      "signIn": "Abrir Okou e iniciar sesión",
+      "signInHint": "Usa esta cuenta y este espacio de trabajo, y concede los dos permisos de macOS",
+      "system": "Ordenador",
+      "terminal": "Iniciar sesión desde la terminal",
+      "terminalHint": "Sigue las indicaciones y mantén Okou en ejecución",
+      "waiting": "Esperando a tu dispositivo…"
+    },
     "sharedPrivacy": "Los ordenadores en la nube se comparten. Tus chats y archivos siguen siendo privados.",
     "unlimited": "{{active}} en uso · Sin límite",
     "waitHint": "Todos los ordenadores en la nube están ocupados. Las tareas nuevas empiezan automáticamente cuando se libera uno.",
@@ -4442,364 +4448,6 @@
       "title": "La sesión ha cambiado"
     }
   },
-  "ideation": {
-    "all": "Todos",
-    "catalog": {
-      "creative": {
-        "cases": {
-          "cloudinary-media-optimizer": {
-            "description": "Optimizar y transformar imágenes en masa",
-            "title": "Optimizador de medios de Cloudinary"
-          },
-          "fal-ai-image-generation": {
-            "description": "Genera imágenes de productos a partir de descripciones en Notion",
-            "title": "Generación de imágenes con Fal AI"
-          }
-        },
-        "title": "Creativo"
-      },
-      "engineering": {
-        "cases": {
-          "batch-create-issues": {
-            "description": "Pega una lista y {{assistantName}} creará las incidencias por ti",
-            "title": "Creación de incidencias por lotes"
-          },
-          "browserbase-web-testing": {
-            "description": "Pruebas automatizadas de navegador para tu aplicación web",
-            "title": "Pruebas web con Browserbase"
-          },
-          "cloudflare-traffic-security-report": {
-            "description": "Resumen semanal de Slack de eventos de tráfico y seguridad",
-            "title": "Informe de tráfico y seguridad de Cloudflare"
-          },
-          "codebase-investigation": {
-            "description": "Proporciona una URL y {{assistantName}} rastreará el error por todo el repositorio",
-            "title": "Investigación del código fuente"
-          },
-          "daily-standup-report": {
-            "description": "Las métricas matutinas se convierten en una presentación de diapositivas publicada en Slack",
-            "title": "Informe de la reunión diaria"
-          },
-          "deep-research-code-analysis": {
-            "description": "Explica cómo funciona un subsistema en tu base de código",
-            "title": "Análisis de código en profundidad"
-          },
-          "github-pr-summarizer": {
-            "description": "Resúmenes de pull requests fusionados en Notion con publicaciones opcionales de Slack",
-            "title": "Resumen de pull requests de GitHub"
-          },
-          "github-progress-weekly": {
-            "description": "Actividad semanal de repositorios resumida por característica",
-            "title": "Progreso semanal en GitHub"
-          },
-          "gitlab-to-github-migration-helper": {
-            "description": "Replica las incidencias y solicitudes de fusión de GitLab en GitHub",
-            "title": "Asistente de migración de GitLab a GitHub"
-          },
-          "jira-github-issue-sync": {
-            "description": "Mantiene sincronizados los tickets de Jira y las incidencias de GitHub",
-            "title": "Sincronización de incidencias entre Jira y GitHub"
-          },
-          "make-scenario-builder": {
-            "description": "Diseña escenarios de Make de varios pasos a partir de una descripción",
-            "title": "Creador de escenarios de Make"
-          },
-          "security-dependency-alert-digest": {
-            "description": "Alertas semanales de seguridad y dependencias de GitHub",
-            "title": "Resumen de alertas de seguridad y dependencias"
-          },
-          "sentry-issue-digest": {
-            "description": "Resumen matutino de incidencias agrupadas por gravedad",
-            "title": "Resumen de incidencias de Sentry"
-          },
-          "vercel-deploy-digest": {
-            "description": "Vincula cada despliegue con su commit y avisa en Slack cuando falla",
-            "title": "Resumen de despliegues de Vercel"
-          },
-          "zapier-okou-migration": {
-            "description": "Recrea tus flujos de trabajo de Zapier en {{brandName}}",
-            "title": "Migración de Zapier a {{brandName}}"
-          }
-        },
-        "title": "Ingeniería"
-      },
-      "everyone": {
-        "cases": {
-          "browser-screenshots": {
-            "description": "Abre una página en el navegador y devuelve una captura de pantalla",
-            "title": "Capturas de pantalla del navegador"
-          },
-          "calendar-optimizer": {
-            "description": "Ayuda con conflictos, sobrecarga y tiempo de concentración",
-            "title": "Optimizador de calendario"
-          },
-          "calendly-booking-sync": {
-            "description": "Añade las nuevas reservas al calendario y avisa en Slack",
-            "title": "Sincronización de reservas de Calendly"
-          },
-          "email-assistant": {
-            "description": "Resumen de la bandeja de entrada matutina con los siguientes pasos sugeridos",
-            "title": "Asistente de correo electrónico"
-          },
-          "granola-notes-to-notion": {
-            "description": "Notas de reuniones de Granola sincronizadas con una base de datos de Notion",
-            "title": "Notas de Granola en Notion"
-          },
-          "lark-slack-message-relay": {
-            "description": "Reenvía mensajes entre Lark y Slack en ambos sentidos",
-            "title": "Reenvío de mensajes entre Lark y Slack"
-          },
-          "line-message-relay": {
-            "description": "Reenvía mensajes de LINE a Slack y viceversa",
-            "title": "Reenvío de mensajes de LINE"
-          },
-          "meeting-notes-pipeline": {
-            "description": "Notas de Fireflies para Notion con seguimientos en Slack",
-            "title": "Flujo de notas de reuniones"
-          },
-          "morning-brief": {
-            "description": "Convierte el correo, el calendario y las notas en un breve plan diario",
-            "title": "Resumen matutino"
-          },
-          "perplexity-deep-research": {
-            "description": "Resúmenes de investigaciones impulsados por IA guardados en Notion",
-            "title": "Investigación en profundidad con Perplexity"
-          },
-          "personal-weekly-digest": {
-            "description": "Pull requests, correo y calendario reunidos en una actualización de Slack",
-            "title": "Resumen semanal personal"
-          },
-          "send-messages-on-your-behalf": {
-            "description": "Publica anuncios de equipo para Slack por ti",
-            "title": "Envío de mensajes en tu nombre"
-          },
-          "strava-team-fitness-digest": {
-            "description": "Resumen semanal de actividades del equipo publicado en Slack",
-            "title": "Resumen de actividad del equipo en Strava"
-          },
-          "tavily-web-research-pipeline": {
-            "description": "Busca en internet y recopila hallazgos en Notion",
-            "title": "Flujo de investigación web con Tavily"
-          },
-          "tl-dv-meeting-recap": {
-            "description": "Grabaciones de reuniones resumidas en Notion con elementos de acción",
-            "title": "Resumen de reuniones de tl;dv"
-          }
-        },
-        "title": "Todos"
-      },
-      "marketing": {
-        "cases": {
-          "apify-web-scraper-to-sheets": {
-            "description": "Apify extrae sitios web y organiza los datos en filas de Google Sheets",
-            "title": "Extracción web de Apify a Sheets"
-          },
-          "brevo-email-nurture-sequence": {
-            "description": "Secuencias de correo automatizadas a partir de eventos del CRM",
-            "title": "Secuencia de nutrición de leads con Brevo"
-          },
-          "competitive-intel-scraper": {
-            "description": "Firecrawl observa los sitios de la competencia y registra los cambios en Notion",
-            "title": "Extractor de inteligencia competitiva"
-          },
-          "competitor-research-to-notion": {
-            "description": "Investigación sobre X guardada como notas estructuradas en Notion",
-            "title": "Investigación de competidores en Notion"
-          },
-          "content-planner": {
-            "description": "Haz una lluvia de ideas sobre temas y haz un esquema de calendario editorial",
-            "title": "Planificador de contenidos"
-          },
-          "dev-to-auto-publisher": {
-            "description": "Publica entradas de Notion en Dev.to y las enlaza desde X",
-            "title": "Publicación automática en Dev.to"
-          },
-          "discord-community-insights": {
-            "description": "Guarda los comentarios de Discord en Notion y publica un resumen semanal en Slack",
-            "title": "Análisis de la comunidad de Discord"
-          },
-          "instagram-engagement-tracker": {
-            "description": "Registra la interacción en Sheets y publica resúmenes semanales en Slack",
-            "title": "Seguimiento de interacción en Instagram"
-          },
-          "loops-email-campaign": {
-            "description": "Redactar y enviar correos transaccionales mediante Loops",
-            "title": "Campaña de correo con Loops"
-          },
-          "marketing-content-planning": {
-            "description": "Planifica historias de lanzamiento a partir de Slack, entrevistas y competidores",
-            "title": "Planificación de contenidos de marketing"
-          },
-          "onboarding-email-use-cases": {
-            "description": "Encuentra ángulos de incorporación de Slack y entrevistas",
-            "title": "Casos de uso del correo de incorporación"
-          },
-          "serpapi-keyword-tracker": {
-            "description": "Sigue cada semana las posiciones por palabra clave y regístralas en Sheets",
-            "title": "Seguimiento de palabras clave con SerpAPI"
-          },
-          "similarweb-traffic-comparison": {
-            "description": "Comparativas de tráfico con la competencia guardadas en Notion",
-            "title": "Comparación de tráfico con SimilarWeb"
-          },
-          "social-media-content-calendar": {
-            "description": "Convierte un calendario de Sheets en publicaciones para cada red",
-            "title": "Calendario de contenidos en redes sociales"
-          },
-          "x-brand-monitor": {
-            "description": "Las menciones de marca en X se guardan en Notion con alertas de equipo",
-            "title": "Monitor de marca en X"
-          },
-          "youtube-to-x-thread-repurposer": {
-            "description": "Cuando se publique un nuevo vídeo de YouTube, crea un resumen en Notion y un hilo en X para promocionarlo",
-            "title": "Conversión de vídeos de YouTube en hilos de X"
-          }
-        },
-        "title": "Marketing"
-      },
-      "ops": {
-        "cases": {
-          "agentmail-inbox": {
-            "description": "Crea y gestiona bandejas de entrada con la API de AgentMail",
-            "title": "Bandeja de entrada de AgentMail"
-          },
-          "clickup-slack-standups": {
-            "description": "Tareas diarias de ClickUp publicadas como stand-up en Slack",
-            "title": "Reuniones diarias de ClickUp en Slack"
-          },
-          "google-docs-notion-migrator": {
-            "description": "Migra lotes de Google Docs a Notion y conserva el diseño",
-            "title": "Migrador de Google Docs a Notion"
-          },
-          "google-drive-file-organizer": {
-            "description": "Nuevos archivos ordenados automáticamente en carpetas",
-            "title": "Organizador de archivos de Google Drive"
-          },
-          "jotform-intake-to-notion": {
-            "description": "Las respuestas de los formularios llegan a Notion con notificaciones de Slack",
-            "title": "Respuestas de Jotform en Notion"
-          },
-          "monday-com-weekly-digest": {
-            "description": "Progreso semanal de los tableros de Monday.com publicado en Slack",
-            "title": "Resumen semanal de Monday.com"
-          },
-          "pdf-contract-processor": {
-            "description": "Campos de contratos en Notion con recordatorios antes de su vencimiento",
-            "title": "Procesador de contratos PDF"
-          },
-          "revenuecat-subscription-digest": {
-            "description": "Métricas de suscripción en Sheets con alertas de abandono en Slack",
-            "title": "Resumen de suscripciones de RevenueCat"
-          },
-          "todoist-notion-task-sync": {
-            "description": "Replica las tareas de Todoist en Notion para el equipo",
-            "title": "Sincronización de tareas de Todoist con Notion"
-          },
-          "wrike-project-reporter": {
-            "description": "Resúmenes semanales de progreso de Wrike en Slack",
-            "title": "Informe de proyectos de Wrike"
-          },
-          "xero-financial-summary": {
-            "description": "Beneficios semanales y flujo de caja de Xero en Slack",
-            "title": "Resumen financiero de Xero"
-          }
-        },
-        "title": "Operaciones"
-      },
-      "product": {
-        "cases": {
-          "asana-notion-project-sync": {
-            "description": "Replica los hitos y las tareas de Asana en Notion",
-            "title": "Sincronización de proyectos de Asana con Notion"
-          },
-          "feedback-router": {
-            "description": "Envía los comentarios de Slack al lugar correcto según tus reglas",
-            "title": "Enrutador de comentarios"
-          },
-          "linear-prd-implementer": {
-            "description": "Convierte las especificaciones de Notion en proyectos e incidencias de Linear",
-            "title": "Implementador de PRD en Linear"
-          },
-          "metabase-dashboard-digest": {
-            "description": "Las instantáneas del panel de control se publican automáticamente en Slack",
-            "title": "Resumen de paneles de Metabase"
-          },
-          "pricing-analysis": {
-            "description": "Analiza las estrategias de precios de la competencia y compáralas con productos similares",
-            "title": "Análisis de precios"
-          },
-          "product-copy-naming": {
-            "description": "Nombres más amigables para términos técnicos en el producto",
-            "title": "Redacción y nomenclatura del producto"
-          }
-        },
-        "title": "Producto"
-      },
-      "sales": {
-        "cases": {
-          "airtable-deal-tracker": {
-            "description": "Las ofertas se sincronizan con las hojas y Slack cuando se cierran",
-            "title": "Seguimiento de oportunidades en Airtable"
-          },
-          "bitrix24-lead-nurture": {
-            "description": "Los nuevos leads de Bitrix reciben tareas de seguimiento y avisos en Slack",
-            "title": "Nutrición de leads con Bitrix24"
-          },
-          "hubspot-sales-reporter": {
-            "description": "Resúmenes semanales de HubSpot guardados como informes estructurados",
-            "title": "Informe de ventas de HubSpot"
-          },
-          "lead-follow-up-pipeline": {
-            "description": "Los nuevos leads se convierten en tareas HubSpot con alertas de Slack",
-            "title": "Flujo de seguimiento de leads"
-          },
-          "salesforce-pipeline-digest": {
-            "description": "Actualizaciones semanales de oportunidades de Salesforce en Slack",
-            "title": "Resumen del pipeline de Salesforce"
-          },
-          "streak-pipeline-report": {
-            "description": "Estadísticas semanales del pipeline del CRM de Gmail publicadas en Slack",
-            "title": "Informe del pipeline de Streak"
-          },
-          "win-loss-reporter": {
-            "description": "Tendencias de ganancias y pérdidas del pipeline publicadas en Slack",
-            "title": "Informe de ganancias y pérdidas"
-          }
-        },
-        "title": "Ventas"
-      },
-      "support": {
-        "cases": {
-          "chatwoot-notion-support-log": {
-            "description": "Conversaciones con clientes registradas y categorizadas en Notion",
-            "title": "Registro de soporte de Chatwoot en Notion"
-          },
-          "customer-support-bot": {
-            "description": "Respuestas de la base de conocimientos y tareas para cubrir sus lagunas",
-            "title": "Bot de atención al cliente"
-          },
-          "intercom-conversation-triager": {
-            "description": "Convierte las conversaciones de Intercom en tareas priorizadas de Notion",
-            "title": "Clasificación de conversaciones de Intercom"
-          },
-          "support-ticket-router": {
-            "description": "Envía los tickets a Notion y avisa en Slack cuando son urgentes",
-            "title": "Enrutador de tickets de soporte"
-          }
-        },
-        "title": "Soporte"
-      }
-    },
-    "categoryFilter": "Filtrar por categoría",
-    "chat": "Chat",
-    "description": "Haz clic en cualquier tarjeta para iniciar una conversación. Podría convertirse en una tarea bajo demanda, un flujo de trabajo recurrente o un subagente.",
-    "search": {
-      "accessibilityLabel": "Buscar casos de uso",
-      "empty": "Ningún caso de uso coincide con tu búsqueda.",
-      "placeholder": "Buscar"
-    },
-    "title": "Ideas y casos de uso"
-  },
   "invitationRedirect": {
     "accountMismatch": {
       "title": "Invitación aceptada para otra cuenta"
@@ -4836,32 +4484,40 @@
     }
   },
   "localAgent": {
-    "agentMissing": "Instala este agente para continuar.",
     "alreadyInstalled": "¿Ya lo instalaste?",
+    "backToSessions": "Volver a Sesiones de agentes",
     "blocked": "Requiere atención",
-    "change": "Cambiar",
     "check": "Volver a comprobar",
     "choose": "Elige un agente para {{computer}}.",
+    "chooseAnotherName": "Elegir otro nombre",
+    "codingAgents": "Agentes de programación",
+    "computer": "Ordenador",
     "confirm": "¿Finalizar {{name}} en este equipo? Se interrumpirán las tareas en curso.",
-    "create": "Nueva sesión",
+    "create": "Nueva sesión de agente",
     "cwd": "Carpeta de trabajo",
     "done": "Listo",
-    "empty": "Inicia una sesión o reanuda una desde el menú Agente.",
-    "end": "Finalizar sesión",
+    "editSession": "Editar sesión",
+    "empty": "Inicia una sesión de agente o reanuda una finalizada.",
+    "end": "Finalizar sesión de agente",
     "error": "Error",
     "format": "Empieza con una letra minúscula. Usa a-z, números, - o _. Nombres como t1 están reservados.",
-    "history": "Sesiones finalizadas",
-    "historyHint": "Elige un ordenador para ver sus sesiones anteriores.",
+    "highlightAgentsDescription": "Inicia Codex, Claude Code o Antigravity desde un mismo lugar.",
+    "highlightAgentsTitle": "Cualquier agente de código",
+    "highlightControlDescription": "Inicia, supervisa y reanuda sesiones locales desde cualquier dispositivo.",
+    "highlightControlTitle": "Tu equipo, en cualquier lugar",
+    "highlightMcpDescription": "Usa conectores del espacio de trabajo y herramientas en la nube dentro de sesiones locales.",
+    "highlightMcpTitle": "Un MCP, más de 6.000 aplicaciones",
+    "history": "Sesiones de agentes finalizadas",
     "home": {
       "all": "Ver todo",
       "explore": "Explorar funciones",
       "failed": "Sin sincronizar",
       "hide": "Ocultar funciones",
       "less": "Contraer",
-      "noResults": "No hay sesiones coincidentes",
+      "noResults": "No hay sesiones de agentes coincidentes",
       "offline": "Sin conexión",
       "pending": "{{n}} pendientes",
-      "search": "Buscar sesiones, equipos, carpetas o herramientas",
+      "search": "Buscar sesiones de agentes, dispositivos, carpetas o herramientas",
       "syncing": "Sincronizando…",
       "title": "Sesiones de agentes",
       "unknown": "Desconocido",
@@ -4870,23 +4526,30 @@
     "idle": "Inactivo",
     "install": "Instala Codex, Claude Code o Antigravity en este equipo.",
     "installAgent": "Instalar {{agent}}",
-    "installAnother": "Instalar otro agente",
     "installButton": "Instalar",
     "installed": "Instalado",
     "installFailed": "Error de instalación",
     "installing": "Instalando…",
-    "launchFailed": "No se pudo abrir la sesión. Revisa el ordenador, el nombre de la sesión y la carpeta.",
+    "launchFailed": "No se pudo abrir la sesión de agente. Revisa el ordenador, el nombre de la sesión y la carpeta.",
     "name": "Nombre de la sesión",
-    "noHistory": "No hay sesiones anteriores en este ordenador.",
-    "notResumable": "No hay ninguna sesión guardada.",
-    "pickComputer": "Elige dónde ejecutar tu agente.",
+    "nameExists": "Ya existe una sesión llamada «{{name}}» en esta computadora.",
+    "nameExistsHint": "Elige otro nombre para iniciar una sesión nueva o reanúdala desde Sesiones de agentes.",
+    "noAgentsInstalled": "No hay agentes de programación instalados",
+    "noComputersDescription": "Conecta tu Mac o equipo Linux para iniciar Codex, Claude Code o Antigravity con tus archivos locales, más de 6.000 aplicaciones y ordenadores en la nube.",
+    "noComputersTitle": "Ejecuta agentes de código en tu ordenador",
+    "noOnlineComputers": "No hay ordenadores en línea.",
+    "notInstalled": "No instalado",
+    "openSession": "Abrir sesión de agente",
     "resume": "Reanudar {{name}}",
-    "resumeAction": "Reanudar",
-    "sessionHistory": "Historial de sesiones",
+    "session": "Sesión de agente",
+    "sessions": "Sesiones",
     "setup": "Configura un agente de programación",
+    "setupAction": "Configurar agente",
+    "setupBannerDescription": "Instalación en un clic para Codex, Claude Code o Antigravity, listo para tus repositorios locales y conectores de Okou.",
+    "setupBannerTitle": "Instala un agente de código para empezar",
     "start": "Iniciar sesión",
     "title": "Agente",
-    "unavailable": "No se pudo abrir la sesión. Revisa el menú Agente antes de volver a intentarlo.",
+    "unavailable": "No se pudo abrir esta sesión de agente. Revisa su estado en Sesiones de agentes antes de volver a intentarlo.",
     "working": "En curso"
   },
   "markdown": {
@@ -5041,6 +4704,7 @@
         "waitingLinux": "Esperando a que tu ordenador se conecte. Abre el enlace de inicio de sesión del Terminal.",
         "waitingMac": "Esperando a que tu Mac se conecte. Mantén la aplicación abierta."
       },
+      "copyError": "No se pudo copiar el prompt.",
       "copyPrompt": "Copiar mensaje",
       "copyUrl": "Copiar URL del servidor",
       "cursorLabel": "Copiar configuración",
@@ -5175,7 +4839,6 @@
         "experience": "Elige cómo empezar",
         "industry": "Elige tu área",
         "ready": "Tu primera tarea",
-        "skills": "Importa tus skills",
         "sources": "Conecta una herramienta de trabajo"
       },
       "experience": {
@@ -5252,21 +4915,16 @@
         "channelsCopy": "Sigue trabajando aquí o conecta una aplicación de chat ahora.",
         "channelsTitle": "Elige una app de chat",
         "connect": "Conectar",
-        "copyImportPrompt": "Copiar prompt de importación",
         "existingPlan": "Usar mi plan de {{provider}}",
         "experienceTitle": "Elige cómo empezar",
         "industryCopy": "Te sugeriremos una primera tarea a tu medida.",
         "industryTitle": "Elige tu área de trabajo",
-        "instructions": "Instrucciones",
         "newCopy": "Recibe ayuda con tu primera tarea.",
         "newTitle": "Empezar con Okou",
-        "pasteIntoProvider": "Pégalo en {{provider}} y envíalo.",
         "permissionsLabel": "Permisos y privacidad",
         "planCopy": "Ejecuta tareas con tu suscripción.",
         "promptTitle": "¿Qué quieres hacer?",
         "readyTitle": "Empieza tu primera tarea",
-        "skillsCopy": "¿Tienes skills en {{provider}}? Impórtalas desde tu ordenador o hazlo más adelante.",
-        "skillsTitle": "Importa tus skills",
         "sourcesCopy": "Conecta una herramienta o salta este paso y hazlo más adelante.",
         "startTask": "Iniciar tarea"
       },
@@ -5449,58 +5107,6 @@
         "tooLong": "Acorta tu prompt o desmarca el formato de salida para continuar. El límite incluye las instrucciones de salida.",
         "tooManyFiles": "Puedes adjuntar hasta {{max}} archivos. El texto pegado permanece en el prompt.",
         "uploadFailed": "No se pudo subir {{filename}}. El texto pegado se conserva como archivo adjunto. Vuelve a intentarlo o elimínalo antes de continuar."
-      },
-      "skills": {
-        "copied": "Copiado",
-        "copy": "Si tienes skills guardadas en {{provider}}, impórtalas para que Okou pueda seguir tu forma de trabajar. Puedes saltar este paso e importarlas más adelante.",
-        "copyError": "No se pudo copiar el prompt.",
-        "copyPrompt": "Copiar prompt",
-        "guide": {
-          "claudeCode": {
-            "openApp": "Abre la app de Claude y cambia a la pestaña {{control}}",
-            "openAppNote": "Code se ejecuta en tu ordenador, así que puede leer tus carpetas de skills.",
-            "stayLocal": "Mantén la sesión en {{control}}",
-            "stayLocalNote": "El chat y las sesiones en la nube no ven los archivos de tu ordenador."
-          },
-          "codex": {
-            "keepOpen": "Mantén Codex abierto hasta que veas tus skills aquí abajo",
-            "openApp": "Abre la app de Codex e inicia un {{control}}",
-            "openAppNote": "Usa la app en tu ordenador para que pueda leer tus carpetas de skills."
-          },
-          "controls": {
-            "codeTab": "Code",
-            "local": "Local",
-            "newChat": "New chat"
-          },
-          "copy": "Copia el prompt",
-          "label": "Dónde ejecutar el prompt",
-          "paste": "Pega el prompt y envíalo",
-          "scene": {
-            "claudeArtifacts": "Artifacts",
-            "claudeCustomize": "Customize",
-            "claudeNew": "New",
-            "claudeProjects": "Projects",
-            "codexNoProjects": "No projects",
-            "codexProjects": "Projects"
-          }
-        },
-        "hideFullPrompt": "Ocultar prompt completo",
-        "importedCopy": "Guardada en Okou como flujo de trabajo.",
-        "importedCount_one": "{{count}} importada · esperando más",
-        "importedCount_many": "{{count}} importadas · esperando más",
-        "importedCount_other": "{{count}} importadas · esperando más",
-        "importedLabel": "Skills importadas",
-        "importedTitle": "Tus skills ya están en Okou",
-        "loadingResults": "Cargando las skills importadas…",
-        "preparing": "Abriendo tu sesión de importación…",
-        "promptCopy": "El prompt lee las skills de tu ordenador y las importa en Okou.",
-        "promptLabel": "Prompt de importación de skills",
-        "promptTitle": "Ejecuta este prompt en {{provider}}",
-        "resultsError": "No se han podido cargar las skills importadas.",
-        "showFullPrompt": "Mostrar prompt completo",
-        "startError": "No se pudo abrir la sesión de importación.",
-        "title": "Importa tus skills en Okou",
-        "waiting": "Aquí verás las skills importadas."
       },
       "slack": {
         "add": "Añadir a Slack",
@@ -5850,6 +5456,7 @@
         }
       },
       "subscription": {
+        "checkAgain": "Volver a comprobar",
         "claudeCode": "Claude Code",
         "codex": "Codex",
         "connect": "Conectar {{provider}}",
@@ -6080,14 +5687,14 @@
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "No se pudieron cargar los dispositivos remotos.",
-    "localAgents": "Agentes locales",
+    "localAgents": "Sesiones de agentes",
     "mac": "Mac",
     "memory": "Memoria",
     "moreOptions": "Más opciones para {{name}}",
     "name": "Nombre del dispositivo",
     "new": "Nuevo",
     "newDesktop": "Nuevo escritorio",
-    "noAgents": "No hay agentes locales",
+    "noAgents": "No hay sesiones de agentes",
     "noConnections": "Sin conexiones",
     "noConnectionsHelp": "Añade una conexión para acceder a este dispositivo.",
     "noMatches": "No hay dispositivos que coincidan",
@@ -6231,6 +5838,7 @@
         "limitReached": "Límite alcanzado",
         "lowUsage": "Uso de suscripciones: queda menos del 20 %",
         "modelWeeklyLimit": "Límite semanal de {{model}}",
+        "monthlyLimit": "Límite mensual",
         "resetTimeUnavailable": "Hora de restablecimiento no disponible",
         "updated": "Actualizado el {{date}}",
         "usage": "Uso de {{provider}}",
@@ -6487,6 +6095,7 @@
         "disconnectTitle": "¿Desconectar {{account}}?",
         "estimatedUsage": "Estimación hasta que Codex informe del uso.",
         "globalReset": "Restablecimiento global",
+        "grokGroup": "Tu plan de Grok",
         "grokTitle": "Grok",
         "loadError": "No se pudieron cargar tus cuentas.",
         "loadingAccounts": "Cargando cuentas…",
@@ -6499,6 +6108,8 @@
           "fiveHourShort": "5h",
           "left": "{{percent}} restante",
           "modelWeekly": "Límite semanal de {{model}}",
+          "month": "Mes",
+          "monthShort": "M",
           "stale": "Hay que volver a conectar",
           "week": "Semana",
           "weekShort": "S"
@@ -7317,18 +6928,6 @@
         "backToWorkflows": "Volver a las skills"
       }
     },
-    "ideation": {
-      "catalog": {
-        "everyone": {
-          "cases": {
-            "tavily-web-research-pipeline": {
-              "title": "Flujo de investigación web con Tavily"
-            }
-          }
-        }
-      },
-      "description": "Haz clic en cualquier tarjeta para iniciar una conversación. Podría convertirse en una tarea bajo demanda, una skill recurrente o un subagente."
-    },
     "settings": {
       "export": {
         "description": "Descarga tus chats, memoria, instrucciones e instrucciones de skills accesibles en {{assistantName}}.",
@@ -7450,10 +7049,6 @@
           "label": "Ordenar skills"
         },
         "title": "Skills"
-      },
-      "skillImport": {
-        "description": "Ejecuta este prompt donde guardas tus skills. Las skills importadas son privadas por defecto.",
-        "viewWorkflows": "Ver skills"
       },
       "workspace": {
         "copyDescription": "Crea tu propia skill privada en este espacio de trabajo. Solo se copian tus automatizaciones.",
@@ -8027,7 +7622,6 @@
       },
       "filter": "Filtrar flujos de trabajo",
       "filters": "Filtros",
-      "importedSkillCopy": "Importada como skill privada.",
       "noResults": "No hay flujos de trabajo coincidentes",
       "noWorkflows": "Sin flujos de trabajo",
       "open": "Abrir {{title}}",
@@ -8049,18 +7643,6 @@
       "withAutomations": "Con automatizaciones",
       "withoutAutomations": "Sin automatizaciones",
       "workspaceShared": "Compartido en el espacio"
-    },
-    "skillImport": {
-      "action": "Importar skills",
-      "description": "Ejecuta este prompt en la aplicación donde guardas tus skills. Cada una se convierte en un flujo de trabajo privado.",
-      "emptyAction": "Importar desde Claude Code o Codex",
-      "providerLabel": "Importar desde",
-      "source": {
-        "claudeCode": "Importado de Claude Code",
-        "codex": "Importado de Codex"
-      },
-      "title": "Importa tus skills",
-      "viewWorkflows": "Ver flujos de trabajo"
     },
     "workspace": {
       "copyDescription": "Crea tu propio flujo privado en este espacio de trabajo. Solo se copian tus automatizaciones.",
@@ -8087,20 +7669,25 @@
     },
     "apps": {
       "description": "Usa las aplicaciones de {{displayName}} o tus canales favoritos",
-      "desktop": {
-        "description": "Ejecuta comandos y trabaja con archivos locales",
-        "macos": "macOS",
-        "title": "{{brandName}} para ordenador"
-      },
       "ios": {
         "beta": "TestFlight",
         "description": "Lleva tus conversaciones contigo",
-        "download": "Obtener para iOS",
         "instructions": "Instala TestFlight y únete a la beta",
+        "open": "Abrir TestFlight",
         "qrLabel": "Código QR de descarga de TestFlight",
         "qrTitle": "Obtener {{brandName}} para iOS",
         "scan": "Escanea con tu iPhone para unirte a TestFlight",
+        "showQr": "Mostrar código QR",
         "title": "{{brandName}} · iOS"
+      },
+      "linux": {
+        "description": "Instálalo desde la terminal, también en servidores",
+        "title": "{{brandName}} para Linux"
+      },
+      "mac": {
+        "copyLink": "Copiar enlace de descarga para Mac",
+        "requirement": "Apple Silicon, macOS 14 o posterior",
+        "title": "{{brandName}} para Mac"
       },
       "otherChannels": "Otros canales",
       "title": "Aplicaciones de {{brandName}}"

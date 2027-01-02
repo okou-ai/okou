@@ -4,9 +4,8 @@ import {
   chatInputModelSelectionSchema,
   type ChatInputModelSelection,
 } from "@okouai/api-contracts/contracts/chat-input-model";
-import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
+import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
 import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
-import { MODEL_FIRST_SELECTION_PROVIDER_ID } from "@okouai/api-contracts/validators/chat-threads";
 import {
   modelSettingsSchema,
   type ModelSettings,
@@ -17,32 +16,16 @@ import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account"
 import { badRequestMessage } from "../../lib/error";
 import { command } from "ccstate";
 import { db$ } from "../external/db";
-import { resolveChatReasoningEffort } from "./chat-reasoning-effort.service";
+import { resolveChatModelSettings } from "./chat-reasoning-effort.service";
 import {
-  autoSelectionPin,
-  resolveModelSelectionPin$,
+  loadModelRouting$,
+  resolveModelSelectionPin,
   isReplacedModelSelection,
   replacementSubscriptionRequired,
-  type ModelSelectionBootstrap,
+  type ModelRouting,
   type ModelFirstPin,
 } from "./model-selection.service";
-import {
-  loadModelCatalog$,
-  resolveCatalogRunModel,
-  type ModelCatalog,
-} from "./model-catalog.service";
-import { isCatalogCodexServiceTierSupported } from "./model-route-capabilities.service";
-import type { ExecutionOrgPlan } from "./execution-org-context.service";
-
-function isUnavailablePersonalCapture(
-  catalog: ModelCatalog,
-  selected: ModelFirstPin,
-): boolean {
-  return (
-    selected.modelProviderCredentialScope === "member" &&
-    resolveCatalogRunModel(catalog, selected.selectedModel) === null
-  );
-}
+import type { ModelCatalog } from "./model-catalog.service";
 
 /** Any account of the subscription type, including a disconnected one. */
 const hasPersonalSubscriptionAccount$ = command(
@@ -81,13 +64,18 @@ const capturedPin$ = command(
     args: {
       readonly orgId: string;
       readonly userId: string;
-      readonly catalog: ModelCatalog;
+      readonly routing: ModelRouting;
       readonly selectedModel: string;
-      readonly selected: ModelFirstPin | ReturnType<typeof badRequestMessage>;
     },
     signal: AbortSignal,
   ): Promise<ModelFirstPin | ReturnType<typeof badRequestMessage>> => {
-    const { catalog, selectedModel, selected } = args;
+    const { routing, selectedModel } = args;
+    const { catalog } = routing;
+    const selected = resolveModelSelectionPin(
+      routing,
+      selectedModel,
+      "capture",
+    );
     if ("status" in selected) {
       return isReplacedModelSelection(catalog, selectedModel)
         ? badRequestMessage(
@@ -117,7 +105,7 @@ const capturedPin$ = command(
       return subscriptionRequired.response;
     }
     // A retained personal catalog row identifies ownership, not runtime permission.
-    return isUnavailablePersonalCapture(catalog, selected)
+    return selected.kind === "unavailable" && selected.reason === "disabled"
       ? badRequestMessage(
           "The selected personal subscription model is unavailable",
         )
@@ -135,99 +123,43 @@ export const resolveChatInputModelSelection$ = command(
     args: {
       readonly orgId: string;
       readonly userId: string;
-      readonly selectedModel: string | null;
+      readonly selectedModel:
+        string | null | Exclude<ModelFirstPin, { kind: "unavailable" }>;
       readonly codexServiceTier: CodexServiceTier | null;
       readonly modelSettings: ModelSettings;
       readonly reasoningEffort?: ReasoningEffort;
-      /** The organization's plan, when the caller already read it in this request. */
-      readonly orgPlanCapabilities?: ExecutionOrgPlan | null;
-      /** The request's catalog snapshot, when the caller already loaded it. */
-      readonly catalog?: ModelCatalog;
-      readonly modelBootstrap?: ModelSelectionBootstrap;
+      readonly routing: ModelRouting;
+      readonly storedTier: boolean;
     },
     signal: AbortSignal,
   ) => {
-    const catalog = args.catalog ?? (await set(loadModelCatalog$, signal));
-    signal.throwIfAborted();
-    let selectedModel = args.selectedModel;
-    let modelProviderType: string | null = null;
-    const codexServiceTier = args.codexServiceTier;
-    const selected = selectedModel
-      ? await set(
-          resolveModelSelectionPin$,
-          {
-            purpose: "capture",
-            orgId: args.orgId,
-            userId: args.userId,
-            modelSelection: {
-              modelProviderId: MODEL_FIRST_SELECTION_PROVIDER_ID,
-              selectedModel,
-            },
-            orgPlanCapabilities: args.orgPlanCapabilities,
-            catalog,
-            modelBootstrap: args.modelBootstrap,
-          },
-          signal,
-        )
-      : null;
+    const { catalog } = args.routing;
+    const requested = args.selectedModel ?? AUTO_SELECTED_MODEL;
     const pin =
-      selected && selectedModel
-        ? await set(
-            capturedPin$,
-            { ...args, catalog, selectedModel, selected },
-            signal,
-          )
-        : null;
-    if (pin && "status" in pin) {
+      typeof requested === "string"
+        ? await set(capturedPin$, { ...args, selectedModel: requested }, signal)
+        : requested;
+    signal.throwIfAborted();
+    if ("status" in pin) {
       return pin;
     }
-    if (pin) {
-      // New writes store the final resolved model.
-      selectedModel = pin.selectedModel;
-      modelProviderType = pin.modelProviderType;
-    } else {
-      const auto = autoSelectionPin();
-      selectedModel = auto.selectedModel;
-      modelProviderType = auto.modelProviderType;
-    }
-    if (!selectedModel) {
-      return badRequestMessage("No valid model route is configured");
-    }
-    // The replacement of a stored selection keeps the caller's explicit effort
-    // when its route accepts it.
-    const selectedIsReplacement =
-      pin !== null &&
-      selectedModel !== args.selectedModel &&
-      !isAutoSelectedModel(selectedModel);
-    const effort = resolveChatReasoningEffort({
+    const settings = resolveChatModelSettings({
       catalog,
-      selectedModel,
-      modelProviderType,
+      pin,
       modelSettings: args.modelSettings,
-      requested:
-        selectedModel === args.selectedModel || selectedIsReplacement
-          ? args.reasoningEffort
-          : undefined,
+      requested: args.reasoningEffort,
+      codexServiceTier: args.codexServiceTier,
+      storedTier: args.storedTier,
     });
-    if ("status" in effort) {
-      return effort;
+    if ("status" in settings) {
+      return settings;
     }
-    const tierSupported =
-      codexServiceTier !== null &&
-      isCatalogCodexServiceTierSupported(
-        catalog,
-        selectedModel,
-        codexServiceTier,
-        modelProviderType,
-      );
-    if (codexServiceTier === "ultrafast" && !tierSupported) {
-      return badRequestMessage("Ultrafast is unavailable for this model route");
-    }
-    return chatInputModelSelectionSchema.parse({
-      selectedModel,
-      codexServiceTier: tierSupported ? codexServiceTier : null,
-      reasoningEffort: effort.reasoningEffort ?? null,
+    const modelSelection = chatInputModelSelectionSchema.parse({
+      selectedModel: settings.selectedModel,
+      codexServiceTier: settings.codexServiceTier,
+      reasoningEffort: settings.reasoningEffort ?? null,
     });
+    return { modelSelection, settings };
   },
 );
 
@@ -323,37 +255,41 @@ export const resolveEnqueuedChatInputModel$ = command(
     signal: AbortSignal,
   ): Promise<EnqueuedChatInputModel> => {
     const db = get(db$);
-    const [[thread], catalog] = await Promise.all([
-      db
-        .select({
-          userId: chatThreads.userId,
-          selectedModel: chatThreads.selectedModel,
-          codexServiceTier: chatThreads.codexServiceTier,
-          modelSettings: chatThreads.modelSettings,
-        })
-        .from(chatThreads)
-        .where(eq(chatThreads.id, args.threadId))
-        .limit(1),
-      set(loadModelCatalog$, signal),
-    ]);
+    const [thread] = await db
+      .select({
+        userId: chatThreads.userId,
+        selectedModel: chatThreads.selectedModel,
+        codexServiceTier: chatThreads.codexServiceTier,
+        modelSettings: chatThreads.modelSettings,
+      })
+      .from(chatThreads)
+      .where(eq(chatThreads.id, args.threadId))
+      .limit(1);
     signal.throwIfAborted();
     if (!thread) {
       throw new Error("Chat thread not found while enqueuing input");
     }
-    const selection = await set(
+    const routing = await set(
+      loadModelRouting$,
+      { ...args, model: thread.selectedModel },
+      signal,
+    );
+    const result = await set(
       resolveChatInputModelSelection$,
       {
         ...args,
         selectedModel: thread.selectedModel,
         codexServiceTier: thread.codexServiceTier,
         modelSettings: modelSettingsSchema.parse(thread.modelSettings),
-        catalog,
+        routing,
+        storedTier: true,
       },
       signal,
     );
-    if (!("status" in selection)) {
+    if (!("status" in result)) {
+      const { modelSelection: selection } = result;
       const successor = capturedModelReplacement(
-        catalog,
+        routing.catalog,
         thread.selectedModel,
         selection,
       );
@@ -374,7 +310,7 @@ export const resolveEnqueuedChatInputModel$ = command(
       };
     }
     if (!thread.selectedModel) {
-      throw new Error(selection.body.error.message);
+      throw new Error(result.body.error.message);
     }
     return {
       modelSelection: chatInputModelSelectionSchema.parse({

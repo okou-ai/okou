@@ -38,7 +38,6 @@ import {
   scheduledAutomationChatPrompt,
 } from "../../signals/chat-page/workflow-prompt-action.ts";
 import { rootSignal$ } from "../../signals/root-signal.ts";
-import { chatThreadMetaMap$ } from "../../signals/chat-page/chat-thread-event-sourcing.ts";
 import {
   runThreadActionFromSlash$,
   type SlashThreadAction,
@@ -376,12 +375,11 @@ function useThreadActions(composer: ComposerSignals): SlashAction[] {
       );
     };
   };
-  const meta = useGet(chatThreadMetaMap$);
+  const pinned = useGet(composer.threadPinned$);
   const threadId = composer.threadId;
   if (threadId === undefined) {
     return [];
   }
-  const pinned = Boolean(meta.get(threadId)?.pinnedAt);
   const actions: SlashAction[] = [
     {
       id: "new-chat",

@@ -2,8 +2,8 @@ import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/mode
 import {
   personalModelProviderAccountsByIdContract,
   personalModelProvidersByTypeContract,
+  personalModelProvidersMainContract,
 } from "@okouai/api-contracts/contracts/personal-model-providers";
-import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { http, HttpResponse } from "msw";
 import { mockApi } from "../msw-contract.ts";
 
@@ -31,9 +31,9 @@ export const apiPersonalModelProvidersHandlers = [
   http.get("https://codex-reset.com/api/forecast", () => {
     return HttpResponse.json({ last_reset_at: null });
   }),
-  // GET /api/me/3rd-party-subscriptions - List the user's subscriptions
-  mockApi(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
-    return respond(200, { subscriptions: mockPersonalModelProviders });
+  // GET /api/me/model-providers - List the user's subscriptions
+  mockApi(personalModelProvidersMainContract.list, ({ respond }) => {
+    return respond(200, { modelProviders: mockPersonalModelProviders });
   }),
 
   // POST /api/me/model-providers/:type/subscription-reset - Reset Codex usage
@@ -69,16 +69,17 @@ export const apiPersonalModelProvidersHandlers = [
   ),
 
   mockApi(
-    personalModelProviderAccountsByIdContract.activate,
+    personalModelProviderAccountsByIdContract.select,
     ({ params, respond }) => {
       const selected = mockPersonalModelProviders.find((provider) => {
         return provider.id === params.id;
       });
       if (!selected) {
-        return respond(404, {
+        return respond(409, {
           error: {
-            message: "Model provider account not found",
-            code: "NOT_FOUND",
+            message:
+              "The subscription account changed concurrently. Refresh and try again.",
+            code: "CONFLICT",
           },
         });
       }
@@ -89,7 +90,7 @@ export const apiPersonalModelProvidersHandlers = [
             : provider;
         },
       );
-      return respond(200, { ...selected, isActive: true });
+      return respond(204);
     },
   ),
 

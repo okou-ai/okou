@@ -1,4 +1,3 @@
-import type { PersonalSubscriptionProviderType } from "@okouai/api-contracts/contracts/model-providers";
 import {
   Button,
   type ButtonProps,
@@ -23,10 +22,11 @@ import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { ChevronRight, Cpu } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
-  connectSubscriptionLinkingProvider$,
-  linkableSubscriptions$,
-  subscriptionLinkingUnlinked$,
+  addPersonalAccount$,
+  personalAccountAction$,
+  subscriptionLinkingAccounts$,
   trackSubscriptionLinkingOpened$,
+  type SubscriptionLinkingProvider,
   type SubscriptionLinkingSource,
 } from "../../signals/okou-page/subscription-linking.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -36,35 +36,36 @@ import { PersonalClaudeCodeDeviceAuthDialog } from "./components/settings/claude
 import { GrokDeviceAuthDialog } from "./components/settings/grok-device-auth-dialog.tsx";
 import { PersonalCodexDeviceAuthDialog } from "./components/settings/codex-device-auth-dialog.tsx";
 import { ProviderIcon } from "./components/settings/provider-icons.tsx";
+import { personalProviderTitle } from "./components/settings/provider-ui-config.ts";
 import { AccountCodexResetDialog } from "./sidebar-subscriptions.tsx";
-
-/** True once the member is known to have no personal subscription. */
-export function useSubscriptionLinkingAvailable(): boolean {
-  return useLastResolved(subscriptionLinkingUnlinked$) === true;
-}
 
 export function useConnectProvider(source: SubscriptionLinkingSource) {
   const { t } = useTranslation();
-  const connect = useSet(connectSubscriptionLinkingProvider$);
+  const connect = useSet(addPersonalAccount$);
   const pageSignal = useGet(pageSignal$);
+  const snapshot = useLastResolved(subscriptionLinkingAccounts$);
+  const action = useGet(personalAccountAction$);
+  if (!snapshot) {
+    return null;
+  }
+  const { groups, marks, unlinked } = snapshot;
   return {
-    providers: useLastResolved(linkableSubscriptions$) ?? [],
-    title: (type: PersonalSubscriptionProviderType) => {
-      if (type === "antigravity") {
+    groups,
+    unlinked,
+    marks,
+    providers: marks.filter((type) => {
+      return action(groups[type]) !== "busy";
+    }),
+    disabled: (type: SubscriptionLinkingProvider) => {
+      return action(groups[type]) !== "ready";
+    },
+    title: personalProviderTitle,
+    detail: (type: SubscriptionLinkingProvider) => {
+      if (type === "grok") {
         return t(($) => {
-          return $.settings.models.antigravity.title;
+          return $.settings.models.deviceAuth.deviceCode.label;
         });
       }
-      return type === "codex-oauth-token"
-        ? t(($) => {
-            return $.settings.models.personal.codexTitle;
-          })
-        : t(($) => {
-            return $.settings.models.personal.claudeTitle;
-          });
-    },
-    /** The plans that include the subscription, so members know before signing in. */
-    plans: (type: PersonalSubscriptionProviderType) => {
       if (type === "antigravity") {
         return t(($) => {
           return $.settings.models.personal.antigravityPlans;
@@ -78,13 +79,13 @@ export function useConnectProvider(source: SubscriptionLinkingSource) {
             return $.settings.models.personal.claudePlans;
           });
     },
-    connect: (type: PersonalSubscriptionProviderType) => {
-      detach(connect(source, type, pageSignal), Reason.DomCallback);
+    connect: (type: SubscriptionLinkingProvider) => {
+      detach(connect(groups[type], source, pageSignal), Reason.DomCallback);
     },
   };
 }
 
-/** A provider row's name over the plans that include it. */
+/** A provider's name and its plan or sign-in details. */
 export function SubscriptionPlanRowText({
   title,
   detail,
@@ -112,7 +113,7 @@ export function SubscriptionPlanRowText({
 function SubscriptionProviderMarks({
   providers,
 }: {
-  readonly providers: readonly PersonalSubscriptionProviderType[];
+  readonly providers: readonly SubscriptionLinkingProvider[];
 }) {
   return (
     <span
@@ -127,21 +128,19 @@ function SubscriptionProviderMarks({
 }
 
 /**
- * Members without a personal subscription have only Auto, so the composer
- * shows no model picker. Its slot opens the same list the picker will show:
- * Auto on Okou credits, then the subscriptions that run on the member's own
- * plan. Once one is linked, the same slot becomes the model picker.
+ * The first-link menu occupies the model slot while the member has only Auto
+ * and no linked account. A linked account may not yet have runnable models.
  */
 export function SubscriptionLinkingComposerMenu({
   shape,
+  linking,
 }: {
   readonly shape: ButtonProps["shape"];
+  readonly linking: NonNullable<ReturnType<typeof useConnectProvider>>;
 }) {
   const { t } = useTranslation();
   const trackOpened = useSet(trackSubscriptionLinkingOpened$);
-  const { providers, title, plans, connect } = useConnectProvider(
-    "composer_model_slot",
-  );
+  const { marks, providers, title, detail, connect, disabled } = linking;
   const label = t(($) => {
     return $.settings.models.personal.autoTitle;
   });
@@ -174,7 +173,7 @@ export function SubscriptionLinkingComposerMenu({
               />
             }
           >
-            <SubscriptionProviderMarks providers={providers} />
+            <SubscriptionProviderMarks providers={marks} />
           </DropdownMenuTrigger>
           <TooltipContent side="top" className="text-xs">
             {label}
@@ -225,6 +224,7 @@ export function SubscriptionLinkingComposerMenu({
               <DropdownMenuItem
                 key={type}
                 label={title(type)}
+                disabled={disabled(type)}
                 aria-label={title(type)}
                 aria-describedby={detailId}
                 className="pr-2"
@@ -235,7 +235,7 @@ export function SubscriptionLinkingComposerMenu({
                 <ProviderIcon type={type} size={16} />
                 <SubscriptionPlanRowText
                   title={title(type)}
-                  detail={plans(type)}
+                  detail={detail(type)}
                   detailId={detailId}
                 />
                 <span className="shrink-0 text-xs text-muted-foreground">
@@ -254,11 +254,11 @@ export function SubscriptionLinkingComposerMenu({
 
 /** One row per subscription; each opens that provider's sign-in. */
 export function SubscriptionLinkingProviderItems({
-  source,
+  linking,
 }: {
-  source: "account_menu" | "me_page";
+  readonly linking: NonNullable<ReturnType<typeof useConnectProvider>>;
 }) {
-  const { providers, title, connect } = useConnectProvider(source);
+  const { providers, title, connect, disabled } = linking;
   return (
     <>
       {providers.map((type) => {
@@ -266,6 +266,7 @@ export function SubscriptionLinkingProviderItems({
           <DropdownMenuItem
             key={type}
             className="gap-3 px-3"
+            disabled={disabled(type)}
             onClick={() => {
               connect(type);
             }}
@@ -280,15 +281,13 @@ export function SubscriptionLinkingProviderItems({
 }
 
 /**
- * Sits with the credits, the other way runs are paid for, under the same name
- * as the composer slot and Settings > Models. Linked members already see their
- * usage there and manage accounts in Settings, so the row leaves once a
- * subscription is connected.
+ * The account menu and composer share the shortcut to link a first account.
+ * Once linked, members manage their accounts in Settings.
  */
 export function SubscriptionLinkingMenuItem() {
   const { t } = useTranslation();
-  const available = useSubscriptionLinkingAvailable();
-  if (!available) {
+  const linking = useConnectProvider("account_menu");
+  if (!linking?.unlinked) {
     return null;
   }
   return (
@@ -303,7 +302,7 @@ export function SubscriptionLinkingMenuItem() {
         <ChevronRight size={14} aria-hidden="true" />
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent className="w-[220px]">
-        <SubscriptionLinkingProviderItems source="account_menu" />
+        <SubscriptionLinkingProviderItems linking={linking} />
       </DropdownMenuSubContent>
     </DropdownMenuSub>
   );
@@ -312,10 +311,10 @@ export function SubscriptionLinkingMenuItem() {
 /** Me and the account menu offer the same subscriptions. */
 export function useSubscriptionLinkingEntry() {
   const { t } = useTranslation();
-  const available = useSubscriptionLinkingAvailable();
+  const linking = useConnectProvider("me_page");
   const trackOpened = useSet(trackSubscriptionLinkingOpened$);
   return {
-    available,
+    linking,
     label: t(($) => {
       return $.settings.models.personal.autoTitle;
     }),

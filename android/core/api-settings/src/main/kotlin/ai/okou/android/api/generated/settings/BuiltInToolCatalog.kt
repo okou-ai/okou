@@ -28,6 +28,7 @@ fun currentImageToolModel(id: String?): String? =
         "gpt-image-2" -> "openai/gpt-image-2.6-sunburst"
         "gpt-image-2.5-flare" -> "openai/gpt-image-2.6-sunburst"
         "gpt-image-2.5-sunburst" -> "openai/gpt-image-2.6-sunburst"
+        "alibaba/qwen-image-3/text-to-image" -> "alibaba/qwen-image-3.5"
         "fal-ai/nano-banana-2" -> "google/gemini-nano-banana-3"
         "google/nano-banana-2-lite" -> "google/gemini-nano-banana-3"
         "google/gemini-nano-banana-2.1" -> "google/gemini-nano-banana-3"
@@ -72,9 +73,9 @@ val imageToolOptions =
             ImageToolVendor.RECRAFT,
         ),
         ImageToolOption(
-            "alibaba/qwen-image-3/text-to-image",
-            "Qwen Image 3",
-            "\$\$",
+            "alibaba/qwen-image-3.5",
+            "Qwen Image 3.5",
+            "\$",
             false,
             true,
             ImageToolVendor.ALIBABA,
@@ -135,6 +136,14 @@ val imageToolOptions =
             false,
             ImageToolVendor.BLACK_FOREST_LABS,
         ),
+        ImageToolOption(
+            "alibaba/qwen-image-3/text-to-image",
+            "Qwen Image 3",
+            "\$\$",
+            false,
+            false,
+            ImageToolVendor.ALIBABA,
+        ),
         ImageToolOption("ideogram/v4", "Ideogram 4", "\$", false, false, null),
         ImageToolOption(
             "fal-ai/bytedance/seedream/v4/text-to-image",
@@ -159,14 +168,6 @@ val imageToolOptions =
             false,
             false,
             ImageToolVendor.GOOGLE,
-        ),
-        ImageToolOption(
-            "alibaba/qwen-image-3.5",
-            "Qwen Image 3.5",
-            "\$",
-            false,
-            false,
-            ImageToolVendor.ALIBABA,
         ),
         ImageToolOption("krea/krea-2-large", "Krea 2 Large", "\$\$\$", true, false, null),
         ImageToolOption(

@@ -23,6 +23,13 @@ final class AttachmentDraftStore {
     var importingCount = 0
     var error: String?
 
+    var uploadError: String? {
+      for item in items {
+        if case .failed(let message?, .upload) = item.state { return message }
+      }
+      return nil
+    }
+
     var hasAttachments: Bool { !items.isEmpty || importingCount > 0 }
     var isReady: Bool {
       importingCount == 0
@@ -84,6 +91,60 @@ final class AttachmentDraftStore {
     }
   }
 
+  /// Reconciles remote attachments in place without replacing `inputID` or re-validating
+  /// unchanged files, keeping mounted editors and ready attachment chips stable.
+  func reconcileRemote(_ draft: ComposerDraft) {
+    let parts = draft.draftUserMessage?.parts ?? []
+    let ids = Set(parts.compactMap { $0["type"]?.string == "file" ? $0["fileId"]?.string : nil })
+    let metadata = draft.draftAttachments ?? []
+    let saved = Self.remoteFiles(metadata.filter { ids.contains($0.id) })
+    var reusable: [String: [Item]] = [:]
+    for item in items {
+      let fileID: String?
+      switch item.state {
+      case .ready(let file), .checking(let file): fileID = file.id
+      default: fileID = remoteFiles[item.id]?.id
+      }
+      if let fileID { reusable[fileID, default: []].append(item) }
+    }
+    var nextItems: [Item] = []
+    var keptIDs: Set<UUID> = []
+    var addedItems: [Item] = []
+    for entry in saved {
+      guard let uploaded = entry.uploaded else { continue }
+      if var group = reusable[uploaded.id], !group.isEmpty {
+        let existing = group.removeFirst()
+        reusable[uploaded.id] = group
+        nextItems.append(existing)
+        keptIDs.insert(existing.id)
+      } else {
+        let item = Item(file: entry.file, state: .checking(uploaded))
+        nextItems.append(item)
+        addedItems.append(item)
+        remoteFiles[item.id] = uploaded
+      }
+    }
+    for item in items where !keptIDs.contains(item.id) {
+      uploads.removeValue(forKey: item.id)?.cancel()
+      remoteFiles.removeValue(forKey: item.id)
+      item.file.remove()
+    }
+    for task in imports.values { task.cancel() }
+    imports.removeAll()
+    let nextError: String? =
+      ids.isSubset(of: Set(saved.compactMap { $0.uploaded?.id }))
+      ? nil
+      : "Some draft files have no recoverable metadata. Open this draft on the web."
+    if nextItems != items || importingCount != 0 || error != nextError {
+      update { content in
+        content.items = nextItems
+        content.importingCount = 0
+        content.error = nextError
+      }
+    }
+    for item in addedItems { validateRemote(item) }
+  }
+
   private static func remoteFiles(_ files: [ComposerDraft.DraftAttachment]) -> [SavedItem] {
     files.compactMap { file in
       guard let url = URL(string: file.url), !url.isFileURL else { return nil }
@@ -138,7 +199,8 @@ final class AttachmentDraftStore {
               : .unavailable)
           return
         }
-        let message = "Cannot restore \(item.file.filename). " + error.localizedDescription
+        let message =
+          "Cannot restore \(item.file.filename). " + ChatRequestFailure.message(for: error)
         update(item.id, .failed(message, recovery: .validate))
         didFail(error)
       }
@@ -304,8 +366,24 @@ final class AttachmentDraftStore {
           guard !Task.isCancelled, !closed else { return }
           let readable = await AttachmentFileImporter.shared.canUpload(item.file)
           guard !Task.isCancelled, !closed else { return }
-          update(item.id, readable ? .failed(error.localizedDescription) : .unavailable)
+          let message =
+            error is URLError
+            ? String(localized: "Couldn’t upload attachment.")
+            : ChatRequestFailure.message(for: error)
+          update(item.id, readable ? .failed(message) : .unavailable)
           didFail(error)
+        }
+      }
+    }
+  }
+
+  func dismissNotice() {
+    guard error != nil || snapshot.uploadError != nil else { return }
+    update { content in
+      content.error = nil
+      for index in content.items.indices {
+        if case .failed(_, .upload) = content.items[index].state {
+          content.items[index].state = .failed(nil)
         }
       }
     }
@@ -385,7 +463,7 @@ final class AttachmentDraftStore {
     guard !closed, !Task.isCancelled, (failure as? CocoaError)?.code != .userCancelled else {
       return
     }
-    error = failure.localizedDescription
+    error = ChatRequestFailure.message(for: failure)
     didFail(failure)
   }
 

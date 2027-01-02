@@ -1483,24 +1483,6 @@ export function createBddIntegrationApi(context: TestContext) {
       );
     },
 
-    async requestStartAgentPhoneLink(
-      actor: ApiTestUser | null,
-      body: { readonly phoneHandle: string },
-      statuses: readonly (200 | 400 | 401 | 409 | 429 | 503)[],
-    ) {
-      const client = setupApp({
-        context,
-        routes: integrationsAgentPhoneRoutes,
-      })(integrationsAgentPhoneContract);
-      return await accept(
-        client.startLink({
-          headers: authenticate(context, routeMocks, actor),
-          body,
-        }),
-        statuses,
-      );
-    },
-
     async requestCreateAgentPhoneLinkCode<Status extends 200 | 401 | 503>(
       actor: ApiTestUser | null,
       statuses: readonly Status[],

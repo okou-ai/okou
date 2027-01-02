@@ -230,9 +230,6 @@ final class WorkspaceLifecycle {
       draftStorage: ChatDraftStorage(scope: cacheScope),
       projectDisclosure: ProjectDisclosureStorage(scope: cacheScope),
       measurementScope: cacheScope,
-      modelBootstrap: WorkspaceReadBootstrap(),
-      projectBootstrap: WorkspaceReadBootstrap(),
-      indicatorsBootstrap: WorkspaceReadBootstrap(),
       aiDataSharing: AIDataSharingConsentStorage(
         apiBaseURL: configuration.apiURL, userID: data.userID),
       didRefreshReadState: { notifications.requestNotificationStateRefresh() })

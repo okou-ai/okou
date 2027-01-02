@@ -15,9 +15,11 @@ final class AccountAccessTests: XCTestCase {
   private typealias Settings = ComposerConnectorStore
   private func settings(_ server: Service) async -> ComposerConnectorStore {
     let client = server.http.client
-    let commands = ChatCommands(client: client, sync: ChatSync(client: client))
+    let sync = ChatSync(client: client)
+    let commands = ChatCommands(client: client, sync: sync)
     let root = ComposerConnectorStore(
-      service: ChatComposerAccess(client: client), authorizationService: commands.connectorActions,
+      service: ChatComposerAccess(client: client, sync: sync),
+      authorizationService: commands.connectorActions,
       graph: makeTestWorkspaceGraph(), threadID: API.threadID,
       includesRemote: false, didFail: { _ in })
     addTeardownBlock { @MainActor in root.close() }

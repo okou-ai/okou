@@ -34,6 +34,8 @@ final class MessageArtifactPreviewRead: Identifiable {
   let images: [ChatArtifact]
   let group: MessageArtifactGroup?
   let thumbnail: Data?
+  // The first transcript read can mount a pager around an already zoomed thumbnail.
+  let imageViewport = MessageImageViewport()
   let loadsMetadata: Bool
   let renewedHTMLSignature: Bool
   let store: CCState.Store

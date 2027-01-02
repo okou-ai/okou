@@ -638,6 +638,36 @@ test("personal-providers-tab-010 switching ChatGPT accounts preserves both balan
   expect(screen.getByText("Credits", { exact: true })).toBeVisible();
   expect(screen.getByText("0", { exact: true })).toBeVisible();
 });
+test("switching accounts still works while the previous API serves Settings", async () => {
+  const first = personalAccount("ChatGPT");
+  const second = personalAccount("ChatGPT", 2);
+  context.mocks.data.personalModelProviders([first, second]);
+  context.mocks.api(accounts.select, ({ respond }) => {
+    return respond(404, { error: "Not found" });
+  });
+  const switches: string[] = [];
+  context.mocks.api(accounts.activate, ({ params, respond }) => {
+    switches.push(params.id);
+    const active = { ...second, isActive: true };
+    context.mocks.data.personalModelProviders([
+      { ...first, isActive: false },
+      active,
+    ]);
+    return respond(200, active);
+  });
+  await models();
+  const section = await providerGroup("ChatGPT (Codex)");
+  click(
+    await section.findByLabelText("Use: member2@example.test", {
+      selector: "button",
+    }),
+  );
+  await section.findByLabelText("Active: member2@example.test", {
+    selector: "button",
+  });
+  expect(switches).toStrictEqual([second.id]);
+});
+
 test("personal-providers-tab-011 an external workspace member can connect each empty personal group", async () => {
   const org = { id: "org_guest", name: "Partner team" };
   context.mocks.data.org({ ...org, role: "member" });
@@ -667,9 +697,9 @@ test("personal-providers-tab-012 Claude add mode is personal and cancellation re
   expect(request()).toMatchObject({ scope: "personal", mode: "add" });
   click(getAction("button", "Close", dialog));
   await waitFor(() => {
-    return expect(dialog).not.toBeInTheDocument();
+    expect(dialog).not.toBeInTheDocument();
+    expect(area.button("Connect account")).toBeEnabled();
   });
-  expect(area.button("Connect account")).toBeEnabled();
 });
 test("personal-providers-tab-013 submitting the code adds the Pro identity and both usage windows", async () => {
   serveClaudeLogin(context);
@@ -747,53 +777,6 @@ test("Models shows remaining percentages inline and opens exact quota and credit
   expect(
     row.getByLabelText("3 resets left", { selector: "button" }),
   ).toBeEnabled();
-});
-
-test("Models updates the open quota ring at reset without another usage report", async () => {
-  const resetAt = "2026-03-21T14:31:00.000Z";
-  mockNow(Date.parse(resetAt) - 50, context.signal);
-  const weekly = { ...usageWindow(74.9, 604_800), resetAt: expiry };
-  const member = personalAccount("Claude", 1, {
-    type: "antigravity",
-    planType: "ultra",
-    subscriptionUsage: {
-      fiveHour: { ...usageWindow(0, 18_000), resetAt },
-      weekly,
-    },
-    subscriptionUsageCachedAt: march,
-  });
-  context.mocks.data.personalModelProviders([member]);
-  await models();
-  const group = await providerGroup("Google AI");
-  const row = within(await group.findByTestId("oauth-account-" + member.id));
-  await row.findByText("0%");
-
-  mockNow(new Date(resetAt), context.signal);
-  await row.findByText("100%");
-  expect(
-    row.getByRole("progressbar", { name: /5h remaining/u }),
-  ).toHaveAttribute("aria-valuenow", "100");
-  expect(row.getByText("74.9%")).toBeInTheDocument();
-
-  // A report overrides the estimate and brings the next deadline forward
-  // from the weekly reset, without closing the section.
-  const nextReset = "2026-03-21T19:31:00.000Z";
-  mockNow(Date.parse(nextReset) - 50, context.signal);
-  context.mocks.data.personalModelProviders([
-    {
-      ...member,
-      subscriptionUsageCachedAt: resetAt,
-      subscriptionUsage: {
-        fiveHour: { ...usageWindow(93, 18_000), resetAt: nextReset },
-        weekly,
-      },
-    },
-  ]);
-  context.mocks.ably.trigger("runModelsChanged");
-  await row.findByText("93%");
-  mockNow(new Date(nextReset), context.signal);
-  await row.findByText("100%");
-  expect(row.getByText("74.9%")).toBeInTheDocument();
 });
 
 test("Reopening Models after a 5h reset shows the full ring until a new report arrives", async () => {

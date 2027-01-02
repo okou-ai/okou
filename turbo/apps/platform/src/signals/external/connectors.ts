@@ -1,6 +1,7 @@
 import { inspectBuiltinAccounts } from "../builtin-account-setup.ts";
 import { localConnectorAccounts$ } from "../connector-directory.ts";
 import { command, computed, state, type Computed, type State } from "ccstate";
+import { connectedConnectorsContract } from "@okouai/api-contracts/client/connected-connectors";
 import { connectorCatalogContract } from "@okouai/api-contracts/client/connector-catalog";
 import type {
   PublicConnectorCatalogDiscoveryResponse,
@@ -96,71 +97,37 @@ export function withMemberAccount<T extends PublicConnectorCatalogConnectItem>(
   };
 }
 
-/** Visible connect lists read defaults only for their saved member targets. */
+/** Visible connect lists read defaults only from the synced connector directory. */
 export function withBuiltinConnectorDefaults<
   T extends PublicConnectorCatalogConnectItem,
 >(items$: Computed<Promise<readonly T[]>>) {
   return computed(async (get) => {
     get(builtinConnectorsReloadVersion$);
-    const accounts = get(apiClient$)(connectorAccountsContract);
     const [items, saved, local] = await Promise.all([
       get(items$),
       get(savedBuiltinSlugs$),
       get(localConnectorAccounts$),
     ]);
-    if (local) {
-      const visible = new Set(
-        items.map((item) => {
-          return item.slug;
-        }),
-      );
-      const defaults = local.filter((row) => {
-        return row.isDefault && visible.has(row.connectorSlug);
-      });
-      const checked = await inspectBuiltinAccounts(get(apiClient$), defaults);
-      if (checked) {
-        const bySlug = new Map(
-          defaults.map((row) => {
-            return [row.connectorSlug, checked.get(row.id)];
-          }),
-        );
-        return items.flatMap((item) => {
-          const account = bySlug.get(item.slug);
-          if (!account && saved.has(item.slug)) {
-            return [];
-          }
-          return [withMemberAccount(item, account ?? null)];
-        });
-      }
-    }
-    const projected = await Promise.all(
-      items.map(async (connector) => {
-        if (!saved.has(connector.slug)) {
-          return withConnectorCompletion(connector);
-        }
-        const response = await accept(
-          accounts.connections({
-            query: {
-              kind: "builtin",
-              connectorSlug: connector.slug,
-              limit: 1,
-              includeScopeMismatch: "true",
-            },
-          }),
-          [200, 404],
-        );
-        if (
-          response.status === 404 ||
-          (!response.body.defaultConnection &&
-            response.body.connections.length > 0)
-        ) {
-          return null;
-        }
-        return withMemberAccount(connector, response.body.defaultConnection);
+    const visible = new Set(
+      items.map((item) => {
+        return item.slug;
       }),
     );
-    return projected.flatMap((connector) => {
-      return connector ? [connector] : [];
+    const defaults = (local ?? []).filter((row) => {
+      return row.isDefault && visible.has(row.connectorSlug);
+    });
+    const checked = await inspectBuiltinAccounts(get(apiClient$), defaults);
+    const bySlug = new Map(
+      defaults.map((row) => {
+        return [row.connectorSlug, checked?.get(row.id)];
+      }),
+    );
+    return items.flatMap((item) => {
+      const account = bySlug.get(item.slug);
+      if (!account && saved.has(item.slug)) {
+        return [];
+      }
+      return [withMemberAccount(item, account ?? null)];
     });
   });
 }
@@ -172,19 +139,25 @@ export const builtinConnectorsReloadVersion$ = computed((get) => {
   );
 });
 
-/** Catalog metadata for display, loaded independently of account readiness. */
-export const connectorCatalogStatusBySlug$ = computed(async (get) => {
-  get(builtinConnectorsReloadVersion$);
-  await get(featureSwitches$);
+const savedBuiltinSlugKey$ = computed(async (get) => {
+  const saved = await get(savedBuiltinSlugs$);
+  return [...saved].sort().join(",");
+});
+
+/** Catalog metadata for the member's connected built-in connectors only. */
+export const connectedBuiltinCatalog$ = computed(async (get) => {
+  get(internalReloadBuiltinConnectors$);
+  const slugKey = await get(savedBuiltinSlugKey$);
+  if (!slugKey) {
+    return [];
+  }
 
   const createClient = get(apiClient$);
-  const client = createClient(connectorCatalogContract);
-  const result = await accept(client.status(), [200]);
-  return new Map(
-    result.body.connectors.map((connector) => {
-      return [connector.slug, withConnectorCompletion(connector)];
-    }),
-  );
+  const client = createClient(connectedConnectorsContract);
+  const result = await accept(client.list(), [200]);
+  return result.body.builtinCatalog.map((connector) => {
+    return withConnectorCompletion(connector);
+  });
 });
 
 /**

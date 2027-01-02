@@ -7,9 +7,8 @@ import { DEVICE_FIELDS_HEADER } from "../contracts/client-headers";
 import { projectsContract } from "../contracts/projects";
 import type { ClientResponseTransform } from "./types";
 
-// Old App tabs and installed iOS releases read connectionId. Keep the
-// projection until both floors and the submission pin exclude those readers.
-// A capability avoids guessing which concurrent release first ships a reader.
+// Installed iOS releases read connectionId until their floors and submission
+// pin cover deviceId. A capability identifies builds that already support it.
 function previousFields(
   client: "app" | "ios",
   route: { method: string; path: string },
@@ -43,17 +42,13 @@ export const projectDeviceTransforms = [
     const page = projectsContract.list.responses[200].parse(body);
     return { ...page, projects: page.projects.map(previousProjectFields) };
   }),
-  previousFields("ios", projectsContract.events, 200, previousProjectEvents),
+  previousFields("ios", projectsContract.events, 200, (body) => {
+    const page = projectsContract.events.responses[200].parse(body);
+    return { ...page, events: page.events.map(previousProjectFields) };
+  }),
 ];
 
-function previousProjectEvents(body: unknown) {
-  const page = projectsContract.events.responses[200].parse(body);
-  return { ...page, events: page.events.map(previousProjectFields) };
-}
-
-// Only these feeds populate a previous App's shared IndexedDB stores.
 export const appDeviceTransforms = [
-  previousFields("app", projectsContract.events, 200, previousProjectEvents),
   previousFields("app", chatThreadsContract.events, 200, (body) => {
     const page = chatThreadsContract.events.responses[200].parse(body);
     return {

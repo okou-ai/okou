@@ -71,16 +71,6 @@
     "closeOtherTabs": "다른 탭 닫기",
     "homeTab": "홈",
     "mainTabs": "기본 탭",
-    "panelStart": {
-      "allArtifacts": "모든 아티팩트",
-      "gitChanges": "Git 변경 사항",
-      "openChat": "{{modifier}} 키를 누른 채 사이드바에서 채팅을 클릭하면 여기에 열립니다.",
-      "sidebarDescription": "기기 또는 아티팩트를 클릭하면 여기에 표시됩니다.",
-      "sidebarOpenChat": "채팅은 {{modifier}} 키를 누른 채 클릭하세요.",
-      "sidebarTitle": "사이드바에서 열기",
-      "title": "오른쪽 패널에서 열기"
-    },
-    "panelTabClosed": "{{title}} 탭을 닫았습니다",
     "panelTabs": "패널 탭",
     "pwaNavigation": {
       "back": "뒤로",
@@ -149,7 +139,7 @@
       },
       "recents": "최근 채팅",
       "recentsEmpty": "최근 채팅이 없습니다",
-      "resizeAgents": "에이전트 영역 높이 조절",
+      "resizeAgents": "에이전트 세션 영역 높이 조절",
       "resizeChatList": "채팅 목록 크기 조절",
       "resizeRecents": "최근 채팅 영역 높이 조절",
       "searchWorkspace": "워크스페이스 검색",
@@ -166,7 +156,7 @@
         "newProject": "새 프로젝트",
         "open": "사이드바 표시",
         "openInNewTab": "새 탭에서 열기",
-        "searchAgents": "세션 검색",
+        "searchAgents": "에이전트 세션 검색",
         "searchChats": "채팅 검색",
         "searchConnectors": "커넥터 검색",
         "skills": "스킬",
@@ -791,10 +781,10 @@
     "loading": "인증 중",
     "mcp": {
       "agents": {
-        "prompt": "Okou로 내 Mac mini에 연결해서 스토어 프로젝트의 코딩 에이전트가 지금 무슨 작업을 하는지 확인해 줘.",
-        "tab": "에이전트",
-        "target": "원격 에이전트",
-        "title": "원격 에이전트의 진행 상황 확인하기"
+        "prompt": "Okou로 내 Mac mini에 연결해서 스토어 프로젝트의 에이전트 세션이 지금 무슨 작업을 하는지 확인해 줘.",
+        "tab": "에이전트 세션",
+        "target": "에이전트 세션",
+        "title": "에이전트 세션 진행 상황 확인"
       },
       "apps": {
         "prompt": "Okou로 Vercel에 연결해서 최근 프로덕션 배포가 성공했는지 확인해 줘.",
@@ -809,6 +799,7 @@
         "target": "Mac mini",
         "title": "다른 컴퓨터 원격 제어하기"
       },
+      "copyError": "프롬프트를 복사하지 못했습니다.",
       "examples": "작업 예시",
       "files": {
         "prompt": "Okou로 내 Mac mini에 연결해서 데스크탑에 있는 최신 스크린샷 3개를 나열해 줘.",
@@ -1249,6 +1240,7 @@
       "starting": "시작 중",
       "stopped": "중지됨"
     },
+    "stop": "브라우저 중지",
     "title": "클라우드 브라우저",
     "unavailable": {
       "title": "브라우저를 사용할 수 없습니다"
@@ -1791,7 +1783,7 @@
       "followupAcceptLabel": "적용",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "사용",
-      "mentionComputersHint": "채팅, 아티팩트 및 컴퓨터 검색…",
+      "mentionComputersHint": "채팅, 아티팩트, 기기 및 에이전트 세션 검색…",
       "message": "메시지",
       "modelForThisChat": "이 채팅의 모델",
       "presentationFormat": {
@@ -3024,6 +3016,7 @@
         "website": "웹사이트",
         "workflow": "워크플로"
       },
+      "categoryFilter": "카테고리별 필터",
       "noMatches": "일치하는 템플릿이 없습니다",
       "previewTemplate": "템플릿 미리보기 {{title}}",
       "removeTemplate": "템플릿 삭제 {{title}}",
@@ -3388,6 +3381,8 @@
     "buy": "동시 사용 한도 늘리기 · {{price}}/월",
     "capacityDescription": "Okou 컴퓨터는 클라우드에서 웹을 탐색하고 코드를 실행할 수 있습니다. 실행 중인 작업만 컴퓨터를 사용합니다. 작업이 끝나면 컴퓨터가 자동으로 반환됩니다.",
     "connect": "기기 연결",
+    "connectAnother": "다른 컴퓨터 추가",
+    "connectDescription": "컴퓨터에 Okou를 설치한 다음 이 계정으로 로그인하세요.",
     "deviceDescription": "기기를 연결하면 채팅에서 해당 기기의 앱과 파일을 사용할 수 있습니다.",
     "devices": "기기",
     "empty": "활성 채팅이 없습니다. 새 채팅에서 Okou에 작업을 맡겨 보세요.",
@@ -3411,6 +3406,17 @@
     "rule": "각 작업은 완료될 때까지 클라우드 컴퓨터 한 대를 사용합니다.",
     "scopeHint": "최근 활성 채팅만 표시됩니다. 다른 작업이 컴퓨터를 사용하고 있을 수 있습니다.",
     "settings": "컴퓨터",
+    "setup": {
+      "install": "Okou 설치",
+      "later": "창을 닫아도 나중에 ‘기기’에서 확인할 수 있어요",
+      "online": "기기가 온라인 상태가 됩니다",
+      "signIn": "Okou를 열고 로그인",
+      "signInHint": "이 계정과 워크스페이스를 사용하고 macOS 권한 두 가지를 모두 허용하세요",
+      "system": "컴퓨터",
+      "terminal": "터미널에서 로그인",
+      "terminalHint": "안내를 따르고 Okou를 계속 실행해 두세요",
+      "waiting": "기기를 기다리는 중…"
+    },
     "sharedPrivacy": "클라우드 컴퓨터는 공유되지만 채팅과 파일은 비공개로 유지됩니다.",
     "unlimited": "{{active}}대 사용 중 · 무제한",
     "waitHint": "모든 클라우드 컴퓨터가 사용 중입니다. 여유가 생기면 새 작업이 자동으로 시작됩니다.",
@@ -4385,364 +4391,6 @@
       "title": "로그인 상태가 변경되었습니다"
     }
   },
-  "ideation": {
-    "all": "전체",
-    "catalog": {
-      "creative": {
-        "cases": {
-          "cloudinary-media-optimizer": {
-            "description": "대량으로 이미지 최적화 및 변환",
-            "title": "Cloudinary 미디어 최적화기"
-          },
-          "fal-ai-image-generation": {
-            "description": "Notion 설명에서 제품 이미지 생성",
-            "title": "Fal AI 이미지 생성"
-          }
-        },
-        "title": "크리에이티브"
-      },
-      "engineering": {
-        "cases": {
-          "batch-create-issues": {
-            "description": "목록을 붙여넣으면 {{assistantName}}가 이슈를 생성합니다",
-            "title": "이슈 일괄 생성"
-          },
-          "browserbase-web-testing": {
-            "description": "웹 앱을 위한 자동화된 브라우저 테스트",
-            "title": "Browserbase 웹 테스트"
-          },
-          "cloudflare-traffic-security-report": {
-            "description": "주간 Slack 트래픽 및 보안 이벤트 요약",
-            "title": "Cloudflare 트래픽 및 보안 보고서"
-          },
-          "codebase-investigation": {
-            "description": "URL을 제공하면 {{assistantName}}가 저장소 내 버그를 추적",
-            "title": "코드베이스 조사"
-          },
-          "daily-standup-report": {
-            "description": "아침 지표를 슬라이드 데크로 만들어 Slack에 게시",
-            "title": "일일 스탠드업 보고서"
-          },
-          "deep-research-code-analysis": {
-            "description": "코드베이스 내 하위 시스템 작동 방식 설명",
-            "title": "심층 연구 코드 분석"
-          },
-          "github-pr-summarizer": {
-            "description": "병합된 풀 리퀘스트 요약을 Notion에, 선택적으로 Slack에 게시",
-            "title": "GitHub PR 요약기"
-          },
-          "github-progress-weekly": {
-            "description": "기능별 주간 저장소 활동 요약",
-            "title": "GitHub 주간 진행 상황"
-          },
-          "gitlab-to-github-migration-helper": {
-            "description": "GitLab 이슈 및 머지 리퀘스트를 GitHub에 미러링",
-            "title": "GitLab → GitHub 마이그레이션 도우미"
-          },
-          "jira-github-issue-sync": {
-            "description": "Jira 티켓과 GitHub 이슈 동기화 유지",
-            "title": "Jira ↔ GitHub 이슈 동기화"
-          },
-          "make-scenario-builder": {
-            "description": "설명으로 다단계 Make 시나리오 설계",
-            "title": "Make 시나리오 빌더"
-          },
-          "security-dependency-alert-digest": {
-            "description": "GitHub의 주간 보안 및 의존성 알림",
-            "title": "보안 및 의존성 알림 요약"
-          },
-          "sentry-issue-digest": {
-            "description": "심각도별 이슈 아침 요약",
-            "title": "Sentry 이슈 요약"
-          },
-          "vercel-deploy-digest": {
-            "description": "각 배포를 커밋과 연결하고 배포 실패 시 Slack 알림",
-            "title": "Vercel 배포 요약"
-          },
-          "zapier-okou-migration": {
-            "description": "Zapier 워크플로를 {{brandName}}에서 다시 만들기",
-            "title": "Zapier → {{brandName}} 마이그레이션"
-          }
-        },
-        "title": "엔지니어링"
-      },
-      "everyone": {
-        "cases": {
-          "browser-screenshots": {
-            "description": "브라우저에서 페이지를 열고 스크린샷 반환",
-            "title": "브라우저 스크린샷"
-          },
-          "calendar-optimizer": {
-            "description": "일정 충돌, 과부하, 집중 시간 관리 지원",
-            "title": "캘린더 최적화기"
-          },
-          "calendly-booking-sync": {
-            "description": "새 예약을 캘린더에 추가하고 Slack 알림 전송",
-            "title": "Calendly 예약 동기화"
-          },
-          "email-assistant": {
-            "description": "아침 받은편지함 요약과 다음 단계 제안",
-            "title": "이메일 어시스턴트"
-          },
-          "granola-notes-to-notion": {
-            "description": "Granola 회의 노트를 Notion 데이터베이스와 동기화",
-            "title": "Granola 노트 → Notion"
-          },
-          "lark-slack-message-relay": {
-            "description": "Lark와 Slack 간 메시지 양방향 전달",
-            "title": "Lark ↔ Slack 메시지 중계"
-          },
-          "line-message-relay": {
-            "description": "LINE 메시지를 Slack으로, Slack 메시지를 LINE으로 전달",
-            "title": "LINE 메시지 중계"
-          },
-          "meeting-notes-pipeline": {
-            "description": "Fireflies 노트를 Notion에 저장하고 Slack에서 후속 조치 알림",
-            "title": "회의 노트 파이프라인"
-          },
-          "morning-brief": {
-            "description": "이메일, 캘린더, 노트를 짧은 일일 계획으로 변환",
-            "title": "모닝 브리핑"
-          },
-          "perplexity-deep-research": {
-            "description": "AI 기반 연구 요약을 Notion에 저장",
-            "title": "Perplexity 심층 연구"
-          },
-          "personal-weekly-digest": {
-            "description": "풀 리퀘스트, 이메일, 캘린더를 하나의 Slack 업데이트로",
-            "title": "개인 주간 요약"
-          },
-          "send-messages-on-your-behalf": {
-            "description": "팀 공지를 Slack에 대신 게시",
-            "title": "대신 메시지 보내기"
-          },
-          "strava-team-fitness-digest": {
-            "description": "주간 팀 활동 요약을 Slack에 게시",
-            "title": "Strava 팀 피트니스 요약"
-          },
-          "tavily-web-research-pipeline": {
-            "description": "웹 검색 후 결과를 Notion에 정리",
-            "title": "Tavily 웹 리서치 파이프라인"
-          },
-          "tl-dv-meeting-recap": {
-            "description": "회의 녹음을 Notion에 요약하고 실행 항목 포함",
-            "title": "tl;dv 회의 요약"
-          }
-        },
-        "title": "전체"
-      },
-      "marketing": {
-        "cases": {
-          "apify-web-scraper-to-sheets": {
-            "description": "Apify가 사이트를 스크랩하여 구조화된 Google Sheets 행으로 변환",
-            "title": "Apify 웹 스크래퍼 → Sheets"
-          },
-          "brevo-email-nurture-sequence": {
-            "description": "CRM 이벤트 기반 자동 이메일 시퀀스",
-            "title": "Brevo 이메일 육성 시퀀스"
-          },
-          "competitive-intel-scraper": {
-            "description": "Firecrawl이 경쟁사 사이트를 감시하고 변경 사항을 Notion에 기록",
-            "title": "경쟁사 정보 스크래퍼"
-          },
-          "competitor-research-to-notion": {
-            "description": "X에서 조사한 경쟁사 정보를 구조화된 노트로 Notion에 저장",
-            "title": "경쟁사 조사 → Notion"
-          },
-          "content-planner": {
-            "description": "주제 브레인스토밍 및 편집 캘린더 개요 작성",
-            "title": "콘텐츠 플래너"
-          },
-          "dev-to-auto-publisher": {
-            "description": "Notion 게시물을 Dev.to에 게시하고 X에 링크 연결",
-            "title": "Dev.to 자동 게시기"
-          },
-          "discord-community-insights": {
-            "description": "Discord 피드백을 Notion에 기록하고 주간 Slack 요약 제공",
-            "title": "Discord 커뮤니티 인사이트"
-          },
-          "instagram-engagement-tracker": {
-            "description": "Sheets에서 참여도 추적 및 주간 Slack 요약 제공",
-            "title": "Instagram 참여도 추적기"
-          },
-          "loops-email-campaign": {
-            "description": "Loops를 통해 거래 이메일 작성 및 발송",
-            "title": "Loops 이메일 캠페인"
-          },
-          "marketing-content-planning": {
-            "description": "Slack, 인터뷰, 경쟁사에서 출시 스토리 기획",
-            "title": "마케팅 콘텐츠 기획"
-          },
-          "onboarding-email-use-cases": {
-            "description": "Slack과 인터뷰에서 온보딩 각도 찾기",
-            "title": "온보딩 이메일 활용 사례"
-          },
-          "serpapi-keyword-tracker": {
-            "description": "주간 키워드 순위 추적 및 Sheets에 기록",
-            "title": "SerpAPI 키워드 추적기"
-          },
-          "similarweb-traffic-comparison": {
-            "description": "경쟁사 대비 트래픽 벤치마크를 Notion에 저장",
-            "title": "SimilarWeb 트래픽 비교"
-          },
-          "social-media-content-calendar": {
-            "description": "Sheets 달력을 각 네트워크용 게시물로 변환",
-            "title": "소셜 미디어 콘텐츠 캘린더"
-          },
-          "x-brand-monitor": {
-            "description": "X 브랜드 언급을 Notion에 저장하고 팀 알림 제공",
-            "title": "X 브랜드 모니터"
-          },
-          "youtube-to-x-thread-repurposer": {
-            "description": "새 YouTube 영상 게시 시 Notion 요약과 X 스레드 생성",
-            "title": "YouTube → X 스레드 재활용기"
-          }
-        },
-        "title": "마케팅"
-      },
-      "ops": {
-        "cases": {
-          "agentmail-inbox": {
-            "description": "AgentMail API로 인박스 생성 및 관리",
-            "title": "AgentMail 인박스"
-          },
-          "clickup-slack-standups": {
-            "description": "일일 ClickUp 작업을 Slack 스탠드업으로 게시",
-            "title": "ClickUp → Slack 스탠드업"
-          },
-          "google-docs-notion-migrator": {
-            "description": "레이아웃 유지하며 Google Docs를 Notion으로 일괄 이전",
-            "title": "Google Docs → Notion 이전기"
-          },
-          "google-drive-file-organizer": {
-            "description": "새 파일을 자동으로 폴더에 분류",
-            "title": "Google Drive 파일 정리기"
-          },
-          "jotform-intake-to-notion": {
-            "description": "폼 응답을 Notion에 기록하고 Slack 알림 제공",
-            "title": "Jotform 입력 → Notion"
-          },
-          "monday-com-weekly-digest": {
-            "description": "Monday.com 주간 보드 진행 상황을 Slack에 게시",
-            "title": "Monday.com 주간 요약"
-          },
-          "pdf-contract-processor": {
-            "description": "계약서 필드를 Notion에 기록하고 만료 전 알림 제공",
-            "title": "PDF 계약서 처리기"
-          },
-          "revenuecat-subscription-digest": {
-            "description": "Sheets에 구독 지표 기록 및 Slack에서 이탈 알림",
-            "title": "RevenueCat 구독 요약"
-          },
-          "todoist-notion-task-sync": {
-            "description": "Todoist 작업을 팀용으로 Notion에 동기화",
-            "title": "Todoist → Notion 작업 동기화"
-          },
-          "wrike-project-reporter": {
-            "description": "주간 Wrike 진행 상황 요약을 Slack에 게시",
-            "title": "Wrike 프로젝트 리포터"
-          },
-          "xero-financial-summary": {
-            "description": "Xero의 주간 이익 및 현금 흐름을 Slack에 게시",
-            "title": "Xero 재무 요약"
-          }
-        },
-        "title": "운영"
-      },
-      "product": {
-        "cases": {
-          "asana-notion-project-sync": {
-            "description": "Asana 마일스톤과 작업을 Notion에 동기화",
-            "title": "Asana → Notion 프로젝트 동기화"
-          },
-          "feedback-router": {
-            "description": "Slack 피드백을 규칙에 따라 적절한 곳으로 라우팅",
-            "title": "피드백 라우터"
-          },
-          "linear-prd-implementer": {
-            "description": "Notion 사양을 Linear 프로젝트와 이슈로 변환",
-            "title": "Linear PRD 구현기"
-          },
-          "metabase-dashboard-digest": {
-            "description": "대시보드 스냅샷을 자동으로 Slack에 게시",
-            "title": "Metabase 대시보드 요약"
-          },
-          "pricing-analysis": {
-            "description": "경쟁사 가격 전략 분석 및 유사 제품과 비교",
-            "title": "가격 분석"
-          },
-          "product-copy-naming": {
-            "description": "제품 내 기술 용어를 친근한 이름으로 변경",
-            "title": "제품 카피 및 명명"
-          }
-        },
-        "title": "제품"
-      },
-      "sales": {
-        "cases": {
-          "airtable-deal-tracker": {
-            "description": "거래 종료 시 Sheets와 Slack에 동기화",
-            "title": "Airtable 거래 추적기"
-          },
-          "bitrix24-lead-nurture": {
-            "description": "새 Bitrix 리드에 후속 작업과 Slack 알림 생성",
-            "title": "Bitrix24 리드 육성"
-          },
-          "hubspot-sales-reporter": {
-            "description": "주간 HubSpot 요약을 구조화된 보고서로 저장",
-            "title": "HubSpot 영업 리포터"
-          },
-          "lead-follow-up-pipeline": {
-            "description": "새 리드를 HubSpot 작업으로 만들고 Slack 알림 제공",
-            "title": "리드 후속 파이프라인"
-          },
-          "salesforce-pipeline-digest": {
-            "description": "주간 Salesforce 기회 업데이트를 Slack에 게시",
-            "title": "Salesforce 파이프라인 요약"
-          },
-          "streak-pipeline-report": {
-            "description": "주간 Gmail CRM 파이프라인 통계를 Slack에 게시",
-            "title": "Streak 파이프라인 리포트"
-          },
-          "win-loss-reporter": {
-            "description": "파이프라인의 승패 추세를 Slack에 게시",
-            "title": "승패 리포터"
-          }
-        },
-        "title": "영업"
-      },
-      "support": {
-        "cases": {
-          "chatwoot-notion-support-log": {
-            "description": "고객 대화를 Notion에 기록 및 분류",
-            "title": "Chatwoot → Notion 지원 로그"
-          },
-          "customer-support-bot": {
-            "description": "지식 기반 답변 및 부족한 부분 작업 생성",
-            "title": "고객 지원 봇"
-          },
-          "intercom-conversation-triager": {
-            "description": "Intercom 채팅을 우선순위 Notion 작업으로 변환",
-            "title": "Intercom 대화 분류기"
-          },
-          "support-ticket-router": {
-            "description": "티켓을 Notion으로 보내고 긴급한 것은 Slack 알림",
-            "title": "지원 티켓 라우터"
-          }
-        },
-        "title": "지원"
-      }
-    },
-    "categoryFilter": "카테고리별 필터",
-    "chat": "채팅",
-    "description": "카드를 클릭해 대화를 시작하세요. 주문형 작업, 반복 워크플로, 하위 에이전트가 될 수 있습니다.",
-    "search": {
-      "accessibilityLabel": "활용 사례 검색",
-      "empty": "검색과 일치하는 활용 사례가 없습니다.",
-      "placeholder": "검색"
-    },
-    "title": "아이디어 및 활용 사례"
-  },
   "invitationRedirect": {
     "accountMismatch": {
       "title": "다른 계정으로 초대를 수락했습니다"
@@ -4779,32 +4427,40 @@
     }
   },
   "localAgent": {
-    "agentMissing": "계속하려면 이 에이전트를 설치하세요.",
     "alreadyInstalled": "이미 설치하셨나요?",
+    "backToSessions": "에이전트 세션으로 돌아가기",
     "blocked": "입력 대기",
-    "change": "변경",
     "check": "다시 확인",
     "choose": "{{computer}}에서 사용할 에이전트를 선택하세요.",
+    "chooseAnotherName": "다른 이름 선택",
+    "codingAgents": "코딩 에이전트",
+    "computer": "컴퓨터",
     "confirm": "이 컴퓨터에서 {{name}} 세션을 종료할까요? 진행 중인 작업이 중단됩니다.",
-    "create": "새 세션",
+    "create": "새 에이전트 세션",
     "cwd": "작업 폴더",
     "done": "준비됨",
-    "empty": "새 세션을 시작하거나 에이전트 메뉴에서 이전 세션을 재개하세요.",
-    "end": "세션 종료",
+    "editSession": "세션 편집",
+    "empty": "에이전트 세션을 시작하거나 종료된 세션을 재개하세요.",
+    "end": "에이전트 세션 종료",
     "error": "오류",
     "format": "영문 소문자로 시작하고 소문자, 숫자, -, _만 사용하세요. t1 등은 예약된 이름입니다.",
-    "history": "종료된 세션",
-    "historyHint": "이전 세션을 볼 컴퓨터를 선택하세요.",
+    "highlightAgentsDescription": "한곳에서 Codex, Claude Code 또는 Antigravity를 실행하세요.",
+    "highlightAgentsTitle": "원하는 코딩 에이전트",
+    "highlightControlDescription": "어느 기기에서나 로컬 세션을 시작하고 모니터링하며 이어갈 수 있습니다.",
+    "highlightControlTitle": "내 컴퓨터를 어디서나",
+    "highlightMcpDescription": "로컬 세션 안에서 워크스페이스 커넥터와 클라우드 도구를 사용하세요.",
+    "highlightMcpTitle": "하나의 MCP, 6,000+ 앱",
+    "history": "종료된 에이전트 세션",
     "home": {
       "all": "전체 보기",
       "explore": "기능 둘러보기",
       "failed": "동기화 안 됨",
       "hide": "기능 숨기기",
       "less": "접기",
-      "noResults": "일치하는 세션이 없습니다",
+      "noResults": "일치하는 에이전트 세션이 없습니다",
       "offline": "오프라인",
       "pending": "확인 필요 {{n}}개",
-      "search": "세션, 컴퓨터, 폴더 또는 도구 검색",
+      "search": "에이전트 세션, 기기, 폴더 또는 도구 검색",
       "syncing": "동기화 중…",
       "title": "에이전트 세션",
       "unknown": "알 수 없음",
@@ -4813,23 +4469,30 @@
     "idle": "유휴",
     "install": "이 컴퓨터에 Codex, Claude Code 또는 Antigravity를 설치하세요.",
     "installAgent": "{{agent}} 설치",
-    "installAnother": "다른 에이전트 설치",
     "installButton": "설치",
     "installed": "설치됨",
     "installFailed": "설치 실패",
     "installing": "설치 중…",
-    "launchFailed": "세션을 열 수 없습니다. 컴퓨터, 세션 이름 및 폴더를 확인하세요.",
+    "launchFailed": "에이전트 세션을 열 수 없습니다. 컴퓨터, 세션 이름 및 폴더를 확인하세요.",
     "name": "세션 이름",
-    "noHistory": "이 컴퓨터에 이전 세션이 없습니다.",
-    "notResumable": "복원할 세션이 저장되어 있지 않습니다.",
-    "pickComputer": "에이전트를 실행할 컴퓨터를 선택하세요.",
+    "nameExists": "이 컴퓨터에 “{{name}}” 이름의 세션이 이미 있습니다.",
+    "nameExistsHint": "새 세션을 시작하려면 다른 이름을 선택하거나 에이전트 세션에서 다시 이어서 시작하세요.",
+    "noAgentsInstalled": "설치된 코딩 에이전트가 없습니다",
+    "noComputersDescription": "Mac 또는 Linux 컴퓨터를 연결해 로컬 파일, 6,000+ 앱, 클라우드 컴퓨터와 함께 Codex, Claude Code 또는 Antigravity를 실행하세요.",
+    "noComputersTitle": "내 컴퓨터에서 코딩 에이전트 실행",
+    "noOnlineComputers": "온라인 상태인 컴퓨터가 없습니다.",
+    "notInstalled": "설치되지 않음",
+    "openSession": "에이전트 세션 열기",
     "resume": "{{name}} 재개",
-    "resumeAction": "재개",
-    "sessionHistory": "세션 기록",
+    "session": "에이전트 세션",
+    "sessions": "세션",
     "setup": "코딩 에이전트 설정",
+    "setupAction": "에이전트 설정",
+    "setupBannerDescription": "Codex, Claude Code 또는 Antigravity를 원클릭으로 설치하고 로컬 저장소 및 Okou 커넥터와 함께 사용하세요.",
+    "setupBannerTitle": "시작하려면 코딩 에이전트를 설치하세요",
     "start": "세션 시작",
     "title": "에이전트",
-    "unavailable": "세션을 열 수 없습니다. 다시 시도하기 전에 에이전트 메뉴를 확인하세요.",
+    "unavailable": "이 에이전트 세션을 열 수 없습니다. 다시 시도하기 전에 에이전트 세션에서 상태를 확인하세요.",
     "working": "작업 중"
   },
   "markdown": {
@@ -4980,6 +4643,7 @@
         "waitingLinux": "컴퓨터가 온라인 상태가 되기를 기다리는 중입니다. 터미널의 로그인 링크를 여세요.",
         "waitingMac": "Mac이 온라인 상태가 되기를 기다리는 중입니다. 앱을 열어 두세요."
       },
+      "copyError": "프롬프트를 복사하지 못했습니다.",
       "copyPrompt": "프롬프트 복사",
       "copyUrl": "서버 URL 복사",
       "cursorLabel": "설정 복사",
@@ -5114,7 +4778,6 @@
         "experience": "시작 방법 선택",
         "industry": "분야 선택",
         "ready": "첫 작업",
-        "skills": "스킬 가져오기",
         "sources": "업무 도구 연결"
       },
       "experience": {
@@ -5191,21 +4854,16 @@
         "channelsCopy": "여기서 계속 작업하거나 채팅 앱을 연결하세요.",
         "channelsTitle": "채팅 앱 선택",
         "connect": "연결",
-        "copyImportPrompt": "가져오기 프롬프트 복사",
         "existingPlan": "내 {{provider}} 요금제 사용",
         "experienceTitle": "시작 방법 선택",
         "industryCopy": "업무에 맞는 첫 작업을 추천해 드려요.",
         "industryTitle": "업무 분야 선택",
-        "instructions": "사용 방법",
         "newCopy": "첫 작업을 도와드려요.",
         "newTitle": "Okou로 시작",
-        "pasteIntoProvider": "{{provider}}에 붙여넣고 전송하세요.",
         "permissionsLabel": "권한 및 개인정보",
         "planCopy": "기존 구독으로 작업을 실행하세요.",
         "promptTitle": "무엇을 하고 싶으세요?",
         "readyTitle": "첫 작업 시작하기",
-        "skillsCopy": "{{provider}}에 저장한 스킬을 컴퓨터에서 가져올 수 있습니다. 지금은 건너뛰고 나중에 가져와도 됩니다.",
-        "skillsTitle": "스킬 가져오기",
         "sourcesCopy": "도구 하나를 연결하거나, 건너뛰고 나중에 연결하세요.",
         "startTask": "작업 시작"
       },
@@ -5388,56 +5046,6 @@
         "tooLong": "계속하려면 프롬프트를 줄이거나 출력 형식 선택을 해제하세요. 제한에는 출력 지침도 포함돼요.",
         "tooManyFiles": "파일은 최대 {{max}}개까지 첨부할 수 있어요. 붙여넣은 텍스트는 프롬프트에 남아 있어요.",
         "uploadFailed": "{{filename}} 파일을 업로드하지 못했어요. 붙여넣은 텍스트는 첨부파일로 유지돼요. 계속하기 전에 다시 시도하거나 해당 첨부파일을 제거하세요."
-      },
-      "skills": {
-        "copied": "복사됨",
-        "copy": "{{provider}}에 저장한 스킬이 있다면 가져와 Okou에서도 익숙한 방식으로 일하세요. 이 단계를 건너뛰고 나중에 가져와도 됩니다.",
-        "copyError": "프롬프트를 복사하지 못했습니다.",
-        "copyPrompt": "프롬프트 복사",
-        "guide": {
-          "claudeCode": {
-            "openApp": "Claude 앱을 열고 {{control}} 탭으로 전환하기",
-            "openAppNote": "Code는 컴퓨터에서 실행되므로 스킬 폴더를 읽을 수 있습니다.",
-            "stayLocal": "세션이 {{control}} 모드인지 확인하기",
-            "stayLocalNote": "Chat과 클라우드 세션은 컴퓨터의 파일을 볼 수 없습니다."
-          },
-          "codex": {
-            "keepOpen": "아래에 스킬이 표시될 때까지 Codex를 열어 두기",
-            "openApp": "Codex 앱을 열고 {{control}} 시작하기",
-            "openAppNote": "스킬 폴더를 읽을 수 있도록 컴퓨터에 설치된 앱을 사용하세요."
-          },
-          "controls": {
-            "codeTab": "Code",
-            "local": "Local",
-            "newChat": "New chat"
-          },
-          "copy": "프롬프트 복사하기",
-          "label": "프롬프트를 실행할 위치",
-          "paste": "프롬프트를 붙여넣고 보내기",
-          "scene": {
-            "claudeArtifacts": "Artifacts",
-            "claudeCustomize": "Customize",
-            "claudeNew": "New",
-            "claudeProjects": "Projects",
-            "codexNoProjects": "No projects",
-            "codexProjects": "Projects"
-          }
-        },
-        "hideFullPrompt": "전체 프롬프트 숨기기",
-        "importedCopy": "Okou 워크플로로 가져왔습니다.",
-        "importedCount_other": "스킬 {{count}}개 가져옴 · 다음 스킬 대기 중",
-        "importedLabel": "가져온 스킬",
-        "importedTitle": "Okou로 스킬을 가져왔습니다",
-        "loadingResults": "가져온 스킬 불러오는 중…",
-        "preparing": "가져오기 준비 중…",
-        "promptCopy": "컴퓨터에 저장된 스킬을 읽어 Okou로 가져옵니다.",
-        "promptLabel": "스킬 가져오기 프롬프트",
-        "promptTitle": "{{provider}}에서 이 프롬프트를 실행하세요",
-        "resultsError": "가져온 스킬을 불러오지 못했습니다.",
-        "showFullPrompt": "전체 프롬프트 보기",
-        "startError": "가져오기를 시작할 수 없습니다.",
-        "title": "기존 스킬을 Okou로 가져오세요",
-        "waiting": "가져온 스킬이 여기에 표시됩니다."
       },
       "slack": {
         "add": "Slack에 추가",
@@ -5787,6 +5395,7 @@
         }
       },
       "subscription": {
+        "checkAgain": "다시 확인",
         "claudeCode": "Claude Code",
         "codex": "Codex",
         "connect": "{{provider}} 연결",
@@ -6013,14 +5622,14 @@
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "원격 기기를 불러올 수 없습니다.",
-    "localAgents": "로컬 에이전트",
+    "localAgents": "에이전트 세션",
     "mac": "Mac",
     "memory": "메모리",
     "moreOptions": "{{name}} 추가 옵션",
     "name": "기기 이름",
     "new": "새로 만들기",
     "newDesktop": "새 데스크톱",
-    "noAgents": "로컬 에이전트 없음",
+    "noAgents": "에이전트 세션 없음",
     "noConnections": "연결 없음",
     "noConnectionsHelp": "이 기기에 연결하려면 연결을 추가하세요.",
     "noMatches": "일치하는 기기가 없습니다",
@@ -6159,6 +5768,7 @@
         "limitReached": "한도에 도달했습니다",
         "lowUsage": "구독 사용량: 남은 한도 20% 미만",
         "modelWeeklyLimit": "{{model}} 주간 한도",
+        "monthlyLimit": "월간 한도",
         "resetTimeUnavailable": "초기화 시간을 확인할 수 없습니다",
         "updated": "업데이트됨 {{date}}",
         "usage": "{{provider}} 사용량",
@@ -6415,6 +6025,7 @@
         "disconnectTitle": "{{account}}의 연결을 해제할까요?",
         "estimatedUsage": "Codex에서 사용량을 알려줄 때까지 추정치가 표시됩니다.",
         "globalReset": "전체 초기화",
+        "grokGroup": "내 Grok 요금제",
         "grokTitle": "Grok",
         "loadError": "계정을 불러오지 못했습니다.",
         "loadingAccounts": "계정 불러오는 중…",
@@ -6427,6 +6038,8 @@
           "fiveHourShort": "5h",
           "left": "{{percent}} 남음",
           "modelWeekly": "{{model}} 주간 한도",
+          "month": "월간",
+          "monthShort": "월",
           "stale": "다시 연결 필요",
           "week": "주간",
           "weekShort": "주"
@@ -7238,18 +6851,6 @@
         "backToWorkflows": "스킬로 돌아가기"
       }
     },
-    "ideation": {
-      "catalog": {
-        "everyone": {
-          "cases": {
-            "tavily-web-research-pipeline": {
-              "title": "Tavily 웹 리서치 파이프라인"
-            }
-          }
-        }
-      },
-      "description": "카드를 클릭해 대화를 시작하세요. 주문형 작업, 반복 스킬, 하위 에이전트가 될 수 있습니다."
-    },
     "settings": {
       "export": {
         "description": "{{assistantName}}의 채팅, 메모리, 지침 및 접근 가능한 스킬 지침을 다운로드하세요.",
@@ -7371,10 +6972,6 @@
           "label": "스킬 정렬"
         },
         "title": "스킬"
-      },
-      "skillImport": {
-        "description": "스킬이 저장된 앱에서 이 프롬프트를 실행하세요. 가져온 스킬은 기본적으로 비공개입니다.",
-        "viewWorkflows": "스킬 보기"
       },
       "workspace": {
         "copyDescription": "이 워크스페이스에 나만의 비공개 스킬을 만듭니다. 본인의 자동화만 복사됩니다.",
@@ -7945,7 +7542,6 @@
       },
       "filter": "워크플로 필터",
       "filters": "필터",
-      "importedSkillCopy": "비공개 스킬로 가져왔습니다.",
       "noResults": "일치하는 워크플로가 없습니다",
       "noWorkflows": "워크플로가 없습니다",
       "open": "{{title}} 열기",
@@ -7967,18 +7563,6 @@
       "withAutomations": "자동화 있음",
       "withoutAutomations": "자동화 없음",
       "workspaceShared": "워크스페이스 공유"
-    },
-    "skillImport": {
-      "action": "스킬 가져오기",
-      "description": "스킬을 저장한 앱에서 이 프롬프트를 실행하세요. 스킬마다 비공개 워크플로가 하나씩 만들어집니다.",
-      "emptyAction": "Claude Code 또는 Codex에서 가져오기",
-      "providerLabel": "가져올 곳",
-      "source": {
-        "claudeCode": "Claude Code에서 가져옴",
-        "codex": "Codex에서 가져옴"
-      },
-      "title": "스킬 가져오기",
-      "viewWorkflows": "워크플로 보기"
     },
     "workspace": {
       "copyDescription": "이 워크스페이스에 나만의 비공개 워크플로를 만듭니다. 본인의 자동화만 복사됩니다.",
@@ -8005,20 +7589,25 @@
     },
     "apps": {
       "description": "{{displayName}} 앱이나 즐겨 쓰는 채널로 연결하세요",
-      "desktop": {
-        "description": "명령어 실행 및 로컬 파일 관리",
-        "macos": "macOS",
-        "title": "컴퓨터용 {{brandName}}"
-      },
       "ios": {
         "beta": "TestFlight",
         "description": "어디서나 대화를 이어가세요",
-        "download": "iOS용 받기",
         "instructions": "TestFlight를 설치한 후 베타에 참여하세요",
+        "open": "TestFlight 열기",
         "qrLabel": "TestFlight 다운로드 QR 코드",
         "qrTitle": "iOS용 {{brandName}} 받기",
         "scan": "iPhone으로 스캔하여 TestFlight에 참여하세요",
+        "showQr": "QR 코드 표시",
         "title": "{{brandName}} · iOS"
+      },
+      "linux": {
+        "description": "터미널에서 설치, 서버도 지원",
+        "title": "Linux용 {{brandName}}"
+      },
+      "mac": {
+        "copyLink": "Mac 다운로드 링크 복사",
+        "requirement": "Apple 실리콘, macOS 14 이상",
+        "title": "Mac용 {{brandName}}"
       },
       "otherChannels": "다른 채널",
       "title": "{{brandName}} 앱"

@@ -11,7 +11,6 @@ import { number, object, string } from "zod";
 import { ANTIGRAVITY_FIREWALL_SECRET } from "../../lib/model-provider-firewalls";
 import { deadlineAfter, now } from "../../lib/time";
 import { rootSignal$ } from "../context/root";
-import { db$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely$ } from "../external/realtime";
 import { settle, settleIncludingAbort, throwIfAbort } from "../utils";
 import {
@@ -21,8 +20,8 @@ import {
 import { decryptStoredSecretValue } from "./crypto.utils";
 import {
   SubscriptionCredentialDecryptionError,
-  personalSubscriptionAccountCiphertextsFromRows,
-  personalSubscriptionAccountCiphertextsReadPlan,
+  readPersonalSubscriptionAccountCiphertexts$,
+  type PersonalSubscriptionAccountScope,
   type PersonalSubscriptionAccountCiphertexts,
 } from "./model-provider-account.service";
 import {
@@ -33,7 +32,6 @@ import {
 import {
   markPersonalSubscriptionGrantRejected$,
   persistPersonalSubscriptionRefresh$,
-  runSubscriptionQuery$,
   type ExpectedRefreshSecret,
 } from "./personal-subscription-refresh-persistence.service";
 import { subscriptionOAuthClientId } from "./subscription-oauth-client-id";
@@ -192,28 +190,18 @@ async function refreshAntigravityToken(
   }
 }
 
-interface RunAccountScope {
+interface RunAccountScope extends PersonalSubscriptionAccountScope {
   readonly type: Provider;
-  readonly orgId: string;
-  readonly userId: string;
-  readonly accountId: string;
   readonly runId: string;
 }
 
 const readRunAccount$ = command(
-  async ({ get }, scope: RunAccountScope, signal: AbortSignal) => {
-    const plan = personalSubscriptionAccountCiphertextsReadPlan({
-      ...scope,
-      sourceId: scope.accountId,
-    });
-    const read = get(db$)
-      .select(plan.columns)
-      .from(plan.from)
-      .leftJoin(plan.join.table, plan.join.on)
-      .where(plan.where);
-    const rows = await get(runSubscriptionQuery$)(read, signal);
-    signal.throwIfAborted();
-    const bundle = personalSubscriptionAccountCiphertextsFromRows(rows);
+  async ({ set }, scope: RunAccountScope, signal: AbortSignal) => {
+    const bundle = await set(
+      readPersonalSubscriptionAccountCiphertexts$,
+      scope,
+      signal,
+    );
     if (
       !bundle ||
       (scope.type === "grok" && !bundle.account.externalAccountId)
