@@ -11,14 +11,13 @@ import { canonicalChatEventUserMessage } from "./canonical-chat-event-read.servi
 import { projectUserMessage } from "./chat-user-message.service";
 import type { RunActivityEntries } from "@okouai/db/jsonb-contracts/run-activity";
 import { command } from "ccstate";
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { object, string } from "zod";
 import { generateActivityTasks } from "../external/activity-tasks";
 import { lastThreadRunMeta as meta } from "@okouai/db/schema/last-thread-run-meta";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
-import { sandboxNodeSources } from "./run-execution-defaults";
 import { writeDb$ } from "../external/db";
 import { safeJsonParse, settleIncludingAbort } from "../utils";
 
@@ -91,7 +90,8 @@ export const updateActivity$ = command(
       eq(run.orgId, orgId),
       eq(run.userId, userId),
       eq(run.status, "running"),
-      inArray(run.triggerSource, [...sandboxNodeSources]),
+      isNotNull(run.triggerSource),
+      ne(run.triggerSource, "proactive"),
       isNotNull(run.runnerId),
       isNotNull(run.runnerHeartbeatGeneration),
     );

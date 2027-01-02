@@ -3,7 +3,6 @@ import {
   type FeatureSwitchContext,
 } from "@okouai/core/feature-switch";
 import { command, computed, type Computed } from "ccstate";
-import { sandboxNodeSources } from "./run-execution-defaults";
 import { generateOkouToken } from "../auth/tokens";
 import type { AgentRunContextSignals } from "./agent-run-context.signals";
 import type { ThreadContext } from "./thread-context.signals";
@@ -43,8 +42,7 @@ export function createOkouTokenInputSignals(
         nodeAccess:
           event.contextType === "agent_run"
             ? event.sourceNodeAccess === true
-            : event.contextType !== null &&
-              sandboxNodeSources.includes(event.contextType),
+            : event.contextType !== null && event.contextType !== "proactive",
         dataSearchEnabled: event.contextType !== "proactive",
       },
     };

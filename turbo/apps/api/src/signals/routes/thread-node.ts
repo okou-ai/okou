@@ -1,16 +1,7 @@
 import { command, computed } from "ccstate";
 import { union } from "zod";
 import { deviceNodeContract } from "@okouai/api-contracts/contracts/computer-use";
-import {
-  and,
-  eq,
-  exists,
-  inArray,
-  isNotNull,
-  isNull,
-  ne,
-  sql,
-} from "drizzle-orm";
+import { and, eq, exists, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import {
   type ThreadNodeConnectRequest,
   type ThreadNodeTransport,
@@ -47,7 +38,6 @@ import {
   verifyIrohTransportRegistration,
 } from "../services/iroh-transport";
 import { nodeTicketPublicKeys, signNodeTicket } from "../services/node-ticket";
-import { sandboxNodeSources } from "../services/run-execution-defaults";
 import { settle } from "../utils";
 import {
   desktopGenerationStop,
@@ -82,7 +72,8 @@ function ownedRun(auth: { orgId: string; userId: string }, threadId: string) {
     eq(runs.orgId, auth.orgId),
     eq(runs.userId, auth.userId),
     eq(runs.status, "running"),
-    inArray(runs.triggerSource, [...sandboxNodeSources]),
+    isNotNull(runs.triggerSource),
+    ne(runs.triggerSource, "proactive"),
     isNotNull(runs.runnerId),
     isNotNull(runs.runnerHeartbeatGeneration),
   );

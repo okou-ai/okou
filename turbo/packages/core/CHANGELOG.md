@@ -17,6 +17,31 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1086.0](https://github.com/okou-ai/okou/compare/core-v8.1085.1...core-v8.1086.0) (2027-01-02)
+
+
+### Features
+
+* **platform:** add task-based builder onboarding ([#61480](https://github.com/okou-ai/okou/issues/61480)) ([4c720d4](https://github.com/okou-ai/okou/commit/4c720d4cd6fdce5ef5cfe0a2d4a0f579f4225f59))
+* **platform:** ask work onboarding for industry and tools on one page ([#62307](https://github.com/okou-ai/okou/issues/62307)) ([22cd83c](https://github.com/okou-ai/okou/commit/22cd83c145c7b9ba07604bed13166c3b0a1a15d0))
+
+
+### Bug Fixes
+
+* **api:** preserve redacted call sites for failed R2 and S3 reads ([#62282](https://github.com/okou-ai/okou/issues/62282)) ([8657377](https://github.com/okou-ai/okou/commit/8657377352e3650f4f72c1c218e6218c5adf5bda))
+
+
+### Refactoring
+
+* **okou-node:** rename svc:fs tree transfer route and protocol to transfer ([#62286](https://github.com/okou-ai/okou/issues/62286)) ([f929438](https://github.com/okou-ai/okou/commit/f9294389fda9dbd3860f29867b4e6cd352418bf1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.10.0
+
 ## [8.1085.1](https://github.com/okou-ai/okou/compare/core-v8.1085.0...core-v8.1085.1) (2027-01-02)
 
 

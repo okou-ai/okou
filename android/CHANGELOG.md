@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.252.3](https://github.com/okou-ai/okou/compare/android-v0.252.2...android-v0.252.3) (2027-01-02)
+
+
+### Bug Fixes
+
+* **android:** balance fixed-height conversation cards across state changes ([#62300](https://github.com/okou-ai/okou/issues/62300)) ([114bf42](https://github.com/okou-ai/okou/commit/114bf42a7f2d53e6f82c674c60aa74ce21dba495))
+* remove query completeness and fragment restrictions on action and auth links ([#62304](https://github.com/okou-ai/okou/issues/62304)) ([fe988f6](https://github.com/okou-ai/okou/commit/fe988f6a7a690c0dc2e654c76c012a1db49110b7))
+
+
+### Refactoring
+
+* **android:** move reply result cards and deliverables into artifacts ([#62284](https://github.com/okou-ai/okou/issues/62284)) ([10cc89e](https://github.com/okou-ai/okou/commit/10cc89e64d1dbe9db5c3b7455c5df322bad3f194))
+* **android:** scope sync frontier coordination to the workspace ([#62285](https://github.com/okou-ai/okou/issues/62285)) ([3995b50](https://github.com/okou-ai/okou/commit/3995b50de1e981c0107d10cdc03ca12374207e31))
+* **okou-node:** rename svc:fs tree transfer route and protocol to transfer ([#62286](https://github.com/okou-ai/okou/issues/62286)) ([f929438](https://github.com/okou-ai/okou/commit/f9294389fda9dbd3860f29867b4e6cd352418bf1))
+
+
+### Performance Improvements
+
+* **android:** defer attachment provider reads until after editor input ([#62274](https://github.com/okou-ai/okou/issues/62274)) ([1882af8](https://github.com/okou-ai/okou/commit/1882af8f0b1ff286470795d31c6434520d566fa8))
+* **android:** reuse chat matches across composer edits and remote results ([#62270](https://github.com/okou-ai/okou/issues/62270)) ([8caa8fd](https://github.com/okou-ai/okou/commit/8caa8fd7a98270fc11768a247163857db5cf7801))
+* **android:** reuse inbox rows across project metadata updates ([#62261](https://github.com/okou-ai/okou/issues/62261)) ([5fb7737](https://github.com/okou-ai/okou/commit/5fb773788c6144e2f4d3cebf4301053529dc96bc))
+* **android:** reuse reply artwork when opening a chat ([#62269](https://github.com/okou-ai/okou/issues/62269)) ([c063e7a](https://github.com/okou-ai/okou/commit/c063e7a6ebe4b2cc659fb4f3f4b74a16f87c37b7))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.252.2](https://github.com/okou-ai/okou/compare/android-v0.252.1...android-v0.252.2) (2027-01-02)
 
 

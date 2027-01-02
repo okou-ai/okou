@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.23.0](https://github.com/okou-ai/okou/compare/app-worker-v1.22.9...app-worker-v1.23.0) (2027-01-02)
+
+
+### Features
+
+* support grok model selection and recovery on web and in messaging ([#62293](https://github.com/okou-ai/okou/issues/62293)) ([ced9ded](https://github.com/okou-ai/okou/commit/ced9dedc661a529f5709313707cb201545858505))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.10.0
+    * @okouai/core bumped to 8.1086.0
+
 ## [1.22.9](https://github.com/okou-ai/okou/compare/app-worker-v1.22.8...app-worker-v1.22.9) (2027-01-02)
 
 
