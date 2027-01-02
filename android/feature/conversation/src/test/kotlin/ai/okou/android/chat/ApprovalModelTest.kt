@@ -8,7 +8,9 @@ import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.ChatActionViewStatus
 import ai.okou.android.api.httpError
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -1259,17 +1261,208 @@ class ApprovalModelTest {
     }
 
     @Test
+    fun cancelledVerificationRestoresBothCopiesAndAllowsDenialWithoutAnotherCheck() = runTest {
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(view(), view(status = "denied"))
+            val owner = model(transport) { throw CancellationException("Dismissed") }
+            val first = owner.mount()
+            val copy = owner.mount()
+            first.selectDuration(first.awaitView(), "24h")
+            val reviewed = first.current
+            val attempt = launch { first.decide(reviewed, allow = true) }
+            attempt.join()
+            assertTrue(attempt.isCancelled)
+            for (card in listOf(first, copy)) {
+                val ready = card.current
+                assertTrue(card.isCurrent(ready))
+                assertTrue(ready.canApprove && ready.canDeny)
+                assertFalse(ready.canCheckStatus)
+                assertNull(ready.error)
+                assertEquals("24h", ready.duration)
+                assertFalse(card.decide(reviewed, allow = true))
+            }
+            assertEquals(1, server.requestCount)
+            assertTrue(copy.decide(copy.current, allow = false))
+            assertEquals(ChatActionViewStatus.DENIED, first.current.view?.status)
+            server.requireRequest("GET", readPath)
+            assertEquals("deny", server.requireRequest("POST", writePath).jsonBody().str("choice"))
+            assertEquals(2, server.requestCount)
+        }
+    }
+
+    @Test
+    fun policyChangeDuringVerificationRequiresReviewEvenIfTheChoiceIsStillOffered() = runTest {
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(
+                view(),
+                view(durations = """["24h","7d"]"""),
+                view(status = "approved"),
+            )
+            val verification = SuspendGate()
+            val owner = model(transport) { verification.hold() }
+            val first = owner.mount()
+            val copy = owner.mount()
+            first.selectDuration(first.awaitView(), "24h")
+            val reviewed = copy.current
+            val decision = async { first.decide(reviewed, allow = true) }
+            completeOnExit(verification.release) {
+                verification.started.await()
+                owner.onChatChanges(ChatChanges(remoteDevices = true))
+                assertFalse(copy.decide(copy.current, allow = false))
+            }
+            assertFalse(decision.await())
+            assertEquals(ApprovalError.Changed, first.current.error)
+            assertEquals(listOf("24h", "7d"), copy.current.durations)
+            assertEquals("24h", first.current.duration)
+            assertFalse(copy.decide(reviewed, allow = true))
+            assertEquals(2, server.requestCount)
+            assertTrue(copy.decide(copy.current, allow = true))
+            repeat(2) { server.requireRequest("GET", readPath) }
+            val body = server.requireRequest("POST", writePath).jsonBody()
+            assertEquals("24h,7d", body.str("reviewedPolicy"))
+            assertEquals(3, server.requestCount)
+        }
+    }
+
+    @Test
     fun connectorVerificationFailureKeepsTheRequestPendingWithoutWriting() = runTest {
         withMockApiTransport { server, transport ->
             for (type in listOf("connector.account", "connector.permission")) {
-                server.enqueueJson(view(type = type), view(type = type))
-                val card = model(transport) { error("Identity check failed") }.mount()
-                card.awaitView()
-                assertFalse(card.decide(card.current, allow = true))
-                assertTrue(card.current.canApprove)
-                assertEquals(ApprovalError.Failed, card.current.error)
-                repeat(2) { server.requireRequest("GET", readPath) }
+                server.enqueueJson(view(type = type))
+                val owner = model(transport) { throw ApiFailure.Network(IOException()) }
+                val first = owner.mount()
+                val copy = owner.mount()
+                first.selectDuration(first.awaitView(), "24h")
+                assertFalse(first.decide(first.current, allow = true))
+                assertTrue(copy.isCurrent(copy.current))
+                assertTrue(copy.current.canApprove && copy.current.canDeny)
+                assertEquals("24h", copy.current.duration)
+                assertEquals(ApprovalError.VerificationFailed, copy.current.error)
+                server.requireRequest("GET", readPath)
             }
+            assertEquals(2, server.requestCount)
+        }
+    }
+
+    @Test
+    fun anUnchangedRefreshDuringVerificationStillAllowsOnePostAndBoundedReadback() = runTest {
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(view(), view())
+            repeat(3) { server.enqueue(errorResponse("UNAVAILABLE", "Later", 503)) }
+            server.enqueueJson(view())
+            val verification = SuspendGate()
+            var cancel = false
+            val owner =
+                model(transport) {
+                    if (cancel) throw CancellationException("Dismissed")
+                    verification.hold()
+                }
+            val card = owner.mount()
+            card.selectDuration(card.awaitView(), "24h")
+            val decision = async { card.decide(card.current, allow = true) }
+            completeOnExit(verification.release) {
+                verification.started.await()
+                owner.onChatChanges(ChatChanges(resync = true))
+            }
+            assertFalse(decision.await())
+            assertEquals(ApprovalError.Failed, card.current.error)
+            cancel = true
+            launch { card.decide(card.current, allow = true) }.join()
+            assertEquals(ApprovalError.Failed, card.current.error)
+            assertEquals("24h", card.current.duration)
+            assertEquals(6_000L, currentTime)
+            repeat(2) { server.requireRequest("GET", readPath) }
+            server.requireRequest("POST", writePath)
+            repeat(3) { server.requireRequest("GET", readPath) }
+            assertEquals(6, server.requestCount)
+        }
+    }
+
+    @Test
+    fun losingAccessDuringVerificationCannotBeUndoneByItsCompletion() = runTest {
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(view())
+            server.enqueue(errorResponse("FORBIDDEN", "Access lost", 403))
+            server.enqueueJson(view(status = "denied"))
+            val verification = SuspendGate()
+            val owner = model(transport) { verification.hold() }
+            val card = owner.mount()
+            val reviewed = card.awaitView()
+            val decision = async { card.decide(reviewed, allow = true) }
+            completeOnExit(verification.release) {
+                verification.started.await()
+                owner.onChatChanges(ChatChanges(organization = true))
+                card.state.first { it.error == ApprovalError.Unavailable }
+            }
+            assertFalse(decision.await())
+            assertNull(card.current.view)
+            assertFalse(card.decide(reviewed, allow = true))
+            owner.onChatChanges(ChatChanges(resync = true))
+            joinFixtureJobs(coroutineContext.job.children.toList())
+            assertEquals(ChatActionViewStatus.DENIED, card.current.view?.status)
+            repeat(3) { server.requireRequest("GET", readPath) }
+            assertEquals(3, server.requestCount)
+        }
+    }
+
+    @Test
+    fun leavingTheChatRetiresVerificationEvenIfTheRowStaysMounted() = runTest {
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(view())
+            val verification = SuspendGate()
+            val owner = model(transport) { verification.hold() }
+            val card = owner.mount()
+            card.selectDuration(card.awaitView(), "24h")
+            val decision = async { card.decide(card.current, allow = true) }
+            completeOnExit(verification.release) {
+                verification.started.await()
+                owner.discardSelections()
+            }
+            assertFalse(decision.await())
+            assertFalse(card.current.busy)
+            assertEquals("1h", card.current.duration)
+            assertEquals(1, server.requestCount)
+        }
+    }
+
+    @Test
+    fun failedPolicyRefreshStopsTheGrantWithoutRecordingAnUnconfirmedDecision() = runTest {
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(view())
+            repeat(3) { server.enqueue(errorResponse("UNAVAILABLE", "Later", 503)) }
+            val verification = SuspendGate()
+            val owner = model(transport) { verification.hold() }
+            val card = owner.mount()
+            val reviewed = card.awaitView()
+            val decision = async { card.decide(reviewed, allow = true) }
+            completeOnExit(verification.release) {
+                verification.started.await()
+                owner.onChatChanges(ChatChanges(remoteDevices = true))
+            }
+            assertFalse(decision.await())
+            assertEquals(ApprovalError.RefreshFailed, card.current.error)
+            assertTrue(card.isCurrent(card.current))
+            assertFalse(card.decide(reviewed, allow = true))
+            repeat(4) { server.requireRequest("GET", readPath) }
+            assertEquals(4, server.requestCount)
+        }
+    }
+
+    @Test
+    fun sessionFailureDuringVerificationClearsTheReviewWithoutCheckingStatus() = runTest {
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(view())
+            val failures = mutableListOf<ApiFailure>()
+            val card =
+                model(transport, onSessionFailure = { failures.add(it) }) {
+                        throw ApiFailure.Unauthenticated()
+                    }
+                    .mount()
+            assertFalse(card.decide(card.awaitView(), allow = true))
+            assertNull(card.current.view)
+            assertFalse(card.current.canInteract)
+            assertTrue(failures.single() is ApiFailure.Unauthenticated)
+            assertEquals(1, server.requestCount)
         }
     }
 

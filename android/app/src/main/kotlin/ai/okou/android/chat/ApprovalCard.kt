@@ -169,6 +169,8 @@ private val ApprovalState.errorNote
                 ActionStatusNote(CardsR.string.conversation_action_unavailable_title)
             ApprovalError.StatusUnknown -> ActionStatusNote(R.string.chat_approval_unavailable)
             ApprovalError.Changed -> ActionStatusNote(R.string.chat_approval_changed, error = true)
+            ApprovalError.VerificationFailed ->
+                ActionStatusNote(R.string.chat_approval_verification_failed, error = true)
             ApprovalError.Failed -> ActionStatusNote(R.string.chat_approval_failed, error = true)
             null -> null
         }

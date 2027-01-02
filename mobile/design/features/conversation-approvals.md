@@ -55,6 +55,12 @@ Cancelling verification grants nothing. Recheck the displayed
 request at submission. If the target, scope or available durations change,
 show the revised request and require fresh confirmation.
 
+On Android, disable decisions on every copy during native verification.
+If the user cancels, restore the controls and keep the selected duration
+when it is still available. If verification fails, show `Couldn’t verify
+your identity. Try again.` The user can try again or choose `Deny` when
+offered. Reserve `Check status` for a decision that may have been sent.
+
 ## Continuing the task
 
 Only the server queues the next turn for a chat approval, always in the

@@ -542,6 +542,29 @@ internal class UnifiedApprovalCardTest : ApprovalCardTestFixture() {
         }
 
     @Test
+    fun failedVerificationKeepsTheReviewedDurationAndDenialAvailable() =
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(grouped, view("remote.access", "[]", "denied"))
+            render(transport) { error("Identity check failed") }
+            compose.openApproval("chat-action-card")
+            desc("Access duration").performClick()
+            text("Allow for 24 hours").performClick()
+            compose.onApprovalText("Allow for 24 hours").performClick()
+            val notice = "Couldn’t verify your identity. Try again."
+            compose.waitForCardText(notice)
+            compose.onApprovalText(notice).assert(politeLiveRegion)
+            compose.onApprovalText("Allow for 24 hours").assertIsEnabled()
+            text("Check status").assertDoesNotExist()
+            assertEquals(1, server.requestCount)
+            compose.onApprovalText("Deny").assertIsEnabled().performClick()
+            compose.waitForCardText("Denied")
+            waitGone(hasTestTag(ConversationApprovalSheetTag))
+            server.requireRequest("GET", "/api/chat/actions/$id?details=grouped")
+            server.requireRequest("POST", "/api/chat/actions/$id/decision")
+            assertEquals(2, server.requestCount)
+        }
+
+    @Test
     fun replacingTheWorkspaceServiceCancelsVerificationAndClosesTheOldReview() =
         withMockApiTransport { server, transport ->
             server.enqueueJson(grouped, view("remote.access", "[]", "completed"))

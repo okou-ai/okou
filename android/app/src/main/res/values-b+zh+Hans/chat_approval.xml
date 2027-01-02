@@ -11,6 +11,7 @@
     <string name="chat_approval_cancelled">已取消</string>
     <string name="chat_approval_unavailable">无法加载此请求。</string>
     <string name="chat_approval_failed">暂时无法确认结果，请查看请求状态。</string>
+    <string name="chat_approval_verification_failed">身份验证失败，请重试。</string>
     <string name="chat_approval_check">查看状态</string>
     <string name="chat_approval_reset">使用 1 次重置额度</string>
     <string name="chat_approval_changed">可选项已更新，请重新核对。</string>

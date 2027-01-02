@@ -11,6 +11,7 @@
     <string name="chat_approval_cancelled">취소됨</string>
     <string name="chat_approval_unavailable">요청을 불러올 수 없습니다.</string>
     <string name="chat_approval_failed">결과가 확인되지 않았습니다. 상태를 확인하세요.</string>
+    <string name="chat_approval_verification_failed">본인 인증에 실패했습니다. 다시 시도하세요.</string>
     <string name="chat_approval_check">상태 확인</string>
     <string name="chat_approval_reset">재설정 1회 사용</string>
     <string name="chat_approval_changed">옵션이 변경되었습니다. 다시 검토하세요.</string>
