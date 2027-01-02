@@ -161,7 +161,7 @@ internal fun ComposerSuggestionsHost(
     val resumed = rememberDestinationResumed()
     val latestEditingEnabled by rememberUpdatedState(editingEnabled)
     val latestActiveMentions by rememberUpdatedState(activeMentions)
-    val workflowCatalog = SlashCapture.catalog ?: model.workflowCatalog
+    val workflowCatalog = model.workflowCatalog
     val workflowVisit = suggestions.compactWorkflow
     val mentionVisit = suggestions.compactMention
     val visit = suggestions.visit
@@ -212,9 +212,7 @@ internal fun ComposerSuggestionsHost(
         }
     val workflowQuery = workflowToken?.query.orEmpty()
     val workflowStart = workflowToken?.takeUnless { suggestionDismissed }?.range?.start
-    val skills = workflowStart?.let {
-        SlashCapture.skills ?: rememberComposerSkills(model, activeController, entry, it)
-    }
+    val skills = workflowStart?.let { rememberComposerSkills(model, activeController, entry, it) }
     val suggestionsAvailable =
         !suggestionDismissed && visit == null && conversationSnackbar?.currentSnackbarData == null
     val workflowPresentation =
@@ -232,9 +230,7 @@ internal fun ComposerSuggestionsHost(
     val displayed =
         remember(workflowPresentation, workflowState, skills, pendingInput) {
             if (workflowPresentation != null && workflowState != null) {
-                SlashCapture.measure("rank") {
-                    workflowPresentation.display(workflowState, skills?.state, pendingInput)
-                }
+                workflowPresentation.display(workflowState, skills?.state, pendingInput)
             } else null
         }
     val workflowCandidates = displayed?.candidates ?: WorkflowCandidates()
@@ -330,11 +326,9 @@ internal fun ComposerSuggestionsHost(
     }
     fun chooseSlash(match: SlashMatch, token: WorkflowToken) {
         // Dismissal can precede the frame that removes the row and keyboard handler.
-        SlashCapture.sample?.mark("choose:$suggestionDismissed")
         if (suggestionDismissed) return
         when (match) {
-            is WorkflowMatch ->
-                SlashCapture.measure("accept") { chooseWorkflow(match.workflow, token) }
+            is WorkflowMatch -> chooseWorkflow(match.workflow, token)
             is SkillMatch ->
                 suggestions.editFromPicker(latestEditingEnabled, latestActiveController.value) {
                     current ->
@@ -395,7 +389,6 @@ internal fun ComposerSuggestionsHost(
     }
     if (suggestionOpen && inputMode.inputMode == InputMode.Touch) {
         LaunchedEffect(Unit) {
-            SlashCapture.sample?.mark("touch")
             highlightedSlash = null
             highlightedMention = null
         }
@@ -409,9 +402,6 @@ internal fun ComposerSuggestionsHost(
     LiveDestinationBackHandler(
         enabled = suggestionOpen && !imeVisible,
         onBack = ::dismissSuggestions,
-    )
-    SlashCapture.sample?.mark(
-        "host:$suggestionOpen:${workflowToken?.query}:${highlightedId != null}:${activeInput.composition != null}:${inputMode.inputMode}",
     )
     suggestions.isOpen = suggestionOpen
     suggestions.keyEventHandler = { event ->
@@ -537,7 +527,6 @@ private fun handleSuggestionKeyEvent(
     }
     val rows = workflowCandidates.rows
     val index = rows.indexOfFirst { it == highlightedSlash }
-    SlashCapture.sample?.mark("index:$index:${rows.size}")
     when (event.key) {
         Key.Enter,
         Key.NumPadEnter -> {
@@ -585,7 +574,6 @@ private fun ComposerSuggestionPopupOverlay(
                         suggestion.candidates,
                         suggestion.position,
                         suggestion.highlighted,
-                        probeQuery = suggestion.token.query,
                         focusableRows = false,
                         interactive = interactive,
                     ) {

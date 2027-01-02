@@ -63,7 +63,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -513,7 +512,6 @@ fun ComposerWorkflowRows(
     highlighted: String?,
     focusableRows: Boolean,
     interactive: Boolean = true,
-    probeQuery: String? = null,
     select: (SlashMatch) -> Unit,
 ) {
     val grouped = candidates.recent.isNotEmpty()
@@ -543,12 +541,7 @@ fun ComposerWorkflowRows(
     // The popup grows upwards. Even a fully cached list can lose rows during a refresh.
     val reserveHeight = !focusableRows && candidates.mixedLayout && candidates.rows.isNotEmpty()
     LazyColumn(
-        Modifier.fillMaxWidth()
-            .then(if (reserveHeight) Modifier.fillMaxHeight() else Modifier)
-            .drawWithContent {
-                drawContent()
-                SlashCapture.sample?.rows(probeQuery, candidates, highlighted)
-            },
+        Modifier.fillMaxWidth().then(if (reserveHeight) Modifier.fillMaxHeight() else Modifier),
         state = position,
     ) {
         if (grouped) {
