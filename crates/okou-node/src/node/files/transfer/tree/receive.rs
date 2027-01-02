@@ -4017,15 +4017,32 @@ mod tests {
         let pre = PrefetchReuseSigs::spawn(&batch, ReuseBudget(2), Vec::new()).unwrap();
 
         let (mut peer, mut writer) = tokio::io::duplex(256);
-        let publish = async { Ok(()) };
+        let scan_failed = tokio::sync::Notify::new();
+        let published = AtomicBool::new(false);
+        // Gate publication on the prefetched scan failing first so start_packed_reuse
+        // exercises the scan-error-before-publish arm rather than biased publish-first.
+        let publish = async {
+            scan_failed.notified().await;
+            published.store(true, Ordering::Release);
+            Ok(())
+        };
         tokio::pin!(publish);
+        let scan = async {
+            let res = pre.wait().await;
+            scan_failed.notify_one();
+            res
+        };
         let mut encoder = delta::SignatureEncoder::default();
 
         let (res, receipt) = tokio::join!(
-            start_packed_reuse(&mut writer, publish, pre.wait(), &mut encoder),
+            start_packed_reuse(&mut writer, publish, scan, &mut encoder),
             frame::read_json::<String>(&mut peer),
         );
+        assert!(published.load(Ordering::Acquire));
         assert_eq!(receipt.unwrap(), stream::COMMITTED);
-        assert!(res.is_err());
+        assert!(matches!(
+            res,
+            Err(TransferError::Rejected(ref msg)) if msg.contains("not_found")
+        ));
     }
 }
