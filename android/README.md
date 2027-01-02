@@ -219,7 +219,10 @@ authoritative read cursor.
 Mark all as read sends one workspace command and refreshes indicators to
 update the badges. After a successful command, a terminal failure or three
 consecutive indicator failures offer one Retry in the originating pane.
-Switching filters preserves the pending confirmation and its notice.
+Switching filters or pausing the Activity preserves the action and its
+feedback in the same pane. An interrupted Retry restores the offer and
+foreground reads still respect the server wait. Leaving the list retires
+the feedback.
 Retry checks only indicators through the same read queue. It preserves the
 chat list's `Retry-After` deadline and leaves Projects alone. If this check
 fails, offer Retry again immediately. If the command fails, show its error

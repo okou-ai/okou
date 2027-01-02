@@ -1058,6 +1058,35 @@ internal class ChatListMarkAllReadConfirmationTest : ChatListTestFixture() {
         }
 
     @Test
+    fun interruptedUnreadRetryRestoresTheOfferWithoutBypassingTheServerWaitOnResume() =
+        markAllReadTest { service, model ->
+            val held = deferred<Indicators>()
+            var writes = 0
+            var reads = 0
+            service.markAllReadWrite = { writes++ }
+            service.statusRead = {
+                when (++reads) {
+                    1 -> throw httpError(429, retryAfter = 9)
+                    2 -> throw httpError(400)
+                    3 -> held.await()
+                    else -> EmptyIndicators
+                }
+            }
+            refreshIndicators(model)
+            runStep { model.markAllRead() }
+            val offer = model.unreadRetry()
+            runStep { model.retryUnreadConfirmation(offer) }
+            assertNull(model.state.markAllReadFeedback)
+            runStep { model.activityForegroundChanged(false) }
+            runStep { model.activityForegroundChanged(true) }
+            assertSame(offer, model.state.markAllReadFeedback)
+            assertAtBoundary(9_000, before = 3, after = 4) { reads }
+            assertFalse(model.isUnread())
+            assertNull(model.state.markAllReadFeedback)
+            assertEquals(1, writes)
+        }
+
+    @Test
     fun returningToListDuringMarkAllReadBackoffDoesNotReplayFeedback() =
         markAllReadTest { service, model ->
             service.statusRead = { throw httpError(503) }
@@ -1104,6 +1133,52 @@ internal class ChatListMarkAllReadConfirmationTest : ChatListTestFixture() {
 }
 
 internal class ChatListReadMutationModelTest : ChatListTestFixture() {
+    @Test
+    fun aBulkWriteFailureWhilePausedStaysWithTheSameListPane() {
+        val write = gate()
+        refreshedModelTest(
+            setup = {
+                statusRead = { unreadOnly() }
+                markAllReadWrite = { write.await() }
+            },
+        ) { _, model ->
+            runStep { model.markAllRead() }
+            model.activityForegroundChanged(false)
+            reject(write, lostResponse("response lost"))
+            runStep { model.activityForegroundChanged(true) }
+            assertTrue(model.state.markAllReadFeedback is MarkAllRead.WriteFailed)
+            model.listPaneVisibilityChanged(false)
+            assertNull(model.state.markAllReadFeedback)
+        }
+    }
+
+    @Test
+    fun resumingTheSameListConfirmsThePausedCommandWithoutRepeatingIt() {
+        val write = gate()
+        var writes = 0
+        refreshedModelTest(
+            setup = {
+                statusRead = { unreadOnly() }
+                markAllReadWrite = {
+                    writes++
+                    write.await()
+                }
+            },
+        ) { service, model ->
+            runStep { model.markAllRead() }
+            model.activityForegroundChanged(false)
+            release(write)
+            service.statusRead = { throw httpError(400) }
+            runStep { model.activityForegroundChanged(true) }
+            val retry = model.state.markAllReadFeedback as MarkAllRead.Retry
+            service.statusRead = { EmptyIndicators }
+            runStep { model.retryUnreadConfirmation(retry) }
+            assertFalse(model.isUnread())
+            assertNull(model.state.markAllReadFeedback)
+            assertEquals(1, writes)
+        }
+    }
+
     @Test
     fun aBulkReceiptFromARetiredWorkspaceDoesNotPublishNotificationReadback() {
         val original = unreadIndicators()

@@ -25,6 +25,9 @@ internal sealed interface MarkAllRead {
     class Retry : Feedback()
 }
 
+internal fun MarkAllRead?.withoutRetryRequest(): MarkAllRead? =
+    (this as? MarkAllRead.Confirming)?.retry ?: this
+
 /** Owns read transactions and their receipts. The list model schedules and publishes indicators. */
 internal class ChatReadMutationOwner(
     private val service: ChatReadMutationService,
@@ -35,7 +38,7 @@ internal class ChatReadMutationOwner(
     private val remoteAccessVerified: () -> Boolean,
     private val onFailure: (Exception) -> Unit,
     private val onNotificationsMayBeRead: ((Long) -> Unit)?,
-    private val visibleListVisit: () -> Any?,
+    private val visibleListVisit: () -> Long?,
     private val invalidateIndicators: () -> Unit,
     private val indicatorsReading: () -> Boolean,
     private val readIndicatorsAfterWrite: suspend ((String) -> Boolean) -> Unit,
@@ -84,7 +87,7 @@ internal class ChatReadMutationOwner(
                     mutable.value =
                         mutable.value.copy(
                             markAllRead =
-                                result.takeIf { visit != null && visit === visibleListVisit() },
+                                result.takeIf { visit != null && visit == visibleListVisit() },
                         )
                     // A lost response still needs reconciliation. The write owns its error.
                     reconcile()
@@ -490,9 +493,8 @@ internal class ChatReadMutationOwner(
     ) {
         fun confirmed(state: ChatListUiState): ChatListUiState {
             if (bulk !is MarkAllRead.Confirming && bulk !is MarkAllRead.Retry) return state
-            val active = state.markAllRead
-            // Success also satisfies a retry requested while this read was in flight.
-            return if (active === bulk || (active as? MarkAllRead.Confirming)?.retry === bulk)
+            // A retry can be requested or interrupted while this read is in flight.
+            return if (state.markAllRead.withoutRetryRequest() === bulk.withoutRetryRequest())
                 state.copy(markAllRead = null)
             else state
         }

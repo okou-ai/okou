@@ -325,9 +325,8 @@ val ChatListUiState.waitingForUnreadIndicators: Boolean
         return chatListGroups(this).none { it.threads.isNotEmpty() }
     }
 
-private fun ChatListUiState.clearRefreshFailures() =
+private fun ChatListUiState.clearProjectFailures() =
     copy(
-        markAllRead = markAllRead.takeIf { markingAllRead },
         projectList = projectList.copy(refreshFailureOrder = null, organizationFailure = null),
     )
 
@@ -541,7 +540,7 @@ class ChatListModel(
             remoteAccessVerified,
             onFailure,
             onNotificationsMayBeRead,
-            visibleListVisit = { visibleListFeedbackScope },
+            visibleListVisit = { inboxFeedbackVisit.takeIf { listFeedbackScope != null } },
             invalidateIndicators = ::invalidateIndicators,
             indicatorsReading = { indicatorsJob?.isActive == true },
             readIndicatorsAfterWrite = ::readIndicatorsAfterWrite,
@@ -665,8 +664,9 @@ class ChatListModel(
     private val visibleListFeedbackScope: Any?
         get() = listFeedbackScope.takeIf { needsListRead }
 
+    // A paused Activity can still show the same pane, including in split screen.
+    private var inboxFeedbackVisit = 0L
     // A delete can target the next visible destination when it leaves a conversation.
-    private var inboxDeleteFeedbackVisit = 0L
     private var searchDeleteFeedbackVisit = 0L
 
     private var listRefreshJob: Job? = null
@@ -818,7 +818,7 @@ class ChatListModel(
     internal fun clearListRowUndo() = readMutations.clearListRowUndo()
 
     private fun deleteFeedbackVisit(inSearch: Boolean): Long =
-        if (inSearch) searchDeleteFeedbackVisit else inboxDeleteFeedbackVisit
+        if (inSearch) searchDeleteFeedbackVisit else inboxFeedbackVisit
 
     fun retireSearchDeleteFeedback() {
         searchDeleteFeedbackVisit++
@@ -1367,11 +1367,14 @@ class ChatListModel(
         if (visible == (listFeedbackScope != null)) return
         listFeedbackScope = if (visible) Any() else null
         if (!visible && current()) {
-            inboxDeleteFeedbackVisit++
+            inboxFeedbackVisit++
             val state =
-                mutable.value.clearRefreshFailures().withoutListDeleteFailures(inSearch = false)
+                mutable.value.clearProjectFailures().withoutListDeleteFailures(inSearch = false)
             mutable.value =
-                state.copy(projectList = state.projectList.copy(deleteFeedback = emptyList()))
+                state.copy(
+                    markAllRead = state.markAllRead.takeIf { state.markingAllRead },
+                    projectList = state.projectList.copy(deleteFeedback = emptyList()),
+                )
         }
     }
 
@@ -1394,8 +1397,10 @@ class ChatListModel(
             val state = mutable.value
             mutable.value =
                 state
-                    .clearRefreshFailures()
+                    .clearProjectFailures()
                     .copy(
+                        // An interrupted Retry returns to its offer. Resume respects server waits.
+                        markAllRead = state.markAllRead.withoutRetryRequest(),
                         listPhase =
                             if (listRefresh == null && state.listPhase == ChatReadPhase.Loading)
                                 state.listPhase
