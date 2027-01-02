@@ -17,6 +17,20 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1085.1](https://github.com/okou-ai/okou/compare/core-v8.1085.0...core-v8.1085.1) (2027-01-02)
+
+
+### Performance Improvements
+
+* **okou-node:** bypass node.js data plane and trim overwrite syscalls in svc:fs ([#62271](https://github.com/okou-ai/okou/issues/62271)) ([5afd797](https://github.com/okou-ai/okou/commit/5afd797d995b7870b3da1d75edc33fa7419d0854))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.9.0
+
 ## [8.1085.0](https://github.com/okou-ai/okou/compare/core-v8.1084.0...core-v8.1085.0) (2027-01-02)
 
 
