@@ -40,11 +40,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -63,7 +66,9 @@ internal val LocalReplyAvatarPainters = compositionLocalOf<ReplyAvatarPainters?>
 @Composable
 internal fun rememberReplyAvatarPainters(): ReplyAvatarPainters {
     val texture = painterResource(R.drawable.okou_avatar_texture)
-    val idle = painterResource(R.drawable.okou_ic_idle_avatar)
+    // Keep the vector in this composition. A scroll can recompose the list after the
+    // resource cache's weak entry has been collected.
+    val idle = rememberVectorPainter(ImageVector.vectorResource(R.drawable.okou_ic_idle_avatar))
     return remember(texture, idle) { ReplyAvatarPainters(texture, idle) }
 }
 
