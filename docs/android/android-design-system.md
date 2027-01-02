@@ -363,7 +363,7 @@ and error-copy contracts, see
 | `OkouApprovalSheet`, `OkouSheetActionDock`, `OkouApprovalSection`, `OkouApprovalDetailRow`, `OkouApprovalLinkRow`, `OkouApprovalStatusRow` | `Material 3 · ModalBottomSheet` | `OkouApprovalSheet` / `OkouSheetActionDock` / `OkouApprovalDetailRow` | Grouped approval sheet with pinned action dock                         |
 | Inline code in `core/markdown` (`MarkdownDocument`, `ConversationCodeReader`)                              | `Okou`                                                   | `OkouInlineCodeChip`                                                  | 4 dp inline code chip; 8 dp borderless code card; tables keep hairline |
 | `OkouActionTile`, `OkouImageStack`                                                                         | `Okou`                                                   | `OkouActionTile` / `OkouImageStack`                                   | 88 dp Camera tile and stacked image preview (Android uses the system Photo Picker instead of an inline recent-photos strip) |
-| `OkouResultCard`, `OkouResultTile`, `OkouPictureLoading`, `OkouPlayMark`                                   | `Okou`                                                   | `OkouResultCard` / `OkouResultTile` / `OkouPreviewState`              | 16:9 result cover (max 400 dp) and 200 × 180 dp media tile             |
+| `OkouResultCard`, `OkouResultTile`, `OkouPictureLoading`, `OkouPicturePlaceholder`, `OkouPlayMark`         | `Okou`                                                   | `OkouResultCard` / `OkouResultTile` / `OkouPreviewState`              | 16:9 result cover (max 400 dp) and 200 × 180 dp media tile             |
 
 #### Identity
 

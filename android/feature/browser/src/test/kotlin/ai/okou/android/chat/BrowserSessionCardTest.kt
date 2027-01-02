@@ -244,6 +244,7 @@ class BrowserSessionCardTest {
                 compose.waitUntil(5_000) { screenshotNodes().fetchSemanticsNodes().isNotEmpty() }
                 assertEquals(height, card().getUnclippedBoundsInRoot().height)
                 assertEquals(position, next.getUnclippedBoundsInRoot().top)
+                compose.onNodeWithText("No screenshot yet").assertDoesNotExist()
                 assertNull(recordedImages.single().getHeader("Authorization"))
                 assertNull(recordedImages[0].getHeader("Cookie"))
                 currentName.set("Rotated shot")
@@ -264,6 +265,7 @@ class BrowserSessionCardTest {
                 }
                 assertEquals("/shot-2.png?X-Amz-Signature=sig3", recordedImages[2].path)
                 emitShot("Cleared shot", null)
+                compose.onNodeWithText("No screenshot yet").assertIsDisplayed()
                 screenshotNodes().assertCountEquals(0)
                 assertEquals(height, card().getUnclippedBoundsInRoot().height)
                 assertEquals(position, next.getUnclippedBoundsInRoot().top)

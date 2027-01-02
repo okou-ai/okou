@@ -11,6 +11,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.lifecycle.Lifecycle
@@ -18,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @OptIn(ExperimentalTestApi::class)
 @Config(qualifiers = "en-rUS-w320dp-h640dp-mdpi")
@@ -85,6 +87,42 @@ internal class ReplyResultCardsTest : ArtifactPreviewFixture() {
                     val restored = text(ref).assertHeightIsEqualTo(height).fetchSemanticsNode()
                     assertEquals("Preview $ref", restored.config[SemanticsActions.OnClick].label)
                 }
+            }
+        }
+
+    @Test
+    @Config(qualifiers = "de-rDE-w320dp-h700dp-xhdpi", fontScale = 2f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun failedPreviewsKeepTheTranslatedStatusAboveTheImageCount(): Unit =
+        ArtifactsTestApi().use { api ->
+            withFixtureScope(Dispatchers.Main.immediate) { scope ->
+                val pictures =
+                    listOf(card("aaaaaaaaaa.png", "Lake"), card("bbbbbbbbbb.jpg", "Train"))
+                var reader by mutableStateOf(actions)
+                setThemedContent { RemainingReplyArtifacts(pictures, "turn", reader) }
+                val stack = compose.onNodeWithContentDescription("2 Bilder")
+                val bounds = stack.getUnclippedBoundsInRoot()
+                updateAndSettle {
+                    val images = InlineArtifactImages(api.artifacts, scope, ::artifactProblem)
+                    pictures.forEach { images.revoke(checkNotNull(inlineImageSource(it.link))) }
+                    reader = actions.copy(images = images)
+                }
+                assertEquals(bounds, stack.getUnclippedBoundsInRoot())
+                val count = compose.onNodeWithText("2", useUnmergedTree = true)
+                val label =
+                    compose
+                        .onAllNodesWithText("Vorschau nicht verfügbar", useUnmergedTree = true)
+                        .onLast()
+                val layouts = mutableListOf<TextLayoutResult>()
+                label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                    assertTrue(it(layouts))
+                }
+                assertFalse(layouts.single().hasVisualOverflow)
+                assertTrue(
+                    label.getUnclippedBoundsInRoot().bottom < count.getUnclippedBoundsInRoot().top,
+                )
+                stack.performClick()
+                assertEquals(pictures.first().link to pictures.first().turnFocusKey("turn"), opened)
             }
         }
 

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="conversation_browser_no_screenshot">Ainda não há capturas de tela</string>
     <string name="conversation_browser_session_title">Navegador na nuvem</string>
     <string name="conversation_browser_session_stopped">Parado</string>
     <string name="conversation_browser_session_authorization">Autorização necessária</string>

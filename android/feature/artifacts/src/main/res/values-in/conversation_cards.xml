@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="result_no_document_cover">Dokumen tanpa sampul</string>
     <string name="result_preview">Pratinjau %1$s</string>
     <string name="result_load_preview">Ketuk untuk memuat pratinjau</string>
     <string name="result_retry_preview">Coba pratinjau lagi</string>

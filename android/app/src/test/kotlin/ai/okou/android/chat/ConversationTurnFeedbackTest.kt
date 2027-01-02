@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.R as AppR
 import ai.okou.android.settings.*
 import android.content.*
 import androidx.compose.foundation.*
@@ -27,37 +28,46 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
             CompositionLocalProvider(LocalDensity provides density) { OkouTheme(content = content) }
         }
 
+    private val message =
+        HistoryMessage(
+            "failed",
+            "run",
+            HistoryRole.Assistant,
+            emptyList(),
+            failureReason = "usage_limit",
+        )
+    // Keep the pair short enough to fit inline at the threshold.
+    private val account = "a@b.test"
+    private val data =
+        FailureRecoveryData(
+            RecoverySelection(CHAT_PERSONAL, "failed", "gpt-recovery", false),
+            AssistantFailure.Run("failed", "usage_limit"),
+            FailureClassification(FailureKind.Usage, RecoveryFramework.Codex),
+            usage =
+                RecoveryUsage(
+                    account =
+                        ModelAccountSubscription(
+                            id = "account",
+                            type = ModelAccountType.CODEX_OAUTH_TOKEN,
+                            framework = ModelAccountFramework.CODEX,
+                            createdAt = CHAT_DATE,
+                            updatedAt = CHAT_DATE,
+                            accountEmail = account,
+                            subscriptionResetCredits = 2,
+                            needsReconnect = false,
+                            lastRefreshErrorCode = null,
+                        ),
+                ),
+        )
+
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun recoveryDetailsStackBelow312DpOrAboveFontScale13() {
-        // Keep the pair short enough to fit inline at the threshold.
-        val account = "a@b.test"
-        val data =
-            FailureRecoveryData(
-                RecoverySelection(CHAT_PERSONAL, "failed", "gpt-recovery", false),
-                AssistantFailure.Run("failed", "usage_limit"),
-                FailureClassification(FailureKind.Usage, RecoveryFramework.Codex),
-                usage =
-                    RecoveryUsage(
-                        account =
-                            ModelAccountSubscription(
-                                id = "account",
-                                type = ModelAccountType.CODEX_OAUTH_TOKEN,
-                                framework = ModelAccountFramework.CODEX,
-                                createdAt = CHAT_DATE,
-                                updatedAt = CHAT_DATE,
-                                accountEmail = account,
-                                subscriptionResetCredits = 2,
-                                needsReconnect = false,
-                                lastRefreshErrorCode = null,
-                            ),
-                    ),
-            )
         val width = mutableStateOf(312.dp)
         val fontScale = mutableStateOf(1.3f)
         setScaledContent({ fontScale.value }) {
             Box(Modifier.width(width.value)) {
-                AssistantFailureCard("usage_limit") { RecoveryInformation(data) }
+                ConversationFailureCard(message, information = { RecoveryInformation(data) })
             }
         }
         val label = unmergedText("Model account")
@@ -83,6 +93,63 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                 fontScale.value = nextScale
             }
             assertStacked()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h700dp")
+    fun theUsageSummaryTakesThePlaceOfRecoveryWithoutMovingTheNextMessage() {
+        var historical by mutableStateOf(false)
+        var notice by mutableStateOf<ActionStatusNote?>(null)
+        var large by mutableStateOf(false)
+        setScaledContent({ if (large) 2f else 1f }) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (historical) ConversationFailureCard(message)
+                else {
+                    ConversationFailureCard(
+                        message,
+                        notice = notice,
+                        information = { RecoveryInformation(data) },
+                    ) {
+                        ConversationActionButtons {
+                            OkouActionButton("Switch model", onClick = {})
+                            OkouActionButton("Try again", onClick = {})
+                        }
+                    }
+                }
+                Spacer(Modifier.size(8.dp).testTag("after"))
+            }
+        }
+
+        val title = text("Model provider limit reached")
+        val card = tag("conversation_failure_card")
+        val next = tag("after")
+        for (largeType in listOf(false, true)) {
+            onIdle {
+                large = largeType
+                historical = false
+            }
+            val frame = card.bounds()
+            val position = next.bounds().top
+            val heading = title.bounds().top
+            val retry = text("Try again").displayedBounds()
+            val facts = unmergedText("Model account").bounds()
+            if (largeType) {
+                assertTrue(retry.bottom <= facts.top)
+                unmergedText("2").performScrollTo().assertIsDisplayed()
+                onIdle { notice = ActionStatusNote(AppR.string.recovery_failed, error = true) }
+                text("Couldn’t finish recovery.", substring = true).assertIsDisplayed()
+                text("Try again").performScrollTo().assertIsDisplayed()
+                assertEquals(heading, title.bounds().top)
+                assertEquals(position, next.bounds().top)
+            } else {
+                assertTrue(facts.bottom <= retry.top)
+            }
+            onIdle { historical = true }
+            assertEquals(frame, card.bounds())
+            assertEquals(position, next.bounds().top)
+            assertTrue(title.bounds().top > heading)
+            assertMissing("Switch model", "Try again", "Model account", account)
         }
     }
 

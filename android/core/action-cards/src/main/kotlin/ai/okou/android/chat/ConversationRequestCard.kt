@@ -8,6 +8,7 @@ import ai.okou.android.designsystem.foundations.OkouSpace
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -71,12 +72,11 @@ fun ConversationRequestCard(
         onClick = onOpen,
         headerOnly = separateActions,
     ) { target ->
-        Column(if (separateActions) Modifier else target) {
+        Column(Modifier.fillMaxSize()) {
             ConversationResourceCardHeader(
                 modifier =
-                    (if (separateActions) target else Modifier).height(
-                        ChatCardDefaults.summaryHeight(),
-                    ),
+                    if (separateActions) target.height(ChatCardDefaults.summaryHeight())
+                    else target.fillMaxSize(),
                 leading =
                     leading
                         ?: {
@@ -104,23 +104,28 @@ fun ConversationRequestCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     val detailLines = ChatCardDefaults.detailLines()
-                    Text(
-                        detail,
-                        minLines = detailLines,
-                        maxLines = detailLines,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    if (detail.isNotBlank()) {
+                        Text(
+                            detail,
+                            minLines = if (separateActions) detailLines else 1,
+                            maxLines = detailLines,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    // A status belongs with the title. Only independent buttons need a row.
+                    if (!separateActions) footer()
                 }
             }
-            Box(
-                Modifier.fillMaxWidth()
-                    .weight(1f)
-                    .padding(horizontal = OkouSpace.lg)
-                    .padding(bottom = OkouSpace.sm),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                CompositionLocalProvider(LocalChatCardActions provides true, content = footer)
-            }
+            if (separateActions)
+                Box(
+                    Modifier.fillMaxWidth()
+                        .weight(1f)
+                        .padding(horizontal = OkouSpace.lg)
+                        .padding(bottom = OkouSpace.sm),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    CompositionLocalProvider(LocalChatCardActions provides true, content = footer)
+                }
         }
     }
 }

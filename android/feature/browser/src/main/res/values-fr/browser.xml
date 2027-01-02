@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="conversation_browser_no_screenshot">Aucune capture pour le moment</string>
     <string name="conversation_browser_session_title">Navigateur cloud</string>
     <string name="conversation_browser_session_stopped">Arrêté</string>
     <string name="conversation_browser_session_authorization">Autorisation requise</string>

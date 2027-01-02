@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="result_no_document_cover">Kein Deckblatt</string>
     <string name="result_preview">Vorschau von %1$s</string>
     <string name="result_load_preview">Tippen, um die Vorschau zu laden</string>
     <string name="result_retry_preview">Vorschau erneut laden</string>

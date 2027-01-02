@@ -25,6 +25,7 @@ import ai.okou.android.designsystem.components.content.OkouPreviewState
 import ai.okou.android.designsystem.components.content.OkouResultCard
 import ai.okou.android.designsystem.components.content.OkouResultTile
 import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.workspaceselection.R as SelectionR
 import ai.okou.android.state.rememberSavedBoolean
 import androidx.compose.foundation.layout.Arrangement
@@ -223,12 +224,30 @@ private fun ColumnScope.ResultStyles() {
             loadingLabel = "Loading preview",
         )
     }
+    ResultSample("Document without a cover") {
+        OkouResultCard(
+            title = "Meeting notes",
+            detail = "PDF · 42 KB",
+            icon = UiR.drawable.okou_ic_description,
+            cover =
+                OkouPreviewState.Placeholder(
+                    UiR.drawable.okou_ic_description,
+                    "No document cover",
+                    ArtifactsR.drawable.okou_document_placeholder,
+                ),
+            shape = OkouCoverShape.Document,
+        )
+    }
     ResultSample("Cover could not load right now (tap to retry)") {
         OkouResultCard(
             title = "Brand guide",
             detail = "Tap to load preview",
             icon = UiR.drawable.okou_ic_description,
-            cover = OkouPreviewState.Placeholder(UiR.drawable.okou_ic_description),
+            cover =
+                OkouPreviewState.Placeholder(
+                    UiR.drawable.okou_ic_file_warning,
+                    "Couldn’t load preview",
+                ),
             onClick = {},
         )
     }

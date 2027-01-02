@@ -1,6 +1,10 @@
 package ai.okou.android.chat
 
+import ai.okou.android.core.actioncards.R as CardsR
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.ChatCardDefaults
+import ai.okou.android.designsystem.components.content.ChatCardSurface
+import ai.okou.android.designsystem.components.statusandfeedback.OkouEmptyState
 import ai.okou.android.designsystem.foundations.OkouSpace
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,6 +17,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 
 /**
@@ -50,14 +56,25 @@ internal val preparingAction: @Composable () -> Unit = {
 }
 
 internal val unavailableAction: @Composable () -> Unit = {
-    ConversationUnavailableActionCard(Modifier.fillMaxSize())
+    ChatCardSurface(Modifier.fillMaxSize().testTag("conversation_unavailable_action_card")) {
+        OkouEmptyState(
+            stringResource(CardsR.string.conversation_action_unavailable_title),
+            UiR.drawable.okou_ic_lock,
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+            description = stringResource(CardsR.string.conversation_action_unavailable_description),
+        )
+    }
 }
 
 @Composable
+internal fun cardFeedbackHeight() =
+    with(LocalDensity.current) {
+        (OkouSpace.sm + messageLineHeight(ChatCardDefaults.detailStyle()) * 2).roundToPx().toDp()
+    }
+
+@Composable
 internal fun CardFeedback(note: ActionStatusNote?) {
-    val height =
-        with(LocalDensity.current) { messageLineHeight(ChatCardDefaults.detailStyle()) * 2 }
-    Box(Modifier.fillMaxWidth().height(OkouSpace.sm + height)) {
+    Box(Modifier.fillMaxWidth().height(cardFeedbackHeight())) {
         if (note != null) {
             Box(Modifier.verticalScroll(rememberScrollState())) { ConversationActionNote(note) }
         }

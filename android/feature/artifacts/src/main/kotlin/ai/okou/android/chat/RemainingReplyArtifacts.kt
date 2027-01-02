@@ -157,6 +157,7 @@ private fun RemainingPictures(
     ) { index ->
         OkouResultTile(
             rememberPictureState(cards[index].link, MessageResult.Kind.Image, actions, visible),
+            isStacked = true,
         )
     }
 }

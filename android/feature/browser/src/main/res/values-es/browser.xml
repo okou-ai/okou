@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="conversation_browser_no_screenshot">Aún no hay capturas</string>
     <string name="conversation_browser_session_title">Navegador en la nube</string>
     <string name="conversation_browser_session_stopped">Detenido</string>
     <string name="conversation_browser_session_authorization">Se requiere autorización</string>

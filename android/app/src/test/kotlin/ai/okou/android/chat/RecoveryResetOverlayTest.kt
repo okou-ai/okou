@@ -17,6 +17,7 @@ import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @Config(qualifiers = "en-rUS-w412dp-h892dp")
 internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
@@ -194,6 +195,36 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
             assertEquals(replacementId, harness.remote.resets.single().first)
         }
     }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h700dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun failedContinuationKeepsTheWarningAndRetryVisibleInOneRow() =
+        withMountedHarness("execution_timeout") { harness ->
+            val retry = button("Continue") and isEnabled()
+            awaitNode(retry)
+            val card = tag("conversation_failure_card")
+            val frame = card.bounds()
+            harness.remote.readStatus = 400
+            node(retry).performClick()
+
+            val warning = "Couldn’t finish recovery. Check the original operation before retrying."
+            compose.waitForCardText(warning)
+            val notice = text(warning).assert(politeLiveRegion)
+            val action = node(retry)
+            assertTrue(notice.displayedBounds().right <= action.displayedBounds().left)
+            for ((label, element) in listOf("Warning" to notice, "Continue" to action)) {
+                val semantics = element.fetchSemanticsNode()
+                assertEquals(
+                    "$label should fit without scrolling",
+                    semantics.size.height.toFloat(),
+                    semantics.boundsInRoot.height,
+                    1f,
+                )
+            }
+            assertEquals(frame, card.bounds())
+            assertTrue(harness.remote.inputs.isEmpty())
+        }
 
     @Test
     fun deniedInPlaceRefreshClearsPanelDetailsClosesResetDialogAndRecoversOnSuccess() =

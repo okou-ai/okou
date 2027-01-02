@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.R
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
@@ -38,7 +37,7 @@ internal class ChatAttachmentFilePreviewTest : ActivityFileFixture() {
             uri = Uri.parse("file:///invalid.bin"),
         )
         waitForText(str(MediaR.string.artifact_save_failed))
-        text(str(R.string.chat_attachment_preview_unavailable)).assertDoesNotExist()
+        text(str(MediaR.string.chat_attachment_preview_unavailable)).assertDoesNotExist()
         text(str(MediaR.string.artifact_saved)).assertDoesNotExist()
         saveButton.assertIsEnabled()
     }

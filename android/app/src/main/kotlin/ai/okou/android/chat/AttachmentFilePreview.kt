@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
-import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetDescription
 import ai.okou.android.SettingsSheetFeedback
@@ -197,7 +196,7 @@ internal fun ChatAttachmentFilePreview(
                 SettingsSheetDescription(stringResource(MediaR.string.chat_attachment_too_large))
             unavailable ->
                 SettingsSheetDescription(
-                    stringResource(R.string.chat_attachment_preview_unavailable),
+                    stringResource(MediaR.string.chat_attachment_preview_unavailable),
                 )
             loading -> ConversationActionSkeleton(loadingKey ?: filename, "mail-part-skeleton")
             else ->

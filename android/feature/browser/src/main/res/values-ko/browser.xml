@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="conversation_browser_no_screenshot">아직 스크린샷이 없습니다</string>
     <string name="conversation_browser_session_title">클라우드 브라우저</string>
     <string name="conversation_browser_session_stopped">중지됨</string>
     <string name="conversation_browser_session_authorization">승인 필요</string>

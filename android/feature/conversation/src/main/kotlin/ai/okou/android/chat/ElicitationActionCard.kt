@@ -2,17 +2,23 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
+import ai.okou.android.OkouSkeletonLine
 import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.ChatActionCard
 import ai.okou.android.designsystem.components.content.ChatCardActions
+import ai.okou.android.designsystem.components.content.ChatCardDefaults
 import ai.okou.android.designsystem.components.content.ChatCardHeader
+import ai.okou.android.designsystem.components.content.ChatCardSurface
 import ai.okou.android.designsystem.components.content.OkouApprovalDetailRow
 import ai.okou.android.designsystem.components.content.OkouApprovalSection
+import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.conversation.R
-import androidx.compose.foundation.layout.Box
+import ai.okou.android.rememberPreparationSkeleton
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -83,45 +89,66 @@ fun ElicitationActionCard(
         )
         return
     }
-    val feedback: (@Composable () -> Unit)? =
-        when {
-            checking -> {
-                { ConversationActionSkeleton(request.receiptKey, "elicitation-action-loading") }
-            }
-            entry.isReceipt -> {
-                {
-                    Box(Modifier.verticalScroll(rememberScrollState())) {
-                        note?.let { ConversationActionNote(it) }
+    val question: @Composable () -> Unit = {
+        ChatCardHeader(title, UiR.drawable.okou_ic_description) {
+            payload.source?.let { Text(it) }
+            Text(payload.message)
+        }
+    }
+    val receipt: (@Composable () -> Unit)? =
+        if (entry.isReceipt && note != null) {
+            {
+                // Submitted drafts are discarded. Only the recorded outcome belongs here.
+                ChatCardSurface(Modifier.fillMaxSize()) {
+                    Column(
+                        Modifier.fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(ChatCardDefaults.contentPadding),
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        question()
+                        ConversationActionNote(note)
                     }
                 }
             }
-            else -> null
-        }
-    ConversationCardSlot(replacement, modifier.conversationFrame()) {
+        } else null
+    val feedback: (@Composable () -> Unit)? =
+        if (checking) {
+            { ConversationActionSkeleton(request.receiptKey, "elicitation-action-loading") }
+        } else null
+    val frame = if (replacement == null) modifier.testTag("elicitation-action-card") else modifier
+    ConversationCardSlot(replacement ?: receipt, frame.conversationFrame()) {
         ChatActionCard(
-            Modifier.testTag("elicitation-action-card"),
             information = {
                 Column {
-                    ChatCardHeader(title, UiR.drawable.okou_ic_description) {
-                        payload.source?.let { Text(it) }
-                        Text(payload.message)
-                    }
+                    question()
                     val choice = payload.schema.inlineChoice
                     if (choice != null) {
-                        ElicitationActionField(
-                            key = choice.key,
-                            field = choice.value,
-                            value = state?.inlineDraft?.get(choice.key),
-                            text = null,
-                            writeIn = state?.inlineWriteIn,
-                            reserveWriteIn = payload.isChatQuestion,
-                            required = true,
-                            enabled = actionsEnabled,
-                            issue = null,
-                            change = { value -> model?.selectInlineChoice(request, value) },
-                            toggleOption = { _, _ -> },
-                            modifier = Modifier.measureOnlyIf(checking).padding(top = OkouSpace.sm),
-                        )
+                        val checkingChoices: (@Composable () -> Unit)? =
+                            if (checking) {
+                                {
+                                    CheckingChoices(
+                                        request.receiptKey,
+                                        choice.value.kind.choiceOptions.orEmpty().size,
+                                    )
+                                }
+                            } else null
+                        ConversationCardSlot(checkingChoices) {
+                            ElicitationActionField(
+                                key = choice.key,
+                                field = choice.value,
+                                value = state?.inlineDraft?.get(choice.key),
+                                text = null,
+                                writeIn = state?.inlineWriteIn,
+                                reserveWriteIn = payload.isChatQuestion,
+                                required = true,
+                                enabled = actionsEnabled,
+                                issue = null,
+                                change = { value -> model?.selectInlineChoice(request, value) },
+                                toggleOption = { _, _ -> },
+                                modifier = Modifier.padding(top = OkouSpace.sm),
+                            )
+                        }
                     }
                     CardFeedback(
                         note?.takeUnless {
@@ -144,6 +171,16 @@ fun ElicitationActionCard(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun CheckingChoices(scope: Any, count: Int) {
+    if (!rememberPreparationSkeleton(true, scope)) return
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
+        repeat(count) {
+            OkouSkeletonLine(OkouControl.minimumTarget, barModifier = Modifier.fillMaxWidth(.6f))
+        }
     }
 }
 

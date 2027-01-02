@@ -1,6 +1,8 @@
 package ai.okou.android.designsystem.components.content
 
 import ai.okou.android.core.ui.R
+import ai.okou.android.designsystem.components.statusandfeedback.OkouEmptyStateDefaults
+import ai.okou.android.designsystem.components.statusandfeedback.OkouEmptyStateMark
 import ai.okou.android.designsystem.components.statusandfeedback.okouShimmer
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
@@ -12,6 +14,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
@@ -42,19 +45,25 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
 /**
  * What a result's picture area shows (iOS `OkouPreviewState`): the neutral ground under the shimmer
- * while the picture loads, the picture, or the kind's glyph on the ground when there is none.
+ * while the picture loads, the picture, or a placeholder for the missing preview.
  */
 sealed interface OkouPreviewState {
     data object Loading : OkouPreviewState
 
     data class Image(val painter: Painter) : OkouPreviewState
 
-    data class Placeholder(@param:DrawableRes val icon: Int) : OkouPreviewState
+    data class Placeholder(
+        @param:DrawableRes val icon: Int,
+        val label: String? = null,
+        @param:DrawableRes val illustration: Int? = null,
+    ) : OkouPreviewState
 }
 
 /** How a result card's picture sits in its one 16:9 cover (iOS `OkouCoverShape`). */
@@ -131,15 +140,43 @@ private fun CoverContent(state: OkouPreviewState, shape: OkouCoverShape, loading
                 alignment =
                     if (shape == OkouCoverShape.Slide) Alignment.Center else Alignment.TopCenter,
             )
-        is OkouPreviewState.Placeholder ->
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(
-                    painterResource(state.icon),
+        is OkouPreviewState.Placeholder -> OkouPicturePlaceholder(state)
+    }
+}
+
+/** The label gets its space first at large text sizes. Only the decorative picture shrinks. */
+@Composable
+fun OkouPicturePlaceholder(
+    state: OkouPreviewState.Placeholder,
+    modifier: Modifier = Modifier,
+    illustrationWidth: Dp = 96.dp,
+) {
+    Column(
+        modifier.fillMaxSize().padding(OkouSpace.sm),
+        verticalArrangement = Arrangement.spacedBy(OkouSpace.sm, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.weight(1f, fill = false)) {
+            if (state.illustration != null) {
+                Image(
+                    painterResource(state.illustration),
                     contentDescription = null,
-                    modifier = Modifier.size(OkouIconSize.mediaOverlay),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(illustrationWidth, illustrationWidth * 2 / 3),
                 )
+            } else {
+                OkouEmptyStateMark(state.icon)
             }
+        }
+        if (state.label != null) {
+            Text(
+                state.label,
+                style =
+                    if (state.illustration == null) MaterialTheme.typography.bodySmall
+                    else OkouEmptyStateDefaults.descriptionStyle,
+                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -184,6 +221,7 @@ fun OkouResultTile(
     modifier: Modifier = Modifier,
     isVideo: Boolean = false,
     loadingLabel: String? = null,
+    isStacked: Boolean = false,
 ) {
     val okou = LocalOkouColors.current
     val outline = RoundedCornerShape(OkouRadius.chat)
@@ -208,11 +246,11 @@ fun OkouResultTile(
                     contentScale = ContentScale.Fit,
                 )
             is OkouPreviewState.Placeholder ->
-                Icon(
-                    painterResource(state.icon),
-                    contentDescription = null,
-                    modifier = Modifier.size(OkouIconSize.mediaOverlay),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                OkouPicturePlaceholder(
+                    state,
+                    if (isStacked && state.label != null)
+                        Modifier.padding(bottom = imageStackBadgeHeight())
+                    else Modifier,
                 )
         }
         if (isVideo && state is OkouPreviewState.Image) OkouPlayMark()

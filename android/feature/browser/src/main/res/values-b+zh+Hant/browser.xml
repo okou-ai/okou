@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="conversation_browser_no_screenshot">暫無瀏覽器截圖</string>
     <string name="conversation_browser_session_title">雲端瀏覽器</string>
     <string name="conversation_browser_session_stopped">已停止</string>
     <string name="conversation_browser_session_authorization">需要授權</string>

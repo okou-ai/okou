@@ -49,9 +49,11 @@ relative paths as plain text.
 Keep malformed, wrong-chat and wrong-member requests read-only. On Android
 show `Action unavailable` for standalone unavailable cards. Let the full
 explanation scroll inside the reserved space when it does not fit, without
-opening a review. Omit empty wrappers and quote rules around cards.
-Distinguish `Permission request unavailable` (`shield-alert`) from `Action
-unavailable` for connectors (`link`) and forms (`circle-alert`). A Cloud
+opening a review. In a full-size Android question or Options card, center
+the explanation under a muted lock mark. Omit empty wrappers and quote
+rules around cards. Distinguish `Permission request unavailable`
+(`shield-alert`) from `Action unavailable` for connectors (`link`) and
+compact forms (`circle-alert`). A Cloud
 Browser validation failure offers `Check request status`.
 A [plan card](conversation-approvals.md#billing-and-link-wallet-handoffs)
 can still open plan details when upgrading is unavailable.
@@ -100,6 +102,13 @@ Prefer the supplied cover. When absent, iOS can use a local `1280 × 720`
 website snapshot or a Quick Look PDF or deck thumbnail. Use a loading ground,
 a kind glyph for no preview and a retry action on failure. Allow opening
 independently of cover availability.
+
+On Android center the paper-and-clip illustration and a short explanation in
+a document frame with no cover. Use a muted status mark for failed reads or
+lost access. Keep a failed media tile recognizable by its kind and explain
+the missing preview. Use the short attachment status in Footnote and keep
+it above the image count, including at large text sizes. Keep artwork
+decorative and the viewer reachable.
 
 ### Deliverables
 
@@ -168,7 +177,9 @@ mail review. Reserve the same additional action row from the first frame
 through any original-link fallback. Reserve one button line, or two at 130%
 font scale and above so translated retry labels can wrap. Add `8dp` padding
 above and below the label, keep the target at least `48dp` tall and leave an
-`8dp` bottom inset. Reuse the row for status or retry. Keep the entire link
+`8dp` bottom inset. Keep separate controls for quick decisions and mail
+retry. With a single target or no actions, vertically center the whole
+summary, aligning status and review text with the title. Keep the entire link
 reachable when it overflows. Hide unavailable data and remove inactive actions
 from focus and accessibility when their replacement is shown.
 
@@ -257,7 +268,8 @@ Never resend a recorded input.
   first send. Compare a retired link with a verified approval. Select text
   across a link without opening it.
 - Return from chat and file links to the original draft, position and focus.
-- Open a result before its cover loads and after preview failure.
+- Open a result before its cover loads and after preview failure. Compare
+  missing covers, failed media and denied access in the same frame.
 - Check collapsed work with no extra results, a single file, images and
   mixed results. Compare the sheet with the final answer.
 - Select text in a recap, navigate its header and share one card independently.

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="result_no_document_cover">書類の表紙はありません</string>
     <string name="result_preview">%1$s のプレビュー</string>
     <string name="result_load_preview">タップしてプレビューを読み込む</string>
     <string name="result_retry_preview">プレビューを再試行</string>

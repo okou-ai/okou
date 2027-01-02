@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="result_no_document_cover">Documento sem capa</string>
     <string name="result_preview">Pré-visualizar %1$s</string>
     <string name="result_load_preview">Toque para carregar a pré-visualização</string>
     <string name="result_retry_preview">Tentar pré-visualização novamente</string>

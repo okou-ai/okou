@@ -3,6 +3,8 @@ package ai.okou.android.chat
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.ChatCardSummary
+import ai.okou.android.designsystem.components.content.OkouPicturePlaceholder
+import ai.okou.android.designsystem.components.content.OkouPreviewState
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.feature.browser.R as BrowserR
@@ -17,14 +19,11 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.asImageBitmap
@@ -33,11 +32,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -85,7 +84,6 @@ fun BrowserSessionCard(
                 if (entry.reading) BrowserR.string.conversation_browser_session_loading
                 else BrowserR.string.conversation_browser_session_read_failed
         }
-    val screenshot = entry.screenshot
     ChatCardSummary(
         title = title,
         icon = UiR.drawable.okou_ic_language,
@@ -120,13 +118,14 @@ fun BrowserSessionCard(
                         unavailable?.invoke()
                 }
             },
-        media = { BrowserSessionScreenshot(screenshot) },
+        media = { BrowserSessionScreenshot(entry) },
     )
 }
 
 /** Reserve the viewport before the first read and discard its pixels as soon as access is lost. */
 @Composable
-private fun BrowserSessionScreenshot(screenshot: LoadedBrowserScreenshot?) {
+private fun BrowserSessionScreenshot(entry: BrowserSessionModel.Entry) {
+    val screenshot = entry.screenshot
     Box(
         Modifier.fillMaxWidth()
             .aspectRatio(16f / 10)
@@ -134,12 +133,28 @@ private fun BrowserSessionScreenshot(screenshot: LoadedBrowserScreenshot?) {
             .background(LocalOkouColors.current.fillHover),
     ) {
         if (screenshot == null) {
-            Icon(
-                painterResource(UiR.drawable.okou_ic_language),
-                contentDescription = null,
-                modifier = Modifier.align(Alignment.Center),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            val summary = entry.summary
+            val placeholder =
+                when (summary?.status) {
+                    BrowserSessionStatus.Live ->
+                        if (summary.screenshotUrl.isNullOrBlank()) {
+                            OkouPreviewState.Placeholder(
+                                UiR.drawable.okou_ic_language,
+                                stringResource(BrowserR.string.conversation_browser_no_screenshot),
+                                BrowserR.drawable.okou_browser_blank,
+                            )
+                        } else OkouPreviewState.Placeholder(UiR.drawable.okou_ic_language)
+                    BrowserSessionStatus.AuthorizationRequired ->
+                        OkouPreviewState.Placeholder(UiR.drawable.okou_ic_lock)
+                    BrowserSessionStatus.Stopped ->
+                        OkouPreviewState.Placeholder(UiR.drawable.okou_ic_circle_pause)
+                    null ->
+                        OkouPreviewState.Placeholder(
+                            if (entry.reading) UiR.drawable.okou_ic_language
+                            else UiR.drawable.okou_ic_circle_alert,
+                        )
+                }
+            OkouPicturePlaceholder(placeholder, illustrationWidth = 144.dp)
             return@Box
         }
         val bitmap = screenshot.bitmap

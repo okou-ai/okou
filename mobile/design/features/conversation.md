@@ -314,8 +314,20 @@ actions as model switch, retry or continuation, then reset (`12dp` horizontal or
 the space for recovery from the saved failure before checking eligibility.
 Use one row for a single action, two for a model switch plus retry or billing
 information, and three for usage limits or legacy errors that may offer reset.
-Keep longer notices and account details scrollable inside that area. Preserve
-the separate confirmation before using a reset credit.
+On Android place account details above the bottom actions when they fit.
+Show a new recovery notice before the actions, even after scrolling. In a
+single row at standard text sizes, place the error in Footnote beside
+the retry button. Size that button to its visible label.
+When space runs out, put account details after the actions and scroll the
+recovery area without moving the reason or the next message.
+Preserve the separate confirmation before using a reset credit.
+
+On Android, when recovery disappears, keep the same height and center
+the remaining content vertically. Keep the compact header for a single
+reserved row and preserve any original error body. With more space, center
+the reason and description under a decorative [empty-state mark](../shared/state-and-feedback.md#empty-and-failure-presentation).
+For a provider usage limit, use the product usage meter pointing to the
+high end. Keep historical account details and controls out of the card.
 
 ## Reply actions
 
@@ -493,8 +505,9 @@ them cleared on reopening.
 - In a non-English chat, compare the visible and spoken status from queueing
   through the first summary. Follow another instruction through completion,
   failure or pause. Check avatar visibility settings and reduced motion.
-- Compare a historical failure with the latest one. Check the active account
-  after switching and keep the user's draft when continuing or changing models.
+- Compare a usage limit before and after moving into history in both themes.
+  Check the following message stays put, the active account changes on switch,
+  and continuing or switching preserves the draft.
 - Copy a reply with a Markdown link. Compare it with copying, quoting or forking
   a selection. On iOS check what `Share text…` and a share link include. Check
   focus on return from Find, Resources, and reply actions.

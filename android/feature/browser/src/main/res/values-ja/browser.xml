@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="conversation_browser_no_screenshot">スクリーンショットはまだありません</string>
     <string name="conversation_browser_session_title">クラウドブラウザ</string>
     <string name="conversation_browser_session_stopped">停止中</string>
     <string name="conversation_browser_session_authorization">承認が必要です</string>

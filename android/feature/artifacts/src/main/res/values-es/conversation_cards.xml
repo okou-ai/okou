@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="result_no_document_cover">Documento sin portada</string>
     <string name="result_preview">Vista previa de %1$s</string>
     <string name="result_load_preview">Toca para cargar la vista previa</string>
     <string name="result_retry_preview">Reintentar vista previa</string>
