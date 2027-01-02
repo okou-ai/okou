@@ -265,13 +265,12 @@ private fun MessageResult.detail(title: String, cover: MessageArtifactCover?): S
  */
 internal fun ReplyArtifact.displayTitle(cover: MessageArtifactCover?): String {
     val label = title.trim()
-    val written = parseMessageArtifact(link)?.defaultTitle
     val bare =
         label.isEmpty() ||
             label == ObjectReplacement ||
-            label == written ||
+            label == defaultTitle ||
             label.toHttpUrlOrNull() != null
-    return if (bare) cover?.filename ?: written ?: label.ifEmpty { link } else label
+    return if (bare) cover?.filename ?: defaultTitle else label
 }
 
 private const val ObjectReplacement = "\uFFFC"

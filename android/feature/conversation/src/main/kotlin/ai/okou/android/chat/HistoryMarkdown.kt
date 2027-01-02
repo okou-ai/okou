@@ -156,24 +156,16 @@ fun HistoryMessage.hasOptionsCard(
 fun imageFocusKey(messageBlock: String, path: String, source: String?): String =
     "image/$messageBlock/$path/${source.hashCode()}"
 
-fun MarkdownInsert.Card.toConversationReplyArtifact(
-    parser: ConversationArtifactParser?,
-): ConversationReplyArtifact =
-    ConversationReplyArtifact(
-        link = link,
-        title = title,
-        identity = parser?.parseArtifact(link)?.identityKey ?: link,
-    )
+/** The card payload supplied by [ConversationArtifactParser]. */
+val MarkdownInsert.Card.artifact: ReplyArtifact
+    get() = payload as ReplyArtifact
 
 fun MarkdownInsert.viewerFocusKey(
     messageBlock: String,
     path: String,
-    parser: ConversationArtifactParser? = null,
 ): String =
     when (this) {
-        is MarkdownInsert.Card ->
-            inlineKey
-                ?: "image/$messageBlock/$path/card/${toConversationReplyArtifact(parser).focusId}"
+        is MarkdownInsert.Card -> inlineKey ?: "image/$messageBlock/$path/card/${artifact.focusId}"
         is MarkdownInsert.Image -> imageFocusKey(messageBlock, "$path/$ordinal", source)
         is MarkdownInsert.Action ->
             imageFocusKey(
@@ -204,7 +196,7 @@ internal fun markdownLinkFocusReply(focusKey: String?): String? =
 class ReplyMarkdown(
     val blocks: List<HistoryBlock>,
     interactiveLinks: Boolean,
-    earlier: List<ConversationReplyArtifact> = emptyList(),
+    earlier: List<ReplyArtifact> = emptyList(),
     requireUrlTerminator: Boolean = false,
     actionContext: ConversationActionContext? = null,
     timeFormat: MarkdownTimeFormat? = null,
@@ -447,7 +439,7 @@ private class EarlierReplyArtifactsMemo {
     private data class Snapshot(
         val earlier: List<HistoryMessage>,
         val parserKey: Any?,
-        val cards: List<ConversationReplyArtifact>,
+        val cards: List<ReplyArtifact>,
     )
 
     @Volatile private var last: Snapshot? = null
@@ -455,7 +447,7 @@ private class EarlierReplyArtifactsMemo {
     fun artifactsFor(
         earlier: List<HistoryMessage>,
         parser: ConversationArtifactParser?,
-    ): List<ConversationReplyArtifact> {
+    ): List<ReplyArtifact> {
         val parserKey = parser?.cacheKey
         val cached = last
         if (cached != null && cached.earlier == earlier && cached.parserKey == parserKey) {
@@ -648,7 +640,7 @@ fun RestoreMarkdownFocus(
                         artifacts?.canOpenPreview == true
                 } else {
                     blocks.galleryInserts().any { (path, insert) ->
-                        insert.viewerFocusKey(messageId, path, artifacts?.parser) == restore
+                        insert.viewerFocusKey(messageId, path) == restore
                     }
                 }
             if (!present) artifacts?.restoreReply?.invoke()
@@ -898,7 +890,7 @@ fun HistoryMessage.workspaceSearchTarget(
 }
 
 data class ReplyArtifactGroup(
-    val cards: List<ConversationReplyArtifact> = emptyList(),
+    val cards: List<ReplyArtifact> = emptyList(),
     val followsCard: Boolean = false,
 )
 
@@ -906,7 +898,7 @@ data class ReplyArtifactGroup(
 fun earlierReplyArtifacts(
     earlier: List<HistoryMessage>,
     parser: ConversationArtifactParser? = null,
-): List<ConversationReplyArtifact> {
+): List<ReplyArtifact> {
     if (parser == null) return emptyList()
     val hooks = baseParseHooks(parser)
     return earlier
@@ -927,12 +919,12 @@ fun earlierReplyArtifacts(
             }
         }
         .flatMap { it.cardInserts() }
-        .map { it.toConversationReplyArtifact(parser) }
+        .map { it.artifact }
         .distinctBy { it.identity }
         .toList()
 }
 
-private fun List<ConversationReplyArtifact>.afterLatestReply(
+private fun List<ReplyArtifact>.afterLatestReply(
     blocks: List<List<MarkdownBlock>>,
     parser: ConversationArtifactParser?,
 ): ReplyArtifactGroup {
@@ -943,7 +935,7 @@ private fun List<ConversationReplyArtifact>.afterLatestReply(
         markdown
             .asSequence()
             .flatMap { it.cardInserts() }
-            .mapTo(latestIdentities) { it.toConversationReplyArtifact(parser).identity }
+            .mapTo(latestIdentities) { it.artifact.identity }
         markdown.indexedImages().forEach { (_, image) ->
             image.source?.let { source ->
                 latestIdentities.add(source)

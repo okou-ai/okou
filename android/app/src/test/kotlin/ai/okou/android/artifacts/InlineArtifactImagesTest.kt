@@ -241,8 +241,9 @@ class InlineArtifactImagesTest : AppFilesFixture() {
             assertEquals("quarterly.pdf", readyPdf.filename)
             assertEquals(245_760L, readyPdf.sizeBytes)
             assertNotNull(readyPdf.bitmap)
-            val bareCard = ReplyArtifact(pdfLink, pdfRef)
-            val labeledCard = ReplyArtifact(pdfLink, "Quarterly Report")
+            val pdf = checkNotNull(parseMessageArtifact(pdfLink))
+            val bareCard = pdf.replyArtifact(pdfRef)
+            val labeledCard = pdf.replyArtifact("Quarterly Report")
             assertEquals("quarterly.pdf", bareCard.displayTitle(readyPdf))
             assertEquals("Quarterly Report", labeledCard.displayTitle(readyPdf))
 
