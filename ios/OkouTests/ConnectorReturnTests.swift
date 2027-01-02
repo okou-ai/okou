@@ -64,6 +64,7 @@ final class ConnectorReturnTests: XCTestCase {
 
   func testGroupedApprovalRespectsRequiredReview() async throws {
     let id = try XCTUnwrap(UUID(uuidString: API.threadID))
+    let deviceID = UUID().uuidString
     for required in [true, false] {
       let http = ChatHTTPFixture.api { request in
         guard
@@ -74,7 +75,9 @@ final class ConnectorReturnTests: XCTestCase {
         return .init(
           body: """
             {"actionId":"\(API.threadID)","schemaVersion":1,"status":"pending","continued":false,
-             "request":{"actionType":"remote.access"},
+             "threadId":"\(storeThreadID)","expiresAt":"2099-01-01T00:00:00Z",
+             "request":{"actionType":"remote.access","arguments":{"items":[
+               {"deviceId":"\(deviceID)","service":"control","reason":"Inspect Mac","operations":["desktop"]}]}},
              "dialog":{"title":"Access","description":"Inspect","details":[],"reviewRequired":\(required),
                "groups":[{"type":"group","title":"Machines","previewCount":0,"items":[{"label":"Mac"}]}],
                "actions":[{"id":"approve","durations":["1h"]}]}}
@@ -97,21 +100,19 @@ final class ConnectorReturnTests: XCTestCase {
         return .init(
           body: """
             {"actionId":"\(API.threadID)","schemaVersion":1,"status":"approved","continued":true,
+             "threadId":"\(storeThreadID)","expiresAt":"2099-01-01T00:00:00Z",
              "request":{"actionType":"connector.permission",
                "arguments":{"items":[{"connectorSlug":"slack","permission":"files:read"}]}},
-             "dialog":{"title":"Permissions","description":"Review","details":[],"actions":[],
+             "dialog":{"title":"Permissions","description":"Review","details":[],"reviewRequired":false,"actions":[],
                "groups":[{"type":"group","title":"github","previewCount":0,"items":[{"label":"files:read"}]}]}}
             """)
       }
       if matchesChatRequest(
         request, method: "GET", path: "/api/connector-catalog/slack/permissions")
       {
-        return .init(
-          body: """
-            {"permissions":{"connectorSlug":"slack","label":"Slack",
-             "permissions":[{"name":"files:read","description":"Read shared files."}],
-             "defaultPolicy":{"permissionDefault":"ask","unknownPolicy":"ask"}}}
-            """)
+        return try API.permissionCatalog(
+          slug: "slack", label: "Slack",
+          permissions: [["name": "files:read", "description": "Read shared files."]])
       }
       XCTFail("Task context must not select a catalog")
       throw URLError(.unsupportedURL)

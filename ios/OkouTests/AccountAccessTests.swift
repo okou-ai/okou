@@ -35,7 +35,8 @@ final class AccountAccessTests: XCTestCase {
   }
 
   private func directoryFixture(reset: Bool = false) -> ChatHTTPFixture {
-    ChatHTTPFixture.api { request in
+    let grantID = UUID().uuidString
+    return ChatHTTPFixture.api { request in
       let path = "/api/connector-sync"
       let target = #"{"kind":"builtin","connectorSlug":"slack"}"#
       if matchesChatRequest(
@@ -57,18 +58,24 @@ final class AccountAccessTests: XCTestCase {
       {
         let first = request.url?.query == nil
         let seq = first ? 1 : 2
+        let account = try API.syncedAccount(
+          id: API.accountID, slug: "slack", label: first ? "Work" : "Renamed",
+          authMethod: "api-token", allowed: first)
         return ChatHTTPResponse(
           body: """
             {"userId":"\(ChatHTTPFixture.userID)","orgId":"\(ChatHTTPFixture.workspaceID)",
-            "accounts":{"throughSeq":\(seq),"reset":\(first),"deletes":[],"upserts":[
-              {"id":"\(API.accountID)","connectorSlug":"slack","isDefault":true,"chatAccessAllowed":\(first),
-              "displayName":"\(first ? "Work" : "Renamed")","createdAt":"2026-01-01"}]},
+            "accounts":{"throughSeq":\(seq),"reset":\(first),"deletes":[],"upserts":[\(account)]},
             "permissions":{"throughSeq":\(seq),"reset":\(first),"deletes":[],"upserts":[
-              {"id":"grant","connectorSlug":"slack","permission":"read","action":"\(first ? "allow" : "deny")"}]}}
+              {"id":"\(grantID)","connectorSlug":"slack","permission":"read",
+              "action":"\(first ? "allow" : "deny")","expiresAt":null}]}}
             """)
       }
       if matchesChatRequest(request, method: "GET", path: "/api/remotes/overview") {
-        return ChatHTTPResponse(body: #"{"cloudBrowserAvailable":false}"#)
+        return ChatHTTPResponse(
+          body: """
+            {"computerUseHosts":[],"cloudBrowserAvailable":false,"cloudBrowserEnabledByDefault":false,
+            "sshHosts":[],"vncHosts":[]}
+            """)
       }
       if matchesChatRequest(
         request, method: "GET", path: "/api/connector-account-access",
@@ -81,29 +88,19 @@ final class AccountAccessTests: XCTestCase {
         query: ["directorySlugs": "slack"])
       {
         return ChatHTTPResponse(
-          body: #"[{"target":\#(target),"label":"Slack","hasPermissions":true,"accounts":[]}]"#)
+          body:
+            #"[{"target":\#(target),"label":"Slack","icon":null,"hasPermissions":true,"accounts":[]}]"#
+        )
       }
       if matchesChatRequest(
         request, method: "GET", path: "/api/connector-catalog/slack/permissions")
       {
-        return ChatHTTPResponse(
-          body: """
-            {"permissions":{"connectorSlug":"slack","label":"Slack","permissions":[{"name":"read"},{"name":"write"}],
-            "defaultPolicy":{"permissionDefault":"ask","unknownPolicy":"ask"}}}
-            """)
+        return try API.permissionCatalog(
+          slug: "slack", label: "Slack", permissions: [["name": "read"], ["name": "write"]])
       }
-      let inspect = "/api/connector-accounts/inspect"
-      if matchesChatRequest(request, method: "POST", path: inspect)
-        || matchesChatRequest(
-          request, method: "POST", path: inspect, query: ["includeSetup": "true"])
-      {
-        return ChatHTTPResponse(
-          body: """
-            {"results":[{"kind":"available","connectionId":"\(API.accountID)","target":\(target),
-            "connectionStatus":"connected","authMethod":"api-token","setup":{"scopeMismatch":false}}]}
-            """)
-      }
-      throw URLError(.unsupportedURL)
+      return try API.inspectAccount(
+        request, id: API.accountID, slug: "slack", authMethod: "api-token",
+        scopeMismatch: request.url?.query == nil ? nil : false)
     }
   }
 
@@ -215,6 +212,14 @@ final class AccountAccessTests: XCTestCase {
     let server = fixture()
     server.state.withLock { $0.hasPermissions = false }
     let root = await settings(server)
+    XCTAssertTrue(
+      server.state.withLock { state in
+        state.requests.contains {
+          matchesChatRequest(
+            $0, method: "GET", path: "/api/connector-account-access",
+            query: ["directorySlugs": "slack"])
+        }
+      })
     XCTAssertEqual(root.connectors.count, 1)
     XCTAssertEqual(
       root.connectors.flatMap { root.snapshot.reconnectAccountIDs(for: $0) }, [API.siblingID])
@@ -226,6 +231,7 @@ final class AccountAccessTests: XCTestCase {
     let sheet = try accounts(root)
     await sheet.apply(.policy(API.siblingID, .allowHour))
     let response = try await sheet.store.get(sheet.page).value
+    XCTAssertEqual(response.accounts.map(\.id).sorted(), [API.accountID, API.siblingID])
     let second = try XCTUnwrap(response.policies.first { $0.connectionId == API.siblingID })
     XCTAssertTrue(second.enabled)
     XCTAssertNotNil(second.expiresAt)

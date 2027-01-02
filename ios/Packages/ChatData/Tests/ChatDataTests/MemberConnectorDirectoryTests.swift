@@ -6,28 +6,31 @@ import XCTest
 
 @MainActor
 final class MemberConnectorDirectoryTests: XCTestCase {
+  private typealias API = ConnectorHTTPFixtures
+
   func testRestoresTwoAccountsAndThenAppliesADeletionAndPermissionReset() async throws {
     let directory = CacheTestDirectory(owner: self)
+    let grantID = UUID().uuidString
+    let work = try API.syncedAccount(id: API.accountID, slug: "gitlab", label: "Work")
+    let personal = try API.syncedAccount(
+      id: API.siblingID, slug: "gitlab", label: "Personal", isDefault: false, allowed: false,
+      createdAt: "2026-01-02T00:00:00Z")
     let api = ChatHTTPFixture.api { request in
       let owner = ChatHTTPFixture.userID
       let workspace = ChatHTTPFixture.workspaceID
       if request.url?.path == "/api/connector-catalog/gitlab/permissions" {
-        return .init(
-          body: """
-            {"permissions":{"connectorSlug":"gitlab","label":"GitLab","permissions":[{"name":"read"}],
-            "defaultPolicy":{"permissionDefault":"ask","unknownPolicy":"ask"}}}
-            """)
+        try request.require("GET", "/api/connector-catalog/gitlab/permissions")
+        return try API.permissionCatalog(
+          slug: "gitlab", label: "GitLab", permissions: [["name": "read"]])
       }
       if request.url?.query == nil {
         try request.require("GET", "/api/connector-sync")
         return .init(
           body: """
             {"userId":"\(owner)","orgId":"\(workspace)",
-            "accounts":{"throughSeq":2,"reset":true,"upserts":[
-              {"id":"work","connectorSlug":"gitlab","isDefault":true,"chatAccessAllowed":true,"createdAt":"2026-01-01"},
-              {"id":"personal","connectorSlug":"gitlab","isDefault":false,"chatAccessAllowed":false,"createdAt":"2026-01-02"}
-            ],"deletes":[]},"permissions":{"throughSeq":1,"reset":true,"deletes":[],
-            "upserts":[{"id":"grant","connectorSlug":"gitlab","permission":"read","action":"deny"}]}}
+            "accounts":{"throughSeq":2,"reset":true,"upserts":[\(work),\(personal)],"deletes":[]},
+            "permissions":{"throughSeq":1,"reset":true,"deletes":[],"upserts":[
+              {"id":"\(grantID)","connectorSlug":"gitlab","permission":"read","action":"deny","expiresAt":null}]}}
             """)
       }
       try request.require(
@@ -35,7 +38,7 @@ final class MemberConnectorDirectoryTests: XCTestCase {
       return .init(
         body: """
           {"userId":"\(owner)","orgId":"\(workspace)",
-          "accounts":{"throughSeq":3,"reset":false,"upserts":[],"deletes":["work"]},
+          "accounts":{"throughSeq":3,"reset":false,"upserts":[],"deletes":["\(API.accountID)"]},
           "permissions":{"throughSeq":5,"reset":true,"upserts":[],"deletes":[]}}
           """)
     }
@@ -50,13 +53,15 @@ final class MemberConnectorDirectoryTests: XCTestCase {
     XCTAssertTrue(changed)
     let reopened = ChatComposerAccess(client: api.client, sync: directory.open(api))
     let remaining = try await reopened.accountPolicies(target: .builtin("gitlab"))
-    XCTAssertEqual(remaining.map(\.connectionId), ["personal"])
+    XCTAssertEqual(remaining.map(\.connectionId), [API.siblingID])
     let updated = try await reopened.permissions(slug: "gitlab")
     XCTAssertTrue(updated.grants.isEmpty)
   }
 
   func testRevokedAccessRemovesBothCursorsAndSavedAccountsBeforeReopening() async throws {
     let directory = CacheTestDirectory(owner: self)
+    let work = try API.syncedAccount(id: API.accountID, slug: "gitlab", label: "Work")
+    let grantID = UUID().uuidString
     let api = ChatHTTPFixture.api { request in
       if request.url?.query != nil {
         try request.require(
@@ -67,15 +72,14 @@ final class MemberConnectorDirectoryTests: XCTestCase {
       return .init(
         body: """
           {"userId":"\(ChatHTTPFixture.userID)","orgId":"\(ChatHTTPFixture.workspaceID)",
-          "accounts":{"throughSeq":7,"reset":true,"deletes":[],"upserts":[
-            {"id":"work","connectorSlug":"gitlab","isDefault":true,"chatAccessAllowed":true,"createdAt":"2026-01-01"}]},
+          "accounts":{"throughSeq":7,"reset":true,"deletes":[],"upserts":[\(work)]},
           "permissions":{"throughSeq":2,"reset":true,"deletes":[],"upserts":[
-            {"id":"one","connectorSlug":"gitlab","permission":"read","action":"allow"}]}}
+            {"id":"\(grantID)","connectorSlug":"gitlab","permission":"read","action":"allow","expiresAt":null}]}}
           """)
     }
     let access = ChatComposerAccess(client: api.client, sync: directory.open(api))
     let original = try await access.accountPolicies(target: .builtin("gitlab"))
-    XCTAssertEqual(original.map(\.connectionId), ["work"])
+    XCTAssertEqual(original.map(\.connectionId), [API.accountID])
     do {
       try await access.refreshDirectory()
       XCTFail("Refresh must surface the loss of access")
@@ -97,17 +101,17 @@ final class MemberConnectorDirectoryTests: XCTestCase {
 
   func testLocalOverviewUsesOnlyCustomIdentitiesAndInspectsTheSavedDefault() async throws {
     let directory = CacheTestDirectory(owner: self)
-    let accountID = "a0000000-0000-4000-a000-000000000001"
+    let accountID = API.accountID
+    let work = try API.syncedAccount(
+      id: accountID, slug: "gitlab", label: "Work", expiresAt: "2020-01-01T00:00:00Z")
     let api = ChatHTTPFixture.api { request in
       if request.url?.path == "/api/connector-sync" {
         try request.require("GET", "/api/connector-sync")
         return .init(
           body: """
             {"userId":"\(ChatHTTPFixture.userID)","orgId":"\(ChatHTTPFixture.workspaceID)",
-            "accounts":{"throughSeq":9,"reset":true,"upserts":[
-              {"id":"\(accountID)","connectorSlug":"gitlab","displayName":"Work","isDefault":true,
-               "chatAccessAllowed":true,"chatAccessExpiresAt":"2020-01-01T00:00:00Z","createdAt":"2026-01-01"}
-            ],"deletes":[]},"permissions":{"throughSeq":0,"reset":true,"upserts":[],"deletes":[]}}
+            "accounts":{"throughSeq":9,"reset":true,"upserts":[\(work)],"deletes":[]},
+            "permissions":{"throughSeq":0,"reset":true,"upserts":[],"deletes":[]}}
             """)
       }
       if request.url?.path == "/api/connector-account-access" {
@@ -115,50 +119,47 @@ final class MemberConnectorDirectoryTests: XCTestCase {
           "GET", "/api/connector-account-access", query: ["directorySlugs": "gitlab"])
         return .init(
           body: """
-            [{"target":{"kind":"builtin","connectorSlug":"gitlab"},"label":"GitLab","hasPermissions":true,"accounts":[]},
-             {"target":{"kind":"custom","customConnectorId":"relay"},"label":"Relay","hasPermissions":false,
-              "accounts":[{"connectionId":"online","displayName":"Shared","enabled":true}]}]
+            [{"target":{"kind":"builtin","connectorSlug":"gitlab"},"label":"GitLab","icon":null,
+              "hasPermissions":true,"accounts":[]},
+             {"target":{"kind":"custom","customConnectorId":"\(API.customID)"},"label":"Relay","icon":null,
+              "hasPermissions":false,"accounts":[{"connectionId":"\(API.siblingID)","displayName":"Shared",
+              "authMethod":"api-token","externalId":null,"externalUsername":null,"externalEmail":null,"enabled":true}]}]
             """)
       }
-      try request.require(
-        "POST", "/api/connector-accounts/inspect", query: ["includeSetup": "true"])
-      return .init(
-        body: """
-          {"results":[{"kind":"available","connectionId":"\(accountID)","target":{"kind":"builtin","connectorSlug":"gitlab"},
-           "authMethod":"oauth","connectionStatus":"connected","setup":{"scopeMismatch":true}}]}
-          """)
+      return try API.inspectAccount(request, id: accountID, slug: "gitlab", scopeMismatch: true)
     }
     let access = ChatComposerAccess(client: api.client, sync: directory.open(api))
     let overview = try await access.connectors()
     XCTAssertEqual(overview.map(\.label), ["GitLab", "Relay"])
     XCTAssertEqual(overview.first?.access.accounts.first?.displayName, "Work")
     XCTAssertEqual(overview.first?.access.available, false)
-    XCTAssertEqual(overview.last?.access.accounts.first?.connectionId, "online")
+    XCTAssertEqual(overview.last?.access.accounts.first?.connectionId, API.siblingID)
     let page = try await access.accounts(target: .builtin("gitlab"))
     XCTAssertEqual(page.defaultConnection?.id, accountID)
     XCTAssertEqual(page.defaultConnection?.ready, false)
   }
 
-  private func revokedPermissionAPI() -> ChatHTTPFixture {
-    ChatHTTPFixture.api { request in
+  private func revokedPermissionAPI() throws -> ChatHTTPFixture {
+    let work = try API.syncedAccount(id: API.accountID, slug: "gitlab", label: "Work")
+    let activeID = UUID().uuidString
+    let expiredID = UUID().uuidString
+    return ChatHTTPFixture.api { request in
       if request.url?.path == "/api/connector-sync" {
         try request.require("GET", "/api/connector-sync")
         return .init(
           body: """
             {"userId":"\(ChatHTTPFixture.userID)","orgId":"\(ChatHTTPFixture.workspaceID)",
-            "accounts":{"throughSeq":1,"reset":true,"deletes":[],"upserts":[
-              {"id":"one","connectorSlug":"gitlab","isDefault":true,"chatAccessAllowed":true,"createdAt":"2026-01-01"}]},
+            "accounts":{"throughSeq":1,"reset":true,"deletes":[],"upserts":[\(work)]},
             "permissions":{"throughSeq":3,"reset":true,"deletes":[],"upserts":[
-              {"id":"active","connectorSlug":"gitlab","permission":"read","action":"allow"},
-              {"id":"old","connectorSlug":"gitlab","permission":"write","action":"allow","expiresAt":"2020-01-01T00:00:00Z"}]}}
+              {"id":"\(activeID)","connectorSlug":"gitlab","permission":"read","action":"allow","expiresAt":null},
+              {"id":"\(expiredID)","connectorSlug":"gitlab","permission":"write","action":"allow","expiresAt":"2020-01-01T00:00:00Z"}]}}
             """)
       }
       if request.url?.path == "/api/connector-catalog/gitlab/permissions" {
-        return .init(
-          body: """
-            {"permissions":{"connectorSlug":"gitlab","label":"GitLab","permissions":[{"name":"read"},{"name":"write"}],
-             "defaultPolicy":{"permissionDefault":"ask","unknownPolicy":"deny"}}}
-            """)
+        try request.require("GET", "/api/connector-catalog/gitlab/permissions")
+        return try API.permissionCatalog(
+          slug: "gitlab", label: "GitLab", permissions: [["name": "read"], ["name": "write"]],
+          unknownPolicy: "deny")
       }
       throw URLError(.unsupportedURL)
     }
@@ -166,7 +167,7 @@ final class MemberConnectorDirectoryTests: XCTestCase {
 
   func testDirectoryFiltersExpiredGrants() async throws {
     let directory = CacheTestDirectory(owner: self)
-    let api = revokedPermissionAPI()
+    let api = try revokedPermissionAPI()
     let access = ChatComposerAccess(client: api.client, sync: directory.open(api))
     let display = try await access.permissions(slug: "gitlab")
     XCTAssertEqual(display.grants.map(\.permission), ["read"])
