@@ -102,9 +102,12 @@ when the resident session is cancelled. A stream socket can report
 for a blocked socket to deliver a diagnostic.
 
 These labels identify interruptions only. The reader accepts only the
-listed reasons for that socket and code. Without one, it can describe
-the observed socket closure or session abort. A queued FIN still completes
-the download. Close details never authorize a retry or replace FIN.
+listed reasons for that socket and code. When the V3 control stream fails
+before FIN, other affected downloads distinguish its failure from their
+own. A lost QUIC connection affects the whole session. Without a recognized
+reason, the reader can describe the observed socket closure or session
+abort. A queued FIN still completes the download. Close details never
+authorize a retry or replace FIN.
 
 Each download starts with 16 frame credits. The adapter pauses
 QUIC reads at zero. After consuming eight nonempty frames the browser sends

@@ -355,16 +355,40 @@ it("drains a queued FIN before processing a bridge interruption", async () => {
   await expect(reading).resolves.toMatchObject({ done: true });
 });
 
-it.each(["disconnect", "FIN"])(
-  "reports an interrupted service download when the session control stream ends (%s)",
-  async (cause) => {
+it.each([
+  ["stream_reset", "control_stream_reset"],
+  ["connection_closed", "connection_closed"],
+  ["forward_failed", "control_forward_failed"],
+  ["private peer detail", "control_stream_closed"],
+  ["session_ended", "control_stream_closed"],
+] as const)(
+  "attributes a service interruption to the V3 control stream (%s)",
+  async (reason, cause) => {
     const { controlStream, reading } = await openSessionStream();
-    if (cause === "FIN") controlStream.receive(new ArrayBuffer(0));
-    else controlStream.onerror?.();
+    controlStream.peerClose(4001, reason);
+    await expect(reading).rejects.toMatchObject({
+      diagnostics: { service: "svc:resources", cause },
+    });
+  },
+);
+
+it.each([
+  ["disconnect", "control_stream_disconnected"],
+  ["FIN", "session_aborted"],
+])(
+  "reports an interrupted service download when the session control stream ends (%s)",
+  async (event, cause) => {
+    const { controlStream, reading } = await openSessionStream();
+    if (event === "FIN") {
+      controlStream.receive(new ArrayBuffer(0));
+      controlStream.peerClose(4001, "forward_failed");
+    } else {
+      controlStream.onerror?.();
+    }
     await expect(reading).rejects.toMatchObject({
       name: "NodeTunnelError",
       code: "internal",
-      diagnostics: { service: "svc:resources", cause: "session_aborted" },
+      diagnostics: { service: "svc:resources", cause },
     });
   },
 );

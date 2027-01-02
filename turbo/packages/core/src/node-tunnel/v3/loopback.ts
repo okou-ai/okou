@@ -286,6 +286,12 @@ export async function probeLoopback(signal: AbortSignal) {
 
 type LocalSocket = Awaited<ReturnType<typeof socket>>;
 
+interface LocalSession {
+  readonly control: LocalSocket;
+  readonly lifetime: AbortSignal;
+  abortCause: string;
+}
+
 function localLink(
   control: LocalSocket,
   ready: ReturnType<typeof sessionSchema.parse>,
@@ -297,6 +303,11 @@ function localLink(
   // the caller closing the link. Only the latter is a cancellation.
   const link = new AbortController();
   const { signal: lifetime } = link;
+  const owner: LocalSession = {
+    control,
+    lifetime,
+    abortCause: "session_aborted",
+  };
   let streams = 0;
   return {
     closed: new Promise((resolve) => {
@@ -343,7 +354,7 @@ function localLink(
         ? lifetime.reason
         : undefined;
     },
-    async open(target = "svc:control") {
+    async open(target) {
       streams++;
       const ws = await socket(lifetime, "stream").catch((error: unknown) => {
         streams--;
@@ -359,7 +370,7 @@ function localLink(
           throw new NodeTunnelError("unauthorized", "Local listener changed");
         ws.closed.throwIfAborted();
         ws.ready();
-        return channel(ws, control, ack.id, lifetime, target);
+        return channel(ws, ack.id, owner, target);
       } catch (error) {
         ws.close();
         throw error;
@@ -370,11 +381,11 @@ function localLink(
 
 function channel(
   ws: LocalSocket,
-  control: LocalSocket,
   id: string,
-  lifetime: AbortSignal,
-  target: string,
+  owner: LocalSession,
+  target?: string,
 ) {
+  const { control, lifetime } = owner;
   // Record the first cause at close time. Cleanup can run after socket loss
   // but before a pending read resumes.
   let end: string | undefined;
@@ -391,7 +402,7 @@ function channel(
       } else {
         end =
           lifetime.reason instanceof NodeTunnelError
-            ? "session_aborted"
+            ? owner.abortCause
             : "cancelled";
       }
       ws.close();
@@ -407,9 +418,17 @@ function channel(
       const { done, value } = await ws.reader.read();
       if (done) {
         if (end === "cancelled") ws.closed.throwIfAborted();
+        const cause = end ?? ws.interruption;
+        // The V3 control reader aborts the session after this rejection.
+        // Keep its reset distinct from a reset of the affected service.
+        if (target === undefined && end === undefined) {
+          owner.abortCause =
+            cause === "connection_closed" ? cause : `control_${cause}`;
+        }
+        const service = target ?? "svc:control";
         throw new LocalStreamClosedError({
-          service: services.has(target) ? target : "unknown",
-          cause: end ?? ws.interruption,
+          service: services.has(service) ? service : "unknown",
+          cause,
         });
       }
       if (typeof value === "string") {
