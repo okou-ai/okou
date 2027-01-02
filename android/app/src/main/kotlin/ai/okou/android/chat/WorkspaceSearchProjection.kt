@@ -220,6 +220,7 @@ internal class SearchStatus(
             outcome == SearchOutcome.Pending &&
             !search.chatRead.isPending &&
             search.reads.none { it == SearchRead.AccessLost }
+    val canRetainReadNotice = outcome == SearchOutcome.Pending && failed
     val localChatFailure = chatRefreshFailed && search.showChats && !search.grouped
     val loadingRow =
         when {

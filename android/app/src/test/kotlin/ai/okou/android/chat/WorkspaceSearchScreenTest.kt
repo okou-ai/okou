@@ -272,6 +272,58 @@ internal class WorkspaceTitleSearchTest : WorkspaceSearchScreenTestFixture() {
     }
 
     @Test
+    fun backspaceDuringAScanRestoresTheLastCompleteCountOnTheSameList() {
+        val search = ChatSearchState("Other")
+        val list = chatState(inbox.take(400))
+        compose.setOkouContent {
+            WorkspaceSearchScreen(list, search, titleDispatcher = worker, onOpen = {})
+        }
+        finishLatest()
+        assertSearchCount("Chats", 400)
+        onIdle { search.restoreQuery("Other 9") }
+        assertMissing("Other 0", "No results")
+        onIdle { search.restoreQuery("Other") }
+        assertDisplayed("Other 0", "Other 1")
+        assertSearchCount("Chats", 400)
+        drain()
+        assertSearchCount("Chats", 400)
+    }
+
+    @Test
+    fun refreshingTitlesDoesNotRepeatAnUnresolvedPartialFailure() {
+        val search = ChatSearchState("Launch")
+        val chat = confirmedChat()
+        var list by mutableStateOf(chatState(inbox + chat))
+        var remote by mutableStateOf(remoteResults("Launch", SearchRead.Failed))
+        compose.setOkouContent {
+            WorkspaceSearchScreen(
+                list,
+                search,
+                titleDispatcher = worker,
+                remote = remote,
+                onOpen = {},
+            )
+        }
+        val notice = text("Some search results are temporarily unavailable.")
+        notice.assertDoesNotExist()
+        finishLatest()
+        notice.assertIsDisplayed()
+        advanceAndExpect(5_300) { notice.assertDoesNotExist() }
+
+        onIdle { list = chatState(listOf(chat, confirmedChat("new", "Launch day")) + inbox) }
+        assertDisplayedWithout("Launch plan", "Launch day")
+        assertSearchCount("Chats", null)
+        finishLatest()
+        assertSearchCount("Chats", 2)
+        notice.assertDoesNotExist()
+
+        onIdle { remote = remoteResults("Launch", ready()) }
+        notice.assertDoesNotExist()
+        onIdle { remote = remoteResults("Launch", SearchRead.Failed) }
+        notice.assertIsDisplayed()
+    }
+
+    @Test
     fun typingMoreFiltersSettledHitsImmediatelyButBackspaceAndNewTitlesWidenTheSearch() {
         val search = ChatSearchState("Launch")
         val chats = listOf(confirmedChat("plan"), confirmedChat("day", "Launch day")) + inbox

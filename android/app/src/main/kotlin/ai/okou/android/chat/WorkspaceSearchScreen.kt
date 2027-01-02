@@ -527,13 +527,16 @@ private fun rememberSearchChats(
     val last = remember(search, untitled) { LastTitleSearch() }
     val (candidates, matches) =
         remember(last, keyword, threads) {
-            val candidates =
-                if (last.source === threads && keyword.startsWith(last.keyword)) last.rows
-                else threads
+            val canReuse = last.source === threads && keyword.startsWith(last.keyword)
+            val candidates = if (canReuse) last.rows else threads
             val immediate =
-                if (candidates.size <= InlineTitleLimit) {
-                    matchingChatTitles(candidates, keyword, untitled)
-                } else null
+                when {
+                    // Backspace can restore the last complete query while a newer scan is pending.
+                    canReuse && keyword == last.keyword -> candidates
+                    candidates.size <= InlineTitleLimit ->
+                        matchingChatTitles(candidates, keyword, untitled)
+                    else -> null
+                }
             candidates to mutableStateOf(immediate)
         }
     val ready = matches.value
@@ -723,7 +726,10 @@ private fun SearchResults(
         R.string.chat_search_messages_failed.takeIf {
             type == WorkspaceSearchType.Messages && projection.messageRead == SearchRead.AccessLost
         }
-    val showReadNotice = status.outcome == SearchOutcome.Partial
+    // Recomputing titles must not announce a continuing failure a second time.
+    val showReadNotice =
+        status.outcome == SearchOutcome.Partial ||
+            status.canRetainReadNotice && search.readFailureRound != null
     val readNotice =
         if (status.localChatFailure) R.string.chat_search_saved_chats
         else R.string.chat_search_unavailable
