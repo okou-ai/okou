@@ -17,6 +17,7 @@ import {
   generatedKotlinRelativeDirectory,
   generatedKotlinRemoteDevicesRelativeDirectory,
   generatedKotlinSettingsRelativeDirectory,
+  generatedKotlinUpdatesRelativeDirectory,
   generatedKotlinWorkflowsRelativeDirectory,
   renderKotlinDomainFiles,
   renderKotlinFiles,
@@ -138,9 +139,6 @@ describe("selected Kotlin wire generation", () => {
     );
     expect(files.get("ApiModels.kt")).toContain(
       'SerialName("ANDROID_UPDATE_REQUIRED")',
-    );
-    expect(files.get("CanonicalApi.kt")).toContain(
-      "suspend fun `androidUpdates`(): Response<AndroidUpdates>",
     );
   });
 
@@ -268,7 +266,7 @@ describe("selected Kotlin wire generation", () => {
     );
   });
 
-  it("splits production Kotlin bindings into common, artifacts, connectors, mail, push, remote-devices, settings, workflows, and core domains without duplication", () => {
+  it("splits production Kotlin bindings by domain without duplication", () => {
     const files = renderKotlinProductionFiles();
     const commonModels = files.get(
       `${generatedKotlinCommonRelativeDirectory}/CommonModels.kt`,
@@ -317,6 +315,12 @@ describe("selected Kotlin wire generation", () => {
     )!;
     const settingsModels = files.get(
       `${generatedKotlinSettingsRelativeDirectory}/SettingsModels.kt`,
+    )!;
+    const updatesApi = files.get(
+      `${generatedKotlinUpdatesRelativeDirectory}/UpdatesApi.kt`,
+    )!;
+    const updatesModels = files.get(
+      `${generatedKotlinUpdatesRelativeDirectory}/UpdatesModels.kt`,
     )!;
     const workflowsApi = files.get(
       `${generatedKotlinWorkflowsRelativeDirectory}/WorkflowsApi.kt`,
@@ -531,6 +535,15 @@ describe("selected Kotlin wire generation", () => {
     expect(settingsModels).not.toContain(
       "sealed interface CanonicalOptional<out T>",
     );
+
+    expect(updatesApi).toContain('@GET("/api/android/updates")');
+    expect(updatesApi).toContain(
+      "suspend fun `androidUpdates`(): Response<AndroidUpdates>",
+    );
+    expect(updatesModels).toContain("data class AndroidUpdates(");
+    expect(updatesModels).toContain("data class AndroidUpdatesRelease(");
+    expect(coreApi).not.toContain("/api/android/updates");
+    expect(coreModels).not.toContain("data class AndroidUpdates");
 
     expect(workflowsApi).toContain(
       "package ai.okou.android.api.generated.workflows",

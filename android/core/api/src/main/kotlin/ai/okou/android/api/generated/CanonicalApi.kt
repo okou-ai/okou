@@ -151,8 +151,6 @@ interface CanonicalApi {
         @Path("id") `pathId`: String,
     ): Response<ChatThreadMetadata>
 
-    @GET("/api/android/updates") suspend fun `androidUpdates`(): Response<AndroidUpdates>
-
     @POST("/api/chat-threads")
     suspend fun `createThread`(
         @Header("Authorization") token: String,

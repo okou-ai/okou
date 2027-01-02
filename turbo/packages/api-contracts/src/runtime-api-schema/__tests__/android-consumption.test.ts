@@ -11,6 +11,7 @@ import {
   generatedKotlinRelativeDirectory,
   generatedKotlinRemoteDevicesRelativeDirectory,
   generatedKotlinSettingsRelativeDirectory,
+  generatedKotlinUpdatesRelativeDirectory,
   generatedKotlinWorkflowsRelativeDirectory,
   renderKotlinProductionFiles,
 } from "../../kotlin-bindings/generate";
@@ -127,6 +128,11 @@ describe("Android generated consumption CLI", () => {
       `${generatedKotlinSettingsRelativeDirectory}/BuiltInToolCatalog.kt`,
       "enum class ImageToolVendor",
       "enum class DriftedImageToolVendor",
+    ],
+    [
+      `${generatedKotlinUpdatesRelativeDirectory}/UpdatesApi.kt`,
+      '@GET("/api/android/updates")',
+      '@POST("/api/android/updates")',
     ],
     [
       `${generatedKotlinWorkflowsRelativeDirectory}/WorkflowsApi.kt`,

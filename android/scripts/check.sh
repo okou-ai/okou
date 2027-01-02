@@ -8,7 +8,8 @@ core_test_checks=(
   :checks:test :core:action-cards:testDebugUnitTest
   :core:api:test :core:api-artifacts:test
   :core:api-browser:test :core:api-common:test :core:api-connectors:test :core:api-mail:test
-  :core:api-push:test :core:api-remote-devices:test :core:api-settings:test :core:api-workflows:test
+  :core:api-push:test :core:api-remote-devices:test :core:api-settings:test :core:api-updates:test
+  :core:api-workflows:test
   :core:auth:testDebugUnitTest :core:chat:test :core:chat-cache:testDebugUnitTest
   :core:markdown:testDebugUnitTest :core:media:testDebugUnitTest
   :core:network:test :core:push:testDebugUnitTest :core:realtime:testDebugUnitTest
