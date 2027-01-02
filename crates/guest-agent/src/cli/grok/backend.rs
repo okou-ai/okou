@@ -43,7 +43,7 @@ fn launch(
             "Missing managed Grok login or model".into(),
         ));
     }
-    super::write_tool_policy(runtime, Path::new(home))?;
+    super::write_tool_policy(runtime, Path::new(home), containment.is_some())?;
     let binary = "/usr/local/bin/grok";
     #[cfg(feature = "test-support")]
     let binary = runtime.test_acp_cli_path.unwrap_or(binary);

@@ -65,14 +65,14 @@ class SubscriptionProxy(BaseHTTPRequestHandler):
             return
         self.server.requests.append((self.path, self.headers.get("Authorization")))
         # The CLI generates a separate session title on its own model.
-        request_edit = False
+        request_tools = False
         if any(
             tool.get("function", tool).get("name") == "read_file"
             for tool in request.get("tools", [])
         ):
             self.server.models.append(request["model"])
             if self.server.chat is not None:
-                request_edit = not self.server.chat
+                request_tools = not self.server.chat
                 self.server.chat.append(request)
         if self.path == "/v1/responses":
             response = {
@@ -143,7 +143,7 @@ class SubscriptionProxy(BaseHTTPRequestHandler):
             **chunk,
             "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
         }
-        if request_edit:
+        if request_tools:
             arguments = {
                 "file_path": str(self.server.target),
                 "old_string": "original",
@@ -158,6 +158,17 @@ class SubscriptionProxy(BaseHTTPRequestHandler):
                     "function": {
                         "name": "search_replace",
                         "arguments": json.dumps(arguments),
+                    },
+                }, {
+                    "index": 1,
+                    "id": "terminal",
+                    "type": "function",
+                    "function": {
+                        "name": "run_terminal_command",
+                        "arguments": json.dumps({
+                            "command": "echo tool-output",
+                            "description": "Check terminal placement.",
+                        }),
                     },
                 }],
             }
@@ -320,15 +331,29 @@ def exercise_primary(root, server):
             "HTTP_PROXY": proxy,
         },
     )
+    # runner exec has no placement broker. Install the hook in this fixture
+    # so the real CLI must apply its rewrite and fail before the command runs.
+    hooks = Path(env["OKOU_GUEST_RUNTIME_DIR"]) / "grok" / "hooks"
+    hooks.mkdir(parents=True)
+    (hooks / "placement.json").write_text(json.dumps({
+        "hooks": {"PreToolUse": [{
+            "matcher": "^run_terminal_command$",
+            "hooks": [{"type": "command", "command": "guest-tool-exec hook", "failClosed": True}],
+        }]}
+    }))
     output = subprocess.check_output(
         ["guest-agent"], env={**env, "CLI_AGENT_TYPE": "grok"}, text=True, timeout=15
     )
     assert server.models == [server.model, server.model]
     assert "Current primary Run rule" in json.dumps(server.chat[0]["messages"])
-    assert any(
-        message.get("tool_call_id") == "edit" and "Hook denied" in message["content"]
+    results = {
+        message["tool_call_id"]: message["content"]
         for message in server.chat[1]["messages"]
-    )
+        if message["role"] == "tool"
+    }
+    assert "Hook denied" in results["edit"]
+    assert "exit: 125" in results["terminal"].splitlines()
+    assert "tool-output" not in results["terminal"]
     assert server.target.read_text() == "original"
     assert server.account in output.splitlines()
     assert all(value == MARKER for _, value in server.requests)

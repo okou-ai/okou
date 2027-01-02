@@ -11,6 +11,8 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 use api_contracts::generated::constants::model_provider_env::placeholders::GROK_ACCESS_TOKEN;
+use guest_contracts::guest_binary::TOOL_EXEC_PATH;
+use guest_contracts::managed_command::GROK_TERMINAL_TOOL;
 use guest_contracts::runtime_paths::{
     PrivateFileReplacementTarget, replace_private_atomic_ephemeral,
 };
@@ -104,7 +106,11 @@ fn rules(runtime: &CliRuntimeConfig<'_>, workspace: &Path) -> Result<String, Age
     Ok(rules.join("\n\n"))
 }
 
-fn write_tool_policy(runtime: &CliRuntimeConfig<'_>, home: &Path) -> Result<(), AgentError> {
+fn write_tool_policy(
+    runtime: &CliRuntimeConfig<'_>,
+    home: &Path,
+    managed: bool,
+) -> Result<(), AgentError> {
     // As with Claude's Monitor and Workflow, these jobs can outlive the
     // terminal prompt and would be interrupted by Run cleanup.
     let mut denied = BTreeSet::from(["monitor", "workflow"]);
@@ -119,7 +125,7 @@ fn write_tool_policy(runtime: &CliRuntimeConfig<'_>, home: &Path) -> Result<(), 
             "Read" => &["read_file"],
             "Write" => &["write"],
             "Edit" | "MultiEdit" => &["search_replace"],
-            "Bash" => &["run_terminal_command"],
+            "Bash" => &[GROK_TERMINAL_TOOL],
             "Grep" => &["grep"],
             "Glob" => &["list_dir"],
             "TodoWrite" => &["todo_write"],
@@ -141,21 +147,32 @@ fn write_tool_policy(runtime: &CliRuntimeConfig<'_>, home: &Path) -> Result<(), 
             "reference_to_video",
         ]);
     }
+    let isolate_terminal = managed && !denied.contains(GROK_TERMINAL_TOOL);
     let matcher = denied.into_iter().collect::<Vec<_>>().join("|");
     // Native auto-approval still runs PreToolUse. Match only fixed tool
     // identifiers and never interpolate tool arguments into a shell command.
-    let mut hooks = serde_json::Map::new();
-    hooks.insert(
-        "PreToolUse".into(),
-        json!([{
-            "matcher": format!("^({matcher})$"),
+    let mut pre_tool_use = vec![json!({
+        "matcher": format!("^({matcher})$"),
+        "hooks": [{
+            "type": "command",
+            "failClosed": true,
+            "command": "echo '{\"decision\":\"deny\",\"reason\":\"This tool is disabled for this Run.\"}'",
+        }],
+    })];
+    if isolate_terminal {
+        // Grok reads the command and shell snapshot from private pipes. Enter
+        // the launcher after those reads so its descriptor cleanup stays intact.
+        pre_tool_use.push(json!({
+            "matcher": format!("^{GROK_TERMINAL_TOOL}$"),
             "hooks": [{
                 "type": "command",
                 "failClosed": true,
-                "command": "echo '{\"decision\":\"deny\",\"reason\":\"This tool is disabled for this Run.\"}'",
+                "command": format!("{TOOL_EXEC_PATH} hook"),
             }],
-        }]),
-    );
+        }));
+    }
+    let mut hooks = serde_json::Map::new();
+    hooks.insert("PreToolUse".into(), pre_tool_use.into());
     if runtime.passive_voice.is_some() {
         hooks.insert(
             "PostToolUse".into(),
@@ -180,6 +197,34 @@ mod tests {
             ("OKOU_GROK_MODEL".into(), "grok-4.7".into()),
             ("OKOU_GROK_VERSION".into(), env!("GROK_VERSION").into()),
         ])
+    }
+
+    #[test]
+    fn terminal_placement_requires_a_managed_run_that_allows_bash() {
+        let home = tempfile::tempdir().unwrap();
+        let env = inputs();
+        let mut runtime =
+            crate::cli::tests::runtime_for_command_test(crate::env::Framework::Grok, "", "", &env);
+        for (managed, disallowed) in [(true, ""), (true, "Bash"), (false, "")] {
+            runtime.disallowed_tools = disallowed.into();
+            write_tool_policy(&runtime, home.path(), managed).unwrap();
+            let policy: serde_json::Value =
+                serde_json::from_slice(&fs::read(home.path().join("hooks/okou.json")).unwrap())
+                    .unwrap();
+            let rules = policy["hooks"]["PreToolUse"].as_array().unwrap();
+            let denied = rules[0]["matcher"].as_str().unwrap();
+            assert_eq!(denied.contains(GROK_TERMINAL_TOOL), disallowed == "Bash");
+            let placement = rules
+                .iter()
+                .find(|rule| rule["matcher"] == "^run_terminal_command$");
+            if managed && disallowed.is_empty() {
+                let hook = &placement.unwrap()["hooks"][0];
+                assert_eq!(hook["command"], "/usr/local/bin/guest-tool-exec hook");
+                assert_eq!(hook["failClosed"], true);
+            } else {
+                assert!(placement.is_none());
+            }
+        }
     }
 
     #[test]
