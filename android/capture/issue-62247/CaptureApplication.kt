@@ -22,6 +22,7 @@ class CaptureApplication : OkouApplication() {
     private val mode by lazy {
         filesDir.resolve("trial").takeIf { it.exists() }?.readText() ?: "seed"
     }
+    val sdkFirst get() = mode != "both" && mode != "seed"
 
     override fun onCreate() {
         val trial = mode

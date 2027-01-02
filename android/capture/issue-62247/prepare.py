@@ -48,8 +48,17 @@ replace(host,'.testTag("workspace_search_entry")','''.testTag("workspace_search_
                 }.drawBehind { tick("button") }''')
 query = app / 'chat/WorkspaceSearchScreen.kt'
 add_import(query,'androidx.compose.ui.draw.drawBehind')
-replace(query,'.testTag("chat_search_query")', '.testTag("chat_search_query").drawBehind { ai.okou.android.tick("query") }')
-replace(query, 'if (it.isFocused) onInputFocusGained()', 'if (it.isFocused) { ai.okou.android.tick("focused"); onInputFocusGained() }')
+replace(query,'.testTag("chat_search_query")', '.testTag("chat_search_query").drawBehind { ai.okou.android.tick("query"); if (search.input.text.toString() == "ca") ai.okou.android.tick("typed") }')
+replace(query, 'if (it.isFocused) onInputFocusGained()', 'if (it.isFocused) { ai.okou.android.tick("focused"); android.util.Log.i("SampleButton", "field"); onInputFocusGained() }')
+replace(main,'    override fun onNewIntent(intent: Intent) {','''
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            window.decorView.postOnAnimation { android.util.Log.i("SampleButton", "window") }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {''')
 chat = Path('android/feature/chat-list/src/main/kotlin/ai/okou/android/chat/ChatListScreen.kt')
 add_import(chat, 'androidx.compose.ui.draw.drawBehind')
 replace(chat,'.testTag("chat_$threadId")','.testTag("chat_$threadId").drawBehind { android.os.Trace.beginSection("Sample.row"); android.os.Trace.endSection() }')
@@ -64,3 +73,14 @@ replace(app / "OkouApplication.kt","    Trace.beginSection(name)",'''    Trace.s
     Trace.beginSection(name)''')
 replace(app / "OkouApplication.kt","        Trace.endSection()",'''        Trace.endSection()
         Trace.setCounter("artBytes", android.os.Debug.getRuntimeStat("art.gc.bytes-allocated")?.toLongOrNull() ?: 0)''')
+application = app / "OkouApplication.kt"
+code = application.read_text()
+cleanup = code.index("        applicationScope.launch {",code.index("    override fun onCreate() {"))
+crash = code.index('        traceStartup("Okou.startCrashReporting")')
+push = code.index('        traceStartup("Okou.startPushRegistration")')
+sdk = code[crash:push]
+jobs = code[cleanup:crash].replace('            cacheDir.resolve("chat-thumbnails', '            tick("cleanupBegin")\n            cacheDir.resolve("chat-thumbnails').replace('            chatCache.removeLegacyReadingAnchors()', '            chatCache.removeLegacyReadingAnchors()\n            tick("cleanupEnd")')
+application.write_text((code[:cleanup] + '''
+        val early = (this as? CaptureApplication)?.sdkFirst == true
+        if (early) {
+''' + sdk + '        }\n' + jobs + '        if (!early) {\n' + sdk + '        }\n' + code[push:]).replace("applicationScope.launch { prewarmBrandTypefaces(this@OkouApplication) }", 'applicationScope.launch { tick("prewarmBegin"); prewarmBrandTypefaces(this@OkouApplication); tick("prewarmEnd") }'))
