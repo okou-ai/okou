@@ -285,7 +285,9 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
     @Test
     fun disconnectingTheLastAccountKeepsTheSelectedService() =
         withModel("slack") { _, model ->
-            model.await { it.connected.data?.containsKey(slackTarget) == true }
+            model.await {
+                it.accountDirectory.complete && it.connected.data?.containsKey(slackTarget) == true
+            }
             model.prepareAndDisconnect(CONNECTOR_SLACK_ACCOUNT)
 
             val disconnected = model.await { it.action?.result == ConnectorResult.Disconnected }
