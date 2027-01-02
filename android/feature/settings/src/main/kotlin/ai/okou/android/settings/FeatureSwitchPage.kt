@@ -192,7 +192,7 @@ fun FeatureSwitchContent(
                         catalog != null ->
                             ContentEmpty(
                                 R.string.settings_feature_switches_empty,
-                                viewportHeight,
+                                viewportHeight(),
                                 illustrationLayout = ContentIllustrationLayout.Section,
                             )
                         failed -> SettingsReadError()

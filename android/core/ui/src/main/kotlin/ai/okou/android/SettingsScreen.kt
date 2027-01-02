@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
@@ -29,7 +30,8 @@ fun SettingsPage(
     progress: @Composable () -> Unit = {},
     content: @Composable ColumnScope.(viewportHeight: Dp) -> Unit,
 ) {
-    SettingsPageFrame(progress) { sideInset, topPadding, bottomInset, viewportHeight ->
+    SettingsPageFrame(progress) { sideInset, topPadding, bottomInset ->
+        val viewportHeight = bottomInset.viewportHeight(maxHeight, topPadding)
         SettingsPageColumn(
             Modifier.topScrollEdge(LocalOkouColors.current.groupedBackground) { scroll.value }
                 .verticalScroll(scroll)
@@ -52,9 +54,11 @@ fun LazySettingsPage(
     state: LazyListState,
     modifier: Modifier = Modifier,
     progress: @Composable () -> Unit = {},
-    content: LazyListScope.(viewportHeight: Dp) -> Unit,
+    content: LazyListScope.(viewportHeight: () -> Dp) -> Unit,
 ) {
-    SettingsPageFrame(progress) { sideInset, topPadding, bottomInset, viewportHeight ->
+    SettingsPageFrame(progress) { sideInset, topPadding, bottomInset ->
+        // Only items using the viewport need to recompose as the keyboard or system bars move.
+        val height = rememberUpdatedState(maxHeight)
         val cardWidth = (maxWidth - sideInset * 2).coerceIn(0.dp, SettingsMaxWidth)
         ProvideDetailsCardWidth(cardWidth) {
             LazyColumn(
@@ -71,7 +75,7 @@ fun LazySettingsPage(
                         horizontal = sideInset,
                     ),
             ) {
-                content(viewportHeight)
+                content { bottomInset.viewportHeight(height.value, topPadding) }
             }
         }
     }
@@ -80,10 +84,13 @@ fun LazySettingsPage(
 private val SettingsBottomPadding = 32.dp
 private val SettingsMaxWidth = 720.dp
 
+private fun PageBottomInset.viewportHeight(maxHeight: Dp, topPadding: Dp) =
+    (maxHeight - topPadding - SettingsBottomPadding - height).coerceAtLeast(0.dp)
+
 @Composable
 private fun SettingsPageFrame(
     progress: @Composable () -> Unit,
-    content: @Composable BoxWithConstraintsScope.(Dp, Dp, PageBottomInset, Dp) -> Unit,
+    content: @Composable BoxWithConstraintsScope.(Dp, Dp, PageBottomInset) -> Unit,
 ) {
     val window = currentWindowSizeDp()
     val wide = supportsWorkspacePanes(window.width, window.height)
@@ -93,11 +100,7 @@ private fun SettingsPageFrame(
             val topPadding = if (wide) 24.dp else 12.dp
             // iOS inset-grouped cards sit 16 dp from a phone's edges; wider windows keep 24 dp.
             val sideInset = if (wide) OkouControl.pageInsetWide else OkouControl.pageInset
-            val viewportHeight =
-                (maxHeight - topPadding - SettingsBottomPadding - bottomInset.height).coerceAtLeast(
-                    0.dp,
-                )
-            content(sideInset, topPadding, bottomInset, viewportHeight)
+            content(sideInset, topPadding, bottomInset)
             progress()
         }
     }
