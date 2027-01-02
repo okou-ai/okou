@@ -69,6 +69,7 @@ class ComposerMentions(
 
 internal class MentionChoices(
     val source: ComposerMentionSource,
+    val candidates: List<MentionCandidate>,
     val accepts: (ComposerMentionTarget) -> Boolean,
 )
 
@@ -148,7 +149,9 @@ internal fun currentComposerMentionSource(
         val observation = remember(inputs.directory) { inputs.directory.observe() }
         val catalog by
             observation.updates.collectAsStateWithLifecycle(initialValue = observation.initial)
-        val local = remember(catalog.local) { ComposerMentionSource(catalog.local) }
+        val local = catalog.local
+        val needle = remember(query) { query.lowercase() }
+        val chats = remember(local, needle) { local.rankChats(needle, MAX_MENTION_SUGGESTIONS) }
         val devices =
             inputs.loadComputers?.let { load ->
                 mentionRead(
@@ -176,9 +179,10 @@ internal fun currentComposerMentionSource(
         val artifactSnapshot = results?.value
         val resumed = rememberDestinationResumed()
         val source =
-            remember(local, deviceSnapshot, artifactSnapshot) {
+            remember(local, deviceSnapshot, artifactSnapshot, results != null) {
                 val matches = artifactSnapshot?.result?.getOrNull().orEmpty()
-                local.copy(
+                ComposerMentionSource(
+                    local = local,
                     computers = deviceSnapshot?.result?.getOrNull().orEmpty(),
                     artifacts = matches.map { it.target },
                     sourceChats = matches.associate { it.target.artifactId to it.sourceChat },
@@ -190,13 +194,16 @@ internal fun currentComposerMentionSource(
                             artifactSnapshot?.result?.isFailure == true,
                 )
             }
-        MentionChoices(source.copy(workspace = workspace)) { item ->
+        val ranked = remember(source, needle) { source.rankedCandidates(needle, chats) }
+        val candidates =
+            if (workspace.candidates.isEmpty()) ranked else ranked + workspace.candidates
+        MentionChoices(source.copy(workspace = workspace), candidates) { item ->
             resumed &&
                 inputs.authorized() &&
+                candidates.any { it.target === item } &&
                 model.uiState.value.entry(target).mentionDestination(target) == destination &&
                 when (item) {
-                    is ComposerMentionTarget.WorkspaceFile ->
-                        workspace.current() && workspace.candidates.any { it.target === item }
+                    is ComposerMentionTarget.WorkspaceFile -> workspace.current()
                     is ComposerMentionTarget.Computer ->
                         devices?.value === deviceSnapshot &&
                             deviceSnapshot?.result?.getOrNull()?.contains(item) == true
