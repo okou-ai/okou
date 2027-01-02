@@ -119,12 +119,18 @@ immediately before exec. Each managed tool authenticates separately and receives
 a fresh `tool-N` descriptor. Controlled processes deny process inspection across
 the boundary.
 
+The Claude Code and Codex Bash hooks and Grok terminal hook accept up to
+64 KiB of UTF-8 per original command. This leaves room for base64url encoding
+and provider shell setup within Linux's per-argument limit. Oversized commands
+receive an explicit denial before launch. The reason gives the byte limit
+without echoing the command. Recorded commands remain decodable regardless
+of the launch limit.
+
 After the broker acknowledges tool placement, `guest-tool-exec` sets its own
 `oom_score_adj` to `1000` before replacing itself with the requested shell.
-Ordinary descendants inherit this preference. Claude Code and Codex managed
-Bash hooks and Pi's Bash adapter share this boundary; hook-only rewriting and
-runtime scoring remain unchanged. Placement or score setup failure exits before
-user code runs.
+Ordinary descendants inherit this preference. The managed hooks and Pi's Bash
+adapter share this placement boundary. Placement or score setup failure exits
+before user code runs.
 
 This favors eligible tool processes under workload-limit or Guest-wide OOM;
 it does not guarantee runtime survival or choose the largest aggregate tool.

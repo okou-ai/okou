@@ -1,26 +1,20 @@
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-use serde_json::Value;
+use guest_contracts::managed_command::{GROK_TERMINAL_TOOL, decode_managed_shell_command};
+use serde_json::{Value, json};
 
-#[test]
-fn unsupported_hook_tool_writes_denial_and_exits_successfully() {
+fn run_hook(input: Value) -> Result<(Value, String), Box<dyn std::error::Error>> {
     let mut child = Command::new(env!("CARGO_BIN_EXE_guest-tool-exec"))
         .arg("hook")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn guest-tool-exec hook");
-    let write_result = child
-        .stdin
-        .take()
-        .expect("piped hook stdin")
-        .write_all(br#"{"hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{}}"#);
-    let output = child
-        .wait_with_output()
-        .expect("wait for guest-tool-exec hook");
-    write_result.expect("write hook request");
+        .spawn()?;
+    let stdin = child.stdin.take().ok_or("missing hook stdin")?;
+    let write_result = serde_json::to_writer(stdin, &input);
+    let output = child.wait_with_output()?;
+    write_result?;
 
     assert_eq!(
         output.status.code(),
@@ -28,8 +22,18 @@ fn unsupported_hook_tool_writes_denial_and_exits_successfully() {
         "hook stderr: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let response: Value =
-        serde_json::from_slice(&output.stdout).expect("parse hook stdout as JSON");
+    Ok((
+        serde_json::from_slice(&output.stdout)?,
+        String::from_utf8(output.stderr)?,
+    ))
+}
+
+#[test]
+fn unsupported_hook_tool_writes_denial_and_exits_successfully() {
+    let (response, _) = run_hook(json!({
+        "hook_event_name": "PreToolUse", "tool_name": "Read", "tool_input": {}
+    }))
+    .unwrap();
     let decision = &response["hookSpecificOutput"];
     assert_eq!(decision["hookEventName"], "PreToolUse");
     assert_eq!(decision["permissionDecision"], "deny");
@@ -43,8 +47,42 @@ fn unsupported_hook_tool_writes_denial_and_exits_successfully() {
 }
 
 #[test]
+fn managed_hooks_enforce_the_utf8_byte_limit_without_disclosing_the_command() {
+    let command = "echo λ ".repeat(8192);
+    assert_eq!(command.len(), 64 * 1024);
+    for tool in ["Bash", GROK_TERMINAL_TOOL] {
+        let invoke = |command: &str| {
+            run_hook(json!({
+                "hook_event_name": "PreToolUse",
+                "tool_name": tool,
+                "tool_input": {"command": command}
+            }))
+            .unwrap()
+        };
+        let (allowed, _) = invoke(&command);
+        let decision = &allowed["hookSpecificOutput"];
+        assert_eq!(decision["permissionDecision"], "allow");
+        let rewrite = decision["updatedInput"]["command"].as_str().unwrap();
+        assert_eq!(
+            decode_managed_shell_command(rewrite).unwrap().as_deref(),
+            Some(command.as_str())
+        );
+
+        let (denied, stderr) = invoke(&format!("{command}x"));
+        let decision = &denied["hookSpecificOutput"];
+        assert_eq!(decision["permissionDecision"], "deny");
+        assert!(decision.get("updatedInput").is_none());
+        let reason = decision["permissionDecisionReason"].as_str().unwrap();
+        assert!(reason.contains("65536 bytes"));
+        for message in [denied.to_string(), stderr] {
+            assert!(!message.contains("echo λ"));
+            assert!(!message.contains("vm0.command."));
+        }
+    }
+}
+
+#[test]
 fn passive_hooks_only_emit_guest_context_for_the_main_agent() {
-    use serde_json::json;
     use std::os::unix::net::UnixListener;
 
     let dir = tempfile::tempdir().unwrap();
