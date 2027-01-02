@@ -111,3 +111,51 @@ test("batch approval counts devices once and distinguishes offline devices from 
   expect(screen.getByText("No access granted · Offline")).toBeInTheDocument();
   expect(screen.queryByText(/· Always/u)).toBeNull();
 });
+
+test("keeps the resolved device name visible while the directory refreshes", async () => {
+  const refreshStarted = context.mocks.deferred<void>();
+  const finishRefresh = context.mocks.deferred<void>();
+  let displayName = "Studio Mac";
+  let refreshing = false;
+  mockDeviceDirectory(context, async () => {
+    if (refreshing) {
+      if (!refreshStarted.settled()) {
+        refreshStarted.resolve();
+      }
+      await finishRefresh.promise;
+    }
+    return {
+      devices: [
+        {
+          id: deviceId,
+          displayName,
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [],
+        },
+      ],
+    };
+  });
+  mockAttachmentChat(context, {
+    chatEvents: [input([{ deviceId, service: "control", status: "granted" }])],
+  });
+  await setupPage({ context, path });
+  await expect(
+    screen.findByText("Allowed control of Studio Mac"),
+  ).resolves.toBeInTheDocument();
+  await waitFor(() => {
+    expect(
+      context.mocks.ably.hasSubscription("remoteDevicesChanged"),
+    ).toBeTruthy();
+  });
+  displayName = "Work Mac";
+  refreshing = true;
+  context.mocks.ably.trigger("remoteDevicesChanged");
+  await refreshStarted.promise;
+  expect(screen.getByText("Allowed control of Studio Mac")).toBeInTheDocument();
+  expect(screen.queryByText("Allowed control of this device")).toBeNull();
+  finishRefresh.resolve();
+  await expect(
+    screen.findByText("Allowed control of Work Mac"),
+  ).resolves.toBeInTheDocument();
+});

@@ -1,5 +1,5 @@
 import type { DeviceReceipt } from "@okouai/api-contracts/validators/chat-action-input";
-import { useLoadable } from "ccstate-react";
+import { useLastResolved } from "ccstate-react";
 import { i18n } from "../../i18n/index.ts";
 import { ShieldCheck, ShieldOff } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -42,7 +42,7 @@ export function useDeviceApprovalSummary({
   duration,
 }: DeviceReceipt): DeviceApprovalSummary {
   const { t } = useTranslation();
-  const directory = useLoadable(remoteDeviceDirectory$);
+  const directory = useLastResolved(remoteDeviceDirectory$);
   // One device can grant both Control and Network. Availability is per device.
   const targets = new Map(
     results.map(({ deviceId, status }) => {
@@ -84,12 +84,9 @@ export function useDeviceApprovalSummary({
     return { label, duration: period };
   }
   // Receipts store IDs. A removed device must not expose a raw identifier.
-  const device =
-    directory.state === "hasData"
-      ? directory.data.find((item) => {
-          return item.id === results[0]?.deviceId;
-        })
-      : undefined;
+  const device = directory?.find((item) => {
+    return item.id === results[0]?.deviceId;
+  });
   const name =
     device?.displayName ??
     t(($) => {
