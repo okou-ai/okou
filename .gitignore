@@ -182,11 +182,6 @@ codereviews/
 # SSH private keys and certificates (should never be committed)
 *.pem
 .mozilla
-turbo/apps/storybook/storybook-static/
-
-# VHS tape generated GIFs (regenerate with `vhs <name>.tape`)
-docs/tapes/**/*.gif
-docs/tapes/*.gif
 .env*.local
 
 # Python
