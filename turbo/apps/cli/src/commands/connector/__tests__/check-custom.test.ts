@@ -331,6 +331,11 @@ describe("custom connector URL diagnostics", () => {
   it.each([
     { scenario: "empty", status: "not-connected", text: "not connected" },
     {
+      scenario: "missing-default",
+      status: "default-required",
+      text: "default account required",
+    },
+    {
       scenario: "incomplete",
       status: "reconnect-required",
       text: "missing apiKey",
@@ -344,7 +349,7 @@ describe("custom connector URL diagnostics", () => {
         authMethod: "manual",
         displayName: "Current default",
         configuredFieldKeys: scenario === "incomplete" ? [] : ["apiKey"],
-        isDefault: true,
+        isDefault: scenario !== "missing-default",
         connectionStatus:
           scenario === "incomplete" ? "reconnect-required" : "connected",
         reconnectReason:
@@ -360,7 +365,7 @@ describe("custom connector URL diagnostics", () => {
       expect(output()).toContain(
         "[Connectors](http://localhost:3000/connectors)",
       );
-      const hasDefault = scenario !== "empty";
+      const hasDefault = scenario !== "empty" && scenario !== "missing-default";
       if (hasDefault) {
         expect(output()).toContain(
           `Default connection ID: ${DEFAULT_ACCOUNT_ID}`,
@@ -386,11 +391,13 @@ describe("custom connector URL diagnostics", () => {
             ? null
             : {
                 accountCount: 1,
-                defaultConnection: {
-                  id: DEFAULT_ACCOUNT_ID,
-                  connectionStatus: currentAccount.connectionStatus,
-                  reconnectReason: currentAccount.reconnectReason,
-                },
+                defaultConnection: hasDefault
+                  ? {
+                      id: DEFAULT_ACCOUNT_ID,
+                      connectionStatus: currentAccount.connectionStatus,
+                      reconnectReason: currentAccount.reconnectReason,
+                    }
+                  : null,
               },
       });
     },
@@ -1226,6 +1233,23 @@ describe("custom connector URL diagnostics", () => {
     expect(output()).not.toMatch(/Default sibling|is connected/);
   });
 
+  it("reports a definition removed after diagnosis without reusing its stale display name", async () => {
+    server.use(
+      http.get(`${ORIGIN}/api/custom-connectors/${CUSTOM_ID}`, () => {
+        return HttpResponse.json(
+          { error: { message: "Not found", code: "NOT_FOUND" } },
+          { status: 404 },
+        );
+      }),
+    );
+    await check();
+    expect(output()).toContain(`custom UUID: ${CUSTOM_ID}`);
+    expect(output()).toContain(
+      "Current custom connector metadata is unavailable or deleted",
+    );
+    expect(output()).not.toContain("Earlier display name");
+  });
+
   it("propagates metadata read failures rather than reporting the connector as deleted", async () => {
     server.use(
       http.get(`${ORIGIN}/api/custom-connectors/${CUSTOM_ID}`, () => {
@@ -1333,5 +1357,33 @@ describe("custom connector URL diagnostics", () => {
     expect(message).toContain("Ambiguous connector selector");
     expect(message).toContain("builtin:server-only");
     expect(message).toContain(`custom:${CUSTOM_ID}`);
+  });
+
+  it("rejects a UUID shared by a builtin slug and custom ID before diagnosis", async () => {
+    server.use(
+      stubConnectorCatalog([
+        catalogItem({ connectorSlug: CUSTOM_ID, label: "UUID builtin" }),
+      ]),
+      stubCustomConnectors([customConnector()]),
+    );
+    await expect(check("--connector", CUSTOM_ID)).rejects.toThrow(
+      "process.exit called",
+    );
+    expect(requests).toStrictEqual([]);
+    const message = error.mock.calls.flat().join("\n");
+    expect(message).toContain("Ambiguous connector selector");
+    expect(message).toContain(`builtin:${CUSTOM_ID}`);
+    expect(message).toContain(`custom:${CUSTOM_ID}`);
+  });
+
+  it("rejects an unavailable qualified name before sending a diagnostic", async () => {
+    server.use(stubCustomConnectors([]));
+    await expect(check("--connector", "custom:missing-name")).rejects.toThrow(
+      "process.exit called",
+    );
+    expect(requests).toStrictEqual([]);
+    expect(error.mock.calls.flat().join("\n")).toContain(
+      "Unknown or unavailable custom connector selector",
+    );
   });
 });

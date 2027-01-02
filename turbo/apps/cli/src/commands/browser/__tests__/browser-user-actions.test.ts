@@ -808,6 +808,39 @@ describe("okou browser user-action commands", () => {
     expect(spawnSyncMock).not.toHaveBeenCalled();
   });
 
+  it("reports a missing callback prompt as JSON before Browser access", async () => {
+    await expect(
+      browserCommand.parseAsync([
+        "node",
+        "okou",
+        "input-request",
+        "--title",
+        "Sign in to download invoices",
+        "--reason",
+        "The website requires sign-in to access your invoices.",
+        "--field",
+        JSON.stringify({
+          key: "username",
+          label: "Email",
+          fieldKind: "username",
+          required: true,
+          target: "@e1",
+        }),
+        "--json",
+      ]),
+    ).rejects.toThrow("process.exit called");
+
+    expect(consoleError).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(consoleError.mock.calls[0]?.[0]))).toMatchObject({
+      error: {
+        code: "BROWSER_INPUT_INVALID_REQUEST",
+        message: "--callback-prompt must be 1-200 characters",
+        retryable: false,
+      },
+    });
+    expect(spawnSyncMock).not.toHaveBeenCalled();
+  });
+
   it("rejects duplicate field keys before Browser access", async () => {
     let apiRequests = 0;
     installCreateRoute(() => {
@@ -1333,6 +1366,94 @@ describe("okou browser user-action commands", () => {
     );
     expect(output).not.toContain("#private-selector");
     expect(consoleLog.mock.calls.flat().join("\n")).not.toContain(ACTION_URL);
+  });
+
+  it("tells the agent to reconnect when its run has no live Browser", async () => {
+    installCdp();
+    server.use(
+      http.post("http://localhost:3000/api/browser/user-actions", () => {
+        return HttpResponse.json(
+          {
+            error: {
+              code: "BROWSER_USER_ACTION_BROWSER_NOT_LIVE",
+              message: "The current chat run has no live managed Browser",
+            },
+          },
+          { status: 409 },
+        );
+      }),
+    );
+
+    await expect(
+      browserCommand.parseAsync([
+        "node",
+        "okou",
+        "input-request",
+        "--title",
+        "Sign in to download invoices",
+        "--reason",
+        "The website requires sign-in to access your invoices.",
+        "--field",
+        JSON.stringify({
+          key: "username",
+          label: "Email",
+          fieldKind: "username",
+          required: true,
+          target: "@e1",
+        }),
+        "--callback-prompt",
+        "Continue",
+      ]),
+    ).rejects.toThrow("process.exit called");
+
+    const output = consoleError.mock.calls.flat().join("\n");
+    expect(output).toContain("BROWSER_USER_ACTION_BROWSER_NOT_LIVE");
+    expect(output).toContain("Run `okou browser use`");
+    expect(consoleLog.mock.calls.flat().join("\n")).not.toContain(ACTION_URL);
+  });
+
+  it("gives page-specific guidance for an unsupported Browser page", async () => {
+    installCdp();
+    server.use(
+      http.post("http://localhost:3000/api/browser/user-actions", () => {
+        return HttpResponse.json(
+          {
+            error: {
+              code: "BROWSER_USER_ACTION_UNSUPPORTED_PAGE",
+              message: "The selected Browser page is not an HTTP or HTTPS page",
+            },
+          },
+          { status: 409 },
+        );
+      }),
+    );
+
+    await expect(
+      browserCommand.parseAsync([
+        "node",
+        "okou",
+        "input-request",
+        "--title",
+        "Sign in to download invoices",
+        "--reason",
+        "The website requires sign-in to access your invoices.",
+        "--field",
+        JSON.stringify({
+          key: "username",
+          label: "Email",
+          fieldKind: "username",
+          required: true,
+          target: "@e1",
+        }),
+        "--callback-prompt",
+        "Continue",
+      ]),
+    ).rejects.toThrow("process.exit called");
+
+    const output = consoleError.mock.calls.flat().join("\n");
+    expect(output).toContain("BROWSER_USER_ACTION_UNSUPPORTED_PAGE");
+    expect(output).toContain("Open an HTTP or HTTPS page");
+    expect(output).not.toContain(ACTION_URL);
   });
 
   it("emits a single structured retryable error under --json", async () => {

@@ -164,6 +164,11 @@ describe("current member", () => {
   it.each([
     { name: "no accounts", accounts: [], message: "not connected" },
     {
+      name: "no default",
+      accounts: [account(null, false)],
+      message: "default account required",
+    },
+    {
       name: "unknown scopes",
       accounts: [{ ...account(), scopeMismatch: undefined }],
       message: "account review required",
@@ -503,6 +508,7 @@ describe("Run identity and Chat allowance", () => {
     expect(requests).toEqual([]);
   });
   it.each([
+    { state: "absent", message: "No Slack account was admitted" },
     { state: "deleted", message: "unavailable or deleted" },
     { state: "legacy", message: "without connector account context" },
   ] as const)(

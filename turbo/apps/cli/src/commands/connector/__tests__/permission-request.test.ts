@@ -943,6 +943,24 @@ describe("okou connector permission-request command", () => {
     expect(mockConsoleError).not.toHaveBeenCalled();
   });
 
+  it("recognizes computer-use:write even when the connector slug is wrong", async () => {
+    vi.stubEnv("OKOU_TOKEN", "");
+
+    await permissionRequestCommand.parseAsync([
+      "node",
+      "cli",
+      "agent",
+      "--permission",
+      "computer-use:write",
+    ]);
+
+    const logCalls = mockConsoleLog.mock.calls.flat().join("\n");
+    expect(logCalls).toContain(
+      "Computer Use access is not managed as a connector permission.",
+    );
+    expect(mockConsoleError).not.toHaveBeenCalled();
+  });
+
   it("shows how to open the browser in Web Chat without waiting for approval", async () => {
     vi.stubEnv("OKOU_TOKEN", capturedRunToken());
     vi.stubEnv("OKOU_CHAT_THREAD_ID", CHAT_THREAD_ID);
@@ -976,5 +994,21 @@ describe("okou connector permission-request command", () => {
     expect(mockConsoleError.mock.calls.flat().join("\n")).toContain(
       "--callback-prompt requires the current web chat",
     );
+  });
+
+  it("requires a named permission for a connector even with a diagnostic URL", async () => {
+    await expect(
+      permissionRequestCommand.parseAsync([
+        "node",
+        "cli",
+        "slack",
+        "--url",
+        SLACK_READ_URL,
+      ]),
+    ).rejects.toThrow("process.exit called");
+    expect(mockConsoleError.mock.calls.flat().join("\n")).toContain(
+      "--permission",
+    );
+    expect(mockConsoleLog).not.toHaveBeenCalled();
   });
 });

@@ -347,50 +347,53 @@ describe("okou browser command", () => {
     );
   });
 
-  it("binds separate named Chrome sessions with --device-id without the cloud runner or a public endpoint", async () => {
-    const sessions = new Set<string>();
-    for (const profileId of [
-      "11223300-0000-4000-8000-000000000001",
-      "44556600-0000-4000-8000-000000000002",
-    ]) {
-      consoleLog.mockClear();
-      await browserCommand.parseAsync([
-        "node",
-        "cli",
-        "use",
-        "--device-id",
-        DEVICE_ID,
-        "--profile-id",
-        profileId,
-        "--new-tab",
-        "--json",
-      ]);
-      const output = consoleLog.mock.calls.flat().join("");
-      expect(output).toContain(profileId);
-      expect(output).toContain(
-        "A manual edit alone does not authorize submission",
-      );
-      expect(output).not.toContain(new URL(PROXY_URL).protocol);
-      const session = output.match(/okou-chrome-[0-9a-f-]{36}/u)?.[0];
-      expect(session).toBeDefined();
-      sessions.add(session ?? "");
-      expect(spawnSyncMock).toHaveBeenLastCalledWith(
-        "agent-browser",
-        [
-          "--session",
-          session,
-          "--no-pin-tab",
-          "connect",
-          expect.stringMatching(
-            /^ws:\/\/127\.0\.0\.1:45678\/devtools\/browser\/[a-f0-9-]{36}$/u,
-          ),
-        ],
-        { stdio: "ignore", timeout: 30000 },
-      );
-    }
-    expect(sessions.size).toBe(2);
-    expect(external.replies).toHaveLength(1);
-  });
+  it.each(["--device-id", "--connection-id"])(
+    "binds separate named Chrome sessions with %s without the cloud runner or a public endpoint",
+    async (flag) => {
+      const sessions = new Set<string>();
+      for (const profileId of [
+        "11223300-0000-4000-8000-000000000001",
+        "44556600-0000-4000-8000-000000000002",
+      ]) {
+        consoleLog.mockClear();
+        await browserCommand.parseAsync([
+          "node",
+          "cli",
+          "use",
+          flag,
+          DEVICE_ID,
+          "--profile-id",
+          profileId,
+          "--new-tab",
+          "--json",
+        ]);
+        const output = consoleLog.mock.calls.flat().join("");
+        expect(output).toContain(profileId);
+        expect(output).toContain(
+          "A manual edit alone does not authorize submission",
+        );
+        expect(output).not.toContain(new URL(PROXY_URL).protocol);
+        const session = output.match(/okou-chrome-[0-9a-f-]{36}/u)?.[0];
+        expect(session).toBeDefined();
+        sessions.add(session ?? "");
+        expect(spawnSyncMock).toHaveBeenLastCalledWith(
+          "agent-browser",
+          [
+            "--session",
+            session,
+            "--no-pin-tab",
+            "connect",
+            expect.stringMatching(
+              /^ws:\/\/127\.0\.0\.1:45678\/devtools\/browser\/[a-f0-9-]{36}$/u,
+            ),
+          ],
+          { stdio: "ignore", timeout: 30000 },
+        );
+      }
+      expect(sessions.size).toBe(2);
+      expect(external.replies).toHaveLength(1);
+    },
+  );
 
   it("passes a visible task name to the Chrome bridge as one option", async () => {
     expect(commandHelp(browserCommand, "use")).toContain("--title <title>");
@@ -530,6 +533,7 @@ describe("okou browser command", () => {
     { slug: "microsoft-365", admitted: true, connected: true, json: true },
     { slug: "gmail", admitted: false, connected: true, json: false },
     { slug: "gmail", admitted: true, connected: false, json: true },
+    { slug: "github", admitted: true, connected: true, json: false },
   ])(
     "gates email login guidance for $slug (admitted=$admitted, connected=$connected, json=$json)",
     async ({ slug, admitted, connected, json }) => {

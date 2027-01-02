@@ -149,6 +149,27 @@ const githubPullRequestAutomation = {
   nextRunAt: null,
 };
 
+const githubWorkflowRunAutomation = {
+  ...automationBase,
+  kind: "event",
+  eventType: "github-workflow-run-completed",
+  eventConfig: {
+    provider: "github",
+    event: "workflow_run_completed",
+    filters: {
+      repositories: ["okou-ai/okou"],
+      workflows: ["Turbo"],
+      conclusions: ["failure", "startup_failure"],
+      branches: ["main"],
+      events: ["push"],
+      actors: ["lancy"],
+    },
+  },
+  schedule: null,
+  scheduleSummary: null,
+  nextRunAt: null,
+};
+
 const googleCalendarAutomation = {
   ...automationBase,
   kind: "event",
@@ -740,6 +761,88 @@ describe("okou workflow automation commands", () => {
       expect(logCalls).toContain("closed");
     });
 
+    it("should add a GitHub workflow run completed automation", async () => {
+      const captured = captureCreateAutomation(githubWorkflowRunAutomation);
+
+      await automationCommand.parseAsync([
+        "node",
+        "cli",
+        "add",
+        WORKFLOW_ID,
+        "github-workflow-run-completed",
+        "--repository",
+        "okou-ai/okou",
+        "--workflow",
+        "Turbo",
+        "--conclusion",
+        "failure,startup_failure",
+        "--branch",
+        "main",
+        "--triggering-event",
+        "push",
+        "--actor",
+        "lancy",
+      ]);
+
+      expect(captured.body).toEqual({
+        kind: "event",
+        eventType: "github-workflow-run-completed",
+        eventConfig: {
+          provider: "github",
+          event: "workflow_run_completed",
+          filters: {
+            repositories: ["okou-ai/okou"],
+            workflows: ["Turbo"],
+            conclusions: ["failure", "startup_failure"],
+            branches: ["main"],
+            events: ["push"],
+            actors: ["lancy"],
+          },
+        },
+      });
+      const logCalls = mockConsoleLog.mock.calls.flat().join("\n");
+      expect(logCalls).toContain("GitHub workflow completed");
+      expect(logCalls).toContain("failure, startup_failure");
+    });
+
+    it("should add a GitHub issue comment automation without a staff workspace token", async () => {
+      const response = {
+        ...automationBase,
+        kind: "event",
+        eventType: "github-issue-comment-created",
+        eventConfig: {
+          provider: "github",
+          event: "issue_comment_created",
+          filters: { subject: "both" },
+        },
+        schedule: null,
+        scheduleSummary: null,
+        nextRunAt: null,
+      };
+      const captured = captureCreateAutomation(response);
+
+      await automationCommand.parseAsync([
+        "node",
+        "cli",
+        "add",
+        WORKFLOW_ID,
+        "github-issue-comment-created",
+      ]);
+
+      expect(captured.body).toEqual({
+        kind: "event",
+        eventType: "github-issue-comment-created",
+        eventConfig: {
+          provider: "github",
+          event: "issue_comment_created",
+          filters: { subject: "both" },
+        },
+      });
+      expect(mockConsoleLog.mock.calls.flat().join("\n")).toContain(
+        "GitHub issue comment created",
+      );
+    });
+
     it("should add a GitHub issue comment automation for the staff workspace", async () => {
       vi.stubEnv("OKOU_TOKEN", okouToken(STAFF_ORG_ID));
       const response = {
@@ -1249,6 +1352,50 @@ describe("okou workflow automation commands", () => {
       const logCalls = mockConsoleLog.mock.calls.flat().join("\n");
       expect(logCalls).toContain("GitHub pull request");
       expect(logCalls).toContain("pr-author");
+    });
+
+    it("should update and clear GitHub workflow run filters", async () => {
+      const updated = {
+        ...githubWorkflowRunAutomation,
+        eventConfig: {
+          ...githubWorkflowRunAutomation.eventConfig,
+          filters: {
+            ...githubWorkflowRunAutomation.eventConfig.filters,
+            conclusions: ["success"],
+            branches: undefined,
+          },
+        },
+      };
+      const captured = captureUpdateAutomation(
+        updated,
+        githubWorkflowRunAutomation,
+      );
+
+      await automationCommand.parseAsync([
+        "node",
+        "cli",
+        "update",
+        AUTOMATION_ID,
+        "--conclusion",
+        "success",
+        "--branch",
+        "any",
+      ]);
+
+      expect(captured.body).toEqual({
+        eventConfig: {
+          provider: "github",
+          event: "workflow_run_completed",
+          filters: {
+            repositories: ["okou-ai/okou"],
+            workflows: ["Turbo"],
+            conclusions: ["success"],
+            branches: undefined,
+            events: ["push"],
+            actors: ["lancy"],
+          },
+        },
+      });
     });
 
     it("should reject mixing schedule and Gmail match options", async () => {

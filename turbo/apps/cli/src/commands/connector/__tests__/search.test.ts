@@ -1003,8 +1003,22 @@ describe("okou connector search command", () => {
 
     it.each([
       {
+        reason: "disconnected",
+        routes: [{ ...route, runtimeAvailable: false }],
+      },
+      {
         reason: "different account",
         routes: [{ ...route, connectionId: THREAD_UUID }],
+      },
+      {
+        reason: "ambiguous account",
+        routes: [route, { ...route, connectionId: THREAD_UUID }],
+      },
+      {
+        reason: "different Google service",
+        routes: [
+          { ...route, endpoint: "https://slidesmcp.googleapis.com/mcp/v1" },
+        ],
       },
       { reason: "missing", routes: [] },
     ])(
@@ -1286,6 +1300,72 @@ describe("okou connector search command", () => {
         "1",
         "--callback-prompt",
         "Continue Feishu lookup",
+        "--json",
+      ]);
+      expect(
+        JSON.parse(mockConsoleLog.mock.calls.flat().join("\n")),
+      ).toMatchObject({
+        actions: [
+          {
+            url: `http://localhost:3000${actionPath}`,
+            supportsCallback: true,
+          },
+        ],
+      });
+    });
+
+    it("directs a reconnect-required managed feishu connector to its exact custom reconnect landing page", async () => {
+      const connector = customConnector({
+        slug: "_feishu-11111111-1111-4111-8111-111111111111",
+        displayName: "Feishu-Okou",
+      });
+      const target = {
+        kind: "custom" as const,
+        customConnectorId: connector.id,
+      };
+      vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_UUID);
+      server.use(
+        stubSearch([customResult(connector, true)]),
+        stubRunConnectorAccountInventory({
+          chatThreadId: THREAD_UUID,
+          accounts: [
+            {
+              target,
+              connectionId: RUN_CONNECTION_ID,
+              displayName: null,
+              enabled: true,
+              isCurrent: true,
+              isDefault: true,
+            },
+          ],
+        }),
+        stubRunConnectorAccountInspection([
+          {
+            kind: "available",
+            connectionId: RUN_CONNECTION_ID,
+            target,
+            authMethod: "oauth",
+            connectionStatus: "reconnect-required",
+            reconnectReason: "authorization_expired_or_revoked",
+            supportsReconnectCard: true,
+            displayName: null,
+            externalId: "ou_ethan",
+            externalUsername: "Ethan",
+            externalEmail: null,
+            configuredFieldKeys: [],
+            missingRequiredFields: [],
+          },
+        ]),
+      );
+
+      await searchCommand.parseAsync([
+        "node",
+        "cli",
+        `custom:${connector.id}`,
+        "--limit",
+        "1",
+        "--callback-prompt",
+        "Resume Feishu task",
         "--json",
       ]);
       expect(

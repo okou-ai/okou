@@ -411,6 +411,32 @@ describe("okou whoami command", () => {
       ).toBe(true);
     });
 
+    it("should show unavailable when OKOU_TOKEN is missing", async () => {
+      await runWhoami();
+
+      const output = getAllOutput();
+      expect(
+        output.some((line) => {
+          return line.includes("agent-no-token");
+        }),
+      ).toBe(false);
+      expect(
+        output.some((line) => {
+          return line.includes("Run ID:");
+        }),
+      ).toBe(true);
+      expect(
+        output.some((line) => {
+          return line.includes("unavailable");
+        }),
+      ).toBe(true);
+      expect(
+        output.some((line) => {
+          return line.includes("Capabilities:");
+        }),
+      ).toBe(false);
+    });
+
     it("should show unavailable when OKOU_TOKEN is malformed", async () => {
       vi.stubEnv("OKOU_TOKEN", "not-a-valid-token");
 

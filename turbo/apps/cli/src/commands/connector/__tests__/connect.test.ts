@@ -676,6 +676,65 @@ describe("okou connector connect command", () => {
     );
   });
 
+  it("rejects conflicting add and reconnect choices", async () => {
+    let requestCalled = false;
+    server.use(
+      http.post(
+        "http://localhost:3000/api/connectors/:connectorSlug/manual-grant",
+        () => {
+          requestCalled = true;
+          return HttpResponse.json({
+            connectionId: CREATED_CONNECTION_ID,
+          });
+        },
+      ),
+    );
+
+    await expect(
+      connectCommand.parseAsync([
+        "node",
+        "cli",
+        "openai",
+        "--add",
+        "--reconnect",
+        DEFAULT_CONNECTION_ID,
+        "--value",
+        "apiKey=sk-test",
+      ]),
+    ).rejects.toThrow("process.exit called");
+
+    expect(requestCalled).toBeFalsy();
+  });
+
+  it("rejects malformed reconnect IDs before requests", async () => {
+    let requestCalled = false;
+    server.use(
+      http.post(
+        "http://localhost:3000/api/connectors/:connectorSlug/manual-grant",
+        () => {
+          requestCalled = true;
+          return HttpResponse.json({
+            connectionId: CREATED_CONNECTION_ID,
+          });
+        },
+      ),
+    );
+
+    await expect(
+      connectCommand.parseAsync([
+        "node",
+        "cli",
+        "openai",
+        "--reconnect",
+        "not-a-uuid",
+        "--value",
+        "apiKey=sk-test",
+      ]),
+    ).rejects.toThrow("process.exit called");
+
+    expect(requestCalled).toBeFalsy();
+  });
+
   it("fails before the request when the selected auth method is not configured", async () => {
     let requestCalled = false;
     server.use(
@@ -781,6 +840,46 @@ describe("okou connector connect command", () => {
     const errorOutput = mockConsoleError.mock.calls.flat().join("\n");
     expect(errorOutput).toContain(
       "Failed to connect connector account (HTTP 409)",
+    );
+    expect(errorOutput).not.toContain("secret-token");
+  });
+
+  it("surfaces missing exact reconnects without retrying or printing secrets", async () => {
+    let requestCount = 0;
+    server.use(
+      http.post(
+        "http://localhost:3000/api/connectors/:connectorSlug/manual-grant",
+        () => {
+          requestCount += 1;
+          return HttpResponse.json(
+            {
+              error: {
+                message: "Connector account not found",
+                code: "NOT_FOUND",
+              },
+            },
+            { status: 404 },
+          );
+        },
+      ),
+    );
+
+    await expect(
+      connectCommand.parseAsync([
+        "node",
+        "cli",
+        "openai",
+        "--reconnect",
+        SIBLING_CONNECTION_ID,
+        "--value",
+        "apiKey=secret-token",
+      ]),
+    ).rejects.toThrow("process.exit called");
+
+    expect(requestCount).toBe(1);
+    const errorOutput = mockConsoleError.mock.calls.flat().join("\n");
+    expect(errorOutput).toContain(
+      "Failed to connect connector account (HTTP 404)",
     );
     expect(errorOutput).not.toContain("secret-token");
   });

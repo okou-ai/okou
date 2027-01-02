@@ -318,6 +318,36 @@ describe("okou generate image command", () => {
     });
   });
 
+  it("should send an explicit size", async () => {
+    let capturedBody: unknown;
+    server.use(
+      http.post(IMAGE_URL, async ({ request }) => {
+        capturedBody = await request.json();
+        return acceptImage();
+      }),
+    );
+
+    await generateCommand.parseAsync([
+      "node",
+      "cli",
+      "image",
+      "--raw-prompt",
+      "Explicit size",
+      "--size",
+      "1536x1024",
+    ]);
+
+    expect(capturedBody).toEqual({
+      prompt: "Explicit size",
+      size: "1536x1024",
+      quality: "medium",
+      background: "auto",
+      outputFormat: "png",
+      moderation: "auto",
+      safetyTolerance: "4",
+    });
+  });
+
   it("should surface the CDN embed URL when it differs from the file URL", async () => {
     const embedUrl =
       "https://cdn.vm7.io/cdn-cgi/image/fit=scale-down,format=auto,quality=85,metadata=none/artifacts/abc.png";
@@ -478,6 +508,54 @@ describe("okou generate image command", () => {
     expect(stdout).toContain("Provider: fal");
   });
 
+  it("should pass image-to-image controls to the image API", async () => {
+    let capturedBody: unknown;
+    server.use(
+      http.post(IMAGE_URL, async ({ request }) => {
+        capturedBody = await request.json();
+
+        return acceptImage();
+      }),
+      completeImage({
+        ...IMAGE_RESULT,
+        model: "fal-ai/flux-pro/v1.1",
+        provider: "fal",
+        outputFormat: "jpeg",
+        sourceImageUrls: ["https://example.com/mockup.png"],
+        imagePromptStrength: 0.2,
+      }),
+    );
+
+    await generateCommand.parseAsync([
+      "node",
+      "cli",
+      "image",
+      "--compiled-prompt",
+      "Turn this mockup into a polished product shot",
+      "--image-url",
+      "https://example.com/mockup.png",
+      "--image-prompt-strength",
+      "0.2",
+      "--format",
+      "jpeg",
+      "--wait",
+    ]);
+
+    expect(capturedBody).toEqual({
+      prompt: "Turn this mockup into a polished product shot",
+      quality: "medium",
+      background: "auto",
+      outputFormat: "jpeg",
+      moderation: "auto",
+      safetyTolerance: "4",
+      imageUrls: ["https://example.com/mockup.png"],
+      imagePromptStrength: 0.2,
+    });
+    const stdout = mockConsoleLog.mock.calls.flat().join("\n");
+    expect(stdout).toContain("Model: fal-ai/flux-pro/v1.1");
+    expect(stdout).toContain("Provider: fal");
+  });
+
   it("should pass Nano Banana 3 edit controls to the image API", async () => {
     let capturedBody: unknown;
     server.use(
@@ -584,6 +662,27 @@ describe("okou generate image command", () => {
       "`--background` accepts only `auto`, `opaque`, or `transparent`",
     );
     expect(stdout).toContain("--compiled-prompt");
+  });
+
+  it("should report an explicit size in style compilation", async () => {
+    await generateCommand.parseAsync([
+      "node",
+      "cli",
+      "image",
+      "--style",
+      "image-style:ink-storefront",
+      "--prompt",
+      "A florist named Luna Floral",
+      "--compile",
+      "--size",
+      "1024x1536",
+    ]);
+
+    const stdout = mockConsoleLog.mock.calls.flat().join("\n");
+    expect(stdout).toContain("Requested size: 1024x1536");
+    expect(stdout).toContain(
+      "Image model if direct image generation is used: the user's Settings › Built-in tools image model",
+    );
   });
 
   it.each(["ink-storefront", "embossed-paper"])(
