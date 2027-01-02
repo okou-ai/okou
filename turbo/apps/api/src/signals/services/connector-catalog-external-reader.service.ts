@@ -352,14 +352,17 @@ export const loadAcceptedConnectedSearchCatalogSnapshot$ = command(
     const plan = acceptedCatalogEntriesReadPlan(identity.catalogDigest);
     const keyword = args.keyword?.trim();
     const db = get(db$);
-    const [counts, rows] = await Promise.all([
-      db
-        .select({ total: count() })
-        .from(connectorCatalogEntries)
-        .where(plan.condition),
+    const [counts] = await db
+      .select({ total: count() })
+      .from(connectorCatalogEntries)
+      .where(plan.condition);
+    if (!counts || counts.total === 0) {
+      throw new ExternalConnectorCatalogUnavailableError("missing_entries");
+    }
+    const rows =
       args.connectorSlugs.length === 0
-        ? Promise.resolve([])
-        : db
+        ? []
+        : await db
             .select(plan.searchColumns)
             .from(connectorCatalogEntries)
             .where(
@@ -369,19 +372,14 @@ export const loadAcceptedConnectedSearchCatalogSnapshot$ = command(
                 keyword ? searchCandidateCondition(keyword) : undefined,
               ),
             )
-            .orderBy(plan.orderBy),
-    ]);
-    const catalogTotal = counts[0]?.total ?? 0;
-    if (catalogTotal === 0) {
-      throw new ExternalConnectorCatalogUnavailableError("missing_entries");
-    }
+            .orderBy(plan.orderBy);
     return {
       catalog: materializeAcceptedConnectorCatalog({
         identity,
         capability,
         connectors: rows,
       }),
-      catalogTotal,
+      catalogTotal: counts.total,
     };
   },
 );

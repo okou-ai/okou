@@ -164,10 +164,9 @@ const search$ = command(async ({ get, set }, signal: AbortSignal) => {
   const connectedOnly = parsed.data.connectedOnly ?? !query;
   const { limit } = parsed.data;
   const { userId, orgId } = get(organizationAuthContext$);
-  const [features, skillSlugs] = await Promise.all([
-    get(features$),
-    get(skills$),
-  ]);
+  const features = await get(features$);
+  signal.throwIfAborted();
+  const skillSlugs = await get(skills$);
   signal.throwIfAborted();
   let accounts: ConnectorAccountRow[];
   let result: BuiltinConnectorSearchResponse;
