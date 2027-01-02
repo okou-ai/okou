@@ -85,11 +85,9 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it.each([
-    [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
-    [FeatureSwitchKey.ArtifactUploadFormat, "internal"],
-  ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
-    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
+  it("enables artifact timing for everyone and honors overrides", () => {
+    const key = FeatureSwitchKey.ArtifactThreePointTiming;
+    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("internal");
     for (const identity of [
       {},
       { orgId: "external-org" },

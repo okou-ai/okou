@@ -9,7 +9,6 @@ export enum FeatureSwitchKey {
   WorkspaceMode = "workspaceMode",
   ThreadRecents = "threadRecents",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
-  ArtifactUploadFormat = "_artifactUploadFormat",
   DriveUploadReview = "driveUploadReview",
   ArtifactOpenInGoogleDrive = "artifactOpenInGoogleDrive",
   ArtifactMentionRanking = "artifactMentionRanking",

@@ -1,4 +1,3 @@
-import { bestEffort } from "../utils";
 import { command } from "ccstate";
 import type { LinkLayout } from "@okouai/api-contracts/contracts/link-layout";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
@@ -183,15 +182,10 @@ const completeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       );
   signal.throwIfAborted();
   if (createdArtifactId) {
-    await bestEffort(
-      set(
-        setArtifactUploadLog$,
-        auth,
-        createdArtifactId,
-        { filename, contentType },
-        signal,
-      ),
-    );
+    set(setArtifactUploadLog$, auth, createdArtifactId, {
+      filename,
+      contentType,
+    });
   }
 
   return {

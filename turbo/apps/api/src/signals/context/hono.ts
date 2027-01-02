@@ -1,14 +1,12 @@
 import { connectionActionId$ } from "../services/chat-action-binding";
 import { CLIENT_REQUEST_ID_HEADER } from "@okouai/api-contracts/contracts/client-headers";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { uuid } from "zod";
 import type { AppRoute } from "@okouai/api-contracts/contracts/trpc-contract";
 import { command, computed, state } from "ccstate";
 import type { Context } from "hono";
 import { inferArtifactFormat } from "../../lib/mimetype";
 import type { AuthContext } from "../../types/auth";
-import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
+import { safeSync } from "../utils";
 
 export type SandboxRelayState =
   | { readonly relay_state: "unreported" | "none_connected" | "unmapped" }
@@ -48,33 +46,23 @@ export const setSandboxRelayLog$ = command(
 );
 
 export const setArtifactUploadLog$ = command(
-  async (
-    { get, set },
+  (
+    { get },
     auth: AuthContext,
     createdArtifactId: string,
     file: { readonly filename: string; readonly contentType: string },
-    signal: AbortSignal,
   ) => {
     if (auth.tokenType !== "agent" || !auth.orgId) {
       return;
     }
-    const context = get(innerHonoContext$);
-    const features = await set(
-      loadUserFeatureSwitchContext$,
-      auth.orgId,
-      auth.userId,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!isFeatureEnabled(FeatureSwitchKey.ArtifactUploadFormat, features)) {
-      return;
-    }
-    context.set("artifactUpload", {
-      user_id: auth.userId,
-      org_id: auth.orgId,
-      run_id: auth.runId,
-      artifact_id: createdArtifactId,
-      artifact_format: inferArtifactFormat(file.filename, file.contentType),
+    safeSync(() => {
+      get(innerHonoContext$).set("artifactUpload", {
+        user_id: auth.userId,
+        org_id: auth.orgId,
+        run_id: auth.runId,
+        artifact_id: createdArtifactId,
+        artifact_format: inferArtifactFormat(file.filename, file.contentType),
+      });
     });
   },
 );
