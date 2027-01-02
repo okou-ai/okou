@@ -78,6 +78,7 @@ final class DesktopApprovalPopup {
     self.session = session
     pending.append(item)
     dismissed = false
+    syncQueueMeta()
     scheduleExpirySweep()
     fetchView(for: item, identity: identity, showWhenLoaded: pending.count == 1 || !panel.isVisible)
     onChange?()

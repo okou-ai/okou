@@ -168,9 +168,10 @@ private struct ApprovalPanelView: View {
     .padding(.horizontal, 16)
     .padding(.vertical, 14)
     .frame(width: 372, alignment: .leading)
+    .background(Color(nsColor: .windowBackgroundColor).opacity(0.62))
     .overlay(
       RoundedRectangle(cornerRadius: 16, style: .continuous)
-        .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+        .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5)
     )
     .onChange(of: model.view) { _, _ in model.onLayoutChanged?() }
     .onChange(of: model.errorMessage) { _, _ in model.onLayoutChanged?() }
@@ -325,11 +326,11 @@ private struct ApprovalPanelView: View {
       }
     }
     .background(
-      Color.primary.opacity(0.045),
+      Color(nsColor: .controlBackgroundColor).opacity(0.72),
       in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     .overlay(
       RoundedRectangle(cornerRadius: 10, style: .continuous)
-        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+        .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5))
   }
 
   @ViewBuilder
@@ -364,8 +365,7 @@ private struct ApprovalPanelView: View {
         Button("Review in Okou") {
           model.onOpenReview?(view.actionId)
         }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.regular)
+        .buttonStyle(ProminentPanelButtonStyle())
         .disabled(model.submitting)
       }
       .padding(.top, 2)
@@ -406,8 +406,7 @@ private struct ApprovalPanelView: View {
             Text("Allow")
           }
         }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.regular)
+        .buttonStyle(ProminentPanelButtonStyle())
         .disabled(model.submitting)
       }
     } else {
@@ -428,8 +427,7 @@ private struct ApprovalPanelView: View {
           Text(title)
         }
       }
-      .buttonStyle(.borderedProminent)
-      .controlSize(.regular)
+      .buttonStyle(ProminentPanelButtonStyle())
       .disabled(model.submitting)
     }
   }
@@ -478,5 +476,22 @@ private struct ApprovalPanelView: View {
     case "denied", "cancelled", "expired": return .secondary
     default: return .accentColor
     }
+  }
+}
+
+/// Keeps the primary action visually prominent even while the floating panel
+/// remains non-activating (unfocused) above another foreground app.
+private struct ProminentPanelButtonStyle: ButtonStyle {
+  @Environment(\.isEnabled) private var isEnabled
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .font(.system(size: 13, weight: .medium))
+      .foregroundStyle(.white)
+      .padding(.horizontal, 12)
+      .frame(minHeight: 24)
+      .background(
+        Color.accentColor.opacity(!isEnabled ? 0.45 : (configuration.isPressed ? 0.82 : 1.0)),
+        in: RoundedRectangle(cornerRadius: 6, style: .continuous))
   }
 }
