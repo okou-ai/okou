@@ -971,8 +971,12 @@ version against its build pin before creating a login.
 Guest Agent gives each Grok Run a private `GROK_HOME` under its runtime directory.
 It atomically writes a placeholder to `auth.json` before launch. The CLI writes
 profile data there, so keep the login, settings and model cache together for
-one Run. Never bake a login into the image or exchange an OAuth grant in the
-Guest. Set the selected model as both default and allowlist. The CLI may use
+one Run. Before idle reuse or direct handoff, remove the private Grok home
+even when log readers still need the surrounding Run directory. Terminal cache
+preparation removes the complete Run directory. Never bake a login into the
+image or exchange an OAuth grant in the Guest.
+
+Set the selected model as both default and allowlist. The CLI may use
 its own model for background session titles. The model firewall injects the
 admitted account's bearer token only on `https://cli-chat-proxy.grok.com` for
 the listed profile, settings, model, billing and inference requests. A 401

@@ -10,6 +10,7 @@ use guest_contracts::runtime_paths::{
 use serde_json::json;
 
 use crate::error::AgentError;
+use crate::paths::GROK_RUNTIME_SUBDIR;
 
 const ISSUER: &str = "https://auth.x.ai";
 const CLIENT_ID: &str = concat!("okou-", env!("GROK_VERSION"));
@@ -29,7 +30,7 @@ pub(crate) fn prepare(
 
     // Even "grok models" requires a local login. The CLI updates this file
     // with profile data, so isolate it together with its model and settings caches.
-    let home = runtime_dir.join("grok");
+    let home = runtime_dir.join(GROK_RUNTIME_SUBDIR);
     let login = json!({
         (format!("{ISSUER}::{CLIENT_ID}")): {
             "key": GROK_ACCESS_TOKEN,
