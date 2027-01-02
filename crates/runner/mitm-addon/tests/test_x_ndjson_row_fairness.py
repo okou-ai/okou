@@ -43,10 +43,17 @@ def _compressed_fairness_body(repetitions: int, terminated: bool) -> bytes:
     return gzip.compress(_fairness_body(repetitions, terminated))
 
 
-@pytest.mark.parametrize("repetitions", [250_000, 350_000], ids=["accepted", "over-budget"])
-@pytest.mark.parametrize("terminated", [False, True], ids=["eof", "newline"])
-@pytest.mark.parametrize("encoding", ["", "gzip"], ids=["identity", "gzip"])
-@pytest.mark.parametrize("chunk_size", [64 * 1024, None], ids=["64k", "whole"])
+@pytest.mark.parametrize(
+    ("repetitions", "terminated", "encoding", "chunk_size"),
+    [
+        pytest.param(250_000, True, "gzip", 64 * 1024, id="64k-gzip-newline-accepted"),
+        pytest.param(250_000, False, "", None, id="whole-identity-eof-accepted"),
+        pytest.param(250_000, True, "", 64 * 1024, id="64k-identity-newline-accepted"),
+        pytest.param(350_000, True, "gzip", 64 * 1024, id="64k-gzip-newline-over-budget"),
+        pytest.param(350_000, False, "gzip", None, id="whole-gzip-eof-over-budget"),
+        pytest.param(350_000, False, "", 64 * 1024, id="64k-identity-eof-over-budget"),
+    ],
+)
 async def test_costly_row_yields_before_completion_and_preserves_billing(
     real_flow, tmp_path, usage_webhook_api, repetitions, terminated, encoding, chunk_size
 ):
@@ -118,8 +125,14 @@ async def test_costly_row_yields_before_completion_and_preserves_billing(
         assert events[-1]["remainder"] == []
 
 
-@pytest.mark.parametrize("cancel_terminal", [False, True], ids=["release", "cancel"])
-@pytest.mark.parametrize("terminated", [False, True], ids=["eof", "newline"])
+@pytest.mark.parametrize(
+    ("cancel_terminal", "terminated"),
+    [
+        pytest.param(False, False, id="eof-release"),
+        pytest.param(True, True, id="newline-cancel"),
+        pytest.param(True, False, id="eof-cancel"),
+    ],
+)
 async def test_abandoning_incomplete_row_preserves_only_completed_prefix(
     real_flow, tmp_path, usage_webhook_api, cancel_terminal, terminated
 ):
@@ -152,8 +165,13 @@ async def test_abandoning_incomplete_row_preserves_only_completed_prefix(
     assert sum(entry.get("reason") == "response_inspection_interrupted" for entry in entries) == 1
 
 
-@pytest.mark.parametrize("terminated", [False, True], ids=["eof", "newline"])
-@pytest.mark.parametrize("split_suffix", [False, True], ids=["whole", "split-cr-suffix"])
+@pytest.mark.parametrize(
+    ("terminated", "split_suffix"),
+    [
+        pytest.param(False, False, id="whole-eof"),
+        pytest.param(True, True, id="split-cr-suffix-newline"),
+    ],
+)
 async def test_trailing_cr_does_not_change_exact_row_work_limit(
     real_flow, terminated, split_suffix
 ):

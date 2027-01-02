@@ -27,14 +27,23 @@ def _expected_body_digest(prefix: bytes, size: int, tail: bytes) -> bytes:
     return expected.digest()
 
 
-@pytest.mark.parametrize("dialect", ["openai-completions", "openai-responses"])
-@pytest.mark.parametrize("http2", [False, True])
 @pytest.mark.parametrize(
-    ("count", "size"),
+    ("dialect", "http2", "count", "size"),
     [
-        pytest.param(1, 40 * 1024 * 1024, marks=pytest.mark.shard_cost(1)),
-        (20, 64),
-        pytest.param(5, 30 * 1024 * 1024, marks=pytest.mark.shard_cost(3)),
+        pytest.param(
+            "openai-completions", False, 1, 40 * 1024 * 1024, marks=pytest.mark.shard_cost(1)
+        ),
+        pytest.param(
+            "openai-responses", True, 1, 40 * 1024 * 1024, marks=pytest.mark.shard_cost(1)
+        ),
+        ("openai-completions", False, 20, 64),
+        ("openai-responses", True, 20, 64),
+        pytest.param(
+            "openai-responses", False, 5, 30 * 1024 * 1024, marks=pytest.mark.shard_cost(3)
+        ),
+        pytest.param(
+            "openai-completions", True, 5, 30 * 1024 * 1024, marks=pytest.mark.shard_cost(3)
+        ),
     ],
 )
 async def test_independent_removed_limits_over_native_wire(

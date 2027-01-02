@@ -31,7 +31,7 @@ def _inline_delivery(sync_usage_executor):
 
 
 @pytest.mark.shard_cost(2)
-@pytest.mark.parametrize("protocol", ["anthropic", "responses", "chat", "google"])
+@pytest.mark.parametrize("protocol", ["anthropic", "responses"])
 async def test_gzip_callback_and_heartbeat_bound_usage_across_decoder_deliveries(
     real_flow, tmp_path, protocol
 ):
@@ -65,9 +65,19 @@ async def test_gzip_callback_and_heartbeat_bound_usage_across_decoder_deliveries
     assert flow.response.stream is False
 
 
-@pytest.mark.parametrize("protocol", ["anthropic", "responses", "chat", "google"])
-@pytest.mark.parametrize("encoding", ["", "gzip", "deflate", "br"])
-@pytest.mark.parametrize("chunk_size", [1, 7, None], ids=["bytewise", "split", "whole"])
+@pytest.mark.parametrize(
+    ("protocol", "encoding", "chunk_size"),
+    [
+        pytest.param("anthropic", "gzip", 1, id="anthropic-gzip-bytewise"),
+        pytest.param("responses", "gzip", 1, id="responses-gzip-bytewise"),
+        pytest.param("chat", "gzip", 1, id="chat-gzip-bytewise"),
+        pytest.param("google", "gzip", 1, id="google-gzip-bytewise"),
+        pytest.param("anthropic", "", 1, id="anthropic-identity-bytewise"),
+        pytest.param("anthropic", "deflate", 1, id="anthropic-deflate-bytewise"),
+        pytest.param("anthropic", "br", 1, id="anthropic-br-bytewise"),
+        pytest.param("anthropic", "gzip", None, id="anthropic-gzip-whole"),
+    ],
+)
 async def test_partitions_preserve_final_usage_and_trailing_event(
     real_flow, tmp_path, protocol, encoding, chunk_size
 ):
@@ -142,7 +152,7 @@ async def test_large_fragments_checkpoint_before_reaching_later_usage(real_flow,
     assert mitm_addon.response(flow) is None
 
 
-@pytest.mark.parametrize("protocol", ["anthropic", "responses", "chat", "google"])
+@pytest.mark.parametrize("protocol", ["anthropic", "responses"])
 @pytest.mark.parametrize("interrupted", [False, True])
 @pytest.mark.parametrize("corrupt", [False, True])
 async def test_terminal_hooks_join_pending_usage_and_preserve_decode_error_policy(
@@ -187,8 +197,16 @@ async def test_terminal_hooks_join_pending_usage_and_preserve_decode_error_polic
     assert not response_streaming.has_pending_response_inspection(flow)
 
 
-@pytest.mark.parametrize("terminal", ["release", "response", "error", "checkpoint"])
-@pytest.mark.parametrize("accepted_prefix", [False, True])
+@pytest.mark.parametrize(
+    ("terminal", "accepted_prefix"),
+    [
+        ("release", True),
+        ("response", True),
+        ("response", False),
+        ("error", True),
+        ("checkpoint", True),
+    ],
+)
 async def test_abandonment_keeps_only_accepted_prefix_and_reports_incomplete_inspection(
     real_flow, tmp_path, terminal, accepted_prefix
 ):

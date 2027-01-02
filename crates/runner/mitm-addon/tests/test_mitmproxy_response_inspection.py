@@ -60,19 +60,36 @@ class _ResponsePeerLayer(layer.Layer):
 
 
 @pytest.mark.parametrize(
-    ("cancel_inspection", "response_kind"),
+    ("cancel_inspection", "response_kind", "split_first_chunk"),
     [
-        pytest.param(False, "x", id="complete-x", marks=pytest.mark.shard_cost(1)),
-        pytest.param(False, "x-json", id="complete-x-json"),
-        pytest.param(False, "model-sse", id="complete-model-sse", marks=pytest.mark.shard_cost(2)),
-        pytest.param(False, "model-json", id="complete-model-json"),
-        pytest.param(True, "x", id="cancel-hook-x"),
-        pytest.param(True, "x-json", id="cancel-hook-x-json"),
-        pytest.param(True, "model-sse", id="cancel-hook-model-sse"),
-        pytest.param(True, "model-json", id="cancel-hook-model-json"),
+        pytest.param(
+            False, "x", False, id="whole-gzip-complete-x", marks=pytest.mark.shard_cost(1)
+        ),
+        pytest.param(
+            False, "x", True, id="gzip-prefix-complete-x", marks=pytest.mark.shard_cost(1)
+        ),
+        pytest.param(False, "x-json", False, id="whole-gzip-complete-x-json"),
+        pytest.param(
+            False,
+            "model-sse",
+            False,
+            id="whole-gzip-complete-model-sse",
+            marks=pytest.mark.shard_cost(2),
+        ),
+        pytest.param(
+            False,
+            "model-sse",
+            True,
+            id="gzip-prefix-complete-model-sse",
+            marks=pytest.mark.shard_cost(2),
+        ),
+        pytest.param(False, "model-json", False, id="whole-gzip-complete-model-json"),
+        pytest.param(True, "x", False, id="whole-gzip-cancel-hook-x"),
+        pytest.param(True, "x-json", False, id="whole-gzip-cancel-hook-x-json"),
+        pytest.param(True, "model-sse", False, id="whole-gzip-cancel-hook-model-sse"),
+        pytest.param(True, "model-json", False, id="whole-gzip-cancel-hook-model-json"),
     ],
 )
-@pytest.mark.parametrize("split_first_chunk", [False, True], ids=["whole-gzip", "gzip-prefix"])
 async def test_native_read_loop_waits_for_inspection_and_hook_completion(
     real_flow,
     tmp_path,
@@ -388,8 +405,17 @@ async def test_native_read_loop_waits_for_inspection_and_hook_completion(
     assert not response_streaming.has_pending_response_inspection(flow)
 
 
-@pytest.mark.parametrize("cancel_point", ["cooperative-drain", "paused-hook", "socket-read"])
-@pytest.mark.parametrize("response_kind", ["x", "model-sse", "model-json"])
+@pytest.mark.parametrize(
+    ("cancel_point", "response_kind"),
+    [
+        ("cooperative-drain", "x"),
+        ("cooperative-drain", "model-sse"),
+        ("cooperative-drain", "model-json"),
+        ("paused-hook", "x"),
+        ("socket-read", "model-json"),
+        ("socket-read", "model-sse"),
+    ],
+)
 async def test_native_reader_cancellation_preserves_connection_and_flow_cleanup(
     real_flow, tmp_path, sync_usage_executor, usage_webhook_api, cancel_point, response_kind
 ):

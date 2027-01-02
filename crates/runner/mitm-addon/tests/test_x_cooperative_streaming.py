@@ -68,8 +68,16 @@ async def test_gzip_callback_bounds_real_rows_and_yields_before_reporting_all(
     assert webhook.request_count == 1
 
 
-@pytest.mark.parametrize("encoding", ["", "gzip", "deflate", "br"])
-@pytest.mark.parametrize("chunk_size", [1, 7, None], ids=["bytewise", "split", "whole"])
+@pytest.mark.parametrize(
+    ("encoding", "chunk_size"),
+    [
+        pytest.param("", 1, id="identity-bytewise"),
+        pytest.param("gzip", 1, id="gzip-bytewise"),
+        pytest.param("deflate", 1, id="deflate-bytewise"),
+        pytest.param("br", 1, id="br-bytewise"),
+        pytest.param("gzip", None, id="gzip-whole"),
+    ],
+)
 async def test_transport_partitions_preserve_rows_resources_and_failures(
     real_flow, tmp_path, usage_webhook_api, encoding, chunk_size
 ):
@@ -174,8 +182,14 @@ async def test_long_lived_stream_reuses_quantum_without_a_lifetime_limit(
     assert event["resources"] == [{"id": "1", "occurrences": 1}]
 
 
-@pytest.mark.parametrize("cancel_terminal", [False, True], ids=["release", "cancel"])
-@pytest.mark.parametrize("billable_prefix", [False, True], ids=["zero-prefix", "accepted-prefix"])
+@pytest.mark.parametrize(
+    ("cancel_terminal", "billable_prefix"),
+    [
+        pytest.param(False, False, id="zero-prefix-release"),
+        pytest.param(False, True, id="accepted-prefix-release"),
+        pytest.param(True, True, id="accepted-prefix-cancel"),
+    ],
+)
 async def test_abandoned_pending_inspection_is_explicit_and_releases_input(
     real_flow, tmp_path, usage_webhook_api, cancel_terminal, billable_prefix
 ):

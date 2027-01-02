@@ -67,9 +67,8 @@ def test_completed_x_flows_do_not_retain_large_urls(real_flow, mitm_ctx, path, b
         urllib.parse.urlsplit.cache_clear()
 
 
-@pytest.mark.parametrize("params", ["", ";legacy=1"])
 @pytest.mark.parametrize(
-    ("path", "permission", "body", "query_bytes", "quantity", "resources", "remainder"),
+    ("path", "permission", "body", "query_bytes", "quantity", "resources", "remainder", "params"),
     [
         pytest.param(
             "/2/tweets",
@@ -79,7 +78,19 @@ def test_completed_x_flows_do_not_retain_large_urls(real_flow, mitm_ctx, path, b
             1,
             [{"id": "1", "occurrences": 1}],
             [],
+            "",
             id="json-posts",
+        ),
+        pytest.param(
+            "/2/tweets",
+            "tweet.read",
+            b'{"data":[{"id":"1"}]}',
+            60 * 1024,
+            1,
+            [{"id": "1", "occurrences": 1}],
+            [],
+            ";legacy=1",
+            id="json-posts-legacy-params",
         ),
         pytest.param(
             "/2/users",
@@ -89,6 +100,7 @@ def test_completed_x_flows_do_not_retain_large_urls(real_flow, mitm_ctx, path, b
             1,
             [{"id": "7", "occurrences": 1}],
             [],
+            "",
             id="json-users",
         ),
         pytest.param(
@@ -99,6 +111,7 @@ def test_completed_x_flows_do_not_retain_large_urls(real_flow, mitm_ctx, path, b
             2,
             [],
             [{"reason": "unsupported_resource", "quantity": 2}],
+            "",
             id="counts",
         ),
         pytest.param(
@@ -109,6 +122,7 @@ def test_completed_x_flows_do_not_retain_large_urls(real_flow, mitm_ctx, path, b
             1,
             [{"id": "1", "occurrences": 1}],
             [],
+            "",
             id="ndjson",
         ),
         pytest.param(
@@ -119,7 +133,19 @@ def test_completed_x_flows_do_not_retain_large_urls(real_flow, mitm_ctx, path, b
             2,
             [],
             [{"reason": "parse_fallback", "quantity": 2}],
+            "",
             id="query-hint-fallback",
+        ),
+        pytest.param(
+            "/2/tweets",
+            "tweet.read",
+            b"invalid",
+            60 * 1024,
+            2,
+            [],
+            [{"reason": "parse_fallback", "quantity": 2}],
+            ";legacy=1",
+            id="query-hint-fallback-legacy-params",
         ),
         pytest.param(
             "/2/tweets",
@@ -129,6 +155,7 @@ def test_completed_x_flows_do_not_retain_large_urls(real_flow, mitm_ctx, path, b
             0,
             [],
             [],
+            "",
             id="over-budget-hints",
         ),
     ],

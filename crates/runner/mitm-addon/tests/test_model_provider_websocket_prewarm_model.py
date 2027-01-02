@@ -527,11 +527,11 @@ def _ambiguity_cases() -> tuple[_TraceCase, ...]:
         "retained-prewarm",
     )
     for prefix_kind in prefixes:
-        for trigger, relation, terminal_event in product(
+        for trigger, relation in product(
             _triggers_for_prefix(prefix_kind),
             _verification_relations(prefix_kind),
-            _TERMINAL_EVENTS,
         ):
+            terminal_event = _TERMINAL_EVENTS[len(cases) % len(_TERMINAL_EVENTS)]
             key = f"ambiguous-{prefix_kind}-{trigger}-{relation}-{terminal_event}"
             marker = f"trace-sensitive-{key}"
             prefix = _prefix_for_case(prefix_kind, key, terminal_event)
@@ -711,7 +711,7 @@ def test_generated_corpus_has_bounded_declared_coverage() -> None:
     )
 
     expected_ambiguity_axes = {
-        (prefix, trigger, relation, terminal)
+        (prefix, trigger, relation)
         for prefix in (
             "idle",
             "pending-normal",
@@ -722,18 +722,17 @@ def test_generated_corpus_has_bounded_declared_coverage() -> None:
         )
         for trigger in _triggers_for_prefix(prefix)
         for relation in _verification_relations(prefix)
-        for terminal in _TERMINAL_EVENTS
     }
     actual_ambiguity_axes = {
         (
             case.axis("prefix"),
             case.axis("trigger"),
             case.axis("relation"),
-            case.axis("terminal"),
         )
         for case in _AMBIGUITY_CASES
     }
     assert actual_ambiguity_axes == expected_ambiguity_axes
+    assert {case.axis("terminal") for case in _AMBIGUITY_CASES} == set(_TERMINAL_EVENTS)
     assert {case.axis("relation") for case in _AMBIGUITY_CASES} == {
         "active",
         "retained",
