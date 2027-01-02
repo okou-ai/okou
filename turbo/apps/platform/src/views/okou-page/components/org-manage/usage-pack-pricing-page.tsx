@@ -102,21 +102,18 @@ import {
 } from "../../../../signals/okou-page/settings/usage-pack-pricing-state.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import {
-  planEnterpriseImg,
-  planProImg,
-  planTeamImg,
-} from "../../platform-assets.ts";
-import {
   parseUsagePackOption,
   usagePackOptionLabel,
   type UsagePackFormats,
 } from "./usage-pack-options.ts";
+import type { ProductIllustrationName } from "../../../../lib/product-illustrations.ts";
+import { ProductIllustration } from "../../../components/product-illustration.tsx";
 
 interface UsagePackPlanDisplay {
   readonly slots: number | null;
   readonly tier: UsagePackPlanTier;
   readonly basePriceUsd: number | null;
-  readonly image: string;
+  readonly image: ProductIllustrationName;
 }
 
 interface UsagePackPlan extends UsagePackPlanDisplay {
@@ -174,14 +171,14 @@ function useUsagePackPlans(): readonly [
       tier: "pro",
       slots: billing ? billing.proPlanConcurrencyLimit : null,
       basePriceUsd: 0,
-      image: planProImg,
+      image: "plan-pro",
     },
     {
       tier: "team",
       slots: TEAM_CLOUD_COMPUTERS,
       basePriceUsd:
         catalog.state === "hasData" ? catalog.data.teamBasePriceUsd : null,
-      image: planTeamImg,
+      image: "plan-team",
     },
   ];
 }
@@ -512,9 +509,8 @@ function LedgerPlanRow({ plan }: { readonly plan: UsagePackPlan }) {
     <div className={LEDGER_ROW}>
       <div className="contents md:col-span-2 md:flex md:min-w-0 md:items-center md:gap-3">
         <span className="hidden size-10 shrink-0 items-center justify-center md:flex">
-          <img
-            src={plan.image}
-            alt=""
+          <ProductIllustration
+            name={plan.image}
             loading="lazy"
             className="h-10 w-10 max-w-none object-contain"
           />
@@ -1171,12 +1167,11 @@ function PlanSelectionCard({
             : "border-t border-[hsl(var(--gray-200))] sm:border-l sm:border-t-0"),
       )}
     >
-      <div className="flex items-center gap-2.5">
-        <img
-          src={plan.image}
-          alt=""
+      <div className="flex items-center gap-3">
+        <ProductIllustration
+          name={plan.image}
           loading="lazy"
-          className="h-9 w-9 shrink-0 object-contain"
+          className="size-12 shrink-0 object-contain"
         />
         <h3 className="text-2xl font-medium leading-tight text-foreground">
           {name}
@@ -1581,12 +1576,11 @@ function EnterprisePlanCard() {
       )}
       className="flex flex-col border-t border-[hsl(var(--gray-200))] p-6 lg:row-span-5 lg:grid lg:grid-rows-subgrid lg:border-l lg:border-t-0"
     >
-      <div className="flex items-center gap-2.5">
-        <img
-          src={planEnterpriseImg}
-          alt=""
+      <div className="flex items-center gap-3">
+        <ProductIllustration
+          name="plan-enterprise"
           loading="lazy"
-          className="h-9 w-9 shrink-0 object-contain"
+          className="size-12 shrink-0 object-contain"
         />
         <h3 className="text-2xl font-medium leading-tight text-foreground">
           {name}

@@ -41,7 +41,7 @@ internal fun ComputerPicture(
     )
 }
 
-/** iOS `ComputerSetup`'s pictures: Okou setting up a Mac, or the server a Linux host stands for. */
+/** iOS `ComputerSetup`'s pictures: a Mac with its apps, or the server a Linux host stands for. */
 @Composable
 internal fun ComputerSetupPicture(linux: Boolean, modifier: Modifier = Modifier) {
     Image(

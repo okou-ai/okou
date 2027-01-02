@@ -2,11 +2,11 @@ package ai.okou.android.web
 
 import ai.okou.android.*
 import ai.okou.android.BuildConfig
-import ai.okou.android.R
 import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.chat.ConversationApprovalSheetTag
 import ai.okou.android.chat.onApprovalText
 import ai.okou.android.chat.openApproval
+import ai.okou.android.feature.workspaceselection.R as SelectionR
 import androidx.compose.ui.test.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
@@ -130,7 +130,7 @@ internal class AuthenticatedWebRoutingTest : SettingsRootFixture() {
     fun workspaceSwitchFailureAppearsOverReviewAndKeepsItsDeadlineAfterClose() {
         openApprovalChat()
         val review = openApprovalReview()
-        val failure = conversationFeedback(str(R.string.auth_switch_workspace_failed))
+        val failure = conversationFeedback(str(SelectionR.string.auth_switch_workspace_failed))
         tapUnavailableWorkspaceNotification()
         awaitMatch(failure).assertIsDisplayed().assert(hasAnyAncestor(isPopup()))
         review.assertIsEnabled()

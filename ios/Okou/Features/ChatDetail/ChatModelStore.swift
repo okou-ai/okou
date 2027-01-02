@@ -67,7 +67,8 @@ final class ChatModelStore {
     connectorAccess = self.resources.connectorAccess
     connectorAuthorization = ChatConnectorService(client: client)
     subscriptions = PersonalSubscriptionStore(
-      client: client, stateStore: self.resources.store, didFail: didFail)
+      client: client, stateStore: self.resources.store,
+      features: self.resources.featureSnapshot.confirmedValue, didFail: didFail)
     self.didFail = didFail
     let confirmed = confirmed
     let switches = self.resources.featureSnapshot.confirmedValue
@@ -246,7 +247,9 @@ final class ChatModelSelectionStore {
     /// Whether `choice` (this new chat's choice, or the sheet's draft of it) differs from the
     /// default for new chats, so saving it as that default would change something.
     func canSaveForFutureChats(_ choice: ChatModelSelection) -> Bool {
-      guard !isClosed, isNewChat, let configuration else { return false }
+      guard !isClosed, isNewChat, let configuration,
+        configuration.row(for: choice)?.effectiveAvailability == "available"
+      else { return false }
       let current = configuration.resolved(choice)
       let defaultSelection = configuration.defaultSelection
       // Compare the preferred effort, preserving choices narrowed by the current runtime.

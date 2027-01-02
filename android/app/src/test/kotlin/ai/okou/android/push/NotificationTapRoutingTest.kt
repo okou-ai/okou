@@ -1,10 +1,10 @@
 package ai.okou.android.push
 
 import ai.okou.android.*
-import ai.okou.android.R
 import ai.okou.android.WorkspaceThreadSpec as ThreadSpec
 import ai.okou.android.auth.*
 import ai.okou.android.chat.*
+import ai.okou.android.feature.workspaceselection.R as SelectionR
 import android.content.Intent
 import android.os.Looper
 import androidx.compose.ui.test.*
@@ -217,7 +217,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             // Mismatched userId tap must be dropped without leaving the workspace.
             sendNewIntent(notificationTapIntent("user-other", "org-b", THREAD_B, RUN_B))
             awaitPendingCleared()
-            val switchFailure = app.getString(R.string.auth_switch_workspace_failed)
+            val switchFailure = app.getString(SelectionR.string.auth_switch_workspace_failed)
             text(switchFailure).assertDoesNotExist()
             assertEquals("org-a", activity.readyWorkspaceId())
             // An unavailable membership reports why the tap stayed in its original workspace.

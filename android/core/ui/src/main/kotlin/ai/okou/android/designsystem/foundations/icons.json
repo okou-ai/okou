@@ -163,13 +163,15 @@
       "okou_ic_translate": "languages",
       "okou_ic_wb_twilight": "sunset"
     },
+    "feature/workspace-selection": {
+      "okou_ic_user_round_x": "user-round-x"
+    },
     "app": {
       "ic_check_circle": "circle-check",
       "ic_done_all": "check-check",
       "ic_edit_note": "pencil",
       "ic_life_buoy": "life-buoy",
       "ic_logout": "log-out",
-      "ic_user_round_x": "user-round-x",
       "ic_verified_user": "shield-check"
     }
   },

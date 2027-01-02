@@ -16,6 +16,7 @@ import {
   privacyStyles,
   type DesktopPrivacy,
 } from "../../lib/desktop/privacy.ts";
+import { productIllustration } from "../../lib/product-illustrations.ts";
 import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
 import type { DesktopSignals } from "../../signals/remote-desktop.ts";
 
@@ -24,15 +25,9 @@ const coverStyles = privacyStyles.filter((style) => {
 });
 
 const previewUrls = Object.freeze({
-  work: platformStaticAssetUrl(
-    "views/okou-page/assets/privacy-screen/work-ee99a6aa4aa7.png",
-  ),
-  cloud: platformStaticAssetUrl(
-    "views/okou-page/assets/privacy-screen/cloud-3609590a3b4a.png",
-  ),
-  peek: platformStaticAssetUrl(
-    "views/okou-page/assets/privacy-screen/peek-87ce448c50b4.png",
-  ),
+  work: productIllustration("privacy-work", "light").src,
+  cloud: productIllustration("privacy-cloud", "light").src,
+  peek: productIllustration("privacy-peek", "light").src,
   black: platformStaticAssetUrl(
     "views/okou-page/assets/privacy-screen/black-533be88ae775.png",
   ),

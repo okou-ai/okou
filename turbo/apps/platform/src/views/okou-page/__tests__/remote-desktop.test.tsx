@@ -54,10 +54,7 @@ import {
 import { initSentry } from "../../../lib/sentry.ts";
 import { mockMonotonicNow, mockNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import {
-  agentSessionUnavailableImg,
-  deviceOfflineImg,
-} from "../platform-assets.ts";
+import { productIllustration } from "../../../lib/product-illustrations.ts";
 import terminalStyles from "./terminal-stream-fixture.css?inline";
 
 // The headless DOM cannot mount Ghostty's WASM canvas. Keep session
@@ -4146,7 +4143,7 @@ test.each([true, false])(
     );
     expect(panel.querySelector("img")).toHaveAttribute(
       "src",
-      agentSessionUnavailableImg,
+      productIllustration("agent-session-unavailable", "light").src,
     );
     expect(queryFastControl("button", "Reconnect", panel)).toBeNull();
     click(await findFastControl("button", "Choose another name", panel));
@@ -4215,7 +4212,7 @@ test("unavailable agent session Back to Agent sessions returns to list without r
   );
   expect(panel.querySelector("img")).toHaveAttribute(
     "src",
-    agentSessionUnavailableImg,
+    productIllustration("agent-session-unavailable", "light").src,
   );
   click(await findFastControl("button", "Back to Agent sessions", panel));
   await within(panel).findByText("Ended agent sessions (1)");
@@ -4224,7 +4221,10 @@ test("unavailable agent session Back to Agent sessions returns to list without r
 
   disconnect();
   await findFastControl("button", "Reconnect", panel);
-  expect(panel.querySelector("img")).toHaveAttribute("src", deviceOfflineImg);
+  expect(panel.querySelector("img")).toHaveAttribute(
+    "src",
+    productIllustration("device-offline", "light").src,
+  );
 });
 
 test("device panel with zero installed CLIs and ended sessions shows Set up agent on Dashboard and keeps New session enabled", async () => {
@@ -4294,7 +4294,7 @@ test("Agent sidebar New session with zero computers shows product highlights and
   expect(within(dialog).getByText("One MCP, 6,000+ apps")).toBeInTheDocument();
   expect(dialog.querySelector("img")).toHaveAttribute(
     "src",
-    expect.stringContaining("agent-connect-everything-scene-81b450a04e4f.webp"),
+    productIllustration("agent-no-computer", "light").src,
   );
   click(await findFastControl("button", "Connect device", dialog));
   await screen.findByRole("dialog", { name: "Connect device" });
@@ -6385,4 +6385,118 @@ test("panel terminal recovers automatically when Presence returns online", async
       }),
     ).toHaveLength(2);
   });
+});
+
+test.each([
+  {
+    label: "desktop",
+    buildPath: (deviceId: string) => {
+      return `/computers/${deviceId}/desktop`;
+    },
+    expectedParams: (deviceId: string) => {
+      return {
+        pnl_type: "node",
+        pnl_deviceId: deviceId,
+        pnl_tool: "desktop",
+      };
+    },
+    verify: async (panel: HTMLElement) => {
+      await findFastControl("button", "Open Remote Desktop", panel);
+    },
+  },
+  {
+    label: "terminal session",
+    buildPath: (deviceId: string, shellId: string) => {
+      return `/computers/${deviceId}/terminal?session=${shellId}`;
+    },
+    expectedParams: (deviceId: string, shellId: string) => {
+      return {
+        pnl_type: "node",
+        pnl_deviceId: deviceId,
+        pnl_tool: "terminal",
+        pnl_sessionId: shellId,
+      };
+    },
+    verify: async (
+      _panel: HTMLElement,
+      requests: readonly unknown[],
+      shellId: string,
+    ) => {
+      await waitFor(() => {
+        expect(requests).toContainEqual({ type: "attach", id: shellId });
+      });
+    },
+  },
+  {
+    label: "agent session",
+    buildPath: (deviceId: string) => {
+      return `/computers/${deviceId}/agent-sessions?session=two`;
+    },
+    expectedParams: (deviceId: string) => {
+      return {
+        pnl_type: "node",
+        pnl_deviceId: deviceId,
+        pnl_tool: "agent",
+        pnl_agentSession: "two",
+      };
+    },
+    verify: async () => {
+      await findFastControl("button", /two/);
+    },
+  },
+  {
+    label: "dashboard",
+    buildPath: (deviceId: string) => {
+      return `/computers/${deviceId}`;
+    },
+    expectedParams: (deviceId: string) => {
+      return {
+        pnl_type: "node",
+        pnl_deviceId: deviceId,
+      };
+    },
+    verify: () => {
+      expect(new URLSearchParams(location.search).get("pnl_tool")).toBeNull();
+    },
+  },
+])(
+  "durable computer deep link redirects %s into the matching device panel",
+  async ({ label, buildPath, expectedParams, verify }) => {
+    const deviceId = crypto.randomUUID();
+    const shellId = crypto.randomUUID();
+    mockDevice(deviceId, false, true);
+    context.mocks.browser.secureContext();
+    context.mocks.browser.visibilityState("visible");
+    const requests: unknown[] = [];
+    arrangeDesktop({
+      ids: [shellId],
+      requests,
+      agent: label === "agent session",
+    });
+
+    await setupPage({
+      context,
+      path: buildPath(deviceId, shellId),
+    });
+    const panel = await screen.findByRole("region", { name: "Build Mac" });
+    expect(location.pathname).toBe("/");
+    expect(
+      Object.fromEntries(new URLSearchParams(location.search)),
+    ).toMatchObject({
+      ...expectedParams(deviceId, shellId),
+      pnl_fullscreen: "1",
+    });
+    await findFastControl("button", "Exit fullscreen", panel);
+    await verify(panel, requests, shellId);
+  },
+);
+
+test("invalid durable computer deep links render not found without opening a panel", async () => {
+  await setupPage({
+    context,
+    path: "/computers/not-a-uuid/desktop",
+  });
+  await screen.findByRole("heading", { level: 1 });
+  expect(location.pathname).toBe("/computers/not-a-uuid/desktop");
+  expect(screen.queryByRole("region", { name: "Build Mac" })).toBeNull();
 });

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="auth_checking_workspace">Memeriksa ruang kerja…</string>
+    <string name="auth_check_failed">Akses ruang kerja tidak dapat diperiksa.</string>
+    <string name="auth_selection_failed">Ruang kerja ini tidak dapat dibuka.</string>
+    <string name="auth_sign_out_failed">Tidak dapat keluar.</string>
+    <string name="auth_preparing_workspace">Menyiapkan ruang kerja Anda…</string>
+    <string name="auth_choose_workspace">Pilih ruang kerja</string>
+    <string name="auth_no_workspace">Belum ada ruang kerja yang dapat diakses</string>
+    <string name="auth_no_workspace_detail">Minta akses kepada administrator Anda atau periksa kembali setelah menerima undangan.</string>
+    <string name="auth_access_removed">Ruang kerja ini tidak lagi dapat diakses</string>
+    <string name="auth_access_removed_detail">Periksa ruang kerja yang masih dapat diakses oleh akun ini.</string>
+    <string name="auth_unavailable">Sesi atau ruang kerja tidak dapat dimuat</string>
+    <string name="auth_check_workspace">Periksa ruang kerja</string>
+    <string name="auth_check_access">Periksa akses</string>
+    <string name="auth_sign_in_again">Masuk lagi</string>
+    <string name="auth_sign_out">Keluar</string>
+    <string name="auth_signing_out">Sedang keluar…</string>
+    <string name="auth_switch_workspace_pending">Beralih ruang kerja…</string>
+    <string name="auth_switch_workspace_failed">Tidak dapat beralih ke ruang kerja ini.</string>
+    <string name="auth_join_workspace">Gabung</string>
+    <string name="auth_join_workspace_pending">Bergabung ke ruang kerja…</string>
+    <string name="auth_join_workspace_failed">Tidak dapat bergabung ke ruang kerja ini.</string>
+    <string name="auth_create_workspace">Buat ruang kerja</string>
+    <string name="auth_create_workspace_pending">Membuat ruang kerja…</string>
+    <string name="auth_create_workspace_failed">Tidak dapat membuat ruang kerja.</string>
+    <string name="settings_sign_out_title">Keluar dari Okou?</string>
+    <string name="settings_sign_out_body">Hanya akun saat ini yang akan keluar dari perangkat ini. Draf tetap tersimpan di akun ini.</string>
+    <string name="auth_restoring_session">Memulihkan sesi Anda…</string>
+    <string name="auth_choose_workspace_detail">Lanjutkan dengan salah satu ruang kerja Anda.</string>
+    <string name="auth_unavailable_detail">Mencoba lagi secara otomatis. Periksa koneksi Anda.</string>
+    <string name="auth_join_workspace_named">Gabung ke %1$s</string>
+</resources>

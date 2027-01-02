@@ -85,12 +85,8 @@ private struct ChatModelPickerButtonContent: View {
   private var mark: OkouComposerModelMark.Mark {
     guard presentation.selection.model != nil else { return .okou }
     guard let row = configuration?.row(for: presentation.selection) else { return .icon("cpu") }
-    switch row.provider {
-    case "claude": return .company("AnthropicMark")
-    case "codex": return .company("OpenAIMark")
-    case "antigravity": return .company("AuthProvider-google")
-    default: return .okou
-    }
+    guard let type = row.subscriptionType else { return .okou }
+    return .company(type.brandAsset)
   }
 
   var body: some View {
@@ -143,11 +139,13 @@ private struct ChatModelPickerContent: View {
   @LoadableValue private var metadata: Loadable<ChatModelSelection?>
   /// A subscription write's phase, kept in the same Store.
   @ResolvedValue private var resolvedSubscriptionMutation: PersonalSubscriptionStore.Mutation?
+  @ResolvedValue private var connectionOptions: [PersonalSubscriptionType]?
 
   init(selection: ChatModelSelectionStore, settingsURL: URL?) {
     self.selection = selection
     self.settingsURL = settingsURL
     _resolvedSubscriptionMutation = ResolvedValue(selection.models.subscriptions.mutationValue)
+    _connectionOptions = ResolvedValue(selection.models.subscriptions.connectionOptions)
     _resolvedPresentation = ResolvedValue(selection.presentationValue)
     _resolvedConfiguration = ResolvedValue(
       task: selection.models.configurationValue, keepLast: true)
@@ -214,6 +212,11 @@ private struct ChatModelPickerContent: View {
             defaultSection
           }
           if let settingsURL {
+            if configuration.canLinkSubscriptions {
+              NavigationLink("Manage subscriptions") {
+                PersonalSubscriptionsView(store: subscriptions)
+              }
+            }
             Section { Link("Open model settings", destination: settingsURL) }
           }
         } else if let error = presentation.error ?? metadataError ?? modelError {
@@ -369,9 +372,7 @@ private struct ChatModelPickerContent: View {
       if row.effectiveAvailability == "reconnect_required" {
         Section {
           Text("Reconnect your subscription to use this model.")
-          if let type = PersonalSubscriptionType(rawValue: row.providerType),
-            type.supportsDeviceAuth
-          {
+          if settingsURL == nil, let type = row.subscriptionType, type.supportsDeviceAuth {
             Button("Reconnect") {
               Task { showsAuth = await subscriptions.reconnect(type: type) }
             }
@@ -413,7 +414,7 @@ private struct ChatModelPickerContent: View {
         ["built-in"] + PersonalSubscriptionType.allCases.map(\.rawValue), id: \.self
       ) { type in
         let rows = configuration.models.filter {
-          ($0.selectedModel == nil ? "built-in" : $0.providerType) == type
+          ($0.subscriptionType?.rawValue ?? "built-in") == type
         }
         if let first = rows.first {
           Section {
@@ -445,9 +446,9 @@ private struct ChatModelPickerContent: View {
 
   private func subscriptionsSection(_ configuration: ChatModelConfiguration) -> some View {
     Section {
-      ForEach(PersonalSubscriptionType.deviceAuthCases) { type in
+      ForEach(connectionOptions ?? []) { type in
         if !configuration.models.contains(where: {
-          $0.selectedModel != nil && $0.providerType == type.rawValue
+          $0.subscriptionType == type
         }) {
           Button {
             subscriptions.start(type: type)
@@ -558,20 +559,25 @@ func providerTitle(_ type: PersonalSubscriptionType) -> String {
   case .codex: "ChatGPT / Codex"
   case .claude: "Claude Code"
   case .antigravity: "Google AI"
+  case .grok: "Grok"
+  }
+}
+extension PersonalSubscriptionType {
+  fileprivate var brandAsset: String {
+    switch self {
+    case .codex: "OpenAIMark"
+    case .claude: "AnthropicMark"
+    case .antigravity: "AuthProvider-google"
+    case .grok: "GrokMark"
+    }
   }
 }
 struct SubscriptionBrandIcon: View {
   let type: PersonalSubscriptionType
-  private var assetName: String {
-    switch type {
-    case .codex: "OpenAIMark"
-    case .claude: "AnthropicMark"
-    case .antigravity: "AuthProvider-google"
-    }
-  }
   var body: some View {
-    Image(assetName)
+    Image(type.brandAsset)
       .renderingMode(.template).resizable().scaledToFit()
-      .frame(width: 20, height: 20).accessibilityHidden(true)
+      .frame(width: OkouIconSize.providerMark, height: OkouIconSize.providerMark)
+      .accessibilityHidden(true)
   }
 }

@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { ArrowRight, Check, Copy, TreePine, X } from "lucide-react";
+import { ArrowRight, Check, Copy, TreePine } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   Button,
@@ -12,7 +12,6 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-  IconButton,
 } from "@okouai/ui";
 import { org$ } from "../../signals/org.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -22,7 +21,11 @@ import {
   CHRISTMAS_OFFER_CODE,
   copyChristmasOfferCode$,
 } from "../../signals/okou-page/christmas-offer.ts";
-import { christmasOfferHeroImg, christmasOfferUrl } from "./christmas-offer.ts";
+import { christmasOfferUrl } from "./christmas-offer.ts";
+import {
+  DialogIllustrationBand,
+  DialogIllustrationClose,
+} from "../components/dialog-illustration.tsx";
 
 function ChristmasOfferCodeRow() {
   const { t } = useTranslation();
@@ -87,19 +90,10 @@ function ChristmasOfferDialogBody() {
 
   return (
     <>
-      <div
-        aria-hidden="true"
-        className="-mx-6 -mt-6 flex h-44 items-center justify-center bg-illustration-canvas max-[360px]:-mx-5 max-[360px]:-mt-5"
-      >
-        <img
-          src={christmasOfferHeroImg}
-          alt=""
-          width={960}
-          height={640}
-          decoding="async"
-          className="h-44 w-64 max-w-full object-contain"
-        />
-      </div>
+      <DialogIllustrationBand
+        name="holiday-offer"
+        className="max-[360px]:-mx-5 max-[360px]:-mt-5"
+      />
       <DialogHeader className="min-w-0 gap-1.5 text-left">
         <p className="text-xs font-medium text-muted-foreground">
           {t(($) => {
@@ -152,19 +146,7 @@ function ChristmasOfferDialogBody() {
           <ArrowRight aria-hidden="true" className="size-3.5" />
         </a>
       </div>
-      <DialogClose
-        render={
-          <IconButton
-            type="button"
-            aria-label={t(($) => {
-              return $.actions.close;
-            })}
-            className="absolute top-4 right-4 text-brand-dark-gray hover:bg-brand-charcoal/5 hover:text-brand-charcoal"
-          />
-        }
-      >
-        <X aria-hidden="true" size={18} />
-      </DialogClose>
+      <DialogIllustrationClose />
     </>
   );
 }

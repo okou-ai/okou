@@ -129,6 +129,7 @@ import {
   setupBillingSettingsRedirect$,
   setupLegacySettingsRedirect$,
 } from "./okou-page/settings/legacy-settings-redirect.ts";
+import { createComputerRedirect } from "./okou-page/computer-redirect.ts";
 import { NotFoundPage } from "../views/not-found-page.tsx";
 import { setupSharedArtifact$ } from "./shared-artifact.ts";
 import { setupSharedThreadPage$ } from "./shared-thread-page/shared-thread-page-setup.ts";
@@ -354,6 +355,28 @@ const ROUTE_CONFIG = [
     path: ROUTES.computers,
     ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupComputersPage$),
+  },
+  {
+    path: ROUTES.computerDetail,
+    setup: setupAuthPageWrapper(createComputerRedirect(setupNotFoundPage$)),
+  },
+  {
+    path: ROUTES.computerDesktop,
+    setup: setupAuthPageWrapper(
+      createComputerRedirect(setupNotFoundPage$, "desktop"),
+    ),
+  },
+  {
+    path: ROUTES.computerTerminal,
+    setup: setupAuthPageWrapper(
+      createComputerRedirect(setupNotFoundPage$, "terminal"),
+    ),
+  },
+  {
+    path: ROUTES.computerAgentSessions,
+    setup: setupAuthPageWrapper(
+      createComputerRedirect(setupNotFoundPage$, "agent"),
+    ),
   },
   {
     path: ROUTES.connectors,

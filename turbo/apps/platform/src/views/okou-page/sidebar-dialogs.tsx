@@ -29,7 +29,6 @@ import {
 } from "../../signals/locale-formatters.ts";
 import { projects$ } from "../../signals/projects/projects.ts";
 import { ChatProjectLabel } from "../projects/project-icon.tsx";
-import { emptySearchImg } from "./platform-assets.ts";
 import {
   chatListQuery$,
   setChatListQuery$,
@@ -51,6 +50,7 @@ import {
 } from "../../signals/okou-page/thread-number-shortcuts.ts";
 import { ThreadNumberShortcutHint } from "./thread-number-shortcut-hint.tsx";
 import { AvatarFromUrl, ChatThreadStateText } from "./sidebar-shared.tsx";
+import { ProductIllustration } from "../components/product-illustration.tsx";
 
 function ChatThreadCommandIndicator({
   threadId,
@@ -457,10 +457,8 @@ function SpotlightSearchResults({
         // scene illustration over a single line, centred in the list's minimum
         // height so the dialog does not resize as results come and go.
         <div className="flex min-h-[268px] flex-col items-center justify-center px-6 text-center">
-          <img
-            src={emptySearchImg}
-            alt=""
-            role="presentation"
+          <ProductIllustration
+            name="empty-search"
             loading="lazy"
             className="h-24 w-36 object-contain"
           />

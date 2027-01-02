@@ -30,7 +30,6 @@ import { detach, Reason } from "../../signals/utils.ts";
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
 import type { ChatResourceArtifact } from "../../signals/chat-page/chat-resources.ts";
 import { FilePreviewIcon } from "./file-preview-icon.tsx";
-import { emptyArtifactImg } from "./platform-assets.ts";
 import { ChatOrigin, ChatRelationships } from "./chat-relations.tsx";
 import { HoverScrollTitle } from "./hover-scroll-title.tsx";
 import { useTitleReveal } from "./use-title-reveal.ts";
@@ -269,7 +268,7 @@ function ChatResourcesStatus({
   // the visible empty state sits centred.
   return (
     <ChatPanelEmptyState
-      image={emptyArtifactImg}
+      image="empty-artifact-compact"
       title={t(($) => {
         return $.chat.resources.emptyTitle;
       })}

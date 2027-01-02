@@ -2,8 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.settings.ActivateModelAccountRequest
-import ai.okou.android.api.generated.settings.ActivatedModelAccount
+import ai.okou.android.api.generated.settings.AccountQuotaWindow
 import ai.okou.android.api.generated.settings.DefaultModelPreference as WireDefaultModelPreference
 import ai.okou.android.api.generated.settings.DefaultModelPreferenceModelSettingsValueEffort
 import ai.okou.android.api.generated.settings.DefaultModelPreferenceServiceTier
@@ -15,6 +14,13 @@ import ai.okou.android.api.generated.settings.FeatureSwitches as WireFeatureSwit
 import ai.okou.android.api.generated.settings.LabFeatureSwitches
 import ai.okou.android.api.generated.settings.LabFeatureSwitchesItemsItem
 import ai.okou.android.api.generated.settings.LabFeatureSwitchesItemsItemRolloutStage
+import ai.okou.android.api.generated.settings.PersonalModelAccount
+import ai.okou.android.api.generated.settings.PersonalModelAccountFramework
+import ai.okou.android.api.generated.settings.PersonalModelAccountSubscriptionCredits
+import ai.okou.android.api.generated.settings.PersonalModelAccountSubscriptionUsage
+import ai.okou.android.api.generated.settings.PersonalModelAccountSubscriptionUsageModelWindowsItem
+import ai.okou.android.api.generated.settings.PersonalModelAccountType
+import ai.okou.android.api.generated.settings.PersonalModelAccounts
 import ai.okou.android.api.generated.settings.RecoveryBilling
 import ai.okou.android.api.generated.settings.RecoveryBillingAutoRecharge
 import ai.okou.android.api.generated.settings.RecoveryBillingAutoRechargeDisabledReason
@@ -22,18 +28,10 @@ import ai.okou.android.api.generated.settings.RecoveryBillingCreditBreakdownItem
 import ai.okou.android.api.generated.settings.RecoveryBillingCreditBreakdownItemCategory
 import ai.okou.android.api.generated.settings.RecoveryBillingCreditBreakdownItemTier
 import ai.okou.android.api.generated.settings.RecoveryBillingCreditGrantsItem
-import ai.okou.android.api.generated.settings.RecoverySubscriptions
-import ai.okou.android.api.generated.settings.RecoverySubscriptionsSubscriptionsItem
-import ai.okou.android.api.generated.settings.RecoverySubscriptionsSubscriptionsItemFramework
-import ai.okou.android.api.generated.settings.RecoverySubscriptionsSubscriptionsItemSubscriptionCredits
-import ai.okou.android.api.generated.settings.RecoverySubscriptionsSubscriptionsItemSubscriptionUsage
-import ai.okou.android.api.generated.settings.RecoverySubscriptionsSubscriptionsItemSubscriptionUsageFiveHour
-import ai.okou.android.api.generated.settings.RecoverySubscriptionsSubscriptionsItemSubscriptionUsageModelWindowsItem
-import ai.okou.android.api.generated.settings.RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly
-import ai.okou.android.api.generated.settings.RecoverySubscriptionsSubscriptionsItemType
 import ai.okou.android.api.generated.settings.ResetSubscriptionRequest
 import ai.okou.android.api.generated.settings.ResetSubscriptionResult as WireResetSubscriptionResult
 import ai.okou.android.api.generated.settings.ResetSubscriptionResultOutcome
+import ai.okou.android.api.generated.settings.SelectModelAccountRequest
 import ai.okou.android.api.generated.settings.SettingsApi
 import ai.okou.android.api.generated.settings.SubscriptionTokenUsageQuery
 import ai.okou.android.api.generated.settings.SubscriptionTokenUsageQueryRange
@@ -169,7 +167,7 @@ interface WorkspaceSettingsService :
     val builtInTools: BuiltInToolsService?
         get() = null
 
-    suspend fun activateModelAccount(accountId: String): ModelAccountActivation
+    suspend fun activateModelAccount(accountId: String)
 
     suspend fun featureSwitches(): EnabledFeatureSwitches
 }
@@ -195,9 +193,6 @@ class CanonicalWorkspaceSettingsService(
 
     fun personalInstructions(identity: WorkspaceIdentity): PersonalInstructionsService =
         CanonicalPersonalInstructionsService(transport, api, identity)
-
-    suspend fun personalSubscription(accountId: String): ModelAccountSubscription =
-        transport.read(api) { personalSubscription(it, accountId) }.toDomain()
 
     override suspend fun userModels(): UserModelCatalog =
         transport.read(api) { userModels(it) }.toDomain()
@@ -241,7 +236,7 @@ class CanonicalWorkspaceSettingsService(
     override suspend fun orgMembers(): List<WorkspaceMemberProfile> = readOrgMembers()
 
     override suspend fun recoverySubscriptions(): ModelAccountSubscriptions =
-        transport.read(api) { recoverySubscriptions(it) }.toDomain()
+        transport.read(api) { personalModelAccounts(it) }.toDomain()
 
     override suspend fun subscriptionTokenUsage(
         range: ModelUsageRange,
@@ -282,10 +277,10 @@ class CanonicalWorkspaceSettingsService(
             .read(api) { usageMembers(it, UsageMembersQuery(range.toUsageMembersWire(), timezone)) }
             .toDomain()
 
-    override suspend fun activateModelAccount(accountId: String): ModelAccountActivation =
-        transport
-            .write(api) { activateModelAccount(it, accountId, ActivateModelAccountRequest) }
-            .toDomain()
+    override suspend fun activateModelAccount(accountId: String) =
+        transport.writeNoContent(api) {
+            selectModelAccount(it, accountId, SelectModelAccountRequest)
+        }
 
     override suspend fun resetSubscription(
         accountId: String,
@@ -303,7 +298,7 @@ class CanonicalWorkspaceSettingsService(
 private fun UserModels.toDomain(): UserModelCatalog =
     UserModelCatalog(
         preference = preference.toDomain(),
-        models = models.mapNotNull { it.toDomain() },
+        models = models.map { it.toDomain() },
         providerLabels =
             providerClis.orEmpty().mapValues { (_, cli) -> "${cli.name} ${cli.version}" },
     )
@@ -336,12 +331,11 @@ private fun UserModelsPreferenceModelSettingsValueEffort.toDomain(): ModelEffort
         UserModelsPreferenceModelSettingsValueEffort.ULTRACODE -> ModelEffort.ULTRACODE
     }
 
-private fun UserModelsModelsItem.toDomain(): ModelCatalogItem? {
-    val supportedProvider = provider.toDomain() ?: return null
-    return ModelCatalogItem(
+private fun UserModelsModelsItem.toDomain(): ModelCatalogItem =
+    ModelCatalogItem(
         id = id,
         name = name,
-        provider = supportedProvider,
+        provider = provider.toDomain(),
         shortName = shortName,
         availability = availability?.toDomain(),
         efforts = efforts?.map { it.toDomain() },
@@ -349,16 +343,14 @@ private fun UserModelsModelsItem.toDomain(): ModelCatalogItem? {
         tiers = tiers?.map { it.toDomain() },
         fastMultiplier = fastMultiplier,
     )
-}
 
-private fun UserModelsModelsItemProvider.toDomain(): ModelProvider? =
+private fun UserModelsModelsItemProvider.toDomain(): ModelProvider =
     when (this) {
         UserModelsModelsItemProvider.BUILT_IN -> ModelProvider.BUILT_IN
         UserModelsModelsItemProvider.CLAUDE -> ModelProvider.CLAUDE
         UserModelsModelsItemProvider.CODEX -> ModelProvider.CODEX
         UserModelsModelsItemProvider.ANTIGRAVITY -> ModelProvider.ANTIGRAVITY
-        // Android cannot offer a Grok selection until it supports the account flow.
-        UserModelsModelsItemProvider.GROK -> null
+        UserModelsModelsItemProvider.GROK -> ModelProvider.GROK
     }
 
 private fun UserModelsModelsItemAvailability.toDomain(): ModelAvailability =
@@ -613,10 +605,10 @@ private fun RecoveryBillingCreditBreakdownItemTier.toWireString(): String =
         RecoveryBillingCreditBreakdownItemTier.TEAM -> "team"
     }
 
-private fun RecoverySubscriptions.toDomain(): ModelAccountSubscriptions =
-    ModelAccountSubscriptions(subscriptions = subscriptions.map { it.toDomain() })
+private fun PersonalModelAccounts.toDomain(): ModelAccountSubscriptions =
+    ModelAccountSubscriptions(subscriptions = modelProviders.map { it.toDomain() })
 
-private fun RecoverySubscriptionsSubscriptionsItem.toDomain(): ModelAccountSubscription =
+private fun PersonalModelAccount.toDomain(): ModelAccountSubscription =
     ModelAccountSubscription(
         id = id,
         modelProviderId = modelProviderId,
@@ -626,6 +618,7 @@ private fun RecoverySubscriptionsSubscriptionsItem.toDomain(): ModelAccountSubsc
         createdAt = createdAt,
         updatedAt = updatedAt,
         accountEmail = accountEmail,
+        accountLabel = accountLabel,
         workspaceName = workspaceName,
         planType = planType,
         subscriptionResetPeriod = subscriptionResetPeriod,
@@ -644,34 +637,32 @@ private fun RecoverySubscriptionsSubscriptionsItem.toDomain(): ModelAccountSubsc
         lastRefreshErrorCode = lastRefreshErrorCode,
     )
 
-private fun RecoverySubscriptionsSubscriptionsItemType.toDomain(): ModelAccountType =
+private fun PersonalModelAccountType.toDomain(): ModelAccountType =
     when (this) {
-        RecoverySubscriptionsSubscriptionsItemType.CLAUDE_CODE_OAUTH_TOKEN ->
-            ModelAccountType.CLAUDE_CODE_OAUTH_TOKEN
-        RecoverySubscriptionsSubscriptionsItemType.OPENROUTER_CODEX ->
-            ModelAccountType.OPENROUTER_CODEX
-        RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN ->
-            ModelAccountType.CODEX_OAUTH_TOKEN
-        RecoverySubscriptionsSubscriptionsItemType.ANTIGRAVITY -> ModelAccountType.ANTIGRAVITY
-        RecoverySubscriptionsSubscriptionsItemType.BUILT_IN -> ModelAccountType.BUILT_IN
+        PersonalModelAccountType.CLAUDE_CODE_OAUTH_TOKEN -> ModelAccountType.CLAUDE_CODE_OAUTH_TOKEN
+        PersonalModelAccountType.OPENROUTER_CODEX -> ModelAccountType.OPENROUTER_CODEX
+        PersonalModelAccountType.CODEX_OAUTH_TOKEN -> ModelAccountType.CODEX_OAUTH_TOKEN
+        PersonalModelAccountType.ANTIGRAVITY -> ModelAccountType.ANTIGRAVITY
+        PersonalModelAccountType.GROK -> ModelAccountType.GROK
+        PersonalModelAccountType.BUILT_IN -> ModelAccountType.BUILT_IN
     }
 
-private fun RecoverySubscriptionsSubscriptionsItemFramework.toDomain(): ModelAccountFramework =
+private fun PersonalModelAccountFramework.toDomain(): ModelAccountFramework =
     when (this) {
-        RecoverySubscriptionsSubscriptionsItemFramework.CLAUDE_CODE ->
-            ModelAccountFramework.CLAUDE_CODE
-        RecoverySubscriptionsSubscriptionsItemFramework.CODEX -> ModelAccountFramework.CODEX
+        PersonalModelAccountFramework.CLAUDE_CODE -> ModelAccountFramework.CLAUDE_CODE
+        PersonalModelAccountFramework.CODEX -> ModelAccountFramework.CODEX
+        PersonalModelAccountFramework.GROK -> ModelAccountFramework.GROK
     }
 
-private fun RecoverySubscriptionsSubscriptionsItemSubscriptionUsage.toDomain(): SubscriptionUsage =
+private fun PersonalModelAccountSubscriptionUsage.toDomain(): SubscriptionUsage =
     SubscriptionUsage(
         fiveHour = fiveHour?.toDomain(),
         weekly = weekly?.toDomain(),
+        monthly = monthly?.toDomain(),
         modelWindows = modelWindows?.map { it.toDomain() },
     )
 
-private fun RecoverySubscriptionsSubscriptionsItemSubscriptionUsageFiveHour.toDomain():
-    SubscriptionQuotaWindow =
+private fun AccountQuotaWindow.toDomain(): SubscriptionQuotaWindow =
     SubscriptionQuotaWindow(
         usedPercent = usedPercent,
         remainingPercent = remainingPercent,
@@ -679,16 +670,7 @@ private fun RecoverySubscriptionsSubscriptionsItemSubscriptionUsageFiveHour.toDo
         windowSeconds = windowSeconds,
     )
 
-private fun RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly.toDomain():
-    SubscriptionQuotaWindow =
-    SubscriptionQuotaWindow(
-        usedPercent = usedPercent,
-        remainingPercent = remainingPercent,
-        resetAt = resetAt,
-        windowSeconds = windowSeconds,
-    )
-
-private fun RecoverySubscriptionsSubscriptionsItemSubscriptionUsageModelWindowsItem.toDomain():
+private fun PersonalModelAccountSubscriptionUsageModelWindowsItem.toDomain():
     SubscriptionModelWindow =
     SubscriptionModelWindow(
         usedPercent = usedPercent,
@@ -699,11 +681,8 @@ private fun RecoverySubscriptionsSubscriptionsItemSubscriptionUsageModelWindowsI
         label = label,
     )
 
-private fun RecoverySubscriptionsSubscriptionsItemSubscriptionCredits.toDomain():
-    SubscriptionCredits = SubscriptionCredits(balance = balance, unlimited = unlimited)
-
-private fun ActivatedModelAccount.toDomain(): ModelAccountActivation =
-    ModelAccountActivation(id = id, isActive = isActive)
+private fun PersonalModelAccountSubscriptionCredits.toDomain(): SubscriptionCredits =
+    SubscriptionCredits(balance = balance, unlimited = unlimited)
 
 private fun WireResetSubscriptionResult.toDomain(): SubscriptionResetResult =
     SubscriptionResetResult(outcome = outcome.toDomain())

@@ -31,8 +31,8 @@ import {
   builderThemeLightImg,
   builderWhoDarkImg,
   builderWhoLightImg,
-  mcpHeroDemoPosterImg,
-  mcpHeroDemoVideoUrl,
+  mcpHeroDemoPoster,
+  mcpHeroDemoVideo,
 } from "../okou-page/platform-assets.ts";
 import { ProductMark, stepSurface } from "./onboarding-step-parts.tsx";
 
@@ -150,8 +150,8 @@ export function McpDemoVideo() {
     <div className="mt-8 hidden overflow-hidden rounded-xl border border-border bg-card shadow-xs lg:block">
       <video
         className="block aspect-video w-full object-cover"
-        src={mcpHeroDemoVideoUrl}
-        poster={mcpHeroDemoPosterImg}
+        src={mcpHeroDemoVideo}
+        poster={mcpHeroDemoPoster}
         autoPlay
         loop
         muted

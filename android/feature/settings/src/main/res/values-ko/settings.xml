@@ -46,7 +46,7 @@
     <string name="settings_account_open">%1$s 열기</string>
     <string name="settings_account_restart">다시 로그인</string>
     <string name="settings_account_starting">로그인 준비 중…</string>
-    <string name="settings_account_device_help">이 코드를 복사하고 ChatGPT를 열어 코드를 입력한 후 로그인하세요. 액세스를 허용한 후 여기로 돌아오세요.</string>
+    <string name="settings_account_device_help">이 코드를 복사하고 %1$s를 열어 코드를 입력한 후 로그인하세요. 액세스를 허용한 후 여기로 돌아오세요.</string>
     <string name="settings_account_claude_help">Claude에 로그인하고 액세스를 허용하세요. 인증 코드를 복사하여 여기에 붙여넣으세요.</string>
     <string name="settings_account_google_help">Google에 로그인한 후 마지막 페이지의 전체 주소를 복사하여 여기에 붙여넣으세요. 페이지가 로드되지 않아도 주소를 복사할 수 있습니다.</string>
     <string name="settings_account_code">인증 코드</string>
@@ -74,6 +74,7 @@
     <string name="settings_minute_quota">%1$d분 한도</string>
     <string name="settings_day_quota">%1$d일 한도</string>
     <string name="settings_weekly_quota">주간 한도</string>
+    <string name="settings_monthly_quota">월간 한도</string>
     <string name="settings_model_weekly_quota">%1$s 주간 한도</string>
     <string name="settings_quota_unavailable">사용량을 확인할 수 없음</string>
     <string name="settings_quota_remaining">%1$s 남음</string>

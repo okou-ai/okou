@@ -58,7 +58,7 @@ internal class SessionEntryFocusTest : ActivityComposeFixture() {
             ) {
                 val entry: @Composable () -> Unit = {
                     SessionEntryScreen(
-                        state,
+                        state.entryState(),
                         retry = onRetry,
                         chooseWorkspace = {
                             state = SessionUiState(2, SessionStage.LoadingWorkspace, working = true)

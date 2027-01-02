@@ -7,17 +7,13 @@ import {
   type SettingsIconKey,
 } from "../okou-page/components/settings/settings-icon-assets.ts";
 import { useMobileOnboarding } from "../onboarding/use-mobile-onboarding.ts";
-
-/** Okou's own onboarding illustrations. */
-export const ILLUSTRATION_BASE =
-  "https://static.okou.io/web/assets/onboarding/";
+import { ProductIllustration } from "../components/product-illustration.tsx";
 
 export function OnboardingIllustration() {
   return (
-    <img
-      src={`${ILLUSTRATION_BASE}v4-choice-new-fit_480.png`}
-      alt=""
-      className="h-[96px] max-w-full object-contain max-sm:h-7 max-sm:max-w-7"
+    <ProductIllustration
+      name="onboarding-choice"
+      className="h-[96px] w-auto max-w-full object-contain max-sm:h-7 max-sm:max-w-7"
     />
   );
 }

@@ -23,6 +23,29 @@ import org.robolectric.annotation.*
 internal class DefaultModelSettingTest : ActivityFileFixture() {
 
     @Test
+    fun sharedPickerUsesGrokCatalogCapabilitiesAndSavesOnlyAnAvailableChoice() =
+        withSettingFixture(
+            configureFixture = {
+                selectAutoElsewhere()
+                commands.interceptCommandPath("/api/v2/models") {
+                    """{"preference":$preference,"providerClis":{"grok":{"name":"Grok","version":"2.0.31"}},"models":[{"id":"auto","name":"Okou","shortName":"Okou","provider":"built-in"},{"id":"grok-4.7","name":"Grok 4.7","provider":"grok","shortName":"4.7","efforts":["low","high"],"defaultEffort":"low"},{"id":"grok-restricted","name":"Grok restricted","provider":"grok","shortName":"Restricted","availability":"plan_restricted"}]}"""
+                        .toJsonResponse()
+                }
+            },
+        ) {
+            awaitLoaded()
+            text("Default model").performClick()
+            tag("chat-model-list").performClick()
+            awaitLabel("Grok 2.0.31").assertIsDisplayed()
+            text("Grok restricted").assertIsNotEnabled()
+            text("Grok 4.7").performClick()
+            awaitSave(1)
+            assertEquals("grok-4.7", fixture.writes.single().str("selectedModel"))
+            text("Thinking effort").assertIsDisplayed()
+            text("Speed").assertDoesNotExist()
+        }
+
+    @Test
     fun unknownAndFailedDefaultModelCatalogExposeOneDisabledEntry() {
         val finishCatalogRead = CompletableDeferred<Unit>()
         val displayedModel = mutableStateOf<DefaultModelSettings?>(null)

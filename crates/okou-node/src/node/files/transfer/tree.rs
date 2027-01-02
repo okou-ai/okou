@@ -277,10 +277,6 @@ impl Default for ReuseBudget {
 }
 
 impl ReuseBudget {
-    fn during_publish(self, writing: bool) -> Self {
-        Self(self.0.saturating_sub(usize::from(writing)).max(1))
-    }
-
     fn publish_workers(self, file_count: usize, publications: usize) -> usize {
         file_count
             .min(publications)

@@ -8,7 +8,6 @@ import ai.okou.android.state.SettingsDestination
 import java.net.SocketTimeoutException
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
@@ -37,7 +36,7 @@ internal class DeveloperOptionsSettingsModelTest : SettingsModelTestFixture() {
             assertEquals(0, fixture.featureSwitchReads.get())
             assertNull(model.uiState.value.conversationOptions.value?.debug)
 
-            runStep { model.visible(SettingsDestination.ModelAccounts) }
+            runStep { model.visible(SettingsDestination.Account) }
             runStep { model.visible(SettingsDestination.CreditBalance) }
             assertEquals(0, fixture.featureSwitchReads.get())
             assertNull(model.uiState.value.conversationOptions.value?.debug)
@@ -181,44 +180,21 @@ internal class DeveloperOptionsSettingsModelTest : SettingsModelTestFixture() {
         }
 
     @Test
-    fun directConversationToModelAccountsCancelsInFlightDebugReadWithoutLatchingSettings() =
-        withDeveloperSettings { api, fixture ->
-            val readStarted = gate()
-            val releaseRead = gate()
-            val readCancelled = gate()
-            try {
-                val blockedService = api.withFeatureSwitches {
-                    if (!readStarted.isCompleted) {
-                        readStarted.complete(Unit)
-                        try {
-                            releaseRead.await()
-                        } catch (cancelled: CancellationException) {
-                            readCancelled.complete(Unit)
-                            throw cancelled
-                        }
-                    }
-                    api.service.featureSwitches()
-                }
-                val model = developerSettings(api, service = blockedService)
-
+    fun directConversationToModelAccountsSharesThePendingSwitchRead() =
+        withDeveloperSettings(enabledSwitches = listOf("_grokSubscription")) { api, fixture ->
+            withBlockedFeatureSwitches(api) { service, read ->
+                val model = developerSettings(api, service = service)
                 model.showConversation(true)
-                readStarted.await()
-
+                read.started.await()
                 model.visible(SettingsDestination.ModelAccounts)
                 model.showConversation(false)
-                runStep { readCancelled.await() }
-                assertNull(model.uiState.value.conversationOptions.value?.debug)
-                assertFalse(model.conversationSwitches.value.debug)
-                assertEquals(0, fixture.featureSwitchReads.get())
-
-                // Navigating from ModelAccounts to Overview still refreshes once for Settings.
-                releaseRead.complete(Unit)
-                model.visible(SettingsDestination.Overview)
-                model.awaitDebug(true)
-                model.conversationSwitches.first { it.debug }
+                val pending = model.uiState.first { it.accounts.value != null }
+                assertFalse(pending.canAdd(ModelAccountProvider.Grok))
+                assertTrue(pending.canAdd(ModelAccountProvider.Claude))
+                read.release.complete(Unit)
+                model.uiState.first { it.canAdd(ModelAccountProvider.Grok) }
+                runStep { model.visible(SettingsDestination.Overview) }
                 assertEquals(1, fixture.featureSwitchReads.get())
-            } finally {
-                releaseRead.complete(Unit)
             }
         }
 

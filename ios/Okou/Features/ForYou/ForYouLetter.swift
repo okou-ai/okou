@@ -53,7 +53,7 @@ struct ForYouLetter: View {
 
 private struct LetterStamp: View {
   var body: some View {
-    Image("ForYouRest").resizable().scaledToFit()
+    Image("ForYouStamp").resizable().scaledToFit()
       .frame(width: 46, height: 34)
       .background(OkouBrand.color(0xFFF4DF))
       .padding(OkouSpace.xs)

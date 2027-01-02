@@ -23,6 +23,7 @@ import ai.okou.android.chat.startChatWebView
 import ai.okou.android.chat.workflowRecapConnectorNames
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.feature.workspaceselection.R as SelectionR
 import ai.okou.android.remotedevices.ComputerSessionHost
 import ai.okou.android.settings.OpenSourceLicenseDetail
 import ai.okou.android.settings.OpenSourceLicensesList
@@ -170,7 +171,7 @@ private fun AccountSettingsPage(state: WorkspaceState, onBack: () -> Unit) {
                 )
             } else {
                 SettingsPlaceholder(
-                    loadingLabel = stringResource(R.string.auth_preparing_workspace),
+                    loadingLabel = stringResource(SelectionR.string.auth_preparing_workspace),
                     visible = rememberPreparationSkeleton(preparing = true),
                 )
             }

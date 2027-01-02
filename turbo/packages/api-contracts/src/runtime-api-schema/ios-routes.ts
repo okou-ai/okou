@@ -67,6 +67,7 @@ import { mailContract } from "../contracts/mail";
 
 import { sharedThreadVisibilityContract } from "../contracts/shared-thread-visibility";
 import { featureSwitchesContract } from "../contracts/feature-switches";
+import { grokDeviceAuthContract } from "../contracts/grok-device-auth";
 import { hostContract } from "../contracts/host";
 import { iosNotificationsContract } from "../contracts/ios-notifications";
 import { instructionsContract } from "../contracts/instructions";
@@ -77,6 +78,7 @@ import { nodeTunnelContract } from "../contracts/node-tunnel";
 import { orgContract } from "../contracts/org-routes";
 import {
   personalModelProviderAccountsByIdContract,
+  personalModelProvidersMainContract,
   personalSubscriptionsContract,
 } from "../contracts/personal-model-providers";
 import { platformRealtimeTokenContract } from "../contracts/realtime";
@@ -421,6 +423,18 @@ const iosClientContracts: readonly {
     id: "ios.featureSwitchesContract.enabled",
     route: featureSwitchesContract.enabled,
   },
+  {
+    id: "ios.grokDeviceAuthContract.cancel",
+    route: grokDeviceAuthContract.cancel,
+  },
+  {
+    id: "ios.grokDeviceAuthContract.complete",
+    route: grokDeviceAuthContract.complete,
+  },
+  {
+    id: "ios.grokDeviceAuthContract.start",
+    route: grokDeviceAuthContract.start,
+  },
   { id: "ios.hostContract.sitePreview", route: hostContract.sitePreview },
   {
     id: "ios.iosNotificationsContract.reconcile",
@@ -450,6 +464,7 @@ const iosClientContracts: readonly {
   },
   { id: "ios.orgContract.get", route: orgContract.get },
   { id: "ios.orgContract.reverification", route: orgContract.reverification },
+  // Keep activate and thirdPartySubscriptionsMainContract.list for installed iOS builds.
   {
     id: "ios.personalModelProviderAccountsByIdContract.activate",
     route: personalModelProviderAccountsByIdContract.activate,
@@ -461,6 +476,14 @@ const iosClientContracts: readonly {
   {
     id: "ios.personalModelProviderAccountsByIdContract.resetSubscriptionUsage",
     route: personalModelProviderAccountsByIdContract.resetSubscriptionUsage,
+  },
+  {
+    id: "ios.personalModelProviderAccountsByIdContract.select",
+    route: personalModelProviderAccountsByIdContract.select,
+  },
+  {
+    id: "ios.personalModelProvidersMainContract.list",
+    route: personalModelProvidersMainContract.list,
   },
   // Retain the legacy route in the compatibility inventory until the supported
   // iOS floor excludes builds calling POST /api/realtime/token.

@@ -39,7 +39,9 @@ Switching models resets `Speed` to `Standard` and restores the prior supported
 when `Okou` is selected and confirmed as the sole choice. While choices are
 unknown, show the last confirmed default, disable the entry and announce
 failure. Explain `Okou chooses an available model` and put the Fast note below
-the card.
+the card. In both the default and chat pickers, group Grok models under the
+Grok mark and CLI label only when returned in the catalog. Use each model’s
+availability, effort and speed options.
 
 Save changes immediately with the panel open. Keep the pending selection
 visible. Revert only failed edits with feedback in the panel or at the source.
@@ -49,7 +51,12 @@ If the focused picker disappears move focus to `Model` or Back.
 Okou or provider artwork, `cpu` when unknown and a `circle-alert` badge for
 attention. Preserve half height when pushing `Chat models` from
 `Model settings` and scroll to the selection. Show `Okou credits` for built-in
-choices and the cost note in the speed menu.
+choices and the cost note in the speed menu. Use the same provider mark in the
+composer, model list and Subscriptions, including Grok. Use catalog names,
+versions, effort choices and defaults. Keep Fast specific to eligible Codex
+models. A restricted model is disabled. A model needing reconnection can open
+sign-in but cannot be used for a send or saved as a new default. Omit unknown
+providers and unsupported routes.
 
 `Done` commits the full draft, closes with a selection haptic on success and
 retains edits with the error above the button on failure. Close or swipe to
@@ -65,9 +72,11 @@ eligible providers and `Manage subscriptions`.
 ## Subscriptions and limits
 
 Open from [Settings](settings.md#settings-layout), failed-reply recovery or
-`Manage subscriptions`. Group personal accounts in ChatGPT, Claude and Google
-AI order with a `20` monochrome mark per provider. Keep linked accounts
-manageable even when new connections are disabled.
+`Manage subscriptions`. Group personal accounts in the order ChatGPT, Claude,
+Google AI and Grok with a `20` monochrome mark per provider.
+Hide Grok’s connection entry when new connections are disabled. Keep linked
+accounts visible for switching, reconnection and removal. When email is absent,
+use the verified account label if available.
 
 ### Account cards
 
@@ -84,13 +93,16 @@ return or confirmed changes.
   and `Disconnect`. `Connect account` opens a provider picker when empty or
   follows each eligible group with a `plus`. At ten per provider disable adding
   with `You’ve reached the 10-account limit.`
-- **iOS** groups `ChatGPT / Codex`, `Claude Code` and `Google AI`. Support
-  email selection. Show `Active` by the plan or `Connected` if all details are
+- **iOS** groups `ChatGPT / Codex`, `Claude Code`, `Google AI` and `Grok`. Show
+  the selectable email, falling back to the account label or workspace name.
+  Show `Active` by the plan or `Connected` if all details are
   absent. The `ellipsis` menu offers `Use account` for standby, `Reconnect`
   when supported and destructive `Disconnect`. Use
   `Runs use the active account of each provider. Pull down to refresh usage.`
-  Under `Add account` offer `Connect ChatGPT / Codex` and
-  `Connect Claude Code`.
+  Under `Add account` offer `Connect ChatGPT / Codex`, `Connect Claude Code`
+  and, when new Grok connections are enabled, `Connect Grok`. Apply the same
+  rule to the model list. Turning off new Grok connections keeps existing
+  accounts, usage, switching, reconnect and disconnect available.
 
 On expiry replace meters with `Reconnect required` in error red and a separate
 `Reconnect` action. Disable Android account selection. Add the iOS footer
@@ -113,6 +125,12 @@ sign-in.
   or reconnecting, stop waiting for approval, hide any code and show
   `This subscription is unavailable in your current region.`
   Offer `Try again` on Android or `Start again` on iOS.
+- **Grok** uses the same selectable device code and browser handoff as
+  ChatGPT. Keep the code available on return while approval is pending.
+  Dismissing sign-in cancels the session. Clear the code on completion,
+  cancellation, failure, expiry or workspace change. On Android, offer
+  `Try again` on denial or expiry. On iOS, offer `Start again` on failure
+  or expiry.
 - **Claude** asks for an authorization code. Android also accepts a final
   redirect URL for Google AI. On Android retain and focus rejected input with
   supporting error text, offer `Restart sign-in` for Claude and show browser
@@ -137,6 +155,11 @@ and value in `OnSurface` normally, warning orange at `<= 25%` remaining, and
   reset. Count down by minute within a day, using `Resets soon` in the final
   minute. Otherwise show weekday and time or a later date. Drop expired windows
   on refresh.
+- For Grok, show the reported `Weekly limit` or `Monthly limit`, observation
+  time and next reset. Keep the last confirmed data visible while refreshing.
+  On Android, show the observation time even when a percentage is unavailable.
+  On iOS, show `Usage out of date` after the reset until a new observation
+  arrives. Grok has no reset credit action.
 - Show `Updated …` once below observed windows. Follow with any available
   provider credits in
   [read-only cards](../shared/components.md#read-only-detail-cards).
@@ -206,10 +229,11 @@ Replace both chart and breakdown with
 - Check restricted and reconnectable choices, effort restoration and Fast cost
   labels.
 - Check independent defaults and drafts, dismissal and failed save recovery.
-- Verify account selection, identity changes, limits, reconnect and disconnect.
+- Verify account selection, identity changes, reconnect and disconnect with
+  new connections enabled and disabled.
 - Check accessible feedback for expired and rejected codes. Verify that a
   regional restriction shows the reason even before a code is issued.
-- Distinguish missing, depleted and reset allowances and confirm a single reset
-  cost.
+- Distinguish missing, stale and depleted weekly or monthly allowances.
+  Confirm the single reset cost for eligible accounts.
 - Verify filters, keyboard chart navigation, RTL, large type and removal of
   access.

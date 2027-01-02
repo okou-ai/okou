@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.auth.*
+import ai.okou.android.feature.workspaceselection.R as SelectionR
 import ai.okou.android.settings.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
@@ -91,7 +92,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         clickThrough(text("New Message"), tag("message_input"))
         val picker = hasTestTag("composer-model") and isEnabled()
         waitExists(picker)
-        val failure = hasText(str(R.string.auth_switch_workspace_failed))
+        val failure = hasText(str(SelectionR.string.auth_switch_workspace_failed))
         tapUnavailableWorkspaceNotification()
         waitExists(failure and inTag("conversation_feedback"))
         val feedback = tag("conversation_feedback").displayedBounds()

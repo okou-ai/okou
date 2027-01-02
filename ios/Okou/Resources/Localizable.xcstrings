@@ -14325,6 +14325,43 @@
         }
       }
     },
+    "Monthly limit": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Monatslimit" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Límite mensual" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Limite mensuelle" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "मासिक सीमा" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Batas bulanan" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Limite mensile" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "月間の上限" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "월간 한도" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Limite mensal" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "每月额度" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "每月額度" }
+        }
+      }
+    },
     "More chat actions": {
       "localizations": {
         "de": {
@@ -16540,40 +16577,40 @@
         }
       }
     },
-    "Personal subscription %@": {
+    "Active subscription %@": {
       "localizations": {
         "de": {
-          "stringUnit": { "state": "translated", "value": "Persönliches Abonnement %@" }
+          "stringUnit": { "state": "translated", "value": "Aktives Abonnement %@" }
         },
         "es": {
-          "stringUnit": { "state": "translated", "value": "Suscripción personal %@" }
+          "stringUnit": { "state": "translated", "value": "Suscripción activa %@" }
         },
         "fr": {
-          "stringUnit": { "state": "translated", "value": "Abonnement personnel %@" }
+          "stringUnit": { "state": "translated", "value": "Abonnement actif %@" }
         },
         "hi": {
-          "stringUnit": { "state": "translated", "value": "निजी सदस्यता %@" }
+          "stringUnit": { "state": "translated", "value": "सक्रिय सदस्यता %@" }
         },
         "id": {
-          "stringUnit": { "state": "translated", "value": "Langganan pribadi %@" }
+          "stringUnit": { "state": "translated", "value": "Langganan aktif %@" }
         },
         "it": {
-          "stringUnit": { "state": "translated", "value": "Abbonamento personale %@" }
+          "stringUnit": { "state": "translated", "value": "Abbonamento attivo %@" }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "個人サブスクリプション %@" }
+          "stringUnit": { "state": "translated", "value": "有効なサブスクリプション %@" }
         },
         "ko": {
-          "stringUnit": { "state": "translated", "value": "개인 구독 %@" }
+          "stringUnit": { "state": "translated", "value": "활성 구독 %@" }
         },
         "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Assinatura pessoal %@" }
+          "stringUnit": { "state": "translated", "value": "Assinatura ativa %@" }
         },
         "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "个人订阅 %@" }
+          "stringUnit": { "state": "translated", "value": "当前订阅 %@" }
         },
         "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "個人訂閱 %@" }
+          "stringUnit": { "state": "translated", "value": "目前訂閱 %@" }
         }
       }
     },
@@ -23888,6 +23925,43 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "用量已重設。" }
+        }
+      }
+    },
+    "Usage out of date": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Nutzungsdaten veraltet" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Datos de uso desactualizados" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Données d’utilisation obsolètes" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "उपयोग की जानकारी पुरानी है" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Data penggunaan sudah usang" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Dati di utilizzo non aggiornati" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "使用状況が古くなっています" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "사용량 정보가 오래되었습니다" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Dados de uso desatualizados" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "用量数据已过期" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "用量資料已過期" }
         }
       }
     },

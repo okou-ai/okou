@@ -124,6 +124,11 @@ interface SettingsApi {
         @Path("id") `pathId`: String,
     ): Response<RecoverySubscriptionsSubscriptionsItem>
 
+    @GET("/api/me/model-providers")
+    suspend fun `personalModelAccounts`(
+        @Header("Authorization") token: String,
+    ): Response<PersonalModelAccounts>
+
     @GET("/api/billing/status")
     suspend fun `recoveryBilling`(@Header("Authorization") token: String): Response<RecoveryBilling>
 
@@ -192,6 +197,24 @@ interface SettingsApi {
         @Body body: CancelGoogleAiAccountAuthRequest,
     ): Response<CancelGoogleAiAccountAuthResult>
 
+    @POST("/api/model-providers/grok/device-auth/sessions")
+    suspend fun `startGrokAccountAuth`(
+        @Header("Authorization") token: String,
+        @Body body: StartGrokAccountAuthRequest,
+    ): Response<StartGrokAccountAuthResult>
+
+    @POST("/api/model-providers/grok/device-auth/sessions/complete")
+    suspend fun `completeGrokAccountAuth`(
+        @Header("Authorization") token: String,
+        @Body body: CompleteGrokAccountAuthRequest,
+    ): Response<CompleteGrokAccountAuthResult>
+
+    @POST("/api/model-providers/grok/device-auth/sessions/cancel")
+    suspend fun `cancelGrokAccountAuth`(
+        @Header("Authorization") token: String,
+        @Body body: CancelGrokAccountAuthRequest,
+    ): Response<CancelGrokAccountAuthResult>
+
     @DELETE("/api/me/model-provider-accounts/{id}")
     suspend fun `disconnectModelAccount`(
         @Header("Authorization") token: String,
@@ -216,6 +239,13 @@ interface SettingsApi {
         @Path("id") `pathId`: String,
         @Body body: ActivateModelAccountRequest,
     ): Response<ActivatedModelAccount>
+
+    @PUT("/api/me/model-provider-accounts/{id}/active")
+    suspend fun `selectModelAccount`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+        @Body body: SelectModelAccountRequest,
+    ): Response<Unit>
 
     @POST("/api/me/model-provider-accounts/{id}/subscription-reset")
     suspend fun `resetSubscription`(

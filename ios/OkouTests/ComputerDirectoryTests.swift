@@ -37,7 +37,8 @@ final class ComputerDirectoryTests: XCTestCase {
       return .init(
         body: """
           {"devices":[{"id":"\(host)","displayName":"Studio","sharedWithMe":true,
-          "connections":[{"id":"\(host)","kind":"standalone","displayName":"Studio"}]}]}
+          "accessAllowed":true,"accessExpiresAt":null,
+          "connections":[{"id":"\(host)","kind":"standalone","displayName":"Studio","lastSeenAt":null}]}]}
           """)
     }
     let cache = CacheTestDirectory(owner: self).cache(scope: http.memberScope)

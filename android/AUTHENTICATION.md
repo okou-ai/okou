@@ -178,6 +178,13 @@ can reuse the result while memberships catch up. Rechecking access clears a
 creation denial. Resetting the sign-in clears both. The app retains workspace
 activation, cache access and retirement.
 
+`SessionRoot` selects the root and passes `SessionEntryState` to the entry page.
+The toolbar and Settings open the same chooser with `EntryWorkspaces` and
+`WorkspaceSwitch`. The feature scopes row focus to the entry page generation
+and switch errors to the target attempted during that menu opening. Entry
+and Settings share one sign-out confirmation. The app executes sign-out and
+handles feedback for external workspace switches.
+
 A locally restored active SDK session with known permissions for its selected
 workspace can display its matching Room chat checkpoint before Clerk refresh
 completes. The cache is scoped to the API origin, user, workspace, role and

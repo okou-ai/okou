@@ -7,7 +7,6 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
-import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.actions.OkouProviderButton
 import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
@@ -16,6 +15,7 @@ import ai.okou.android.designsystem.components.statusandfeedback.OkouLoadingMark
 import ai.okou.android.designsystem.foundations.OkouAvatarSize
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.feature.workspaceselection.R
 import ai.okou.android.pageGround
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.restoreOrClearFocus
@@ -59,8 +59,8 @@ import kotlinx.coroutines.delay
 private data class EntryRowFocus(val rowKey: String, val pageGeneration: Long)
 
 @Composable
-internal fun SessionEntryScreen(
-    state: SessionUiState,
+fun SessionEntryScreen(
+    state: SessionEntryState,
     retry: () -> Unit,
     chooseWorkspace: (String) -> Unit,
     signOut: () -> Unit,
@@ -71,12 +71,13 @@ internal fun SessionEntryScreen(
         SessionRestoring()
         return
     }
+    val (memberships, invitations, canCreateWorkspace) = state.choices
     val choosing = !state.signingOut && state.stage == SessionStage.ChooseWorkspace
-    val hasWorkspaces = state.memberships.isNotEmpty()
-    val hasInvitations = state.invitations.isNotEmpty()
+    val hasWorkspaces = memberships.isNotEmpty()
+    val hasInvitations = invitations.isNotEmpty()
     val noWorkspace = choosing && !hasWorkspaces && !hasInvitations
     val accessRemoved = !state.signingOut && state.stage == SessionStage.AccessRemoved
-    val showCreateWorkspace = choosing && state.canCreateWorkspace
+    val showCreateWorkspace = choosing && canCreateWorkspace
     var activatedRow by remember { mutableStateOf<EntryRowFocus?>(null) }
     val rowFocus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
@@ -116,9 +117,9 @@ internal fun SessionEntryScreen(
         choosing &&
             target.pageGeneration == state.entryPageGeneration &&
             ((state.entryFailure == SessionEntryFailure.Selection &&
-                state.memberships.any { it.id == target.rowKey }) ||
+                memberships.any { it.id == target.rowKey }) ||
                 (state.entryFailure == SessionEntryFailure.Join &&
-                    state.invitations.any {
+                    invitations.any {
                         invitationTargetKey(it.id) == target.rowKey
                     }))
     }
@@ -152,7 +153,7 @@ internal fun SessionEntryScreen(
     val scroll =
         if (state.stage == SessionStage.LoadingWorkspace) rememberScrollState() else entryScroll
     EntryPage(scroll = scroll) {
-        if (unavailable) OkouEmptyStateMark(R.drawable.ic_user_round_x)
+        if (unavailable) OkouEmptyStateMark(R.drawable.okou_ic_user_round_x)
         SessionEntryHeading(title, detail, waiting = state.signingOut || state.working)
         // As iOS's workspace sign-in: one stack in which each invitation, then each workspace, is
         // its own neutral tonal button (`OkouProviderButtonStyle`), the same shape as the
@@ -168,7 +169,7 @@ internal fun SessionEntryScreen(
                 fun activate(rowKey: String) {
                     activatedRow = EntryRowFocus(rowKey, state.entryPageGeneration)
                 }
-                state.invitations.forEach { invitation ->
+                invitations.forEach { invitation ->
                     val rowKey = invitationTargetKey(invitation.id)
                     key(rowKey) {
                         SessionInvitationRow(invitation, rowModifier(rowKey)) {
@@ -177,7 +178,7 @@ internal fun SessionEntryScreen(
                         }
                     }
                 }
-                state.memberships.forEach { workspace ->
+                memberships.forEach { workspace ->
                     key(workspace.id) {
                         SessionWorkspaceRow(workspace, rowModifier(workspace.id)) {
                             activate(workspace.id)
@@ -319,7 +320,7 @@ private fun SessionInvitationRow(
 }
 
 @Composable
-internal fun SignOutConfirmation(dismiss: () -> Unit, signOut: () -> Unit) {
+fun SignOutConfirmation(dismiss: () -> Unit, signOut: () -> Unit) {
     OkouConfirmationDialog(
         title = stringResource(R.string.settings_sign_out_title),
         confirm = stringResource(R.string.auth_sign_out),

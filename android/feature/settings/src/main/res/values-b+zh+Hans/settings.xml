@@ -46,7 +46,7 @@
     <string name="settings_account_open">前往 %1$s</string>
     <string name="settings_account_restart">重新登录</string>
     <string name="settings_account_starting">正在准备登录…</string>
-    <string name="settings_account_device_help">复制验证码，前往 ChatGPT 登录并输入此码。授权后请返回这里。</string>
+    <string name="settings_account_device_help">复制验证码，前往 %1$s 登录并输入此码。授权后请返回这里。</string>
     <string name="settings_account_claude_help">登录 Claude 并授权，复制授权码，回到这里粘贴。</string>
     <string name="settings_account_google_help">登录 Google 后，复制最后一个页面的完整地址，回到这里粘贴。即使页面无法打开，也请复制地址栏里的地址。</string>
     <string name="settings_account_code">授权码</string>
@@ -74,6 +74,7 @@
     <string name="settings_minute_quota">%1$d 分钟额度</string>
     <string name="settings_day_quota">%1$d 天额度</string>
     <string name="settings_weekly_quota">每周额度</string>
+    <string name="settings_monthly_quota">每月额度</string>
     <string name="settings_model_weekly_quota">%1$s 每周额度</string>
     <string name="settings_quota_unavailable">用量不可用</string>
     <string name="settings_quota_remaining">剩余 %1$s</string>

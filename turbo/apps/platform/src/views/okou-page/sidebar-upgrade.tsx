@@ -5,7 +5,6 @@ import { ChevronRight, Coins } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
-import { planProImg, planTeamImg } from "./platform-assets.ts";
 import { openSettingsBillingPlansDialog$ } from "../../signals/okou-page/settings/settings-dialog.ts";
 import {
   billingStatusAsync$,
@@ -19,18 +18,20 @@ import { chatListBindings$ } from "../../signals/chat-page/chat-list-bindings.ts
 import { PayAsYouGoDialog } from "./pay-as-you-go-dialog.tsx";
 import { isChristmasOfferActive } from "./christmas-offer.ts";
 import { ChristmasOfferDialog } from "./christmas-offer-dialog.tsx";
+import type { ProductIllustrationName } from "../../lib/product-illustrations.ts";
+import { ProductIllustration } from "../components/product-illustration.tsx";
 
 const SIDEBAR_TOP_UP_CREDITS = 5000;
 const CREDITS_PER_DOLLAR = 1000;
 
 function nextTierInfo(
   tier: string,
-): { tier: "pro" | "team"; img: string } | null {
+): { tier: "pro" | "team"; img: ProductIllustrationName } | null {
   if (tier === "limited-free-1") {
-    return { tier: "pro", img: planProImg };
+    return { tier: "pro", img: "plan-pro" };
   }
   if (tier === "pro") {
-    return { tier: "team", img: planTeamImg };
+    return { tier: "team", img: "plan-team" };
   }
   return null;
 }
@@ -124,7 +125,7 @@ function SidebarUpgradeCardSurface({
   readonly placement: "sidebar" | "page";
   readonly nextLabel: string;
   readonly description: string;
-  readonly img: string;
+  readonly img: ProductIllustrationName;
   readonly showChristmasOffer: boolean;
   readonly onClick: () => void;
 }) {
@@ -164,11 +165,9 @@ function SidebarUpgradeCardSurface({
         </div>
         <p className="mt-0.5 text-[11px] text-nav-copy-muted">{description}</p>
       </div>
-      <img
-        src={img}
+      <ProductIllustration
+        name={img}
         alt={nextLabel}
-        width={56}
-        height={56}
         decoding="async"
         className="pointer-events-none h-14 w-14 shrink-0 object-contain -my-3"
       />

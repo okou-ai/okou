@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.chat.*
+import ai.okou.android.feature.workspaceselection.R as SelectionR
 import ai.okou.android.settings.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.semantics.*
@@ -26,7 +27,7 @@ internal class ChatListFeedbackRootTest : ChatListRootTestFixture() {
     fun notificationSwitchFailurePausesOnlyTheRemainingListUndoTime() {
         archivePersonalChatForUndo()
         advanceUndoTimeBy(2_000)
-        val failure = str(R.string.auth_switch_workspace_failed)
+        val failure = str(SelectionR.string.auth_switch_workspace_failed)
         tapUnavailableWorkspaceNotification()
         waitExists(listFeedback(failure))
         assertDisplayedWithout(text(failure), text("Undo"))
@@ -42,7 +43,7 @@ internal class ChatListFeedbackRootTest : ChatListRootTestFixture() {
         setResearchExpanded(true)
         chatRow(CHAT_IN_PROJECT).clickAndExpect { waitTag("conversation") }
         advanceUndoTimeBy(2_000)
-        val failure = str(R.string.auth_switch_workspace_failed)
+        val failure = str(SelectionR.string.auth_switch_workspace_failed)
         tapUnavailableWorkspaceNotification()
         waitExists(conversationFeedback(failure))
         text(failure).assertIsDisplayed()
@@ -57,7 +58,7 @@ internal class ChatListFeedbackRootTest : ChatListRootTestFixture() {
         startList()
         setResearchExpanded(true)
         chatRow().clickAndExpect { waitTag("conversation") }
-        val failure = str(R.string.auth_switch_workspace_failed)
+        val failure = str(SelectionR.string.auth_switch_workspace_failed)
         tapUnavailableWorkspaceNotification()
         waitExists(conversationFeedback(failure))
         chatRow(CHAT_IN_PROJECT).clickAndExpect { awaitHistoryPhase(HistoryPhase.Ready) }

@@ -276,7 +276,7 @@ viewer copy, `:core:media` for shared media viewer/export copy, `:core:push` for
 copy, `:app` or the owning `:feature:*` module for feature copy) with zero duplicate keys across
 modules. Run `:core:action-cards:lintDebug` / `:core:markdown:lintDebug` / `:core:media:lintDebug` / `:core:ui:lintDebug` /
 `:core:push:lintDebug` / `:feature:artifacts:lintDebug` / `:feature:authenticated-web:lintDebug` / `:feature:banking:lintDebug` / `:feature:browser:lintDebug` / `:feature:chat-list:lintDebug` / `:feature:composer:lintDebug` / `:feature:connectors:lintDebug` / `:feature:conversation:lintDebug` / `:feature:for-you:lintDebug` /
-`:feature:home-screen:lintDebug` / `:feature:mail:lintDebug` / `:feature:play-updates:lintDebug` / `:feature:remote-devices:lintDebug` / `:feature:settings:lintDebug` / `:feature:account:lintDebug` / `:feature:updates:lintDebug` / `:feature:workflows:lintDebug` / `:app:lintDebug` (`warningsAsErrors = true`) and `:app`'s
+`:feature:home-screen:lintDebug` / `:feature:mail:lintDebug` / `:feature:play-updates:lintDebug` / `:feature:remote-devices:lintDebug` / `:feature:settings:lintDebug` / `:feature:account:lintDebug` / `:feature:updates:lintDebug` / `:feature:workflows:lintDebug` / `:feature:workspace-selection:lintDebug` / `:app:lintDebug` (`warningsAsErrors = true`) and `:app`'s
 `LocalizedResourcesTest` to verify merged 12-locale resolution.
 
 ## First Display With Pending API Requests

@@ -18,6 +18,7 @@ private struct PersonalSubscriptionsContent: View {
   /// The confirmed accounts and the write phase, kept in the workspace session's Store.
   @ResolvedValue private var confirmed: PersonalSubscriptionResources.Confirmed?
   @ResolvedValue private var resolvedMutation: PersonalSubscriptionStore.Mutation?
+  @ResolvedValue private var connectionOptions: [PersonalSubscriptionType]?
 
   init(store: PersonalSubscriptionStore) {
     self.store = store
@@ -25,6 +26,7 @@ private struct PersonalSubscriptionsContent: View {
     _status = LoadableStatus(task: store.resources.groups)
     _confirmed = ResolvedValue(store.resources.confirmed)
     _resolvedMutation = ResolvedValue(store.mutationValue)
+    _connectionOptions = ResolvedValue(store.connectionOptions)
   }
   private var mutation: PersonalSubscriptionStore.Mutation { resolvedMutation ?? store.mutation }
   private var accounts: [PersonalSubscription] { confirmed?.accounts ?? store.accounts }
@@ -55,7 +57,7 @@ private struct PersonalSubscriptionsContent: View {
         }
       }
       Section {
-        ForEach(PersonalSubscriptionType.deviceAuthCases) { type in
+        ForEach(connectionOptions ?? []) { type in
           Button {
             store.start(type: type)
             showsAuth = true
@@ -162,7 +164,9 @@ private struct PersonalSubscriptionsContent: View {
         }
       }
       if !account.needsReconnect {
-        usageRows(for: account)
+        TimelineView(.everyMinute) { context in
+          usageRows(for: account, now: context.date)
+        }
       }
       if type == .codex, let credits = account.subscriptionResetCredits, credits > 0,
         !account.needsReconnect
@@ -202,15 +206,25 @@ private struct PersonalSubscriptionsContent: View {
   }
 
   @ViewBuilder
-  private func usageRows(for account: PersonalSubscription) -> some View {
-    let meters = account.displayUsageWindows.filter { $0.window.remaining != nil }
+  private func usageRows(for account: PersonalSubscription, now: Date) -> some View {
+    let windows = account.currentUsageWindows(at: now)
+    let meters = windows.filter { $0.window.remaining != nil }
     if meters.isEmpty {
       VStack(alignment: .leading, spacing: OkouSpace.two) {
-        Text("Usage unavailable").foregroundStyle(OkouColor.mutedForeground)
-        if let reset = account.subscriptionNextResetAt, reset > .now {
-          Text(OkouUsageMeter.resetText(reset))
+        if windows.isEmpty
+          && (account.subscriptionUsageBeforeReset != nil || !account.observedWindows.isEmpty)
+        {
+          Text("Usage out of date").foregroundStyle(OkouColor.mutedForeground)
+        } else {
+          if let window = windows.first { Text(usageTitle(for: window.kind)) }
+          Text("Usage unavailable").foregroundStyle(OkouColor.mutedForeground)
+        }
+        let nextReset = windows.first?.window.resetAt ?? account.subscriptionNextResetAt
+        if let reset = nextReset, reset > now {
+          Text(OkouUsageMeter.resetText(reset, now: now))
             .font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
         }
+        SubscriptionUsageUpdatedAt(account: account).okouSectionNote()
       }
     } else {
       ForEach(meters) { usage in
@@ -218,7 +232,7 @@ private struct PersonalSubscriptionsContent: View {
           VStack(alignment: .leading, spacing: OkouSpace.xs) {
             OkouUsageMeter(
               title: usageTitle(for: usage.kind), remaining: remaining,
-              resetsAt: usage.window.resetAt)
+              resetsAt: usage.window.resetAt, now: now)
             if usage.id == meters.last?.id {
               SubscriptionUsageUpdatedAt(account: account).okouSectionNote()
             }
@@ -232,6 +246,7 @@ private struct PersonalSubscriptionsContent: View {
     switch kind {
     case .fiveHour: "5-hour limit"
     case .weekly: "Weekly limit"
+    case .monthly: "Monthly limit"
     case .model(let label): "\(label) weekly limit"
     }
   }
@@ -249,7 +264,7 @@ private struct PersonalSubscriptionsContent: View {
   }
 
   private func identityPresentation(for account: PersonalSubscription) -> IdentityPresentation {
-    let email = trimmedNonEmpty(account.accountEmail)
+    let email = trimmedNonEmpty(account.accountEmail) ?? trimmedNonEmpty(account.accountLabel)
     let workspace = trimmedNonEmpty(account.workspaceName)
     let visibleIdentity = email ?? workspace
     let detailWorkspace = workspace == visibleIdentity ? nil : workspace
@@ -455,7 +470,7 @@ struct SubscriptionUsageUpdatedAt: View {
   @Environment(\.locale) private var locale
 
   var body: some View {
-    if let observedAt = account.subscriptionUsageCachedAt {
+    if let observedAt = account.observedAt {
       let style = Date.FormatStyle(date: .abbreviated, time: .shortened).locale(locale)
       Text("Updated at \(observedAt.formatted(style))", tableName: "Subscriptions")
     }

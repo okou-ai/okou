@@ -7,6 +7,7 @@ import ai.okou.android.chat.SearchArtifactPage
 import ai.okou.android.chat.WorkspaceSearchService
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.feature.workspaceselection.R as SelectionR
 import ai.okou.android.instructions.PersonalInstructions
 import ai.okou.android.settings.*
 import android.os.Looper
@@ -134,7 +135,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         tag("personal_instructions").assertIsDisplayed()
         text(str(UiR.string.instructions_save)).assertIsNotEnabled()
         failAccessCheck(ApiFailure.Unauthenticated())
-        waitExists(hasText(str(R.string.auth_access_removed)))
+        waitExists(hasText(str(SelectionR.string.auth_access_removed)))
         tag("personal_instructions").assertDoesNotExist()
     }
 
@@ -195,7 +196,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
 
     private fun assertSwitchFailureSurvivesAuthorization(inPane: SemanticsMatcher) {
         tapUnavailableWorkspaceNotification()
-        val failure = hasText(str(R.string.auth_switch_workspace_failed))
+        val failure = hasText(str(SelectionR.string.auth_switch_workspace_failed))
         waitExists(failure and inPane)
         node(failure).assertIsDisplayed()
         advance(2_000)
@@ -215,9 +216,9 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         val failure = str(UiR.string.chat_list_first_load_failed)
         waitExists(hasText(failure))
         assertDisplayed(title, failure)
-        assertMissing(text("Close profile"), desc(str(R.string.auth_preparing_workspace)))
+        assertMissing(text("Close profile"), desc(str(SelectionR.string.auth_preparing_workspace)))
         back()
-        text(str(R.string.auth_sign_out)).performScrollTo().assertIsEnabled()
+        text(str(SelectionR.string.auth_sign_out)).performScrollTo().assertIsEnabled()
     }
 
     @Test
@@ -227,10 +228,10 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
             (app.authentication as TestAuthentication).signOutAction = { error("Sign-out failed") }
         }
         desc("Settings").performClick()
-        val signOut = str(R.string.auth_sign_out)
+        val signOut = str(SelectionR.string.auth_sign_out)
         compose.settingsRow(signOut).performClick()
         node(hasText(signOut) and hasAnyAncestor(isDialog())).performClick()
-        val failure = str(R.string.auth_sign_out_failed)
+        val failure = str(SelectionR.string.auth_sign_out_failed)
         awaitLabel(failure).scrollAndAssertDisplayed()
         completeWorkspace()
         text(failure).scrollAndAssertDisplayed()

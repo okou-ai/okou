@@ -1219,6 +1219,7 @@
     "close": "クラウドブラウザを閉じる",
     "documentTitle": "クラウドブラウザ",
     "notFound": "ブラウザが見つかりません",
+    "notFoundDescription": "このチャットは削除されたか、閲覧する権限がない可能性があります。リンクを確認するか、チャットに戻ってもう一度開いてください。",
     "open": "{{name}} ブラウザを開きます",
     "openAction": "開く",
     "panel": {
@@ -4514,6 +4515,47 @@
       "uploadFailed": "表をアップロードできませんでした。もう一度お試しください。",
       "viewMode": "表の表示"
     }
+  },
+  "mcpConnect": {
+    "addToChatGpt": "ChatGPT に追加",
+    "clients": {
+      "antigravity": {
+        "description": "セットアッププロンプトを Antigravity に貼り付けると、Okou MCP の接続とサインインを案内します。",
+        "tab": "Antigravity",
+        "title": "Antigravity に Okou を追加"
+      },
+      "chatgpt": {
+        "description": "ChatGPT の公式 Okou プラグインを開きます。Okou アカウントでサインインしてアクセスを承認してください。",
+        "tab": "ChatGPT",
+        "title": "ChatGPT に Okou を追加"
+      },
+      "claude": {
+        "description": "セットアッププロンプトを Claude Code または Claude に貼り付けると、Okou MCP の追加とサインインを案内します。",
+        "tab": "Claude",
+        "title": "Claude に Okou を追加"
+      },
+      "codex": {
+        "description": "セットアッププロンプトを Codex に貼り付けると、Okou MCP の追加とサインインを案内します。",
+        "tab": "Codex",
+        "title": "Codex に Okou を追加"
+      },
+      "other": {
+        "description": "セットアッププロンプトを Cursor や任意の MCP エージェントに貼り付けると、https://okou.ai/mcp を自動設定します。",
+        "tab": "その他のエージェント",
+        "title": "任意の AI エージェントに Okou を追加"
+      }
+    },
+    "clientsLabel": "AI エージェント",
+    "copied": "コピーしました",
+    "copyError": "クリップボードにコピーできませんでした。",
+    "copyPrompt": "セットアッププロンプトをコピー",
+    "copyUrl": "MCP URL をコピー",
+    "description": "1 つの MCP URL で、自分のコンピューター、ローカルエージェント、6,000 以上のアプリ、Okou Cloud に接続できます。",
+    "readDocs": "ドキュメントを読む",
+    "title": "あらゆる AI エージェントを接続",
+    "trigger": "MCP",
+    "triggerAriaLabel": "MCP を接続",
+    "videoLabel": "Okou MCP デモ動画"
   },
   "myOkou": {
     "conflict": "保存済みの指示が別の場所で変更されました。下書きは保持されています。内容を確認またはコピーしてから、保存済みの指示を再読み込みしてください。",

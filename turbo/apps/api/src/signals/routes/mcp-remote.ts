@@ -19,6 +19,7 @@ import { and, eq, isNotNull } from "drizzle-orm";
 import type { infer as Infer } from "zod";
 import { issueChatAction$ } from "../services/chat-actions";
 
+import { env } from "../../lib/env";
 import { mcpServerConfig } from "../../lib/mcp-server-config";
 import type { AgentIdentity } from "../../types/auth";
 import { remoteCredentialActive } from "../auth/remote";
@@ -49,7 +50,10 @@ import {
   type DialerPermit,
 } from "../services/mcp-dialer";
 import { signNodeTicket } from "../services/node-ticket";
-import { readRemoteDeviceDirectory$ } from "../services/remote-device-directory";
+import {
+  readRemoteDeviceDirectoryEntries$,
+  type RemoteDeviceBrowserViewers,
+} from "../services/remote-device-directory";
 
 const denied = httpError(
   403,
@@ -156,6 +160,27 @@ const enroll$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
+function remoteDeviceUrls(
+  deviceId: string,
+  viewers: RemoteDeviceBrowserViewers,
+) {
+  const appUrl = env("APP_URL");
+  const base = `/computers/${encodeURIComponent(deviceId)}`;
+  const urls: {
+    desktop?: string;
+    terminal?: string;
+    agentSessions?: string;
+  } = {};
+  if (viewers.desktop) {
+    urls.desktop = new URL(`${base}/desktop`, appUrl).href;
+  }
+  if (viewers.terminal) {
+    urls.terminal = new URL(`${base}/terminal`, appUrl).href;
+    urls.agentSessions = new URL(`${base}/agent-sessions`, appUrl).href;
+  }
+  return Object.keys(urls).length ? urls : undefined;
+}
+
 const directory$ = command(
   async ({ get, set }, inspect: boolean, signal: AbortSignal) => {
     const agent = get(agent$);
@@ -164,7 +189,7 @@ const directory$ = command(
       return;
     }
     return await set(
-      readRemoteDeviceDirectory$,
+      readRemoteDeviceDirectoryEntries$,
       agent.identity,
       {
         active: agent.active,
@@ -200,8 +225,8 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
     }
     return { status: 200 as const, body: { actionId, status: request.status } };
   }
-  const devices = await set(directory$, true, signal);
-  if (!devices) {
+  const entries = await set(directory$, true, signal);
+  if (!entries) {
     return denied;
   }
   const features = await get(features$);
@@ -209,7 +234,8 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   return {
     status: 200 as const,
     body: {
-      devices: devices.map((device) => {
+      devices: entries.map(({ device, viewers }) => {
+        const urls = remoteDeviceUrls(device.id, viewers);
         return {
           deviceId: device.id,
           name: device.displayName,
@@ -240,6 +266,7 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
             "network",
             now(),
           ),
+          ...(urls ? { urls } : {}),
         };
       }),
     },
@@ -262,8 +289,8 @@ const requestAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
     return denied;
   }
   const device = (await set(directory$, false, signal))?.find((item) => {
-    return item.id === deviceId;
-  });
+    return item.device.id === deviceId;
+  })?.device;
   const policy = computerServicePolicy(device?.services ?? [], service, now());
   if (!policy || policy.action === "deny") {
     return denied;

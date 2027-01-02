@@ -12,6 +12,7 @@ import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.feature.foryou.R as ForYouR
 import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.feature.workspaceselection.R as SelectionR
 import ai.okou.android.preferences.MemberLocale
 import ai.okou.android.preferences.languageTag
 import android.content.Context
@@ -49,6 +50,7 @@ class LocalizedResourcesTest {
                 SettingsR.string.appearance_dark,
                 ForYouR.string.for_you_empty,
                 AccountR.string.sign_in_welcome,
+                SelectionR.string.auth_choose_workspace,
                 ComposerR.string.chat_attachment_unavailable,
                 ConnectorsR.string.connector_name_skip,
                 CardsR.string.conversation_action_unavailable_title,

@@ -135,8 +135,7 @@ internal class SettingsReadDeadlineTest(private val change: Change) : SettingsMo
                     override suspend fun recoverySubscriptions() =
                         read(ModelAccountSubscriptions(listOf(account)))
 
-                    override suspend fun activateModelAccount(accountId: String) =
-                        write(ModelAccountActivation(accountId, true))
+                    override suspend fun activateModelAccount(accountId: String) = write(Unit)
 
                     override suspend fun resetSubscription(
                         accountId: String,

@@ -312,7 +312,10 @@ class AssistantRecoveryModel(
                         else RecoveryUnavailable()
                 val classification = classifyFailure(failure, null)
                 val captured =
-                    if (classification.kind == FailureKind.Unavailable) {
+                    if (
+                        classification.kind == FailureKind.Unavailable ||
+                            classification.kind == FailureKind.Usage
+                    ) {
                         val failureRun =
                             transcript.messages.firstOrNull { it.id == failure.id }?.runId
                         failureRun?.let { runId ->
@@ -360,14 +363,20 @@ class AssistantRecoveryModel(
         val userModels = service.userModels()
         requireCurrent(selected, generation)
         val model = userModels.recoveryModel(selected.model)
-        val personal = RecoveryFramework.entries.firstOrNull { it.provider == model.provider }
-        val classification = classifyFailure(failure, personal)
         val originalModel =
             if (capturedModel != null) capturedModel.selectedModel
             else
                 (observedFailures[selected.threadId]?.takeIf { it.failureId == selected.failureId }
                         ?: selected)
                     .model
+        // Only a model recorded on this run identifies the failed provider. Older
+        // turns still use the current selection when the catalog changes.
+        val failedProvider =
+            if (initial.kind == FailureKind.Usage && capturedModel != null)
+                userModels.recoveryModel(capturedModel.selectedModel).provider
+            else model.provider
+        val personal = RecoveryFramework.entries.firstOrNull { it.provider == failedProvider }
+        val classification = classifyFailure(failure, personal)
         val hasEligibleReplacement =
             classification.kind == FailureKind.Unavailable &&
                 !sameConversationModel(originalModel, selected.model) &&
@@ -406,6 +415,7 @@ private val RecoveryFramework.provider: ModelProvider
             RecoveryFramework.Codex -> ModelProvider.CODEX
             RecoveryFramework.Claude -> ModelProvider.CLAUDE
             RecoveryFramework.Antigravity -> ModelProvider.ANTIGRAVITY
+            RecoveryFramework.Grok -> ModelProvider.GROK
         }
 
 private val RecoveryLimit.quotaPeriod: QuotaPeriod

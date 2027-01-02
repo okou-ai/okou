@@ -322,7 +322,7 @@ function SlackIntro({ onClose, reward }: IntroProps) {
         { assistantName },
       )}
       reward={reward}
-      figure={<QuestFigure art="slack" />}
+      figure={<QuestFigure name="get-started-channel" />}
       secondaryLabel={useLaterLabel()}
       onSecondary={onClose}
       confirm={<SlackConfirm onClose={onClose} />}
@@ -351,7 +351,7 @@ function InviteIntro({
         return $.chat.homePage.getStarted.intro.invite.description;
       })}
       reward={reward}
-      figure={<QuestFigure art="invite" />}
+      figure={<QuestFigure name="get-started-invite" />}
       secondaryLabel={useLaterLabel()}
       onSecondary={onClose}
       confirm={

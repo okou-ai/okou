@@ -495,6 +495,7 @@ private val ModelProvider.sectionTitle: Int
             ModelProvider.CODEX -> R.string.settings_model_provider_codex
             ModelProvider.CLAUDE -> R.string.settings_model_provider_claude
             ModelProvider.ANTIGRAVITY -> R.string.settings_account_provider_google_ai
+            ModelProvider.GROK -> R.string.settings_account_provider_grok
         }
 
 private val ModelEffort.title: Int

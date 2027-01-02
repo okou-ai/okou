@@ -221,6 +221,65 @@ data class CancelGoogleAiAccountAuthResult(
 )
 
 @Serializable
+enum class StartGrokAccountAuthRequestScope {
+    @SerialName("personal") PERSONAL,
+}
+
+@Serializable
+enum class StartGrokAccountAuthRequestMode {
+    @SerialName("add") ADD,
+    @SerialName("reconnect") RECONNECT,
+}
+
+@Serializable
+data class StartGrokAccountAuthRequest(
+    val `scope`: StartGrokAccountAuthRequestScope,
+    val `mode`: StartGrokAccountAuthRequestMode,
+    val `modelProviderId`: String? = null,
+)
+
+@Serializable
+data class StartGrokAccountAuthResult(
+    val `sessionToken`: String,
+    val `browserUrl`: String,
+    val `verificationCode`: String,
+    val `expiresIn`: Long,
+    val `interval`: Long,
+)
+
+@Serializable
+data class CompleteGrokAccountAuthRequest(
+    val `sessionToken`: String,
+)
+
+@Serializable
+enum class CompleteGrokAccountAuthResultStatus {
+    @SerialName("pending") PENDING,
+    @SerialName("complete") COMPLETE,
+}
+
+@Serializable
+data class CompleteGrokAccountAuthResult(
+    val `status`: CompleteGrokAccountAuthResultStatus,
+    val `interval`: Long? = null,
+)
+
+@Serializable
+data class CancelGrokAccountAuthRequest(
+    val `sessionToken`: String,
+)
+
+@Serializable
+enum class CancelGrokAccountAuthResultStatus {
+    @SerialName("cancelled") CANCELLED,
+}
+
+@Serializable
+data class CancelGrokAccountAuthResult(
+    val `status`: CancelGrokAccountAuthResultStatus,
+)
+
+@Serializable
 enum class UserModelsPreferenceServiceTier {
     @SerialName("priority") PRIORITY,
 }
@@ -592,6 +651,38 @@ data class UpdateForYouSources(
 )
 
 @Serializable
+data class AccountQuotaWindow(
+    val `usedPercent`: Double?,
+    val `remainingPercent`: Double?,
+    val `resetAt`: String?,
+    val `windowSeconds`: Double?,
+)
+
+@Serializable
+data class PersonalModelAccountSubscriptionUsageModelWindowsItem(
+    val `usedPercent`: Double?,
+    val `remainingPercent`: Double?,
+    val `resetAt`: String?,
+    val `windowSeconds`: Double?,
+    val `key`: String,
+    val `label`: String,
+)
+
+@Serializable
+data class PersonalModelAccountSubscriptionUsage(
+    val `fiveHour`: AccountQuotaWindow?,
+    val `weekly`: AccountQuotaWindow?,
+    val `monthly`: AccountQuotaWindow? = null,
+    val `modelWindows`: List<PersonalModelAccountSubscriptionUsageModelWindowsItem>? = null,
+)
+
+@Serializable
+data class PersonalModelAccountSubscriptionCredits(
+    val `balance`: Double?,
+    val `unlimited`: Boolean,
+)
+
+@Serializable
 enum class RecoverySubscriptionsSubscriptionsItemType {
     @SerialName("claude-code-oauth-token") CLAUDE_CODE_OAUTH_TOKEN,
     @SerialName("openrouter-codex") OPENROUTER_CODEX,
@@ -607,74 +698,6 @@ enum class RecoverySubscriptionsSubscriptionsItemFramework {
 }
 
 @Serializable
-data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageFiveHour(
-    val `usedPercent`: Double?,
-    val `remainingPercent`: Double?,
-    val `resetAt`: String?,
-    val `windowSeconds`: Double?,
-)
-
-@Serializable
-data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly(
-    val `usedPercent`: Double?,
-    val `remainingPercent`: Double?,
-    val `resetAt`: String?,
-    val `windowSeconds`: Double?,
-)
-
-@Serializable
-data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageMonthly(
-    val `usedPercent`: Double?,
-    val `remainingPercent`: Double?,
-    val `resetAt`: String?,
-    val `windowSeconds`: Double?,
-)
-
-@Serializable
-data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageModelWindowsItem(
-    val `usedPercent`: Double?,
-    val `remainingPercent`: Double?,
-    val `resetAt`: String?,
-    val `windowSeconds`: Double?,
-    val `key`: String,
-    val `label`: String,
-)
-
-@Serializable
-data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsage(
-    val `fiveHour`: RecoverySubscriptionsSubscriptionsItemSubscriptionUsageFiveHour?,
-    val `weekly`: RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly?,
-    val `monthly`: RecoverySubscriptionsSubscriptionsItemSubscriptionUsageMonthly? = null,
-    val `modelWindows`:
-        List<RecoverySubscriptionsSubscriptionsItemSubscriptionUsageModelWindowsItem>? =
-        null,
-)
-
-@Serializable
-data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetFiveHour(
-    val `usedPercent`: Double?,
-    val `remainingPercent`: Double?,
-    val `resetAt`: String?,
-    val `windowSeconds`: Double?,
-)
-
-@Serializable
-data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetWeekly(
-    val `usedPercent`: Double?,
-    val `remainingPercent`: Double?,
-    val `resetAt`: String?,
-    val `windowSeconds`: Double?,
-)
-
-@Serializable
-data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetMonthly(
-    val `usedPercent`: Double?,
-    val `remainingPercent`: Double?,
-    val `resetAt`: String?,
-    val `windowSeconds`: Double?,
-)
-
-@Serializable
 data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetModelWindowsItem(
     val `usedPercent`: Double?,
     val `remainingPercent`: Double?,
@@ -686,20 +709,13 @@ data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetMod
 
 @Serializable
 data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeReset(
-    val `fiveHour`: RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetFiveHour?,
-    val `weekly`: RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetWeekly?,
-    val `monthly`: RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetMonthly? =
-        null,
+    val `fiveHour`: AccountQuotaWindow?,
+    val `weekly`: AccountQuotaWindow?,
+    val `monthly`: AccountQuotaWindow? = null,
     val `modelWindows`:
         List<RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetModelWindowsItem>? =
         null,
     val `observedAt`: String,
-)
-
-@Serializable
-data class RecoverySubscriptionsSubscriptionsItemSubscriptionCredits(
-    val `balance`: Double?,
-    val `unlimited`: Boolean,
 )
 
 @Serializable
@@ -717,13 +733,12 @@ data class RecoverySubscriptionsSubscriptionsItem(
     val `planType`: String? = null,
     val `subscriptionResetPeriod`: String? = null,
     val `subscriptionNextResetAt`: String? = null,
-    val `subscriptionUsage`: RecoverySubscriptionsSubscriptionsItemSubscriptionUsage? = null,
+    val `subscriptionUsage`: PersonalModelAccountSubscriptionUsage? = null,
     val `subscriptionUsageBeforeReset`:
         RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeReset? =
         null,
     val `subscriptionUsageCachedAt`: String? = null,
-    val `subscriptionCredits`:
-        CanonicalOptional<RecoverySubscriptionsSubscriptionsItemSubscriptionCredits?> =
+    val `subscriptionCredits`: CanonicalOptional<PersonalModelAccountSubscriptionCredits?> =
         CanonicalOptional.Absent,
     val `subscriptionResetSupported`: Boolean? = null,
     val `subscriptionResetCredits`: Long? = null,
@@ -735,6 +750,76 @@ data class RecoverySubscriptionsSubscriptionsItem(
 @Serializable
 data class RecoverySubscriptions(
     val `subscriptions`: List<RecoverySubscriptionsSubscriptionsItem>,
+)
+
+@Serializable
+enum class PersonalModelAccountType {
+    @SerialName("claude-code-oauth-token") CLAUDE_CODE_OAUTH_TOKEN,
+    @SerialName("openrouter-codex") OPENROUTER_CODEX,
+    @SerialName("codex-oauth-token") CODEX_OAUTH_TOKEN,
+    @SerialName("antigravity") ANTIGRAVITY,
+    @SerialName("grok") GROK,
+    @SerialName("built-in") BUILT_IN,
+}
+
+@Serializable
+enum class PersonalModelAccountFramework {
+    @SerialName("claude-code") CLAUDE_CODE,
+    @SerialName("codex") CODEX,
+    @SerialName("grok") GROK,
+}
+
+@Serializable
+data class PersonalModelAccountSubscriptionUsageBeforeResetModelWindowsItem(
+    val `usedPercent`: Double?,
+    val `remainingPercent`: Double?,
+    val `resetAt`: String?,
+    val `windowSeconds`: Double?,
+    val `key`: String,
+    val `label`: String,
+)
+
+@Serializable
+data class PersonalModelAccountSubscriptionUsageBeforeReset(
+    val `fiveHour`: AccountQuotaWindow?,
+    val `weekly`: AccountQuotaWindow?,
+    val `monthly`: AccountQuotaWindow? = null,
+    val `modelWindows`: List<PersonalModelAccountSubscriptionUsageBeforeResetModelWindowsItem>? =
+        null,
+    val `observedAt`: String,
+)
+
+@Serializable
+data class PersonalModelAccount(
+    val `id`: String,
+    val `modelProviderId`: String? = null,
+    val `isActive`: Boolean? = null,
+    val `hideAccountIdentity`: Boolean? = null,
+    val `type`: PersonalModelAccountType,
+    val `framework`: PersonalModelAccountFramework,
+    val `createdAt`: String,
+    val `updatedAt`: String,
+    val `accountEmail`: String? = null,
+    val `accountLabel`: String? = null,
+    val `workspaceName`: String? = null,
+    val `planType`: String? = null,
+    val `subscriptionResetPeriod`: String? = null,
+    val `subscriptionNextResetAt`: String? = null,
+    val `subscriptionUsage`: PersonalModelAccountSubscriptionUsage? = null,
+    val `subscriptionUsageBeforeReset`: PersonalModelAccountSubscriptionUsageBeforeReset? = null,
+    val `subscriptionUsageCachedAt`: String? = null,
+    val `subscriptionCredits`: CanonicalOptional<PersonalModelAccountSubscriptionCredits?> =
+        CanonicalOptional.Absent,
+    val `subscriptionResetSupported`: Boolean? = null,
+    val `subscriptionResetCredits`: Long? = null,
+    val `subscriptionResetCreditsNextExpiresAt`: String? = null,
+    val `needsReconnect`: Boolean,
+    val `lastRefreshErrorCode`: String?,
+)
+
+@Serializable
+data class PersonalModelAccounts(
+    val `modelProviders`: List<PersonalModelAccount>,
 )
 
 @Serializable
@@ -1104,6 +1189,8 @@ data class ActivatedModelAccount(
     val `id`: String,
     val `isActive`: Boolean? = null,
 )
+
+@Serializable data object SelectModelAccountRequest
 
 @Serializable
 data class ResetSubscriptionRequest(

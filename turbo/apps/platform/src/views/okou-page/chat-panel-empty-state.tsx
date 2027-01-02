@@ -1,5 +1,6 @@
-import type { ReactElement } from "react";
 import { cn } from "@okouai/ui";
+import type { ProductIllustrationName } from "../../lib/product-illustrations.ts";
+import { ProductIllustration } from "../components/product-illustration.tsx";
 
 /** An illustrated placeholder for a chat header panel with nothing to list. */
 export function ChatPanelEmptyState({
@@ -8,23 +9,14 @@ export function ChatPanelEmptyState({
   description,
   className,
 }: {
-  readonly image: string | ReactElement;
+  readonly image: ProductIllustrationName;
   readonly title: string;
   readonly description: string;
   readonly className?: string;
 }) {
   return (
     <div className={cn("flex flex-col items-center text-center", className)}>
-      {typeof image === "string" ? (
-        <img
-          src={image}
-          alt=""
-          role="presentation"
-          className="h-16 w-24 object-contain"
-        />
-      ) : (
-        image
-      )}
+      <ProductIllustration name={image} className="h-16 w-24 object-contain" />
       <p className="mt-2 text-sm font-medium text-foreground">{title}</p>
       <p className="mt-0.5 text-[13px] leading-5 text-muted-foreground">
         {description}

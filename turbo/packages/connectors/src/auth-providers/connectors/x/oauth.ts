@@ -17,11 +17,14 @@ interface XUserInfo {
   email: string | null;
 }
 
-interface XTokenResult {
+interface XTokenExchangeResult {
   accessToken: string;
   refreshToken: string | null;
   expiresIn?: number;
   scopes: string[];
+}
+
+interface XTokenResult extends XTokenExchangeResult {
   userInfo: XUserInfo;
 }
 
@@ -148,16 +151,17 @@ export async function refreshXToken(
 }
 
 /**
- * Exchange authorization code for access token and user info with PKCE code_verifier.
+ * Exchange authorization code for X OAuth 2.0 tokens with PKCE code_verifier
+ * without calling /2/users/me (used by Ads Starter MCP-only apps).
  */
-export async function exchangeXCode(
+export async function exchangeXCodeTokens(
   authCodeGrant: ConnectorAuthCodeGrantConfig,
   clientId: string,
   clientSecret: string,
   code: string,
   redirectUri: string,
   state: string,
-): Promise<XTokenResult> {
+): Promise<XTokenExchangeResult> {
   const codeVerifier = await deriveCodeVerifier(state);
   const credentials = Buffer.from(`${clientId}:${clientSecret}`).toString(
     "base64",
@@ -198,13 +202,37 @@ export async function exchangeXCode(
     throw new Error("No access token in X response");
   }
 
-  const userInfo = await fetchXUserInfo(data.access_token);
-
   return {
     accessToken: data.access_token,
     refreshToken: data.refresh_token ?? null,
     expiresIn: data.expires_in,
     scopes: effectiveOAuthScopes(data.scope, authCodeGrant.scopes, " "),
+  };
+}
+
+/**
+ * Exchange authorization code for access token and user info with PKCE code_verifier.
+ */
+export async function exchangeXCode(
+  authCodeGrant: ConnectorAuthCodeGrantConfig,
+  clientId: string,
+  clientSecret: string,
+  code: string,
+  redirectUri: string,
+  state: string,
+): Promise<XTokenResult> {
+  const tokens = await exchangeXCodeTokens(
+    authCodeGrant,
+    clientId,
+    clientSecret,
+    code,
+    redirectUri,
+    state,
+  );
+  const userInfo = await fetchXUserInfo(tokens.accessToken);
+
+  return {
+    ...tokens,
     userInfo,
   };
 }
