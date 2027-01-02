@@ -118,9 +118,9 @@ sign-in.
   `This subscription is unavailable in your current region.`
   Offer `Try again` on Android or `Start again` on iOS.
 - **Grok** on Android uses the same selectable device code and browser handoff
-  as ChatGPT. Keep the session while visiting the browser, respect updated
-  polling intervals and stop on denial or expiry. Dismissing sign-in cancels
-  the session. Discard the code on a workspace change.
+  as ChatGPT. Keep the code when returning from the browser. On denial or
+  expiry, clear it and offer `Try again`. Dismissing sign-in cancels the
+  session. Discard the code on a workspace change.
 - **Claude** asks for an authorization code. Android also accepts a final
   redirect URL for Google AI. On Android retain and focus rejected input with
   supporting error text, offer `Restart sign-in` for Claude and show browser
