@@ -54,10 +54,28 @@ export const grokUsageReportSchema = object({
 
 export type GrokUsageReport = zInfer<typeof grokUsageReportSchema>;
 
+const subscriptionTier = string()
+  .trim()
+  .min(1)
+  .regex(/^\P{Cc}+$/u);
+
+// The CLI can discover the tier before it requests any credits. Ignore all
+// other settings, even if they look like billing data.
+export const grokSettingsResponseSchema = object({
+  subscription_tier: subscriptionTier,
+})
+  .transform<zInput<typeof grokUsageReportSchema>>(
+    ({ subscription_tier: plan }) => {
+      return { status: "ok", plan };
+    },
+  )
+  .pipe(grokUsageReportSchema);
+
 // Grok 1.0.122 reads /v1/billing?format=credits. The included usage
 // period can reset before the invoice's billingPeriodEnd.
 export const grokBillingResponseSchema = object({
-  subscription_tier: string().nullish(),
+  // An unavailable label must not discard a valid credit observation.
+  subscription_tier: subscriptionTier.nullable().catch(null),
   config: object({
     creditUsagePercent: number().nullish(),
     currentPeriod: object({

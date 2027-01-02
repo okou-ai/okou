@@ -778,6 +778,13 @@ async function captureGrokCliRequests(proxy, tlsMaterial, version, signal) {
     const { result } = await client.rpc(3, "_x.ai/billing", {
       sessionId: session.result.sessionId,
     });
+    // The CLI enriches the credit response with the tier from settings.
+    assert.equal(
+      result.subscription_tier,
+      CLI_PREREQUISITE_RESPONSES.get(
+        "GET https://cli-chat-proxy.grok.com/v1/settings",
+      ).subscription_tier,
+    );
     assert.deepEqual(
       result.config,
       PARITY_STATIC_RESPONSES.get(

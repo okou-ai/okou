@@ -187,6 +187,35 @@ async def test_codex_usage_requires_both_credentials_for_the_run_account() -> No
     assert not await _run_and_capture(flow, sandbox=sandbox)
 
 
+async def test_grok_settings_only_forward_the_bound_tier() -> None:
+    name = "model-provider:grok"
+    host = "cli-chat-proxy.grok.com"
+    url = f"https://{host}/v1/settings"
+    raw = b'{"subscription_tier":"supergrok","email":"private","config":{"creditUsagePercent":42}}'
+
+    async def observe(*, target=url, content=raw, resolved="GROK_ACCESS_TOKEN", **kwargs):
+        flow = _make_flow(url=target, trusted_host=host, content=content, **kwargs)
+        flow.metadata[metadata_keys.FIREWALL_NAME] = name
+        flow.metadata[metadata_keys.AUTH_RESOLVED_SECRETS] = [resolved]
+        return await _run_and_capture(
+            flow, firewall_name=name, sandbox=_sandbox(provider_type="grok")
+        )
+
+    [(_, _, body)] = await observe()
+    assert body["accountId"] == ACCOUNT_ID
+    assert body["endpoint"] == "grok_usage"
+    assert body["responseBody"] == '{"subscription_tier":"supergrok"}'
+    assert not await observe(target=url + "?team=other")
+    assert not await observe(original_url=url + "?team=other")
+    assert not await observe(method="POST")
+    assert not await observe(run_id="another-run")
+    assert not await observe(resolved="OTHER_TOKEN")
+    assert not await observe(status_code=429, headers={"Retry-After": "900"})
+    for value in (None, "", "  ", {"private": "data"}, ["supergrok"]):
+        assert not await observe(content=json.dumps({"subscription_tier": value}).encode())
+    assert not await observe(content=b'{"allow_access":true}')
+
+
 async def test_grok_forwards_credits_and_honors_backoff_on_both_reads() -> None:
     name = "model-provider:grok"
     host = "cli-chat-proxy.grok.com"

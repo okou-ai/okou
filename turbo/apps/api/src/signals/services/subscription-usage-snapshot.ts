@@ -3,7 +3,10 @@ import {
   modelProviderSubscriptionUsageSchema,
   type ModelProviderResponse,
 } from "@okouai/api-contracts/contracts/model-providers";
-import { grokUsageAt } from "@okouai/api-contracts/contracts/grok-usage";
+import {
+  grokUsageAt,
+  type GrokUsageReport,
+} from "@okouai/api-contracts/contracts/grok-usage";
 import { number, object, string } from "zod";
 
 import type { AccountRow, UsageRow } from "./subscription-usage-storage";
@@ -487,36 +490,51 @@ function credentialObservation(
   };
 }
 
+function grokObservation(
+  shared: UsageRow | null,
+  { planType, period, resetAt, subscriptionUsage }: GrokUsageReport,
+  observedAtMs: number,
+) {
+  const prior = shared?.subscriptionUsageCache;
+  const quotaAt = shared?.subscriptionUsageCachedAt?.getTime();
+  // A tier stored with its billing window has the same observation time.
+  // Retain it when the next billing response omits the tier.
+  const profileAt =
+    prior?.profileObservedAtMs ?? (prior?.planType ? quotaAt : undefined);
+  const updatePlan = planType !== null && observedAtMs > (profileAt ?? 0);
+  const updateQuota =
+    (period !== null || resetAt !== null) && observedAtMs > (quotaAt ?? 0);
+  if (!updatePlan && !updateQuota) {
+    return null;
+  }
+  return {
+    binding: null,
+    shared: {
+      subscriptionUsageCache: {
+        ...prior,
+        profileObservedAtMs: updatePlan ? observedAtMs : profileAt,
+        ...(updatePlan && { planType }),
+        ...(updateQuota && { subscriptionUsage }),
+      },
+      // Replace a calendar period as a unit so a new period cannot inherit
+      // the previous one's exhaustion or reset time.
+      ...(updateQuota && {
+        subscriptionUsageCachedAt: new Date(observedAtMs),
+        subscriptionResetPeriod: period,
+        subscriptionNextResetAt: resetAt,
+      }),
+    },
+  };
+}
+
 export function applySubscriptionObservation(
   account: Pick<AccountRow, "type" | "subscriptionUsageCache">,
   shared: UsageRow | null,
   observed: ObservedSubscription,
   nowMs: number,
 ) {
-  // A Grok report describes one period. Replacing it as a unit prevents a
-  // partial result from inheriting another period's exhaustion or reset.
   if (observed.grokUsage) {
-    const { grokUsage } = observed;
-    const observedAt = new Date(observed.observedAtMs);
-    if (
-      shared?.subscriptionUsageCachedAt &&
-      observedAt <= shared.subscriptionUsageCachedAt
-    ) {
-      return null;
-    }
-    return {
-      binding: null,
-      shared: {
-        subscriptionUsageCache: {
-          ...shared?.subscriptionUsageCache,
-          planType: grokUsage.planType,
-          subscriptionUsage: grokUsage.subscriptionUsage,
-        },
-        subscriptionUsageCachedAt: observedAt,
-        subscriptionResetPeriod: grokUsage.period,
-        subscriptionNextResetAt: grokUsage.resetAt,
-      },
-    };
+    return grokObservation(shared, observed.grokUsage, observed.observedAtMs);
   }
 
   const stored = storedUsage(account.type, shared);
@@ -628,8 +646,7 @@ export function subscriptionResponse(
 
   const usage = stored.snapshot?.subscriptionUsage;
   if (account.type === "grok") {
-    // A single calendar period may only have a plan or reset time. Preserve
-    // its original capture time even when no percentage was reported.
+    // The capture time belongs to the allowance, independent of the plan.
     return {
       ...accountResponse(account),
       ...usageResetFields(stored, nowMs),
