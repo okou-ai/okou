@@ -14,7 +14,6 @@ import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberOkouHaptics
 import ai.okou.android.retainLivePageContent
-import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ComposerOptionsPage
 import ai.okou.android.state.ComposerOptionsPresentation
 import ai.okou.android.state.JournalEditor
@@ -63,7 +62,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.setValue
@@ -107,7 +105,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal data class ComposerDraftPosition(val text: String, val selection: TextRange)
@@ -360,6 +357,7 @@ private class ComposerCardControls(
     val conversationSnackbar: SnackbarHostState?,
     val onOptionsFeedbackInOverlay: (Boolean) -> Unit,
     val attachmentPicker: ChatAttachmentPicker?,
+    val takePhoto: (() -> Unit)?,
     val attachmentPreviews: ComposerAttachmentPreviews?,
     val workspacePreparing: Boolean,
     val editingEnabled: Boolean,
@@ -746,6 +744,7 @@ fun ChatComposerField(
     // Check visibility when starting a send. An accepted send keeps its original owner.
     fun activeEditor() = model.takeIf {
         sendVisit.value &&
+            attachmentPicker?.active != true &&
             isCurrentDestination() &&
             !editorCovered() &&
             attachmentConfirmation == null
@@ -813,8 +812,10 @@ fun ChatComposerField(
         else submitInPlace(skip)
         return true
     }
+    val pickerActive = attachmentPicker?.active == true
     val voiceAvailable =
         editingEnabled &&
+            !pickerActive &&
             hasDraft &&
             !workspacePreparing &&
             dismissOverlaysToken == 0 &&
@@ -844,7 +845,7 @@ fun ChatComposerField(
         problemShown = problem
     }
     val micEnabled = voiceAvailable && (!voiceBusy || voice.input.capture?.holding == true)
-    val sendEnabled = sendAvailable && state.canSend && !voiceBusy
+    val sendEnabled = sendAvailable && state.canSend && !voiceBusy && !pickerActive
     val hasText by remember(input) { derivedStateOf { input.state.text.isNotEmpty() } }
     val draftEmpty =
         !hasText && mentions.isEmpty() && !state.hasFeedback && state.attachments.isEmpty()
@@ -926,6 +927,21 @@ fun ChatComposerField(
         onFollowupInserted = onFollowupInserted,
         focusOnOpen = focusOnOpen,
     )
+    val takePhoto =
+        rememberTakePhoto(
+            attachmentPicker,
+            model,
+            sendVisit,
+            draftKey,
+            target.key,
+            conversationSnackbar,
+        ) {
+            editingEnabled &&
+                !workspacePreparing &&
+                voiceInput?.busy != true &&
+                activeEditor() != null &&
+                sendContext.matchesDraft(model.uiState.value)
+        }
     ComposerPendingEntryEffect(
         pendingEntry = pendingEntry,
         targetKey = target.key,
@@ -940,7 +956,7 @@ fun ChatComposerField(
         voiceBusy = voiceBusy,
         voice = voice,
         attachmentPicker = attachmentPicker,
-        conversationSnackbar = conversationSnackbar,
+        takePhoto = takePhoto,
         latestActiveFocus = latestActiveFocusState,
         onPendingEntryHandled = onPendingEntryHandled,
     )
@@ -1012,6 +1028,7 @@ fun ChatComposerField(
             conversationSnackbar = conversationSnackbar,
             onOptionsFeedbackInOverlay = onOptionsFeedbackInOverlay,
             attachmentPicker = attachmentPicker,
+            takePhoto = takePhoto,
             attachmentPreviews = resolvedAttachmentPreviews,
             workspacePreparing = workspacePreparing,
             editingEnabled = editingEnabled,
@@ -1710,8 +1727,6 @@ private fun ComposerCardLeadingActions(
     wiring: ComposerEditorWiring,
     controls: ComposerCardControls,
 ) {
-    val feedbackScope = rememberCoroutineScope()
-    val cameraUnavailable = stringResource(R.string.chat_attachment_camera_unavailable)
     Row(verticalAlignment = Alignment.CenterVertically) {
         ChatConnectorOptionsButton(
             model,
@@ -1734,6 +1749,7 @@ private fun ComposerCardLeadingActions(
             onOpen = { controls.openOptions(ComposerOptionsPage.Options) },
             onRestoreEditor = controls.onRestoreEditorAfterOptions,
             attachmentPickerActive = controls.attachmentPicker?.active == true,
+            preparingCamera = controls.attachmentPicker?.camera?.preparing == true,
             clearDraft =
                 if (!controls.draftEmpty && controls.editingEnabled) controls.clearDraft else null,
             showModelRow = showModelRow,
@@ -1751,21 +1767,9 @@ private fun ComposerCardLeadingActions(
                     }
                 },
             takePhoto =
-                controls.attachmentPicker
-                    ?.takeIf { it.canTakePhoto }
-                    ?.let { picker ->
-                        {
-                            if (controls.editingEnabled) {
-                                picker.takePhoto(state.draftKey, target.key) {
-                                    controls.conversationSnackbar?.let { snackbar ->
-                                        feedbackScope.launch {
-                                            snackbar.showFeedbackFailure(cameraUnavailable)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    },
+                controls.takePhoto?.takeIf {
+                    controls.editingEnabled && controls.attachmentPicker?.camera?.available == true
+                },
         )
         if (showAttachmentCount && attachmentsOpen != null) {
             ChatDraftAttachmentCount(state.attachments) { attachmentsOpen.value = true }

@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.composer.R
@@ -241,6 +242,36 @@ internal fun ComposerFocusEffects(
 }
 
 @Composable
+internal fun rememberTakePhoto(
+    picker: ChatAttachmentPicker?,
+    model: ChatComposerModel,
+    visit: State<Boolean>,
+    draftKey: String,
+    targetKey: String,
+    snackbar: SnackbarHostState?,
+    currentEditor: () -> Boolean,
+): (() -> Unit)? {
+    val camera = picker?.camera ?: return null
+    val scope = rememberCoroutineScope()
+    val unavailable = stringResource(R.string.chat_attachment_camera_unavailable)
+    val current by rememberUpdatedState(currentEditor)
+    LifecycleResumeEffect(camera, visit) {
+        onPauseOrDispose { camera.cancel(visit) }
+    }
+    LiveDestinationBackHandler(camera.preparingFor(visit)) { camera.cancel(visit) }
+    fun fail() {
+        if (snackbar != null) scope.launch { snackbar.showFeedbackFailure(unavailable) }
+    }
+    return {
+        if (visit.value && !picker.active) {
+            if (camera.available) {
+                camera.takePhoto(scope, visit, model, draftKey, targetKey, { current() }, ::fail)
+            } else fail()
+        }
+    }
+}
+
+@Composable
 internal fun ComposerPendingEntryEffect(
     pendingEntry: PendingComposerEntry?,
     targetKey: String,
@@ -255,13 +286,11 @@ internal fun ComposerPendingEntryEffect(
     voiceBusy: Boolean,
     voice: VoiceControls?,
     attachmentPicker: ChatAttachmentPicker?,
-    conversationSnackbar: SnackbarHostState?,
+    takePhoto: (() -> Unit)?,
     latestActiveFocus: State<FocusRequester>,
     onPendingEntryHandled: (String) -> Unit,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
-    val feedbackScope = rememberCoroutineScope()
-    val cameraUnavailable = stringResource(R.string.chat_attachment_camera_unavailable)
     val latestPendingEntryHandled by rememberUpdatedState(onPendingEntryHandled)
     LaunchedWhenInteractive(
         pendingEntry?.id,
@@ -311,24 +340,10 @@ internal fun ComposerPendingEntryEffect(
                 }
             }
             PendingComposerEntryKind.TakePhoto -> {
-                val picker = attachmentPicker
-                when {
-                    editingEnabled && picker != null && picker.canTakePhoto ->
-                        picker.takePhoto(draftKey, targetKey) {
-                            conversationSnackbar?.let { snackbar ->
-                                feedbackScope.launch {
-                                    snackbar.showFeedbackFailure(cameraUnavailable)
-                                }
-                            }
-                        }
-                    editingEnabled && picker != null ->
-                        conversationSnackbar?.let { snackbar ->
-                            feedbackScope.launch { snackbar.showFeedbackFailure(cameraUnavailable) }
-                        }
-                    editingEnabled -> {
-                        latestActiveFocus.value.requestFocus()
-                        keyboard?.show()
-                    }
+                if (editingEnabled && takePhoto != null) takePhoto()
+                else if (editingEnabled) {
+                    latestActiveFocus.value.requestFocus()
+                    keyboard?.show()
                 }
             }
             PendingComposerEntryKind.PickPhotos -> {
