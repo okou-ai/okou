@@ -12,9 +12,14 @@ import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.DocumentsProvider
+import android.system.Os
+import android.system.OsConstants
+import android.system.StructStat
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import java.io.File
+import java.io.FileDescriptor
 import java.io.FileNotFoundException
+import java.io.FileOutputStream
 import java.nio.file.Files
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -31,7 +36,9 @@ import org.junit.Assert.*
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowContentResolver
+import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 @Implements(ContentResolver::class)
 class CountingDocumentResolver : ShadowContentResolver() {
@@ -48,6 +55,36 @@ class CountingDocumentResolver : ShadowContentResolver() {
     override fun releasePersistableUriPermission(uri: Uri, modeFlags: Int) {
         super.releasePersistableUriPermission(uri, modeFlags)
         afterRelease?.invoke(uri, modeFlags)
+    }
+}
+
+@Implements(Os::class)
+class ControlledFstatOs {
+    companion object {
+        var nextStat: (() -> StructStat)? = null
+
+        @JvmStatic
+        @Implementation
+        fun fstat(fd: FileDescriptor): StructStat =
+            nextStat?.invoke()
+                ?: Shadow.directlyOn(
+                    Os::class.java,
+                    "fstat",
+                    ClassParameter.from(FileDescriptor::class.java, fd),
+                )
+
+        @JvmStatic
+        @Implementation
+        fun ftruncate(fd: FileDescriptor, length: Long) {
+            FileOutputStream(fd).channel.truncate(length)
+        }
+
+        @JvmStatic
+        @Implementation
+        fun lseek(fd: FileDescriptor, offset: Long, whence: Int): Long {
+            require(whence == OsConstants.SEEK_SET)
+            return FileOutputStream(fd).channel.position(offset).position()
+        }
     }
 }
 
@@ -69,6 +106,7 @@ internal abstract class PhoneFileFixture {
     protected var appendMimeExtension: String? = null
     protected var rejectRename = false
     protected var rejectRwOpen = false
+    protected var allowDetachFd = false
     protected var onRootQuery: (() -> Unit)? = null
     protected var onDocumentQuery: ((String) -> Unit)? = null
     protected var afterLocalListing: (MatrixCursor.(File) -> Unit)? = null
@@ -377,7 +415,14 @@ internal abstract class PhoneFileFixture {
                                 "rw" -> ParcelFileDescriptor.MODE_READ_WRITE
                                 else -> throw IllegalArgumentException("Unsupported mode $mode")
                             }
-                        return ParcelFileDescriptor.open(backed, pfdMode)
+                        val pfd = ParcelFileDescriptor.open(backed, pfdMode)
+                        if (!allowDetachFd || mode != "r") return pfd
+                        return object : ParcelFileDescriptor(pfd) {
+                            override fun detachFd(): Int {
+                                close()
+                                return 0
+                            }
+                        }
                     }
                     assertEquals("r", mode)
                     val file =

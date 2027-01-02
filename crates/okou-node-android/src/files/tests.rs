@@ -19,7 +19,7 @@ struct Documents {
     content: Mutex<Option<Vec<u8>>>,
     status: StatusCode,
     length: Option<u64>,
-    version: Option<Value>,
+    version: Option<String>,
     commit_error: Option<(u16, Conflict)>,
     selected: Mutex<Option<(u64, u64)>>,
 }
@@ -79,7 +79,7 @@ impl Operation for Documents {
             }
         }
         let body = match req["op"].as_str() {
-            Some("read") => self.version.clone(),
+            Some("read") => None,
             Some("entries" | "nextEntries") if !self.batches.lock().unwrap().is_empty() => {
                 self.batches.lock().unwrap().pop_front()
             }
@@ -161,6 +161,9 @@ impl Operation for Documents {
         let created = req["op"] == "mkdir" && path != "/f1/existing";
         let changed = self.status == StatusCode::OK
             && (created || matches!(req["op"].as_str(), Some("rename" | "remove")));
+        let version = (req["op"] == "read")
+            .then(|| self.version.clone())
+            .flatten();
         if !matches!(
             req["op"].as_str(),
             Some("checkSearch" | "directory" | "commit")
@@ -171,10 +174,10 @@ impl Operation for Documents {
             reason: (self.status == StatusCode::CONFLICT).then_some(json!(Conflict::AlreadyExists)),
             status: self.status.as_u16(),
             body,
+            version,
             length: self.length,
             created,
             changed,
-            ..Default::default()
         })
     }
     fn select_range(&self, range: ByteRange) -> io::Result<i32> {
@@ -498,10 +501,9 @@ async fn known_length_reads_advertise_ranges_and_stream_the_selected_bytes() {
 
 #[tokio::test]
 async fn local_read_versions_reach_the_commit_and_preserve_conflict_reasons() {
+    let version = "android-saf-v1";
     let docs = Arc::new(Documents {
-        version: Some(
-            json!({"dev":1,"ino":2,"size":3,"mtime":4,"mtime_ns":5,"ctime":6,"ctime_ns":7}),
-        ),
+        version: Some(version.into()),
         length: Some(3),
         content: Mutex::new(Some(b"abc".to_vec())),
         ..Default::default()
@@ -512,7 +514,7 @@ async fn local_read_versions_reach_the_commit_and_preserve_conflict_reasons() {
         u64::MAX,
     )
     .await;
-    let token = read
+    let header_version = read
         .lines()
         .find_map(|line| {
             let (name, value) = line.split_once(": ")?;
@@ -520,9 +522,38 @@ async fn local_read_versions_reach_the_commit_and_preserve_conflict_reasons() {
                 .then_some(value)
         })
         .unwrap();
-    assert!(!token.is_empty());
+    assert_eq!(header_version, version);
+
+    let matched = Arc::new(Documents {
+        version: Some(version.into()),
+        length: Some(3),
+        content: Mutex::new(Some(b"abc".to_vec())),
+        ..Default::default()
+    });
+    let conditional_ok = exchange(
+        &matched,
+        &format!("GET /v1/fs/read?path=/f1/a&expectedVersion={version} HTTP/1.1\r\n\r\n"),
+        u64::MAX,
+    )
+    .await;
+    assert!(
+        conditional_ok.starts_with("HTTP/1.1 200 ") && conditional_ok.ends_with("\r\n\r\nabc"),
+        "{conditional_ok}"
+    );
+
+    let stale_read = exchange(
+        &matched,
+        "GET /v1/fs/read?path=/f1/a&expectedVersion=stale HTTP/1.1\r\n\r\n",
+        u64::MAX,
+    )
+    .await;
+    assert!(
+        stale_read.starts_with("HTTP/1.1 412 ") && stale_read.contains("version_mismatch"),
+        "{stale_read}"
+    );
+
     let request = format!(
-        "PUT /v1/fs/write?path=/f1/a&expectedVersion={token} HTTP/1.1\r\nContent-Length: 0\r\n\r\n"
+        "PUT /v1/fs/write?path=/f1/a&expectedVersion={version} HTTP/1.1\r\nContent-Length: 0\r\n\r\n"
     );
     let saved = exchange(&docs, &request, u64::MAX).await;
     assert!(saved.starts_with("HTTP/1.1 204 "), "{saved}");
@@ -533,12 +564,12 @@ async fn local_read_versions_reach_the_commit_and_preserve_conflict_reasons() {
     );
     for (query, header, status, reason, expected, wire) in [
         (
-            format!("&expectedVersion={token}"),
+            format!("&expectedVersion={version}"),
             "",
             412,
             Conflict::VersionMismatch,
             412,
-            json!({"op":"write","path":"/f1/a","overwrite":true,"expectedVersion":token}),
+            json!({"op":"write","path":"/f1/a","overwrite":true,"expectedVersion":version}),
         ),
         (
             String::new(),

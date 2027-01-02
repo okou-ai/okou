@@ -1,9 +1,12 @@
 //! Exercise the real daemon client, HTTP upgrade and both delta codecs with
 //! short, sequential reads on the provider side.
 use super::*;
-use okou_node::node::files::transfer::{
-    Direction::{self, Download, Upload},
-    Stats, TransferError, via_daemon,
+use okou_node::node::files::{
+    local::FileVersion,
+    transfer::{
+        Direction::{self, Download, Upload},
+        Stats, TransferError, via_daemon,
+    },
 };
 use std::{
     fs,

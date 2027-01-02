@@ -478,11 +478,13 @@ The host checks names across the full provider cursor in batches. A partial
 cursor cannot establish uniqueness and yields an incomplete result. Reads
 support a single byte range when the opened descriptor reports a length.
 Otherwise a full read streams to EOF and a range request returns `416`. Local
-regular files expose an opaque `X-Okou-File-Version` based on `Os.fstat` on
-the open descriptor. With `fileVersion`, use `expectedVersion` for later
-ranges and saves. Provider streams without a local version omit the header
-and reject version-bound reads. File metadata reports read-only access when
-either the selection or the document's write flag disallows editing.
+regular files expose an opaque `X-Okou-File-Version` based on `Os.fstat`
+device, inode, size, and modification time on the open descriptor (omitting
+`st_ctim`, which `MediaProvider` updates asynchronously on reads after a write).
+With `fileVersion`, use `expectedVersion` for later ranges and saves. Provider
+streams without a local version omit the header and reject version-bound reads.
+File metadata reports read-only access when either the selection or the
+document's write flag disallows editing.
 
 Read and write access is enabled whenever the persisted SAF grant includes
 write permission and the selected root advertises `FLAG_DIR_SUPPORTS_CREATE`.

@@ -108,7 +108,7 @@ impl PublicationGuard {
     }
 }
 
-/// Android supplies the same fields from Os.fstat on its open read descriptor.
+/// Native file version snapshot used for optimistic concurrency and cache checks.
 #[derive(Clone, Copy, serde::Deserialize, PartialEq, Eq)]
 pub struct FileVersion {
     dev: i64,

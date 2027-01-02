@@ -2,6 +2,9 @@ package ai.okou.android.remotedevices
 
 import android.os.CancellationSignal
 import android.provider.DocumentsContract
+import android.system.OsConstants
+import android.system.StructStat
+import android.system.StructTimespec
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonArray
@@ -402,5 +405,75 @@ internal class PhoneTransferTargetTest : PhoneFileFixture() {
                     )
                     .status,
             )
+        }
+
+    @Test
+    @Config(shadows = [ControlledFstatOs::class])
+    fun transferBasisVersionSurvivesCtimeChangeAndRejectsMtimeChange() =
+        withWritableFolder { root, session, mount ->
+            allowDetachFd = true
+            val note = root.resolve("note.bin").apply { writeText("keep-bytes") }
+            var mtimeSec = 1725000000L
+            var ctimeSec = 1725000000L
+            ControlledFstatOs.nextStat = {
+                StructStat(
+                    1L,
+                    2L,
+                    OsConstants.S_IFREG or 0b110100100,
+                    1L,
+                    0,
+                    0,
+                    0L,
+                    10L,
+                    StructTimespec(0L, 0L),
+                    StructTimespec(mtimeSec, 777L),
+                    StructTimespec(ctimeSec++, 888L),
+                    4096L,
+                    8L,
+                )
+            }
+            val entries = """[{"file":["",[10,1725000000,0,420]]}]"""
+            try {
+                // Repeat upload: openBasis triggers an "r" open, then MediaProvider bumps st_ctim
+                // before verifyUnchanged (touches) runs at commit.
+                val repeat = session.transfer()
+                assertEquals(200, repeat.open("transferUpload", "/$mount/note.bin").status)
+                assertEquals(200, repeat.prepareTransfer(entries).status)
+                val repeatFd = repeat.openBasis(0)
+                assertTrue("openBasis failed with $repeatFd", repeatFd >= 0)
+                val unchanged = repeat.commitTransfer("[]", touches = "[0]")
+                assertEquals(200, unchanged.status)
+                assertFalse("changed" in unchanged)
+                assertEquals("keep-bytes", note.readText())
+                repeat.cancel()
+
+                // Delta overwrite: openBasis records basisVersion, st_ctim bumps, publish opens
+                // "rw" and overwrites cleanly.
+                val delta = session.transfer()
+                assertEquals(200, delta.open("transferUpload", "/$mount/note.bin").status)
+                assertEquals(200, delta.prepareTransfer(entries).status)
+                val deltaFd = delta.openBasis(0)
+                assertTrue("openBasis failed with $deltaFd", deltaFd >= 0)
+                assertEquals(200, delta.write("new".encodeToByteArray()))
+                val overwritten = delta.commitTransfer("""[[0,3,"existing"]]""")
+                assertEquals(200, overwritten.status)
+                assertEquals("new", note.readText())
+                delta.cancel()
+
+                // Real mtime change between openBasis and commit still fails with 412.
+                note.writeText("keep-bytes")
+                val raced = session.transfer()
+                assertEquals(200, raced.open("transferUpload", "/$mount/note.bin").status)
+                assertEquals(200, raced.prepareTransfer(entries).status)
+                val racedFd = raced.openBasis(0)
+                assertTrue("openBasis failed with $racedFd", racedFd >= 0)
+                mtimeSec = 1725000099L
+                val conflict = raced.commitTransfer("[]", touches = "[0]")
+                assertEquals(412, conflict.status)
+                assertEquals("version_mismatch", conflict.getValue("reason").jsonPrimitive.content)
+                raced.cancel()
+            } finally {
+                ControlledFstatOs.nextStat = null
+            }
         }
 }

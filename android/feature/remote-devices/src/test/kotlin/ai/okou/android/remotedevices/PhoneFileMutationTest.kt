@@ -4,6 +4,9 @@ import android.database.MatrixCursor
 import android.os.Bundle
 import android.provider.DocumentsContract
 import android.system.Os
+import android.system.OsConstants
+import android.system.StructStat
+import android.system.StructTimespec
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import java.io.File
 import java.nio.file.Files
@@ -412,9 +415,9 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
             assertEquals(5L, read.getValue("length").jsonPrimitive.long)
             // Robolectric's fstat supplies no file type. Use its path stat for the regular-file
             // case.
-            val version = checkNotNull(fileVersion(Os.stat(root.resolve("note.txt").path)))
-            assertEquals(5L, version.getValue("size").jsonPrimitive.long)
-            assertNull(fileVersion(Os.stat(root.path)))
+            val version = checkNotNull(fileVersionToken(Os.stat(root.resolve("note.txt").path)))
+            assertEquals(64, version.length)
+            assertNull(fileVersionToken(Os.stat(root.path)))
             reading.cancel()
 
             val stale = session.transfer()
@@ -426,6 +429,80 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
             assertEquals(412, opened.status)
             stale.cancel()
             assertEquals("first", root.resolve("note.txt").readText())
+        }
+
+    @Test
+    @Config(shadows = [ControlledFstatOs::class])
+    fun readAndConditionalWriteStayConsistentAcrossCtimeOnlyChanges() =
+        withWritableFolder { root, session, mount ->
+            val note = root.resolve("note.txt").apply { writeText("hello-longer") }
+            var size = 12L
+            var mtimeSec = 1725000000L
+            var ctimeSec = 1725000000L
+            ControlledFstatOs.nextStat = {
+                StructStat(
+                    1L,
+                    2L,
+                    OsConstants.S_IFREG or 0b110100100,
+                    1L,
+                    0,
+                    0,
+                    0L,
+                    size,
+                    StructTimespec(0L, 0L),
+                    StructTimespec(mtimeSec, 123L),
+                    StructTimespec(ctimeSec++, 456L),
+                    4096L,
+                    8L,
+                )
+            }
+            try {
+                val read1 = session.transfer()
+                val opened1 = read1.open("read", "/$mount/note.txt")
+                assertEquals(200, opened1.status)
+                assertEquals(12L, opened1.getValue("length").jsonPrimitive.long)
+                assertFalse("body" in opened1)
+                val token1 = opened1.getValue("version").jsonPrimitive.content
+                read1.cancel()
+
+                // A second read after MediaProvider bumps st_ctim keeps the exact same token.
+                val read2 = session.transfer()
+                val opened2 = read2.open("read", "/$mount/note.txt")
+                assertEquals(200, opened2.status)
+                assertEquals(token1, opened2.getValue("version").jsonPrimitive.content)
+                read2.cancel()
+
+                // Conditional PUT checks version on "r" and again on "rw" while st_ctim advances.
+                val update = session.transfer()
+                val openedWrite =
+                    update.open("write", "/$mount/note.txt") {
+                        put("overwrite", true)
+                        put("expectedVersion", token1)
+                    }
+                assertEquals(200, openedWrite.status)
+                assertEquals(200, update.write("new".encodeToByteArray()))
+                val committed = update.open("commit")
+                assertEquals(200, committed.status)
+                assertEquals(token1, committed.getValue("version").jsonPrimitive.content)
+                assertEquals("new", note.readText())
+                update.cancel()
+
+                // Real content/mtime changes still invalidate the previous token with 412.
+                size = 3L
+                mtimeSec = 1725000010L
+                val stale = session.transfer()
+                val conflict =
+                    stale.open("write", "/$mount/note.txt") {
+                        put("overwrite", true)
+                        put("expectedVersion", token1)
+                    }
+                assertEquals(412, conflict.status)
+                assertEquals("version_mismatch", conflict.getValue("reason").jsonPrimitive.content)
+                assertEquals("new", note.readText())
+                stale.cancel()
+            } finally {
+                ControlledFstatOs.nextStat = null
+            }
         }
 
     @Test

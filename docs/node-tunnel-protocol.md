@@ -1055,11 +1055,14 @@ ownership.
   - On save, the host checks the destination immediately before atomic
     replacement and serializes this step with competing PUT replacements.
     Read the current file before editing again after a mismatch.
-  - The version is derived from device, inode, size, modification and
-    change times on the open file. This provides optimistic concurrency
-    control. Coarse timestamps can hide a same-size edit. An external
-    writer can change the file during a read or between the final check
-    and rename. The token provides no content checksum or snapshot.
+  - On native hosts, the version is derived from device, inode, size,
+    modification and change times on the open file. On Android SAF, it is
+    derived from device, inode, size and modification time (omitting `st_ctim`,
+    which `MediaProvider` updates asynchronously on reads after a write). This
+    provides optimistic concurrency control. Coarse timestamps can hide a
+    same-size edit. An external writer can change the file during a read or
+    between the final check and rename. The token provides no content checksum
+    or snapshot.
 - `PUT /v1/fs/write?path=&overwrite=false` requires `writeNoOverwrite`
   **before opening the upload**. It commits only if the destination is still
   absent. An occupied name returns `409`, even if it appeared mid-transfer.
