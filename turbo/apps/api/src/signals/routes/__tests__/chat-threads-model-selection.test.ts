@@ -4,21 +4,30 @@ import {
   chatThreadModelSelectionContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import {
+  isV2ModelAvailable,
+  modelsV2Contract,
+} from "@okouai/api-contracts/contracts/models";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
+import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { chatThreadRoutes } from "../chat-threads";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
+import { modelsV2Routes } from "../models";
+import { userModelPreferenceRoutes } from "../user-model-preference";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { credentials } from "./helpers/codex-reset-credit-expiry";
 import { createRouteMocks } from "./helpers/route-test";
+import { createRunExecutionCredentials } from "./helpers/run-execution-credentials";
 
 const context = testContext();
 const bdd = createBddApi(context);
+const runCredentials = createRunExecutionCredentials(context);
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 
 const app = setupApp({
@@ -84,6 +93,61 @@ async function readFeed(user: ApiTestUser, orgIdOverride?: string) {
 }
 
 describe("POST /api/chat-threads/:id/model-selection", () => {
+  it("separates a Run's chat selection from the personal CLI's new-chat default", async () => {
+    const member = bdd.user();
+    await connectCodex(member);
+    const run = await runCredentials.forActor(member);
+    const cli = await createRunsApi(context).createCliToken(member);
+    context.mocks.clerk.authenticateRequest.mockResolvedValue({
+      isAuthenticated: false,
+    });
+    const runHeaders = { authorization: `Bearer ${run.token}` };
+    const cliHeaders = { authorization: `Bearer ${cli.token}` };
+    const defaults = setupApp({
+      context,
+      routes: [...modelsV2Routes, ...userModelPreferenceRoutes],
+    });
+    const models = defaults(modelsV2Contract);
+    const preferences = defaults(userModelPreferenceContract);
+    const params = { id: run.threadId };
+    const chatModel = "gpt-6-luna";
+
+    async function catalog() {
+      return (await accept(models.list({ headers: runHeaders }), [200])).body;
+    }
+
+    async function readChatModel() {
+      const response = await accept(
+        metadataApi.get({ headers: runHeaders, params }),
+        [200],
+      );
+      return response.body.selectedModel;
+    }
+
+    const body = { selectedModel: "gpt-6-sol", serviceTier: null };
+    const initial = await catalog();
+    expect(initial.preference.selectedModel).toBe("auto");
+    expect(initial.models.filter(isV2ModelAvailable)).toContainEqual(
+      expect.objectContaining({ id: body.selectedModel }),
+    );
+    await accept(
+      modelSelectionApi.update({
+        headers: runHeaders,
+        params,
+        body: { model: chatModel },
+      }),
+      [204],
+    );
+
+    await accept(preferences.update({ headers: runHeaders, body }), [403]);
+    expect((await catalog()).preference).toStrictEqual(initial.preference);
+    await expect(readChatModel()).resolves.toBe(chatModel);
+
+    await accept(preferences.update({ headers: cliHeaders, body }), [200]);
+    expect((await catalog()).preference).toMatchObject(body);
+    await expect(readChatModel()).resolves.toBe(chatModel);
+  });
+
   it("rolls back both preference events on a partial collision and accepts a matching replay", async () => {
     const member = bdd.user();
     await connectClaude(member);
