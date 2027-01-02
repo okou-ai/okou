@@ -85,15 +85,8 @@ function nativeModelEnvironment({
     throw new Error("A Grok run requires its member account and native CLI");
   }
   return {
-    // A default alone lets Grok silently pick a different available model.
-    GROK_CONFIG: JSON.stringify({
-      models: { default: upstreamModel, allowed_models: [upstreamModel] },
-    }),
-    // Isolate cached models and settings from previous Runs in this Home.
-    GROK_HOME: `/tmp/okou-grok-${run.id}`,
-    GROK_AUTH_PATH: "/etc/grok/okou-auth.json",
-    GROK_OIDC_ISSUER: "https://auth.x.ai",
-    GROK_OIDC_CLIENT_ID: `okou-${SANDBOX_CLI_VERSIONS.grok}`,
+    OKOU_GROK_MODEL: upstreamModel,
+    OKOU_GROK_VERSION: SANDBOX_CLI_VERSIONS.grok,
   };
 }
 

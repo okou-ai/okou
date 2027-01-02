@@ -5,7 +5,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     const TEMPLATE: &str = "../runner/scripts/build-template.sh";
     println!("cargo::rerun-if-changed={TEMPLATE}");
     let template = fs::read_to_string(TEMPLATE)?;
-    for key in ["CLAUDE_CODE_VERSION", "CODEX_CLI_VERSION", "AGY_VERSION"] {
+    for key in [
+        "CLAUDE_CODE_VERSION",
+        "CODEX_CLI_VERSION",
+        "AGY_VERSION",
+        "GROK_VERSION",
+    ] {
         let prefix = format!("{key}=\"");
         let version = template
             .lines()

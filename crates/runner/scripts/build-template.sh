@@ -579,23 +579,6 @@ required_maximum_version = "$GROK_VERSION"
 [auth]
 disable_api_key_auth = true
 EOF
-    # Even "grok models" checks for a local session. Key the placeholder by
-    # the image pin so a mismatched Run cannot find a login. Only the host
-    # uses a real OAuth client or exchanges credentials.
-    cat > /etc/grok/okou-auth.json <<EOF
-{
-  "https://auth.x.ai::okou-$GROK_VERSION": {
-    "key": "OkouModelProviderGrokAccessToken",
-    "auth_mode": "oidc",
-    "user_id": "",
-    "create_time": "1970-01-01T00:00:00Z",
-    "oidc_issuer": "https://auth.x.ai",
-    "oidc_client_id": "okou-$GROK_VERSION",
-    "expires_at": "2099-01-01T00:00:00Z"
-  }
-}
-EOF
-    chmod 0444 /etc/grok/okou-auth.json
   '
 
   # Upstream supports the guest's system roots for CDP, WSS and providers.

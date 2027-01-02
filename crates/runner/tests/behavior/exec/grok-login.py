@@ -11,7 +11,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HOST = "cli-chat-proxy.grok.com"
-LOGIN = Path("/etc/grok/okou-auth.json")
 MARKER = "Bearer OkouModelProviderGrokAccessToken"
 
 
@@ -143,6 +142,50 @@ class SubscriptionProxy(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
+def guest_environment(root, run_id, model, version):
+    # Record the real Guest Agent's child environment through its existing mock
+    # executable slot. No primary Grok driver or provider connection is involved.
+    runtime = root / "runs" / run_id
+    payload = runtime / "run-payload" / "payload.json"
+    inputs = runtime / "user-env" / "env.json"
+    for path in (payload, inputs):
+        path.parent.mkdir(parents=True)
+    payload.write_text(json.dumps({"prompt": "record environment"}))
+    inputs.write_text(json.dumps({"OKOU_GROK_MODEL": model, "OKOU_GROK_VERSION": version}))
+    recorder = runtime / "record-env"
+    recorder.write_text(
+        """#!/usr/bin/python3
+import json, os, sys
+from pathlib import Path
+
+sys.stdin.readline()
+env = {k: v for k, v in os.environ.items() if k.startswith("GROK_")}
+Path(__file__).with_name("environment.json").write_text(json.dumps(env))
+print('{"type":"result","subtype":"success","is_error":false,"result":"ok"}')
+"""
+    )
+    recorder.chmod(0o700)
+    subprocess.run(
+        ["guest-agent"],
+        env={
+            "HOME": str(root),
+            "PATH": os.environ["PATH"],
+            "CLI_AGENT_TYPE": "claude-code",
+            "USE_MOCK_CLAUDE": "true",
+            "OKOU_MOCK_CLAUDE_PATH": str(recorder),
+            "OKOU_RUN_ID": run_id,
+            "OKOU_GUEST_RUNTIME_DIR": str(runtime),
+            "OKOU_USER_ENV_FILE": str(inputs),
+            "OKOU_RUN_PAYLOAD_FILE": str(payload),
+            "OKOU_API_BACKEND_URL": "http://127.0.0.1:1",
+            "GROK_DISABLE_AUTOUPDATER": os.environ["GROK_DISABLE_AUTOUPDATER"],
+        },
+        check=True,
+        timeout=10,
+    )
+    return json.loads((runtime / "environment.json").read_text())
+
+
 def exercise(root, server, account, model):
     server.account = account
     server.model = model
@@ -156,13 +199,12 @@ def exercise(root, server, account, model):
         "SSL_CERT_FILE": str(root / "cert.pem"),
         "HTTPS_PROXY": proxy,
         "HTTP_PROXY": proxy,
-        "GROK_DISABLE_AUTOUPDATER": os.environ["GROK_DISABLE_AUTOUPDATER"],
-        "GROK_HOME": str(root / account),
-        "GROK_AUTH_PATH": str(LOGIN),
-        "GROK_OIDC_CLIENT_ID": f"okou-{version}",
-        "GROK_OIDC_ISSUER": "https://auth.x.ai",
-        "GROK_CONFIG": json.dumps({"models": {"default": model, "allowed_models": [model]}}),
+        **guest_environment(root, account, model, version),
     }
+    login = root / "runs" / account / "grok" / "auth.json"
+    assert Path(env["GROK_HOME"]) == login.parent
+    assert login.stat().st_mode & 0o777 == 0o600
+    assert not (root / ".grok" / "auth.json").exists()
 
     def grok(*args):
         return subprocess.check_output(["grok", *args], cwd=root, env=env, text=True, timeout=15)
@@ -182,7 +224,9 @@ def exercise(root, server, account, model):
     assert ("/v1/user", MARKER) in server.requests
     assert all(value == MARKER for _, value in server.requests)
     assert server.models and set(server.models) == {model}
-    assert not (root / account / "auth.json").exists()
+    session = json.loads(login.read_text())[f"https://auth.x.ai::okou-{version}"]
+    assert session["key"] == MARKER.removeprefix("Bearer ")
+    assert not session.get("refresh_token")
 
     # A missing selection must not be silently replaced by the first listed model.
     unavailable = json.dumps({"models": {"default": "missing", "allowed_models": ["missing"]}})
@@ -231,8 +275,7 @@ with (
     server.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     server.tls.load_cert_chain(root / "cert.pem", root / "key.pem")
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    original = LOGIN.read_bytes()
+    assert not Path("/etc/grok/okou-auth.json").exists()
     exercise(root, server, "first", "grok-4.7")
     exercise(root, server, "second", "grok-4.6")
-    assert LOGIN.read_bytes() == original
     server.shutdown()

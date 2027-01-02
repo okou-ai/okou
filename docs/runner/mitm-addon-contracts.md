@@ -965,12 +965,14 @@ The image pins the stable Linux binary and locks its version through
 `/etc/grok/requirements.toml`. To upgrade it, compare the installer artifacts for
 both architectures with the versioned downloads, update the digests and
 `GROK_VERSION` in `build-template.sh` together with `SANDBOX_CLI_VERSIONS.grok`,
-then run the image's direct CLI test. The version in the local OIDC client ID
-selects a read-only placeholder in `/etc/grok/okou-auth.json`. A mismatched
-version has no matching login. The guest never exchanges an OAuth grant.
+then run the image's direct CLI test. Guest Agent checks the API's requested
+version against its build pin before creating a login.
 
-A Grok Run has its own `GROK_HOME` for cached models and account settings. The
-API supplies the selected model as both default and allowlist. The CLI may use
+Guest Agent gives each Grok Run a private `GROK_HOME` under its runtime directory.
+It atomically writes a placeholder to `auth.json` before launch. The CLI writes
+profile data there, so keep the login, settings and model cache together for
+one Run. Never bake a login into the image or exchange an OAuth grant in the
+Guest. Set the selected model as both default and allowlist. The CLI may use
 its own model for background session titles. The model firewall injects the
 admitted account's bearer token only on `https://cli-chat-proxy.grok.com` for
 the listed profile, settings, model, billing and inference requests. A 401
