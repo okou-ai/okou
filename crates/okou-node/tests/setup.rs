@@ -190,11 +190,13 @@ fn signed_out_install_and_service_give_a_localized_recovery_command() {
     }
 }
 
-#[test]
-fn setup_shows_the_production_link_for_an_already_connected_host() {
+#[tokio::test]
+async fn setup_shows_the_production_link_for_an_already_connected_host() {
     use okou_node::config::{DEFAULT_API_URL, NodeConfig};
     use okou_node::instance::{Identity, Instance, RunningNode};
-    use std::io::{BufRead, BufReader};
+    use rustix::fs::{OFlags, fcntl_setfl};
+    use std::io::{ErrorKind, Read};
+    use std::time::Duration;
 
     let home = tempfile::tempdir().unwrap();
     let path = home.path().join(".config/okou/node.json");
@@ -210,19 +212,29 @@ fn setup_shows_the_production_link_for_an_already_connected_host() {
     let node = RunningNode::acquire(&path, Instance::Foreground, &identity).unwrap();
     node.set_connected(true).unwrap();
 
+    // macOS discards unread output when the last slave closes. Keep ours through the read.
     let tty = nix::pty::openpty(None, None).unwrap();
-    let status = cli(home.path())
-        .arg("setup")
-        .stdin(Stdio::from(tty.slave.try_clone().unwrap()))
-        .stdout(Stdio::from(tty.slave))
-        .status()
-        .unwrap();
-    assert!(status.success());
-    let output = BufReader::new(fs::File::from(tty.master))
-        .lines()
-        .map_while(Result::ok)
-        .collect::<Vec<_>>()
-        .join("\n");
+    let status = tokio::time::timeout(
+        Duration::from_secs(10),
+        tokio::process::Command::from(cli(home.path()))
+            .arg("setup")
+            .stdin(tty.slave.try_clone().unwrap())
+            .stdout(tty.slave.try_clone().unwrap())
+            .kill_on_drop(true)
+            .status(),
+    )
+    .await
+    .expect("connected setup timed out")
+    .unwrap();
+    assert!(status.success(), "{status}");
+
+    // With the slave open, an empty queue signals WouldBlock instead of EOF.
+    fcntl_setfl(&tty.master, OFlags::NONBLOCK).unwrap();
+    let mut bytes = Vec::new();
+    if let Err(err) = fs::File::from(tty.master).read_to_end(&mut bytes) {
+        assert_eq!(err.kind(), ErrorKind::WouldBlock, "{err}");
+    }
+    let output = String::from_utf8(bytes).unwrap().replace("\r\n", "\n");
     assert!(output.contains("Online · Foreground"), "{output}");
     assert!(
         output.contains("Open https://app.okou.ai\nType @test-box in a chat"),
