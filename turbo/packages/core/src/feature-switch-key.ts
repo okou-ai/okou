@@ -55,6 +55,7 @@ export enum FeatureSwitchKey {
   FullBleedPresentationPreview = "fullBleedPresentationPreview",
   ComposerRoundControls = "composerRoundControls",
   IosComposerTemplates = "iosComposerTemplates",
+  RootRecording = "rootRecording",
 }
 
 // Keep the new OAuth entry point and agent policy on the same rollout as

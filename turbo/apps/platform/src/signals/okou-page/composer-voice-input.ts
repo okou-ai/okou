@@ -1,4 +1,4 @@
-import { command, computed, state, type Command } from "ccstate";
+import { command, computed, state, type Command, type Computed } from "ccstate";
 import {
   MAX_STREAM_SAMPLES,
   startVoiceUpload,
@@ -21,8 +21,28 @@ import {
   deleteVoiceDraftRecording,
   type VoiceDraftRecordingRecord,
 } from "../external/voice-draft-store.ts";
+import { rootRecordingEnabled$ } from "../external/feature-switch.ts";
 import { createVoiceDraftCaptureSignals } from "../voice-io/voice-draft-capture.ts";
 import { audioInputAvailable$ } from "../voice-io/microphone.ts";
+import {
+  blurRootVoiceComposer$,
+  discardRootVoiceRecording$,
+  finishRootVoiceRecording$,
+  focusRootVoiceComposer$,
+  registerRootVoiceComposer$,
+  rootVoiceActive$,
+  rootVoiceCapture$,
+  rootVoiceCaptureStarting$,
+  rootVoiceFocusedComposerKey$,
+  rootVoiceInvocation$,
+  rootVoiceLevelSamples$,
+  rootVoicePendingSends$,
+  rootVoiceSampleLimit$,
+  rootVoiceState$,
+  startRootVoiceRecording$,
+  unregisterRootVoiceComposer$,
+  type RootVoiceComposerHandle,
+} from "./root-voice-recording.ts";
 
 export type ComposerVoiceInputStatus =
   "idle" | "recording" | "recorded" | "failed" | "discarding";
@@ -323,9 +343,126 @@ function watchDesktopWindow(
   update();
 }
 
+interface RootVoiceBinding {
+  readonly key: string;
+  readonly draftTarget: string;
+  readonly threadId: string | undefined;
+  readonly deliverClips$: DeliverVoiceInputCommand;
+  readonly focusEditor$: Command<void, []> | undefined;
+}
+
+function createRootVoiceComposerRef(
+  rootBinding: RootVoiceBinding,
+  onHandleChange$: Command<void, [RootVoiceComposerHandle | null]>,
+) {
+  return onRef(
+    command(({ set }, element: HTMLElement, signal: AbortSignal) => {
+      const handle: RootVoiceComposerHandle = {
+        key: rootBinding.key,
+        draftTarget: rootBinding.draftTarget,
+        threadId: rootBinding.threadId,
+        element,
+      };
+      set(onHandleChange$, handle);
+      set(registerRootVoiceComposer$, handle);
+      element.addEventListener(
+        "focusin",
+        onDomEventFn(() => {
+          set(focusRootVoiceComposer$, handle);
+        }),
+        { signal },
+      );
+      element.addEventListener(
+        "focusout",
+        onDomEventFn((event: FocusEvent) => {
+          const nextTarget = event.relatedTarget;
+          if (nextTarget instanceof Node && element.contains(nextTarget)) {
+            return;
+          }
+          set(blurRootVoiceComposer$, rootBinding.key);
+        }),
+        { signal },
+      );
+      signal.addEventListener(
+        "abort",
+        () => {
+          set(unregisterRootVoiceComposer$, rootBinding.key);
+          set(onHandleChange$, null);
+        },
+        { once: true },
+      );
+    }),
+  );
+}
+
+function createRootVoiceRunAction(
+  rootBinding: RootVoiceBinding,
+  currentRoot$: Computed<RootVoiceComposerHandle | null>,
+) {
+  return command(
+    async (
+      { get, set },
+      action: ComposerVoiceAction,
+      parentSignal: AbortSignal,
+    ) => {
+      parentSignal.throwIfAborted();
+      if (action === "discard") {
+        await set(discardRootVoiceRecording$, parentSignal);
+        return undefined;
+      }
+      if (action === "finish-voice") {
+        return await set(
+          finishRootVoiceRecording$,
+          rootBinding.deliverClips$,
+          parentSignal,
+        );
+      }
+      const handle = get(currentRoot$);
+      if (handle) {
+        set(focusRootVoiceComposer$, handle);
+        if (rootBinding.focusEditor$) {
+          set(rootBinding.focusEditor$);
+        }
+      }
+      if (get(rootVoiceActive$)) {
+        return undefined;
+      }
+      return await set(startRootVoiceRecording$, parentSignal);
+    },
+  );
+}
+
+interface ComposerVoiceInvocation {
+  readonly action: ComposerVoicePendingAction;
+  readonly active: boolean;
+}
+
+function createEffectiveVoiceInvocation(
+  localInvocation$: Computed<ComposerVoiceInvocation | null>,
+  rootBinding: Pick<RootVoiceBinding, "key" | "draftTarget">,
+) {
+  return computed((get) => {
+    if (!get(rootRecordingEnabled$)) {
+      return get(localInvocation$);
+    }
+    if (get(rootVoicePendingSends$).has(rootBinding.draftTarget)) {
+      return { action: "uploading" as const, active: true };
+    }
+    if (get(rootVoiceFocusedComposerKey$) !== rootBinding.key) {
+      return null;
+    }
+    const rootInvocation = get(rootVoiceInvocation$);
+    if (rootInvocation?.action === "uploading" && rootInvocation.active) {
+      return null;
+    }
+    return rootInvocation;
+  });
+}
+
 function createVoiceActionBindings(
   data: VoiceDraftData,
   mutations: ReturnType<typeof createVoiceDraftMutations>,
+  rootBinding: RootVoiceBinding,
 ) {
   const { capture } = data;
   const { start$, finish$, discard$ } = mutations;
@@ -338,10 +475,20 @@ function createVoiceActionBindings(
   });
   // The footer uses the last action to explain local recording failures.
   // Only a live invocation should keep Desktop from refreshing.
-  const invocation$ = state<{
-    readonly action: ComposerVoicePendingAction;
-    readonly active: boolean;
-  } | null>(null);
+  const invocation$ = state<ComposerVoiceInvocation | null>(null);
+  const localInvocation$ = computed((get) => {
+    return get(invocation$);
+  });
+  const root$ = state<RootVoiceComposerHandle | null>(null);
+  const currentRoot$ = computed((get) => {
+    return get(root$);
+  });
+  const setRootHandle$ = command(
+    ({ set }, handle: RootVoiceComposerHandle | null) => {
+      set(root$, handle);
+    },
+  );
+  const runRoot$ = createRootVoiceRunAction(rootBinding, currentRoot$);
   // The page or forward-target command owns cancellation, independently of
   // whether React currently mounts this composer's controls.
   const setup$ = command(({ get, set }, parentSignal: AbortSignal) => {
@@ -352,7 +499,7 @@ function createVoiceActionBindings(
     watchDesktopWindow(
       onDomEventFn(async (visible: boolean) => {
         set(windowVisible$, visible);
-        if (visible) {
+        if (visible || get(rootRecordingEnabled$)) {
           return;
         }
         const invocation = get(invocation$);
@@ -386,6 +533,9 @@ function createVoiceActionBindings(
       action: ComposerVoiceAction,
       parentSignal: AbortSignal,
     ) => {
+      if (get(rootRecordingEnabled$)) {
+        return await set(runRoot$, action, parentSignal);
+      }
       const owner = get(owner$);
       if (!owner || !get(audioInputAvailable$)) {
         return;
@@ -419,22 +569,7 @@ function createVoiceActionBindings(
       return result ?? undefined;
     },
   );
-  const root$ = state<{ readonly element: HTMLElement } | null>(null);
-  const setRootRef$ = onRef(
-    command(({ get, set }, element: HTMLElement, signal: AbortSignal) => {
-      const root = { element };
-      set(root$, root);
-      signal.addEventListener(
-        "abort",
-        () => {
-          if (get(root$) === root) {
-            set(root$, null);
-          }
-        },
-        { once: true },
-      );
-    }),
-  );
+  const setRootRef$ = createRootVoiceComposerRef(rootBinding, setRootHandle$);
   // The global shortcut activates the same enabled control as a click, so it
   // shares the command's loadable state and cannot bypass disabled UI.
   const toggle$ = command(({ get }) => {
@@ -442,11 +577,13 @@ function createVoiceActionBindings(
       ?.element.querySelector<HTMLButtonElement>("[data-composer-voice-toggle]")
       ?.click();
   });
+  const effectiveInvocation$ = createEffectiveVoiceInvocation(
+    localInvocation$,
+    rootBinding,
+  );
   return {
     owner$,
-    invocation$: computed((get) => {
-      return get(invocation$);
-    }),
+    invocation$: effectiveInvocation$,
     setup$,
     run$,
     setRootRef$,
@@ -457,23 +594,82 @@ function createVoiceActionBindings(
 export function createComposerVoiceInputSignals(
   deliverClips$: DeliverVoiceInputCommand,
   draftTarget: string,
+  options?: {
+    readonly threadId?: string;
+    readonly focusEditor$?: Command<void, []>;
+  },
 ) {
+  const key = crypto.randomUUID();
   const data = createVoiceDraftData(draftTarget);
   const deliver$ = createVoiceDraftDelivery(data, deliverClips$);
   const actions = createVoiceActionBindings(
     data,
     createVoiceDraftMutations(data, deliver$),
+    {
+      key,
+      draftTarget,
+      threadId: options?.threadId,
+      deliverClips$,
+      focusEditor$: options?.focusEditor$,
+    },
   );
+  const isFocusedRoot$ = computed((get) => {
+    return (
+      get(rootRecordingEnabled$) && get(rootVoiceFocusedComposerKey$) === key
+    );
+  });
+  const pendingSend$ = computed((get) => {
+    if (!get(rootRecordingEnabled$)) {
+      return undefined;
+    }
+    return get(rootVoicePendingSends$).get(draftTarget);
+  });
+  const state$ = computed(async (get): Promise<ComposerVoiceInputState> => {
+    if (!get(rootRecordingEnabled$)) {
+      return await get(data.state$);
+    }
+    if (!get(isFocusedRoot$)) {
+      return { status: "idle", recording: null };
+    }
+    return await get(rootVoiceState$);
+  });
   return {
     // A mounted footer retains async read snapshots only within this owner.
-    key: crypto.randomUUID(),
+    key,
     ...actions,
-    state$: data.state$,
-    capture$: data.capture.capture$,
-    sampleLimit$: computed((get) => {
-      return get(data.currentUpload$) ? MAX_STREAM_SAMPLES : MAX_WAV_SAMPLES;
+    state$,
+    capture$: computed((get) => {
+      if (!get(rootRecordingEnabled$)) {
+        return get(data.capture.capture$);
+      }
+      return get(isFocusedRoot$) ? get(rootVoiceCapture$) : null;
     }),
-    captureStarting$: data.capture.starting$,
-    voiceLevelSamples$: data.capture.voiceLevelSamples$,
+    sampleLimit$: computed((get) => {
+      if (!get(rootRecordingEnabled$)) {
+        return get(data.currentUpload$) ? MAX_STREAM_SAMPLES : MAX_WAV_SAMPLES;
+      }
+      return get(rootVoiceSampleLimit$);
+    }),
+    captureStarting$: computed((get) => {
+      if (!get(rootRecordingEnabled$)) {
+        return get(data.capture.starting$);
+      }
+      return get(isFocusedRoot$) ? get(rootVoiceCaptureStarting$) : false;
+    }),
+    voiceLevelSamples$: computed((get) => {
+      if (!get(rootRecordingEnabled$)) {
+        return get(data.capture.voiceLevelSamples$);
+      }
+      const pending = get(pendingSend$);
+      if (pending) {
+        return pending.samples;
+      }
+      return get(isFocusedRoot$)
+        ? get(rootVoiceLevelSamples$)
+        : get(data.capture.voiceLevelSamples$);
+    }),
+    pendingDurationMs$: computed((get) => {
+      return get(pendingSend$)?.durationMs;
+    }),
   };
 }

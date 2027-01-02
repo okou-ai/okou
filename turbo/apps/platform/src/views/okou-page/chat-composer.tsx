@@ -3,6 +3,7 @@ import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   chatMediaQuoteEnabled$,
   composerRoundControls$,
+  rootRecordingEnabled$,
 } from "../../signals/external/feature-switch.ts";
 import { AmbientPreview } from "./ambient-preview.tsx";
 import { useGoogleDrivePickerMenuItem } from "./google-drive-picker-menu.tsx";
@@ -2577,6 +2578,9 @@ function VoiceDraftSendButton({
               data-composer-voice-toggle
               aria-keyshortcuts={COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS}
               disabled={voiceDisabled}
+              onMouseDown={(event) => {
+                event.preventDefault();
+              }}
               onClick={onVoice}
             >
               <ArrowUp aria-hidden="true" />
@@ -2744,6 +2748,9 @@ function VoiceDraftLiveTray({
               className="text-muted-foreground"
               aria-label={discardLabel}
               disabled={!recording}
+              onMouseDown={(event) => {
+                event.preventDefault();
+              }}
               onClick={onDiscard}
             >
               <X />
@@ -2844,6 +2851,19 @@ function voiceActionFailureMessage(
       });
 }
 
+function resolveVoiceDraftStatus(
+  active: ComposerVoicePendingAction | undefined,
+  draftStatus: ComposerVoiceInputStatus | undefined,
+) {
+  if (active === "uploading") {
+    return "sending" as const;
+  }
+  if (active === "discarding") {
+    return "discarding" as const;
+  }
+  return draftStatus;
+}
+
 function VoiceDraftFooter({
   signals,
   actions,
@@ -2881,22 +2901,19 @@ function VoiceDraftFooter({
   // The root-owned send can outlive the recording tray and even this view.
   const active = invocation?.active ? invocation.action : undefined;
   const starting = active === "starting";
-  const status =
-    active === "uploading"
-      ? "sending"
-      : active === "discarding"
-        ? "discarding"
-        : draftStatus;
+  const status = resolveVoiceDraftStatus(active, draftStatus);
   const voiceLevelSamples = useGet(signals.voice.voiceLevelSamples$);
   const signal = useViewSignal();
   const rootSignal = useGet(rootSignal$);
+  const rootRecording = useGet(rootRecordingEnabled$);
+  const actionSignal = rootRecording ? rootSignal : signal;
   const finishVoice = () => {
     detach(sendRecording(signal, rootSignal), Reason.DomCallback);
   };
 
   if (status === undefined || status === "idle") {
     const onStart = () => {
-      detach(runVoice("toggle", signal), Reason.DomCallback);
+      detach(runVoice("toggle", actionSignal), Reason.DomCallback);
     };
     return (
       <>
@@ -2917,7 +2934,7 @@ function VoiceDraftFooter({
         voiceMessage={voiceMessage}
         failure={failure}
         onDiscard={() => {
-          detach(runVoice("discard", signal), Reason.DomCallback);
+          detach(runVoice("discard", actionSignal), Reason.DomCallback);
         }}
         onFinishVoice={finishVoice}
       />
@@ -2933,7 +2950,7 @@ function VoiceDraftFooter({
       recordedDurationMs={recordedDurationMs}
       samples={voiceLevelSamples}
       onDiscard={() => {
-        detach(runVoice("discard", signal), Reason.DomCallback);
+        detach(runVoice("discard", actionSignal), Reason.DomCallback);
       }}
       onFinishVoice={finishVoice}
     />
@@ -3946,6 +3963,7 @@ function ComposerFooter({
       ? voiceDraftLoadable.data
       : undefined;
   const capture = useGet(signals.voice.capture$);
+  const pendingDurationMs = useGet(signals.voice.pendingDurationMs$);
   // The tray takes over while the microphone is still opening, so a start
   // never waits on the device with nothing to show for it.
   const captureStarting = useGet(signals.voice.captureStarting$);
@@ -3971,9 +3989,10 @@ function ComposerFooter({
         status={status}
         recordingAvailable={Boolean(voiceDraft?.recording)}
         recordedDurationMs={
+          pendingDurationMs ??
           ((voiceDraft?.recording?.sampleCount ?? 0) /
             VOICE_DRAFT_PCM_SAMPLE_RATE) *
-          1000
+            1000
         }
         voiceMessage={
           voiceDraftLoadable.state === "hasError"
