@@ -220,6 +220,7 @@ private struct ChatComposerContent: View {
     } input: {
       composerInput
     }
+    .animation(focusAnimation, value: isFocused)
     .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: voiceActive)
     .animation(focusAnimation, value: mode)
     .animation(focusAnimation, value: offersTasks)
@@ -773,7 +774,6 @@ extension ChatComposerContent {
           bounds: bounds, content: content, isDisabled: isBusy || needsUpgrade)
       }
     }
-    .animation(focusAnimation, value: isFocused)
     .animation(
       !reduceMotion && sendTransition?.hidesBubbleID != nil
         ? sendTransition?.composerAnimation : nil,
