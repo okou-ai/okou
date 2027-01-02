@@ -10,6 +10,7 @@ import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.ChatActionViewStatus
 import ai.okou.android.api.httpError
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -198,7 +199,7 @@ class ApprovalReadTest {
             val owner = model(transport)
             val first = owner.mount()
             assertFalse(first.decide(first.awaitView(), allow = true))
-            assertEquals(ApprovalError.Failed, first.current.error)
+            assertEquals(ApprovalError.Unconfirmed, first.current.error)
             first.unmount()
             responses.checkWhilePending(owner, owner.mount())
             server.requireRequest("GET", readPath)
@@ -291,7 +292,7 @@ class ApprovalReadTest {
             assertEquals(3, server.requestCount)
             val returned = owner.mount()
             assertNull(returned.current.view)
-            assertEquals(ApprovalError.Failed, returned.awaitView().error)
+            assertEquals(ApprovalError.Unconfirmed, returned.awaitView().error)
             server.requireRequest("GET", readPath)
             server.requireRequest("POST", writePath)
             repeat(2) { server.requireRequest("GET", readPath) }
@@ -328,7 +329,7 @@ class ApprovalReadTest {
                 }
                 val recovered = replacement.awaitView()
                 assertNotNull(recovered.pending)
-                assertEquals(ApprovalError.Failed, recovered.error)
+                assertEquals(ApprovalError.Unconfirmed, recovered.error)
                 assertFalse(recovered.showInlineApproval)
                 assertFalse(replacement.decide(reviewed, allow = true))
 
@@ -774,7 +775,7 @@ class ApprovalModelTest {
     fun leavingChatDiscardsTheSelectionButKeepsTheUnconfirmedReview() = runTest {
         val changed = view(durations = """["1h","24h","7d"]""")
         for ((next, expected) in
-            listOf(view() to ApprovalError.Failed, changed to ApprovalError.Changed)) {
+            listOf(view() to ApprovalError.Unconfirmed, changed to ApprovalError.Changed)) {
             withMockApiTransport { server, transport ->
                 server.enqueueJson(view(), "{}")
                 repeat(3) { server.enqueue(errorResponse("UNAVAILABLE", "Later", 503)) }
@@ -836,15 +837,15 @@ class ApprovalModelTest {
             val card = owner.mount()
             assertFalse(card.decide(card.awaitView(), allow = true))
             val failed = card.current
-            assertEquals(ApprovalError.Failed, failed.error)
+            assertEquals(ApprovalError.Unconfirmed, failed.error)
             owner.onChatChanges(ChatChanges(resync = true))
             val refreshed = card.state.first { it !== failed }
-            assertEquals(ApprovalError.Failed, refreshed.error)
+            assertEquals(ApprovalError.Unconfirmed, refreshed.error)
             assertFalse(card.decide(failed, allow = true))
             card.refresh()
             card.state.first { it.error == ApprovalError.RefreshFailed }
             card.refresh()
-            card.state.first { it.error == ApprovalError.Failed }
+            card.state.first { it.error == ApprovalError.Unconfirmed }
             card.refresh()
             val receipt = card.state.first { it.view?.status == ChatActionViewStatus.APPROVED }
             assertNull(receipt.error)
@@ -880,7 +881,7 @@ class ApprovalModelTest {
             assertNull(card.current.pending)
             assertFalse(card.decide(original, allow = false))
             card.refresh()
-            assertEquals(ApprovalError.Failed, card.awaitView().error)
+            assertEquals(ApprovalError.Unconfirmed, card.awaitView().error)
             server.requireRequest("GET", readPath)
             server.requireRequest("POST", writePath)
             repeat(4) { server.requireRequest("GET", readPath) }
@@ -1257,7 +1258,7 @@ class ApprovalModelTest {
             val card = model(transport) {}.mount()
             val reviewed = card.awaitView()
             assertFalse(card.decide(reviewed, allow = true))
-            assertEquals(ApprovalError.Failed, card.current.error)
+            assertEquals(ApprovalError.Unconfirmed, card.current.error)
             assertNotNull(card.current.pending)
             assertFalse(card.decide(reviewed, allow = true))
             server.requireRequest("GET", readPath)
@@ -1304,21 +1305,94 @@ class ApprovalDispatchTest {
     }
 
     @Test
-    fun failedWriteTokenNeverReconcilesAnUnsentDecision() = runTest {
+    fun failedWriteTokenReportsAnUnsentDecisionEvenAfterSuccessfulVerification() = runTest {
         for (allow in listOf(true, false)) {
             val tokens = onSecondToken { throw ApiFailure.Network(IOException()) }
             withMockApiTransport(tokens) { server, transport ->
                 server.enqueueJson(view(), view())
-                val card = model(transport) {}.mount()
+                var challenges = 0
+                val card = model(transport) { challenges++ }.mount()
                 card.selectDuration(card.awaitView(), "24h")
                 assertFalse(card.decide(card.current, allow))
-                assertEquals(ApprovalError.VerificationFailed, card.current.error)
+                assertEquals(if (allow) 1 else 0, challenges)
+                assertEquals(ApprovalError.NotSent, card.current.error)
+                assertFalse(card.current.canCheckStatus)
                 assertTrue(card.isCurrent(card.current))
                 assertEquals("24h", card.current.duration)
                 server.requireRequest("GET", readPath)
                 assertEquals(1, server.requestCount)
             }
         }
+    }
+
+    @Test
+    fun unsentDenialKeepsThePreviousUnconfirmedGrantOnBothCopies() = runTest {
+        val offline = AtomicBoolean()
+        withMockApiTransport(tokensWhileOnline(offline)) { server, transport ->
+            server.enqueueJson(view())
+            server.enqueue(errorResponse("UNAVAILABLE", "Later", 503))
+            server.enqueueJson(view())
+            var challenges = 0
+            val owner = model(transport) { challenges++ }
+            val first = owner.mount()
+            val copy = owner.mount()
+            first.selectDuration(first.awaitView(), "24h")
+            assertFalse(first.decide(first.current, allow = true))
+            assertEquals(ApprovalError.Unconfirmed, copy.current.error)
+            server.requireRequest("GET", readPath)
+            assertEquals(
+                "approve",
+                server.requireRequest("POST", writePath).jsonBody().str("choice"),
+            )
+            server.requireRequest("GET", readPath)
+
+            offline.set(true)
+            assertFalse(copy.decide(copy.current, allow = false))
+            assertEquals(1, challenges)
+            assertSame(first.current, copy.current)
+            assertEquals(ApprovalError.NotSent, first.current.error)
+            assertEquals("24h", first.current.duration)
+            assertTrue(first.isCurrent(first.current) && copy.isCurrent(copy.current))
+            assertTrue(copy.current.canApprove && copy.current.canDeny)
+            assertFalse(first.current.canCheckStatus)
+
+            first.selectDuration(first.current, "1h")
+            assertEquals(ApprovalError.Unconfirmed, copy.current.error)
+            assertEquals(3, server.requestCount)
+        }
+    }
+
+    @Test
+    fun unsentDenialDoesNotClearTheNeedToRefreshBeforeApproving() = runTest {
+        val offline = AtomicBoolean()
+        withMockApiTransport(tokensWhileOnline(offline)) { server, transport ->
+            server.enqueueJson(view())
+            repeat(3) { server.enqueue(errorResponse("UNAVAILABLE", "Later", 503)) }
+            server.enqueueJson(view(durations = """["7d"]"""))
+            var challenges = 0
+            val owner = model(transport) { challenges++ }
+            val card = owner.mount()
+            card.awaitView()
+            owner.onChatChanges(ChatChanges(remoteDevices = true))
+            val stale = card.state.first { it.error == ApprovalError.RefreshFailed }
+
+            offline.set(true)
+            assertFalse(card.decide(stale, allow = false))
+            assertEquals(ApprovalError.NotSent, card.current.error)
+            assertEquals(4, server.requestCount)
+            offline.set(false)
+            assertFalse(card.decide(card.current, allow = true))
+            assertEquals(ApprovalError.Changed, card.current.error)
+            assertEquals("7d", card.current.duration)
+            assertEquals(0, challenges)
+            repeat(5) { server.requireRequest("GET", readPath) }
+            assertEquals(5, server.requestCount)
+        }
+    }
+
+    private fun tokensWhileOnline(offline: AtomicBoolean) = WorkspaceTokenProvider {
+        if (offline.get()) throw ApiFailure.Network(IOException())
+        "token"
     }
 
     @Test
@@ -1685,10 +1759,10 @@ class ApprovalVerificationTest {
                 owner.onChatChanges(ChatChanges(resync = true))
             }
             assertFalse(decision.await())
-            assertEquals(ApprovalError.Failed, card.current.error)
+            assertEquals(ApprovalError.Unconfirmed, card.current.error)
             cancel = true
             launch { card.decide(card.current, allow = true) }.join()
-            assertEquals(ApprovalError.Failed, card.current.error)
+            assertEquals(ApprovalError.Unconfirmed, card.current.error)
             assertEquals("24h", card.current.duration)
             assertEquals(6_000L, currentTime)
             repeat(2) { server.requireRequest("GET", readPath) }

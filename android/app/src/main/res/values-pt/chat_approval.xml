@@ -12,6 +12,7 @@
     <string name="chat_approval_unavailable">Pedido indisponível.</string>
     <string name="chat_approval_failed">Decisão não confirmada. Verifique o status.</string>
     <string name="chat_approval_verification_failed">Não foi possível verificar sua identidade. Tente novamente.</string>
+    <string name="chat_approval_not_sent">Não foi possível enviar sua decisão. Tente novamente.</string>
     <string name="chat_approval_check">Verificar status</string>
     <string name="chat_approval_reset">Usar 1 redefinição</string>
     <string name="chat_approval_changed">As opções mudaram. Revise novamente.</string>

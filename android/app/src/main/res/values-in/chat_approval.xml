@@ -12,6 +12,7 @@
     <string name="chat_approval_unavailable">Permintaan tidak tersedia.</string>
     <string name="chat_approval_failed">Keputusan belum dikonfirmasi. Periksa status.</string>
     <string name="chat_approval_verification_failed">Identitas Anda tidak dapat diverifikasi. Coba lagi.</string>
+    <string name="chat_approval_not_sent">Keputusan Anda tidak dapat dikirim. Coba lagi.</string>
     <string name="chat_approval_check">Periksa status</string>
     <string name="chat_approval_reset">Gunakan 1 kredit reset</string>
     <string name="chat_approval_changed">Opsi berubah. Tinjau kembali.</string>

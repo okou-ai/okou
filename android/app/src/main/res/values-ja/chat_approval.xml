@@ -12,6 +12,7 @@
     <string name="chat_approval_unavailable">リクエストを読み込めません。</string>
     <string name="chat_approval_failed">結果を確認できません。状態を確認してください。</string>
     <string name="chat_approval_verification_failed">本人確認ができませんでした。もう一度お試しください。</string>
+    <string name="chat_approval_not_sent">決定を送信できませんでした。もう一度お試しください。</string>
     <string name="chat_approval_check">状態を確認</string>
     <string name="chat_approval_reset">リセットを1回使用</string>
     <string name="chat_approval_changed">選択肢が変更されました。再度確認してください。</string>

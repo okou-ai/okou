@@ -55,13 +55,17 @@ Cancelling verification grants nothing. Recheck the displayed
 request at submission. If the target, scope or available durations change,
 show the revised request and require fresh confirmation.
 
-On Android, disable decisions on every copy during native verification.
-If the user cancels, restore the controls and keep the selected duration
-when it is still available. If verification fails, show `Couldn’t verify
-your identity. Try again.` The user can try again or choose `Deny` when
-offered. After a failed refresh, recheck the request on the next approval
-tap before asking for verification. Reserve `Check status` for a decision
-that may have been sent.
+On Android, disable decisions on every copy while preparing or sending a
+decision. After a failed refresh, recheck the request on the next approval
+tap before asking for verification. `Deny` skips both steps.
+
+If the user cancels before sending, restore the controls and keep the
+selected duration when it is still available. If verification fails, show
+`Couldn’t verify your identity. Try again.` If verification succeeded or
+was unnecessary and the decision never left the app, show `Couldn’t send
+your decision. Try again.` Keep both decisions available when offered.
+Preserve any earlier unconfirmed result. Reserve `Check status` for a
+decision that may have been sent.
 
 ## Continuing the task
 
@@ -372,6 +376,9 @@ continuation after authorization and `Done` for completion.
 
 ## Verification
 
+- On Android, cancel verification and check that both copies retain the
+  selected duration. Compare a failed identity check with a connection
+  failure before sending `Deny`. Neither should trigger a status check.
 - Compare inline and grouped review. Dismiss without deciding and reject a
   different source chat. On expiry or lost access, check that the sheet
   closes and each copy announces the correct status. A refused tool request

@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.connectors.ConnectorService
@@ -24,6 +25,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.ceil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
@@ -563,6 +566,35 @@ internal class UnifiedApprovalCardTest : ApprovalCardTestFixture() {
             server.requireRequest("POST", "/api/chat/actions/$id/decision")
             assertEquals(2, server.requestCount)
         }
+
+    @Test
+    fun unsentDenialShowsTheSendErrorAndAllowsRetry() {
+        val offline = AtomicBoolean()
+        val tokens = WorkspaceTokenProvider {
+            if (offline.get()) throw ApiFailure.Network(IOException())
+            "token"
+        }
+        withMockApiTransport(tokens) { server, transport ->
+            server.enqueueJson(grouped, view("remote.access", "[]", "denied"))
+            render(transport)
+            compose.openApproval("chat-action-card")
+            offline.set(true)
+            compose.onApprovalText("Deny").performClick()
+            val notice = "Couldn’t send your decision. Try again."
+            compose.waitForCardText(notice)
+            compose.onApprovalText(notice).assert(politeLiveRegion)
+            text("Couldn’t verify your identity. Try again.").assertDoesNotExist()
+            text("Check status").assertDoesNotExist()
+            compose.onApprovalText("Allow for 1 hour").assertIsEnabled()
+            assertEquals(1, server.requestCount)
+            offline.set(false)
+            compose.onApprovalText("Deny").assertIsEnabled().performClick()
+            compose.waitForCardText("Denied")
+            server.requireRequest("GET", "/api/chat/actions/$id?details=grouped")
+            server.requireRequest("POST", "/api/chat/actions/$id/decision")
+            assertEquals(2, server.requestCount)
+        }
+    }
 
     @Test
     fun replacingTheWorkspaceServiceCancelsVerificationAndClosesTheOldReview() =

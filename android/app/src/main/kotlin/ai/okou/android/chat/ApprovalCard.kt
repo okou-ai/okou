@@ -171,7 +171,9 @@ private val ApprovalState.errorNote
             ApprovalError.Changed -> ActionStatusNote(R.string.chat_approval_changed, error = true)
             ApprovalError.VerificationFailed ->
                 ActionStatusNote(R.string.chat_approval_verification_failed, error = true)
-            ApprovalError.Failed -> ActionStatusNote(R.string.chat_approval_failed, error = true)
+            ApprovalError.NotSent -> ActionStatusNote(R.string.chat_approval_not_sent, error = true)
+            ApprovalError.Unconfirmed ->
+                ActionStatusNote(R.string.chat_approval_failed, error = true)
             null -> null
         }
 
