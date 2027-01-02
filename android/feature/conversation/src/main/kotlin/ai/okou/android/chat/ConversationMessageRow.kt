@@ -1341,6 +1341,7 @@ private fun RunPausedCard() {
 @Composable
 fun ConversationFailureCard(
     message: HistoryMessage,
+    notice: ActionStatusNote? = null,
     information: (@Composable () -> Unit)? = null,
     actions: (@Composable () -> Unit)? = null,
 ) {
@@ -1375,7 +1376,7 @@ fun ConversationFailureCard(
             }
         else failure.resumes
     val icon = if (resumes) UiR.drawable.okou_ic_schedule else UiR.drawable.okou_ic_circle_alert
-    val historical = information == null && actions == null
+    val historical = notice == null && information == null && actions == null
     val replacement: (@Composable () -> Unit)? =
         if (historical && rows >= 2 && !hasBody) {
             { FailureSummary(title, description, failure.kind) }
@@ -1395,10 +1396,11 @@ fun ConversationFailureCard(
                 when {
                     historical -> Spacer(Modifier.height(reserved))
                     rows == 0 -> {
+                        if (notice != null) ConversationActionNote(notice)
                         information?.invoke()
                         actions?.invoke()
                     }
-                    else -> RecoveryArea(reserved, information, actions)
+                    else -> RecoveryArea(reserved, rows == 1, notice, information, actions)
                 }
             }
         }
@@ -1442,35 +1444,54 @@ private fun FailureSummary(title: String, description: String?, kind: FailureKin
     }
 }
 
-/**
- * Let the actual localized controls decide whether facts fit above them. On overflow, put actions
- * first in one scrollable region so a long account cannot bury the controls.
- */
+/** Keep fresh feedback in view. Only account facts may move below overflowing actions. */
 @Composable
 private fun RecoveryArea(
     height: Dp,
+    singleRow: Boolean,
+    notice: ActionStatusNote?,
     information: (@Composable () -> Unit)?,
     actions: (@Composable () -> Unit)?,
 ) {
+    val scroll = key(notice) { rememberScrollState() }
+    val inline = singleRow && notice != null && ChatCardDefaults.detailLines() == 1
     Layout(
         content = {
+            Column { if (notice != null) ConversationActionNote(notice) }
             Column { information?.invoke() }
             Column { actions?.invoke() }
         },
-        modifier = Modifier.fillMaxWidth().height(height).verticalScroll(rememberScrollState()),
+        modifier = Modifier.fillMaxWidth().height(height).verticalScroll(scroll),
     ) { children, constraints ->
         val loose = constraints.copy(minHeight = 0)
-        val info = children[0].measure(loose)
-        val buttons = children[1].measure(loose)
-        val used = info.height + buttons.height
-        val spare = constraints.minHeight - used
-        layout(maxOf(info.width, buttons.width), maxOf(constraints.minHeight, used)) {
-            if (spare >= 0) {
-                info.placeRelative(0, spare / 2)
-                buttons.placeRelative(0, info.height + spare)
-            } else {
-                buttons.placeRelative(0, 0)
-                info.placeRelative(0, buttons.height)
+        val info = children[1].measure(loose)
+        val buttons =
+            children[2].measure(
+                if (inline) loose.copy(minWidth = 0, maxWidth = loose.maxWidth * 2 / 5) else loose,
+            )
+        if (inline && buttons.height > 0) {
+            val width = (loose.maxWidth - buttons.width - OkouSpace.md.roundToPx()).coerceAtLeast(0)
+            val status = children[0].measure(loose.copy(minWidth = width, maxWidth = width))
+            val rowHeight = maxOf(status.height, buttons.height, constraints.minHeight)
+            layout(loose.maxWidth, rowHeight + info.height) {
+                status.placeRelative(0, 0)
+                buttons.placeRelative(loose.maxWidth - buttons.width, 0)
+                info.placeRelative(0, rowHeight)
+            }
+        } else {
+            val status = children[0].measure(loose)
+            val used = status.height + info.height + buttons.height
+            val spare = constraints.minHeight - used
+            layout(loose.maxWidth, maxOf(constraints.minHeight, used)) {
+                val top = spare.coerceAtLeast(0) / 2
+                status.placeRelative(0, top)
+                if (spare >= 0) {
+                    info.placeRelative(0, top + status.height)
+                    buttons.placeRelative(0, constraints.minHeight - buttons.height)
+                } else {
+                    buttons.placeRelative(0, status.height)
+                    info.placeRelative(0, status.height + buttons.height)
+                }
             }
         }
     }

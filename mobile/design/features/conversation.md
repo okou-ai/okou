@@ -314,8 +314,11 @@ actions as model switch, retry or continuation, then reset (`12dp` horizontal or
 the space for recovery from the saved failure before checking eligibility.
 Use one row for a single action, two for a model switch plus retry or billing
 information, and three for usage limits or legacy errors that may offer reset.
-On Android place account details and notices between the reason and the
-bottom actions. Keep overflow inside that area, including stacked actions.
+On Android place account details above the bottom actions when they fit.
+Show a new recovery notice before the actions, even after scrolling. In a
+single row at standard text sizes, place it beside the retry button.
+When space runs out, put account details after the actions and scroll the
+recovery area without moving the reason or the next message.
 Preserve the separate confirmation before using a reset credit.
 
 On Android, when recovery disappears, keep the same height and center

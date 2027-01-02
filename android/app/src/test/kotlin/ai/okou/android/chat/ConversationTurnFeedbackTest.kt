@@ -99,12 +99,17 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
     @Config(qualifiers = "en-rUS-w320dp-h700dp")
     fun theUsageSummaryTakesThePlaceOfRecoveryWithoutMovingTheNextMessage() {
         var historical by mutableStateOf(false)
+        var notice by mutableStateOf<ActionStatusNote?>(null)
         var large by mutableStateOf(false)
         setScaledContent({ if (large) 2f else 1f }) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (historical) ConversationFailureCard(message)
                 else {
-                    ConversationFailureCard(message, information = { RecoveryInformation(data) }) {
+                    ConversationFailureCard(
+                        message,
+                        notice = notice,
+                        information = { RecoveryInformation(data) },
+                    ) {
                         ConversationActionButtons {
                             OkouActionButton("Switch model", onClick = {})
                             OkouActionButton("Try again", onClick = {})
@@ -131,6 +136,9 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
             if (largeType) {
                 assertTrue(retry.bottom <= facts.top)
                 unmergedText("2").performScrollTo().assertIsDisplayed()
+                onIdle { notice = ActionStatusNote(R.string.recovery_failed, error = true) }
+                text("Couldn’t finish recovery.", substring = true).assertIsDisplayed()
+                text("Try again").performScrollTo().assertIsDisplayed()
                 assertEquals(heading, title.bounds().top)
                 assertEquals(position, next.bounds().top)
             } else {

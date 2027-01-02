@@ -196,6 +196,26 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w320dp-h700dp")
+    fun failedContinuationKeepsTheWarningAndRetryVisibleInOneRow() =
+        withMountedHarness("execution_timeout") { harness ->
+            val retry = button("Continue") and isEnabled()
+            awaitNode(retry)
+            val card = tag("conversation_failure_card")
+            val frame = card.bounds()
+            harness.remote.readStatus = 400
+            node(retry).performClick()
+
+            val warning = "Couldn’t finish recovery. Check the original operation before retrying."
+            compose.waitForCardText(warning)
+            val notice = text(warning).assert(politeLiveRegion).displayedBounds()
+            val action = node(retry).displayedBounds()
+            assertTrue(notice.right <= action.left)
+            assertEquals(frame, card.bounds())
+            assertTrue(harness.remote.inputs.isEmpty())
+        }
+
+    @Test
     fun deniedInPlaceRefreshClearsPanelDetailsClosesResetDialogAndRecoversOnSuccess() =
         withMountedHarness { harness ->
             compose.waitForCardText("fixture@example.test")

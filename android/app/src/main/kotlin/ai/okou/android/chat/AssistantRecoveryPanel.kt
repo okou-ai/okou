@@ -69,19 +69,12 @@ internal fun AssistantRecoveryPanel(
             }
         }
     if (read.selection?.threadId != target.threadId || read.selection?.failureId != failure.id) {
-        if (resetNewerNotice) {
-            ConversationFailureCard(
-                failure,
-                information = {
-                    RecoveryNote(
-                        stringResource(R.string.recovery_reset_newer_message),
-                        announced = true,
-                    )
-                },
-            )
-        } else {
-            ConversationFailureCard(failure)
-        }
+        ConversationFailureCard(
+            failure,
+            notice =
+                if (resetNewerNotice) ActionStatusNote(R.string.recovery_reset_newer_message)
+                else null,
+        )
         return
     }
     fun isCurrentFailure() =
@@ -95,12 +88,18 @@ internal fun AssistantRecoveryPanel(
             FailureKind.NewChat -> onNewChat?.let { UiR.string.composer_new to it }
             else -> null
         }
+    val readFailure =
+        if (read.phase == ChatReadPhase.Failed && read.data == null)
+            ActionStatusNote(R.string.recovery_read_failed)
+        else null
     if (destination != null) {
+        val billing = initialClassification.kind == FailureKind.Billing
         ConversationFailureCard(
             failure,
+            notice = readFailure.takeIf { billing },
             information = {
-                if (initialClassification.kind == FailureKind.Billing) {
-                    RecoveryFirstReadState(read)
+                if (billing) {
+                    RecoveryLoading(read)
                     read.data?.let { RecoveryInformation(it) }
                 }
             },
@@ -222,60 +221,39 @@ internal fun AssistantRecoveryPanel(
         if (isCurrentFailure()) composer.openModel()
     }
     val showInlineActions = data?.classification?.canContinue == true && showActions
+    val progressOnButton =
+        showInlineActions &&
+            when (recoveryProgress) {
+                RecoveryOperationPhase.Preparing -> data?.canSend == true
+                RecoveryOperationPhase.Resetting,
+                RecoveryOperationPhase.CheckingReset -> resetButtonVisible
+                null -> false
+            }
+    val notice =
+        when {
+            data == null && resetWithNewerMessage ->
+                ActionStatusNote(R.string.recovery_reset_newer_message)
+            data == null -> readFailure
+            progressOnButton -> null
+            recoveryProgress == RecoveryOperationPhase.CheckingReset ->
+                ActionStatusNote(SettingsR.string.recovery_checking_reset)
+            recoveryProgress != null -> ActionStatusNote(R.string.recovery_working)
+            unknownReset || unresolvedOther ->
+                ActionStatusNote(SettingsR.string.recovery_reset_unknown)
+            attempt?.submitted == true -> ActionStatusNote(R.string.recovery_submitted)
+            resetWithNewerMessage -> ActionStatusNote(R.string.recovery_reset_newer_message)
+            input.recoveryFailures[target.key] == read.selection ->
+                ActionStatusNote(R.string.recovery_failed, error = true)
+            attempt?.outcome == RecoveryResetOutcome.NOCREDIT ->
+                ActionStatusNote(SettingsR.string.recovery_no_credit, error = true)
+            else -> null
+        }
     ConversationFailureCard(
         failure,
+        notice = notice,
         information = {
-            if (data == null && resetWithNewerMessage) {
-                RecoveryNote(
-                    stringResource(R.string.recovery_reset_newer_message),
-                    announced = true,
-                )
-            } else {
-                RecoveryFirstReadState(read)
-            }
-            if (data != null) {
-                val inlineProgressButtonShown =
-                    showInlineActions &&
-                        when (recoveryProgress) {
-                            RecoveryOperationPhase.Preparing -> data.canSend
-                            RecoveryOperationPhase.Resetting,
-                            RecoveryOperationPhase.CheckingReset -> resetButtonVisible
-                            null -> false
-                        }
-                when {
-                    recoveryProgress != null ->
-                        if (!inlineProgressButtonShown) {
-                            RecoveryNote(
-                                stringResource(
-                                    if (recoveryProgress == RecoveryOperationPhase.CheckingReset)
-                                        SettingsR.string.recovery_checking_reset
-                                    else R.string.recovery_working,
-                                ),
-                                announced = true,
-                            )
-                        }
-                    unknownReset || unresolvedOther ->
-                        RecoveryNote(
-                            stringResource(SettingsR.string.recovery_reset_unknown),
-                            announced = true,
-                        )
-                    attempt?.submitted == true ->
-                        RecoveryNote(stringResource(R.string.recovery_submitted), announced = true)
-                    resetWithNewerMessage ->
-                        RecoveryNote(
-                            stringResource(R.string.recovery_reset_newer_message),
-                            announced = true,
-                        )
-                    input.recoveryFailures[target.key] == read.selection ->
-                        RecoveryNote(stringResource(R.string.recovery_failed), error = true)
-                    attempt?.outcome == RecoveryResetOutcome.NOCREDIT ->
-                        RecoveryNote(
-                            stringResource(SettingsR.string.recovery_no_credit),
-                            error = true,
-                        )
-                }
-                RecoveryInformation(data)
-            }
+            if (data != null) RecoveryInformation(data)
+            else if (notice == null) RecoveryLoading(read)
         },
     ) {
         if (data == null && showActions && initialClassification.canChangeModel) {
@@ -439,7 +417,7 @@ private fun RecoveryFacts(facts: List<RecoveryFact>) {
 }
 
 @Composable
-private fun RecoveryFirstReadState(read: FailureRecoveryState) {
+private fun RecoveryLoading(read: FailureRecoveryState) {
     if (read.phase == ChatReadPhase.Loading && read.data == null) {
         ConversationActionSkeleton(
             read.selection,
@@ -449,12 +427,4 @@ private fun RecoveryFirstReadState(read: FailureRecoveryState) {
             lineStyle = MaterialTheme.typography.bodyLarge,
         )
     }
-    if (read.phase == ChatReadPhase.Failed && read.data == null) {
-        RecoveryNote(stringResource(R.string.recovery_read_failed), announced = true)
-    }
-}
-
-@Composable
-private fun RecoveryNote(text: String, error: Boolean = false, announced: Boolean = error) {
-    ConversationActionNote(text, error = error, announced = announced)
 }
