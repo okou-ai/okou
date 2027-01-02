@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
@@ -14,8 +15,10 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.AnnotatedString
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,7 +56,7 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
     }
 
     @Test
-    fun dismissedRowCannotEditTheDraftOrTheSameQueryInANewVisit() {
+    fun switchingToSlashAndDismissingBlockQueuedTapsAndReopeningAcceptsOnlyOne() {
         val target = ComposerTarget()
         withDraftComposer(mentionSource = localMentions()) { model ->
             openComposerField(model, target)
@@ -61,16 +64,21 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
             val input = tag("message_input")
             input.performClick().performTextInput("@al")
             waitDesc("Alpha chat, chat")
-            val row = desc("Alpha chat, chat")
-            val oldTap = row.clickAction()
-            clickBeforeNextFrame(tag("dismiss-suggestions"), row)
+            val queuedTap = desc("Alpha chat, chat").clickAction()
+            input.performSemanticsAction(SemanticsActions.SetText) { setText ->
+                assertTrue(setText(AnnotatedString("/al")))
+                assertTrue(queuedTap())
+            }
             waitGone(hasTestTag("composer-mention-popup"))
-            input.assertTextContains("@al")
-            input.performTextReplacement("/al")
+            input.assertTextContains("/al")
             input.performTextReplacement("@al")
             waitDesc("Alpha chat, chat")
-            onIdle { assertTrue(oldTap()) }
+            clickBeforeNextFrame(tag("dismiss-suggestions"), desc("Alpha chat, chat"))
+            waitGone(hasTestTag("composer-mention-popup"))
             input.assertTextContains("@al")
+            input.performTextReplacement("@alp")
+            waitDesc("Alpha chat, chat")
+            val row = desc("Alpha chat, chat")
             clickBeforeNextFrame(row, row)
             assertEquals(
                 ComposerMentionTarget.Chat(CHAT_PERSONAL, "Alpha chat"),
@@ -93,13 +101,12 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
             waitTag("composer_feedback_blocks")
             tag("composer_gap_body").performClick().performTextReplacement("@al")
             waitDesc("Alpha chat, chat")
-            val bodyTap = desc("Alpha chat, chat").clickAction()
             val note = tag("composer_quote_note_q")
             note.performClick().performTextReplacement("@al")
+            note.assertIsFocused()
             waitDesc("Alpha chat, chat")
             val previous = desc("Alpha chat, chat").clickAction()
             onIdle {
-                assertTrue(bodyTap())
                 model.selectDestination(target, DraftSendDestination(CHAT_PROJECT))
                 assertTrue(previous())
             }
