@@ -89,7 +89,13 @@ function findDevicePresenceTarget(
   })?.presence;
 }
 
-function createPresenceSettleDeadline(waitMs: number | undefined) {
+function createPresenceSettleDeadline(
+  waitMs: number | undefined,
+  snapshot$: ReturnType<
+    typeof state<ReadonlyMap<string, RemotePresenceTarget | null>>
+  >,
+  watchers$: ReturnType<typeof state<ReadonlyMap<string, PresenceWatcher>>>,
+) {
   const overdue$ = state(false);
   const wait$ = command(
     async ({ set }, ms: number, signal: AbortSignal): Promise<void> => {
@@ -107,7 +113,17 @@ function createPresenceSettleDeadline(waitMs: number | undefined) {
   const reset$ = command(({ set }) => {
     set(overdue$, false);
   });
-  return { overdue$, start$, reset$ };
+  const settled$ = computed((get) => {
+    if (get(overdue$)) {
+      return true;
+    }
+    const watchers = get(watchers$);
+    return [...get(snapshot$).keys()].every((id) => {
+      const watcher = watchers.get(id);
+      return watcher !== undefined && get(watcher.settled$);
+    });
+  });
+  return { settled$, start$, reset$ };
 }
 
 /**
@@ -123,7 +139,11 @@ export function createDevicePresenceScope(options?: {
     new Map(),
   );
   const suspended$ = state(false);
-  const deadline = createPresenceSettleDeadline(options?.settleTimeoutMs);
+  const deadline = createPresenceSettleDeadline(
+    options?.settleTimeoutMs,
+    snapshot$,
+    watchers$,
+  );
 
   const syncWatchers$ = command(
     (
@@ -240,19 +260,7 @@ export function createDevicePresenceScope(options?: {
     return map;
   });
 
-  /** Every listed device has a first answer, so a row does not change state on arrival. */
-  const settled$ = computed((get) => {
-    if (get(deadline.overdue$)) {
-      return true;
-    }
-    const watchers = get(watchers$);
-    return [...get(snapshot$).keys()].every((id) => {
-      const watcher = watchers.get(id);
-      return watcher !== undefined && get(watcher.settled$);
-    });
-  });
-
-  return { onlineMap$, settled$, start$ };
+  return { onlineMap$, settled$: deadline.settled$, start$ };
 }
 
 function createSingleDeviceChannel(onOnline$: Command<void, [boolean | null]>) {
