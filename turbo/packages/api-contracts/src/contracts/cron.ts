@@ -825,4 +825,14 @@ export const cronChatActionReceiptsContract = c.router({
     summary:
       "Reconcile explicitly opened channel connections against durable member links",
   },
+  cleanup: {
+    method: "GET",
+    path: "/api/cron/cleanup-chat-actions",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({ deleted: number().int().nonnegative() }),
+      401: apiErrorSchema,
+    },
+    summary: "Delete chat action requests older than 3 days",
+  },
 });
