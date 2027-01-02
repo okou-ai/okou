@@ -8,6 +8,7 @@ import ai.okou.android.jsonBody
 import ai.okou.android.str
 import ai.okou.android.toJsonResponse
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
@@ -145,6 +146,7 @@ internal class BuiltInToolsImageSaveTest : BuiltInToolsSettingsFixture() {
                     null,
                     { true },
                     { throw it },
+                    catalogClock = TimeSource.Monotonic,
                 ) {}
             runStep { settings.show() }
             completeOnExit(tokens.held.release) {
