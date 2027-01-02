@@ -3,13 +3,13 @@ package ai.okou.android.chat
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveTransitionVisibility
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.R
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageState
 import ai.okou.android.artifacts.hasFileExtension
 import ai.okou.android.designsystem.components.content.OkouPlayMark
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.feature.artifacts.R
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.retainLivePageContent
 import androidx.compose.animation.core.tween
@@ -87,8 +87,8 @@ private fun AnnotatedString.trimmedSlice(start: Int): AnnotatedString {
 
 // Keep the original inserts for Find, copy and full-screen navigation. A
 // continuation consumes its paragraph but draws in the first preview's row.
-internal fun List<MarkdownBlock>.replyMediaSpans(
-    prefix: String,
+fun List<MarkdownBlock>.replyMediaSpans(
+    focusKey: (MarkdownInsert.Image, path: String) -> String,
 ): Map<String, List<MarkdownMediaSpan>> {
     val result = mutableMapOf<String, List<MarkdownMediaSpan>>()
     var active: MutableList<MarkdownMediaItem>? = null
@@ -123,7 +123,7 @@ internal fun List<MarkdownBlock>.replyMediaSpans(
                     MarkdownMediaItem(
                         source,
                         image.description,
-                        image.viewerFocusKey(prefix, path),
+                        focusKey(image, path),
                         imageRatio(image.title),
                         layout,
                         if (layout == MarkdownImageLayout.List) content.text.trimmedSlice(image.end)
@@ -192,7 +192,7 @@ private fun mediaRows(items: List<MarkdownMediaItem>): List<List<MarkdownMediaIt
 }
 
 @Composable
-internal fun ConversationMediaGallery(
+fun ReplyMediaGallery(
     items: List<MarkdownMediaItem>,
     artifacts: ChatArtifactActions,
     links: ConversationLinkActions?,
@@ -261,14 +261,13 @@ private fun CollectionTile(
                 visible = it
             },
         ) {
-            ConversationInlineImage(
+            InlineMediaTile(
                 item.label,
                 item.source,
                 null,
                 item.focusKey,
                 artifacts,
                 links,
-                null,
                 page = InlineGalleryPage(visible, true, null, null, item.layout),
             )
         }
@@ -341,14 +340,13 @@ private fun GalleryPager(
             val prepare =
                 nearby && small?.grant?.isVideo != true && !isKnownInlineVideoSource(entry.source)
             if (selected || prepare) {
-                ConversationInlineImage(
+                InlineMediaTile(
                     entry.label,
                     entry.source,
                     null,
                     entry.focusKey,
                     artifacts,
                     links,
-                    null,
                     page =
                         InlineGalleryPage(
                             visible,

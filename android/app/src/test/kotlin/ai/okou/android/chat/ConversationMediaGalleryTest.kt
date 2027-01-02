@@ -98,17 +98,37 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
             }
         }
 
-    private fun withMissingThumbnails(source: String, width: Dp = 240.dp, verify: () -> Unit) =
+    @Test
+    @KeyboardInput
+    fun keyboardFindRevealsTheSecondPictureInAnUngroupedReply() {
+        val target =
+            ConversationFindTarget("gallery", markdownBlockPath = "1", markdownImage = "1/0")
+        withMissingThumbnails(
+            "![Lake](/artifacts/aaaaaaaaaa.png)\n\n![Train](/artifacts/bbbbbbbbbb.png)",
+            highlight = ConversationFindHighlight(target, reveal = {}),
+        ) {
+            val hit = hasTestTag("conversation_find_hit") and isFocused()
+            awaitMatch(hit, 5_000).assertIsDisplayed().assertContentDescriptionEquals("Train")
+            desc("Lake").assertIsDisplayed()
+            desc("Media thumbnails", substring = true).assertDoesNotExist()
+        }
+    }
+
+    private fun withMissingThumbnails(
+        source: String,
+        highlight: ConversationFindHighlight? = null,
+        verify: () -> Unit,
+    ) =
         ChatListApiFixture().use { api ->
             api.interceptCommand { MockResponse().setResponseCode(404) }
             val markdown = source.trimIndent()
-            withGallery(api, { markdown }, { width }, verify)
+            withGallery(api, { markdown }, highlight, verify)
         }
 
     private fun withGallery(
         api: ChatListApiFixture,
         source: () -> String,
-        width: () -> Dp = { 240.dp },
+        highlight: ConversationFindHighlight? = null,
         verify: () -> Unit,
     ) {
         compose.withViewModel(
@@ -116,7 +136,7 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
             { ArtifactCatalogModel(api.service.artifacts) { throw it } },
         ) { catalog ->
             compose.setSystemThemedContent {
-                Column(Modifier.width(width())) {
+                Column(Modifier.width(240.dp)) {
                     HistoryMarkdown(
                         source = source(),
                         style = MaterialTheme.typography.bodyLarge,
@@ -131,6 +151,7 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                                 .toConversationPresentation(),
                         messageId = "gallery",
                         artifactTurnKey = "gallery",
+                        highlight = highlight,
                         links = testLinkActions(),
                     )
                 }

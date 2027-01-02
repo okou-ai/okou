@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.R
 import ai.okou.android.artifacts.AnimatedImageBadge
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.InlineArtifactImages
@@ -24,6 +23,7 @@ import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.feature.artifacts.R
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.restoreFocusIfKeyboard
@@ -47,8 +47,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -90,9 +92,11 @@ import kotlinx.coroutines.flow.first
 // iOS `OkouResultTile`: one fixed 200 × 180 frame at the chat card corner with a hairline, the
 // whole picture fitted on the neutral hover ground.
 private val imageCorner = OkouRadius.chat
+private val imagePressRipple = ripple(enableHoverIndication = false, enableFocusIndication = false)
 
+/** Observe cached changes, including revocation, even when this destination cannot start reads. */
 @Composable
-internal fun InlineArtifactImages.visibleImageState(
+fun InlineArtifactImages.visibleImageState(
     request: InlineImageRequest,
     fetch: Boolean = true,
 ): InlineImageState? {
@@ -102,6 +106,32 @@ internal fun InlineArtifactImages.visibleImageState(
         }
         .collectAsStateWithLifecycle(initialValue = get(request))
         .value
+}
+
+class InlineImageFocus(
+    val isHighlighted: () -> Boolean,
+    val modifier: @Composable (FocusRequester) -> Modifier,
+)
+
+@Composable
+fun ReplyInlineImage(
+    image: MarkdownInsert.Image,
+    focusKey: String?,
+    artifacts: ChatArtifactActions,
+    links: ConversationLinkActions?,
+    focus: InlineImageFocus?,
+) {
+    key(image.ordinal, image.source) {
+        InlineMediaTile(
+            image.description,
+            image.source,
+            image.outerLink,
+            focusKey,
+            artifacts,
+            links,
+            focus,
+        )
+    }
 }
 
 internal data class InlineGalleryPage(
@@ -114,14 +144,14 @@ internal data class InlineGalleryPage(
 )
 
 @Composable
-internal fun ConversationInlineImage(
+internal fun InlineMediaTile(
     alt: String,
     source: String?,
     outerLink: String?,
     focusKey: String?,
     artifacts: ChatArtifactActions,
     links: ConversationLinkActions?,
-    find: ConversationFindHighlight?,
+    focusDecoration: InlineImageFocus? = null,
     page: InlineGalleryPage? = null,
 ) {
     val gallery = page != null
@@ -266,9 +296,9 @@ internal fun ConversationInlineImage(
         val restored = if (artifacts.restoreKey == focusKey) artifacts.restored else links?.restored
         var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
         // The placeholder and clickable image use different focus nodes.
-        val keepFindFocus = remember(action != null) { find != null && focused }
+        val keepFocus = remember(action != null) { focusDecoration != null && focused }
         LaunchedWhenInteractive(action != null) {
-            if (keepFindFocus) focus.restoreFocusIfKeyboard(inputMode)
+            if (keepFocus) focus.restoreFocusIfKeyboard(inputMode)
         }
         LaunchedWhileInteractive(restore, action != null, status) {
             if (!restore) return@LaunchedWhileInteractive
@@ -279,7 +309,8 @@ internal fun ConversationInlineImage(
                 artifacts.restoreReply()
             }
         }
-        val focusOutline = find?.target?.highlighted == true || (focused && keyboardMode)
+        val focusOutline =
+            focusDecoration?.isHighlighted?.invoke() == true || (focused && keyboardMode)
         val interactive = LocalDestinationInteractive.current
         val latestInteractive by rememberUpdatedState(interactive)
         val visibility = state?.visibility ?: Modifier
@@ -287,21 +318,20 @@ internal fun ConversationInlineImage(
             if (action != null)
                 Modifier.clickable(
                     interactionSource = null,
-                    indication = ChatPressRipple,
+                    indication = imagePressRipple,
                     role = if (opensLink) null else Role.Button,
                     onClickLabel =
                         actionLabel.takeIf { opensLink || showFallbackAction || isVideo },
                     onClick = { if (latestInteractive) action() },
                 )
-            else if (find != null) Modifier.focusable() else Modifier
+            else if (focusDecoration != null) Modifier.focusable() else Modifier
         Box(
             Modifier.fillMaxSize()
                 .then(visibility)
                 .then(
                     if (restore) Modifier.onGloballyPositioned { coordinates = it } else Modifier,
                 )
-                .revealFindHit(find, focus)
-                .then(if (find != null) Modifier.testTag("conversation_find_hit") else Modifier)
+                .then(focusDecoration?.modifier?.invoke(focus) ?: Modifier)
                 .focusProperties { if (!interactive) canFocus = false }
                 .focusRequester(focus)
                 .onFocusChanged { focused = it.isFocused }

@@ -29,12 +29,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import java.io.File
@@ -378,7 +378,7 @@ internal fun conversationMarkdownEmbeds(
             findImage,
         ) {
             if (hasInlineImages && !compactReply && findImage == null)
-                blocks.replyMediaSpans(focusPrefix)
+                blocks.replyMediaSpans { image, path -> image.viewerFocusKey(focusPrefix, path) }
             else emptyMap()
         }
     return remember(
@@ -406,29 +406,30 @@ internal fun conversationMarkdownEmbeds(
                     )
                 }
             }
+        val imageFocus = imageHighlight?.let { hit ->
+            InlineImageFocus(isHighlighted = { hit.target.highlighted }) { focus ->
+                Modifier.revealFindHit(hit, focus).testTag("conversation_find_hit")
+            }
+        }
         val renderImage: MarkdownImageSlot? =
             if (artifacts == null || artifacts.images == null) null
             else {
                 { insert, path ->
                     val imagePath = path?.let { "$it/${insert.ordinal}" }
-                    key(insert.ordinal, insert.source) {
-                        ConversationInlineImage(
-                            insert.description,
-                            insert.source,
-                            insert.outerLink,
-                            imagePath?.let { imageFocusKey(focusPrefix, it, insert.source) },
-                            artifacts,
-                            links,
-                            imageHighlight.takeIf { imagePath != null && findImage == imagePath },
-                        )
-                    }
+                    ReplyInlineImage(
+                        insert,
+                        imagePath?.let { imageFocusKey(focusPrefix, it, insert.source) },
+                        artifacts,
+                        links,
+                        imageFocus.takeIf { imagePath != null && findImage == imagePath },
+                    )
                 }
             }
         val presentation = artifacts?.toConversationPresentation()
         MarkdownEmbedSlots(
             media = galleries,
             renderMedia = { items ->
-                if (artifacts != null) ConversationMediaGallery(items, artifacts, links)
+                if (artifacts != null) ReplyMediaGallery(items, artifacts, links)
             },
             mermaidPreview = mermaidPreview,
             htmlImages = htmlImages,

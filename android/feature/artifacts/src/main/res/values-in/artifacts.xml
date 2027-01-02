@@ -14,6 +14,10 @@
     <string name="chat_resources_origin">Sumber</string>
     <string name="chat_resources_workflows">Alur kerja yang pernah dipicu</string>
     <string name="artifact_scope_document_media">Media dokumen</string>
+    <string name="inline_image_no_thumbnail">Thumbnail tidak tersedia</string>
+    <string name="inline_image_view_original">Lihat gambar asli</string>
+    <string name="inline_image_open_link">Buka tautan</string>
+    <string name="inline_media_thumbnails">Thumbnail media, %1$d dari %2$d</string>
     <string name="artifact_type_filter">Filter artefak</string>
     <string name="artifact_favorites">Favorit</string>
     <string name="artifact_favorite">Tambahkan ke favorit</string>
