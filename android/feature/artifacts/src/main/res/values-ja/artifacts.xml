@@ -14,6 +14,10 @@
     <string name="chat_resources_origin">ソース</string>
     <string name="chat_resources_workflows">過去に起動したワークフロー</string>
     <string name="artifact_scope_document_media">ドキュメント内のメディア</string>
+    <string name="inline_image_no_thumbnail">サムネイルを表示できません</string>
+    <string name="inline_image_view_original">元の画像を表示</string>
+    <string name="inline_image_open_link">リンクを開く</string>
+    <string name="inline_media_thumbnails">メディアのサムネイル、%2$d 件中 %1$d 件目</string>
     <string name="artifact_type_filter">成果物を絞り込む</string>
     <string name="artifact_favorites">お気に入り</string>
     <string name="artifact_favorite">お気に入りに追加</string>

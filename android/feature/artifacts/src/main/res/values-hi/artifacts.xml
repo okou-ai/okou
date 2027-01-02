@@ -14,6 +14,10 @@
     <string name="chat_resources_origin">स्रोत</string>
     <string name="chat_resources_workflows">पहले ट्रिगर हुए वर्कफ़्लो</string>
     <string name="artifact_scope_document_media">दस्तावेज़ का मीडिया</string>
+    <string name="inline_image_no_thumbnail">थंबनेल उपलब्ध नहीं है</string>
+    <string name="inline_image_view_original">मूल इमेज देखें</string>
+    <string name="inline_image_open_link">लिंक खोलें</string>
+    <string name="inline_media_thumbnails">मीडिया थंबनेल, %2$d में से %1$d</string>
     <string name="artifact_type_filter">आर्टिफ़ैक्ट फ़िल्टर करें</string>
     <string name="artifact_favorites">पसंदीदा</string>
     <string name="artifact_favorite">पसंदीदा में जोड़ें</string>

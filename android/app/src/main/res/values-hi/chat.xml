@@ -3,10 +3,6 @@
     <string name="chat_filter">फ़िल्टर</string>
     <string name="chat_return">चैट पर वापस जाएँ</string>
     <string name="chat_project_outside">प्रोजेक्ट से बाहर</string>
-    <string name="inline_image_no_thumbnail">थंबनेल उपलब्ध नहीं है</string>
-    <string name="inline_image_view_original">मूल इमेज देखें</string>
-    <string name="inline_image_open_link">लिंक खोलें</string>
-    <string name="inline_media_thumbnails">मीडिया थंबनेल, %2$d में से %1$d</string>
     <string name="workflow_creation_prompt">एक निजी वर्कफ़्लो बनाने में मेरी मदद करें। पहले okou workflow guide चलाकर निर्देश पढ़ें। पूछें कि मैं कौन-सा काम दोहराना चाहता हूँ और सहेजने से पहले पुष्टि के लिए निर्देश दिखाएँ। मेरे कहने पर ही ऑटोमेशन बनाएँ।</string>
     <string name="workflow_draft_unavailable">नया चैट ड्राफ़्ट नहीं खुल सका। आपका मौजूदा ड्राफ़्ट सुरक्षित है।</string>
     <string name="skill_creation_prompt">एक निजी स्किल बनाने में मेरी मदद करें। पहले okou skill guide चलाकर निर्देश पढ़ें। पूछें कि मैं कौन-सा काम दोहराना चाहता हूँ और सहेजने से पहले पुष्टि के लिए निर्देश दिखाएँ। मेरे कहने पर ही ऑटोमेशन बनाएँ।</string>
