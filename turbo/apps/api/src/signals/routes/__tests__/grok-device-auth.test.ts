@@ -502,7 +502,7 @@ test("uses native Grok search only while paid web search is disabled", async () 
     ).toBe("true");
     expect(
       native.platformEnvironment[ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR],
-    ).toBeUndefined();
+    ).toBe("true");
     await runs.completeChatRunOk(first.runId, {
       authorization: `Bearer ${native.sandboxToken}`,
     });
@@ -633,6 +633,50 @@ test("closing Grok sign-in preserves Fast defaults and per-chat speed on the sam
     );
     await runs.completeChatRunOk(second.runId, {
       authorization: `Bearer ${standard.sandboxToken}`,
+    });
+  });
+});
+
+test("enables native Grok media only while paid image generation is disabled", async () => {
+  const { actor, runs, owner, provision } = prepareGrokChat();
+  await owner.run(async () => {
+    await provision();
+    await setPaidToolDisabled(context, actor, "image-generation", true);
+    const first = await runs.sendChatRun(actor, {
+      model: "grok-4.7",
+      prompt: "Create a landscape",
+    });
+    const native = await owner.executionInput(first.runId);
+    expect(native.cliAgentType).toBe("grok");
+    expect(
+      JSON.parse(
+        native.platformEnvironment[DISABLED_PAID_TOOLS_ENV_VAR] ?? "[]",
+      ),
+    ).toStrictEqual(["image-generation"]);
+    expect(
+      native.platformEnvironment[ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR],
+    ).toBe("true");
+    expect(
+      native.platformEnvironment[ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR],
+    ).toBeUndefined();
+    expect(native.appendSystemPrompt).not.toContain("# Built-in image model");
+    await runs.completeChatRunOk(first.runId, {
+      authorization: `Bearer ${native.sandboxToken}`,
+    });
+
+    await setPaidToolDisabled(context, actor, "image-generation", false);
+    const second = await runs.sendChatRun(actor, {
+      threadId: first.threadId,
+      prompt: "Create another landscape",
+    });
+    const paid = await owner.executionInput(second.runId);
+    expect(paid.cliAgentType).toBe("grok");
+    expect(
+      paid.platformEnvironment[ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR],
+    ).toBeUndefined();
+    expect(paid.appendSystemPrompt).toContain("# Built-in image model");
+    await runs.completeChatRunOk(second.runId, {
+      authorization: `Bearer ${paid.sandboxToken}`,
     });
   });
 });

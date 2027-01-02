@@ -58,7 +58,9 @@ export function paidToolPlatformEnvironment(args: {
       : {}),
     ...(allowFrameworkTools &&
     disabledTools.includes("image-generation") &&
-    (framework === "codex" || framework === "antigravity")
+    (framework === "codex" ||
+      framework === "antigravity" ||
+      framework === "grok")
       ? { [ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR]: "true" }
       : {}),
   };
