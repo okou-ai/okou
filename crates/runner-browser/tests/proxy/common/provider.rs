@@ -1009,13 +1009,17 @@ impl Browser {
     }
 
     fn readiness_event(&mut self, session: &str, ready: bool) {
+        let mut version = json!({
+            "scriptURL": format!("chrome-extension://{RUNTIME_ID}/background.js"),
+            "versionId": "1",
+            "runningStatus": if ready {"running"} else {"stopped"},
+        });
+        if ready {
+            version["targetId"] = json!(self.worker_id);
+        }
         self.event("ServiceWorker.workerVersionUpdated", json!({"versions":[
             {"scriptURL": "chrome-extension://different/runtime.js", "runningStatus": "running", "targetId": "FOREIGN-WORKER"},
-            {
-                "scriptURL": format!("chrome-extension://{RUNTIME_ID}/background.js"),
-                "runningStatus": if ready {"running"} else {"stopped"},
-                "targetId": self.worker_id
-            }
+            version
         ]}), Some(session.into()));
     }
 

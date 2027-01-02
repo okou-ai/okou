@@ -54,6 +54,7 @@ struct Observation {
 struct Readiness {
     target: String,
     session: Option<String>,
+    worker_version: Option<String>,
     lost: bool,
 }
 
@@ -312,6 +313,7 @@ impl ExtensionClient {
                     state.observer = Some(Readiness {
                         target: page.target_id().into(),
                         session: None,
+                        worker_version: None,
                         lost: false,
                     });
                 }
@@ -539,8 +541,13 @@ impl ExtensionClient {
             .browser
             .as_deref()
             .is_some_and(|id| channel == Some(id));
-        if state.worker.is_none()
-            && let Some(observer) = state.observer.as_mut()
+        if let State {
+            worker: None,
+            observer: Some(observer),
+            worker_target,
+            worker_lost,
+            ..
+        } = &mut *state
         {
             let detached = method == Some("Target.detachedFromTarget")
                 && observer
@@ -567,20 +574,28 @@ impl ExtensionClient {
                         continue;
                     }
                     let target = text_field(version, "targetId").filter(|id| !id.is_empty());
+                    let version_id = text_field(version, "versionId");
                     if text_field(version, "runningStatus") == Some("running")
                         && let Some(id) = target
                     {
-                        running = Some(id.to_owned());
-                    } else if let Some(current) = state.worker_target.as_deref()
-                        && target.is_none_or(|id| id == current)
-                    {
-                        // A stopped update for an older target can arrive separately.
-                        lost = true;
+                        running = Some((id, version_id));
+                    } else if let Some(current) = worker_target.as_deref() {
+                        // Chrome can omit targetId once a version stops. A delayed
+                        // stop for a previous version must not retire its replacement.
+                        lost |= match target {
+                            Some(id) => id == current,
+                            None => {
+                                version_id.is_some()
+                                    && version_id == observer.worker_version.as_deref()
+                            }
+                        };
                     }
                 }
                 if running.is_some() || lost {
-                    state.worker_lost = running.is_none();
-                    state.worker_target = running;
+                    *worker_lost = running.is_none();
+                    *worker_target = running.map(|(id, _)| id.to_owned());
+                    observer.worker_version =
+                        running.and_then(|(_, version)| version.map(str::to_owned));
                     self.changed.notify_one();
                 }
             }

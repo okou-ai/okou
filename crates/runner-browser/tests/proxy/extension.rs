@@ -452,7 +452,7 @@ async fn worker_destruction_during_bootstrap_fails_immediately() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn stopped_updates_for_an_old_target_do_not_displace_the_running_worker() {
+async fn stopped_updates_for_an_old_target_or_version_do_not_displace_the_running_worker() {
     let (provider, connector) = Harness::provider();
     provider
         .edit(|browser| {
@@ -477,14 +477,16 @@ async fn stopped_updates_for_an_old_target_do_not_displace_the_running_worker() 
         provider
             .edit(move |browser| {
                 let stale = json!({
-                    "scriptURL": script, "runningStatus": "stopped", "targetId": "OLD-WORKER"
+                    "scriptURL": script, "runningStatus": "stopped",
+                    "versionId": "2", "targetId": "OLD-WORKER"
                 });
                 browser.emit_session(
                     &observer,
                     "ServiceWorker.workerVersionUpdated",
                     json!({
                         "versions": [
-                            {"scriptURL": script, "runningStatus": "running", "targetId": "WORKER"},
+                            {"scriptURL": script, "runningStatus": "running",
+                             "versionId": "2", "targetId": "WORKER"},
                             stale
                         ]
                     }),
@@ -492,7 +494,10 @@ async fn stopped_updates_for_an_old_target_do_not_displace_the_running_worker() 
                 browser.emit_session(
                     &observer,
                     "ServiceWorker.workerVersionUpdated",
-                    json!({"versions": [stale]}),
+                    json!({"versions": [
+                        stale,
+                        {"scriptURL": script, "runningStatus": "stopped", "versionId": "1"}
+                    ]}),
                 );
             })
             .await;
@@ -649,6 +654,15 @@ async fn worker_lost_before_wake_reply_can_be_woken_again() {
             wake.receipt(&provider, json!({})).await;
         };
         let (proxy, ()) = tokio::join!(startup, turnover);
+        assert_eq!(
+            provider
+                .calls()
+                .await
+                .iter()
+                .filter(|call| call.method == "Extensions.triggerAction")
+                .count(),
+            2
+        );
         Harness {
             proxy: proxy.expect("the replacement worker must be usable"),
             provider,
