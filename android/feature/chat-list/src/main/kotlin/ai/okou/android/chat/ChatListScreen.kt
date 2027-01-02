@@ -470,10 +470,11 @@ fun ChatListScreen(
                     if (returning.isEmpty() || leaving.isEmpty()) emptyList()
                     else leaving + returning
                 }
+    // Exit insertion follows group order, which map equality ignores.
     val groups =
         if (exiting.isEmpty()) currentGroups
         else
-            remember(currentGroupsByProjectId, state.projects, swipingRows, exiting) {
+            remember(currentGroups, state.projects, swipingRows, exiting) {
                 groupsWithSwipeExits(currentGroupsByProjectId, state.projects, swipingRows, exiting)
             }
     val knownProjects = remember(state.projects) { state.projects.mapTo(hashSetOf()) { it.id } }
