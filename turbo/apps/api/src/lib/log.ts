@@ -476,7 +476,10 @@ export function logWorkerRequestError(
   error: Error,
   request: RequestRoute & { readonly method: string; readonly status: number },
 ) {
-  const { fields, issue } = redactedRequestError(error);
+  const { fields, issue } = redactedRequestError(
+    error,
+    currentRequestRuntime()?.storageReadSites?.get(error),
+  );
   const record = workerLogRecord(Level.Error, "App", issue.message, {
     type: "unhandled_request_error",
     ...request,
