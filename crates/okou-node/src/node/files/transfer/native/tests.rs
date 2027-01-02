@@ -3305,7 +3305,7 @@ async fn transfer_reuse_sender_rejects_ineligible_signatures_and_propagates_fail
 
     // Case 1: WholeHash(1024) for a 4096-byte source violates eligibility gate.
     // Case 2: huge basis whose raw signature >= source_size / 4 violates eligibility gate.
-    // Case 3: Blocks without whole_digest on same-size 4096-byte source violates eligibility gate.
+    // Case 3: Blocks WITH whole_digest on mismatched-size 8192-byte basis violates eligibility gate.
     // Case 4: receiver sends standard Receipt::Failure JSON instead of a signature frame.
     let tiny_sig = {
         let mut raw = Vec::new();
@@ -3331,13 +3331,13 @@ async fn transfer_reuse_sender_rejects_ineligible_signatures_and_propagates_fail
         raw.resize(raw.len() + count * 12, 0);
         raw
     };
-    let same_size_missing_digest_sig = {
+    let mismatched_size_with_digest_sig = {
         let mut raw = Vec::new();
-        let mut cursor = std::io::Cursor::new(vec![2u8; 4096]);
+        let mut cursor = std::io::Cursor::new(vec![2u8; 8192]);
         delta::Signature::from_reader(
             &mut cursor,
-            4096,
-            false,
+            8192,
+            true,
             &tokio_util::sync::CancellationToken::new(),
         )
         .unwrap()
@@ -3353,8 +3353,8 @@ async fn transfer_reuse_sender_rejects_ineligible_signatures_and_propagates_fail
             "Ineligible delta signature",
         ),
         (
-            "same_size_without_whole_digest",
-            Some(same_size_missing_digest_sig),
+            "mismatched_size_with_whole_digest",
+            Some(mismatched_size_with_digest_sig),
             "Ineligible delta signature",
         ),
         ("failure_receipt", None, "version_mismatch"),
@@ -5294,4 +5294,103 @@ async fn transfer_reuse_prefetches_third_batch_and_isolates_later_basis_failure(
         assert_eq!(fs::read(dst.join("f0.bin")).unwrap(), edited[0]);
         assert_eq!(fs::read(dst.join("f1.bin")).unwrap(), edited[1]);
     }
+}
+
+#[test]
+fn reuse_budget_and_fd_pool_dir_cursor_respect_platform_caps() {
+    static TEST_POOL: FdPool = FdPool::new();
+
+    let budget = ReuseBudget(12);
+    #[cfg(target_os = "macos")]
+    {
+        assert_eq!(budget.publish_workers(100, 8), 2);
+        assert_eq!(budget.io_workers(1000, 1000 * 4096), 2);
+        assert_eq!(budget.io_workers(8, 8 * 1024 * 1024), 4);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        assert_eq!(budget.publish_workers(100, 8), 8);
+        assert_eq!(budget.io_workers(1000, 1000 * 4096), 4);
+    }
+
+    assert_eq!(TEST_POOL.snapshot(), (0, 0, 0));
+    let (workers, use_dir, lease) = TEST_POOL.reuse_workers_with_dir(4);
+    assert!(use_dir);
+    assert_eq!(workers, 4);
+    assert_eq!(TEST_POOL.snapshot(), (0, 7, 1));
+    drop(lease);
+    assert_eq!(TEST_POOL.snapshot(), (0, 0, 0));
+}
+
+#[tokio::test]
+async fn adaptive_whole_digest_end_to_end_across_modified_and_unchanged_batches() {
+    use std::os::unix::fs::MetadataExt;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    let dst = tmp.path().join("dst");
+    fs::create_dir(&src).unwrap();
+    fs::create_dir(&dst).unwrap();
+
+    // 3 batches (~5 MiB per file so each file is its own packed batch <= 8 MiB):
+    // f0: modified (batch 0 flips whole_digest_for_blocks -> false)
+    // f1: unchanged content, newer mtime (batch 1 receives SIG_BLOCKS, preserves inode via IdentityTouch)
+    // f2: unchanged content, newer mtime (batch 2 re-enabled whole_digest_for_blocks -> PACKED_UNCHANGED)
+    let len = 5 * 1024 * 1024;
+    let old_t = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    let new_t = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_500);
+    let mut orig = Vec::new();
+    for i in 0..3u8 {
+        let data = pseudo_random(len, 10 + i);
+        fs::write(dst.join(format!("f{i}.bin")), &data).unwrap();
+        fs::File::open(dst.join(format!("f{i}.bin")))
+            .unwrap()
+            .set_modified(old_t)
+            .unwrap();
+        orig.push(data);
+    }
+    let mut f0_edited = orig[0].clone();
+    f0_edited[4096] ^= 0x55;
+    fs::write(src.join("f0.bin"), &f0_edited).unwrap();
+    fs::write(src.join("f1.bin"), &orig[1]).unwrap();
+    fs::write(src.join("f2.bin"), &orig[2]).unwrap();
+    for i in 0..3u8 {
+        fs::File::open(src.join(format!("f{i}.bin")))
+            .unwrap()
+            .set_modified(new_t)
+            .unwrap();
+    }
+    let ino1_before = fs::metadata(dst.join("f1.bin")).unwrap().ino();
+    let ino2_before = fs::metadata(dst.join("f2.bin")).unwrap().ino();
+
+    let (a, b) = duplex(256 * 1024);
+    let target = receive::Target::pin(dst.clone()).await.unwrap();
+    let (sent, received) = tokio::join!(
+        send::run(a, src.clone()),
+        receive::run(b, target, None, PER_TRANSFER_DIRECTORIES)
+    );
+    let sent = sent.unwrap();
+    let received = received.unwrap();
+    assert_eq!(sent.files, 3);
+    assert_eq!(received.files, 3);
+    assert_eq!(fs::read(dst.join("f0.bin")).unwrap(), f0_edited);
+    assert_eq!(fs::read(dst.join("f1.bin")).unwrap(), orig[1]);
+    assert_eq!(fs::read(dst.join("f2.bin")).unwrap(), orig[2]);
+    // Both f1 (IdentityTouch) and f2 (PACKED_UNCHANGED) preserved inodes and updated mtime.
+    assert_eq!(fs::metadata(dst.join("f1.bin")).unwrap().ino(), ino1_before);
+    assert_eq!(fs::metadata(dst.join("f2.bin")).unwrap().ino(), ino2_before);
+    assert_eq!(
+        fs::metadata(dst.join("f1.bin"))
+            .unwrap()
+            .modified()
+            .unwrap(),
+        new_t
+    );
+    assert_eq!(
+        fs::metadata(dst.join("f2.bin"))
+            .unwrap()
+            .modified()
+            .unwrap(),
+        new_t
+    );
 }

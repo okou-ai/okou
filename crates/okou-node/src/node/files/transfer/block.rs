@@ -8,6 +8,37 @@ use crate::node::files::{self, Error};
 
 pub const MAX_BYTES: u64 = 8 * 1024 * 1024;
 
+pub(super) const INCOMPRESSIBLE_STREAK_TRIGGER: u8 = 3;
+pub(super) const INCOMPRESSIBLE_SKIP_CHUNKS: u8 = 15;
+
+#[derive(Default, Clone, Copy)]
+pub(super) struct ProbeBackoff {
+    raw_streak: u8,
+    skip_remaining: u8,
+}
+
+impl ProbeBackoff {
+    pub(super) fn should_probe(&mut self) -> bool {
+        if self.skip_remaining > 0 {
+            self.skip_remaining -= 1;
+            return false;
+        }
+        true
+    }
+
+    pub(super) fn record(&mut self, compressed: bool) {
+        if compressed {
+            self.raw_streak = 0;
+            self.skip_remaining = 0;
+        } else {
+            self.raw_streak = self.raw_streak.saturating_add(1);
+            if self.raw_streak >= INCOMPRESSIBLE_STREAK_TRIGGER {
+                self.skip_remaining = INCOMPRESSIBLE_SKIP_CHUNKS;
+            }
+        }
+    }
+}
+
 pub fn packed(size: u64) -> bool {
     (4096..=MAX_BYTES).contains(&size)
 }

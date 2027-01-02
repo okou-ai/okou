@@ -1148,7 +1148,7 @@ destinations require only the source bytes. A sequential sender can match a
 receiver's signatures in one forward pass.
 
 Derive a deterministic power-of-two block size from the basis length: start at
-1 KiB, double toward `isqrt(basis_size)` up to 128 KiB, and double further up
+1 KiB, double toward `2 * isqrt(basis_size)` up to 128 KiB, and double further up
 to 4 MiB if needed so every basis has at most 65,536 blocks. Each signature
 starts with a one-byte tag. All integers are big-endian.
 
@@ -1157,11 +1157,12 @@ starts with a one-byte tag. All integers are big-endian.
 - Tag 1 carries `[basis_size: u16][BLAKE3: 32 bytes]` for an equal-length
   file smaller than 4 KiB.
 - Tags 2 and 3 carry `[basis_size: u64][block_size: u32][block_count: u32]`.
-  For equal lengths, tag 3 adds the 32-byte whole-file BLAKE3 digest immediately
-  after this header. Both forms then carry `block_count` entries of
-  `[weak: u32][strong: 8 bytes]`. The weak checksum is Adler-like and the
-  strong digest is XXH64 (seed 0). The final block can be shorter than
-  `block_size`.
+  For equal lengths, the receiver may send tag 3 (adding the 32-byte whole-file
+  BLAKE3 digest immediately after this header) or tag 2 (omitting the whole-file
+  digest when earlier batches in the transfer were modified). Both forms then
+  carry `block_count` entries of `[weak: u32][strong: 8 bytes]`. The weak
+  checksum is Adler-like and the strong digest is XXH64 (seed 0). The final
+  block can be shorter than `block_size`.
 
 Before each delta payload, the receiver sends one length-prefixed signature
 frame using the tunnel's `[frame_len: u32][body]` framing: a signature body is

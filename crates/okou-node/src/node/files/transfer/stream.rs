@@ -136,36 +136,9 @@ pub(super) async fn copy(
 }
 
 const PROBE_SAMPLE: usize = 16 * 1024;
-const INCOMPRESSIBLE_STREAK_TRIGGER: u8 = 3;
-const INCOMPRESSIBLE_SKIP_CHUNKS: u8 = 15;
-
-#[derive(Default, Clone, Copy)]
-struct ProbeBackoff {
-    raw_streak: u8,
-    skip_remaining: u8,
-}
-
-impl ProbeBackoff {
-    fn should_probe(&mut self) -> bool {
-        if self.skip_remaining > 0 {
-            self.skip_remaining -= 1;
-            return false;
-        }
-        true
-    }
-
-    fn record(&mut self, compressed: bool) {
-        if compressed {
-            self.raw_streak = 0;
-            self.skip_remaining = 0;
-        } else {
-            self.raw_streak = self.raw_streak.saturating_add(1);
-            if self.raw_streak >= INCOMPRESSIBLE_STREAK_TRIGGER {
-                self.skip_remaining = INCOMPRESSIBLE_SKIP_CHUNKS;
-            }
-        }
-    }
-}
+use super::block::ProbeBackoff;
+#[cfg(test)]
+use super::block::{INCOMPRESSIBLE_SKIP_CHUNKS, INCOMPRESSIBLE_STREAK_TRIGGER};
 
 enum PreparedChunk {
     Raw,
