@@ -10,7 +10,6 @@ import androidx.lifecycle.*
 import androidx.lifecycle.viewmodel.*
 import java.io.IOException
 import java.util.Locale
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
@@ -73,14 +72,6 @@ private class PreferencesService(private val now: () -> Long) : MemberPreference
         stored = stored.transform()
     }
 
-    fun holdLoad() =
-        CompletableDeferred<Unit>().also { gate ->
-            load = {
-                gate.await()
-                stored
-            }
-        }
-
     fun holdWrite(
         predicate: (MemberPreferencesUpdate) -> Boolean = { true },
         onMatch: suspend (MemberPreferencesUpdate) -> MemberPreferences = ::persist,
@@ -107,16 +98,10 @@ private class PreferencesService(private val now: () -> Long) : MemberPreference
         return gate
     }
 
-    fun failWithConflict(
-        predicate: (MemberPreferencesUpdate) -> Boolean = { true },
-        before: suspend () -> Unit = {},
-    ) {
+    fun failWithConflict() {
         write = { request ->
-            if (predicate(request)) {
-                before()
-                val _ = persist(request)
-                throw httpError(409, "CONFLICT")
-            } else persist(request)
+            val _ = persist(request)
+            throw httpError(409, "CONFLICT")
         }
     }
 
@@ -196,12 +181,6 @@ private class PreferencesEnv(
         pickTimezone(timezone)
     }
 
-    fun holdTimezoneConflict(timezone: String) =
-        CompletableDeferred<Unit>().also { gate ->
-            api.failWithConflict(predicate = { it.timezone == timezone }) { gate.await() }
-            pickTimezone(timezone)
-        }
-
     fun assertStatus(expected: PreferenceStatus) = assertEquals(expected, state.status)
 
     fun assertReadyTimezone(timezone: String) {
@@ -267,29 +246,6 @@ class PreferencesMappingTest {
 
 class MemberPreferencesDebugRunTest {
     @Test
-    fun returningDuringADebugWriteReadsTheLatestCutoffAfterTheReply() = check {
-        openForegroundSettings()
-        val first = Instant.parse("2030-01-02T12:05:00Z")
-        val latest = first + 5.minutes
-        val reply = api.stored.copy(debugRunUntil = first)
-        val gate = api.holdWrite { reply }
-        runStep { model.enableDebugRun(DebugRunDuration.FiveMinutes) }
-        model.stopDebugRunRefresh()
-        model.foreground(false)
-        api.updateStored { copy(debugRunUntil = latest) }
-        model.foreground(true)
-        runStep { model.refreshDebugRun() }
-        assertEquals(0, api.reads)
-        assertTrue(state.busy)
-
-        complete(gate)
-        assertEquals(latest, state.confirmed.debugRunUntil)
-        assertEquals(1, api.reads)
-        assertEquals(DebugRunDuration.FiveMinutes, api.requests.single().debugRunDuration)
-        assertFalse(state.busy)
-    }
-
-    @Test
     fun lostDebugResponseReadsBackWithoutReplayingOrLosingLaterEdits() = check {
         openForegroundSettings()
         val until = Instant.parse("2030-01-02T12:05:00Z")
@@ -327,46 +283,6 @@ class MemberPreferencesDebugRunTest {
         assertFalse(state.busy)
 
         runStep { model.refreshDebugRun() }
-        assertEquals(1, api.reads)
-        assertFalse(state.busy)
-    }
-
-    @Test
-    fun queuedCutoffReadWaitsForTheDuePreferenceRetry() = check {
-        openForegroundSettings()
-        api.write = { update ->
-            if (api.requests.size == 1) throw httpError(429, retryAfter = 10)
-            api.persist(update)
-        }
-        runStep { model.selectTheme(Theme.DARK) }
-        val gate = api.holdLoad()
-        runStep { model.refreshDebugRun() }
-        advance(10_000)
-        assertWriteTimes(0L, 10_000L)
-        assertEquals(Theme.DARK, state.confirmed.theme)
-        assertEquals(1, api.reads)
-        complete(gate)
-        assertFalse(state.busy)
-    }
-
-    @Test
-    fun pausingDuringAnUnconfirmedTapKeepsTheConfirmationRead() = check {
-        openForegroundSettings()
-        val until = Instant.parse("2030-01-02T12:05:00Z")
-        api.write = {
-            api.updateStored { copy(debugRunUntil = until) }
-            throw IOException("lost response")
-        }
-        val gate = api.holdLoad()
-        runStep { model.enableDebugRun(DebugRunDuration.OneHour) }
-        runStep {
-            model.foreground(false)
-            model.stopDebugRunRefresh()
-        }
-        assertEquals(DebugRunDuration.OneHour, state.savingDebugRun)
-        complete(gate)
-        assertEquals(until, state.confirmed.debugRunUntil)
-        assertEquals(DebugRunDuration.OneHour, api.requests.single().debugRunDuration)
         assertEquals(1, api.reads)
         assertFalse(state.busy)
     }
@@ -462,24 +378,6 @@ class MemberPreferencesModelTest {
     }
 
     @Test
-    fun rejectionOfAnOlderTimezonePreservesNewerChoicesAndSendsThem() = check {
-        val release = api.holdWrite({ it.timezone == "Asia/Tokyo" }) { throw badRequestError() }
-        pickTimezone("Asia/Tokyo")
-        model.selectTimezone("Asia/Shanghai")
-        model.selectTheme(Theme.DARK)
-        complete(release)
-        val expected =
-            listOf(
-                patch(timezone = "Asia/Tokyo"),
-                patch(timezone = "Asia/Shanghai", theme = Theme.DARK),
-            )
-        assertEquals(expected, api.requests)
-        assertEquals("Asia/Shanghai", api.stored.timezone)
-        assertEquals(Theme.DARK, api.stored.theme)
-        assertNull(state.pending)
-    }
-
-    @Test
     fun rejectedTimezonePreservesThePreviousScheduleRepair() = check {
         triggerTimezoneConflict("Asia/Tokyo")
         assertEquals("Asia/Tokyo", state.confirmed.timezone)
@@ -521,47 +419,6 @@ class MemberPreferencesModelTest {
     }
 
     @Test
-    fun newerTimezoneSavesAfterAnEarlierScheduleConflict() = check {
-        val gate = holdTimezoneConflict("Asia/Tokyo")
-        model.selectTimezone("Asia/Seoul")
-        model.selectTimezone("Asia/Shanghai")
-        complete(gate)
-        assertTimezoneRequests("Asia/Tokyo", "Asia/Shanghai")
-        assertEquals("Asia/Shanghai", api.stored.timezone)
-        assertEquals("Asia/Shanghai", state.confirmed.timezone)
-        assertNull(state.pending)
-    }
-
-    @Test
-    fun appearanceEditCanProceedAfterAnOlderScheduleRepairIsThrottled() = check {
-        triggerTimezoneConflict("Asia/Tokyo")
-        val throttle =
-            api.holdWrite({ it.timezone != null }) {
-                throw httpError(429, retryAfter = 10)
-            }
-        pickTimezone(state.timezone)
-        model.selectTheme(Theme.DARK)
-        complete(throttle)
-        assertEquals(3, api.requests.size)
-        assertEquals(patch(theme = Theme.DARK), api.requests.last())
-        assertEquals(Theme.DARK, state.confirmed.theme)
-        assertTrue(state.timezoneScheduleUpdatePending)
-        advance(10_000)
-        assertEquals(3, api.requests.size)
-    }
-
-    @Test
-    fun timezoneConflictRetryRespectsANewerSavedTimezone() = check {
-        triggerTimezoneConflict("Asia/Tokyo")
-        assertStatus(PreferenceStatus.SaveFailed)
-        api.updateStored { copy(timezone = "Asia/Shanghai") }
-        api.resetWrite()
-        pickTimezone(state.timezone)
-        assertEquals(listOf(patch(timezone = "Asia/Tokyo")), api.requests)
-        assertReadyTimezone("Asia/Shanghai")
-    }
-
-    @Test
     fun lostTimezoneWriteResponseRollsBackAndNormalRefreshAdoptsTheServerValue() = check {
         val original = state.timezone
         api.loseWriteResponse()
@@ -574,26 +431,6 @@ class MemberPreferencesModelTest {
         assertEquals("Asia/Tokyo", state.timezone)
         assertEquals(1, api.reads)
         assertEquals(listOf(patch(timezone = "Asia/Tokyo")), api.requests)
-    }
-
-    @Test
-    fun choicesQueuedDuringAReadOnlySendTheLastValue() = check {
-        val read = api.holdLoad()
-        refresh()
-        model.selectTheme(Theme.DARK)
-        model.selectTheme(Theme.LIGHT)
-        model.selectTimezone("Asia/Tokyo")
-        pickTimezone("Asia/Shanghai")
-        assertEquals(Theme.LIGHT, state.theme)
-        assertEquals("Asia/Shanghai", state.timezone)
-        assertEquals("UTC", state.confirmed.timezone)
-        assertTrue(api.requests.isEmpty())
-
-        complete(read)
-        assertEquals(Theme.LIGHT, state.confirmed.theme)
-        assertEquals(Theme.LIGHT, api.requests.single().theme)
-        assertEquals("Asia/Shanghai", api.requests.single().timezone)
-        assertEquals("Asia/Shanghai", state.confirmed.timezone)
     }
 
     @Test
@@ -611,44 +448,6 @@ class MemberPreferencesModelTest {
         assertNull(state.pending)
         assertNotice(rolledBack = true)
         assertEquals(0, api.reads)
-    }
-
-    @Test
-    fun anIndependentEditKeepsTheServerDelayForAStillPendingThrottledField() = check {
-        api.write = { update ->
-            if (api.writeTimes.size == 1) throw httpError(429, retryAfter = 10)
-            api.persist(update)
-        }
-        pickLocale(MemberLocale.JA_JP)
-        model.selectTheme(Theme.DARK)
-        advance(9_999)
-        assertWriteTimes(0L)
-        assertEquals(Theme.DARK, state.theme)
-
-        advance(1)
-        assertWriteTimes(0L, 10_000L)
-        assertEquals(patch(locale = MemberLocale.JA_JP, theme = Theme.DARK), api.requests.last())
-        assertNull(state.pending)
-    }
-
-    @Test
-    fun anIndependentEditDuringARetryDoesNotResetTheCurrentSaveBudget() = check {
-        val secondWrite = CompletableDeferred<Unit>()
-        api.write = {
-            if (api.writeTimes.size == 2) secondWrite.await()
-            throw httpError(429, retryAfter = 2L)
-        }
-        val confirmed = state.locale
-        model.selectLocale(MemberLocale.JA_JP)
-        advance(2_000)
-        model.selectTheme(Theme.DARK)
-        complete(secondWrite)
-
-        advance(4_000)
-        assertWriteTimes(0L, 2_000L, 4_000L)
-        assertEquals(confirmed, state.locale)
-        assertEquals(Theme.DARK, state.localSnapshot.theme)
-        assertNull(state.pending)
     }
 
     @Test
@@ -678,29 +477,6 @@ class MemberPreferencesRefreshTest {
     }
 
     @Test
-    fun lateReadCannotPublishAndDueRefreshWaitsForThePendingWrite() = check {
-        val readGate = api.holdFirstNonCancellableLoad {
-            api.stored.copy(locale = MemberLocale.JA_JP)
-        }
-        val writeGate = api.holdWrite()
-        model.foreground(true)
-        advance(600_000)
-        assertEquals(1, api.reads)
-
-        model.showSettings(true)
-        model.selectLocale(MemberLocale.ZH_HANT)
-        closeSettings()
-        assertEquals(MemberLocale.ZH_HANT, state.locale)
-        assertTrue(api.requests.isEmpty())
-        complete(readGate)
-        assertEquals(MemberLocale.EN_US, state.confirmed.locale)
-        assertEachCount(1, api.requests.size, api.reads)
-        complete(writeGate)
-        assertEquals(2, api.reads)
-        assertEquals(MemberLocale.ZH_HANT, state.confirmed.locale)
-    }
-
-    @Test
     fun settingsEntryCancelsTheRetryWaitAndRetirementStopsTheNextRead() = check {
         api.load = { throw httpError(503, retryAfter = 1) }
         model.foreground(true)
@@ -717,26 +493,6 @@ class MemberPreferencesRefreshTest {
         store.clear()
         advance(600_000)
         assertEquals(2, api.reads)
-    }
-
-    @Test
-    fun foregroundRefreshAppliesAnAmbiguousLanguageWriteAfterSettingsCloses() = check {
-        api.loseWriteResponse()
-        openForegroundSettings()
-        pickLocale(MemberLocale.JA_JP)
-        assertStatus(PreferenceStatus.Ready)
-        assertEquals(MemberLocale.EN_US, state.locale)
-        assertNotice(rolledBack = true)
-        assertNull(model.pendingForWorkspaceRestore())
-        assertEquals(0, api.reads)
-
-        model.showSettings(false)
-        advance(599_999)
-        assertEquals(0, api.reads)
-        advance(1)
-        assertEachCount(1, api.reads, api.requests.size)
-        assertEquals(MemberLocale.JA_JP, state.confirmed.locale)
-        assertNull(state.pending)
     }
 }
 

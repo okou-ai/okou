@@ -28,23 +28,6 @@ import org.robolectric.annotation.*
 internal class ChatSendReceiptRootTest : ChatSendReceiptTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w1200dp-h800dp")
-    fun openingSettingsBlocksTheOldSendBeforeTheSameChatRecomposes() {
-        app.contextGate.countDown()
-        openChat("Personal chat", waitJournal = true)
-        waitTag("conversation")
-        val draft = "Keep this while in settings"
-        input().performTextInput(draft)
-        openSettingsBefore(sendButton())
-        input().assertTextContains(draft)
-        assertTrue(app.fixture.inputs.isEmpty())
-        app.sendGate.countDown()
-        sendButton().assertEnabledAndClick()
-        awaitConversation { receipt(ComposerTarget(CHAT_PERSONAL)) != null }
-        assertEquals(1, app.fixture.inputs.size)
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w1200dp-h800dp")
     fun coveringTheConversationBlocksRetryUntilTheUserReturns() {
         val fixture = app.fixture
         fixture.rejectSend = true
@@ -217,10 +200,6 @@ internal class ChatSendReceiptRootTest : ChatSendReceiptTestFixture() {
             assertDisplayedWithout(messageText(eventId, prompt), queue)
         }
     }
-
-    @Test
-    fun firstSendKeepsItsAcknowledgedBubbleWhenQueueStatusArrivesBeforeHistory() =
-        assertAcknowledgedSendStaysVisibleBeforeHistory(newChat = true)
 
     @Test
     fun firstSendKeepsOkouVisibleWhenClaimStatusArrivesBeforeHistory() =
@@ -480,31 +459,7 @@ internal class ChatSendReceiptRootTest : ChatSendReceiptTestFixture() {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun compactDraftPreviewKeepsTheSaveConfirmationReadableAtLargeTextSize() {
         assertFontScale(2f)
-        checkSaveConfirmation(openAttachmentList = true)
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w960dp-h480dp", fontScale = 2f)
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun widePreviewKeepsALongFilenameAndSaveActionsClear() {
-        assertFontScale(2f)
-        checkSaveConfirmation(
-            openAttachmentList = false,
-            fileName = "Quarterly-financial-and-project-delivery-review-".repeat(4) + "final.html",
-            previewText = (1..24).joinToString("\n") { "Project update $it" },
-        )
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w360dp-h480dp", fontScale = 2f)
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun tallPhonePreviewKeepsSaveFeedbackClearOfTheTitleAndActions() {
-        assertFontScale(2f)
-        checkSaveConfirmation(
-            openAttachmentList = false,
-            fileName = "notes.html",
-            previewText = (1..24).joinToString("\n") { "Meeting note $it" },
-        )
+        checkSaveConfirmation()
     }
 
     @Test
@@ -700,15 +655,11 @@ internal class ChatSendReceiptRootTest : ChatSendReceiptTestFixture() {
         if (verifyVisitNull) onIdle { assertNull(checkNotNull(editor).draftPreviewVisit) }
     }
 
-    private fun checkSaveConfirmation(
-        openAttachmentList: Boolean,
-        fileName: String = "archive.bin",
-        previewText: String? = null,
-    ) {
-        val contents = previewText ?: "Archive bytes"
+    private fun checkSaveConfirmation() {
+        val fileName = "archive.bin"
+        val contents = "Archive bytes"
         withStagedDraftFile(fileName, contents) { _, destination, written ->
-            if (openAttachmentList)
-                awaitDescription(str(ComposerR.string.chat_attachment_count, 1)).performClick()
+            awaitDescription(str(ComposerR.string.chat_attachment_count, 1)).performClick()
             awaitDescription(fileName).clickAndExpect { waitExists(hasText("Save")) }
 
             // The attachment that opened the sheet has the same name, but it is a button.

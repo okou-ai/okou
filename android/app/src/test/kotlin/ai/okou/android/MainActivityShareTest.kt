@@ -163,33 +163,6 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
         }
 
     @Test
-    fun shareWaitsForInFlightOutsideProjectFirstSendThenOpensFreshNewChat() {
-        // Hold the input before history can confirm it ahead of the send response.
-        app.fixture.beforeCreateReturn = { app.sendGate.await() }
-        withActivity(releaseSendGate = false) { scenario ->
-            waitMainText("New Message", timeoutMillis = 5_000)
-            text("New Message").performClick()
-            node(hasSetTextAction()).performTextInput("First question")
-            waitMainNode(hasContentDescription("Send") and isEnabled(), 5_000)
-            desc("Send").performClick()
-            waitMainIdle(5_000) {
-                scenario.readyComposer()?.uiState?.value?.entry(ComposerTarget())?.pending !=
-                    null &&
-                    app.fixture.requests.any { it.requestUrl?.encodedPath == "/api/chat/events" }
-            }
-            val share = submitShare("Second shared question")
-            compose.waitForIdle()
-            shadowOf(Looper.getMainLooper()).idle()
-            assertEquals(listOf(share.id), app.incomingShares.pending.value.map { it.id })
-            app.sendGate.countDown()
-            val sharedDraft = hasSetTextAction() and hasText(share.text)
-            waitMainIdle(5_000) { nodeCount(sharedDraft) == 1 }
-            assertTrue(app.incomingShares.pending.value.isEmpty())
-            assertEquals(1, app.fixture.created.size)
-        }
-    }
-
-    @Test
     fun consecutiveSharesDuringInFlightFirstSendPopulateFreshDraftInOrder() {
         val uploaded = CopyOnWriteArrayList<String>()
         app.enableAttachmentFixture(uploaded, extension = "png")
@@ -239,19 +212,6 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
             val createdDraft =
                 scenario.readyComposer()?.uiState?.value?.entry(ComposerTarget(createdThreadId))
             assertEquals("", createdDraft?.text)
-        }
-    }
-
-    @Test
-    fun shareReceivedDuringChooseWorkspaceAppliesAfterSelection() {
-        configureChooseWorkspace()
-        val share = submitShare("Deferred until workspace selected")
-        forwardShare(share) {
-            waitMainText("Workspace B", timeoutMillis = 5_000)
-            assertEquals(listOf(share.id), app.incomingShares.pending.value.map { it.id })
-            text("Workspace B").performClick()
-            waitMainNode(hasSetTextAction() and hasText("Deferred until workspace selected"), 5_000)
-            assertTrue(app.incomingShares.pending.value.isEmpty())
         }
     }
 

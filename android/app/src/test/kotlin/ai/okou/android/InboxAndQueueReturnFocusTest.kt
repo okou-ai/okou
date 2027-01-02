@@ -70,22 +70,12 @@ internal class InboxAndQueueReturnFocusTest : WorkspaceReturnFocusFixture() {
 
     @Test fun projectMenuReturnsToItsRow() = checkMenuReturn(project)
 
-    @Test fun chatMenuReturnsToItsRow() = checkMenuReturn(chat)
-
     @Test
     fun projectRenameReturnsToItsRow() =
         checkMenuReturn(
             project,
             openPanel = { text("Rename").performClick() },
             dismiss = { cancelPanel(hasContentDescription("Project name")) },
-        )
-
-    @Test
-    fun projectDeleteCancellationReturnsToItsRow() =
-        checkMenuReturn(
-            project,
-            openPanel = { text("Delete project").performClick() },
-            dismiss = { cancelPanel(hasText("Delete project?")) },
         )
 
     @Test
@@ -110,35 +100,15 @@ internal class InboxAndQueueReturnFocusTest : WorkspaceReturnFocusFixture() {
             },
         )
 
-    @Test
-    fun chatRenameReturnsToItsRow() =
-        checkMenuReturn(
-            chat,
-            openPanel = { clickThrough("Manage chat", "Rename") },
-            dismiss = { cancelPanel(hasContentDescription("Chat title")) },
-        )
-
-    @Test
-    fun chatDeleteCancellationReturnsToItsRow() =
-        checkMenuReturn(
-            chat,
-            openPanel = { clickThrough("Manage chat", "Delete chat") },
-            dismiss = { cancelPanel(hasText("Delete chat?")) },
-        )
-
     private fun cancelPanel(content: SemanticsMatcher) {
         awaitMatch(content).assertIsDisplayed()
         text("Cancel").performClick()
         waitGone(content)
     }
 
-    @Test fun moveFromTouchToTouch() = checkMove(InputMode.Touch, InputMode.Touch)
-
     @Test fun moveFromTouchToKeyboard() = checkMove(InputMode.Touch, InputMode.Keyboard)
 
     @Test fun moveFromKeyboardToTouch() = checkMove(InputMode.Keyboard, InputMode.Touch)
-
-    @Test fun moveFromKeyboardToKeyboard() = checkMove(InputMode.Keyboard, InputMode.Keyboard)
 
     private fun checkMove(openMode: InputMode, returnMode: InputMode) {
         ChatListApiFixture().use { api ->

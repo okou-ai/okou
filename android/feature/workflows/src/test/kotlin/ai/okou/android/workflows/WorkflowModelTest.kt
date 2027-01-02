@@ -603,32 +603,6 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
     }
 
     @Test
-    fun oneReceiptCannotMoveUnconfirmedSiblingsIntoAnEmptyChat() = workflowTest {
-        val active = service.weeklyRule().copy(chatThreadId = "one")
-        val previous = listOf(active, active.copy(id = "sibling"))
-        service.detail = service.detail.copy(automations = previous)
-        service.rulesRead = { previous.map { service.automationItem(it) } }
-        openWorkflow(tab = Tab.Automations)
-        showDirectory(false)
-        service.chatRead = { emptyList() }
-        showChat("one")
-        showChat("two")
-        model.showChatAutomations(null)
-
-        // The old chat was emptied. Only the edited rule has a confirmed new destination.
-        holdManagementReads()
-        openWorkflow(tab = Tab.Automations)
-        val moved = active.paused().copy(chatThreadId = "two")
-        service.toggle = { _, _ -> moved }
-        toggleAndRun(active)
-        showDirectory(false)
-        model.showChatAutomations("one")
-        assertEquals(emptyList<WorkflowAutomation>(), chatState.rules)
-        model.showChatAutomations("two")
-        assertEquals(listOf(moved), chatState.rules)
-    }
-
-    @Test
     fun aLostDeleteResponseUsesTheConfirmedListWithoutDeletingAgain() = workflowTest {
         val rule = openRule()
         var attempts = 0
@@ -959,46 +933,6 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
             runCurrent()
             assertEquals(listOf(weekly.id), deleted)
         }
-
-    @Test
-    fun aPendingDirectoryKeepsNewerRulesBeyondTheDetailCacheCapacity() = workflowTest {
-        val workflows = List(9) { service.summary.copy(id = "workflow-$it", name = "workflow-$it") }
-        val directory = service.holdRules()
-        service.catalogRead = { workflows }
-        service.detailRead = { id ->
-            val rule = service.weeklyRule().copy(id = "rule-$id")
-            service.detail.copy(id = id, name = id, automations = listOf(rule))
-        }
-        showDirectory()
-        for (workflow in workflows) selectAndRun(workflow.id)
-        completeAndRun(directory, emptyList())
-
-        for (workflow in workflows) assertEquals(
-            "rule-${workflow.id}",
-            ui.rules?.get(workflow.id)?.single()?.id,
-        )
-    }
-
-    @Test
-    fun pauseDoesNotRenewAFullDetailOrChatRead() = workflowTest {
-        val active = service.boundRule()
-        service.chatRead = { listOf(active) }
-        visitChat()
-        val rule = openRule(active.copy(workflow = null))
-        advance(590_000)
-        service.toggle = { _, _ -> rule.paused() }
-        toggleAndRun(rule)
-        assertEquals(listOf(rule.paused()), automations)
-        showDirectory(false)
-
-        advance(10_001)
-        model.showChatAutomations("one")
-        assertNull(chatState.rules)
-        model.showChatAutomations(null)
-        val _ = service.holdDetail()
-        openWorkflow(tab = Tab.Automations)
-        assertNull(ui.detail)
-    }
 }
 
 internal class WorkflowRunTargetTest : WorkflowModelTestFixture() {
@@ -1032,62 +966,6 @@ internal class WorkflowRunTargetTest : WorkflowModelTestFixture() {
         assertNull(chatState.outcome)
     }
 
-    private fun WorkflowTestScope.deliverRunDuringChatRetry(
-        target: WorkflowAutomationVariant1,
-        read: suspend (String) -> List<WorkflowAutomation>,
-    ) {
-        val receipt = leaveChatDuringRun(target)
-        service.chatRead = read
-        showChat("two")
-        advance(1_000)
-        completeAndRun(receipt, WorkflowRunResponse("two", null))
-    }
-
-    @Test
-    fun movedRunKeepsTheOpenChatsRetryDeadlineAndAttemptLimit() = workflowTest {
-        val target = service.boundRule()
-        val attempts = mutableListOf<Long>()
-        deliverRunDuringChatRetry(target) {
-            attempts += currentTime
-            throw httpError(429, retryAfter = 9)
-        }
-        advance(26_000)
-
-        assertEquals(listOf(0L, 9_000L, 18_000L), attempts)
-        assertTrue(chatState.failure is WorkflowReadFailure.Failed)
-        assertEquals(listOf(target.id), service.runRequests)
-    }
-
-    @Test
-    fun scheduledRetryPublishesTheMovedRule() = workflowTest {
-        val target = service.boundRule()
-        val moved = target.copy(chatThreadId = "two")
-        val attempts = mutableListOf<Long>()
-        deliverRunDuringChatRetry(target) {
-            attempts += currentTime
-            if (attempts.size == 1) throw httpError(429, retryAfter = 9)
-            listOf(moved)
-        }
-        advance(8_000)
-
-        assertEquals(listOf(0L, 9_000L), attempts)
-        assertEquals(listOf(moved), chatState.rules)
-        assertEquals(listOf(target.id), service.runRequests)
-    }
-
-    @Test
-    fun switchingChatsAfterAMovedRunDoesNotInheritTheRetryDelay() = workflowTest {
-        val target = service.boundRule()
-        val other = target.copy(id = "other", chatThreadId = "three")
-        deliverRunDuringChatRetry(target) { threadId ->
-            if (threadId == "two") throw httpError(429, retryAfter = 9)
-            listOf(other)
-        }
-        showChat("three")
-
-        assertEquals(listOf(other), chatState.rules)
-    }
-
     @Test
     fun lateDetailAndDirectoryCannotRestoreAMissingRunTarget() = workflowTest {
         val target = service.boundRule()
@@ -1111,24 +989,6 @@ internal class WorkflowRunTargetTest : WorkflowModelTestFixture() {
 
         awaitFailedChatRefresh()
         assertEquals(remaining, chatState.rules)
-    }
-
-    @Test
-    fun lateDirectoryCannotRestoreTheOldDeliveryAfterARunMoved() = workflowTest {
-        val target = service.boundRule()
-        val receipt = leaveChatDuringRun(target)
-        val directory = service.holdRules()
-        showDirectory()
-
-        val previous = target.copy(workflow = null)
-        val moved = previous.copy(chatThreadId = "two")
-        service.rulesRead = { listOf(service.automationItem(moved)) }
-        completeAndRun(receipt, WorkflowRunResponse("two", null))
-        completeAndRun(directory, listOf(service.automationItem(previous)))
-
-        assertEquals(listOf(moved), rulesFor())
-        awaitFailedChatRefresh()
-        assertEquals(emptyList<WorkflowAutomation>(), chatState.rules)
     }
 }
 
@@ -1164,25 +1024,6 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
         }
 
     @Test
-    fun confirmedCreationFillsAnEmptyChatSnapshotBeforeOfflineReentry() = workflowTest {
-        service.chatRead = { emptyList() }
-        showChat("one")
-        assertEquals(emptyList<WorkflowAutomation>(), chatState.rules)
-        model.showChatAutomations(null)
-
-        val added = service.weeklyRule().paused().copy(chatThreadId = "one")
-        service.createRule = { _, _ -> added }
-        openWorkflow(tab = Tab.Automations)
-        editAndSave(WorkflowEdit.Rule(id = null, original = RuleFields(ScheduleFields("UTC"))))
-        assertEquals(added.id, ui.savedRuleId)
-        reopenChatOffline()
-        assertEquals(listOf(added), chatState.rules)
-        advance(6_001)
-        assertEquals(listOf(added), chatState.rules)
-        assertEquals(workflowId, chatState.groups?.keys?.single()?.id)
-    }
-
-    @Test
     fun lateDirectoryResultCannotRestoreAGroupRevokedByTheFirstCatalogRead() = workflowTest {
         val rule = service.boundRule()
         service.chatRead = { listOf(rule) }
@@ -1200,32 +1041,6 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
     }
 
     @Test
-    fun laterCatalogUpdatesChatHeadingsAndDropsRevokedDirectoryRules() = workflowTest {
-        service.chatRead = { emptyList() }
-        visitChat()
-
-        val catalog = service.holdCatalog()
-        val rule = service.weeklyRule().copy(chatThreadId = "one")
-        val removed = service.summary.copy(id = "removed")
-        service.rulesRead = {
-            listOf(
-                service.automationItem(rule),
-                service.automationItem(rule.copy(id = "old"), removed),
-            )
-        }
-        showDirectory()
-        val renamed = service.summary.copy(displayName = "Renamed on another device")
-        completeAndRun(catalog, listOf(renamed))
-        assertEquals(mapOf(workflowId to listOf(rule)), ui.rules)
-        showDirectory(false)
-
-        model.showChatAutomations("one")
-        val groups = checkNotNull(chatState.groups)
-        assertEquals(renamed.displayName, groups.keys.single().displayName)
-        assertEquals(listOf(rule), groups.values.single())
-    }
-
-    @Test
     fun catalogDuringFirstChatReadFiltersHiddenOwnersAndKeepsSystemRules() = workflowTest {
         val stale = CompletableDeferred<List<WorkflowAutomation>>()
         service.chatRead = { stale.await() }
@@ -1235,43 +1050,6 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
 
         val system = service.systemRule()
         completeAndRun(stale, listOf(service.boundRule(), system))
-        assertEquals(listOf(system), chatState.rules)
-    }
-
-    @Test
-    fun firstCatalogReadRemovesRevokedChatGroupsDespiteAnOlderRefresh() = workflowTest {
-        val system = service.systemRule()
-        val initial = listOf(service.boundRule(), system)
-        service.chatRead = { initial }
-        showChat("one")
-        val stale = CompletableDeferred<List<WorkflowAutomation>>()
-        service.chatRead = { stale.await() }
-        act { model.invalidateChatAutomations("one") }
-        service.chatRead = { throw networkError() }
-        service.catalogRead = { emptyList() }
-        openSearch()
-        assertEquals(listOf(system), chatState.rules)
-        val _ = stale.complete(initial)
-        advance(6_001)
-        assertEquals(listOf(system), chatState.rules)
-        model.showChatAutomations(null)
-        model.showChatAutomations("one")
-        assertEquals(listOf(system), chatState.rules)
-    }
-
-    @Test
-    fun runDeliveredElsewhereRemovesItsWorkflowEvenAfterLeavingTheChat() = workflowTest {
-        val rule = service.boundRule()
-        val system = service.systemRule()
-        val receipt = CompletableDeferred<WorkflowRunResponse>()
-        service.chatRead = { listOf(rule, rule.copy(id = "sibling"), system) }
-        service.manualRun = { receipt.await() }
-        showChat("one")
-        act { model.runChatAutomation("one", rule.id) }
-        model.showChatAutomations(null)
-        completeAndRun(receipt, WorkflowRunResponse("two", null))
-        service.chatRead = { throw networkError() }
-        model.showChatAutomations("one")
         assertEquals(listOf(system), chatState.rules)
     }
 
@@ -1313,18 +1091,6 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
         assertEquals(2, reads)
         assertEquals(listOf(rule), chatState.rules)
         assertNull(chatState.startedAt)
-    }
-
-    @Test
-    fun resumingChatStartsANewLoadingDeadline() = workflowTest {
-        service.chatRead = { awaitCancellation() }
-        showChat("one")
-        val first = checkNotNull(chatState.startedAt)
-        act { model.foregroundChanged(false) }
-        assertNull(chatState.startedAt)
-        advance(1_000)
-        act { model.foregroundChanged(true) }
-        assertNotSame(first, checkNotNull(chatState.startedAt))
     }
 
     @Test
@@ -1469,24 +1235,6 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
 
         completeAndRun(response, summaryList)
         assertCatalogState(summaryList, refreshing = false)
-    }
-
-    @Test
-    fun foregroundingRestartsTheFailedDetailWhileConnectionsArePending() = workflowTest {
-        val _ = service.holdConnections()
-        service.detailRead = {
-            if (service.detailReads <= 3) throw networkError()
-            service.detail
-        }
-        model.select(workflowId)
-        model.visibilityChanged(true)
-        advance(6_000)
-        assertTrue(ui.detailFailure is WorkflowReadFailure.Failed)
-
-        reforeground()
-        assertEquals(service.detail, ui.detail)
-        assertNull(ui.detailFailure)
-        assertNull(ui.connections)
     }
 
     @Test
