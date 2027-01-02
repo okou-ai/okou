@@ -10,6 +10,7 @@ import ai.okou.android.settings.ModelEffort as Effort
 import ai.okou.android.state.SettingsDestination as Dest
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.*
 import kotlin.time.TimeSource
 import kotlinx.coroutines.*
@@ -53,8 +54,10 @@ private fun DefaultModelService.onUpdate(
     fn: suspend (DefaultModelPreferenceUpdate) -> DefaultModelPreference,
 ) =
     object : DefaultModelService by this {
-        override suspend fun updateDefaultModelPreference(update: DefaultModelPreferenceUpdate) =
-            fn(update)
+        override suspend fun updateDefaultModelPreference(
+            onAttemptFailed: () -> Unit,
+            prepare: () -> DefaultModelPreferenceUpdate?,
+        ) = fn(checkNotNull(prepare()))
     }
 
 private fun DefaultModelSettings.openOverview() {
@@ -112,6 +115,70 @@ internal class DefaultModelSaveEligibilityTest : DefaultModelSettingsTestFixture
     @Test fun removedModelStopsRetrying() = checkExcluded { onlyAuto = true }
 
     @Test fun restrictedModelStopsRetrying() = checkExcluded { planRestricted = true }
+
+    @Test
+    fun removalDuringTokenLookupWithdrawsTheUnsentChoice() =
+        checkTokenWait(renew = false, remove = true)
+
+    @Test
+    fun removalDuringTokenRenewalWithdrawsTheRejectedChoice() =
+        checkTokenWait(renew = true, remove = true)
+
+    @Test fun renewalStillSendsAReconnectableChoice() = checkTokenWait(renew = true, remove = false)
+
+    private fun checkTokenWait(renew: Boolean, remove: Boolean) {
+        val held = SuspendGate()
+        val holdLookup = AtomicBoolean(false)
+        val tokens =
+            object : WorkspaceTokenProvider {
+                override suspend fun token(): String {
+                    if (holdLookup.getAndSet(false)) held.hold()
+                    return "fixture-token"
+                }
+
+                override suspend fun renew(rejectedToken: String): String {
+                    held.hold()
+                    return "renewed-token"
+                }
+            }
+        val fixture = DefaultModelApiFixture(MockApiCommands())
+        val attempts = CopyOnWriteArrayList<JsonElement>()
+        fixture.commands.interceptCommandPath(PREF_PATH, "PUT") {
+            attempts += it.jsonBody().getValue("selectedModel")
+            if (attempts.size == 1 && renew) {
+                "{}".toJsonResponse(401).setHeader(SESSION_TOKEN_EXPIRED_HEADER, "1")
+            } else null
+        }
+        runSettingsApiTest({ fixture.commands.commandResponse(it) }, tokens = tokens) { api ->
+            val m = model(api)
+            val _ = m.openWithModels()
+            completeOnExit(held.release) {
+                holdLookup.set(!renew)
+                m.select(CLAUDE)
+                held.started.await()
+                fixture.onlyAuto = remove
+                fixture.reconnectRequired = !remove
+                m.invalidateRealtime(true)
+                if (remove) {
+                    val removed = m.await { it.options?.choices?.isEmpty() == true }
+                    assertNull(removed.pending)
+                    assertEquals(Notice.SaveRolledBack, removed.saveFeedback?.value)
+                    fixture.onlyAuto = false
+                    m.invalidateRealtime(true)
+                    val _ = m.await { it.options?.selectableChoice(CLAUDE) != null }
+                    m.select(null)
+                } else {
+                    val _ = m.await { it.selected?.reconnectRequired == true }
+                }
+            }
+            val saved = m.awaitSettled()
+            val selected = if (remove) JsonNull else jp(CLAUDE)
+            assertEquals(if (renew) listOf(jp(CLAUDE), selected) else listOf(selected), attempts)
+            assertEquals(selected, fixture.writes.single()["selectedModel"])
+            assertEquals(if (remove) "auto" else CLAUDE, saved.selectedModel)
+            assertNull(saved.saveFeedback)
+        }
+    }
 
     @Test
     fun restrictionDuringTheRequestStopsRetriesOnceTheRejectionArrives() =
@@ -208,7 +275,7 @@ internal class DefaultModelSaveEligibilityTest : DefaultModelSettingsTestFixture
                 .onUpdate {
                     writes += currentTime to it
                     if (writes.size == 1) throw httpError(429, retryAfter = 9)
-                    api.service.updateDefaultModelPreference(it)
+                    api.service.updateDefaultModelPreference { it }
                 }
         val m = model(api, service = service) { assertEquals(429, (it as ApiFailure.Http).status) }
         val _ = m.openWithModels()
@@ -249,7 +316,7 @@ internal class DefaultModelSaveEligibilityTest : DefaultModelSettingsTestFixture
                 .onUpdate {
                     writes += it
                     held.hold()
-                    api.service.updateDefaultModelPreference(it)
+                    api.service.updateDefaultModelPreference { it }
                 }
         val store = temporary.modelStore(backgroundScope)
         val m = model(api, store, service = service)
@@ -286,7 +353,7 @@ internal class DefaultModelSaveEligibilityTest : DefaultModelSettingsTestFixture
                         held.hold()
                         throw httpError(503)
                     }
-                    api.service.updateDefaultModelPreference(it)
+                    api.service.updateDefaultModelPreference { it }
                 }
         val m = model(api, service = service) { assertEquals(503, (it as ApiFailure.Http).status) }
         val _ = m.openWithModels()
@@ -313,7 +380,7 @@ internal class DefaultModelSaveEligibilityTest : DefaultModelSettingsTestFixture
             val held = SuspendGate()
             val service =
                 api.service.onUpdate { update ->
-                    val response = api.service.updateDefaultModelPreference(update)
+                    val response = api.service.updateDefaultModelPreference { update }
                     if (fixture.writes.size == 1) held.hold()
                     response
                 }
@@ -352,7 +419,7 @@ internal class DefaultModelSaveEligibilityTest : DefaultModelSettingsTestFixture
                     .onUpdate {
                         writes += it
                         if (it.selectedModel == CLAUDE) held.hold()
-                        api.service.updateDefaultModelPreference(it)
+                        api.service.updateDefaultModelPreference { it }
                     }
             val m = model(api, service = service)
             val _ = m.openWithModels()
@@ -554,10 +621,10 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
                         writes += update.selectedModel to update.serviceTier?.name
                         if (update.serviceTier != null) {
                             requestGate.hold()
-                            val _ = api.service.updateDefaultModelPreference(update)
+                            val _ = api.service.updateDefaultModelPreference { update }
                             throw httpError(503, retryAfter = 1L)
                         }
-                        api.service.updateDefaultModelPreference(update)
+                        api.service.updateDefaultModelPreference { update }
                     }
             val m = model(api, service = remote, onFailure = {})
             val _ = m.openWithModels()
@@ -605,7 +672,7 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
                         ModelSettingsPatch(GPT, Effort.MEDIUM) -> throw httpError(400)
                         else -> Unit
                     }
-                    api.service.updateDefaultModelPreference(update)
+                    api.service.updateDefaultModelPreference { update }
                 }
             val store = temporary.modelStore(backgroundScope)
             val m = model(api, store, service = remote, onFailure = {})

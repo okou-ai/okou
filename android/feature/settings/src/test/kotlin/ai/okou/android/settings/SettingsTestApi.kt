@@ -7,6 +7,7 @@ import ai.okou.android.FixtureHttpsServer
 import ai.okou.android.MockApiCommands
 import ai.okou.android.ProactiveSettingsApiFixture
 import ai.okou.android.SettingsApiFixture
+import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.testApiTransport
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -24,6 +25,7 @@ internal class SettingsTestApi(
 internal fun runSettingsApiTest(
     respond: (RecordedRequest) -> MockResponse?,
     readOrgMembers: suspend () -> List<WorkspaceMemberProfile> = { emptyList() },
+    tokens: WorkspaceTokenProvider = WorkspaceTokenProvider { "fixture-token" },
     block: suspend TestScope.(SettingsTestApi) -> Unit,
 ) =
     FixtureHttpsServer().use { https ->
@@ -37,7 +39,7 @@ internal fun runSettingsApiTest(
         val origin = server.url("/")
         val identity =
             WorkspaceIdentity(origin.toString(), "user-a", "session-a", "org-a", "member")
-        server.testApiTransport(tokens = { "fixture-token" }).use { transport ->
+        server.testApiTransport(tokens = tokens).use { transport ->
             CanonicalWorkspaceSettingsService(transport, origin, readOrgMembers).use { service ->
                 runTest { block(SettingsTestApi(identity, service)) }
             }

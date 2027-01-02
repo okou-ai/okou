@@ -95,16 +95,23 @@ import ai.okou.android.preferences.CanonicalMemberPreferencesService
 import ai.okou.android.preferences.MemberLocale
 import ai.okou.android.preferences.MemberPreferencesService
 import ai.okou.android.preferences.initialLocale
+import java.io.IOException
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.time.Instant
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 
 interface DefaultModelService {
     suspend fun userModels(): UserModelCatalog
 
+    /** Both callbacks run on the caller's dispatcher. A null update skips the PUT. */
     suspend fun updateDefaultModelPreference(
-        update: DefaultModelPreferenceUpdate,
+        onAttemptFailed: () -> Unit = {},
+        prepare: () -> DefaultModelPreferenceUpdate?,
     ): DefaultModelPreference
 }
 
@@ -198,9 +205,25 @@ class CanonicalWorkspaceSettingsService(
         transport.read(api) { userModels(it) }.toDomain()
 
     override suspend fun updateDefaultModelPreference(
-        update: DefaultModelPreferenceUpdate,
-    ): DefaultModelPreference =
-        transport.write(api) { updateDefaultModelPreference(it, update.toWire()) }.toDomain()
+        onAttemptFailed: () -> Unit,
+        prepare: () -> DefaultModelPreferenceUpdate?,
+    ): DefaultModelPreference {
+        val owner = currentCoroutineContext().minusKey(Job)
+        return transport
+            .write(api) { token ->
+                val update =
+                    withContext(owner) { prepare() }
+                        ?: throw CancellationException("Default model save retired")
+                try {
+                    updateDefaultModelPreference(token, update.toWire())
+                } catch (error: IOException) {
+                    // The transport can suspend for renewal and invoke this block again.
+                    withContext(owner) { onAttemptFailed() }
+                    throw error
+                }
+            }
+            .toDomain()
+    }
 
     override suspend fun emailSubscription(): EmailSubscription =
         transport.read(api) { emailSubscription(it) }.toDomain()

@@ -469,7 +469,10 @@ class DefaultModelSettings(
                 try {
                     savePreferences()
                 } finally {
-                    if (saving === currentCoroutineContext()[Job]) saving = null
+                    if (saving === currentCoroutineContext()[Job]) {
+                        saving = null
+                        synchronizeAfterSessionFailure()
+                    }
                     synchronizeSaves()
                 }
             }
@@ -513,6 +516,25 @@ class DefaultModelSettings(
     private fun DefaultModelState.reconcileSave(): DefaultModelState =
         if (pending !== inFlight && exclusion() == Exclusion.Model) rollBackSave() else this
 
+    private fun prepareSave(save: DefaultModelSave): DefaultModelSave? {
+        val current = mutable.value
+        if (!authorized() || current.save !== save) return null
+        val supported = save.validated(current.options)
+        if (supported == null) {
+            mutable.value = current.rollBackSave()
+            return null
+        }
+        if (supported !== save) mutable.value = current.copy(save = supported)
+        inFlight = supported.request
+        return supported
+    }
+
+    private fun finishDispatch(save: DefaultModelSave) {
+        if (inFlight !== save.request) return
+        inFlight = null
+        mutable.value = mutable.value.reconcileSave()
+    }
+
     private suspend fun savePreferences() {
         val callerJob = currentCoroutineContext()[Job]
         while (canSave()) {
@@ -522,24 +544,20 @@ class DefaultModelSettings(
                     canWrite = authorized,
                     isSuperseded = { mutable.value.save !== save },
                     awaitSuperseded = { state.first { it.save !== save } },
-                    onError = { error ->
-                        reportCatalogError(error, callerJob)
-                        mutable.value = mutable.value.reconcileSave()
-                    },
+                    onError = { error -> reportCatalogError(error, callerJob) },
                 ) {
-                    val current = mutable.value
-                    if (!authorized() || current.save !== save) return@attemptCoalescedWrite
-                    // The catalog can change while this save is queued or waiting to retry.
-                    val supported = save.validated(current.options)
-                    if (supported == null) {
-                        mutable.value = current.rollBackSave()
-                        return@attemptCoalescedWrite
+                    try {
+                        val response =
+                            service.updateDefaultModelPreference(
+                                onAttemptFailed = { finishDispatch(save) },
+                            ) {
+                                prepareSave(save)?.also { save = it }?.request
+                            }
+                        currentCoroutineContext().ensureActive()
+                        if (authorized()) applySaveResponse(save.request, response)
+                    } finally {
+                        finishDispatch(save)
                     }
-                    if (supported !== save) {
-                        save = supported
-                        mutable.value = current.copy(save = save)
-                    }
-                    dispatch(save.request)
                 }
             if (
                 outcome is CoalescedWriteAttempt.Rejected ||
@@ -548,18 +566,6 @@ class DefaultModelSettings(
                 val current = mutable.value
                 if (current.save === save) mutable.value = current.rollBackSave()
             }
-        }
-        synchronizeAfterSessionFailure(callerJob)
-    }
-
-    private suspend fun dispatch(request: DefaultModelPreferenceUpdate) {
-        inFlight = request
-        try {
-            val response = service.updateDefaultModelPreference(request)
-            currentCoroutineContext().ensureActive()
-            if (authorized()) applySaveResponse(request, response)
-        } finally {
-            if (inFlight === request) inFlight = null
         }
     }
 
