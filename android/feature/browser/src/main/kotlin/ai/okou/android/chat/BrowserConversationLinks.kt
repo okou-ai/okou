@@ -39,5 +39,4 @@ fun classifyBrowserUserActionLink(
 }
 
 private fun HttpUrl.browserCallbackPrompt(threadId: String): String? =
-    if (isValidRequiredCallback(this, threadId)) queryParameter("callbackPrompt")
-    else null
+    if (isValidRequiredCallback(this, threadId)) queryParameter("callbackPrompt") else null

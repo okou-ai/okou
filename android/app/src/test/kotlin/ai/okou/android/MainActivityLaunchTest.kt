@@ -158,8 +158,9 @@ class MainActivityLaunchTest {
         assertEquals(
             validAttempt,
             extractConnectorAuthorizationReturn(
-                viewIntent("${prod.data}&utm_source=chatgpt.com"),
-            )?.attemptId,
+                    viewIntent("${prod.data}&utm_source=chatgpt.com"),
+                )
+                ?.attemptId,
         )
         val ticket = "a".repeat(43)
         val link = extractConnectorAuthorizationReturn(viewIntent("${prod.data}#ticket=$ticket"))
@@ -186,8 +187,11 @@ class MainActivityLaunchTest {
         assertEquals(
             validAttempt,
             extractConnectorAuthorizationReturn(
-                viewIntent("ai.okou.android://connector-authorization/$upper?utm_source=chatgpt.com"),
-            )?.attemptId,
+                    viewIntent(
+                        "ai.okou.android://connector-authorization/$upper?utm_source=chatgpt.com",
+                    ),
+                )
+                ?.attemptId,
         )
     }
 
