@@ -114,23 +114,13 @@ internal fun extractConnectorAuthorizationReturn(
 private fun extractHttpsAttemptId(uri: android.net.Uri, allowedHttpsHosts: Set<String>): String? {
     val host = uri.host ?: return null
     if (host !in allowedHttpsHosts || uri.encodedPath != NATIVE_AUTHORIZATION_PATH) return null
-    val rawQuery = uri.encodedQuery ?: return null
-    val params = mutableMapOf<String, String>()
-    for (part in rawQuery.split('&')) {
-        val separator = part.indexOf('=')
-        if (separator <= 0 || separator == part.lastIndex) return null
-        val key = part.substring(0, separator)
-        val value = part.substring(separator + 1)
-        if (key != "attemptId" && key != "platform") return null
-        if (params.put(key, value) != null) return null
-    }
-    if (params["platform"] != "android") return null
-    val attemptId = params["attemptId"] ?: return null
+    if (uri.getQueryParameter("platform") != "android") return null
+    val attemptId = uri.getQueryParameter("attemptId") ?: return null
     return attemptId.takeIf(::isStrictUuid)?.lowercase(Locale.ROOT)
 }
 
 private fun extractCustomSchemeAttemptId(uri: android.net.Uri): String? {
-    if (uri.host != CONNECTOR_RETURN_HOST || uri.encodedQuery != null) return null
+    if (uri.host != CONNECTOR_RETURN_HOST) return null
     val segments = uri.pathSegments
     if (segments.size != 1) return null
     val attemptId = segments[0]

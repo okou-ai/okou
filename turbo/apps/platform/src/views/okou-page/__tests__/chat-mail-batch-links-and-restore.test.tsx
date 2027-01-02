@@ -455,14 +455,10 @@ test("Untrusted or malformed batch links remain ordinary links without partially
   const ids = [batchMailId(1), batchMailId(2)];
   const mailbox = installBatchMailApi(context, [[ids[0]!, batchGmailDraft(1)]]);
   const path = batchMailPath(context, ids, "External");
-  const url = `https://app.okou.ai${path}`;
   const badLinks = [
     ["Untrusted batch", `https://mail.example.org${path}`],
     ["Lookalike host", `https://app.okou.ai.example.org${path}`],
     ["Credential URL", `https://viewer@app.okou.ai${path}`],
-    ["Batch query", `${url}?batch=${ids[1]}`],
-    ["Extra query", `${url}?title=External`],
-    ["Fragment", `${url}#review`],
   ] as const;
   installCapabilityChat({
     events: completedConversation(

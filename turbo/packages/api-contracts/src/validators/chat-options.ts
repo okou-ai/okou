@@ -239,10 +239,8 @@ export function parseChatOptionsActionUrlParts(
     encoder.encode(url.href).byteLength > CHAT_OPTIONS_MAX_URL_BYTES ||
     rawValue.trim() !== rawValue ||
     hasControlChars(rawValue) ||
-    url.hash !== "" ||
     url.username !== "" ||
     url.password !== "" ||
-    url.searchParams.size !== 2 ||
     !url.pathname.startsWith(`${CHAT_OPTIONS_PATH_PREFIX}/`)
   ) {
     return null;

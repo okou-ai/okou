@@ -163,8 +163,8 @@ internal class AuthenticatedWebRoutingTest : SettingsRootFixture() {
     }
 
     @Test
-    fun parameterizedActionLinkKeepsItsQueryWithoutBecomingANativeApproval() {
-        val url = "$approvalUrl?label=A%2BB&tag=one&tag=two"
+    fun parameterizedFirstPartyLinkKeepsItsQueryInCustomTabs() {
+        val url = "${BuildConfig.WEB_ORIGIN}/settings/workspace?label=A%2BB&tag=one&tag=two"
         app.transport.historyReply = "[Review in browser]($url)"
         app.inAppAuthWebSupported = false
         awaitChatList()

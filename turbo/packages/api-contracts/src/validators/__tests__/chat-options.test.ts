@@ -226,12 +226,18 @@ describe("buildChatOptionsActionUrl & parseChatOptionsActionUrlParts", () => {
     const withHash = `${valid}#frag`;
     expect(
       parseChatOptionsActionUrlParts(new URL(withHash), withHash),
-    ).toBeNull();
+    ).toMatchObject({
+      requestId: REQUEST_ID,
+      threadId: THREAD_ID,
+    });
 
-    const withExtraParam = `${valid}&extra=1`;
+    const withExtraParam = `${valid}&utm_source=chatgpt.com`;
     expect(
       parseChatOptionsActionUrlParts(new URL(withExtraParam), withExtraParam),
-    ).toBeNull();
+    ).toMatchObject({
+      requestId: REQUEST_ID,
+      threadId: THREAD_ID,
+    });
 
     const withSpace = ` ${valid}`;
     expect(

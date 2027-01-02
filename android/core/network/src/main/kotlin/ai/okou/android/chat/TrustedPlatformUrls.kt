@@ -43,12 +43,14 @@ class PlatformUrlCandidate(
 private val chatActionPath =
     Regex("/actions/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})")
 
-/** Only canonical links on the configured Web origin can become approvals. */
+/** An approval link on the configured Web origin. */
 fun PlatformUrlCandidate.chatActionId(): String? {
+    val parsed = parsed ?: return null
     val url = trustedUrl ?: return null
     val id = chatActionPath.matchEntire(url.encodedPath)?.groupValues?.get(1) ?: return null
-    val target = webOrigin.trimEnd('/') + url.encodedPath
-    return id.takeIf { value == url.encodedPath || value == target }
+    if (parsed.relative) return id
+    val webUrl = webOrigin.toHttpUrlOrNull() ?: return null
+    return id.takeIf { TrustedPlatformUrls.originKey(url) == TrustedPlatformUrls.originKey(webUrl) }
 }
 
 object TrustedPlatformUrls {

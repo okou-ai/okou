@@ -30,9 +30,7 @@ fun classifyBrowserUserActionLink(
     val path = url.encodedPath
     if (!path.startsWith(UserActionPrefix)) return null
     val token = path.removePrefix(UserActionPrefix)
-    if (
-        url.fragment != null || !userActionToken.matches(token) || !hasValidPercentEncoding(value)
-    ) {
+    if (!userActionToken.matches(token) || !hasValidPercentEncoding(value)) {
         return BrowserUserActionLink.Unavailable
     }
     val prompt = url.browserCallbackPrompt(threadId) ?: return BrowserUserActionLink.Unavailable
@@ -41,5 +39,4 @@ fun classifyBrowserUserActionLink(
 }
 
 private fun HttpUrl.browserCallbackPrompt(threadId: String): String? =
-    if (querySize == 2 && isValidRequiredCallback(this, threadId)) queryParameter("callbackPrompt")
-    else null
+    if (isValidRequiredCallback(this, threadId)) queryParameter("callbackPrompt") else null

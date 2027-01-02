@@ -185,9 +185,6 @@ export const initSlackOrg$ = command(({ get, set }) => {
     params.get("tab") === "works" &&
     ["updated", "installed", "connected"].some((key) => {
       return params.get(key) === "1";
-    }) &&
-    [...params.keys()].every((key) => {
-      return ["tab", "updated", "installed", "connected"].includes(key);
     });
   if (path === "/slack/failed" || legacyResult) {
     const fragment = get(hash$);

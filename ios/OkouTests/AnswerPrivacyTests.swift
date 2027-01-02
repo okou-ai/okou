@@ -57,6 +57,9 @@ final class AnswerPrivacyTests: XCTestCase {
       .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "+", with: "-")
     let url =
       "\(http.baseURL.absoluteString)/elicitation/\(service.id)?payload=\(payload)&threadId=\(storeThreadID)"
+    XCTAssertNotNil(
+      ChatElicitation(
+        value: "\(url)&utm_source=chatgpt.com#frag", webURL: http.baseURL, threadID: storeThreadID))
     let form = try XCTUnwrap(
       ChatElicitation(value: url, webURL: http.baseURL, threadID: storeThreadID))
     let client = http.client

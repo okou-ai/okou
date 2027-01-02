@@ -46,9 +46,6 @@ internal fun parsePayloadActionUrl(
             !isStrictUuid(requestId) ||
             !isStrictUuid(claimedThread) ||
             !claimedThread.equals(threadId, ignoreCase = true) ||
-            url.queryParameterNames != setOf("threadId", "payload") ||
-            url.querySize != 2 ||
-            url.fragment != null ||
             url.username.isNotEmpty() ||
             url.password.isNotEmpty() ||
             raw.length > maxUrlBytes ||

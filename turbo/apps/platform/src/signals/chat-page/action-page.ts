@@ -31,7 +31,7 @@ import {
   createMailDraftCardSignalsRegistry,
 } from "./mail-draft.ts";
 import { createMailDraftBatchSignals } from "./mail-draft-batch.ts";
-import { pathname$, searchParams$, hash$ } from "../route.ts";
+import { pathname$ } from "../route.ts";
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import { updatePage$ } from "../react-router.ts";
 import { setupDirectedConnectPage$ } from "../connectors-page/directed-connect-page-setup.ts";
@@ -74,13 +74,7 @@ export const setupActionPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const originalUrl = get(pathname$);
     const id = originalUrl.slice("/actions/".length);
-    if (
-      !isChatActionLocation({
-        pathname: originalUrl,
-        search: get(searchParams$).toString(),
-        hash: get(hash$),
-      })
-    ) {
+    if (!isChatActionLocation({ pathname: originalUrl })) {
       set(updatePage$, createElement(InvalidActionPage), "standalone");
       await set(hideAppSkeleton$, signal);
       return;

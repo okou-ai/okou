@@ -29,7 +29,7 @@ final class MailReviewDecisionTests: XCTestCase {
     let message = MailDraftMessageReview()
     defer { message.close() }
     for destination in [
-      "https://untrusted.invalid\(Mail.link())", Mail.link() + "?batch=" + Mail.otherBatchID,
+      "https://untrusted.invalid\(Mail.link())",
       Mail.link() + "."
     ] {
       let opened = try await message.open("[Review](\(destination))")
@@ -39,6 +39,10 @@ final class MailReviewDecisionTests: XCTestCase {
       XCTAssertEqual(message.fixture.batchReadCount(id), 0)
       XCTAssertEqual(message.fixture.batchReviewCount(id), 0)
     }
+    let parameterized = try await message.open(
+      "[Review](\(Mail.link())?batch=\(Mail.otherBatchID))")
+    XCTAssertEqual(try XCTUnwrap(parameterized.first).readyIDs, ids)
+    XCTAssertEqual(message.fixture.batchReadCount(Mail.otherBatchID), 0)
     XCTAssertTrue(message.fixture.batchSendPayloads.isEmpty)
   }
 

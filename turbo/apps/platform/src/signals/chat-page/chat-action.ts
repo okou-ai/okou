@@ -55,20 +55,23 @@ export function actionDescriptor(
   { url, value }: TrustedPlatformLink,
   threadId?: string,
 ): ActionDescriptor | null {
-  const id = url.pathname.slice("/actions/".length);
+  const isRelative = value.startsWith("/actions/");
   if (
     !isChatActionLocation(url) ||
-    (value !== url.pathname && value !== url.origin + url.pathname)
+    url.username ||
+    url.password ||
+    (!isRelative && !value.startsWith(url.origin + "/actions/"))
   ) {
     return null;
   }
   if (
-    value !== url.pathname &&
+    !isRelative &&
     url.origin !== location.origin &&
     url.origin !== resolvePlatformOriginForTarget("app")
   ) {
     return null;
   }
+  const id = url.pathname.slice("/actions/".length);
   return { actionId: id, originalUrl: value, threadId };
 }
 

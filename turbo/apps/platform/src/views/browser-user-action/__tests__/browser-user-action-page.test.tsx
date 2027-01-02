@@ -762,3 +762,10 @@ test("A pending standalone field is withdrawn when preflight finds changed field
   expect(screen.queryByRole("form")).not.toBeInTheDocument();
   expect(address).not.toBeInTheDocument();
 });
+
+test("Standalone browser input links accept extra query parameters and fragments", async () => {
+  const request = browserRequest([account]);
+  await request.open("&utm_source=chatgpt.com#review");
+  const address = await screen.findByLabelText(account.label);
+  expect(address).toBeInTheDocument();
+});

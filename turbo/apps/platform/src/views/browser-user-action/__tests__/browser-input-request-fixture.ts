@@ -98,11 +98,11 @@ export function installBrowserRequest(
     return respond(201, { threadId });
   });
   const path = browserInputPath();
-  async function open() {
+  async function open(suffix = "") {
     await setupPage({
       context,
       host: "app.okou.ai",
-      path,
+      path: path + suffix,
     });
   }
   return { open, record, announce, transition, applied, callback };
