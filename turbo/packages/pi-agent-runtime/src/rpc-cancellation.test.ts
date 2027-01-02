@@ -266,9 +266,8 @@ async function rpcFixture(boundary: string, context: RpcTestContext) {
   let cancelAcquire: (() => void) | undefined;
   let root: string | undefined;
   let child: ChildProcess | undefined;
-  let exitResult:
-    | Promise<{ ok: true; outcome: unknown[] } | { ok: false; error: unknown }>
-    | undefined;
+  let exited: Promise<[number | null, NodeJS.Signals | null]> | undefined;
+  const childErrors: unknown[] = [];
   let lines: Interface | undefined;
 
   const ensureOpen = () => {
@@ -323,15 +322,37 @@ async function rpcFixture(boundary: string, context: RpcTestContext) {
       },
     );
     child = spawned;
-    const exit = once(spawned, "exit");
-    exitResult = exit.then(
-      (outcome) => {
-        return { ok: true as const, outcome };
-      },
-      (error: unknown) => {
-        return { ok: false as const, error };
+    let resolveExit!: (outcome: [number | null, NodeJS.Signals | null]) => void;
+    let hasExited = false;
+    const exit = new Promise<[number | null, NodeJS.Signals | null]>(
+      (resolve) => {
+        resolveExit = (outcome) => {
+          if (hasExited) return;
+          hasExited = true;
+          resolve(outcome);
+        };
       },
     );
+    const onExit = (code: number | null, exitSignal: NodeJS.Signals | null) => {
+      spawned.off("exit", onExit);
+      spawned.off("close", onExit);
+      resolveExit([code, exitSignal]);
+    };
+    if (spawned.exitCode !== null || spawned.signalCode !== null) {
+      resolveExit([spawned.exitCode, spawned.signalCode]);
+    } else {
+      spawned.once("exit", onExit);
+      spawned.once("close", onExit);
+    }
+    spawned.on("error", (error: unknown) => {
+      childErrors.push(error);
+      if (spawned.pid === undefined) {
+        spawned.off("exit", onExit);
+        spawned.off("close", onExit);
+        resolveExit([null, null]);
+      }
+    });
+    exited = exit;
     const { stdin, stdout, stderr: errorStream } = spawned;
     if (!stdin || !stdout || !errorStream)
       throw new Error("RPC fixture requires piped stdio");
@@ -422,31 +443,25 @@ async function rpcFixture(boundary: string, context: RpcTestContext) {
   onTestFinished(async () => {
     closed = true;
     cancelAcquire?.();
-    let firstError: unknown;
-    const recordError = (error: unknown) => {
-      if (firstError === undefined) firstError = error;
-    };
+    const cleanupErrors: unknown[] = [];
     try {
       await setupSettled;
       if (child && child.exitCode === null && child.signalCode === null)
         child.kill("SIGKILL");
-      if (exitResult) {
-        const settledExit = await exitResult;
-        if (!settledExit.ok) recordError(settledExit.error);
-      }
+      if (exited) await exited;
     } catch (error) {
-      recordError(error);
+      cleanupErrors.push(error);
     } finally {
       try {
         lines?.close();
       } catch (error) {
-        recordError(error);
+        cleanupErrors.push(error);
       }
       if (root) {
         try {
           await rm(root, { recursive: true, force: true });
         } catch (error) {
-          recordError(error);
+          cleanupErrors.push(error);
         }
       }
       if (slotHeld) {
@@ -454,7 +469,14 @@ async function rpcFixture(boundary: string, context: RpcTestContext) {
         releaseRpcSlot();
       }
     }
-    if (firstError !== undefined) throw firstError;
+    const allErrors = [...childErrors, ...cleanupErrors];
+    if (allErrors.length === 1) throw allErrors[0];
+    if (allErrors.length > 1) {
+      throw new AggregateError(
+        allErrors,
+        `RPC fixture cleanup encountered ${allErrors.length} errors`,
+      );
+    }
   });
 
   return await setup;
