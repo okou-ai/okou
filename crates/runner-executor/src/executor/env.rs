@@ -103,6 +103,11 @@ pub(super) fn validate_execution_context_before_sandbox_with_host_env(
     sandbox_id: &str,
     host_env: &HostEnv,
 ) -> Result<PreparedRunPayload, String> {
+    // The image supports direct Grok commands. Until its primary driver lands,
+    // never let the legacy unknown-selector fallback launch Claude for Grok.
+    if context.cli_agent_type == "grok" {
+        return Err("Grok is not supported as a primary agent".into());
+    }
     validate_resume_session_id(context)?;
     validate_model_provider_env_placeholders(context)?;
     validate_pi_execution_context(context)?;

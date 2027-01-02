@@ -1,4 +1,4 @@
-import type { PublishedV2ModelProvider } from "@okouai/api-contracts/contracts/models";
+import type { V2ModelProvider } from "@okouai/api-contracts/contracts/models";
 import {
   getFrameworkDisplayName,
   SANDBOX_CLI_VERSIONS,
@@ -18,8 +18,12 @@ export const SUBSCRIPTION_CLIS = {
     name: getFrameworkDisplayName("antigravity"),
     version: SANDBOX_CLI_VERSIONS.antigravity,
   },
+  grok: {
+    name: getFrameworkDisplayName("grok"),
+    version: SANDBOX_CLI_VERSIONS.grok,
+  },
 } satisfies Record<
-  Exclude<PublishedV2ModelProvider, "built-in">,
+  Exclude<V2ModelProvider, "built-in">,
   { name: string; version: string }
 >;
 

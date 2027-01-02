@@ -119,6 +119,9 @@ CLAUDE_CODE_VERSION="2.1.358"
 CODEX_CLI_VERSION="0.180.0"
 AGY_VERSION="1.6.7"
 AGY_BUILD="6098544143237120"
+GROK_VERSION="1.0.122"
+GROK_X64_SHA256="a13cf78925562bfd98517f272675d735f6881b4983ca40862bc89dee8f9e87f3"
+GROK_ARM64_SHA256="2c57d898e74b9fb4628ed68cae197c8d7bf791414f3b3e541bb082f454167296"
 GWSCLI_VERSION="1.0.24.1047115588"
 XURL_VERSION="1.3.4"
 AGENT_BROWSER_VERSION="0.45.1"
@@ -551,6 +554,48 @@ install_runtimes() {
     rm -f antigravity agy.tar.gz
     cd /
     rmdir "$work_dir"
+  '
+
+  # Stable Grok Build uses the xAI session directly. Check the official
+  # installer artifacts against the pinned bytes before running either one.
+  sudo chroot "$ROOTFS_DIR" env GROK_VERSION="$GROK_VERSION" \
+    GROK_X64_SHA256="$GROK_X64_SHA256" GROK_ARM64_SHA256="$GROK_ARM64_SHA256" bash -c '
+    set -euo pipefail
+    case "$(dpkg --print-architecture)" in
+      amd64) arch=x86_64; digest=$GROK_X64_SHA256 ;;
+      arm64) arch=aarch64; digest=$GROK_ARM64_SHA256 ;;
+      *) echo "Unsupported Grok CLI architecture" >&2; exit 1 ;;
+    esac
+    curl -fsSL "https://x.ai/cli/grok-${GROK_VERSION}-linux-${arch}" -o /usr/local/bin/grok
+    echo "$digest  /usr/local/bin/grok" | sha256sum -c -
+    chmod 0755 /usr/local/bin/grok
+    [[ "$(GROK_DISABLE_AUTOUPDATER=1 /usr/local/bin/grok --version)" == "grok $GROK_VERSION ("*")" ]]
+    install -d /etc/grok
+    cat > /etc/grok/requirements.toml <<EOF
+[update]
+check_on_startup = false
+required_minimum_version = "$GROK_VERSION"
+required_maximum_version = "$GROK_VERSION"
+[auth]
+disable_api_key_auth = true
+EOF
+    # Even "grok models" checks for a local session. Key the placeholder by
+    # the image pin so a mismatched Run cannot find a login. Only the host
+    # uses a real OAuth client or exchanges credentials.
+    cat > /etc/grok/okou-auth.json <<EOF
+{
+  "https://auth.x.ai::okou-$GROK_VERSION": {
+    "key": "OkouModelProviderGrokAccessToken",
+    "auth_mode": "oidc",
+    "user_id": "",
+    "create_time": "1970-01-01T00:00:00Z",
+    "oidc_issuer": "https://auth.x.ai",
+    "oidc_client_id": "okou-$GROK_VERSION",
+    "expires_at": "2099-01-01T00:00:00Z"
+  }
+}
+EOF
+    chmod 0444 /etc/grok/okou-auth.json
   '
 
   # Upstream supports the guest's system roots for CDP, WSS and providers.

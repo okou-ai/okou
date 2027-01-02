@@ -236,7 +236,7 @@ test("installed model lists omit unpublished providers even with a linked accoun
     runModelsMainContract,
   );
   const models = (await accept(v2.list({ headers }), [200])).body;
-  expect(models.providerClis).not.toHaveProperty("grok");
+  expect(models.providerClis?.grok?.name).toBe("Grok");
   expect(models.models).not.toContainEqual(
     expect.objectContaining({ provider: "grok" }),
   );

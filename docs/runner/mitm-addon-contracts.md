@@ -959,6 +959,28 @@ Runner/addon ship together; older artifacts keep their embedded behavior until
 replaced, and normal artifact rollback restores it. No alternate buffered path,
 transparent retry, replay or body worker pool is provided.
 
+## Grok Build authentication
+
+The image pins the stable Linux binary and locks its version through
+`/etc/grok/requirements.toml`. To upgrade it, compare the installer artifacts for
+both architectures with the versioned downloads, update the digests and
+`GROK_VERSION` in `build-template.sh` together with `SANDBOX_CLI_VERSIONS.grok`,
+then run the image's direct CLI test. The version in the local OIDC client ID
+selects a read-only placeholder in `/etc/grok/okou-auth.json`. A mismatched
+version has no matching login. The guest never exchanges an OAuth grant.
+
+A Grok Run has its own `GROK_HOME` for cached models and account settings. The
+API supplies the selected model as both default and allowlist. The CLI may use
+its own model for background session titles. The model firewall injects the
+admitted account's bearer token only on `https://cli-chat-proxy.grok.com` for
+the listed profile, settings, model, billing and inference requests. A 401
+invalidates the cached grant. The next request asks the API for a refresh.
+The addon forwards the original failure and never replays inference.
+
+Keep model routes disabled until the matching Runner, primary agent driver
+and client readers are deployed. For rollback, stop new admissions and let
+existing Runs finish on their original image and account.
+
 ## Antigravity authentication
 
 Only the API refreshes the Google grant. The Guest has placeholders and the

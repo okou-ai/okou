@@ -721,6 +721,12 @@ const expectedBindings = [
     value: rustString(MODEL_PROVIDER_ENV_PLACEHOLDERS.ANTIGRAVITY_ACCESS_TOKEN),
     rustDoc: placeholderRustDoc("ANTIGRAVITY_ACCESS_TOKEN"),
   },
+  {
+    rustModulePath: ["model_provider_env", "placeholders"],
+    rustConstName: "GROK_ACCESS_TOKEN",
+    value: rustString(MODEL_PROVIDER_ENV_PLACEHOLDERS.GROK_ACCESS_TOKEN),
+    rustDoc: placeholderRustDoc("GROK_ACCESS_TOKEN"),
+  },
 ] as const;
 
 const exampleModuleDocs = [

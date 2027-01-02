@@ -29,6 +29,7 @@ describe("model-provider contracts", () => {
       "CHATGPT_ACCOUNT_ID",
       "CHATGPT_REFRESH_TOKEN",
       "CLAUDE_CODE_OAUTH_TOKEN",
+      "GROK_ACCESS_TOKEN",
       "OPENAI_API_KEY",
     ]);
     const values = MODEL_PROVIDER_ENV_PLACEHOLDERS;
