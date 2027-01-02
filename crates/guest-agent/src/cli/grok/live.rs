@@ -112,8 +112,8 @@ impl LiveContext {
             .get("_meta")
             .and_then(|m| m.get("x.ai/tool")?.get("kind")?.as_str())
         {
-            Some("read" | "search" | "list") => "search",
-            Some("execute") => "command",
+            Some("read" | "search" | "list" | "web_search") => "search",
+            Some("execute" | "monitor") => "command",
             Some("edit" | "write") => "editing",
             _ => "tool",
         };

@@ -177,7 +177,12 @@ async fn only_confirmed_children_are_published_and_replays_do_not_restart_them()
         (1, "search", "search"),
         (2, "execute", "command"),
         (3, "write", "editing"),
-        (4, "other", "tool"),
+        (4, "web_search", "search"),
+        (5, "monitor", "command"),
+        (6, "list", "search"),
+        (7, "edit", "editing"),
+        (8, "read", "search"),
+        (9, "plan", "tool"),
     ] {
         let call = child_tool("child-session", seq, kind);
         assert!(messages.project(call).unwrap().is_empty());
@@ -187,7 +192,7 @@ async fn only_confirmed_children_are_published_and_replays_do_not_restart_them()
         assert!(!frame.to_string().contains("private"));
     }
     // A subagent ID is not proof of a matching session.
-    messages.project(child_tool("child", 5, "edit")).unwrap();
+    messages.project(child_tool("child", 10, "edit")).unwrap();
     messages.live.as_mut().unwrap().add_user(4);
     assert_eq!(read(&mut lines).await["subagents"][0]["activity"], "tool");
     let finish = |attempt| {
@@ -208,7 +213,7 @@ async fn only_confirmed_children_are_published_and_replays_do_not_restart_them()
     assert_eq!(done["subagents"][0]["activity"], Value::Null);
     messages.project(spawn).unwrap();
     messages
-        .project(child_tool("child-session", 5, "edit"))
+        .project(child_tool("child-session", 10, "edit"))
         .unwrap();
     messages.live.as_mut().unwrap().add_user(4);
     let frame = read(&mut lines).await;
