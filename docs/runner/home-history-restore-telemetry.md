@@ -35,8 +35,11 @@ recovery instructions before the first model request. Codex injects a developer
 message after thread creation. Antigravity adds the instructions to the new
 session’s run-specific system prompt. Claude uses a SessionStart hook matching
 `startup` on `--continue`. Pi checks the messages projected by `continueRecent`.
-Grok adds the instruction to fresh rules on missing or invalid history.
-First turns and successful continuations receive no extra instruction.
+Grok adds the instruction to fresh rules on missing or invalid history. When
+the saved Grok header has `"partial":true`, the Guest resumes the same UUID
+with its recent turns and also asks the agent to read earlier Thread messages.
+The next successful publication omits the flag. First turns and continuations
+with full history receive no extra instruction.
 
 On a local miss with `sessionRestore` enabled, an eligible Runner first tries a
 [committed Session backup](session-archive-format.md#6-cold-start-restore).

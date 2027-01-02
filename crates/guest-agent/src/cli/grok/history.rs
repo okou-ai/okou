@@ -83,8 +83,12 @@ pub(super) async fn load(runtime: &CliRuntimeConfig<'_>) -> Result<Option<Previo
 }
 
 impl Previous {
+    pub(super) fn is_partial(&self) -> bool {
+        self.history.partial
+    }
+
     pub(super) async fn stage(self, fresh: &str) -> io::Result<String> {
-        let grok::History { id, file } = self.history;
+        let grok::History { id, file, .. } = self.history;
         let sessions = Dir::open_absolute(&self.sessions)?;
         let template = sessions.open_child_dir(fresh.as_ref())?;
         let mut summary = summary(&template, fresh)?;

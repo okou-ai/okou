@@ -44,7 +44,7 @@ async fn grok_projects_native_events_once_and_reconciles_previews() -> TestResul
 #[tokio::test]
 async fn grok_recovers_automatic_misses_and_requires_the_selected_identity() -> TestResult {
     for mode in [
-        "missing", "corrupt", "explicit", "mismatch", "wrong-id", "unsaved",
+        "missing", "corrupt", "partial", "explicit", "mismatch", "wrong-id", "unsaved",
     ] {
         exercise(mode).await?;
     }
@@ -107,6 +107,11 @@ async fn exercise(mode: &str) -> TestResult {
     if mode == "corrupt" {
         // Grok silently drops this question and retains its answer on resume.
         fs::write(&transcript, previous.replace("\"old prompt\"", "42"))?;
+    } else if mode == "partial" {
+        fs::write(
+            &transcript,
+            previous.replacen('{', r#"{"partial":true,"#, 1),
+        )?;
     } else if mode != "missing" {
         fs::write(&transcript, &previous)?;
     }
@@ -122,6 +127,7 @@ async fn exercise(mode: &str) -> TestResult {
                 mode,
                 "missing"
                     | "corrupt"
+                    | "partial"
                     | "wrong-id"
                     | "retry"
                     | "cancel"
@@ -278,7 +284,7 @@ async fn exercise(mode: &str) -> TestResult {
     }
     if matches!(
         mode,
-        "success" | "retry" | "steer" | "missing" | "corrupt" | "explicit" | "unsaved"
+        "success" | "retry" | "steer" | "missing" | "corrupt" | "partial" | "explicit" | "unsaved"
     ) {
         let observed = metadata
             .captured()
@@ -286,10 +292,14 @@ async fn exercise(mode: &str) -> TestResult {
         let id = observed.cli_agent_session_id();
         assert_eq!(observed.source(), Some(&SessionSource::Grok(id.into())));
         assert_eq!(events[0]["session_id"], id);
-        let resumed = matches!(mode, "retry" | "explicit" | "unsaved");
+        let resumed = matches!(mode, "retry" | "partial" | "explicit" | "unsaved");
         assert_eq!(id == PREVIOUS, resumed);
         let saved = fs::read_to_string(&transcript)?;
         assert_eq!(saved.contains("old reply"), resumed);
+        if mode == "partial" {
+            assert!(saved.starts_with(&previous));
+            assert!(!saved.contains("okou chat messages"));
+        }
         if mode == "unsaved" {
             assert_eq!(saved, previous);
         } else {
@@ -302,7 +312,7 @@ async fn exercise(mode: &str) -> TestResult {
         );
         assert!(grok.join("closed").is_file());
         match mode {
-            "missing" | "corrupt" | "explicit" | "unsaved" => {
+            "missing" | "corrupt" | "partial" | "explicit" | "unsaved" => {
                 assert_eq!(events.len(), 3);
                 assert_eq!(content(1)["text"], "new reply");
                 assert_eq!(events[2]["result"], "new reply");

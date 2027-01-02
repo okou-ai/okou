@@ -37,6 +37,8 @@ fn grok_restore_requires_a_bound_conversation_at_the_managed_path() {
     let call = json!({"type":"assistant","content":"","tool_calls":[{"id":"edit","name":"search_replace","arguments":"{}"}]});
     let denied = json!({"type":"tool_result","tool_call_id":"edit","content":"Hook denied"});
     let valid = format!("{header}\n{prompt}\n{call}\n{denied}\n{reply}\n");
+    let partial = json!({"sessionId": ID, "partial": true});
+    let invalid_flag = json!({"sessionId": ID, "partial": "true"});
     for (name, payload, framework) in [
         (".grok/auth.json", valid.clone(), "grok"),
         (path, valid.clone(), "claude-code"),
@@ -44,6 +46,13 @@ fn grok_restore_requires_a_bound_conversation_at_the_managed_path() {
         (path, format!("{header}\n{reply}\n"), "grok"),
         (path, format!("{header}\n"), "grok"),
         (path, format!("{header}\n{prompt}\n{call}\n"), "grok"),
+        (path, format!("{partial}\n{prompt}\n"), "grok"),
+        (
+            path,
+            format!("{partial}\n{prompt}\n{call}\n{denied}\n"),
+            "grok",
+        ),
+        (path, format!("{invalid_flag}\n{prompt}\n{reply}\n"), "grok"),
         (
             path,
             valid.replace(
@@ -83,6 +92,21 @@ fn grok_restore_requires_a_bound_conversation_at_the_managed_path() {
         assert_miss(home.path(), &bytes, bytes.len() as u64, framework);
     }
     assert!(!home.path().join(".grok").exists());
+    let marked = format!("{partial}\n{prompt}\n{call}\n{denied}\n{reply}\n");
+    let archive = compress(&tar_bytes(
+        path,
+        marked.as_bytes(),
+        0o600,
+        tar::EntryType::Regular,
+        1,
+    ));
+    let report =
+        restore_session_archive(&archive[..], archive.len() as u64, "grok", home.path()).unwrap();
+    assert!(report.restored);
+    let restored = grok::open(home.path()).unwrap();
+    assert_eq!(restored.id, ID);
+    assert!(restored.partial);
+
     let source = SessionSource::Grok(ID.into());
     for transcript in [
         format!("{header}\n{prompt}\n"),
@@ -90,7 +114,9 @@ fn grok_restore_requires_a_bound_conversation_at_the_managed_path() {
         valid,
     ] {
         write(&home, path, transcript.as_bytes());
-        assert_eq!(grok::open(home.path()).unwrap().id, ID);
+        let history = grok::open(home.path()).unwrap();
+        assert_eq!(history.id, ID);
+        assert!(!history.partial);
         check_copy(&home, &source, path, transcript.as_bytes());
     }
     let unrelated = SessionSource::Grok(uuid::Uuid::new_v4().to_string());

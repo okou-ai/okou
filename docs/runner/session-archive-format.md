@@ -41,8 +41,9 @@ ustar limits) containing **exactly one regular file**:
   - Codex:
     `.codex/sessions/<YYYY>/<MM>/<DD>/rollout-<timestamp>-<thread>[_<rollout>].jsonl[.zst]`
   - Pi: `.pi/agent/sessions/--home-user-workspace--/<file>.jsonl`
-  - Grok: `.grok/okou-session.jsonl` (one `sessionId` header and native
-    conversation records, without the previous Run's system prefix or login)
+  - Grok: `.grok/okou-session.jsonl` (a `sessionId` header with an optional
+    `partial` flag followed by native conversation records, without the
+    previous Run's system prefix or login)
   - Antigravity: `.gemini/antigravity-cli/conversations/<uuid>.db` (SQLite WAL
     consolidated into a standalone rollback-free database)
 
@@ -115,8 +116,17 @@ emitting archive bytes.
 - Codex retains the canonical header, the entire turn containing the latest
   native replacement history and all subsequent records. Native zstd rollouts
   are decoded and re-encoded as streams.
-- Grok has no validated standalone cut point. An oversized transcript skips
-  export and the next cold start can recover from the Thread.
+- Grok keeps the longest sequence of complete turns that fits through EOF,
+  including the original UUID and `"partial":true` in the header. An indexed
+  user prompt starts a turn. Prompts queued before the assistant answers
+  stay with that turn, including all tool calls and their results. The last
+  record must be an assistant reply without outstanding calls. Skip export
+  if the latest turn is incomplete or cannot fit.
+  Grok rewrites its history during compaction and the summary falls outside
+  the managed transcript. Prompt indices can repeat and a `compaction_meta`
+  record does not reset history on resume. The Guest therefore requests
+  [Thread recovery](home-history-restore-telemetry.md) even when it resumes
+  the marked UUID. Older readers reject the extended header as a miss.
 - Pi v3 retains the active branch from the latest compaction's first kept
   entry, carrying forward model, thinking and name state. A cut that loses
   extension data, labels or required targets is ineligible.
@@ -126,7 +136,8 @@ emitting archive bytes.
   the latest completed native checkpoint. Step indices stay unchanged. Each
   vacuum requires a successful integrity check and no sidecars.
 
-JSONL selection bounds individual records at 16 MiB and Pi's entry index at
+Grok streams records, including large tool results and images. Other JSONL
+selectors bound individual records at 16 MiB and Pi's entry index at
 100,000 entries. An unsupported or incomplete cut skips export. The exporter
 never falls back to an older boundary or generates a summary. Pruning telemetry
 reports the framework, sizes, elapsed time and outcome without Session content,
