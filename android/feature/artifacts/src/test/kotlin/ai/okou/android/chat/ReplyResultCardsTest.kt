@@ -39,6 +39,31 @@ internal class ReplyResultCardsTest : ArtifactPreviewFixture() {
         checkNotNull(parseMessageArtifact("/artifacts/$ref")).replyArtifact(title)
 
     @Test
+    fun clippedCardInOriginalLayoutStartsReferenceLookupBeforePause(): Unit =
+        ArtifactsTestApi().use { api ->
+            val ref = "aaaaaaaaaa"
+            api.installFiles {
+                file("report", "quarterly.pdf", byteArrayOf(), ref, contentType = "application/pdf")
+            }
+            withFixtureScope(Dispatchers.Main.immediate) { scope ->
+                val images = InlineArtifactImages(api.artifacts, scope, ::artifactProblem)
+                val reader = actions.copy(images = images)
+                val result = card(ref, ref)
+                setThemedContent {
+                    ScopedEntryLifecycleOwner(Lifecycle.State.RESUMED) {
+                        Column(Modifier.height(160.dp).verticalScroll(rememberScrollState())) {
+                            Spacer(Modifier.height(200.dp))
+                            RemainingReplyArtifacts(listOf(result), "turn", reader)
+                        }
+                    }
+                }
+                compose.waitUntilExactlyOneExists(hasText("quarterly.pdf"), 5_000)
+                text("quarterly.pdf").assertIsNotDisplayed()
+                api.server.requireRequest("GET", "/api/artifact-references/$ref")
+            }
+        }
+
+    @Test
     fun singleResultKeepsItsFrameAndDropsPrivateMetadataWhilePaused(): Unit =
         ArtifactsTestApi().use { api ->
             val ref = "aaaaaaaaaa"
