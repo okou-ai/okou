@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.R as AppR
 import ai.okou.android.settings.*
 import android.content.*
 import androidx.compose.foundation.*
@@ -136,7 +137,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
             if (largeType) {
                 assertTrue(retry.bottom <= facts.top)
                 unmergedText("2").performScrollTo().assertIsDisplayed()
-                onIdle { notice = ActionStatusNote(R.string.recovery_failed, error = true) }
+                onIdle { notice = ActionStatusNote(AppR.string.recovery_failed, error = true) }
                 text("Couldn’t finish recovery.", substring = true).assertIsDisplayed()
                 text("Try again").performScrollTo().assertIsDisplayed()
                 assertEquals(heading, title.bounds().top)
