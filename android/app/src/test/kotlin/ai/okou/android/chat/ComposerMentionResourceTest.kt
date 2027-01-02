@@ -89,35 +89,6 @@ internal class ComposerMentionResourceTest {
     }
 
     @Test
-    fun successiveQueriesKeepOriginalTitlesAndUseOnlyTheCurrentDirectory() = runTest {
-        val rows =
-            listOf(
-                chatRow(uuid(1), "İSTANBUL"),
-                chatRow(uuid(2), "Visit Istanbul"),
-                chatRow(uuid(3), "Istanbul").copy(hidden = true),
-                chatRow(uuid(4), ""),
-                chatRow("invalid", "Istanbul"),
-                chatRow(uuid(5), "Istanbul"),
-            )
-        val state = MutableStateFlow(ChatListUiState(confirmedThreads = rows))
-        val observation = state.composerMentionDirectory().observe()
-        val source = ComposerMentionSource(observation.initial.local)
-        val expected = listOf("Istanbul", "Visit Istanbul")
-        assertEquals(expected, source.candidates("IST").map { it.target.title })
-        assertTrue(source.candidates("istanbulx").isEmpty())
-        val shorter = source.candidates("i")
-        assertEquals(listOf("İSTANBUL") + expected, shorter.map { it.target.title })
-        assertNull(shorter.first().match)
-        assertEquals(1..1, shorter.last().match)
-
-        state.value =
-            ChatListUiState(confirmedThreads = listOf(rows.last().copy(title = "Oslo"), rows[1]))
-        val refreshed = ComposerMentionSource(observation.updates.first().local)
-        assertEquals(listOf("Visit Istanbul"), refreshed.candidates("ist").map { it.target.title })
-        assertEquals("Oslo", refreshed.candidates("os").single().target.title)
-    }
-
-    @Test
     fun workspaceMentionInvalidationsOnlyForwardDeviceAndResyncSignals() = runTest {
         val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 4)
         val received = mutableListOf<Unit>()

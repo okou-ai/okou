@@ -8,7 +8,6 @@ import android.os.Debug
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
-import android.view.Choreographer
 import android.view.inputmethod.InputConnection
 import android.view.inspector.WindowInspector
 import androidx.activity.ComponentActivity
@@ -124,9 +123,11 @@ class CaptureScenario {
             } finally {
                 val storage = TestStorage()
                 if (pid != null) {
-                    shell(
-                        "kill -INT $pid && (for i in $(seq 1 60); do kill -0 $pid 2>/dev/null || break; sleep 0.05; done)",
-                    )
+                    val count =
+                        shell(
+                            "kill -INT $pid; for i in $(seq 1 100); do if [ -s $trace ] && [ ! -d /proc/$pid ]; then break; fi; sleep 0.1; done; wc -c $trace",
+                        )
+                    mark("trace-bytes $count")
                     val output = instrumentation.uiAutomation.executeShellCommand("cat $trace")
                     storage.openOutputFile("mentions.perfetto-trace").use { file ->
                         ParcelFileDescriptor.AutoCloseInputStream(output).use { it.copyTo(file) }
@@ -219,37 +220,45 @@ class CaptureScenario {
                     check(input.commitText("@", 1))
                 }
                 desc("Reports Weekly Project Tracker 1, chat")
-                val done = CountDownLatch(1)
                 val edits = listOf("r", "", "n", "no", "nox", "no", "n", "no", "nox", "no")
                 var pos = 0
                 val alloc = stat("bytes-allocated")
                 val gc = stat("gc-count")
                 val time = stat("gc-time")
                 scenario.onActivity { activity ->
-                    val clock = Choreographer.getInstance()
                     for (window in WindowInspector.getGlobalWindowViews()) {
                         val name = if (window === activity.window.decorView) "edit" else "overlay"
                         window.viewTreeObserver.addOnDrawListener {
-                            mark("draw ${rows.size} $name $pos")
+                            mark(
+                                "draw ${rows.size} $name $pos ${model.uiState.value.entry(target).text}",
+                            )
                         }
                     }
-                    fun step() {
+                }
+                for (next in edits) {
+                    val sent = SystemClock.elapsedRealtime()
+                    scenario.onActivity {
                         val previous = edits.getOrNull(pos - 1).orEmpty()
-                        val next = edits[pos++]
+                        pos++
                         mark("edit ${rows.size} @$next $pos")
                         if (previous.length > next.length) check(input.deleteSurroundingText(1, 0))
                         else check(input.commitText(next.takeLast(1), 1))
-                        if (pos < edits.size) clock.postFrameCallbackDelayed({ step() }, 75)
-                        else done.countDown()
                     }
-                    clock.postFrameCallback { step() }
+                    while (model.uiState.value.entry(target).text != "@$next") {
+                        check(SystemClock.elapsedRealtime() - sent < 3000) {
+                            "Missing edit @$next, found ${model.uiState.value.entry(target).text}"
+                        }
+                        SystemClock.sleep(5)
+                    }
+                    SystemClock.sleep(
+                        (125 - (SystemClock.elapsedRealtime() - sent)).coerceAtLeast(0),
+                    )
                 }
-                check(done.await(15, TimeUnit.SECONDS))
                 check(started.await(8, TimeUnit.SECONDS))
                 mark(
                     "burst ${rows.size} bytes=${stat("bytes-allocated") - alloc} gc=${stat("gc-count") - gc} gcMs=${stat("gc-time") - time}",
                 )
-                editor(requireFocus = true, expectedText = "@no")
+                check(model.uiState.value.entry(target).text == "@no")
                 desc("Budget Notes, chat")
                 mark("release ${rows.size}")
                 path.complete(Unit)
@@ -265,7 +274,7 @@ class CaptureScenario {
                         ComposerMentionTarget.Chat(uuid(10), "Budget Notes"),
                 )
                 mark("accepted ${rows.size}")
-                editor(requireFocus = true)
+                scenario.onActivity { check(it.window.decorView.findFocus() != null) }
             }
         }
     }
