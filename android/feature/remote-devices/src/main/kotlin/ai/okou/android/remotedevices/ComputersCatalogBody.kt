@@ -148,9 +148,11 @@ data class ComputersCatalogSections(
 }
 
 private val computerNames by lazy {
+    android.os.Trace.beginSection("pc:icu")
     (Collator.getInstance() as RuleBasedCollator).apply {
         numericCollation = true
         freeze()
+        android.os.Trace.endSection()
     }
 }
 
@@ -160,6 +162,7 @@ fun computersCatalogSections(
     query: String,
 ): ComputersCatalogSections? {
     if (state.directoryFailure == RemoteDeviceReadFailure.Unavailable) return null
+    android.os.Trace.beginSection("pc:scan")
     val devices = state.devices
     val order =
         compareByDescending<ComputerCatalogItem> { state.recentAccess[it.id] }
@@ -171,14 +174,19 @@ fun computersCatalogSections(
         else
             (devices ?: state.savedComputers).filter { !it.sharedWithMe && it.matchesSearch(query) }
     // Personal titles alone cannot confirm an empty search or a shared directory.
-    if (devices == null && mine.isEmpty()) return null
+    if (devices == null && mine.isEmpty()) {
+        android.os.Trace.endSection()
+        return null
+    }
     val shared =
         if (scope == ComputersDirectoryScope.Mine) emptyList()
         else devices.orEmpty().filter { it.sharedWithMe && it.matchesSearch(query) }
+    android.os.Trace.endSection()
+    android.os.Trace.beginSection("pc:sort")
     return ComputersCatalogSections(
         mine = mine.sortedWith(order),
         shared = shared.sortedWith(order),
-    )
+    ).also { android.os.Trace.endSection() }
 }
 
 internal data class ComputersCatalogPlan(
