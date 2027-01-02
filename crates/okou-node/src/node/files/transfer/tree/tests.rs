@@ -208,6 +208,52 @@ async fn via_daemon_direct_stream_completes_cleanly_and_surfaces_open_rejections
 }
 
 #[tokio::test]
+async fn local_record_stream_reads_peer_reply_with_pending_partial_write_after_peer_close() {
+    use std::{
+        pin::Pin,
+        task::{Context, Poll, Waker},
+    };
+    use tokio::io::{AsyncReadExt, AsyncWrite};
+
+    let (mut peer, client) = tokio::net::UnixStream::pair().unwrap();
+    // Queue a framed peer reply + explicit FIN before closing the peer socket.
+    peer.write_all(&[0, 0, 0, 5, b'r', b'e', b'p', b'l', b'y', 0, 0, 0, 0])
+        .await
+        .unwrap();
+
+    // Fill the kernel Unix send buffer with unread records until a single
+    // poll_write leaves a buffered partial frame inside LocalRecordStream.
+    let mut stream = client::LocalRecordStream::new(client);
+    let payload = vec![b'x'; 64 * 1024];
+    let waker = Waker::noop();
+    let mut cx = Context::from_waker(waker);
+    let mut saw_partial_frame = false;
+    for _ in 0..256 {
+        match Pin::new(&mut stream).poll_write(&mut cx, &payload) {
+            Poll::Ready(Ok(_)) => {
+                if matches!(Pin::new(&mut stream).poll_flush(&mut cx), Poll::Pending) {
+                    saw_partial_frame = true;
+                    break;
+                }
+            }
+            Poll::Pending => break,
+            Poll::Ready(Err(err)) => panic!("unexpected write error while filling buffer: {err}"),
+        }
+    }
+    assert!(
+        saw_partial_frame,
+        "expected a partial framed record to remain buffered in LocalRecordStream"
+    );
+
+    // Peer closes without draining client's writes; any write attempt now returns EPIPE/ECONNRESET.
+    drop(peer);
+
+    let mut received = Vec::new();
+    stream.read_to_end(&mut received).await.unwrap();
+    assert_eq!(received, b"reply");
+}
+
+#[tokio::test]
 async fn a_recreated_root_cannot_receive_children_from_the_original_transfer() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("root");

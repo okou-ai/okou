@@ -93,9 +93,6 @@ impl AsyncRead for LocalRecordStream {
         cx: &mut Context<'_>,
         out: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
-        if self.write_pos < self.write_len {
-            let _ = self.poll_drain_write(cx)?;
-        }
         loop {
             if self.read_eof || out.remaining() == 0 {
                 return Poll::Ready(Ok(()));
@@ -450,13 +447,6 @@ pub async fn via_daemon(
         }
     }
 
-    let mut data_io = UnixStream::connect(&stream_socket).await?;
-    tune_unix_socket_buffers(&data_io);
-    let stream_id = data_io.read_u32().await?;
-    // Register stream_id with the daemon before sending any payload so an
-    // abrupt exit can still cancel a QUIC stream blocked on flow control.
-    daemon_io.write_all(&stream_id.to_be_bytes()).await?;
-
     let open_bytes = serde_json::to_vec(&open_header).map_err(io::Error::other)?;
     if open_bytes.is_empty() || open_bytes.len() > MAX_HEADER_BYTES {
         return Err(TransferError::Rejected("Invalid tunnel open header".into()));
@@ -464,6 +454,13 @@ pub async fn via_daemon(
     let mut open_frame = Vec::with_capacity(4 + open_bytes.len());
     open_frame.extend_from_slice(&(open_bytes.len() as u32).to_be_bytes());
     open_frame.extend_from_slice(&open_bytes);
+
+    let mut data_io = UnixStream::connect(&stream_socket).await?;
+    tune_unix_socket_buffers(&data_io);
+    let stream_id = data_io.read_u32().await?;
+    // Register stream_id with the daemon before sending any payload so an
+    // abrupt exit can still cancel a QUIC stream blocked on flow control.
+    daemon_io.write_all(&stream_id.to_be_bytes()).await?;
 
     let mut record_stream = LocalRecordStream::new(data_io);
     record_stream.write_all(&open_frame).await?;

@@ -1010,7 +1010,7 @@ mod publication_tests {
         let dir_fd = fs::File::open(dir.path()).unwrap();
         let cache = DirPublishCache::default();
 
-        // First overwrite populates stage_template, no_inherited_acl, and verified mode 0o644.
+        // First overwrite populates stage_template and verified mode 0o644.
         for (i, mode) in [(0, 0o644u32), (1, 0o644), (2, 0o755), (3, 0o600)] {
             let name = format!("f{i}.txt");
             let target = dir.path().join(&name);
