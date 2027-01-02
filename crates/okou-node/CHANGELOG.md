@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.61.5](https://github.com/okou-ai/okou/compare/okou-node-v1.61.4...okou-node-v1.61.5) (2027-01-02)
+
+
+### Bug Fixes
+
+* **node,api:** avoid dialer mkdir in sandboxes and clarify remote_setup usage ([#62323](https://github.com/okou-ai/okou/issues/62323)) ([7e5ded0](https://github.com/okou-ai/okou/commit/7e5ded0993a80844bbc9646a981fe67757dc6852))
+* **node,app:** restart stale herdr-core and keep failed launches out of history ([#62324](https://github.com/okou-ai/okou/issues/62324)) ([6efe0a9](https://github.com/okou-ai/okou/commit/6efe0a9a331d5d1679c65baa47b7ef2159c13ee5))
+* **okou-node:** enable iroh proxy_from_env for relay connections ([#62308](https://github.com/okou-ai/okou/issues/62308)) ([c71751b](https://github.com/okou-ai/okou/commit/c71751b7620dca4ab0585ca08a8c6c17f2cfbae9))
+
+
+### Refactoring
+
+* **cli,node:** expose native herdr-core CLI and remove agent restrictions ([#62316](https://github.com/okou-ai/okou/issues/62316)) ([3ca46e9](https://github.com/okou-ai/okou/commit/3ca46e9cf3b23ec80d51dc7af488d97993c9511c))
+* **okou-node:** rename svc:fs tree transfer route and protocol to transfer ([#62286](https://github.com/okou-ai/okou/issues/62286)) ([f929438](https://github.com/okou-ai/okou/commit/f9294389fda9dbd3860f29867b4e6cd352418bf1))
+
+
+### Performance Improvements
+
+* **okou-node:** optimize svc:fs bulk overwrite overhead and macos apfs publish contention ([#62313](https://github.com/okou-ai/okou/issues/62313)) ([5a5624c](https://github.com/okou-ai/okou/commit/5a5624cdb18999dd99d96e97df198d2ad1819a49))
+
 ## [1.61.4](https://github.com/okou-ai/okou/compare/okou-node-v1.61.3...okou-node-v1.61.4) (2027-01-02)
 
 

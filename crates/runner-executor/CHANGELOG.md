@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.42.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.41.0...runner-executor-v0.42.0) (2027-01-02)
+
+
+### Features
+
+* resume grok sessions across home reuse and cold restore ([#62292](https://github.com/okou-ai/okou/issues/62292)) ([3140c57](https://github.com/okou-ai/okou/commit/3140c572ca758f717c7f909119a7d6bff8d0c15f))
+
 ## [0.41.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.40.0...runner-executor-v0.41.0) (2027-01-02)
 
 

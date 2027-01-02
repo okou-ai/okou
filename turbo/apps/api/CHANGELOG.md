@@ -12,6 +12,39 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [4.11.0](https://github.com/okou-ai/okou/compare/api-v4.10.0...api-v4.11.0) (2027-01-02)
+
+
+### Features
+
+* **api:** support listing connected connectors in mcp connector_search ([#62318](https://github.com/okou-ai/okou/issues/62318)) ([4a1041b](https://github.com/okou-ai/okou/commit/4a1041bdc01b1a5023c9ec9c812b72cad2d39123))
+* enable grok build models for linked accounts ([#62302](https://github.com/okou-ai/okou/issues/62302)) ([14f3ca6](https://github.com/okou-ai/okou/commit/14f3ca6addb8ea8ecd2c3a7c8bb384c7b5e28e0c))
+* resume grok sessions across home reuse and cold restore ([#62292](https://github.com/okou-ai/okou/issues/62292)) ([3140c57](https://github.com/okou-ai/okou/commit/3140c572ca758f717c7f909119a7d6bff8d0c15f))
+* support grok model selection and recovery on web and in messaging ([#62293](https://github.com/okou-ai/okou/issues/62293)) ([ced9ded](https://github.com/okou-ai/okou/commit/ced9dedc661a529f5709313707cb201545858505))
+
+
+### Bug Fixes
+
+* **api:** preserve redacted call sites for failed R2 and S3 reads ([#62282](https://github.com/okou-ai/okou/issues/62282)) ([8657377](https://github.com/okou-ai/okou/commit/8657377352e3650f4f72c1c218e6218c5adf5bda))
+* **api:** return linked grok models to supported mobile clients ([#62321](https://github.com/okou-ai/okou/issues/62321)) ([76c4f1a](https://github.com/okou-ai/okou/commit/76c4f1a7f05a2509a1f43e27b88238d737e8abf3))
+* **api:** skip directory invalidation on route-only host state updates ([#62311](https://github.com/okou-ai/okou/issues/62311)) ([3f3437d](https://github.com/okou-ai/okou/commit/3f3437d05df0c37f9acc5593fde5382f124d5ab9))
+* **node,api:** avoid dialer mkdir in sandboxes and clarify remote_setup usage ([#62323](https://github.com/okou-ai/okou/issues/62323)) ([7e5ded0](https://github.com/okou-ai/okou/commit/7e5ded0993a80844bbc9646a981fe67757dc6852))
+
+
+### Refactoring
+
+* **cli,node:** expose native herdr-core CLI and remove agent restrictions ([#62316](https://github.com/okou-ai/okou/issues/62316)) ([3ca46e9](https://github.com/okou-ai/okou/commit/3ca46e9cf3b23ec80d51dc7af488d97993c9511c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.10.0
+    * @okouai/core bumped to 8.1086.0
+    * @okouai/db bumped to 3.69.0
+    * @okouai/pi-agent-runtime bumped to 1.59.146
+
 ## [4.10.0](https://github.com/okou-ai/okou/compare/api-v4.9.1...api-v4.10.0) (2027-01-02)
 
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.55.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.54.0...guest-contracts-v0.55.0) (2027-01-02)
+
+
+### Features
+
+* resume grok sessions across home reuse and cold restore ([#62292](https://github.com/okou-ai/okou/issues/62292)) ([3140c57](https://github.com/okou-ai/okou/commit/3140c572ca758f717c7f909119a7d6bff8d0c15f))
+
+
+### Bug Fixes
+
+* **runner:** isolate grok terminal commands in per-tool cgroups ([#62294](https://github.com/okou-ai/okou/issues/62294)) ([f40ee92](https://github.com/okou-ai/okou/commit/f40ee92a12294df2d210c0eda673eb60318a8952))
+
 ## [0.54.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.53.0...guest-contracts-v0.54.0) (2027-01-02)
 
 

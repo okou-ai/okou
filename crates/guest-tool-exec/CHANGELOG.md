@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.4.0...guest-tool-exec-v0.4.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **runner:** isolate grok terminal commands in per-tool cgroups ([#62294](https://github.com/okou-ai/okou/issues/62294)) ([f40ee92](https://github.com/okou-ai/okou/commit/f40ee92a12294df2d210c0eda673eb60318a8952))
+
 ## [0.4.0](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.202...guest-tool-exec-v0.4.0) (2027-01-02)
 
 
