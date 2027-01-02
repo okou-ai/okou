@@ -139,13 +139,14 @@ function printSubscription(account: ModelProviderResponse) {
 
 const listCommand = new Command("list")
   .alias("ls")
-  .description(
-    "List your connected Claude Code, Codex, Google AI, and Grok subscriptions and last observed usage",
-  )
+  .description("List your connected subscriptions and last observed usage")
   .option("--json", "Output structured JSON")
   .action(
     withErrorHandler(async (options: { json?: boolean }) => {
       const subscriptions = await listSubscriptions();
+      const grok = subscriptions.filter((account) => {
+        return account.type === "grok";
+      }).length;
       const counts = {
         total: subscriptions.length,
         claudeCode: subscriptions.filter((account) => {
@@ -157,9 +158,7 @@ const listCommand = new Command("list")
         antigravity: subscriptions.filter((account) => {
           return account.type === "antigravity";
         }).length,
-        grok: subscriptions.filter((account) => {
-          return account.type === "grok";
-        }).length,
+        ...(grok > 0 ? { grok } : {}),
       };
       if (options.json) {
         console.log(
@@ -172,7 +171,7 @@ const listCommand = new Command("list")
         return;
       }
       console.log(
-        `Subscriptions: ${counts.total} (${counts.claudeCode} Claude Code, ${counts.codex} Codex, ${counts.antigravity} Google AI, ${counts.grok} Grok)`,
+        `Subscriptions: ${counts.total} (${counts.claudeCode} Claude Code, ${counts.codex} Codex, ${counts.antigravity} Google AI${grok > 0 ? `, ${grok} Grok` : ""})`,
       );
       for (const account of subscriptions) {
         printSubscription(account);

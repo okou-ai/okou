@@ -726,7 +726,7 @@ function registerSubscriptionTools(
       name: "list_subscriptions",
       requiredScopes: ["okou:subscription:read"],
       description:
-        "List your connected Claude Code, Codex, Google AI and Grok accounts with their plan, last observed usage windows, reset times and available credits using GET /api/me/3rd-party-subscriptions. Quota fields can be absent or null before the first observation or after a window resets.",
+        "List your connected personal subscriptions with their plan, last observed usage windows, reset times and available credits using GET /api/me/3rd-party-subscriptions. Quota fields can be absent or null before the first observation or after a window resets.",
       inputSchema: emptyInput,
       outputSchema: modelControlsContract.subscriptions.responses[200],
       annotations: readAnnotations,

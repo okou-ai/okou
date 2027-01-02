@@ -24,9 +24,12 @@ import {
   modelCatalog$,
   type OrderedModelCatalog,
 } from "./model-catalog.service";
+import { routeSupportsTier } from "./model-route-capabilities.service";
 import { loadOrgPlanCapabilities$ } from "./org-plan-entitlement-read.service";
 import { SUBSCRIPTION_CLIS } from "./subscription-usage-cli-requests";
 import { userModelPreference } from "./user-data.service";
+
+const { grok: _grok, ...publicClis } = SUBSCRIPTION_CLIS;
 
 type MemberSubscription = MemberModelRouteContext["subscriptions"][number];
 
@@ -74,7 +77,7 @@ function buildSubscriptionV2Model(
       : undefined;
 
   const tiers = v2ModelTierSchema.options.filter((tier) => {
-    return route.serviceTiers.includes(tier);
+    return routeSupportsTier(route, tier);
   });
   const fastMultiplier =
     subscription.type === "codex-oauth-token" && tiers.includes("priority")
@@ -163,7 +166,11 @@ export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
           ...memberPreference,
           ...(updatedAt !== null ? { updatedAt } : {}),
         },
-        providerClis: SUBSCRIPTION_CLIS,
+        providerClis: member.subscriptions.some((subscription) => {
+          return subscription.type === "grok";
+        })
+          ? SUBSCRIPTION_CLIS
+          : publicClis,
       };
 
       const eligible = member.subscriptions.filter((subscription) => {

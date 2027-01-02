@@ -114,9 +114,8 @@ function assertRoute(route: RouteRow): void {
   assert.ok(
     route.service_tiers.every((tier) => {
       return (
-        (tier === "priority" &&
-          (route.subscription_type === null ||
-            route.subscription_type === "grok")) ||
+        (tier === "priority" && route.subscription_type === null) ||
+        (tier === "fast" && route.subscription_type === "grok") ||
         (route.subscription_type === "codex-oauth-token" &&
           (tier === "priority" || tier === "ultrafast"))
       );
@@ -152,11 +151,11 @@ function assertRoute(route: RouteRow): void {
   );
 }
 
-function assertStagedGrokRoutes(routes: readonly RouteRow[]): void {
+function assertGrokRoutes(routes: readonly RouteRow[]): void {
   const standard = ["low", "medium", "high"];
   const extended = [...standard, "xhigh"];
   const expected = [
-    ["grok-4.7", extended, ["priority"]],
+    ["grok-4.7", extended, ["fast"]],
     ["grok-4.6", extended, []],
     ["grok-4.5", standard, []],
   ] as const;
@@ -170,7 +169,7 @@ function assertStagedGrokRoutes(routes: readonly RouteRow[]): void {
     });
     assert.ok(route, `${model}: missing Grok route`);
     assert.equal(route.upstream_model, model);
-    assert.equal(route.enabled, false, model);
+    assert.equal(route.enabled, true, model);
     assert.deepEqual(route.service_tiers, tiers, model);
     assert.equal(route.default_service_tier, null, model);
     assert.deepEqual(route.efforts, efforts, model);
@@ -264,7 +263,7 @@ export async function validateModelCatalogSeed(
        FROM model_routes`,
     );
     assertRoutes(catalog.rows, routes.rows);
-    assertStagedGrokRoutes(routes.rows);
+    assertGrokRoutes(routes.rows);
 
     console.log("   ✅ Seeded model catalog and routes are consistent");
   } finally {

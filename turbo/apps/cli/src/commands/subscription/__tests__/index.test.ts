@@ -176,7 +176,7 @@ describe("okou subscription", () => {
       }),
     );
     await subscriptionCommand.parseAsync(["node", "okou", "list"]);
-    expect(output()).toContain("1 Google AI, 0 Grok)");
+    expect(output()).toContain("1 Google AI)");
     expect(output()).toContain(`${GOOGLE} — Google AI`);
 
     log.mockClear();
@@ -463,6 +463,11 @@ describe("okou subscription", () => {
     await subscriptionCommand.parseAsync(["node", "okou", "list"]);
     expect(output()).toContain("Subscriptions: 0");
     expect(output()).toContain("Connect a subscription in Settings > Models");
+    expect(output()).not.toContain("Grok");
+
+    log.mockClear();
+    await subscriptionCommand.parseAsync(["node", "okou", "list", "--json"]);
+    expect(JSON.parse(output()).counts).not.toHaveProperty("grok");
   });
 
   it("outputs Claude model-scoped weekly windows in JSON and plain-text list/show", async () => {

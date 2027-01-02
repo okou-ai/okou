@@ -426,7 +426,7 @@ export function catalogSubscriptionUpstreamModel(
   // Grok Build selects Fast through the native model ID. Capture it before
   // persisting the Run so the recorded upstream and CLI always agree.
   if (subscriptionType === "grok" && tier === "fast") {
-    return route?.serviceTiers.includes("priority")
+    return route?.serviceTiers.includes("fast")
       ? `${route.upstreamModel}-build-fast`
       : null;
   }

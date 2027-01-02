@@ -17,6 +17,8 @@ import {
   type MemberModelRouteIdentity,
 } from "./effective-model-route.service";
 import { modelCatalog$, type ModelCatalog } from "./model-catalog.service";
+import { routeSupportsTier } from "./model-route-capabilities.service";
+
 export type MemberSubscriptionModel = Readonly<{
   id: string;
   model: string;
@@ -60,9 +62,7 @@ export function memberSubscriptionModelRoutesFromCatalog(
         providerType: subscription.type,
         providerId: subscription.providerId,
         needsReconnect: subscription.needsReconnect,
-        serviceTier: route.serviceTiers.includes("priority")
-          ? "priority"
-          : null,
+        serviceTier: routeSupportsTier(route, "priority") ? "priority" : null,
       },
     ];
   });
@@ -115,7 +115,7 @@ export function memberSubscriptionModels(
       if (!subscription) {
         return [];
       }
-      const serviceTier = row.serviceTiers.includes("priority")
+      const serviceTier = routeSupportsTier(row, "priority")
         ? "priority"
         : null;
       // model_routes constrains the service tiers for each provider.

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { grokDeviceAuthContract } from "@okouai/api-contracts/contracts/grok-device-auth";
 import { modelCatalogContract } from "@okouai/api-contracts/contracts/model-catalog";
 import { modelControlsContract } from "@okouai/api-contracts/contracts/model-controls";
@@ -33,6 +34,7 @@ import {
   claudeCodeDeviceAuthRoutes,
   codexDeviceAuthRoutes,
 } from "../model-provider-device-auth";
+import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { modelCatalogRoutes } from "../model-catalog";
 import { modelsV2Routes } from "../models";
 import { runModelsRoutes } from "../run-models";
@@ -41,7 +43,10 @@ import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { captureAblyPublications } from "./helpers/ably-publications";
 import { createBddApi } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
+import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { publicRunOwner } from "./helpers/public-run-owner";
+import { mockSecretKmsHttp } from "./helpers/secret-kms-http";
 import { createMcpWebApi } from "./helpers/mcp-web-api";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -249,7 +254,7 @@ test("installed model lists omit unpublished providers even with a linked accoun
   expect(runs.models).not.toContainEqual(expect.objectContaining({ model }));
 });
 
-test("a linked Grok account leaves other subscriptions usable while its route is unavailable", async () => {
+test("only a linked Grok account adds its models without changing the Claude preference", async () => {
   const fixture = setup();
   const actor = createBddApi(context).user({
     ...fixture.member,
@@ -271,29 +276,6 @@ test("a linked Grok account leaves other subscriptions usable while its route is
     }),
     [200],
   );
-  await fixture.toggle(true);
-  await fixture.connect("preview");
-  const [claude, grok] = await fixture.list();
-  if (!claude || !grok) {
-    throw new Error("Expected both subscriptions");
-  }
-  expect(claude.type).toBe("claude-code-oauth-token");
-  expect(grok.type).toBe("grok");
-  await accept(
-    fixture.accounts.select({ headers, params: { id: claude.id }, body: {} }),
-    [204],
-  );
-  await expect(fixture.list()).resolves.toMatchObject([
-    { id: claude.id, isActive: true },
-    { id: grok.id, isActive: true },
-  ]);
-  const installed = setupApp({
-    context,
-    routes: meThirdPartySubscriptionsListRoutes,
-  })(thirdPartySubscriptionsMainContract);
-  expect(
-    (await accept(installed.list({ headers }), [200])).body.subscriptions,
-  ).toMatchObject([{ id: claude.id }]);
   const model = "grok-4.7";
   const web = setupApp({ context, routes: modelsV2Routes })(
     modelControlsContract,
@@ -310,6 +292,7 @@ test("a linked Grok account leaves other subscriptions usable while its route is
   expect(models.models).not.toContainEqual(
     expect.objectContaining({ provider: "grok" }),
   );
+  expect(models.providerClis).not.toHaveProperty("grok");
   expect(models.preference.selectedModel).toBe(existing);
   expect(models.preference.modelSettings).toStrictEqual({
     [existing]: { effort: "high" },
@@ -350,17 +333,169 @@ test("a linked Grok account leaves other subscriptions usable while its route is
     }),
   );
 
-  const account = (await fixture.list()).find((candidate) => {
-    return candidate.type === "grok";
-  });
-  if (!account) {
-    throw new Error("Expected a linked Grok account");
+  await fixture.toggle(true);
+  await fixture.connect("preview");
+  await fixture.toggle(false);
+  const [claude, grok] = await fixture.list();
+  if (!claude || !grok) {
+    throw new Error("Expected both subscriptions");
   }
+  expect(claude.type).toBe("claude-code-oauth-token");
+  expect(grok.type).toBe("grok");
   await accept(
-    fixture.accounts.delete({ headers, params: { id: account.id } }),
+    fixture.accounts.select({ headers, params: { id: claude.id }, body: {} }),
     [204],
   );
-  expect((await list()).preference).toStrictEqual(current);
+  await expect(fixture.list()).resolves.toMatchObject([
+    { id: claude.id, isActive: true },
+    { id: grok.id, isActive: true },
+  ]);
+  const installed = setupApp({
+    context,
+    routes: meThirdPartySubscriptionsListRoutes,
+  })(thirdPartySubscriptionsMainContract);
+  expect(
+    (await accept(installed.list({ headers }), [200])).body.subscriptions,
+  ).toMatchObject([{ id: claude.id }]);
+  const linked = await list();
+  expect(linked.models).toContainEqual(
+    expect.objectContaining({ id: existing, provider: "claude" }),
+  );
+  expect(linked.models).toContainEqual(
+    expect.objectContaining({
+      id: model,
+      provider: "grok",
+      tiers: ["priority"],
+    }),
+  );
+  expect(linked.preference).toStrictEqual(current);
+  await accept(
+    fixture.accounts.delete({ headers, params: { id: grok.id } }),
+    [204],
+  );
+  const disconnected = await list();
+  expect(disconnected.preference).toStrictEqual(current);
+  expect(disconnected.models).toStrictEqual(models.models);
+});
+
+test("closing Grok sign-in preserves Fast defaults and per-chat speed on the same account", async () => {
+  mockSecretKmsHttp();
+  const fixture = setup();
+  const runs = createChatEventsFixture(context);
+  const actor = runs.bdd.user({ ...fixture.member, orgRole: "org:member" });
+  runs.chatCallbacks.acceptChatObjectStorage();
+  runs.api.acceptStorageDownloads();
+  runs.api.acceptTelemetryIngest();
+  runs.chatCallbacks.disableVapid();
+  const owner = publicRunOwner(context, actor);
+  await owner.run(async () => {
+    await runs.api.configureRunnerGroup();
+    await runs.api.grantProEntitlement(actor, { stripeTransport: "http" });
+    await fixture.toggle(true);
+    await fixture.connect("member");
+    const [account] = await fixture.list();
+    if (!account) {
+      throw new Error("Expected a linked Grok account");
+    }
+    await fixture.toggle(false);
+    await accept(fixture.api.start(add), [404]);
+    const preferences = setupApp({
+      context,
+      routes: userModelPreferenceRoutes,
+    })(userModelPreferenceContract);
+    const model = "grok-4.7";
+    await accept(
+      preferences.update({
+        headers,
+        body: {
+          selectedModel: model,
+          serviceTier: "priority",
+          modelSettingsPatch: { model, effort: "xhigh" },
+        },
+      }),
+      [200],
+    );
+    for (const selectedModel of [
+      "grok-4.6",
+      "grok-4.5",
+      "grok-4.7-build-fast",
+    ]) {
+      await accept(
+        preferences.update({
+          headers,
+          body: { selectedModel, serviceTier: "priority" },
+        }),
+        [400],
+      );
+    }
+    const threads = setupApp({ context, routes: chatThreadCreateRoutes })(
+      chatThreadsContract,
+    );
+    const thread = (await accept(threads.create({ headers, body: {} }), [201]))
+      .body;
+    expect(thread).toMatchObject({
+      selectedModel: model,
+      serviceTier: "priority",
+    });
+    const chat = createChatFilesBddApi(context);
+    for (const id of ["grok-4.6", "grok-4.5"]) {
+      await chat.requestUpdateThreadModelSelection(
+        actor,
+        thread.id,
+        id,
+        [400],
+        { codexServiceTier: "fast" },
+      );
+    }
+    await chat.requestUpdateThreadModelSelection(
+      actor,
+      thread.id,
+      model,
+      [400],
+      { codexServiceTier: "ultrafast" },
+    );
+
+    const first = await runs.sendChatRun(actor, {
+      threadId: thread.id,
+      prompt: "Use my saved settings",
+    });
+    const fast = await owner.executionInput(first.runId);
+    expect(fast.cliAgentType).toBe("grok");
+    expect(fast.platformEnvironment.OKOU_GROK_MODEL).toBe(
+      "grok-4.7-build-fast",
+    );
+    expect(fast.platformEnvironment.OKOU_REASONING_EFFORT).toBe("xhigh");
+    expect(fast.platformEnvironment.OKOU_CODEX_SERVICE_TIER).toBeUndefined();
+    expect(fast.subscriptionUsageIdentity).toMatchObject({
+      providerType: "grok",
+      accountId: account.id,
+      userId: actor.userId,
+    });
+    await runs.completeChatRunOk(first.runId, {
+      authorization: `Bearer ${fast.sandboxToken}`,
+    });
+
+    await chat.requestUpdateThreadModelSelection(
+      actor,
+      thread.id,
+      model,
+      [204],
+      { codexServiceTier: null },
+    );
+    const second = await runs.sendChatRun(actor, {
+      threadId: thread.id,
+      prompt: "Continue at standard speed",
+    });
+    const standard = await owner.executionInput(second.runId);
+    expect(standard.platformEnvironment.OKOU_GROK_MODEL).toBe(model);
+    expect(standard.platformEnvironment.OKOU_REASONING_EFFORT).toBe("xhigh");
+    expect(standard.subscriptionUsageIdentity).toStrictEqual(
+      fast.subscriptionUsageIdentity,
+    );
+    await runs.completeChatRunOk(second.runId, {
+      authorization: `Bearer ${standard.sandboxToken}`,
+    });
+  });
 });
 
 test("grok-device-auth-002 preserves slow_down across polls and ends denied sessions", async () => {
@@ -787,6 +922,9 @@ test("the CLI reads and switches only the member's exact Grok account while sign
   ]) {
     const cli = await cliHeaders(other);
     await expect(fixture.list(cli.authorization)).resolves.toStrictEqual([]);
+    const catalog = await accept(controls.models({ headers: cli }), [200]);
+    expect(catalog.body.models).toMatchObject([{ id: "auto" }]);
+    expect(catalog.body.providerClis).not.toHaveProperty("grok");
     for (const id of [second.id, randomUUID()]) {
       await accept(controls.get({ headers: cli, params: { id } }), [404]);
       await accept(
@@ -818,13 +956,25 @@ test("the CLI reads and switches only the member's exact Grok account while sign
     { id: first.id, isActive: false },
   ]);
   const catalog = await accept(controls.models({ headers: cli }), [200]);
-  expect(catalog.body.models).toMatchObject([{ id: "auto" }]);
+  expect(catalog.body.models).toMatchObject([
+    { id: "auto" },
+    { id: "grok-4.7", tiers: ["priority"] },
+    { id: "grok-4.6" },
+    { id: "grok-4.5" },
+  ]);
+  for (const model of catalog.body.models.slice(1)) {
+    expect(model.fastMultiplier).toBeUndefined();
+    if (model.id !== "grok-4.7") {
+      expect(model.tiers).toBeUndefined();
+    }
+  }
 });
 
-test("scoped MCP exposes the Grok account independently of its disabled route", async () => {
+test("scoped MCP lists linked Grok models and accounts after sign-in is turned off", async () => {
   const fixture = setup();
   await fixture.toggle(true);
   await fixture.connect("member");
+  await fixture.toggle(false);
   const accounts = await fixture.list();
   const mcp = createMcpWebApi(context);
   const issueToken = mcp.authorize(createBddApi(context).user(fixture.member));
@@ -839,7 +989,12 @@ test("scoped MCP exposes the Grok account independently of its disabled route", 
   );
   const models = await mcp.call(readModels, "list_models");
   expect(models.structuredContent).toMatchObject({
-    models: [{ model: "auto" }],
+    models: [
+      { model: "auto" },
+      { model: "grok-4.7" },
+      { model: "grok-4.6" },
+      { model: "grok-4.5" },
+    ],
   });
   await expect(
     mcp.rpc(readModels, "tools/call", {
