@@ -21,8 +21,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 internal fun composerChromeProfiles(
     switches: WorkspaceFeatureSwitches,
@@ -281,7 +281,9 @@ internal fun composerMentions(
 // Shared across edits in one picker, built only for a local artifact lookup.
 private class ArtifactSources(val threads: List<ConfirmedChat>, destination: MentionDestination) {
     private val visible = lazy {
-        threads.asSequence().filter { it.hidden != true }.associateBy { it.id }
+        buildMap(threads.size) {
+            for (chat in threads) if (chat.hidden != true) put(chat.id, chat)
+        }
     }
     private val unranked by lazy { ArtifactMentionContext(visible.value.keys) }
     private val ranked by lazy {
@@ -322,24 +324,38 @@ private fun StateFlow<ChatListUiState>.artifactSearch(
     localOnly: Boolean,
     dispatcher: CoroutineDispatcher,
 ): ComposerArtifactSearch {
-    fun read(keyword: String, context: ArtifactMentionContext) = MentionRead {
-        service.mentionCandidates(keyword, context, localOnly).mapNotNull { match ->
-            val target = ComposerMentionTarget.Artifact(match.id, match.title)
-            if (!target.isValidMention()) return@mapNotNull null
-            ComposerArtifactMention(target) {
-                if (service.isCurrentMention(match))
-                    sources.value.source(match.sourceThreadId, value.confirmedThreads)
-                else null
+    fun read(keyword: String, ranked: Boolean, source: ArtifactSources) = MentionRead {
+        service
+            .mentionCandidates(keyword, localOnly) { source.context(ranked) }
+            .mapNotNull { match ->
+                val target = ComposerMentionTarget.Artifact(match.id, match.title)
+                if (!target.isValidMention()) return@mapNotNull null
+                ComposerArtifactMention(target) {
+                    if (service.isCurrentMention(match))
+                        sources.value.source(match.sourceThreadId, value.confirmedThreads)
+                    else null
+                }
             }
-        }
     }
 
     return ComposerArtifactSearch(service.mentionInvalidations) { keyword, ranked ->
-        sources
-            .map { it.context(ranked) }
-            .distinctUntilChanged()
-            .map { read(keyword, it) }
-            .flowOn(dispatcher)
+        flow {
+            // The first read builds its index on the directory's worker. Only a replacement
+            // needs a background comparison before deciding whether to search again.
+            var active: ArtifactSources? = null
+            sources.collect { source ->
+                val current = active
+                if (
+                    current == null ||
+                        withContext(dispatcher) {
+                            current.context(ranked) != source.context(ranked)
+                        }
+                ) {
+                    active = source
+                    emit(read(keyword, ranked, source))
+                }
+            }
+        }
     }
 }
 

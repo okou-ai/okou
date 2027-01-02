@@ -393,13 +393,13 @@ class ArtifactService(
 
     suspend fun mentionCandidates(
         keyword: String,
-        context: ArtifactMentionContext,
         localOnly: Boolean = false,
+        context: () -> ArtifactMentionContext,
     ): List<ArtifactMentionItem> {
         val directory = if (localOnly) directorySource.current else directorySource.read()
         if (directory == null) return emptyList()
         return withContext(Dispatchers.Default) {
-            directory.mentions(keyword, context)
+            directory.mentions(keyword, context())
         }
     }
 

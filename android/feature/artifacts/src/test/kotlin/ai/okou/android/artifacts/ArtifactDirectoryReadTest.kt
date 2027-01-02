@@ -128,10 +128,9 @@ class ArtifactDirectoryReadTest {
                     }
                 val mentions =
                     async(start = CoroutineStart.UNDISPATCHED) {
-                        service.mentionCandidates(
-                            "photo",
-                            ArtifactMentionContext(setOf(TEST_CHAT_PERSONAL)),
-                        )
+                        service.mentionCandidates("photo") {
+                            ArtifactMentionContext(setOf(TEST_CHAT_PERSONAL))
+                        }
                     }
                 val notes = fileRow(otherId, "Notes")
                 val last = RequestBarrier()
@@ -165,7 +164,7 @@ class ArtifactDirectoryReadTest {
                     assertEquals(TEST_CHAT_PERSONAL, mentions.await().single().sourceThreadId)
                     assertTrue(
                         service
-                            .mentionCandidates("photo", ArtifactMentionContext(emptySet()))
+                            .mentionCandidates("photo") { ArtifactMentionContext(emptySet()) }
                             .isEmpty(),
                     )
                     val stale = runCatching { service.page(ArtifactQuery(), "old-server-cursor") }
@@ -437,18 +436,18 @@ class ArtifactDirectoryReadTest {
                         assertSame(
                             offline,
                             runCatching {
-                                service.mentionCandidates("", ArtifactMentionContext(emptySet()))
+                                service.mentionCandidates("") {
+                                    ArtifactMentionContext(emptySet())
+                                }
                             }
                                 .exceptionOrNull(),
                         )
                         // A pending startup draft must keep using the local directory.
                         assertTrue(
                             service
-                                .mentionCandidates(
-                                    "photo",
-                                    ArtifactMentionContext(emptySet()),
-                                    localOnly = true,
-                                )
+                                .mentionCandidates("photo", localOnly = true) {
+                                    ArtifactMentionContext(emptySet())
+                                }
                                 .isEmpty(),
                         )
                     }
