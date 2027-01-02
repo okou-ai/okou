@@ -640,7 +640,7 @@ impl WriteDirectory {
 
     pub fn open_existing_child(&self, name: &OsStr) -> Result<Option<(Self, Stat)>> {
         use rustix::{
-            fs::{OFlags, fstat, openat},
+            fs::{OFlags, openat},
             io::Errno,
         };
         let handle = match openat(
@@ -654,18 +654,7 @@ impl WriteDirectory {
             Err(Errno::NOTDIR | Errno::LOOP) => return Err(Error::NotDirectory),
             Err(err) => return Err(err.into()),
         };
-        let meta = fstat(&handle)?;
-        let wd = Self {
-            handle,
-            dev: meta.st_dev as _,
-            ino: meta.st_ino as _,
-            dir_mode: meta.st_mode,
-            dir_uid: meta.st_uid,
-            dir_gid: meta.st_gid,
-            pending_mode: None,
-            publish_cache: local::DirPublishCache::default(),
-        };
-        Ok(Some((wd, meta)))
+        Ok(Some(Self::from_handle_with_stat(handle, None)?))
     }
 
     pub fn open_child_stat(

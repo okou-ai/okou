@@ -5320,6 +5320,33 @@ fn reuse_budget_and_fd_pool_dir_cursor_respect_platform_caps() {
     assert_eq!(TEST_POOL.snapshot(), (0, 7, 1));
     drop(lease);
     assert_eq!(TEST_POOL.snapshot(), (0, 0, 0));
+
+    // Low-FD boundaries: avail == 0 disables dir_fd; avail == 1 or 2 grants 1 worker + dir_fd;
+    // avail == 3 grants 2 workers + dir_fd (3 leased FDs total).
+    let cap = transfer_fd_cap();
+    let mut held: Vec<_> = (0..cap).map(|_| TEST_POOL.hold_fd()).collect();
+    assert_eq!(TEST_POOL.reuse_workers_with_dir(4).0, 1);
+    assert!(!TEST_POOL.reuse_workers_with_dir(4).1);
+
+    held.pop(); // avail == 1
+    let (w1, dir1, l1) = TEST_POOL.reuse_workers_with_dir(4);
+    assert_eq!((w1, dir1), (1, true));
+    assert_eq!(TEST_POOL.snapshot().1, 1);
+    drop(l1);
+
+    held.pop(); // avail == 2
+    let (w2, dir2, l2) = TEST_POOL.reuse_workers_with_dir(4);
+    assert_eq!((w2, dir2), (1, true));
+    assert_eq!(TEST_POOL.snapshot().1, 1);
+    drop(l2);
+
+    held.pop(); // avail == 3
+    let (w3, dir3, l3) = TEST_POOL.reuse_workers_with_dir(4);
+    assert_eq!((w3, dir3), (2, true));
+    assert_eq!(TEST_POOL.snapshot().1, 3);
+    drop(l3);
+    drop(held);
+    assert_eq!(TEST_POOL.snapshot(), (0, 0, 0));
 }
 
 #[tokio::test]

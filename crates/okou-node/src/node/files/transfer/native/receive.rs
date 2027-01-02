@@ -1528,7 +1528,7 @@ struct ReceiveScratch {
     decoder: block::Decoder,
     sig_encoder: delta::SignatureEncoder,
     slabs: Vec<Vec<u8>>,
-    whole_digest_for_blocks: Arc<AtomicBool>,
+    whole_digest_for_blocks: AtomicBool,
 }
 
 impl Default for ReceiveScratch {
@@ -1538,7 +1538,7 @@ impl Default for ReceiveScratch {
             decoder: block::Decoder::default(),
             sig_encoder: delta::SignatureEncoder::default(),
             slabs: Vec::new(),
-            whole_digest_for_blocks: Arc::new(AtomicBool::new(true)),
+            whole_digest_for_blocks: AtomicBool::new(true),
         }
     }
 }
@@ -4521,6 +4521,69 @@ mod tests {
         assert_eq!(fs::metadata(&f_same).unwrap().ino(), st_same.st_ino);
         assert_ne!(fs::metadata(&f_hard).unwrap().ino(), st_hard.st_ino);
 
+        // Uncached identity delta (`basis_ranges: [None]`) still verifies full BLAKE3 from disk
+        // and emits `BufferedOp::Touch` (preserving inode) while rejecting tampered digests.
+        let st_uncached = statat(CWD, &f_same, AtFlags::SYMLINK_NOFOLLOW).unwrap();
+        let mut prep_uncached = prepare_packed_reuse_sigs(
+            vec![BasisSpec {
+                path: f_same.clone(),
+                dir: Some(root_wd.clone()),
+                old: st_uncached,
+                source_size: d_same.len() as u64,
+            }],
+            ReuseBudget(1),
+            Vec::new(),
+            false,
+        )
+        .await
+        .unwrap();
+        prep_uncached.basis_ranges[0] = None;
+        let mut raw_uncached = Vec::new();
+        delta::encode_packed(
+            &d_same,
+            prep_uncached.sigs[0].clone(),
+            None,
+            &mut ds,
+            &mut raw_uncached,
+        )
+        .unwrap();
+        let mut wire_uncached = Vec::new();
+        wire_uncached.extend_from_slice(&(raw_uncached.len() as u32).to_be_bytes());
+        wire_uncached.extend_from_slice(&(raw_uncached.len() as u32).to_be_bytes());
+        wire_uncached.extend_from_slice(&raw_uncached);
+        let (mut tx, mut rx) = tokio::io::duplex(wire_uncached.len() + 64);
+        let (_, (rl, wl)) = tokio::join!(
+            async {
+                use tokio::io::AsyncWriteExt;
+                tx.write_all(&wire_uncached).await.unwrap();
+            },
+            async {
+                delta::read_packed_reuse_wire(&mut rx, &mut dec)
+                    .await
+                    .unwrap()
+            }
+        );
+        let (buffered_uncached, _) = apply_packed_reuse(
+            vec![CopyFile {
+                path: f_same.clone(),
+                parent: FileParent::RootParent(root_wd.clone()),
+                existing: Some(st_uncached),
+                attrs: attrs(),
+                size: d_same.len() as u64,
+                reuse: true,
+                basis_no_acl: false,
+            }],
+            prep_uncached,
+            (rl, wl),
+            &mut dec,
+            Vec::new(),
+            ReuseBudget(1),
+            &AtomicBool::new(false),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(buffered_uncached.ops[0], BufferedOp::Touch(_)));
+
         // Tampered digest on an identity delta must fail with digest mismatch.
         let st_same2 = statat(CWD, &f_same, AtFlags::SYMLINK_NOFOLLOW).unwrap();
         let prep_bad = prepare_packed_reuse_sigs(
@@ -4536,57 +4599,74 @@ mod tests {
         )
         .await
         .unwrap();
-        let mut raw_bad = Vec::new();
-        delta::encode_packed(
-            &d_same,
-            prep_bad.sigs[0].clone(),
-            None,
-            &mut ds,
-            &mut raw_bad,
-        )
-        .unwrap();
-        let last = raw_bad.len() - 1;
-        raw_bad[last] ^= 0xff;
-        let mut wire_bad = Vec::new();
-        wire_bad.extend_from_slice(&(raw_bad.len() as u32).to_be_bytes());
-        wire_bad.extend_from_slice(&(raw_bad.len() as u32).to_be_bytes());
-        wire_bad.extend_from_slice(&raw_bad);
-        let (mut tx, mut rx) = tokio::io::duplex(wire_bad.len() + 64);
-        let (_, (rl, wl)) = tokio::join!(
-            async {
-                use tokio::io::AsyncWriteExt;
-                tx.write_all(&wire_bad).await.unwrap();
-            },
-            async {
-                delta::read_packed_reuse_wire(&mut rx, &mut dec)
-                    .await
-                    .unwrap()
-            }
-        );
-        let err = apply_packed_reuse(
-            vec![CopyFile {
-                path: f_same,
-                parent: FileParent::RootParent(root_wd),
-                existing: Some(st_same2),
-                attrs: attrs(),
-                size: d_same.len() as u64,
-                reuse: true,
-                basis_no_acl: false,
-            }],
-            prep_bad,
-            (rl, wl),
-            &mut dec,
-            Vec::new(),
-            ReuseBudget(1),
-            &AtomicBool::new(false),
-        )
-        .await
-        .err()
-        .expect("tampered identity delta must fail");
-        assert!(
-            err.to_string()
-                .contains("Reconstructed file digest mismatch"),
-            "unexpected error: {err}"
-        );
+        for uncached in [false, true] {
+            let prep_case = PreparedReuseSigs {
+                sigs: prep_bad.sigs.clone(),
+                raw_sigs: Vec::new(),
+                basis_cache: if uncached {
+                    Vec::new()
+                } else {
+                    prep_bad.basis_cache.clone()
+                },
+                basis_ranges: if uncached {
+                    vec![None]
+                } else {
+                    prep_bad.basis_ranges.clone()
+                },
+                basis_no_acl: prep_bad.basis_no_acl.clone(),
+            };
+            let mut raw_bad = Vec::new();
+            delta::encode_packed(
+                &d_same,
+                prep_case.sigs[0].clone(),
+                None,
+                &mut ds,
+                &mut raw_bad,
+            )
+            .unwrap();
+            let last = raw_bad.len() - 1;
+            raw_bad[last] ^= 0xff;
+            let mut wire_bad = Vec::new();
+            wire_bad.extend_from_slice(&(raw_bad.len() as u32).to_be_bytes());
+            wire_bad.extend_from_slice(&(raw_bad.len() as u32).to_be_bytes());
+            wire_bad.extend_from_slice(&raw_bad);
+            let (mut tx, mut rx) = tokio::io::duplex(wire_bad.len() + 64);
+            let (_, (rl, wl)) = tokio::join!(
+                async {
+                    use tokio::io::AsyncWriteExt;
+                    tx.write_all(&wire_bad).await.unwrap();
+                },
+                async {
+                    delta::read_packed_reuse_wire(&mut rx, &mut dec)
+                        .await
+                        .unwrap()
+                }
+            );
+            let err = apply_packed_reuse(
+                vec![CopyFile {
+                    path: f_same.clone(),
+                    parent: FileParent::RootParent(root_wd.clone()),
+                    existing: Some(st_same2),
+                    attrs: attrs(),
+                    size: d_same.len() as u64,
+                    reuse: true,
+                    basis_no_acl: false,
+                }],
+                prep_case,
+                (rl, wl),
+                &mut dec,
+                Vec::new(),
+                ReuseBudget(1),
+                &AtomicBool::new(false),
+            )
+            .await
+            .err()
+            .expect("tampered identity delta must fail");
+            assert!(
+                err.to_string()
+                    .contains("Reconstructed file digest mismatch"),
+                "unexpected error (uncached={uncached}): {err}"
+            );
+        }
     }
 }

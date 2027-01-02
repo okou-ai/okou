@@ -784,35 +784,33 @@ pub async fn write_signature_frame(
         return Err(Error::BadRequest("Invalid delta signature frame length"));
     }
     let (raw, compressed_len) = if raw_len >= 1024 && encoder.backoff.should_probe() {
-        let enc = match &mut encoder.compressor {
+        let mut compressor = match encoder.compressor.take() {
             Some(enc) => enc,
-            None => encoder.compressor.insert(zstd::bulk::Compressor::new(-1)?),
+            None => zstd::bulk::Compressor::new(-1)?,
         };
-        if raw_len <= SIG_PROBE_BYTES {
-            let written = block::compress_to_scratch(enc, &raw, &mut encoder.scratch)?;
-            encoder.backoff.record(written.is_some());
+        let (raw, written) = if raw_len <= SIG_PROBE_BYTES {
+            let written = block::compress_to_scratch(&mut compressor, &raw, &mut encoder.scratch)?;
+            encoder.compressor = Some(compressor);
             (raw, written)
         } else if let Some(sample) = raw.get(..SIG_PROBE_BYTES)
-            && block::compress_to_scratch(enc, sample, &mut encoder.probe)?.is_none()
+            && block::compress_to_scratch(&mut compressor, sample, &mut encoder.probe)?.is_none()
         {
-            encoder.backoff.record(false);
+            encoder.compressor = Some(compressor);
             (raw, None)
         } else {
-            let mut owned = std::mem::take(encoder);
-            let (raw, written, returned) = tokio::task::spawn_blocking(move || {
-                let enc = match &mut owned.compressor {
-                    Some(enc) => enc,
-                    None => owned.compressor.insert(zstd::bulk::Compressor::new(-1)?),
-                };
-                let written = block::compress_to_scratch(enc, &raw, &mut owned.scratch)?;
-                Ok::<_, io::Error>((raw, written, owned))
+            let mut scratch = std::mem::take(&mut encoder.scratch);
+            let (raw, written, compressor, scratch) = tokio::task::spawn_blocking(move || {
+                let written = block::compress_to_scratch(&mut compressor, &raw, &mut scratch)?;
+                Ok::<_, io::Error>((raw, written, compressor, scratch))
             })
             .await
             .map_err(io::Error::other)??;
-            *encoder = returned;
-            encoder.backoff.record(written.is_some());
+            encoder.compressor = Some(compressor);
+            encoder.scratch = scratch;
             (raw, written)
-        }
+        };
+        encoder.backoff.record(written.is_some());
+        (raw, written)
     } else {
         (raw, None)
     };
@@ -3457,27 +3455,30 @@ mod tests {
             assert_eq!(r_res.unwrap(), incompressible);
         }
 
-        // Fresh encoder compresses repetitive signatures (e.g., zero-filled files).
+        // Fresh encoder compresses both inline (<= 4 KiB) and spawn_blocking (> 4 KiB) repetitive frames.
         let mut fresh = SignatureEncoder::default();
-        let repetitive = vec![0u8; 16 * 1024];
-        let (mut writer, mut reader) = tokio::io::duplex(32 * 1024);
-        let (w_res, wire_and_decoded) = tokio::join!(
-            write_signature_frame(&mut writer, repetitive.clone(), &mut fresh),
-            async {
-                let body = frame::read_bytes(&mut reader, 4 + MAX_SIG_FRAME)
-                    .await
-                    .unwrap();
-                let wire_len = body.len() - 4;
-                let mut cursor =
-                    std::io::Cursor::new([&(body.len() as u32).to_be_bytes()[..], &body].concat());
-                let decoded = read_signature_frame(&mut cursor, &mut decompressor)
-                    .await
-                    .unwrap();
-                (wire_len, decoded)
-            }
-        );
-        w_res.unwrap();
-        assert!(wire_and_decoded.0 < repetitive.len());
-        assert_eq!(wire_and_decoded.1, repetitive);
+        for len in [2 * 1024, 16 * 1024] {
+            let repetitive = vec![0u8; len];
+            let (mut writer, mut reader) = tokio::io::duplex(32 * 1024);
+            let (w_res, wire_and_decoded) = tokio::join!(
+                write_signature_frame(&mut writer, repetitive.clone(), &mut fresh),
+                async {
+                    let body = frame::read_bytes(&mut reader, 4 + MAX_SIG_FRAME)
+                        .await
+                        .unwrap();
+                    let wire_len = body.len() - 4;
+                    let mut cursor = std::io::Cursor::new(
+                        [&(body.len() as u32).to_be_bytes()[..], &body].concat(),
+                    );
+                    let decoded = read_signature_frame(&mut cursor, &mut decompressor)
+                        .await
+                        .unwrap();
+                    (wire_len, decoded)
+                }
+            );
+            w_res.unwrap();
+            assert!(wire_and_decoded.0 < repetitive.len());
+            assert_eq!(wire_and_decoded.1, repetitive);
+        }
     }
 }
