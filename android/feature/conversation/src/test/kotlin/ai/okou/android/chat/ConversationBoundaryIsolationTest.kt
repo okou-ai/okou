@@ -589,13 +589,21 @@ internal class ConversationOpeningTest : IsolatedConversationFixture() {
 
     @Test
     fun openingTheSummarySharesTheOptionsParseOfAFoldedReply() =
-        expandWhileCheckingAnotherStep(linked = false)
+        expandWithAnotherStep(linked = false, ready = false)
 
     @Test
     fun aJumpToOneStepSharesTheOptionsParseOfAnotherStep() =
-        expandWhileCheckingAnotherStep(linked = true)
+        expandWithAnotherStep(linked = true, ready = false)
 
-    private fun expandWhileCheckingAnotherStep(linked: Boolean) {
+    @Test
+    fun openingTheSummaryKeepsACachedStepWhenTheFirstStepMisses() =
+        expandWithAnotherStep(linked = false, ready = true)
+
+    @Test
+    fun jumpingToTheFirstStepReusesTheCachedSecondStep() =
+        expandWithAnotherStep(linked = true, ready = true)
+
+    private fun expandWithAnotherStep(linked: Boolean, ready: Boolean) {
         val first = testHistoryEvent(eventId(2), 2, payload = """{"content":"First step"}""")
         val body = "[Guide](https://example.org/options) " + "Earlier work. ".repeat(1200)
         val events =
@@ -612,7 +620,7 @@ internal class ConversationOpeningTest : IsolatedConversationFixture() {
                 testHistoryEvent(eventId(5), 5, type = "run.completed", payload = "null"),
             )
         val model = createIsolatedModel(IsolatedConversationService(events))
-        // The first step will displace the second from the cache as the group opens.
+        // The first step needs the only slot that can hold the second step's layout.
         val cache = ReplyMarkdownCache(maxEntries = 1)
         val actions = HeldReplyLinks(compose.runOnUiThread { Thread.currentThread() })
         val target = ConversationFindTarget(first.id, "0")
@@ -636,11 +644,19 @@ internal class ConversationOpeningTest : IsolatedConversationFixture() {
                 actions.entered.isCompleted
             }
             awaitLabel("Short answer").assertIsDisplayed()
+            if (ready) {
+                val step = testReply(body, id = eventId(3))
+                val input = linkRendering(actions).key(ConversationMessage(step))
+                actions.release.countDown()
+                waitIdle("Options to cache the second step") { cache.get(input) != null }
+            }
             if (linked) onIdle { link = ConversationLinkPosition(destination = target) }
             else tag("conversation_reply_summary").performClick()
-            text("Short answer").assertIsDisplayed()
-            text("First step").assertDoesNotExist()
-            if (linked) onIdle { assertFalse(target.positioned) }
+            if (!ready) {
+                text("Short answer").assertIsDisplayed()
+                text("First step").assertDoesNotExist()
+                if (linked) onIdle { assertFalse(target.positioned) }
+            }
         } finally {
             actions.release.countDown()
         }

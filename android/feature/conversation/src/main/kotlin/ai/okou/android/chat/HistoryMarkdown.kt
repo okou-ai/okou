@@ -855,26 +855,31 @@ fun rememberReplyMarkdown(
     ) {
         val earlierMemo = remember { EarlierReplyArtifactsMemo() }
         val prepared = LocalOpeningReply.current.layout(input)
-        rememberCurrentMarkdownLayout(
-            input,
-            beforeParsedLayout,
-            initial = { first ->
-                prepared
-                    ?: cache?.firstLayout(first, cacheThreadId)
-                    ?: first.render(artifactParser, externalActions, earlierMemo).also {
-                        cache?.put(first, it, cacheThreadId)
+        var parsed: ReplyMarkdown? = null
+        val layout =
+            rememberCurrentMarkdownLayout(
+                input,
+                beforeParsedLayout,
+                initial = { first ->
+                    prepared
+                        ?: cache?.firstLayout(first, cacheThreadId)
+                        ?: first.render(artifactParser, externalActions, earlierMemo).also {
+                            parsed = it
+                        }
+                },
+            ) { next ->
+                if (cache == null)
+                    withContext(Dispatchers.Default) {
+                        next.render(artifactParser, externalActions, earlierMemo)
                     }
-            },
-        ) { next ->
-            if (cache == null)
-                withContext(Dispatchers.Default) {
-                    next.render(artifactParser, externalActions, earlierMemo)
-                }
-            else
-                cache.load(next, cacheThreadId) {
-                    next.render(artifactParser, externalActions, earlierMemo)
-                }
-        }
+                else
+                    cache.load(next, cacheThreadId) {
+                        next.render(artifactParser, externalActions, earlierMemo)
+                    }
+            }
+        // Let every body in this composition read its cache hit before a sibling can evict it.
+        parsed?.let { body -> SideEffect { cache?.put(input, body, cacheThreadId) } }
+        layout
     }
 }
 
