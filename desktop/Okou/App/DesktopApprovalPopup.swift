@@ -16,11 +16,13 @@ final class DesktopApprovalPopup {
 
   private(set) var pending: [PendingApproval] = []
   private var viewsById: [String: DesktopApprovalView] = [:]
+  private var catalogsBySlug: [String: DesktopApprovalPermissionCatalog] = [:]
   private var activeIndex = 0
   private var owner: DesktopSessionIdentity?
   private weak var session: DesktopSessionCoordinator?
   private var dismissed = false
   private var loadTasks: [String: Task<Void, Never>] = [:]
+  private var catalogTasks: [String: Task<Void, Never>] = [:]
   private var decisionTask: Task<Void, Never>?
   private var autoDismissTask: Task<Void, Never>?
   private var expiryTask: Task<Void, Never>?
@@ -55,10 +57,16 @@ final class DesktopApprovalPopup {
       self?.openReviewInBrowser(actionId: actionId)
     }
     viewModel.onApprove = { [weak self] actionId, duration in
-      self?.submitDecision(actionId: actionId, allow: true, duration: duration)
+      self?.submitDecision(actionId: actionId, choice: "approve", duration: duration)
     }
     viewModel.onDeny = { [weak self] actionId in
-      self?.submitDecision(actionId: actionId, allow: false, duration: nil)
+      self?.submitDecision(actionId: actionId, choice: "deny", duration: nil)
+    }
+    viewModel.onOpenHandoff = { [weak self] actionId in
+      self?.submitDecision(actionId: actionId, choice: "open", duration: nil)
+    }
+    viewModel.onContinue = { [weak self] actionId in
+      self?.submitDecision(actionId: actionId, choice: "continue", duration: nil)
     }
     viewModel.onLayoutChanged = { [weak self] in
       Task { @MainActor [weak self] in
@@ -184,6 +192,7 @@ final class DesktopApprovalPopup {
             return
           }
           self.viewsById[item.actionId] = view
+          self.fetchPermissionCatalogs(for: view, identity: identity)
           if showWhenLoaded, let index = self.pending.firstIndex(where: { $0.actionId == item.actionId }) {
             if !self.panel.isVisible {
               self.activeIndex = index
@@ -204,7 +213,26 @@ final class DesktopApprovalPopup {
     }
   }
 
-  private func submitDecision(actionId: String, allow: Bool, duration: String?) {
+  private func fetchPermissionCatalogs(
+    for view: DesktopApprovalView, identity: DesktopSessionIdentity
+  ) {
+    let slugs = view.permissionSlugs.filter {
+      catalogsBySlug[$0] == nil && catalogTasks[$0] == nil
+    }
+    guard !slugs.isEmpty else { return }
+    let client = DesktopApprovalClient(api: api, tokenProvider: tokenProvider)
+    for slug in slugs {
+      catalogTasks[slug] = Task { [weak self] in
+        defer { self?.catalogTasks[slug] = nil }
+        guard let catalog = try? await client.permissionCatalog(slug: slug) else { return }
+        guard !Task.isCancelled, let self, self.owner == identity else { return }
+        self.catalogsBySlug[slug] = catalog
+        self.viewModel.catalogs = self.catalogsBySlug
+      }
+    }
+  }
+
+  private func submitDecision(actionId: String, choice: String, duration: String?) {
     guard !viewModel.submitting,
       let identity = owner,
       let session, session.validateApprovalSession(identity),
@@ -212,7 +240,7 @@ final class DesktopApprovalPopup {
     else { return }
 
     let reviewedPolicy: String? =
-      (allow && currentView.actionType == "remote.access")
+      (choice == "approve" && currentView.actionType == "remote.access")
       ? currentView.approveOption?.durations.joined(separator: ",")
       : nil
     let client = DesktopApprovalClient(api: api, tokenProvider: tokenProvider)
@@ -224,15 +252,15 @@ final class DesktopApprovalPopup {
       guard let self else { return }
       defer { self.viewModel.submitting = false }
       do {
-        var result = try await client.decide(
-          actionId: actionId, allow: allow, duration: duration, reviewedPolicy: reviewedPolicy)
+        var result = try await client.submitChoice(
+          actionId: actionId, choice: choice, duration: duration, reviewedPolicy: reviewedPolicy)
         try Task.checkCancellation()
         if case .reverificationRequired = result {
           NSApplication.shared.activate(ignoringOtherApps: true)
           try await self.reverify(identity)
           try Task.checkCancellation()
-          result = try await client.decide(
-            actionId: actionId, allow: allow, duration: duration, reviewedPolicy: reviewedPolicy)
+          result = try await client.submitChoice(
+            actionId: actionId, choice: choice, duration: duration, reviewedPolicy: reviewedPolicy)
           try Task.checkCancellation()
         }
         guard self.owner == identity, session.validateApprovalSession(identity) else { return }
@@ -243,6 +271,8 @@ final class DesktopApprovalPopup {
             self.viewModel.view = updated
           }
           self.scheduleAutoDismiss(actionId: actionId.lowercased())
+        case .handoff(let url):
+          NSWorkspace.shared.open(url)
         case .changed:
           self.viewModel.errorMessage = "Options changed. Review before approving."
           if let item = self.pending.first(where: { $0.actionId == actionId.lowercased() }) {
@@ -277,6 +307,7 @@ final class DesktopApprovalPopup {
     }
     syncQueueMeta()
     viewModel.errorMessage = nil
+    viewModel.catalogs = catalogsBySlug
     viewModel.view = view
     panel.showNonActivating()
   }
@@ -345,10 +376,14 @@ final class DesktopApprovalPopup {
     expiryTask = nil
     for task in loadTasks.values { task.cancel() }
     loadTasks.removeAll()
+    for task in catalogTasks.values { task.cancel() }
+    catalogTasks.removeAll()
     closePanelOnly()
     let hadPending = !pending.isEmpty
     pending.removeAll()
     viewsById.removeAll()
+    catalogsBySlug.removeAll()
+    viewModel.catalogs = [:]
     activeIndex = 0
     owner = nil
     session = nil

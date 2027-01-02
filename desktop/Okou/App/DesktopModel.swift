@@ -857,7 +857,12 @@ final class DesktopModel: ObservableObject {
     let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return }
     if chatIdentity != nil {
-      chat.showThread(trimmed)
+      if chat.ready {
+        chat.showThread(trimmed)
+      } else {
+        showChat?()
+        chat.showThread(trimmed)
+      }
       return
     }
     let url = configuration.platformUrl

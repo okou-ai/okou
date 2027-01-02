@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor
 final class ApprovalPanelViewModel: ObservableObject {
   @Published var view: DesktopApprovalView?
+  @Published var catalogs: [String: DesktopApprovalPermissionCatalog] = [:]
   @Published var selectedDuration: String?
   @Published var submitting = false
   @Published var errorMessage: String?
@@ -18,6 +19,8 @@ final class ApprovalPanelViewModel: ObservableObject {
   var onDismiss: (() -> Void)?
   var onApprove: ((String, String?) -> Void)?
   var onDeny: ((String) -> Void)?
+  var onOpenHandoff: ((String) -> Void)?
+  var onContinue: ((String) -> Void)?
   var onLayoutChanged: (() -> Void)?
 
   var effectiveDuration: String? {
@@ -31,9 +34,9 @@ final class ApprovalPanelViewModel: ObservableObject {
 /// of the active screen. Never steals focus from foreground applications when shown.
 @MainActor
 final class ApprovalFloatingPanel: NSPanel {
-  private static let panelWidth: CGFloat = 372
+  private static let panelWidth: CGFloat = 380
   private static let minHeight: CGFloat = 104
-  private static let maxHeight: CGFloat = 460
+  private static let maxHeight: CGFloat = 520
   private static let screenMargin: CGFloat = 16
 
   private let viewModel: ApprovalPanelViewModel
@@ -134,7 +137,20 @@ private struct ApprovalPanelView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 11) {
       if let view = model.view {
-        header(for: view)
+        let singleSummary = singlePermissionSummary(for: view)
+        header(for: view, summaryTitle: singleSummary?.serviceLabel)
+        if let summary = singleSummary, view.status == "pending" {
+          VStack(alignment: .leading, spacing: 2) {
+            Text(summary.explanation)
+              .font(.system(size: 12.5, weight: .medium))
+              .foregroundStyle(.primary)
+              .fixedSize(horizontal: false, vertical: true)
+            Text(view.dialog.title)
+              .font(.system(size: 11.5))
+              .foregroundStyle(.secondary)
+              .fixedSize(horizontal: false, vertical: true)
+          }
+        }
         if !view.dialog.description.isEmpty && view.status == "pending" {
           Text(view.dialog.description)
             .font(.system(size: 12.5))
@@ -143,7 +159,7 @@ private struct ApprovalPanelView: View {
             .lineSpacing(1.5)
         }
         if !view.dialog.details.isEmpty || !view.dialog.groups.isEmpty {
-          scopeBox(for: view)
+          scopeSection(for: view)
         }
         if let error = model.errorMessage {
           HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -167,17 +183,33 @@ private struct ApprovalPanelView: View {
     }
     .padding(.horizontal, 16)
     .padding(.vertical, 14)
-    .frame(width: 372, alignment: .leading)
+    .frame(width: 380, alignment: .leading)
     .background(Color(nsColor: .windowBackgroundColor).opacity(0.62))
     .overlay(
       RoundedRectangle(cornerRadius: 16, style: .continuous)
         .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5)
     )
     .onChange(of: model.view) { _, _ in model.onLayoutChanged?() }
+    .onChange(of: model.catalogs) { _, _ in model.onLayoutChanged?() }
     .onChange(of: model.errorMessage) { _, _ in model.onLayoutChanged?() }
   }
 
-  private func header(for view: DesktopApprovalView) -> some View {
+  private struct SinglePermissionSummary {
+    let serviceLabel: String
+    let explanation: String
+  }
+
+  private func singlePermissionSummary(for view: DesktopApprovalView) -> SinglePermissionSummary? {
+    guard view.permissions.count == 1,
+      let item = view.permissions.first,
+      !view.dialog.groups.contains(where: { $0.icon == "connector" }),
+      let catalog = model.catalogs[item.slug],
+      let explanation = catalog.explanation(for: item.name)
+    else { return nil }
+    return SinglePermissionSummary(serviceLabel: catalog.label, explanation: explanation)
+  }
+
+  private func header(for view: DesktopApprovalView, summaryTitle: String?) -> some View {
     HStack(alignment: .top, spacing: 10) {
       ZStack {
         RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -226,7 +258,7 @@ private struct ApprovalPanelView: View {
           }
         }
 
-        Text(view.dialog.title)
+        Text(summaryTitle ?? view.dialog.title)
           .font(.system(size: 13.5, weight: .semibold))
           .foregroundStyle(.primary)
           .fixedSize(horizontal: false, vertical: true)
@@ -234,22 +266,25 @@ private struct ApprovalPanelView: View {
       .frame(maxWidth: .infinity, alignment: .leading)
 
       HStack(spacing: 4) {
-        if let threadId = view.threadId {
-          Button {
+        Button {
+          if let threadId = view.threadId {
             model.onOpenChat?(threadId)
-          } label: {
-            Image(systemName: "arrow.up.right")
-              .font(.system(size: 10.5, weight: .semibold))
-              .foregroundStyle(hoveringOpen ? .primary : .secondary)
-              .frame(width: 22, height: 22)
-              .background(
-                hoveringOpen ? Color.primary.opacity(0.08) : Color.clear,
-                in: Circle())
+          } else {
+            model.onOpenReview?(view.actionId)
           }
-          .buttonStyle(.plain)
-          .help("Open chat")
-          .onHover { hoveringOpen = $0 }
+        } label: {
+          Image(systemName: "arrow.up.right")
+            .font(.system(size: 10.5, weight: .semibold))
+            .foregroundStyle(hoveringOpen ? .primary : .secondary)
+            .frame(width: 22, height: 22)
+            .background(
+              hoveringOpen ? Color.primary.opacity(0.08) : Color.clear,
+              in: Circle())
         }
+        .buttonStyle(.plain)
+        .help(view.threadId != nil ? "Open chat" : "Open in Okou")
+        .accessibilityLabel(view.threadId != nil ? "Open chat" : "Open in Okou")
+        .onHover { hoveringOpen = $0 }
 
         Button {
           model.onDismiss?()
@@ -264,73 +299,62 @@ private struct ApprovalPanelView: View {
         }
         .buttonStyle(.plain)
         .help("Dismiss")
+        .accessibilityLabel("Dismiss")
         .onHover { hoveringClose = $0 }
       }
     }
   }
 
-  private func scopeBox(for view: DesktopApprovalView) -> some View {
-    let rowCount =
+  private func scopeSection(for view: DesktopApprovalView) -> some View {
+    let estimatedRows =
       view.dialog.details.count
-      + view.dialog.groups.reduce(0) { $0 + 1 + $1.items.count }
-    let content = VStack(alignment: .leading, spacing: 0) {
-      ForEach(Array(view.dialog.details.enumerated()), id: \.offset) { index, detail in
-        if index > 0 { Divider().opacity(0.45) }
-        Text(detail)
-          .font(.system(size: 12).monospacedDigit())
-          .foregroundStyle(.primary)
-          .fixedSize(horizontal: false, vertical: true)
-          .padding(.horizontal, 10)
-          .padding(.vertical, 6.5)
-      }
-      ForEach(Array(view.dialog.groups.enumerated()), id: \.offset) { groupIndex, group in
-        if groupIndex > 0 || !view.dialog.details.isEmpty { Divider().opacity(0.45) }
-        VStack(alignment: .leading, spacing: 4) {
-          Text(group.title)
-            .font(.system(size: 11.5, weight: .semibold))
-            .foregroundStyle(.secondary)
-          ForEach(group.items) { item in
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-              Circle()
-                .fill(Color.secondary.opacity(0.5))
-                .frame(width: 4, height: 4)
-              VStack(alignment: .leading, spacing: 1) {
-                Text(item.label)
-                  .font(.system(size: 12).monospacedDigit())
-                  .foregroundStyle(.primary)
-                  .fixedSize(horizontal: false, vertical: true)
-                if let desc = item.description, !desc.isEmpty {
-                  Text(desc)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-              }
-            }
+      + view.dialog.groups.reduce(0) { $0 + 1 + max(1, $1.previewCount) }
+    let stack = VStack(alignment: .leading, spacing: 8) {
+      if !view.dialog.details.isEmpty {
+        VStack(alignment: .leading, spacing: 0) {
+          ForEach(Array(view.dialog.details.enumerated()), id: \.offset) { index, detail in
+            if index > 0 { Divider().opacity(0.45) }
+            Text(detail)
+              .font(.system(size: 12).monospacedDigit())
+              .foregroundStyle(.primary)
+              .fixedSize(horizontal: false, vertical: true)
+              .padding(.horizontal, 10)
+              .padding(.vertical, 6.5)
           }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+          Color(nsColor: .controlBackgroundColor).opacity(0.72),
+          in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+          RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5))
+      }
+
+      if !view.dialog.groups.isEmpty {
+        VStack(alignment: .leading, spacing: 7) {
+          ForEach(Array(view.dialog.groups.enumerated()), id: \.offset) { index, group in
+            ApprovalDetailGroupView(
+              group: group,
+              catalog: group.icon == "connector" ? model.catalogs[group.title] : nil,
+              onToggleLayout: { model.onLayoutChanged?() }
+            )
+            .id("\(view.actionId)-group-\(index)")
+          }
+        }
       }
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
 
     return Group {
-      if rowCount > 5 {
+      if estimatedRows > 6 || view.dialog.groups.count > 2 {
         ScrollView {
-          content
+          stack
         }
-        .frame(maxHeight: 164)
+        .frame(maxHeight: 280)
       } else {
-        content
+        stack
       }
     }
-    .background(
-      Color(nsColor: .controlBackgroundColor).opacity(0.72),
-      in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-    .overlay(
-      RoundedRectangle(cornerRadius: 10, style: .continuous)
-        .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5))
   }
 
   @ViewBuilder
@@ -349,6 +373,54 @@ private struct ApprovalPanelView: View {
         }
         Spacer(minLength: 0)
         allowControl(for: view)
+      }
+      .padding(.top, 2)
+    } else if view.supportsOpenHandoff {
+      HStack(spacing: 8) {
+        if view.canDeny {
+          Button("Deny") {
+            model.onDeny?(view.actionId)
+          }
+          .buttonStyle(.bordered)
+          .controlSize(.regular)
+          .disabled(model.submitting)
+        }
+        Spacer(minLength: 0)
+        Button {
+          model.onOpenHandoff?(view.actionId)
+        } label: {
+          if model.submitting {
+            ProgressView().controlSize(.small)
+          } else {
+            Text("Continue in browser")
+          }
+        }
+        .buttonStyle(ProminentPanelButtonStyle())
+        .disabled(model.submitting)
+      }
+      .padding(.top, 2)
+    } else if view.supportsContinue {
+      HStack(spacing: 8) {
+        if view.canDeny {
+          Button("Deny") {
+            model.onDeny?(view.actionId)
+          }
+          .buttonStyle(.bordered)
+          .controlSize(.regular)
+          .disabled(model.submitting)
+        }
+        Spacer(minLength: 0)
+        Button {
+          model.onContinue?(view.actionId)
+        } label: {
+          if model.submitting {
+            ProgressView().controlSize(.small)
+          } else {
+            Text("Continue")
+          }
+        }
+        .buttonStyle(ProminentPanelButtonStyle())
+        .disabled(model.submitting)
       }
       .padding(.top, 2)
     } else {
@@ -475,6 +547,178 @@ private struct ApprovalPanelView: View {
     case "approved", "completed": return .green
     case "denied", "cancelled", "expired": return .secondary
     default: return .accentColor
+    }
+  }
+}
+
+/// Native macOS renderer for the approval `DetailGroup` DSL, honoring
+/// semantic icons, `previewCount` collapsible disclosure, and connector
+/// permission catalog descriptions.
+private struct ApprovalDetailGroupView: View {
+  let group: DesktopApprovalGroup
+  let catalog: DesktopApprovalPermissionCatalog?
+  let onToggleLayout: () -> Void
+
+  @State private var expanded: Bool
+  @State private var showAll = false
+
+  init(
+    group: DesktopApprovalGroup,
+    catalog: DesktopApprovalPermissionCatalog?,
+    onToggleLayout: @escaping () -> Void
+  ) {
+    self.group = group
+    self.catalog = catalog
+    self.onToggleLayout = onToggleLayout
+    _expanded = State(initialValue: group.previewCount > 0)
+  }
+
+  var body: some View {
+    let previewLimit = group.previewCount > 0 ? group.previewCount : group.items.count
+    let visibleCount = showAll ? group.items.count : min(previewLimit, group.items.count)
+    let remaining = group.items.count - previewLimit
+
+    VStack(alignment: .leading, spacing: 0) {
+      Button {
+        expanded.toggle()
+        onToggleLayout()
+      } label: {
+        HStack(alignment: .top, spacing: 8) {
+          if let symbol = Self.symbol(for: group.icon) {
+            Image(systemName: symbol)
+              .font(.system(size: 11.5, weight: .medium))
+              .foregroundStyle(.secondary)
+              .frame(width: 14, alignment: .center)
+              .padding(.top, 1.5)
+          }
+          VStack(alignment: .leading, spacing: 1.5) {
+            Text(catalog?.label ?? group.title)
+              .font(.system(size: 12, weight: .semibold))
+              .foregroundStyle(.primary)
+              .fixedSize(horizontal: false, vertical: true)
+            if let desc = group.description, !desc.isEmpty {
+              Text(desc)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+
+          if !expanded && group.items.count > 0 {
+            Text("\(group.items.count)")
+              .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+              .foregroundStyle(.secondary)
+              .padding(.horizontal, 5.5)
+              .padding(.vertical, 1)
+              .background(Color.primary.opacity(0.06), in: Capsule(style: .continuous))
+          }
+
+          Image(systemName: "chevron.down")
+            .font(.system(size: 9.5, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .rotationEffect(.degrees(expanded ? 180 : 0))
+            .padding(.top, 3)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+
+      if expanded {
+        Divider().opacity(0.45).padding(.horizontal, 10)
+        VStack(alignment: .leading, spacing: 6) {
+          ForEach(Array(group.items.prefix(visibleCount).enumerated()), id: \.offset) { _, item in
+            itemRow(item)
+          }
+          if remaining > 0 {
+            Button {
+              showAll.toggle()
+              onToggleLayout()
+            } label: {
+              HStack(spacing: 4) {
+                Text(showAll ? "Show less" : "Show more (+\(remaining))")
+                  .font(.system(size: 11, weight: .medium))
+                Image(systemName: "chevron.down")
+                  .font(.system(size: 8.5, weight: .semibold))
+                  .rotationEffect(.degrees(showAll ? 180 : 0))
+              }
+              .foregroundStyle(.secondary)
+              .padding(.top, 2)
+            }
+            .buttonStyle(.plain)
+          }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(
+      Color(nsColor: .controlBackgroundColor).opacity(0.72),
+      in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    .overlay(
+      RoundedRectangle(cornerRadius: 10, style: .continuous)
+        .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5))
+  }
+
+  private func itemRow(_ item: DesktopApprovalGroupItem) -> some View {
+    let explanation =
+      (item.description == nil || item.description?.isEmpty == true)
+      ? catalog?.explanation(for: item.label)
+      : nil
+    return HStack(alignment: .top, spacing: 7) {
+      if let symbol = Self.symbol(for: item.icon) {
+        Image(systemName: symbol)
+          .font(.system(size: 11))
+          .foregroundStyle(.secondary)
+          .frame(width: 14, alignment: .center)
+          .padding(.top, 2)
+      } else {
+        Circle()
+          .fill(Color.secondary.opacity(0.45))
+          .frame(width: 4, height: 4)
+          .padding(.top, 6)
+          .padding(.horizontal, 5)
+      }
+      VStack(alignment: .leading, spacing: 1.5) {
+        if let explanation {
+          Text(explanation)
+            .font(.system(size: 12))
+            .foregroundStyle(.primary)
+            .fixedSize(horizontal: false, vertical: true)
+          Text(item.label)
+            .font(.system(size: 10.5, design: .monospaced))
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        } else {
+          Text(item.label)
+            .font(.system(size: 12).monospacedDigit())
+            .foregroundStyle(.primary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        if let desc = item.description, !desc.isEmpty {
+          Text(desc)
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+
+  private static func symbol(for icon: String?) -> String? {
+    switch icon {
+    case "terminal": return "terminal"
+    case "monitor": return "display"
+    case "server": return "server.rack"
+    case "network": return "network"
+    case "connector": return "link"
+    case "phone": return "iphone"
+    case "file": return "doc"
+    default: return nil
     }
   }
 }
