@@ -2,7 +2,6 @@ package ai.okou.android.auth
 
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.WorkspaceWorkflowDrafts
-import ai.okou.android.api.generated.SyncFrontierStreamAction
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.chat.ChatArtifactCache
 import ai.okou.android.chat.ChatCacheStore
@@ -154,27 +153,19 @@ internal fun ViewModelStore.workspaceEntries(
             authorized = authorized,
         )
     }
-    val frontier = owner.syncFrontierStore
     val savedComputers =
         SavedComputers(identity.userId, identity.workspaceId, cache.computerDirectory) {
-            frontier?.takeDevices()?.action == SyncFrontierStreamAction.UPTODATE
+            owner.syncFrontier?.takeDevicesCurrent() == true
         }
-    if (frontier != null) {
-        frontier.begin()
-        artifacts.viewModelScope.launch {
-            observeSyncFrontier(
-                owner = owner,
-                frontier = frontier,
-                identity = identity,
-                cache = cache,
-                savedComputers = savedComputers,
-                changes = realtime.changes,
-                foreground = foreground,
-                authorized = authorized,
-                onFailure = onFailure,
-            )
-        }
-    }
+    realtime.startSyncFrontier(
+        owner,
+        identity,
+        cache,
+        savedComputers,
+        foreground,
+        authorized,
+        onFailure,
+    )
     artifacts.viewModelScope.launch {
         owner.artifacts.observeDirectory(
             identity.userId,

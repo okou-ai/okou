@@ -50,7 +50,21 @@ class WorkspaceConnectorPermissionsTest : SessionModelTestFixture() {
                 )
             val changes = MutableSharedFlow<ChatChanges>()
             val session = api.service
-            val frontier = session.syncFrontierStore
+            val frontier = session.syncFrontier
+            val reconnect = MutableSharedFlow<ChatChanges>()
+            fun respondWithPermissions(permissions: String) {
+                val current = """{"action":"upToDate","headSeq":0}"""
+                api.interceptCommandPath("/api/sync/frontier") {
+                    """{
+                        "userId":"user-a","orgId":"org-a",
+                        "chatThreads":$current,"projects":$current,
+                        "artifacts":$current,"artifactFavorites":$current,
+                        "connectorAccounts":{"action":"upToDate","headSeq":2},
+                        "connectorPermissions":$permissions,"devices":$current
+                    }"""
+                        .toJsonResponse()
+                }
+            }
             withTestMain(dispatcher) {
                 val model =
                     workspaceConnectorModel(
@@ -66,37 +80,35 @@ class WorkspaceConnectorPermissionsTest : SessionModelTestFixture() {
                 try {
                     model.uiState.first { it.connected.data != null }
                     api.server.requireRequest("GET", "/api/connector-sync")
-                    val response =
-                        session.readSyncFrontier(
-                            SyncFrontierCursors(connectorAccounts = 2, connectorPermissions = 7),
-                        )
-                    api.server.requireRequest(
-                        "GET",
-                        "/api/sync/frontier?connectorAccounts=2&connectorPermissions=7",
-                    )
-                    val current =
-                        response.copy(
-                            connectorAccounts =
-                                SyncFrontierStream(SyncFrontierStreamAction.UPTODATE, 2),
-                            connectorPermissions =
-                                SyncFrontierStream(SyncFrontierStreamAction.UPTODATE, 7),
-                        )
-                    frontier.publish(current)
+                    respondWithPermissions("""{"action":"upToDate","headSeq":7}""")
+                    frontier.start(
+                        backgroundScope,
+                        reconnect,
+                        MutableStateFlow(true),
+                        authorized = { true },
+                        onFailure = { throw it },
+                    ) {
+                        SyncFrontierCursors(connectorAccounts = 2, connectorPermissions = 7)
+                    }
+                    val path = "/api/sync/frontier?connectorAccounts=2&connectorPermissions=7"
                     runStep { changes.emit(ChatChanges(resync = true)) }
+                    val current = SyncFrontierStream(SyncFrontierStreamAction.UPTODATE, 0)
+                    assertEquals(current, session.chatList.takeProjectsFrontier())
+                    api.server.requireRequest("GET", path)
+                    runCurrent()
                     assertNull(frontier.takeConnectors())
-                    assertEquals(current.projects, frontier.takeProjects())
 
-                    frontier.publish(
-                        current.copy(connectorPermissions = response.connectorPermissions),
-                    )
+                    respondWithPermissions("""{"action":"delta","headSeq":8}""")
+                    runStep { reconnect.emit(ChatChanges(resync = true)) }
                     runStep { changes.emit(ChatChanges(resync = true)) }
-                    assertNull(frontier.takeConnectors())
                     model.uiState.first { it.connected.data == null }
+                    api.server.requireRequest("GET", path)
+                    assertNull(frontier.takeConnectors())
                     api.server.requireRequest(
                         "GET",
                         "/api/connector-sync?accountsSince=2&permissionsSince=7",
                     )
-                    assertEquals(3, api.server.requestCount)
+                    assertEquals(4, api.server.requestCount)
                 } finally {
                     model.viewModelScope.cancel()
                 }

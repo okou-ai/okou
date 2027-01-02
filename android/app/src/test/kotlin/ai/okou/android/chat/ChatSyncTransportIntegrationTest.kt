@@ -3,6 +3,8 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.*
 import ai.okou.android.api.generated.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
@@ -61,11 +63,20 @@ class ChatSyncTransportIntegrationTest {
         fixture.archive = {
             """{"userId":"user-a","orgId":"org-a","throughSeq":5,"rows":[]}""".toJsonResponse()
         }
-        val response =
-            session.readSyncFrontier(SyncFrontierCursors(artifacts = 0, artifactFavorites = 0))
-        session.syncFrontierStore.publish(response)
+        session.syncFrontier.start(
+            backgroundScope,
+            emptyFlow(),
+            MutableStateFlow(true),
+            authorized = { true },
+            onFailure = { throw it },
+        ) {
+            SyncFrontierCursors(artifacts = 0, artifactFavorites = 0)
+        }
         assertTrue(service.refreshDirectory("user-a", "org-a") { true })
-        assertEquals(response.projects, session.chatList.takeProjectsFrontier())
+        assertEquals(
+            SyncFrontierStream(SyncFrontierStreamAction.UPTODATE, 0),
+            session.chatList.takeProjectsFrontier(),
+        )
         assertTrue(service.refreshDirectory("user-a", "org-a") { true })
 
         fixture.server.requireRequest("GET", "/api/artifacts/sync?favoritesSince=-1")
