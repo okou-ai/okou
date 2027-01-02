@@ -1,6 +1,8 @@
 import { command, computed } from "ccstate";
 import { union } from "zod";
+import { CLIENT_VERSION_HEADER } from "@okouai/api-contracts/contracts/client-headers";
 import { deviceNodeContract } from "@okouai/api-contracts/contracts/computer-use";
+import { hasComputerUpdate } from "@okouai/api-contracts/validators/computer-version";
 import {
   and,
   eq,
@@ -18,8 +20,12 @@ import {
   threadNodeContract,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { activeAgentRuns as runs } from "@okouai/db/schema/active-agent-run";
-import { desktopHostUpgradeMinimum } from "../../lib/desktop-compatibility";
 import {
+  desktopHostUpgradeMinimum,
+  desktopMinimumSupportedVersion,
+} from "../../lib/desktop-compatibility";
+import {
+  badRequest,
   badRequestMessage,
   notFound,
   providerUnavailable,
@@ -52,6 +58,7 @@ import { settle } from "../utils";
 import {
   desktopGenerationStop,
   deviceHostHandlers,
+  deviceHostRouteContracts,
 } from "./computer-use-session-hosts";
 
 const missing = notFound("No matching Thread node");
@@ -436,8 +443,12 @@ const threadHostHandlers: Readonly<typeof deviceHostHandlers> = {
 };
 
 function hostRoute(operation: keyof typeof threadHostHandlers): RouteEntry {
-  const device = deviceNodeContract[operation];
+  const device = deviceHostRouteContracts[operation];
   const thread = threadNodeContract[operation];
+  const strictBodySchema = union([
+    thread.body,
+    deviceNodeContract[operation].body,
+  ]);
   const bodySchema = union([thread.body, device.body]);
   const route = {
     ...thread,
@@ -470,6 +481,34 @@ function hostRoute(operation: keyof typeof threadHostHandlers): RouteEntry {
           return badRequestMessage("A registered endpoint ID is required");
         }
         return set(desktopGenerationStop.handler, signal);
+      }
+      if ("hostId" in body.data && body.data.endpointId === undefined) {
+        const request = get(request$);
+        const { headers } = request.raw;
+        // Some old Desktop hosts report their version only in the state body.
+        const oldDesktop =
+          desktopHostUpgradeMinimum(headers) !== null ||
+          (!headers.has(CLIENT_VERSION_HEADER) &&
+            "appVersion" in body.data &&
+            (body.data.hostKind ?? "desktop") === "desktop" &&
+            hasComputerUpdate(
+              body.data.appVersion,
+              desktopMinimumSupportedVersion(),
+            ));
+        if (!oldDesktop) {
+          const strict = strictBodySchema.safeParse(
+            await request.json<unknown>(),
+          );
+          signal.throwIfAborted();
+          if (!strict.success) {
+            return badRequest(
+              strict.error.issues[0] ?? {
+                path: [],
+                message: "Invalid input",
+              },
+            );
+          }
+        }
       }
       const deviceBody = "hostId" in body.data || "installationId" in body.data;
       return deviceBody

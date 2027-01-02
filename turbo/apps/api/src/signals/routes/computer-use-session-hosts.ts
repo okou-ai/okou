@@ -332,13 +332,21 @@ function hostBodyHandler<
 
 // Installed clients put the device ID in the path. The shared v3 routes
 // carry it in the validated body, with exactly the same authority checks.
-function registrationHandlers<TBody, TResult>(
+function registrationHandlers<
+  TV3Body extends { hostId: string; endpointId?: string },
+  TResult,
+>(
   params$: Computed<{ hostId: string }>,
-  body$: Computed<Promise<BodyResult<TBody>>>,
-  v3Body$: Computed<Promise<BodyResult<TBody & { hostId: string }>>>,
+  body$: Computed<
+    Promise<BodyResult<Omit<TV3Body, "hostId"> & { endpointId: string }>>
+  >,
+  v3Body$: Computed<Promise<BodyResult<TV3Body>>>,
   run: (
     ctx: { readonly get: Getter; readonly set: Setter },
-    input: { auth: HostRouteAuth; body: ConnectionFields<TBody> },
+    input: {
+      auth: HostRouteAuth;
+      body: ConnectionFields<TV3Body> & { endpointId: string };
+    },
     signal: AbortSignal,
   ) => Promise<TResult>,
 ) {
@@ -365,7 +373,11 @@ function registrationHandlers<TBody, TResult>(
         if (nodeConnectionMismatch(auth, fields.deviceId)) {
           return forbiddenHost;
         }
-        return run(ctx, { auth, body: fields }, signal);
+        const { endpointId } = fields;
+        if (!endpointId) {
+          return invalidConnection;
+        }
+        return run(ctx, { auth, body: { ...fields, endpointId } }, signal);
       }),
     ),
   };
@@ -527,10 +539,28 @@ const register$ = command(
   },
 );
 
+// Installed hosts that omit endpointId need a terminal response to re-register.
+// Use the same schemas for v3 dispatch and the authenticated device handlers.
+export const deviceHostRouteContracts = Object.freeze({
+  register: deviceNodeContract.register,
+  state: Object.freeze({
+    ...deviceNodeContract.state,
+    body: deviceNodeContract.state.body.partial({ endpointId: true }),
+  }),
+  realtimeToken: Object.freeze({
+    ...deviceNodeContract.realtimeToken,
+    body: deviceNodeContract.realtimeToken.body.partial({ endpointId: true }),
+  }),
+  unregister: Object.freeze({
+    ...deviceNodeContract.unregister,
+    body: deviceNodeContract.unregister.body.partial({ endpointId: true }),
+  }),
+});
+
 const stateHandlers = registrationHandlers(
   pathParamsOf(contract.state),
   bodyResultOf(contract.state),
-  bodyResultOf(deviceNodeContract.state),
+  bodyResultOf(deviceHostRouteContracts.state),
   async ({ set }, { auth, body }, signal) => {
     const result = await set(
       syncComputerUseHostState$,
@@ -616,7 +646,7 @@ const v3Access$ = hostBodyHandler(
 const realtimeTokenHandlers = registrationHandlers(
   pathParamsOf(contract.realtimeToken),
   bodyResultOf(contract.realtimeToken),
-  bodyResultOf(deviceNodeContract.realtimeToken),
+  bodyResultOf(deviceHostRouteContracts.realtimeToken),
   async ({ set }, { auth, body }, signal) => {
     const authority = { ...body, ...auth.identity };
     const host = await set(resolveComputerUseHost$, authority, signal);
@@ -682,7 +712,7 @@ export const desktopGenerationStop: {
 const unregisterHandlers = registrationHandlers(
   pathParamsOf(contract.stop),
   bodyResultOf(contract.stop),
-  bodyResultOf(deviceNodeContract.unregister),
+  bodyResultOf(deviceHostRouteContracts.unregister),
   async ({ set }, { auth, body }, signal) => {
     const result = await set(
       stopComputerUseHost$,

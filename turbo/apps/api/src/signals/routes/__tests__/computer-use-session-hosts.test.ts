@@ -374,6 +374,48 @@ describe("Native Computer Use session authentication", () => {
     },
   );
 
+  it.each(["state", "realtimeToken", "unregister"] as const)(
+    "gives an old Desktop a terminal response when %s omits its endpoint ID",
+    async (operation) => {
+      desktopCompatibility.minimumSupportedVersion =
+        shippedDesktopMinimumVersion;
+      const owner = createBddApi(context).user({ orgRole: "org:admin" });
+      signInDesktop(owner);
+      const request = setupRawAppRequest({ context, routes: nodeTunnelRoutes });
+      const route = deviceNodeContract[operation];
+      const body = JSON.stringify({
+        hostId: randomUUID(),
+        ...(operation === "state"
+          ? runtimeBody({ appVersion: previousDesktopVersion })
+          : {}),
+      });
+      const response = await request(route.path, {
+        method: route.method,
+        // Exercise body validation when the state request only reports its
+        // version in the body.
+        headers:
+          operation === "state"
+            ? { ...sessionHeaders, "Content-Type": "application/json" }
+            : previousDesktopHeaders,
+        body,
+      });
+
+      expect(response.status, JSON.stringify(response.body)).not.toBe(400);
+      if (operation === "realtimeToken") {
+        expect(response.status).toBe(426);
+        expect(response.body).toMatchObject({
+          error: { code: "DESKTOP_UPDATE_REQUIRED" },
+          minimumSupportedVersion: supportedDesktopVersion,
+        });
+      } else {
+        expect(response.status).toBe(409);
+        expect(response.body).toMatchObject({
+          error: { code: "HOST_CONNECTION_INVALID" },
+        });
+      }
+    },
+  );
+
   it("acknowledges a signed-in Desktop's pre-upgrade stop without disconnecting its replacement", async () => {
     desktopCompatibility.minimumSupportedVersion = shippedDesktopMinimumVersion;
     const owner = createBddApi(context).user({ orgRole: "org:admin" });
