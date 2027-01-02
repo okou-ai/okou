@@ -191,6 +191,9 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             reenter(Lifecycle.State.CREATED) { fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY) }
             compose.waitText("This account is no longer available.")
             click("Close", "协作日历")
+            assertMissing(confirmation)
+            // The overview can remove the old account before details confirm the remaining one.
+            awaitNode(hasText("Update permissions") and isEnabled())
             enabled("Update permissions")
             assertMissing(confirmation)
         }
