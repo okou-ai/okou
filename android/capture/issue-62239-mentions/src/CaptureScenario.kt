@@ -237,12 +237,16 @@ class CaptureScenario {
                 }
                 for (next in edits) {
                     val sent = SystemClock.elapsedRealtime()
-                    scenario.onActivity {
+                    instrumentation.runOnMainSync {
                         val previous = edits.getOrNull(pos - 1).orEmpty()
                         pos++
                         mark("edit ${rows.size} @$next $pos")
+                        input.beginBatchEdit()
+                        check(input.finishComposingText())
+                        check(input.setSelection(previous.length + 1, previous.length + 1))
                         if (previous.length > next.length) check(input.deleteSurroundingText(1, 0))
                         else check(input.commitText(next.takeLast(1), 1))
+                        input.endBatchEdit()
                     }
                     while (model.uiState.value.entry(target).text != "@$next") {
                         check(SystemClock.elapsedRealtime() - sent < 3000) {
@@ -254,12 +258,14 @@ class CaptureScenario {
                         (125 - (SystemClock.elapsedRealtime() - sent)).coerceAtLeast(0),
                     )
                 }
+                instrumentation.runOnMainSync { check(input.finishComposingText()) }
                 check(started.await(8, TimeUnit.SECONDS))
                 mark(
                     "burst ${rows.size} bytes=${stat("bytes-allocated") - alloc} gc=${stat("gc-count") - gc} gcMs=${stat("gc-time") - time}",
                 )
                 check(model.uiState.value.entry(target).text == "@no")
                 desc("Budget Notes, chat")
+                ScreenCapture.takeScreenshot("local-${rows.size}.png")
                 mark("release ${rows.size}")
                 path.complete(Unit)
                 desc("File, notes.pdf")
