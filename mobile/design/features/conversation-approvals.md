@@ -59,7 +59,9 @@ On Android, disable decisions on every copy during native verification.
 If the user cancels, restore the controls and keep the selected duration
 when it is still available. If verification fails, show `Couldn’t verify
 your identity. Try again.` The user can try again or choose `Deny` when
-offered. Reserve `Check status` for a decision that may have been sent.
+offered. After a failed refresh, recheck the request on the next approval
+tap before asking for verification. Reserve `Check status` for a decision
+that may have been sent.
 
 ## Continuing the task
 

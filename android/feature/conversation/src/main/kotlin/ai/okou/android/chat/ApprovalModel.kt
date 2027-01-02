@@ -18,6 +18,7 @@ import ai.okou.android.api.isWorkspaceSessionFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 
@@ -35,6 +37,8 @@ private val ChatActionView.requiresVerification
 
 private val ChatActionView.approveAction
     get() = dialog.actions.find { it.id == "approve" }
+
+private class ReviewRetired : CancellationException()
 
 internal sealed interface ApprovalResponse {
     class Received(val view: ChatActionView) : ApprovalResponse
@@ -68,6 +72,7 @@ class ApprovalService(private val transport: ApiTransport, private val verify: s
         view: ChatActionView,
         allow: Boolean,
         duration: String?,
+        beforeWrite: suspend () -> Unit,
     ): ApprovalResponse {
         val decision: ChatActionDecision =
             if (allow) {
@@ -84,12 +89,21 @@ class ApprovalService(private val transport: ApiTransport, private val verify: s
                         else null,
                 )
             } else ChatActionDecisionVariant2(ChatActionDecisionVariant2Choice.DENY)
+        val owner = currentCoroutineContext().minusKey(Job)
+        var dispatched = false
         val response =
             try {
-                transport.write(api) { decideChatAction(it, view.actionId, decision) }
+                transport.write(api) {
+                    // Token lookup suspends on IO. Commit once on the owner, even on token renewal.
+                    if (!dispatched) {
+                        withContext(owner) { beforeWrite() }
+                        dispatched = true
+                    }
+                    decideChatAction(it, view.actionId, decision)
+                }
             } catch (failure: ApiFailure.Http) {
                 // A verification challenge can leave the underlying request readable.
-                if (failure.code == "REVERIFICATION_REQUIRED") throw failure
+                if (!dispatched || failure.code == "REVERIFICATION_REQUIRED") throw failure
                 return failure.approvalLoss() ?: throw failure
             }
         return ApprovalResponse.Received(OkouJson.decodeFromJsonElement<ChatActionView>(response))
@@ -197,12 +211,11 @@ private constructor(
     internal fun isVerifying(attempt: ApprovalState) =
         verifying && verification === attempt.verification
 
-    internal fun hasReviewedFacts(attempt: ApprovalState) =
-        this === attempt || (read == Read.Ready && facts === attempt.facts)
+    internal fun hasReviewedFacts(attempt: ApprovalState, requireFresh: Boolean = true) =
+        facts === attempt.facts && (!requireFresh || read == Read.Ready)
 
     internal fun endVerification(failed: Boolean) =
-        if (failed) ApprovalState(facts, Read.Ready, selected, Verification.Failed)
-        else ApprovalState(facts, read, selected)
+        ApprovalState(facts, read, selected, if (failed) Verification.Failed else null)
 
     internal fun beginSubmission() =
         ApprovalState(Facts(checkNotNull(pending), Decision.Submitting), Read.Ready, selected)
@@ -339,20 +352,9 @@ class ApprovalModel(
             if (!isCurrent(reviewed) || !reviewed.canApprove || (!allow && !reviewed.canDeny))
                 return false
 
-            val submitting = reviewed.beginSubmission()
             return scope
                 .async(start = CoroutineStart.UNDISPATCHED) {
-                    try {
-                        if (allow && pending.requiresVerification && !verify(key, reviewed))
-                            return@async false
-                        reads[key]?.cancel()
-                        publish(key, submitting)
-                        submit(key, pending, allow, reviewed.duration)
-                    } finally {
-                        if (current === submitting && scope.isActive)
-                            publish(key, submitting.readFailed())
-                        prune(key)
-                    }
+                    submit(key, pending, allow, reviewed)
                 }
                 .await()
         }
@@ -436,62 +438,82 @@ class ApprovalModel(
             rerunPendingOnFailure = { false },
         )
 
-    private suspend fun verify(key: Key, reviewed: ApprovalState): Boolean {
-        val attempt = reviewed.beginVerification()
-        publish(key, attempt)
-        val failure =
-            try {
-                service.verifyIdentity()
-                null
-            } catch (failure: Exception) {
-                failure
-            }
+    // A grant can overlap a policy read during the challenge or while fetching the write token.
+    private suspend fun requireReview(key: Key, attempt: ApprovalState, allow: Boolean) {
         currentCoroutineContext().ensureActive()
-        // Only a successful challenge needs to wait for overlapping policy checks.
-        if (failure == null && stateFor(key).isVerifying(attempt) && canRead(key))
-            reads[key]?.awaitIdle()
+        if (allow && stateFor(key).isVerifying(attempt) && canRead(key)) reads[key]?.awaitIdle()
         val current = stateFor(key)
-        val cancelled = failure is CancellationException
-        if (current.isVerifying(attempt)) {
-            val unchanged = current.hasReviewedFacts(attempt)
-            when {
-                failure == null && unchanged && canRead(key) -> return true
-                failure != null && failure.isAuthorizationLostFailure() -> {
-                    reads[key]?.cancel()
-                    readFailed(key, failure)
-                }
-                else -> {
-                    val failed = unchanged && failure != null && !cancelled
-                    publish(key, current.endVerification(failed))
-                }
-            }
-        } else if (failure is ApiFailure && failure.isWorkspaceSessionFailure()) {
-            // The workspace still owns the session even after the card retires this attempt.
-            onSessionFailure(failure)
-        }
-        if (cancelled) throw failure
-        return false
+        if (!current.isVerifying(attempt) || !canRead(key)) throw ReviewRetired()
+        if (!current.hasReviewedFacts(attempt, requireFresh = allow)) throw ReviewRetired()
     }
 
     private suspend fun submit(
         key: Key,
         pending: ChatActionView,
         allow: Boolean,
-        duration: String?,
+        reviewed: ApprovalState,
     ): Boolean {
-        val result =
-            try {
-                service.decide(pending, allow, duration)
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (failure: Exception) {
-                currentCoroutineContext().ensureActive()
-                if (failure.isWorkspaceSessionFailure()) readFailed(key, failure)
-                else checkDecision(key, conflict = (failure as? ApiFailure.Http)?.status == 409)
-                return false
+        val attempt = reviewed.beginVerification()
+        val submitting = reviewed.beginSubmission()
+        publish(key, attempt)
+        try {
+            if (allow && reviewed.error == ApprovalError.RefreshFailed) {
+                reader(key).join()
+                requireReview(key, attempt, allow)
             }
+            if (allow && pending.requiresVerification) {
+                service.verifyIdentity()
+                requireReview(key, attempt, allow)
+            }
+            val result =
+                service.decide(pending, allow, reviewed.duration) {
+                    requireReview(key, attempt, allow)
+                    reads[key]?.cancel()
+                    publish(key, submitting)
+                }
+            currentCoroutineContext().ensureActive()
+            return acceptDecision(key, result)
+        } catch (_: ReviewRetired) {
+            return false
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (failure: Exception) {
+            currentCoroutineContext().ensureActive()
+            val current = stateFor(key)
+            when {
+                current === submitting -> {
+                    if (failure.isWorkspaceSessionFailure()) readFailed(key, failure)
+                    else checkDecision(key, conflict = (failure as? ApiFailure.Http)?.status == 409)
+                }
+                current.isVerifying(attempt) -> {
+                    if (failure.isAuthorizationLostFailure()) {
+                        reads[key]?.cancel()
+                        readFailed(key, failure)
+                    } else
+                        publish(
+                            key,
+                            current.endVerification(failed = current.hasReviewedFacts(attempt)),
+                        )
+                }
+                // A retired review cannot hide a failure of the live workspace session.
+                failure is ApiFailure && failure.isWorkspaceSessionFailure() ->
+                    onSessionFailure(failure)
+            }
+            return false
+        } finally {
+            if (scope.isActive) {
+                val current = stateFor(key)
+                when {
+                    current === submitting -> publish(key, current.readFailed())
+                    current.isVerifying(attempt) ->
+                        publish(key, current.endVerification(failed = false))
+                }
+            }
+            prune(key)
+        }
+    }
 
-        currentCoroutineContext().ensureActive()
+    private fun acceptDecision(key: Key, result: ApprovalResponse): Boolean {
         val next =
             when (result) {
                 is ApprovalResponse.Loss -> ApprovalState.lost(result)

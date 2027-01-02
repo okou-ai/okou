@@ -5,6 +5,7 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.SESSION_TOKEN_EXPIRED_HEADER
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.ChatActionViewStatus
 import ai.okou.android.api.httpError
@@ -1267,19 +1268,179 @@ class ApprovalModelTest {
     }
 }
 
-class ApprovalVerificationTest {
-    private fun holdSecondRequest(refresh: SuspendGate): WorkspaceTokenProvider {
-        var requests = 0
-        return WorkspaceTokenProvider {
-            if (++requests == 2) refresh.hold()
-            "token"
+private fun onSecondToken(lookup: suspend () -> Unit): WorkspaceTokenProvider {
+    var requests = 0
+    return WorkspaceTokenProvider {
+        if (++requests == 2) lookup()
+        "token"
+    }
+}
+
+class ApprovalDispatchTest {
+    @Test
+    fun cancelledWriteTokenRestoresEveryCopyWithoutCheckingStatus() = runTest {
+        val tokens = onSecondToken { throw CancellationException("Token lookup cancelled") }
+        withMockApiTransport(tokens) { server, transport ->
+            server.enqueueJson(view(), view(status = "denied"))
+            var challenges = 0
+            val owner = model(transport) { challenges++ }
+            val first = owner.mount()
+            val copy = owner.mount()
+            first.selectDuration(first.awaitView(), "24h")
+            val grant = launch { first.decide(first.current, allow = true) }
+            grant.join()
+            assertTrue(grant.isCancelled)
+            assertEquals(1, server.requestCount)
+            assertSame(first.current, copy.current)
+            assertTrue(copy.isCurrent(copy.current))
+            assertFalse(copy.current.canCheckStatus)
+            assertNull(copy.current.error)
+            assertEquals("24h", copy.current.duration)
+            assertTrue(copy.decide(copy.current, allow = false))
+            assertEquals(1, challenges)
+            server.requireRequest("GET", readPath)
+            assertEquals("deny", server.requireRequest("POST", writePath).jsonBody().str("choice"))
         }
     }
 
     @Test
+    fun failedWriteTokenNeverReconcilesAnUnsentDecision() = runTest {
+        for (allow in listOf(true, false)) {
+            val tokens = onSecondToken { throw ApiFailure.Network(IOException()) }
+            withMockApiTransport(tokens) { server, transport ->
+                server.enqueueJson(view(), view())
+                val card = model(transport) {}.mount()
+                card.selectDuration(card.awaitView(), "24h")
+                assertFalse(card.decide(card.current, allow))
+                assertEquals(ApprovalError.VerificationFailed, card.current.error)
+                assertTrue(card.isCurrent(card.current))
+                assertEquals("24h", card.current.duration)
+                server.requireRequest("GET", readPath)
+                assertEquals(1, server.requestCount)
+            }
+        }
+    }
+
+    @Test
+    fun policyChangeDuringWriteTokenLookupRequiresANewGrant() = runTest {
+        val lookup = SuspendGate()
+        withMockApiTransport(onSecondToken(lookup::hold)) { server, transport ->
+            server.enqueueJson(view(), view(durations = """["7d"]"""), view(status = "approved"))
+            val owner = model(transport) {}
+            val card = owner.mount()
+            card.selectDuration(card.awaitView(), "24h")
+            val grant = async { card.decide(card.current, allow = true) }
+            completeOnExit(lookup.release) {
+                lookup.started.await()
+                owner.onChatChanges(ChatChanges(remoteDevices = true))
+            }
+            assertFalse(grant.await())
+            assertEquals(ApprovalError.Changed, card.current.error)
+            assertEquals("7d", card.current.duration)
+            repeat(2) { server.requireRequest("GET", readPath) }
+            assertEquals(2, server.requestCount)
+            assertTrue(card.decide(card.current, allow = true))
+            assertEquals("7d", server.requireRequest("POST", writePath).jsonBody().str("duration"))
+        }
+    }
+
+    @Test
+    fun leavingTheChatDuringWriteTokenLookupRetiresTheGrant() = runTest {
+        val lookup = SuspendGate()
+        withMockApiTransport(onSecondToken(lookup::hold)) { server, transport ->
+            server.enqueueJson(view(), view(status = "approved"))
+            val owner = model(transport) {}
+            val card = owner.mount()
+            val reviewed = card.awaitView()
+            val grant = async { card.decide(reviewed, allow = true) }
+            completeOnExit(lookup.release) {
+                lookup.started.await()
+                owner.discardSelections()
+                card.unmount()
+            }
+            assertFalse(grant.await())
+            assertEquals(1, server.requestCount)
+        }
+    }
+
+    @Test
+    fun retryAfterFailedRefreshChecksAccountDetailsBeforeAnotherChallenge() = runTest {
+        withMockApiTransport { server, transport ->
+            val initial = view(type = "connector.account")
+            val changed = initial.replace(""""details":[]""", """"details":["Updated account"]""")
+            server.enqueueJson(initial)
+            repeat(3) { server.enqueue(errorResponse("UNAVAILABLE", "Later", 503)) }
+            server.enqueueJson(changed, view(type = "connector.account", status = "approved"))
+            var challenges = 0
+            val owner = model(transport) { challenges++ }
+            val card = owner.mount()
+            card.selectDuration(card.awaitView(), "24h")
+            owner.onChatChanges(ChatChanges(connectorAccountAccess = true))
+            val stale = card.state.first { it.error == ApprovalError.RefreshFailed }
+            assertFalse(card.decide(stale, allow = true))
+            assertEquals(0, challenges)
+            assertEquals(ApprovalError.Changed, card.current.error)
+            assertEquals("Updated account", card.current.view?.dialog?.details?.single())
+            assertEquals("24h", card.current.duration)
+            repeat(5) { server.requireRequest("GET", readPath) }
+            assertTrue(card.decide(card.current, allow = true))
+            assertEquals(1, challenges)
+            server.requireRequest("POST", writePath)
+            assertEquals(6, server.requestCount)
+        }
+    }
+
+    @Test
+    fun denialAfterFailedRefreshNeedsNeitherANewReadNorAChallenge() = runTest {
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(view())
+            repeat(3) { server.enqueue(errorResponse("UNAVAILABLE", "Later", 503)) }
+            server.enqueueJson(view(status = "denied"))
+            val owner = model(transport)
+            val card = owner.mount()
+            card.awaitView()
+            owner.onChatChanges(ChatChanges(remoteDevices = true))
+            val stale = card.state.first { it.error == ApprovalError.RefreshFailed }
+            assertTrue(card.decide(stale, allow = false))
+            repeat(4) { server.requireRequest("GET", readPath) }
+            assertEquals("deny", server.requireRequest("POST", writePath).jsonBody().str("choice"))
+            assertEquals(5, server.requestCount)
+        }
+    }
+
+    @Test
+    fun explicitTokenExpiryRenewsTheSameSubmissionWithoutAnotherChallenge() = runTest {
+        val tokens =
+            object : WorkspaceTokenProvider {
+                override suspend fun token() = "original"
+
+                override suspend fun renew(rejectedToken: String) = "renewed"
+            }
+        withMockApiTransport(tokens) { server, transport ->
+            server.enqueueJson(view())
+            server.enqueue(
+                MockResponse().setResponseCode(401).setHeader(SESSION_TOKEN_EXPIRED_HEADER, "1"),
+            )
+            server.enqueueJson(view(status = "approved"))
+            var challenges = 0
+            val card = model(transport) { challenges++ }.mount()
+            assertTrue(card.decide(card.awaitView(), allow = true))
+            assertEquals(1, challenges)
+            assertEquals(ChatActionViewStatus.APPROVED, card.current.view?.status)
+            server.requireRequest("GET", readPath)
+            val first = server.requireRequest("POST", writePath)
+            val renewed = server.requireRequest("POST", writePath)
+            assertEquals(first.jsonBody(), renewed.jsonBody())
+            assertEquals(3, server.requestCount)
+        }
+    }
+}
+
+class ApprovalVerificationTest {
+    @Test
     fun startingVerificationKeepsAnEarlierPolicyRefresh() = runTest {
         val refresh = SuspendGate()
-        withMockApiTransport(tokens = holdSecondRequest(refresh)) { server, transport ->
+        withMockApiTransport(onSecondToken(refresh::hold)) { server, transport ->
             server.enqueueJson(view(), view(durations = """["7d"]"""))
             val owner = model(transport) {}
             val card = owner.mount()
@@ -1391,7 +1552,7 @@ class ApprovalVerificationTest {
     fun cancellingVerificationUnlocksCopiesWhileThePolicyRefreshContinues() = runTest {
         val refresh = SuspendGate()
         val identity = SuspendGate()
-        withMockApiTransport(tokens = holdSecondRequest(refresh)) { server, transport ->
+        withMockApiTransport(onSecondToken(refresh::hold)) { server, transport ->
             server.enqueueJson(view(), view(durations = """["7d"]"""))
             val owner =
                 model(transport) {
@@ -1658,7 +1819,7 @@ class ApprovalVerificationTest {
     fun sessionFailureDuringVerificationRetiresAnOutstandingRefreshImmediately() = runTest {
         val refresh = SuspendGate()
         val identity = SuspendGate()
-        withMockApiTransport(tokens = holdSecondRequest(refresh)) { server, transport ->
+        withMockApiTransport(onSecondToken(refresh::hold)) { server, transport ->
             server.enqueueJson(view(), view())
             val failures = mutableListOf<ApiFailure>()
             val owner =
