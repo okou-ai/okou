@@ -97,7 +97,13 @@ export function SubscriptionUsageRing({
                     return $.settings.accountMenu.subscriptions.limitReached;
                   })
                 : remaining === null
-                  ? "—"
+                  ? row.resetPassed
+                    ? t(($) => {
+                        return $.settings.models.usage.resetTimePassedTitle;
+                      })
+                    : t(($) => {
+                        return $.chat.subscriptionReset.unknown;
+                      })
                   : t(
                       ($) => {
                         return $.settings.models.personal.status.left;

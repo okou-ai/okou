@@ -232,8 +232,9 @@ test("sidebar-subscription-usage-020 An unknown Claude weekly percentage keeps i
   ]);
   await visit();
   const { rail, panel } = await preview(ordinary);
-  expect(rail).toHaveAccessibleDescription("Claude: —");
+  expect(rail).toHaveAccessibleDescription("Claude: Unknown");
   expect(within(panel).getByText("—")).toBeInTheDocument();
+  expect(within(panel).queryByRole("meter")).toBeNull();
 });
 test("sidebar-subscription-usage-021 An exhausted five-hour window names its time to reset", async () => {
   mockNow(new Date("2026-03-10T00:48:00Z"), context.signal);
@@ -510,7 +511,7 @@ test("Connected subscriptions stay visible without quota and ignore a previous a
   await visit();
   const { rail, panel } = await preview(ordinary);
   expect(rail).toHaveAccessibleDescription(
-    "ChatGPT: —; Claude: —; Google AI: —; Grok: —",
+    "ChatGPT: Unknown; Claude: Unknown; Google AI: Unknown; Grok: Unknown",
   );
   expect(within(panel).getAllByText("Usage unavailable")).toHaveLength(4);
   expect(within(panel).queryByRole("meter")).toBeNull();
@@ -529,7 +530,7 @@ test("Grok usage moves from a partial report to exhaustion and then an elapsed m
   ]);
   await visit();
   const { rail, panel } = await preview(ordinary);
-  expect(rail).toHaveAccessibleDescription("Grok: —");
+  expect(rail).toHaveAccessibleDescription("Grok: Unknown");
   const usage = within(panel);
   expect(usage.getByText(/^Updated at /u)).toHaveAttribute(
     "datetime",
@@ -539,6 +540,23 @@ test("Grok usage moves from a partial report to exhaustion and then an elapsed m
   const target = await action("Grok usage", panel);
   target.focus();
   await screen.findByText(/Apr 1, 2026/u);
+
+  context.mocks.data.personalModelProviders([
+    {
+      ...account,
+      subscriptionUsage: {
+        fiveHour: null,
+        weekly: null,
+        monthly: { ...quota(null, 0), windowSeconds: null },
+      },
+    },
+  ]);
+  context.mocks.ably.trigger("runModelsChanged");
+  await usage.findByRole("img", {
+    name: "Grok Monthly limit remaining: Unknown",
+  });
+  expect(usage.queryByRole("meter")).toBeNull();
+  expect(rail).toHaveAccessibleName(ordinary);
 
   const period = {
     fiveHour: null,
@@ -568,6 +586,7 @@ test("Grok usage moves from a partial report to exhaustion and then an elapsed m
   context.mocks.ably.trigger("runModelsChanged");
   await usage.findByText("Reset time passed");
   expect(rail).toHaveAccessibleName(ordinary);
+  expect(rail).toHaveAccessibleDescription("Grok: Reset time passed");
   expect(usage.queryByRole("meter")).toBeNull();
 });
 
@@ -614,7 +633,7 @@ test("A ChatGPT plan with only a short window reports missing weekly usage witho
   context.mocks.data.personalModelProviders([chatgpt]);
   await visit();
   const { rail, panel } = await preview(ordinary);
-  expect(rail).toHaveAccessibleDescription("ChatGPT: —");
+  expect(rail).toHaveAccessibleDescription("ChatGPT: Unknown");
   const codex = within(panel).getByRole("region", { name: "ChatGPT usage" });
   expect(
     within(codex).getByText("Weekly usage unavailable"),
@@ -648,7 +667,7 @@ test.each(["hourly", "daily", "5-hour window"] as const)(
     ]);
     await visit();
     const { rail, panel } = await preview(ordinary);
-    expect(rail).toHaveAccessibleDescription("ChatGPT: —");
+    expect(rail).toHaveAccessibleDescription("ChatGPT: Unknown");
     const codex = within(panel).getByRole("region", { name: "ChatGPT usage" });
     expect(within(codex).getByText("Usage unavailable")).toBeInTheDocument();
     expect(within(codex).queryByText("Weekly limit")).toBeNull();
@@ -671,14 +690,16 @@ test("A weekly ChatGPT fallback reset preserves the weekly row and tooltip witho
   ]);
   await visit();
   const { rail, panel } = await preview(ordinary);
-  expect(rail).toHaveAccessibleDescription("ChatGPT: —");
+  expect(rail).toHaveAccessibleDescription("ChatGPT: Unknown");
   const codex = within(panel).getByRole("region", { name: "ChatGPT usage" });
   expect(within(codex).getByText("Weekly limit")).toBeInTheDocument();
   expect(within(codex).getByText("—")).toBeInTheDocument();
-  const meter = within(codex).getByRole("meter", {
-    name: "ChatGPT Weekly limit remaining",
-  });
-  expect(meter).not.toHaveAttribute("aria-valuenow");
+  expect(within(codex).queryByRole("meter")).toBeNull();
+  expect(
+    within(codex).getByRole("img", {
+      name: "ChatGPT Weekly limit remaining: Unknown",
+    }),
+  ).toBeInTheDocument();
   const target = await action("ChatGPT usage", codex);
   target.focus();
   await screen.findByText(/Mar 17, 2026/u);

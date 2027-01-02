@@ -523,6 +523,19 @@ function AccountMenuSubscriptionUsageBar({
   const percentFormat = useGet(percentFormat$);
   const remainingPercent = subscriptionUsageWindowRemainingPercent(window);
   const displayPercent = formatUsagePercent(remainingPercent, percentFormat);
+  let label = t(
+    ($) => {
+      return $.settings.accountMenu.subscriptions.usageRemaining;
+    },
+    { provider: providerLabel, window: windowLabel },
+  );
+  // A meter without aria-valuenow is exposed as zero in Chromium.
+  if (remainingPercent === null) {
+    const unknown = t(($) => {
+      return $.chat.subscriptionReset.unknown;
+    });
+    label = `${label}: ${unknown}`;
+  }
   const tone = usageTone(remainingPercent);
   const reset =
     remainingPercent === 0
@@ -548,15 +561,8 @@ function AccountMenuSubscriptionUsageBar({
         </span>
       </div>
       <span
-        role="meter"
-        aria-label={t(
-          ($) => {
-            return $.settings.accountMenu.subscriptions.usageRemaining;
-          },
-          { provider: providerLabel, window: windowLabel },
-        )}
-        aria-valuemin={0}
-        aria-valuemax={100}
+        role={remainingPercent === null ? "img" : "meter"}
+        aria-label={label}
         aria-valuenow={remainingPercent ?? undefined}
         className="flex h-1 min-w-0 gap-0.5 rounded-full"
       >
