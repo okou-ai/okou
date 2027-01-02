@@ -118,8 +118,10 @@ class CaptureScenario {
                 val ordinary = rows.take(100)
                 profile(ordinary)
                 profile(rows)
-                exercise(ordinary, "ordinary.png")
-                exercise(rows, "large.png")
+                withDisplayOverrides(size = "900x2000", density = 320) {
+                    exercise(ordinary, "ordinary.png")
+                    exercise(rows, "large.png")
+                }
             } finally {
                 val storage = TestStorage()
                 if (pid != null) {
@@ -213,6 +215,7 @@ class CaptureScenario {
                 }
                 device.assertEventually { model.uiState.value.journal != null }
                 editor(enabled = true, requireFocus = true)
+                device.waitForIdle()
                 lateinit var input: InputConnection
                 scenario.onActivity {
                     input = focusedInputConnection(it)
