@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.TextFieldState
@@ -34,6 +35,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -167,6 +169,7 @@ fun FeatureSwitchContent(
                 }
                 .groupBy { it.rolloutStage }
                 .mapValues { (_, rows) -> rows.sortedBy { it.key.lowercase() } }
+                .toSortedMap()
         }
     val failed = startupReadFailed || state.catalog.initialFailure
     val skeleton =
@@ -179,14 +182,16 @@ fun FeatureSwitchContent(
             )
     val canChange = actionsEnabled && state.pending == null
     val pending = state.pending as? FeatureSwitchChange.Toggle
-    LazySettingsPage(rememberLazyListState(), progress = progress) { viewportHeight ->
-        item(key = "controls") {
+    val list = rememberLazyListState()
+    SideEffect(catalog) { list.keepVisibleSwitch(sections) }
+    LazySettingsPage(list, progress = progress) { viewportHeight ->
+        item {
             FeatureSwitchFilters(input, catalog != null, maintainers, selectedMaintainer) {
                 maintainer = it
             }
         }
         if (sections.isEmpty()) {
-            item(key = "status") {
+            item {
                 Box(Modifier.padding(top = 24.dp)) {
                     when {
                         catalog != null ->
@@ -206,8 +211,7 @@ fun FeatureSwitchContent(
                 }
             }
         }
-        for (stage in FeatureSwitchRolloutStage.entries) {
-            val rows = sections[stage] ?: continue
+        for ((stage, rows) in sections) {
             item(key = stage, contentType = "stage") {
                 OkouSectionHeader(
                     stringResource(stage.label()),
@@ -216,7 +220,7 @@ fun FeatureSwitchContent(
             }
             itemsIndexed(
                 rows,
-                key = { _, item -> "switch:${item.key}" },
+                key = { _, item -> item.key },
                 contentType = { _, _ -> "switch" },
             ) { index, item ->
                 OkouGroupedItem(index, rows.size) {
@@ -251,6 +255,27 @@ fun FeatureSwitchContent(
         ) {
             Text(stringResource(R.string.settings_feature_switches_debug_off_body))
         }
+    }
+}
+
+// A lazy list anchors the first item, which may be the stage heading. An insertion just
+// below that heading should keep the first switch at its old offset.
+private fun LazyListState.keepVisibleSwitch(
+    sections: Map<FeatureSwitchRolloutStage, List<LabFeatureSwitch>>,
+) {
+    val first = firstVisibleItemIndex
+    if (first == 0 || isScrollInProgress) return
+    val anchor =
+        layoutInfo.visibleItemsInfo.firstOrNull { it.index >= first && it.contentType == "switch" }
+            ?: return
+    var start = 2 // Controls and the first heading.
+    for (rows in sections.values) {
+        val row = rows.indexOfFirst { it.key == anchor.key }
+        if (row >= 0) {
+            if (start + row != anchor.index) requestScrollToItem(start + row, -anchor.offset)
+            return
+        }
+        start += rows.size + 1
     }
 }
 

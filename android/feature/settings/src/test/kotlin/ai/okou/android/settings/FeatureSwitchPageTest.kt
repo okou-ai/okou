@@ -138,7 +138,7 @@ internal class FeatureSwitchPageTest : SettingsLayoutFixture() {
         text("flag10").performClick()
         desc("Search feature switches").performTextInput("preview")
         val list = compose.onNode(hasScrollToIndexAction())
-        list.performScrollToKey("switch:flag30")
+        list.performScrollToKey("flag30")
         val anchor = text("flag30")
         val before = anchor.assertIsDisplayed().assertIsNotEnabled().getUnclippedBoundsInRoot().top
         compose.runOnIdle { state.value = flags(1) }
@@ -149,5 +149,22 @@ internal class FeatureSwitchPageTest : SettingsLayoutFixture() {
         list.performScrollToIndex(0)
         desc("Search feature switches").assertTextEquals("preview")
         text("flag1").assertIsDisplayed().assertIsEnabled()
+    }
+
+    @Test
+    fun anInsertionBelowTheVisibleStageHeadingKeepsTheFirstSwitchInPlace() {
+        val rows = listOf(switch("released", RELEASED)) + (10..30).map { switch("flag$it") }
+        state.value = catalog(rows)
+        render()
+        val list = compose.onNode(hasScrollToIndexAction())
+        list.performScrollToKey(BETA)
+        text("Beta").assertIsDisplayed()
+        val first = text("flag10")
+        val before = first.assertIsDisplayed().getUnclippedBoundsInRoot().top
+
+        compose.runOnIdle { state.value = catalog(rows + switch("flag01")) }
+        assertEquals(before, first.assertIsDisplayed().getUnclippedBoundsInRoot().top)
+        list.performScrollToKey("flag01")
+        text("flag01").assertIsDisplayed()
     }
 }
