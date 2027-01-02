@@ -163,6 +163,34 @@ internal class ConnectorDirectorySyncTest {
     }
 
     @Test
+    fun permissionChangeAfterResyncStillReadsTheDelta() = runTest {
+        val cache = cache()
+        cache.write(serializer, initial)
+        val active = CompletableDeferred<ConnectorSyncPage>()
+        val updated = initial.copy(permissions = initial.permissions.copy(throughSeq = 8))
+        var decision: ConnectorSyncDecision? = null
+        val directory =
+            start(cache, { decision.also { decision = null } }) {
+                if (reads.size == 1) active.await() else updated
+            }
+        runCurrent()
+        assertEquals(listOf(2L to 7L), reads)
+        changes.emit(ChatChanges(resync = true))
+        runCurrent()
+        decision = current
+        changes.emit(ChatChanges(connectorPermissions = true))
+        runCurrent()
+        active.complete(initial)
+        runCurrent()
+
+        assertNull(decision)
+        assertEquals(listOf(2L to 7L, 2L to 7L), reads)
+        assertEquals(updated, directory.snapshot())
+        assertEquals(updated, cache.read(serializer))
+        assertTrue(failures.isEmpty())
+    }
+
+    @Test
     fun denialWhileWaitingForACurrentPairRequiresAFreshRead() = runTest {
         val cache = cache()
         cache.write(serializer, initial)

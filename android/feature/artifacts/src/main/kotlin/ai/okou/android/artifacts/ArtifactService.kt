@@ -42,6 +42,7 @@ import ai.okou.android.api.withoutImageSignature
 import ai.okou.android.cache.WorkspaceSnapshot
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.TrustedPlatformUrls
+import ai.okou.android.chat.directoryRefreshes
 import ai.okou.android.chat.threadShareUrl
 import android.content.Context
 import android.graphics.Bitmap
@@ -54,9 +55,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.channelFlow
-import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
@@ -440,28 +438,21 @@ class ArtifactService(
         val serializer = ArtifactSyncPage.serializer()
         val saved = cache.read(serializer)?.takeIf { it.canRestore(userId, workspaceId) }
         if (saved != null && installDirectory(saved, authorized)) invalidate()
-        // Keep draining all three sources into one pending refresh while a sync is busy.
-        channelFlow {
-            launch { foreground.collect { if (it) send(Unit) } }
-            launch { directoryWrites.collect { send(it) } }
-            invalidations.collect { send(it) }
-        }
-            .conflate()
-            .collect {
-                if (!foreground.value || !authorized()) return@collect
-                try {
-                    if (refreshDirectory(userId, workspaceId, authorized)) {
-                        val snapshot = directorySource.current?.snapshot ?: return@collect
-                        invalidate()
-                        cache.write(serializer, snapshot)
-                    }
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    directorySource.failed(error)
-                    onFailure(error)
+        directoryRefreshes(foreground, directoryWrites, invalidations).collect { coalesced ->
+            if (!foreground.value || !authorized()) return@collect
+            try {
+                if (refreshDirectory(userId, workspaceId, coalesced, authorized)) {
+                    val snapshot = directorySource.current?.snapshot ?: return@collect
+                    invalidate()
+                    cache.write(serializer, snapshot)
                 }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                directorySource.failed(error)
+                onFailure(error)
             }
+        }
     }
 
     internal suspend fun installDirectory(
@@ -472,16 +463,24 @@ class ArtifactService(
         return authorized() && directorySource.install(directory)
     }
 
-    @OptIn(ExperimentalSerializationApi::class)
     suspend fun refreshDirectory(
         owner: String,
         workspace: String,
         authorized: () -> Boolean,
+    ): Boolean = refreshDirectory(owner, workspace, coalesced = false, authorized)
+
+    @OptIn(ExperimentalSerializationApi::class)
+    private suspend fun refreshDirectory(
+        owner: String,
+        workspace: String,
+        coalesced: Boolean,
+        authorized: () -> Boolean,
     ): Boolean {
         val decision = workspaceResources.takeSyncDecision()
         val previous = directorySource.current?.snapshot
-        val favoritesCurrent = decision?.favoritesCurrent == true && previous?.favorites != null
-        if (decision?.artifactsCurrent == true && favoritesCurrent) return false
+        val canSkipFavorites =
+            !coalesced && decision?.favoritesCurrent == true && previous?.favorites != null
+        if (decision?.artifactsCurrent == true && canSkipFavorites) return false
 
         var next = previous
         if (decision?.snapshotUrl != null) {
@@ -503,7 +502,7 @@ class ArtifactService(
                     deletes = emptyList(),
                     favorites = previous?.favorites,
                 )
-            if (decision.snapshotHasTail == false && favoritesCurrent) {
+            if (decision.snapshotHasTail == false && canSkipFavorites) {
                 return installDirectory(next, authorized)
             }
         }

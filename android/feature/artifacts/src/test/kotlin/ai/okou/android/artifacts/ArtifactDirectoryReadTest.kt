@@ -205,21 +205,24 @@ class ArtifactDirectoryReadTest {
                         .response()
                 }
                 withObserver(api.artifacts) {
-                    for (read in reads.take(2)) {
+                    val current =
+                        ArtifactSyncDecision(artifactsCurrent = true, favoritesCurrent = true)
+                    for ((index, read) in reads.take(2).withIndex()) {
                         read.run {
                             read.await()
-                            repeat(3) {
+                            repeat(3) { event ->
                                 invalidations.emit(Unit)
                                 runCurrent()
+                                // A resync can finish before the next directory change arrives.
+                                if (index == 1 && event == 0) api.syncDecision = current
                             }
                         }
                         published.receive()
                     }
                     // A queued fourth refresh would consume this decision before dispatching HTTP.
-                    val current =
-                        ArtifactSyncDecision(artifactsCurrent = true, favoritesCurrent = true)
                     reads.last().run {
                         reads.last().await()
+                        assertNull(api.syncDecision)
                         api.syncDecision = current
                     }
                     published.receive()
