@@ -138,24 +138,20 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
         val other = tag("chat_next")
         assertTrue(row.displayedBounds().top < other.displayedBounds().top)
         val renamed = first.copy(name = "Library")
-        compose.runWithManualClock {
-            row.performTouchInput { down(center) }
-            onIdle {
-                rows.reset()
-                state =
-                    state.copy(
-                        projectList = state.projectList.copy(rows = listOf(renamed, third, second)),
-                    )
-            }
-            nextFrameAndSettle()
-            assertDisplayed("Library")
-            row.performTouchInput { up() }
+        row.performTouchInput { down(center) }
+        updateAndSettle {
+            rows.reset()
+            state =
+                state.copy(
+                    projectList = state.projectList.copy(rows = listOf(renamed, third, second)),
+                )
         }
+        text("Library").assertIsDisplayed()
         assertTrue(other.displayedBounds().top < row.displayedBounds().top)
-        onIdle {
-            assertEquals(listOf(target.id), opened)
-            assertTrue("Header update visits: ${rows.reads}", rows.reads < rows.size)
-        }
+        row.performTouchInput { up() }
+        assertEquals(listOf(target.id), onIdle { opened.toList() })
+        val reads = onIdle { rows.reads }
+        assertTrue("Header update visits: $reads", reads < rows.size)
         updateAndSettle {
             state =
                 state.copy(
@@ -166,7 +162,7 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
                 )
         }
         badge.assertDoesNotExist()
-        assertDisplayed("Target")
+        text("Target").assertIsDisplayed()
     }
 
     @Test
