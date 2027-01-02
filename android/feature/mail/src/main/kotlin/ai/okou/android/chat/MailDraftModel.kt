@@ -744,7 +744,7 @@ class MailDraftModel(
             if (id in reviewingBatches && !isBatchUnavailable(id)) {
                 batchReviewNeedsRefresh += id
             }
-            if (id !in batchReads) refreshBatch(id)
+            batchReads[id]?.request?.join() ?: refreshBatch(id)
         }
     }
 
@@ -752,7 +752,7 @@ class MailDraftModel(
         resumedBatches.leave(id)
         if (id in resumedBatches) return
         if (id in visibleBatches) pausedBatches += id
-        batchReads[id]?.request?.cancel(keepScheduledRetry = true)
+        batchReads[id]?.request?.pause()
         cancelBatchReviewStream(id)
     }
 
@@ -1882,7 +1882,7 @@ class MailDraftModel(
         for ((draftId, row) in mutableBatchMemberReviews.value[id].orEmpty()) {
             if (!row.rechecking) continue
             updateBatchMemberReview(id, draftId) { it.copy(recheck = null, failed = true) }
-            cancelUnobservedRead(draftId)
+            stopUnobservedRead(draftId)
         }
         batchReviewStarted.remove(id)
         val stream = batchReviewStreams.remove(id) ?: return
@@ -1997,7 +1997,9 @@ class MailDraftModel(
         for (id in ids) {
             resumedDrafts.enter(id)
             val wasPaused = pausedDrafts.remove(id)
-            if ((refresh || wasPaused) && id !in draftReads) refresh(id, DraftRefresh.Passive)
+            if (refresh || wasPaused) {
+                draftReads[id]?.request?.join() ?: refresh(id, DraftRefresh.Passive)
+            }
         }
     }
 
@@ -2006,7 +2008,7 @@ class MailDraftModel(
             resumedDrafts.leave(id)
             if (id in resumedDrafts) continue
             if (drafts.isVisible(id)) pausedDrafts += id
-            cancelUnobservedRead(id)
+            stopUnobservedRead(id)
         }
     }
 
@@ -2014,7 +2016,7 @@ class MailDraftModel(
         for (id in ids) {
             if (!drafts.deactivate(id)) continue
             pausedDrafts.remove(id)
-            cancelUnobservedRead(id)
+            stopUnobservedRead(id)
             cancelGmailRead(id)
             mutable.update { entries ->
                 if (entries[id]?.busy != true) entries - id else entries
@@ -2209,11 +2211,15 @@ class MailDraftModel(
                 }
     }
 
-    private fun cancelUnobservedRead(id: String) {
+    private fun stopUnobservedRead(id: String) {
         if (observesDraft(id)) return
-        val paused = id in pausedDrafts
-        if (!paused) drafts.clearPending(id)
-        draftReads[id]?.request?.cancel(keepScheduledRetry = paused)
+        val request = draftReads[id]?.request
+        if (id in pausedDrafts) {
+            request?.pause()
+        } else {
+            drafts.clearPending(id)
+            request?.cancel()
+        }
     }
 
     private fun cancelRead(id: String) {
