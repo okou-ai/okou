@@ -12,7 +12,9 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -367,6 +369,109 @@ internal class ConversationLongReplyTest : LongReplyFixture() {
             assertEquals(offset, row.offset)
         }
         text("Paragraph 1").assertDoesNotExist()
+    }
+}
+
+internal class ConversationLongTableTest : LongReplyFixture() {
+    private val table = buildString {
+        append("| Region | Count |\n| --- | ---: |\n")
+        for (row in 1..64) append("| Area $row | $row |\n")
+    }
+
+    @Test
+    fun aSingleTableDefersDistantRowsButCopiesAllOfThem() {
+        val entry = ConversationMessage(testReply(table))
+        val clipboard = RecordingClipboard()
+        compose.setOkouContent {
+            CompositionLocalProvider(
+                LocalClipboard provides clipboard,
+                LocalConversationCopy provides remember { ConversationCopyActions {} },
+            ) {
+                Timeline(entry, rememberLazyListState())
+            }
+        }
+        text("Area 64").assertIsDisplayed()
+        text("Region").assertDoesNotExist()
+        val copy =
+            compose
+                .onNodeWithTag("conversation_table")
+                .fetchSemanticsNode()
+                .config[SemanticsActions.CustomActions]
+                .single { it.label == "Copy table" }
+        onIdle { assertTrue(copy.action()) }
+        waitIdle { clipboard.clipText() != null }
+        val rows = (1..64).joinToString("\n") { "Area $it\t$it" }
+        assertEquals("Region\tCount\n$rows", clipboard.clipText())
+        text("Region").assertDoesNotExist()
+    }
+
+    @Test
+    fun findingADistantCellKeepsItsLinkAndReadingPositionThroughKeyboardExpansion() {
+        val source = table.replace("Area 7", "[Details](https://example.org)")
+        val entry = ConversationMessage(testReply(source))
+        val position = LazyListState(1)
+        val target = ConversationFindTarget(entry.key, "0/7/0")
+        var highlight by mutableStateOf<ConversationFindHighlight?>(null)
+        var opened = false
+        val links = testLinkActions { _, _ -> opened = true }
+        compose.setOkouContent { Timeline(entry, position, highlight, links) }
+        val link = text("Details")
+        link.assertDoesNotExist()
+        onIdle {
+            highlight =
+                ConversationFindHighlight(
+                    target,
+                    { hit ->
+                        val top = (position.layoutInfo.viewportSize.height - hit.size.height) / 2f
+                        position.scrollBy(top - hit.positionInRoot().y)
+                        target.finishPositioning()
+                    },
+                )
+        }
+        waitIdle { target.positioned }
+        val bounds = link.assertIsDisplayed().getUnclippedBoundsInRoot()
+        val end = text("Area 64")
+        end.assertDoesNotExist()
+        val point = link.textLayoutResult().getBoundingBox(1).center
+        link.performTouchInput { click(point) }
+        onIdle {
+            assertTrue(opened)
+            inputMode = InputMode.Keyboard
+        }
+        end.assertExists()
+        assertEquals(bounds, link.assertIsDisplayed().getUnclippedBoundsInRoot())
+        onIdle { inputMode = InputMode.Touch }
+        end.assertDoesNotExist()
+        assertEquals(bounds, link.assertIsDisplayed().getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    fun pageStepsAndReopeningPreserveTheVisibleCellAndHorizontalScroll() {
+        // Padding alone puts the final column outside the viewport.
+        val source = buildString {
+            append("| X ".repeat(14) + "| Last |\n" + "| --- ".repeat(15) + "|\n")
+            for (row in 1..36) append("| $row ".repeat(14) + "| End $row |\n")
+        }
+        val entry = ConversationMessage(testReply(source))
+        val position = LazyListState(1)
+        compose.setOkouContent { Timeline(entry, position, olderRowHeight = 640.dp) }
+        val end = text("End 36")
+        end.assertIsNotDisplayed()
+        val before = end.performScrollTo().assertIsDisplayed().getUnclippedBoundsInRoot()
+        val page = onIdle { position.layoutInfo.viewportSize.height }
+        val step = (page * .78f).toInt()
+        val start = onIdle { position.firstVisibleItemScrollOffset }
+        for (i in 1..3) {
+            onIdle { position.dispatchRawDelta(step.toFloat()) }
+            onIdle { assertEquals(start + i * step, position.firstVisibleItemScrollOffset) }
+        }
+        end.assertDoesNotExist()
+        onIdle { position.requestScrollToItem(1, start) }
+        assertEquals(before, end.assertIsDisplayed().getUnclippedBoundsInRoot())
+        onIdle { position.requestScrollToItem(2, 320) }
+        end.assertDoesNotExist()
+        onIdle { position.requestScrollToItem(1, start) }
+        assertEquals(before, end.assertIsDisplayed().getUnclippedBoundsInRoot())
     }
 }
 
